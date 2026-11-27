@@ -28,7 +28,7 @@ three switches, each a picture named in its tooltip. A switch that is on is show
 
 | Switch | Picture | Does |
 |---|---|---|
-| *Relationship names* | a name in a box on a line | shows relationships' names on their lines ([Relationship names](#relationship-names)) |
+| *Relationship names* | "Tx" over a line between two ends | shows relationships' names on their lines ([Relationship names](#relationship-names)) |
 | *Notation only* | a box and a paint drop, struck through while it is on | draws the notation without the look set in the view ([Notation only](appearance.md#notation-only)) |
 | *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes and shapes, and shows ▾ while it is open ([Shapes](#shapes)) |
 
@@ -251,7 +251,7 @@ Drawing a relationship the model already has between the two, but this view does
 
 ## Relationship names {#relationship-names}
 
-The *Relationship names* switch (a name in a box on a line) shows each named relationship's name on its line, at its middle, or near
+The *Relationship names* switch ("Tx" over a line between two ends) shows each named relationship's name on its line, at its middle, or near
 its source or its target where the line's Appearance tab (or its notation) puts it. It is **off** by
 default, remembered in this browser. A relationship without a name shows nothing.
 

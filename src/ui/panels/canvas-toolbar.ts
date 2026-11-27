@@ -115,24 +115,30 @@ const FIT_GLYPHS: Record<SizeDimension, ReturnType<typeof svg>> = {
 const fitGlyph = (dimension: SizeDimension) => glyph(FIT_GLYPHS[dimension]);
 
 /**
- * The switches' pictures, each named in its tooltip: *Relationship names*, a name on a line; *Shapes*, a square, a
- * circle and a triangle; *Notation only*, {@link notationOnlyGlyph}.
+ * A picture drawn on 24 units, at 16 px: its 1.8 stroke the 16-unit glyphs' 1.2 ({@link glyph}), round-capped.
+ */
+const glyph24 = (body: ReturnType<typeof svg>) => html`<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
+  fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
+/**
+ * The switches' pictures, each named in its tooltip: *Relationship names*, "Tx" — text — over a line between two
+ * ends; *Shapes*, a square, a circle and a triangle; *Notation only*, {@link notationOnlyGlyph}.
  */
 const SWITCH_GLYPHS = {
-  relationshipNames: svg`<path d="M1 8h2.5M12.5 8H15"/><rect x="3.5" y="4.5" width="9" height="7" rx="1"/><path d="M5.5 7h5M5.5 9h3.5"/>`,
-  shapes: svg`<rect x="1.5" y="8.5" width="6" height="6"/><circle cx="11.5" cy="11.5" r="3"/><path d="M8 1.5l3.5 5.5h-7z"/>`,
+  relationshipNames: glyph24(
+    svg`<path d="M6 3h9M10.5 3v11.5M14 10l4 4.5M18 10l-4 4.5"/><circle cx="3.5" cy="19.5" r="1.8"/><circle cx="20.5" cy="19.5" r="1.8"/><path d="M5.3 19.5h13.4"/>`,
+  ),
+  shapes: glyph(svg`<rect x="1.5" y="8.5" width="6" height="6"/><circle cx="11.5" cy="11.5" r="3"/><path d="M8 1.5l3.5 5.5h-7z"/>`),
 } as const;
 
 /**
  * *Notation only*'s picture: a box and a paint drop — the look set in the view — struck through while it is on, the
- * look left out; read as "custom colour removed". Drawn on 24 units, its 1.8 stroke the others' 1.2 at 16 px.
+ * look left out; read as "custom colour removed".
  */
-const notationOnlyGlyph = (on: boolean) => html`<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
-  fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-  <rect x="3" y="9" width="10" height="10" rx="1.5"/>
-  <path d="M17 3s3 3.4 3 5.4a3 3 0 0 1-6 0C14 6.4 17 3 17 3z"/>
-  ${on ? svg`<line class="struck" x1="3" y1="3" x2="21" y2="21"/>` : nothing}
-</svg>`;
+const notationOnlyGlyph = (on: boolean) =>
+  glyph24(
+    svg`<rect x="3" y="9" width="10" height="10" rx="1.5"/><path d="M17 3s3 3.4 3 5.4a3 3 0 0 1-6 0C14 6.4 17 3 17 3z"/>${on ? svg`<line class="struck" x1="3" y1="3" x2="21" y2="21"/>` : nothing}`,
+  );
 
 /** The quick actions, in groups separated on the toolbar. */
 function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDimension): QuickButton[][] {
@@ -738,7 +744,7 @@ export class CanvasToolbar extends LitElement {
           aria-pressed=${this.relationshipNames ? 'true' : 'false'}
           @click=${() => this._onNamesClick()}
         >
-          ${glyph(SWITCH_GLYPHS.relationshipNames)}
+          ${SWITCH_GLYPHS.relationshipNames}
         </button>
         <button
           type="button"
@@ -760,7 +766,7 @@ export class CanvasToolbar extends LitElement {
           aria-expanded=${this.figuresOpen ? 'true' : 'false'}
           @click=${() => this._onFiguresClick()}
         >
-          ${glyph(SWITCH_GLYPHS.shapes)}<span class="caret" aria-hidden="true">${this.figuresOpen ? '▾' : '▸'}</span>
+          ${SWITCH_GLYPHS.shapes}<span class="caret" aria-hidden="true">${this.figuresOpen ? '▾' : '▸'}</span>
         </button>
       </div>
       ${this.figuresOpen

@@ -135,7 +135,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Hideable / resizable model tree
 - [x] Right-click canvas menu — see Phase 5 (Req 11.9)
 - [x] The File menu in sections with icons; *Save as ▸*, a module's submenu (*Git ▸*), *Export view ▸*; a submenu by pointer, click or keyboard (Req 11.12; 2026-11-20) — *workbench.test, git-merge.spec*
-- [x] The canvas toolbar's switches as pictures, taking little room: *Relationship names* (a name in a box on a line), *Notation only* (a box and a paint drop, struck through while on), *Shapes* (a square, a circle and a triangle, ▸/▾), each named in its tooltip and `aria-label`, pressed while on or open (Req 11.2; 2026-11-27) — *canvas-toolbar.test, workbench.spec*
+- [x] The canvas toolbar's switches as pictures, taking little room: *Relationship names* ("Tx" over a line between two ends), *Notation only* (a box and a paint drop, struck through while on), *Shapes* (a square, a circle and a triangle, ▸/▾), each named in its tooltip and `aria-label`, pressed while on or open (Req 11.2; 2026-11-27) — *canvas-toolbar.test, workbench.spec*
 
 ---
 
@@ -499,10 +499,10 @@ Agreed order; relationship visuals come first.
 
 - **Switches as pictures** (Req 11.2). *Relationship names*, *Notation only* and *Shapes* were labelled in words,
   as wide as their labels, and on a narrower window the toolbar wrapped onto a second row. Each is now a 26 px
-  picture — a name in a box on a line; a box and a paint drop, struck through while on (read as "custom colour
-  removed"); a square, a circle and a triangle, with ▸, ▾ while the row is open — named in its tooltip
-  (*Relationship names — show relationships' names on their lines*) and to a screen reader (`aria-label`). On is
-  shown pressed, in blue; the *Shapes* row open too.
+  picture — "Tx" over a line between two ends; a box and a paint drop, struck through while on (read as
+  "custom colour removed"); a square, a circle and a triangle, with ▸, ▾ while the row is open — named in its
+  tooltip (*Relationship names — show relationships' names on their lines*) and to a screen reader (`aria-label`).
+  On is shown pressed, in blue; the *Shapes* row open too.
   *canvas-toolbar.test, workbench.spec*
 - **Docs**: *Canvas* (*Tools*: the switches, their pictures; *Relationship names*, *Shapes*); *Appearance*
   (*Notation only*).
