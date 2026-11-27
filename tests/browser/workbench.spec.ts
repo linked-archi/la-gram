@@ -1502,6 +1502,69 @@ describe('renaming on the canvas', () => {
     findings.push('rename on canvas: double-click/F2, Enter, Esc, undo/redo, empty refused: ok');
   }, 60_000);
 
+  it('a long name is cut short with "…"; Fit height to text, the toolbar’s Fit to text and its ▾ menu show it all, undoably (Req 22.13)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    await dropActor(page, 300, 200);
+    await until(async () => (await model(page)).actors.length === 1, 'the actor');
+    const [actor] = (await model(page)).actors;
+    const LONG = 'Customer onboarding and verification desk of the retail and business banking branches';
+    const bounds = async () =>
+      page.evaluate((iri) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        return app.components.viewManager.getNode(app.session.activeViewIri, iri).bounds as { x: number; y: number; width: number; height: number };
+      }, actor);
+    const shape = page.locator(`${SHAPE}[data-element-id="${actor}"]`);
+    const lines = async () => shape.locator('text tspan').evaluateAll((spans) => spans.map((t) => t.textContent ?? ''));
+    const all = (text: string[]) => text.join('').replace(/\s/g, '');
+
+    await shape.dblclick();
+    await page.locator('.djs-direct-editing-content').waitFor({ state: 'visible' });
+    await page.keyboard.type(LONG);
+    await page.keyboard.press('Enter');
+    await until(async () => (await lines()).at(-1)?.endsWith('…') === true, 'the name cut short, with "…"');
+    const before = await bounds();
+
+    // Its right-click menu: its height fitted, its width kept; all of the name drawn.
+    await shape.click({ button: 'right' });
+    const contextMenu = page.locator('.djs-popup.la-context-menu');
+    await contextMenu.waitFor({ state: 'visible' });
+    await contextMenu.locator('.entry', { hasText: 'Fit height to text' }).click();
+    await until(async () => (await bounds()).height > before.height, 'a taller box');
+    expect((await bounds()).width).toBe(before.width);
+    await until(async () => all(await lines()) === all([LONG]), 'all of the name drawn');
+    expect(await page.locator('.la-toast', { hasText: 'Fitted 1 element to its text.' }).count()).toBeGreaterThan(0);
+    await session.screenshot('workbench-fit-height-to-text');
+
+    // One step to undo.
+    await page.locator('.la-diagram-host').click({ position: { x: 700, y: 450 } });
+    await page.keyboard.press('Control+z');
+    await until(async () => (await bounds()).height === before.height, 'the box as it was');
+
+    // The toolbar's button, the element selected: width and height, as it is at first.
+    await shape.click();
+    const fitButton = page.locator('canvas-toolbar button[data-quick="fit-text"]');
+    await fitButton.click();
+    await until(async () => (await bounds()).width > before.width && (await bounds()).height > before.height, 'wider and taller');
+    await until(async () => all(await lines()) === all([LONG]), 'all of the name drawn');
+    await page.locator('.la-diagram-host').click({ position: { x: 700, y: 450 } });
+    await page.keyboard.press('Control+z');
+    await until(async () => (await bounds()).width === before.width && (await bounds()).height === before.height, 'the box as it was');
+
+    // Its ▾: the three ways, as the right-click menu has them; one picked fits at once, and the button does it next.
+    await shape.click();
+    await page.locator('canvas-toolbar button[data-action="fit-menu"]').click();
+    const fitMenu = page.locator('canvas-toolbar .menu[aria-label="Fit to text"]');
+    await fitMenu.waitFor({ state: 'visible' });
+    expect((await fitMenu.locator('button').allInnerTexts()).map((t) => t.trim())).toEqual(['Fit to text', 'Fit width to text', 'Fit height to text']);
+    await session.screenshot('workbench-fit-to-text-menu');
+    await fitMenu.locator('button[data-fit="width"]').click();
+    await until(async () => (await bounds()).width > before.width, 'a wider box');
+    expect((await bounds()).height).toBe(before.height);
+    expect(await fitButton.getAttribute('title')).toContain('width only');
+    findings.push('fit to text: "…" on a name cut short, right-click Fit height to text, toolbar Fit to text and its ▾ menu, undo: ok');
+  }, 60_000);
+
   it('names a relationship on its line, shows names only when switched on, and removes an emptied one, undoably', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
@@ -1747,6 +1810,9 @@ describe('changing an element’s type', () => {
       'Copy',
       'Duplicate',
       'Append…',
+      'Fit to text',
+      'Fit width to text',
+      'Fit height to text',
       'Bring to front',
       'Bring forward',
       'Send backward',

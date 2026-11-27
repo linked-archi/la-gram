@@ -1,5 +1,19 @@
 # la-gram on @linked-archi/kernel — tasks
 
+## K02b local Stage A candidate — 2026-11-27
+
+- [x] Supply la-gram's asset version, software agent and checkpoint database name at the kernel call sites.
+  Preserve the asset cache keys, edit attribution and release/channel checkpoint names.
+- [x] Install the shared `0.1.5-k02b.3` archive with SHA-256
+  `849484b31ef75d36c9e9b6fc6b42ceae8bfbe6dce6309a069caa1fdf62996cfa`. A clean locked install resolves one
+  n3 and one Oxigraph. The candidate retains the previous snapshot, including drawing order.
+- [x] Qualify the candidate from isolated la-gram `abe0563` with the migration changes applied. Typecheck,
+  web/Electron/CLI builds, 2,119 unit and timing tests, 101 browser checks including both Electron checks,
+  and the strict docs build pass. A clean install of the packed la-gram-git checks the shop example and smoke model.
+- [x] The two-app browser matrix qualifies exact RDF handoff and bundled asset parity through the normal apps.
+  The active checkout also pins the candidate for review alongside the ongoing canvas work.
+- [ ] Review and adopt the final registry release after both applications pass on the candidate.
+
 ## K02b shared candidate — 2026-11-26
 
 - [x] Pin the same draft archive as the workspace, `0.1.5-k02b.0`, SHA-256

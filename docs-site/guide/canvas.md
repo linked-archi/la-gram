@@ -21,7 +21,7 @@ canvas is back to selecting.
 
 After them come the format painter (🖌, see [Appearance](appearance.md#format-painter)), *Arrange view…*
 (three boxes in two rows joined by right-angled lines; see [Arrange view](#arrange-view)) with ▾ beside
-it for the other ways to arrange, the quick actions that align, distribute, size and route what is
+it for the other ways to arrange, the quick actions that align, distribute, size, fit to text and route what is
 selected (see [Tidy a diagram](#tidy-a-diagram)), *Line shape* (a bent line with ▾; see
 [Line shape](#line-shape)), *Order* (two squares with ▾; see [Order](#order)), 🔍 ([Search](#search)), and
 three switches: *Relationship names*, *Notation only* and *Shapes*.
@@ -53,6 +53,9 @@ it, ++esc++ drops it, and undo brings the old one back. A relationship is named 
 double-click the line, or its name. A relationship's name emptied is removed. A name is typed in its own
 font, where it is drawn. A [view reference](#view-references) opens its view when double-clicked: press
 ++f2++ to rename the view.
+
+A name is drawn on as many lines as its box holds, and at least three. When it is longer, the last line
+shown ends in "…": make the box taller, or [fit it to its text](#fit-to-text).
 
 1. Double-click "Gift wrapping".
 2. Type "Gift wrap service", and press ++enter++.
@@ -408,7 +411,7 @@ view*](sparql.md#render-as-new-view), are laid out the same way, with the choice
 
 ## Tidy a diagram {#tidy-a-diagram}
 
-To tidy a diagram without laying it out again, la-gram offers six more ways to arrange it, each one
+To tidy a diagram without laying it out again, la-gram offers seven more ways to arrange it, each one
 step to undo:
 
 - **Arrange relationships:** the lines are routed again at right angles, around the elements in their
@@ -418,6 +421,7 @@ step to undo:
 - **Align and distribute:** the selected elements are lined up, or spaced with equal gaps.
 - **Align to grid:** each element's top-left corner moves to the nearest grid line.
 - **Sizes:** the selected elements are made the same size, or each is reset to its default size.
+- **Fit to text:** each selected element is made big enough to show all of its name.
 
 The dialogs open from ▾ beside *Arrange view…* in the canvas toolbar, and from the empty canvas's
 right-click menu. The quick actions, buttons in the canvas toolbar after ▾, act at once on what is
@@ -430,6 +434,7 @@ selected, using what the dialogs last chose:
 | *Distribute horizontally*, *Distribute vertically* | makes the gaps between neighbours equal; the first and the last stay where they are | 3 selected |
 | *Match width*, *Match height*, *Match size* | makes them as wide, as high, or both, as what *Sizes…* last chose (**the largest** at first) | 2 selected |
 | *Default size* | each its default size | — (the whole view when nothing is selected) |
+| *Fit to text* | each the size that shows all of its text, changing what was last picked from ▾ beside it or in *Sizes…* (**width and height** at first) | — (the whole view when nothing is selected) |
 | *Align to grid* | to the grid *Align to grid…* last chose (**20 px**, across and down, at first) | — (the whole view when nothing is selected) |
 | *Arrange relationships* | routes the selected lines and the selected elements' lines again | — (every line of the view when nothing is selected) |
 | *Line shape* | opens the menu of [line shapes](#line-shape) for the selected lines | 1 line selected |
@@ -541,17 +546,58 @@ aligned from where moving the element put it.
 
 ### Sizes… {#sizes}
 
-The selected elements are made the same width, height or both; each keeps its centre, and an element
-that holds others is never made smaller than what it holds. With nothing selected, only *Each its
-default size* is possible, and it resets every element of the view.
+The selected elements are made the same width, height or both, or each its default size, or each fitted
+to its text; each keeps its centre, and an element that holds others is never made smaller than what it
+holds. With nothing selected, *Each its default size* and *Each fit to its text* are possible, and they
+act on every element of the view.
 
 | Field | Does | Values |
 |---|---|---|
-| *Make them* | the size they take | **The largest**, *The smallest*, *The median* (of an even number, the mean of the middle two), *Each its default size* — an element its type's, a group, note or shape its kind's |
+| *Make them* | the size they take | **The largest**, *The smallest*, *The median* (of an even number, the mean of the middle two), *Each its default size* — an element its type's, a group, note or shape its kind's — *Each fit to its text* ([Fit to text](#fit-to-text)) |
 | *Change* | which dimension; the default size sets both | **Width and height**, *Width*, *Height* |
 
 1. Select "Customer" and "Shop team", and choose ▾ › *Sizes…*.
 2. Choose *Make them* *The median*, and *Resize*. The *Match* buttons now match to the median.
+3. Choose ▾ › *Sizes…* again, *Make them* *Each fit to its text* and *Change* *Height*, and *Resize*. The
+   [*Fit to text*](#fit-to-text) button now changes the height only.
+
+### Fit to text {#fit-to-text}
+
+*Fit to text* makes an element big enough to show all of its name, or a group, note or shape all of its
+text. Right-click it and choose one of three entries, or choose the *Fit to text* button in the canvas
+toolbar or one of the same three from ▾ beside it, or *Each fit to its text* in [*Sizes…*](#sizes):
+
+| Entry | Changes | Does |
+|---|---|---|
+| *Fit to text* | the width and the height | grows the element from its default size, keeping the default's proportions, until the text shows; then makes it no taller than the text needs |
+| *Fit width to text* | the width | keeps the height, and takes the least width that shows the text |
+| *Fit height to text* | the height | keeps the width, and takes the least height that shows the text |
+
+The *Fit to text* button changes what was last picked from ▾ beside it, or under *Change* for *Each fit to its
+text* in *Sizes…*: **Width and height** at first. Its tooltip says which, its picture shows it, and ▾'s menu marks
+it.
+
+- It acts on the selected elements — the one right-clicked, or every one selected with it — or, from the
+  button or *Sizes…* with nothing selected, on every element of the view.
+- An element is never made smaller than its default size, so fitting an element with a short name makes
+  it its default size again. Each keeps its centre, and an element that holds others is never made
+  smaller than what it holds.
+- An element with no text, and a junction, whose name is drawn under it, stay as they are. So does an
+  element whose text does not fit along what is changed: the name of an element holding others is on two
+  lines at its top, and the name of an element drawn as its icon is on three lines under it, so their
+  height alone does not fit them. la-gram says how many it fitted, and which it left as they are and why:
+  *Fitted 2 elements to their text.*, *It fits its text already.*, *1 element left as it is: its height
+  alone does not show all of its text — fit its width, or both.*
+- It is one step to undo. A box is fitted when you ask: renaming an element keeps its size.
+
+1. Double-click "Gift wrapping", type "Gift wrapping and a personal card for every order placed before
+   noon", and press ++enter++: the name ends in "…".
+2. Right-click it, and choose *Fit height to text*: the box grows taller, as wide as it was, and shows all
+   of the name.
+3. Press ++ctrl+z++ (++cmd+z++ on a Mac), and choose *Fit to text* instead: the box grows wider and
+   taller.
+4. Press ++ctrl+z++ again, select "Gift wrapping", and choose ▾ › *Fit width to text* beside the *Fit to text*
+   button in the canvas toolbar: the box grows wider, as high as it was. The button now fits the width.
 
 The choices of *Align to grid…* and *Sizes…* are remembered in this browser
 ([Stored data](../reference/stored-data.md#panel-choices)).
@@ -713,13 +759,13 @@ Right-click on the canvas for what applies to what is under the pointer.
 
 | On | Entries |
 |---|---|
-| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
+| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a [line from a figure](#lines-from-figures) | *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
-| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
-| a view reference | *Open view*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the four [Order](#order) entries, *Properties*, *Show in model tree* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
+| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
+| a view reference | *Open view*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
 | the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
-| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
+| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 
 What the entries do beyond the canvas:
 

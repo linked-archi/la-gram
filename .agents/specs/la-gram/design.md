@@ -856,8 +856,8 @@ over another, at rate 1.
 
 ### Arrange options
 
-*Arrange relationships*, align and distribute, align to a grid and sizes (Req 22) tidy a diagram without laying it
-out again. Each computes, from the shapes on the canvas, moves (a delta per placement), resizes (bounds per
+*Arrange relationships*, align and distribute, align to a grid, sizes and fit to text (Req 22) tidy a diagram without
+laying it out again. Each computes, from the shapes on the canvas, moves (a delta per placement), resizes (bounds per
 placement) or routes (waypoints per line) — `layout/arrange-geometry.ts` and `layout/orthogonal-router.ts`, pure
 functions — and `ui/canvas/canvas-arrange.ts` runs them as one diagram-js command, `la.arrange.apply`, whose
 `preExecute` calls `modeling.moveShape`, `resizeShape` and `updateWaypoints`. Nested, they share the outer command's
@@ -866,7 +866,7 @@ as a drag's are written: a moved element's lines keep their bends and re-dock th
 what moves into its edge.
 
 What is acted on is what is selected less what is in a selected container (it moves with it), unlocked; with nothing
-selected, align to grid, arrange relationships and the default size act on the whole view. *Arrange relationships*
+selected, align to grid, arrange relationships, the default size and fit to text act on the whole view. *Arrange relationships*
 also takes the selected lines.
 
 The router routes each line, in order of IRI, on the orthogonal visibility graph of the placements near it: the grid
@@ -931,6 +931,27 @@ the corner of the two centres, ends at the middles of the sides on the bounding 
 between facing sides where the corner would fall inside one. The toolbar's *Line shape* button opens its menu as the
 arrange menu opens; the right-click menu's group runs the same through the host's context actions
 (`line-straight`, …), which say what was done.
+
+**Fit to text** (Req 22.13, 22.14). Whether a placement's text shows at a size is the renderer's to say:
+`RdfRenderer.textFitsAt(element, width, height)` lays the text out as `drawShape` would draw it at that size — the
+same look, font, badge, notation shape, container band, note area or group tab, through the placement `drawShape`
+and `drawFigure` draw from (`textPlacement`) — and answers whether nothing was left out (`WrappedText.truncated`),
+or `undefined` where the size does not decide it: no text, a junction's name under it. `layout/arrange-geometry.ts`'s
+`fittedSize` searches that answer, pure: the least height at the placement's width, the least width at its height,
+or — both — the least width at which the default box scaled to it (no lower than the default height) shows the text,
+then the least height at that width; each from the default size up to 4 000 px, by halving, since more room never
+shows less text. `fittedBounds` keeps each centre and grows a container to what it holds, as the default size does,
+and `CanvasArrange.fitToText` runs the changed bounds as `la.arrange.apply`'s resizes: one undo step. The toolbar's
+button fits what was last picked from its ▾ or in *Sizes…* (`la-gram:arrange-sizes`'s `fit`); its ▾ opens the
+same three entries as the right-click menu (`fit-to-text-actions.ts`, shared by both), the button's own marked, and
+sends `fit-to-text` with the one picked, which is fitted and kept for the button. The right-click menu's entries
+run through the host's context actions (`fit-text`, `fit-text-width`, `fit-text-height`), which say what was done.
+
+What fitting relies on is that a taller box shows more: a name inside its shape is laid out on as many lines as the
+label area holds inside its padding (`labelLinesHeld`), three at least — what a shape of its default height holds —
+and `wrapLines` ends the last line shown in "…" when text is left out, shortened by whole characters until the "…"
+fits. A group's tab text is measured in its font, as the tab is sized: wrapped by the estimate, a name the tab was
+made wide enough for could be cut short.
 
 ### Which relationships are permitted
 
@@ -4002,6 +4023,17 @@ dialog; the modules' section).
     (`element-created` with bounds, `element-deleted` from a view, `element-updated`) name no view, so the canvas not
     in use ignores them and is synced from the store after each change; and diagram-js binds its keys to the
     document, so only the canvas in use has them bound — otherwise Delete or Ctrl+Z would act in both panes.
+
+49. **A fit is what is drawn, and is asked for** (Req 22.13, 22.14; 2026-11-27). The size that shows a text is found
+    by asking the renderer whether the text shows at each size tried, not by a formula of its own: badges, notation
+    shapes with a label box, a container's band, text placement and a placement's own font all change where a name
+    goes, and a second account of them would drift from the drawing. The renderer's answer is a pure function of the
+    size, so the search stays in `arrange-geometry.ts` and is tested with any answer. Fitting is an action — the
+    right-click menu, *Sizes…*, the toolbar — and never follows a rename: a name is the model's and is shown in every
+    view that places it, so resizing on a rename would write geometry into views, a collaborator's open one among
+    them, that nobody was looking at. A name's lines follow the shape's height, at least the three a default box
+    holds, so that a box made taller by hand or by a fit shows more of it; the "…" says that a name is longer than
+    what is shown.
 
 ## Running
 

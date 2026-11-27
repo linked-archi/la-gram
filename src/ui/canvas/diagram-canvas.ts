@@ -160,7 +160,7 @@ import { RdfRuleProvider, rdfRulesModule, type RelationshipRefusal, type RdfConn
 import { humanize } from '@linked-archi/kernel/model-manager/vocabulary.js';
 import { sameAppearance, type Appearance, type AppearanceKey, type LabelAnchor } from '@linked-archi/kernel/model-manager/appearance.js';
 import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked-archi/kernel/model-manager/label-expression.js';
-import { assetUrl } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { assetUrl } from '../../bundled-assets.js';
 import { iconHref, shapeGeometry, shapePath } from './notation-shapes.js';
 import {
   APPEARANCE_FIELDS,
@@ -228,7 +228,8 @@ import { reorder, type DrawingOrderChange } from '@linked-archi/kernel/model-man
 /** `arch-vis:zOrder` (core-vis 0.10): a node's drawing order. */
 const Z_ORDER = NAMESPACES['arch-vis'] + 'zOrder';
 import { joinLastStep, lastStepId } from './undo-steps.js';
-import { CanvasArrange, type ArrangeAvailability, type ArrangeShape, type ShapedLines } from './canvas-arrange.js';
+import { CanvasArrange, type ArrangeAvailability, type ArrangeShape, type FittedToText, type ShapedLines } from './canvas-arrange.js';
+import { FIT_TO_TEXT_ACTIONS, type FitToTextAction } from './fit-to-text-actions.js';
 import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
 import { CanvasSearch, type CanvasSearchState, type SearchShape } from './canvas-search.js';
 import type { Alignment, DistributeAxis, GridAxis, SizeDimension, SizeReference } from '../../layout/arrange-geometry.js';
@@ -390,7 +391,9 @@ export type CanvasContextAction =
   | 'export-svg'
   | 'export-png'
   | 'copy-svg'
-  | 'copy-png';
+  | 'copy-png'
+  // Fit to text (Req 22.13), from an element's or a figure's right-click menu (`fit-to-text-actions.ts`).
+  | FitToTextAction;
 
 /** What {@link DiagramCanvasOptions.confirmRetypeElement} is asked about. */
 export interface RetypeElementRequest {
@@ -1086,6 +1089,8 @@ export class DiagramCanvas {
         const style = object?.typeIri ? this.notationStyles.styleFor(object.typeIri) : undefined;
         return { width: style?.defaultWidth ?? NOTATION_DEFAULTS.width, height: style?.defaultHeight ?? NOTATION_DEFAULTS.height };
       },
+      // As the renderer would draw it at that size, so the fit is what is drawn (Req 22.13).
+      textFitsAt: (shape, width, height) => this.renderer?.textFitsAt(shape as never, width, height),
       // No route given: the layouter draws it as a new line, centre to centre, cropped at the outlines (Req 4.6).
       straightRoute: (line) => this.services()?.layouter.layoutConnection(line, { source: line.source, target: line.target, waypoints: [] }),
       execute: (command, context) => {
@@ -1125,6 +1130,18 @@ export class DiagramCanvas {
   /** The selected placements, or the view's, each at its default size. */
   defaultSizes(wholeView = false): number {
     return this.arranger().defaultSize(wholeView);
+  }
+
+  /** *Fit to text* (Req 22.13): the selected placements, or the view's, each its width, height or both fitted to its text. */
+  fitToText(dimension: SizeDimension, wholeView = false): FittedToText {
+    return this.arranger().fitToText(dimension, wholeView);
+  }
+
+  /** Whether an element or a figure has text its size decides: what *Fit to text* fits, on its right-click menu. */
+  private hasFittableText(shape: DjsShape): boolean {
+    const kind = shape.businessObject?.kind;
+    if ((kind !== 'element' && kind !== 'figure') || shape.waypoints) return false;
+    return this.renderer?.textFitsAt(shape as never, shape.width ?? 0, shape.height ?? 0) !== undefined;
   }
 
   /** The selected lines and the lines of the selected placements, or the view's, routed again around the placements, which stay. */
@@ -3719,6 +3736,8 @@ export class DiagramCanvas {
           : []),
         // Every selected line given the shape.
         ...(lines ? this.lineShapeMenuActions(element, iri) : []),
+        // Every selected element or figure fitted to its text.
+        ...(lines ? [] : this.fitMenuActions(element, iri)),
         // Every selected element or figure brought forward or sent back.
         ...(lines ? [] : this.orderMenuActions(element, iri)),
       ];
@@ -3746,6 +3765,7 @@ export class DiagramCanvas {
       if (this.canAppend(pad)) {
         actions.push({ id: 'append', label: 'Append…', section: 'relate', run: then(() => this.openAppendMenu(pad, { clientX: at.x, clientY: at.y })) });
       }
+      actions.push(...this.fitMenuActions(element, iri));
       actions.push(...this.orderMenuActions(element, iri));
     } else if (shown.kind === 'relationship') {
       // Named on its line, as an element in its box; a derivation the model does not state is not (as in the model tree).
@@ -3798,6 +3818,7 @@ export class DiagramCanvas {
       }
       // A group, a note, a shape or a reference: cut, copied and duplicated as an element is.
       actions.push(...this.clipboardMenuActions(true));
+      actions.push(...this.fitMenuActions(element, iri));
       actions.push(...this.orderMenuActions(element, iri));
     }
     // Refined by a view — `V arch:refines` it — an element or a relationship zooms into each (VC-6).
@@ -3845,6 +3866,21 @@ export class DiagramCanvas {
       actions.push({ id: 'delete-model', label: 'Delete view from model…', section: 'delete', run: () => this.deleteReferencedView(element) });
     }
     return actions;
+  }
+
+  /**
+   * *Fit to text* on the right-click menu of an element or a figure with text inside it (Req 22.13): its width and
+   * height, its width, or its height, in a group of their own, for the selected — this one, or the several selected
+   * with it.
+   */
+  private fitMenuActions(shape: DjsShape, iri: string): ContextMenuAction[] {
+    if (!this.onContextAction || !this.hasFittableText(shape)) return [];
+    return FIT_TO_TEXT_ACTIONS.map(({ action, label }) => ({
+      id: action,
+      label,
+      section: 'size' as const,
+      run: () => this.onContextAction?.(action, iri),
+    }));
   }
 
   /**

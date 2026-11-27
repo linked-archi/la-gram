@@ -101,6 +101,7 @@ function mount(
   const bounds = () => iris.map((iri) => views.getNode(viewIri, iri)!.bounds);
   const route = (iri: string) => views.getLinks(viewIri).find((l) => l.relationshipIri === iri)!.waypoints;
   const connection = (iri: string) => service<{ get(id: string): unknown }>('elementRegistry').get(iri);
+  const registry = service<{ get(id: string): unknown; getGraphics(element: unknown): SVGElement }>('elementRegistry');
   return {
     canvas,
     iris,
@@ -108,6 +109,11 @@ function mount(
     bounds,
     route,
     connection,
+    /** The lines of an element's name, as drawn. */
+    drawnName: (iri: string) =>
+      [...registry.getGraphics(registry.get(iri)).querySelectorAll('.la-shape-label tspan')].map((span) => span.textContent ?? ''),
+    /** Whether all of an element's name shows at a size, as the renderer would draw it there. */
+    fitsAt: (iri: string, width: number, height: number) => canvas.renderer!.textFitsAt(registry.get(iri) as never, width, height),
     /** The right-click menu on a line. */
     menuOn: (iri: string) => (canvas as unknown as { contextMenuActions(target: unknown): ContextMenuAction[] }).contextMenuActions(connection(iri)),
     commandStack: service<{ undo(): void; canUndo(): boolean }>('commandStack'),
@@ -184,6 +190,78 @@ describe('the grid and sizes', () => {
       [120, 55],
       [120, 55],
     ]);
+  });
+});
+
+describe('fit to text (Req 22.13)', () => {
+  const LONG = 'Customer onboarding and know-your-customer verification for the retail and business banking channels';
+  /** All of the text, however it is broken into lines — a word longer than a line is broken in it. */
+  const all = (lines: string[]) => lines.join('').replace(/\s/g, '');
+
+  it('a long name, cut short with "…" at the default size, all shown once its height is fitted; undone in one step', () => {
+    const f = mount([{ label: LONG, x: 0, y: 0 }]);
+    const [iri] = f.iris;
+    expect(f.drawnName(iri).at(-1)!.endsWith('…')).toBe(true);
+    f.canvas.selectIris(f.iris);
+
+    expect(f.canvas.fitToText('height')).toEqual({ resized: 1, unchanged: 0, unfit: 0 });
+    const fitted = f.bounds()[0]!;
+    expect(fitted.width).toBe(120);
+    expect(fitted.height).toBeGreaterThan(55);
+    // The least height that shows it all, about the centre.
+    expect(f.fitsAt(iri, 120, fitted.height)).toBe(true);
+    expect(f.fitsAt(iri, 120, fitted.height - 1)).toBe(false);
+    expect(fitted.y).toBe(Math.round(27.5 - fitted.height / 2));
+    expect(all(f.drawnName(iri))).toBe(all([LONG]));
+
+    f.commandStack.undo();
+    expect(f.bounds()[0]).toEqual({ x: 0, y: 0, width: 120, height: 55 });
+    expect(f.commandStack.canUndo()).toBe(false);
+  });
+
+  it('width: its height kept; both: wider and taller in its default proportions', () => {
+    const f = mount([
+      { label: LONG, x: 0, y: 0 },
+      { label: LONG, x: 400, y: 0 },
+    ]);
+    f.canvas.selectIris([f.iris[0]!]);
+    f.canvas.fitToText('width');
+    const wide = f.bounds()[0]!;
+    expect(wide.height).toBe(55);
+    expect(f.fitsAt(f.iris[0]!, wide.width, 55)).toBe(true);
+    expect(f.fitsAt(f.iris[0]!, wide.width - 1, 55)).toBe(false);
+
+    f.canvas.selectIris([f.iris[1]!]);
+    f.canvas.fitToText('both');
+    const both = f.bounds()[1]!;
+    expect(both.width).toBeGreaterThan(120);
+    expect(both.width).toBeLessThan(wide.width);
+    expect(both.height).toBeGreaterThan(55);
+    expect(both.height).toBeLessThanOrEqual(Math.round(both.width * (55 / 120)));
+    expect(all(f.drawnName(f.iris[1]!))).toBe(all([LONG]));
+  });
+
+  it('never smaller than its default size; a name that fits already is left as it is; nothing selected, the whole view', () => {
+    const f = mount([
+      { label: 'Billing', x: 0, y: 0, width: 300, height: 140 },
+      { label: 'Payments', x: 400, y: 0 },
+    ]);
+    expect(f.canvas.fitToText('both')).toEqual({ resized: 1, unchanged: 1, unfit: 0 });
+    expect(f.bounds()).toEqual([
+      { x: 90, y: 43, width: 120, height: 55 },
+      { x: 400, y: 0, width: 120, height: 55 },
+    ]);
+    expect(f.canvas.fitToText('both')).toEqual({ resized: 0, unchanged: 2, unfit: 0 });
+  });
+
+  it('the right-click menu on an element: the three, in a group of their own, each asking the host', () => {
+    const asked = vi.fn();
+    const f = mount([{ label: LONG, x: 0, y: 0 }], [], asked);
+    f.canvas.selectIris(f.iris);
+    const fits = f.menuOn(f.iris[0]!).filter((a) => a.section === 'size');
+    expect(fits.map((a) => a.label)).toEqual(['Fit to text', 'Fit width to text', 'Fit height to text']);
+    fits[2]!.run();
+    expect(asked).toHaveBeenCalledWith('fit-text-height', f.iris[0]);
   });
 });
 

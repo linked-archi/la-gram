@@ -8,7 +8,7 @@ import type {
   RelationshipTypeInfo,
   ViewpointInfo,
 } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import { assetUrl } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { assetUrl } from '../../bundled-assets.js';
 import { elementIconDataUri, iconHref } from '../canvas/notation-shapes.js';
 import { sharedNames } from '../show-iris.js';
 

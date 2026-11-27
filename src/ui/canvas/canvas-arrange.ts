@@ -1,6 +1,6 @@
 /**
  * The arrange options on the canvas (Req 22; `.agents/tasks/arrange-options/`): align, distribute, align to a
- * grid, match sizes, default sizes, arrange relationships only, and the selected lines' shape
+ * grid, match sizes, default sizes, fit to text, arrange relationships only, and the selected lines' shape
  * (`.agents/tasks/line-shape/`). The geometry is `layout/arrange-geometry.ts`, the router
  * `layout/orthogonal-router.ts` and the elbows `layout/line-shapes.ts`; this collects the shapes, asks them, and runs the answer as one
  * command, {@link ARRANGE_APPLY_COMMAND}, whose nested `shape.move` / `shape.resize` /
@@ -13,6 +13,7 @@ import {
   boundingBox,
   defaultBounds,
   distributeDeltas,
+  fittedBounds,
   gridDeltas,
   matchedBounds,
   outermost,
@@ -97,6 +98,11 @@ export interface ArrangeHost {
   locked(shape: ArrangeShape): boolean;
   /** Its default size: its type's for an element, its kind's for a figure. */
   defaultSizeOf(shape: ArrangeShape): { width: number; height: number };
+  /**
+   * Whether all of its text shows at a size, as it would be drawn there (`RdfRenderer.textFitsAt`); `undefined`
+   * where its size does not decide it — no text, or a name drawn under its shape.
+   */
+  textFitsAt(shape: ArrangeShape, width: number, height: number): boolean | undefined;
   /** A line with no bends, as a new one is drawn: centre to centre, cropped at the outlines. */
   straightRoute(line: ArrangeShape): Point[] | undefined;
   /** Run the command; false when there is no diagram to run it on. */
@@ -112,6 +118,16 @@ export interface ArrangeAvailability {
   match: boolean;
   /** Selected lines a shape may be given: between two placements, not held by a collaborator. */
   lines: number;
+}
+
+/** What *Fit to text* did (Req 22.13). */
+export interface FittedToText {
+  /** Resized to fit their text. */
+  resized: number;
+  /** At the size that fits their text already. */
+  unchanged: number;
+  /** Left as they are: no size along the dimension shows all of their text. */
+  unfit: number;
 }
 
 /** What *Line shape* did with the selected lines (LS-6). */
@@ -233,6 +249,31 @@ export class CanvasArrange {
       shapes,
       defaultBounds(shapes.map((s) => this.box(s)), (b) => this.host.defaultSizeOf(byId.get(b.id)!), this.contents(shapes)),
     );
+  }
+
+  /**
+   * *Fit to text* (Req 22.13): each placement selected, or each of the view, made the size at which all of its text
+   * shows — its width, its height, or both — never smaller than its default size, about its centre, in one step. One
+   * whose size does not decide its text (no text, a name drawn under its shape) is left out.
+   */
+  fitToText(dimension: SizeDimension, wholeView = false): FittedToText {
+    const shapes = this.scope(wholeView);
+    const byId = new Map(shapes.map((s) => [s.id, s]));
+    const fitsOf = (b: ArrangeBox) => {
+      const shape = byId.get(b.id)!;
+      if (this.host.textFitsAt(shape, shape.width, shape.height) === undefined) return undefined;
+      // At a size too small to hold its name inside it, it does not fit.
+      return (width: number, height: number) => this.host.textFitsAt(shape, width, height) === true;
+    };
+    const fitted = fittedBounds(
+      shapes.map((s) => this.box(s)),
+      (b) => this.host.defaultSizeOf(byId.get(b.id)!),
+      fitsOf,
+      dimension,
+      this.contents(shapes),
+    );
+    const resized = this.resizeAll(shapes, fitted.bounds);
+    return { resized, unchanged: fitted.withText - fitted.bounds.size - fitted.unfit, unfit: fitted.unfit };
   }
 
   /**

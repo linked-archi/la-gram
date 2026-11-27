@@ -3,6 +3,8 @@ import {
   alignDeltas,
   defaultBounds,
   distributeDeltas,
+  fittedBounds,
+  fittedSize,
   gridDeltas,
   matchedBounds,
   median,
@@ -104,6 +106,56 @@ describe('sizes', () => {
     const next = defaultBounds(boxes, (b) => (b.id === 'a' ? { width: 100, height: 40 } : { width: 120, height: 55 }));
     expect(next.has('a')).toBe(false);
     expect(next.get('b')).toEqual({ x: 210, y: 3, width: 120, height: 55 });
+  });
+});
+
+describe('fit to text (Req 22.13)', () => {
+  /**
+   * A text of `characters`, as a box holds it: 6 px a character inside 4 px of padding each side, 13 px a line
+   * inside 4 px top and bottom — three lines at the least, as a name inside its shape.
+   */
+  const text = (characters: number) => (width: number, height: number) =>
+    Math.floor((width - 8) / 6) * Math.max(3, Math.floor((height - 8) / 13)) >= characters;
+  const element = { width: 120, height: 55 };
+
+  it('height: its width kept, the least height that shows the text', () => {
+    // 18 characters a line at 120 px: 120 characters need 7 lines, 91 px inside the padding.
+    expect(fittedSize(element, element, 'height', text(120))).toEqual({ width: 120, height: 99 });
+  });
+
+  it('width: its height kept, the least width that shows the text', () => {
+    // Three lines at 55 px: 40 characters a line.
+    expect(fittedSize(element, element, 'width', text(120))).toEqual({ width: 248, height: 55 });
+  });
+
+  it('both: grown in its default proportions until the text fits, then no taller than it needs', () => {
+    // 159 px: 25 characters a line, and 73 px in proportion hold five lines; at 158, 72 px hold four.
+    expect(fittedSize(element, element, 'both', text(120))).toEqual({ width: 159, height: 73 });
+  });
+
+  it('never smaller than its default size: a short text takes a larger box back to it', () => {
+    expect(fittedSize({ width: 300, height: 140 }, element, 'both', text(20))).toEqual(element);
+    expect(fittedSize({ width: 300, height: 140 }, element, 'height', text(20))).toEqual({ width: 300, height: 55 });
+  });
+
+  it('no size along the dimension shows it all: none — a name its height gives no more room', () => {
+    const byWidth = (width: number) => width >= 300;
+    expect(fittedSize(element, element, 'height', byWidth)).toBeUndefined();
+    expect(fittedSize(element, element, 'width', byWidth)).toEqual({ width: 300, height: 55 });
+    expect(fittedSize(element, element, 'both', () => false)).toBeUndefined();
+  });
+
+  it('about each centre; a container never smaller than what it holds; no text, left out; unfit, counted', () => {
+    const placed = [box('long', 0, 0, 120, 55), box('fits', 200, 0, 120, 55), box('none', 400, 0, 120, 55), box('held', 600, 0, 120, 55)];
+    const fitsOf = (b: ArrangeBox) => (b.id === 'none' ? undefined : b.id === 'held' ? (w: number) => w >= 5000 : text(b.id === 'long' ? 120 : 10));
+    const contents = new Map([['fits', { x: 190, y: -20, width: 160, height: 90 }]]);
+    const fitted = fittedBounds(placed, () => element, fitsOf, 'height', contents);
+    expect(fitted.bounds.get('long')).toEqual({ x: 0, y: -22, width: 120, height: 99 });
+    // At its default size already, but holding more: grown to hold it, as the default size grows it.
+    expect(fitted.bounds.get('fits')).toEqual({ x: 190, y: -20, width: 160, height: 90 });
+    expect(fitted.bounds.has('none')).toBe(false);
+    expect(fitted.bounds.has('held')).toBe(false);
+    expect([fitted.withText, fitted.unfit]).toEqual([3, 1]);
   });
 });
 

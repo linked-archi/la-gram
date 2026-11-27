@@ -39,7 +39,7 @@
 
 import DirectEditing, { type DirectEditingContext } from 'diagram-js-direct-editing/lib/DirectEditing.js';
 import InteractionEventsModule from 'diagram-js/lib/features/interaction-events/index.js';
-import { NOTATION_DEFAULTS, labelFitsInside, textWidth, wrapLabel } from './notation-shapes.js';
+import { NOTATION_DEFAULTS, labelFitsInside, labelLinesHeld, textWidth, wrapLabel } from './notation-shapes.js';
 import { RdfChangeHandler, type RdfChangeContext } from './rdf-modeling.js';
 import { connectionLabelLayout, fontFamilyOf, type RdfBusinessObject } from './rdf-renderer.js';
 import { hasFontStyle, type Appearance } from '@linked-archi/kernel/model-manager/appearance.js';
@@ -365,8 +365,8 @@ export class RdfLabelEditingProvider {
             ? { left: pad, right: badge + pad }
             : { left: badge, right: badge };
     const position = look.textPosition ?? 'middle';
-    // At the bottom: its lines as they wrap now, their last at the bottom.
-    const lines = Math.max(1, wrapLabel(text, Math.max(1, width - side.left - side.right), fontSize).length);
+    // At the bottom: its lines as they wrap now — as many as the box's height holds (Req 22.14) — their last at the bottom.
+    const lines = Math.max(1, wrapLabel(text, Math.max(1, width - side.left - side.right), fontSize, labelLinesHeld(height, fontSize)).length);
     const top = position === 'bottom' ? Math.max(pad, height - pad - lines * Math.round(fontSize * 1.2)) : pad;
     this.bottomAligned = position === 'bottom' ? { height: box.height, pad: pad * zoom } : undefined;
     return {

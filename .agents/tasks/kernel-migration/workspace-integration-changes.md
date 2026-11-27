@@ -1,5 +1,22 @@
 # Why la-gram changes during workspace completion
 
+## K02b local Stage A candidate — 2026-11-27
+
+| File | Reason |
+| --- | --- |
+| `package.json`, `package-lock.json`, `vendor/linked-archi-kernel-0.1.5-k02b.3.tgz` | Install the same checked archive as the workspace with the existing metamodel and fixture bytes. |
+| `src/app.ts` | Supply the installed asset digest and the build's versioned edit agent and IRI prefix to the kernel. This keeps attribution and cleanup of prior version agents consistent. |
+| `src/bundled-assets.ts` | Read la-gram's build-time digest and pass it to the kernel URL helper for cache versioning. |
+| `src/ui/mount-ui.ts` | Use the app's asset helper and pass the established release or channel database name to the kernel's history store. |
+| `src/ui/panels/palette-panel.ts` | Keep the palette's bundled icons cache-versioned through the app helper. |
+| `src/ui/canvas/diagram-canvas.ts` | Keep selection palette glyphs cache-versioned through the app helper. |
+| `src/ui/canvas/nesting.ts`, `src/ui/canvas/reuse-relationship.ts` | Use the app helper for bundled nesting and existing relationship glyphs. |
+| `src/ui/canvas/rdf-append-menu-provider.ts`, `src/ui/canvas/rdf-element-replace-menu-provider.ts`, `src/ui/canvas/rdf-replace-menu-provider.ts` | Use the app helper for bundled append and replace menu glyphs. |
+| `src/ui/canvas/rdf-renderer.ts` | Keep bundled glyphs and line decorations cache-versioned through the app helper. |
+| `src/__tests__/kernel/provenance.test.ts` | Test the explicit agent contract with the same test identity and clock. |
+| `docs-site/developing/assets.md` | Document the installed candidate and caller-supplied digest. |
+| `.agents/tasks/kernel-migration/api-usage.md`, `.agents/tasks/kernel-migration/tasks.md`, `.agents/tasks/kernel-migration/workspace-integration-changes.md` | Record the exercised API, verification and file-level rationale for the migration. |
+
 ## K02b shared candidate — 2026-11-26
 
 | File | Reason |

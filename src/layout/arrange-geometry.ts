@@ -1,7 +1,8 @@
 /**
  * The geometry of the arrange options (Req 22; `.agents/tasks/arrange-options/`): align, distribute, align to a
- * grid, match sizes, default sizes. Pure — boxes in, moves or bounds out — so the canvas only applies them, as one
- * command (`la.arrange.apply`), and they are tested without one.
+ * grid, match sizes, default sizes, fit to text. Pure — boxes in, moves or bounds out — so the canvas only applies
+ * them, as one command (`la.arrange.apply`), and they are tested without one; whether a box's text fits a size is
+ * the renderer's to say (`RdfRenderer.textFitsAt`), handed in.
  *
  * Coordinates are the diagram's; results are whole pixels. Only what changes is returned.
  */
@@ -193,6 +194,94 @@ export function matchedBounds(
     );
   }
   return changedBounds(boxes, next);
+}
+
+/** The largest width or height *Fit to text* makes a box: text that needs more is left as it is. */
+export const FIT_LIMIT = 4000;
+
+/** Whether all of a box's text shows at a size. */
+export type TextFits = (width: number, height: number) => boolean;
+
+/**
+ * The size at which all of a box's text shows (Req 22.13), never smaller than its default size (`minimum`):
+ *
+ * - `height`: its width kept, the least height that holds the text;
+ * - `width`: its height kept, the least width that holds the text;
+ * - `both`: grown from its default size in its default proportions until the text fits, then no taller than the
+ *   text needs at that width — so a long name gives a box shaped as its type's, a little larger.
+ *
+ * `undefined` when no size up to {@link FIT_LIMIT} along the dimension shows it all: a container's name, on the two
+ * lines of its name band, by its height alone. More room shows more of a text, so the least is found by halving.
+ */
+export function fittedSize(
+  current: { width: number; height: number },
+  minimum: { width: number; height: number },
+  dimension: SizeDimension,
+  fits: TextFits,
+): { width: number; height: number } | undefined {
+  if (dimension === 'height') {
+    const height = leastFitting(minimum.height, (h) => fits(current.width, h));
+    return height === undefined ? undefined : { width: current.width, height };
+  }
+  if (dimension === 'width') {
+    const width = leastFitting(minimum.width, (w) => fits(w, current.height));
+    return width === undefined ? undefined : { width, height: current.height };
+  }
+  const aspect = minimum.width / Math.max(1, minimum.height);
+  const inProportion = (w: number) => Math.max(minimum.height, round(w / aspect));
+  const width = leastFitting(minimum.width, (w) => fits(w, inProportion(w)));
+  if (width === undefined) return undefined;
+  return { width, height: leastFitting(minimum.height, (h) => fits(width, h), inProportion(width)) ?? inProportion(width) };
+}
+
+/** The least whole value from `from` to `to` at which `ok` holds — `undefined` if not even at `to` — by halving. */
+function leastFitting(from: number, ok: (value: number) => boolean, to: number = FIT_LIMIT): number | undefined {
+  const start = Math.max(1, round(from));
+  if (ok(start)) return start;
+  if (to <= start || !ok(to)) return undefined;
+  let below = start;
+  let above = to;
+  while (above - below > 1) {
+    const middle = Math.floor((below + above) / 2);
+    if (ok(middle)) above = middle;
+    else below = middle;
+  }
+  return above;
+}
+
+/** What *Fit to text* found for the boxes: the bounds of those it resizes, and how many it could not fit. */
+export interface FittedBounds {
+  /** The new bounds, of those whose size changes. */
+  bounds: Map<string, Bounds>;
+  /** How many have text their size decides. */
+  withText: number;
+  /** Of those, how many no size along the dimension shows all the text of: left as they are. */
+  unfit: number;
+}
+
+/**
+ * Each box fitted to its text ({@link fittedSize}), about its centre; a container never smaller than what it holds.
+ * A box `fitsOf` gives nothing for — no text, or a name drawn under its shape — is left as it is.
+ */
+export function fittedBounds(
+  boxes: readonly ArrangeBox[],
+  defaultOf: (box: ArrangeBox) => { width: number; height: number },
+  fitsOf: (box: ArrangeBox) => TextFits | undefined,
+  dimension: SizeDimension,
+  contents: ReadonlyMap<string, Bounds> = new Map(),
+): FittedBounds {
+  const next = new Map<string, Bounds>();
+  let withText = 0;
+  let unfit = 0;
+  for (const b of boxes) {
+    const fits = fitsOf(b);
+    if (!fits) continue;
+    withText += 1;
+    const size = fittedSize(b, defaultOf(b), dimension, fits);
+    if (!size) unfit += 1;
+    else next.set(b.id, resized(b, size.width, size.height, contents.get(b.id)));
+  }
+  return { bounds: changedBounds(boxes, next), withText, unfit };
 }
 
 /** Each box at its own default size (`defaultOf`), about its centre; a container never smaller than what it holds. */

@@ -199,6 +199,54 @@ describe('CanvasToolbar', () => {
     expect(asked).toEqual(['distribute-vertical', 'align-bottom']);
   });
 
+  it('Fit to text: on the whole view or the selected, its tooltip naming what it last was set to change (Req 22.13)', async () => {
+    await mount();
+    const fit = () => root().querySelector<HTMLButtonElement>('button[data-quick="fit-text"]')!;
+    expect(fit().disabled).toBe(false);
+    expect(fit().getAttribute('aria-label')).toBe('Fit to text');
+    expect(fit().title).toContain('width and height');
+    toolbar.fitDimension = 'height';
+    await toolbar.updateComplete;
+    expect(fit().title).toContain('height only');
+    const asked: string[] = [];
+    document.body.addEventListener('arrange-quick', (e) => asked.push((e as CustomEvent<{ action: string }>).detail.action));
+    fit().click();
+    expect(asked).toEqual(['fit-text']);
+  });
+
+  it('Fit to text’s ▾: the three ways of the right-click menu, the one the button uses marked; one picked, once (Req 22.13)', async () => {
+    await mount();
+    const toggle = root().querySelector<HTMLButtonElement>('button[data-action="fit-menu"]')!;
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    // Opening it closes the arrange menu: one menu at a time.
+    root().querySelector<HTMLButtonElement>('button[data-action="arrange-menu"]')!.click();
+    await toolbar.updateComplete;
+    toggle.click();
+    await toolbar.updateComplete;
+    const menus = root().querySelectorAll('.menu');
+    expect([menus.length, menus[0]!.getAttribute('aria-label')]).toEqual([1, 'Fit to text']);
+    const items = Array.from(root().querySelectorAll<HTMLButtonElement>('.menu button'));
+    expect(items.map((b) => b.textContent?.trim())).toEqual(['Fit to text', 'Fit width to text', 'Fit height to text']);
+    expect(items.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+
+    const picked: string[] = [];
+    document.body.addEventListener('fit-to-text', (e) => picked.push((e as CustomEvent<{ dimension: string }>).detail.dimension));
+    items[2]!.click();
+    await toolbar.updateComplete;
+    expect(picked).toEqual(['height']);
+    // Picking closes the menu.
+    expect(root().querySelector('.menu')).toBeNull();
+
+    // Esc closes it, too.
+    toggle.click();
+    await toolbar.updateComplete;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await toolbar.updateComplete;
+    expect(toolbar.fitMenuOpen).toBe(false);
+  });
+
   it('Line shape: disabled until a line is selected, then a menu of the four shapes, each picked once (Req 22.9)', async () => {
     await mount();
     const button = root().querySelector<HTMLButtonElement>('button[data-action="line-shape-menu"]')!;

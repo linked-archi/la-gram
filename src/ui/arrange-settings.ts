@@ -1,7 +1,8 @@
 /**
  * The arrange options' settings, remembered per browser as the canvas toolbar's switches are
  * (`notation-only.ts`): *Arrange view…*'s direction, spacing and bands (ELK task, R11); *Align to grid…*'s grid
- * and axis, and *Sizes…*'s reference and dimension (Req 22), which the toolbar's quick actions use too.
+ * and axis, and *Sizes…*'s reference and dimension, and what its fit to text changes (Req 22), which the toolbar's
+ * quick actions use too.
  */
 
 import type { LayoutDirection, LayoutSpacing } from '../layout/layout-types.js';
@@ -72,13 +73,15 @@ export function rememberGridSettings(settings: GridSettings): void {
   }
 }
 
-/** *Sizes…*'s settings (Req 22.5): what the toolbar's match buttons match to. */
+/** *Sizes…*'s settings (Req 22.5): what the toolbar's match buttons match to, and what its *Fit to text* fits (Req 22.13). */
 export interface SizeSettings {
   reference: SizeReference;
   dimension: SizeDimension;
+  /** What *Fit to text* last changed in *Sizes…*: what the toolbar's button changes. */
+  fit: SizeDimension;
 }
 
-export const SIZE_DEFAULTS: SizeSettings = { reference: 'largest', dimension: 'both' };
+export const SIZE_DEFAULTS: SizeSettings = { reference: 'largest', dimension: 'both', fit: 'both' };
 const SIZE_KEY = 'la-gram:arrange-sizes';
 const REFERENCES: readonly SizeReference[] = ['largest', 'smallest', 'median'];
 const DIMENSIONS: readonly SizeDimension[] = ['both', 'width', 'height'];
@@ -89,6 +92,7 @@ export function sizeSettings(): SizeSettings {
     return {
       reference: REFERENCES.includes(saved.reference as SizeReference) ? (saved.reference as SizeReference) : SIZE_DEFAULTS.reference,
       dimension: DIMENSIONS.includes(saved.dimension as SizeDimension) ? (saved.dimension as SizeDimension) : SIZE_DEFAULTS.dimension,
+      fit: DIMENSIONS.includes(saved.fit as SizeDimension) ? (saved.fit as SizeDimension) : SIZE_DEFAULTS.fit,
     };
   } catch {
     return { ...SIZE_DEFAULTS };

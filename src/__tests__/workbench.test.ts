@@ -1661,11 +1661,12 @@ describe('the workbench', () => {
     expect(lineType()).toBe(`${AM4}Assignment`);
     await ui.runCommand({ command: 'undo' }); // the line drawn
 
-    // The right-click menu on the shape: edit, relate, show, copy, delete.
+    // The right-click menu on the shape: edit, relate, size, order, show, copy, delete.
     const shape = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry').get(placed);
     const entries = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(shape) as Record<string, { group: string; action: () => void }>;
     expect(Object.keys(entries)).toEqual([
-      'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'order-front', 'order-forward', 'order-backward', 'order-back',
+      'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'fit-text', 'fit-text-width', 'fit-text-height',
+      'order-front', 'order-forward', 'order-backward', 'order-back',
       'properties', 'reveal-tree', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
     ]);
     entries['graph']!.action();
@@ -2577,6 +2578,10 @@ describe('the workbench', () => {
       ['copy', 'Copy'],
       ['duplicate', 'Duplicate'],
       ['move-to-folder', 'Move 2 elements to folder…'],
+      // Fit to text, for both (Req 22.13).
+      ['fit-text', 'Fit to text'],
+      ['fit-text-width', 'Fit width to text'],
+      ['fit-text-height', 'Fit height to text'],
       // Drawing order, for both (DO-3).
       ['order-front', 'Bring to front'],
       ['order-forward', 'Bring forward'],

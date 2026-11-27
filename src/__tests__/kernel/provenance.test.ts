@@ -46,7 +46,8 @@ async function freshApp(): Promise<void> {
     modelIri: () => app.session.modelIri,
     namespace: () => app.session.namespace()?.namespace,
     editor: () => editor,
-    version: '9.9.9',
+    software: { iri: modellerIri('9.9.9'), name: 'la-gram', version: '9.9.9' },
+    softwareIriPrefix: LA_GRAM_HOME,
     now: () => new Date(clock),
     uuid: () => `activity-${++ids}`,
   });

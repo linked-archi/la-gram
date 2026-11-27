@@ -24,7 +24,8 @@ import { DataFactory } from 'n3';
 import type { RdfStore, ShaclValidator, TtlParser, TtlSerializer, ValidationReport } from '@linked-archi/kernel/rdf-engine/interfaces.js';
 import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
-import { EditProvenance, type Editor, type GitAccount } from '@linked-archi/kernel/model-manager/provenance.js';
+import { EditProvenance, LA_GRAM_HOME, modellerIri, type Editor, type GitAccount } from '@linked-archi/kernel/model-manager/provenance.js';
+import { ASSETS_VERSION } from './bundled-assets.js';
 import { N3TtlParser } from '@linked-archi/kernel/rdf-engine/ttl-parser.js';
 import { N3TtlSerializer } from '@linked-archi/kernel/rdf-engine/ttl-serializer.js';
 import { RdfShaclValidator } from '@linked-archi/kernel/rdf-engine/shacl-validator.js';
@@ -224,7 +225,10 @@ export class App {
     this.modelIO = new ModelIO(components.store);
     const stamping = components.store as Partial<ObservableRdfStore>;
     if (extras.recordEdits && typeof stamping.setStamper === 'function') {
+      const version = typeof __LA_GRAM_BUILD__ === 'object' && __LA_GRAM_BUILD__ ? __LA_GRAM_BUILD__.version : '';
       const provenance = new EditProvenance(components.store, {
+        software: { iri: modellerIri(version), name: 'la-gram', version },
+        softwareIriPrefix: LA_GRAM_HOME,
         modelIri: () => this.session.modelIri,
         namespace: () => this.session.namespace()?.namespace,
         editor: () => this.currentEditor(),
@@ -912,7 +916,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const metamodelLoader = new N3MetamodelLoader(
     parser,
     store,
-    createAssetSource(assetMode, uploaded, { allowedPrefixes: [] }),
+    createAssetSource(assetMode, uploaded, { allowedPrefixes: [] }, { version: ASSETS_VERSION }),
   );
   const paletteGenerator = new SparqlPaletteGenerator(store);
   const viewpointManager = new SparqlViewpointManager(store);

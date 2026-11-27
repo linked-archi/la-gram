@@ -33,7 +33,8 @@ import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-s
 import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
 import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked-archi/kernel/rdf-engine/iri.js';
 import type { ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { VersionHistory } from '@linked-archi/kernel/model-manager/version-history.js';
+import { VersionHistory, createVersionStore } from '@linked-archi/kernel/model-manager/version-history.js';
+import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
 import { ModelContentsIndex, hasLabel, labelOf, modelNameOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
 import { contextNameChange, contextNameOf } from '@linked-archi/kernel/model-manager/context-names.js';
@@ -75,7 +76,7 @@ import {
   type SizeSettings,
 } from './arrange-settings.js';
 import type { ArrangeDialog, ArrangeQuickAction } from './panels/canvas-toolbar.js';
-import type { Alignment, GridAxis } from '../layout/arrange-geometry.js';
+import { FIT_LIMIT, type Alignment, type GridAxis, type SizeDimension } from '../layout/arrange-geometry.js';
 import { gridNote, layoutView, loadedBands, type ArrangeDeps } from './arrange-view.js';
 import { applyViewLayout } from '../layout/view-layout.js';
 import { layout as layOut } from '../layout/layout-service.js';
@@ -170,12 +171,13 @@ import type { ResultsViewRequestDetail, SparqlSelectDetail } from './panels/spar
 import { mostSpecificType, relationshipGraph } from '@linked-archi/kernel/model-manager/relationship-graph.js';
 import { planView, placeNodes, type ConceptKinds } from '@linked-archi/kernel/model-manager/view-from-results.js';
 import { readTypeGuide, type TypeGuide } from '@linked-archi/kernel/metamodel-manager/type-guide.js';
-import { ASSETS_VERSION, assetUrl } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { ASSETS_VERSION, assetUrl } from '../bundled-assets.js';
 import { iconHref, NOTATION_DEFAULTS, withElementIcons, withRelationshipIcons } from './canvas/notation-shapes.js';
 import { NotationStyleRegistry } from './canvas/notation-styles.js';
 
 // The diagram canvas is a plain class, not a custom element: it takes a host
 // DOM node in its constructor and manages that subtree itself.
+import { FIT_TO_TEXT_ACTIONS } from './canvas/fit-to-text-actions.js';
 import {
   DiagramCanvas,
   type CanvasContextAction,
@@ -184,7 +186,7 @@ import {
   type RetypeElementRequest,
 } from './canvas/diagram-canvas.js';
 import { buildClassClosure, type ClassClosure } from './canvas/relationship-resolution.js';
-import type { ShapedLines } from './canvas/canvas-arrange.js';
+import type { FittedToText, ShapedLines } from './canvas/canvas-arrange.js';
 
 const { namedNode } = DataFactory;
 
@@ -818,7 +820,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // ── Bottom, "History" tab: the model's commits ───────────────────────
   const historyPanel = document.createElement('history-panel');
   historyPanel.slot = 'history';
-  const versionHistory = new VersionHistory(store);
+  const versionHistory = new VersionHistory(store, createVersionStore(scopedName('la-gram-history')));
   const typeGuidePanel = document.createElement('type-guide-panel');
   typeGuidePanel.slot = 'guide';
 
@@ -1344,6 +1346,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       case 'sizes':
         void sizesDialog();
+        return;
+      // Fit to text (Req 22.13), from an element's or a figure's right-click menu: it, or those selected with it.
+      case 'fit-text':
+      case 'fit-text-width':
+      case 'fit-text-height':
+        fitToText(FIT_TO_TEXT_ACTIONS.find((entry) => entry.action === action)!.dimension);
         return;
       // Line shape (Req 22.9), from a line's right-click menu: the line, or the lines selected with it.
       case 'line-straight':
@@ -1943,6 +1951,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   canvasToolbar.addEventListener('arrange-view', onArrangeView);
   // The arrange options (Req 22): the menu's dialogs, the quick actions, the buttons kept in step with the selection.
   canvasToolbar.sizeReference = sizeSettings().reference;
+  canvasToolbar.fitDimension = sizeSettings().fit;
   canvasToolbar.grid = gridSettings();
   const onArrangeSelection = (): void => {
     const available = diagramCanvas.arrangeAvailability();
@@ -1969,6 +1978,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       diagramCanvas.matchSizes(sizeSettings().reference, action === 'match-width' ? 'width' : action === 'match-height' ? 'height' : 'both');
     } else if (action === 'default-size') {
       sayResized(diagramCanvas.defaultSizes());
+    } else if (action === 'fit-text') {
+      fitToText(sizeSettings().fit);
     } else if (action === 'align-to-grid') {
       const grid = gridSettings();
       sayAligned(diagramCanvas.alignToGrid(grid.axis, grid.grid), grid);
@@ -1977,6 +1988,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
   };
   canvasToolbar.addEventListener('arrange-quick', onArrangeQuick);
+  // Fit to text's menu (Req 22.13): the way picked, at once, and what the button does from then on.
+  const onFitToText = (event: Event): void => {
+    const dimension = (event as CustomEvent<{ dimension: SizeDimension }>).detail?.dimension;
+    if (!dimension || !diagramOpen()) return;
+    rememberSizeSettings({ ...sizeSettings(), fit: dimension });
+    canvasToolbar.fitDimension = dimension;
+    fitToText(dimension);
+  };
+  canvasToolbar.addEventListener('fit-to-text', onFitToText);
   // Line shape (Req 22.9): the selected lines given the shape picked in the toolbar's menu.
   const onLineShape = (event: Event): void => {
     const shape = (event as CustomEvent<{ shape: LineShape }>).detail?.shape;
@@ -2872,6 +2892,23 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     dialogs.toast(moved > 0 ? `Aligned ${plural(moved, 'element')} to the ${grid.grid} px grid.` : `On the ${grid.grid} px grid already.`, 'info');
   const sayResized = (resized: number): void =>
     dialogs.toast(resized > 0 ? `Resized ${plural(resized, 'element')} to the default size.` : 'At the default size already.', 'info');
+  /** What *Fit to text* did (Req 22.13): how many it fitted, that they fit already, and what it left as it was, and why. */
+  const sayFitted = ({ resized, unchanged, unfit }: FittedToText, dimension: SizeDimension): void => {
+    const one = (n: number, single: string, several: string) => (n === 1 ? single : several);
+    const why =
+      dimension === 'both'
+        ? `no size up to ${FIT_LIMIT} px shows all of ${one(unfit, 'its', 'their')} text`
+        : `${one(unfit, 'its', 'their')} ${dimension} alone does not show all of ${one(unfit, 'its', 'their')} text`;
+    const left = unfit > 0 ? `${plural(unfit, 'element')} left as ${one(unfit, 'it is', 'they are')}: ${why}` : '';
+    if (resized > 0) dialogs.toast(`Fitted ${plural(resized, 'element')} to ${one(resized, 'its', 'their')} text${left ? `; ${left}` : ''}.`, 'info');
+    else if (unchanged > 0) dialogs.toast(`${one(unchanged, 'It fits its', 'They fit their')} text already${left ? `; ${left}` : ''}.`, 'info');
+    else if (unfit > 0) {
+      const instead = dimension === 'both' ? '' : ` — fit its ${dimension === 'width' ? 'height' : 'width'}, or both`;
+      dialogs.toast(`${left.charAt(0).toUpperCase()}${left.slice(1)}${instead}.`, 'warning');
+    } else dialogs.toast('There is no text inside them to fit.', 'info');
+  };
+  /** *Fit to text*, its width and height, width or height, on the selected — or the whole view, nothing selected. */
+  const fitToText = (dimension: SizeDimension): void => sayFitted(diagramCanvas.fitToText(dimension), dimension);
   /** The *Arrange* field, when something is selected: the whole view, or the selection. */
   const scopeField = (selected: number, whole: string, part: string) =>
     selected > 0
@@ -2938,9 +2975,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * *Sizes…* (Req 22.5): the selected elements' sizes matched — to the largest, the smallest or the median — or
-   * each at its default size, the whole view's when nothing is selected. What it matches to is kept for the
-   * toolbar's match buttons.
+   * *Sizes…* (Req 22.5, 22.13): the selected elements' sizes matched — to the largest, the smallest or the median —
+   * or each at its default size, or each fitted to its text, the whole view's when nothing is selected. What it
+   * matches to, and what fitting changes, are kept for the toolbar's buttons.
    */
   const sizesDialog = async (): Promise<void> => {
     if (!diagramOpen()) return;
@@ -2959,6 +2996,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             { value: 'smallest', label: 'The smallest' },
             { value: 'median', label: 'The median' },
             { value: 'default', label: 'Each its default size' },
+            { value: 'fit', label: 'Each fit to its text' },
           ],
         },
         {
@@ -2966,7 +3004,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           label: 'Change',
           type: 'select',
           value: settings.dimension,
-          hint: 'Each keeps its centre; a group never shrinks below what it holds. The default size sets both.',
+          hint: 'Each keeps its centre; a group never shrinks below what it holds. The default size sets both; fitted to its text, none is made smaller than its default size.',
           options: [
             { value: 'both', label: 'Width and height' },
             { value: 'width', label: 'Width' },
@@ -2975,9 +3013,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         },
       ],
       {
-        message: selected === 0 ? 'Nothing is selected: the default size applies to every element of the view.' : `Resizes ${selectedWords(selected)}.`,
+        message:
+          selected === 0
+            ? 'Nothing is selected: the default size, or the fit to the text, applies to every element of the view.'
+            : `Resizes ${selectedWords(selected)}.`,
         confirmLabel: 'Resize',
-        validate: (v) => (v.reference !== 'default' && selected < 2 ? { message: 'Select two or more elements to match their sizes.', field: 'reference' } : null),
+        validate: (v) =>
+          v.reference !== 'default' && v.reference !== 'fit' && selected < 2
+            ? { message: 'Select two or more elements to match their sizes.', field: 'reference' }
+            : null,
       },
     );
     if (!values) return;
@@ -2985,7 +3029,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       sayResized(diagramCanvas.defaultSizes());
       return;
     }
-    const chosen = { reference: values.reference, dimension: values.dimension } as SizeSettings;
+    const dimension = values.dimension as SizeDimension;
+    if (values.reference === 'fit') {
+      // What fitting changes, for the toolbar's button too; *Change* opens on it next time.
+      rememberSizeSettings({ ...settings, dimension, fit: dimension });
+      canvasToolbar.fitDimension = dimension;
+      fitToText(dimension);
+      return;
+    }
+    const chosen: SizeSettings = { ...settings, reference: values.reference as SizeSettings['reference'], dimension };
     rememberSizeSettings(chosen);
     canvasToolbar.sizeReference = chosen.reference;
     diagramCanvas.matchSizes(chosen.reference, chosen.dimension);
@@ -4188,6 +4240,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     canvasToolbar.removeEventListener('arrange-view', onArrangeView);
     canvasToolbar.removeEventListener('arrange-dialog', onArrangeDialog);
     canvasToolbar.removeEventListener('arrange-quick', onArrangeQuick);
+    canvasToolbar.removeEventListener('fit-to-text', onFitToText);
     canvasToolbar.removeEventListener('line-shape', onLineShape);
     canvasToolbar.removeEventListener('drawing-order', onDrawingOrder);
     eventBus.off('selection-changed', onArrangeSelection);
