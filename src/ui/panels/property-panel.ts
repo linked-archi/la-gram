@@ -659,6 +659,10 @@ export type PanelSection = 'info' | 'properties' | 'analysis' | 'views' | 'appea
 /** A section folded away until opened: *Names by presentation*, *Pictures by presentation*. */
 type PresentationFold = 'names' | 'pictures';
 
+/** A bin: what removes a value in the Properties tab's list. */
+const BIN_GLYPH = html`<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor"
+  stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.7 7v4.5M9.3 7v4.5"/></svg>`;
+
 /** localStorage key of the open tab (kept across selections and reloads). */
 const TAB_KEY = 'la-gram:property-panel-tab';
 
@@ -979,17 +983,137 @@ export class PropertyPanel extends LitElement {
       color: #c5221f;
     }
 
+    /*
+     * The Properties tab: a list, a row a value — the property's name, its value, and a bin at the end of the row,
+     * shown when the row is pointed at or in use. The row that adds one keeps the same columns.
+     */
+    .pane .property-list.compact {
+      display: block;
+    }
+
+    /* As wide as a name and a value need to be read together, not the whole pane. */
+    .pane .property-list.compact,
+    .add-row,
+    .add-bar,
+    .no-properties {
+      max-width: 820px;
+    }
+
+    .property-list.compact .compact-row,
     .add-row {
       display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 4px;
-      padding: 8px 12px;
+      grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) auto;
+      column-gap: 12px;
+      align-items: center;
+      padding: 3px 12px;
+    }
+
+    .compact-row[data-kind='textarea'] {
+      align-items: start;
+    }
+
+    .compact-row .property-label {
+      margin: 0;
+      min-width: 0;
+      font-size: 12px;
+    }
+
+    .compact-row .property-label .field-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .compact-row .compact-value {
+      min-width: 0;
+    }
+
+    .compact-row .compact-value > .property-value:not([type='checkbox']) {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .compact-row .compact-remove {
+      display: flex;
+      justify-content: center;
+      width: 24px;
+    }
+
+    .compact-row .iris {
+      grid-column: 2 / -1;
+    }
+
+    .compact-row .remove {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      padding: 0;
+      border-radius: 3px;
+      opacity: 0;
+    }
+
+    .compact-row:hover .remove,
+    .compact-row:focus-within .remove {
+      opacity: 1;
+    }
+
+    .compact-row .remove:hover {
+      background: #fce8e6;
+    }
+
+    /* Where nothing points — a touch screen — the bin is always there. */
+    @media (hover: none) {
+      .compact-row .remove {
+        opacity: 1;
+      }
+    }
+
+    .compact-row:hover {
+      background: #f8f9fa;
+    }
+
+    .no-properties {
+      padding: 8px 12px 0;
+    }
+
+    .add-bar {
+      padding: 6px 12px;
+    }
+
+    .add-property {
+      border: 0;
+      padding: 2px 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .add-property:hover {
+      text-decoration: underline;
+    }
+
+    .add-row {
+      align-items: start;
+      padding: 6px 12px;
+      background: #f8f9fa;
+      border-top: 1px solid #f0f0f0;
       border-bottom: 1px solid #f0f0f0;
     }
 
-    /* The picker gets the whole width: its list needs the room. */
-    .add-row property-picker {
-      grid-column: 1 / -1;
+    .add-row .new-value {
+      min-width: 0;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .add-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
     }
 
     .add {
@@ -998,6 +1122,21 @@ export class PropertyPanel extends LitElement {
       border-radius: 3px;
       cursor: pointer;
       font: inherit;
+      padding: 3px 10px;
+    }
+
+    .cancel-add {
+      border: 0;
+      background: none;
+      color: #80868b;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 4px;
+    }
+
+    .cancel-add:hover {
+      color: #202124;
     }
 
     .analysis-list {
@@ -1647,6 +1786,9 @@ export class PropertyPanel extends LitElement {
   /** The property chosen in the add row, so its value field can follow its shape. */
   @state() private _pickedPredicate = '';
 
+  /** Whether the row that adds a property is open (*+ Add property*); closed for another selection. */
+  @state() private _adding = false;
+
 
   /** The rows whose IRIs are showing ({@link rowKey}); none, for another selection. */
   @state() private _shownIris: ReadonlySet<string> = new Set();
@@ -1673,6 +1815,9 @@ export class PropertyPanel extends LitElement {
     if (changedProperties.has('selectedIri')) {
       this._shownIris = new Set();
       this._changingReference = false;
+      this._adding = false;
+      this._pickedPredicate = '';
+      this._newValue = '';
     }
     // Another selection, or another presentation: the Label and Image tabs edit what is in force for it, not the last
     // one's choice.
@@ -1870,8 +2015,7 @@ export class PropertyPanel extends LitElement {
     });
     this._picker?.clear();
     this._linkPicker?.clear();
-    this._newValue = '';
-    this._pickedPredicate = '';
+    this._stopAdding();
   }
 
   /** Whether a property's values are resources: its shape or its vocabulary says so. */
@@ -1882,15 +2026,18 @@ export class PropertyPanel extends LitElement {
     return Boolean(shape?.links || this.catalog?.takesLinks?.(predicate));
   }
 
-  private _renderRemove(entry: PropertyEntry) {
+  /** A row's remove button: ×, or — in the Properties tab's list (`bin`) — a bin, named for the value it removes. */
+  private _renderRemove(entry: PropertyEntry, bin = false) {
+    const mark = bin ? BIN_GLYPH : '×';
+    const named = `Remove ${entry.label}: ${entry.valueLabel ?? entry.value}`;
     // A value that falls back to another when taken away says to what: a view reference's text, to its view's name.
     if (entry.reset && !entry.readonly) {
-      return html`<button class="remove reset" title=${entry.reset} @click=${() => this._remove(entry)}>×</button>`;
+      return html`<button class="remove reset" title=${entry.reset} aria-label=${named} @click=${() => this._remove(entry)}>${mark}</button>`;
     }
     // The type and the name are what make the concept what it is; the rest can
     // go — the definition by emptying it, as it stays listed anyway.
     if (entry.readonly || DEFAULT_FIELDS.includes(entry.predicate)) return nothing;
-    return html`<button class="remove" title="Remove this value" @click=${() => this._remove(entry)}>×</button>`;
+    return html`<button class="remove" title="Remove this value" aria-label=${named} @click=${() => this._remove(entry)}>${mark}</button>`;
   }
 
   private _renderHeading() {
@@ -1903,9 +2050,25 @@ export class PropertyPanel extends LitElement {
     `;
   }
 
+  /**
+   * Adding a property: *+ Add property*, which opens a row at the foot of the list — the property picked in the
+   * name's column, its value beside it, *Add* (or Enter in the value) adding it and closing the row, × or Esc
+   * leaving it — and focus back on *+ Add property*, to add the next.
+   */
   private _renderAdd() {
+    if (!this._adding) {
+      return html`<div class="add-bar">
+        <button type="button" class="add-property" @click=${() => this._startAdding()}>+ Add property</button>
+      </div>`;
+    }
     return html`
-      <div class="add-row">
+      <div
+        class="add-row"
+        @keydown=${(e: KeyboardEvent) => {
+          // A picker's open list takes Esc first: closing it does not leave the row.
+          if (e.key === 'Escape') this._stopAdding();
+        }}
+      >
         <property-picker
           .suggest=${() => (this.selectedIri && this.catalog ? this.catalog.suggest(this.selectedIri) : [])}
           .resolve=${(text: string) => this.catalog?.resolve(text)}
@@ -1916,9 +2079,31 @@ export class PropertyPanel extends LitElement {
           }}
         ></property-picker>
         ${this._renderNewValue()}
-        <button class="add" @click=${() => this._add()}>Add</button>
+        <span class="add-actions">
+          <button type="button" class="add" @click=${() => this._add()}>Add</button>
+          <button type="button" class="cancel-add" title="Cancel (Esc)" aria-label="Cancel adding a property" @click=${() => this._stopAdding()}>
+            ×
+          </button>
+        </span>
       </div>
     `;
+  }
+
+  /** Open the row that adds a property, the picker in focus. */
+  private _startAdding(): void {
+    this._adding = true;
+    void this.updateComplete.then(() => this._picker?.focus());
+  }
+
+  /**
+   * Close it — added, or left — focus back on *+ Add property*: once the key that closed it is done, or that key,
+   * reaching the button, would press it and open the row again.
+   */
+  private _stopAdding(): void {
+    this._adding = false;
+    this._pickedPredicate = '';
+    this._newValue = '';
+    setTimeout(() => this.renderRoot.querySelector<HTMLButtonElement>('.add-property')?.focus(), 0);
   }
 
   /**
@@ -1964,7 +2149,11 @@ export class PropertyPanel extends LitElement {
       placeholder="Value"
       .value=${this._newValue}
       @input=${(e: Event) => (this._newValue = (e.target as HTMLInputElement).value)}
-      @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this._add()}
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        this._add();
+      }}
     />`;
   }
 
@@ -2112,7 +2301,8 @@ export class PropertyPanel extends LitElement {
    * A row's name — clicked, it shows the IRIs behind the row — then whether it
    * is required, the value's language when asked for, and ×.
    */
-  private _renderLabel(entry: PropertyEntry, withLanguage = false) {
+  /** A row's name — clicked, its IRIs — marked when required, with its language, and its remove button unless `withRemove` is false. */
+  private _renderLabel(entry: PropertyEntry, withLanguage = false, withRemove = true) {
     const isRequired = entry.minCount !== undefined && entry.minCount > 0;
     const key = rowKey(entry);
     return html`
@@ -2126,7 +2316,7 @@ export class PropertyPanel extends LitElement {
         ${withLanguage && entry.language && entry.language !== NAMES_LANGUAGE
           ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
           : nothing}
-        ${this._renderRemove(entry)}
+        ${withRemove ? this._renderRemove(entry) : nothing}
       </div>
     `;
   }
@@ -3205,84 +3395,93 @@ export class PropertyPanel extends LitElement {
     if (entry.predicate === RDF_TYPE && this.typeChoices && this.typeChoices.length > 0 && entry.value === this.heading?.typeIri) {
       return this._renderTypeChoice(entry, this.typeChoices);
     }
-
-    // A value from the shape's list (`sh:in`).
-    if (entry.choices && !entry.readonly) {
-      const listed = entry.choices.some((c) => c.value === entry.value);
-      return html`
-        <li class=${rowClass}>
-          ${this._renderLabel(entry)}
-          <select
-            class="property-value choice"
-            @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLSelectElement).value)}
-          >
-            ${listed ? nothing : html`<option value=${entry.value} selected>${entry.valueLabel ?? entry.value}</option>`}
-            ${entry.choices.map((c) => html`<option value=${c.value} ?selected=${c.value === entry.value}>${c.label}</option>`)}
-          </select>
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
-    // A link to another resource, read-only: its name.
-    if (entry.isIri && entry.readonly) {
-      return html`
-        <li class=${rowClass}>
-          ${this._renderLabel(entry)}
-          ${this._renderNamed(rowKey(entry), entry.valueLabel ?? entry.value)}
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
-    // A boolean: ticked or not, saved as true/false.
-    if (entry.datatype === XSD_BOOLEAN && !entry.readonly) {
-      return html`
-        <li class=${rowClass}>
-          ${this._renderLabel(entry)}
-          <input
-            class="property-value"
-            type="checkbox"
-            .checked=${live(entry.value === 'true' || entry.value === '1')}
-            @change=${(e: Event) => this._onPropertyChange(entry, String((e.target as HTMLInputElement).checked))}
-          />
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
-    if (this._isTextArea(entry)) {
-      return html`
-        <li class="${rowClass} wide">
-          ${this._renderLabel(entry)}
-          <textarea
-            class="property-value"
-            .value=${live(entry.value)}
-            placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
-            ?readonly=${entry.readonly}
-            @change=${(e: Event) =>
-              this._onPropertyChange(entry, (e.target as HTMLTextAreaElement).value)}
-          ></textarea>
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
+    const kind = this._valueKind(entry);
     return html`
-      <li class=${rowClass}>
-        ${this._renderLabel(entry, true)}
-        <input
+      <li class="${rowClass}${kind === 'textarea' ? ' wide' : ''}">
+        ${this._renderLabel(entry, kind === 'field')} ${this._renderValue(entry)} ${this._renderIris(entry)}
+      </li>
+    `;
+  }
+
+  /** How a row's value is edited: a choice of its listed values, a link by its name, a tick, a text area, or a field. */
+  private _valueKind(entry: PropertyEntry): 'choice' | 'named' | 'boolean' | 'textarea' | 'field' {
+    // A value from the shape's list (`sh:in`).
+    if (entry.choices && !entry.readonly) return 'choice';
+    // A link to another resource, read-only: its name.
+    if (entry.isIri && entry.readonly) return 'named';
+    // A boolean: ticked or not, saved as true/false.
+    if (entry.datatype === XSD_BOOLEAN && !entry.readonly) return 'boolean';
+    if (this._isTextArea(entry)) return 'textarea';
+    return 'field';
+  }
+
+  /** A row's value, edited as its kind says ({@link _valueKind}); a change is `property-change`. */
+  private _renderValue(entry: PropertyEntry) {
+    switch (this._valueKind(entry)) {
+      case 'choice': {
+        const listed = entry.choices!.some((c) => c.value === entry.value);
+        return html`<select
+          class="property-value choice"
+          @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLSelectElement).value)}
+        >
+          ${listed ? nothing : html`<option value=${entry.value} selected>${entry.valueLabel ?? entry.value}</option>`}
+          ${entry.choices!.map((c) => html`<option value=${c.value} ?selected=${c.value === entry.value}>${c.label}</option>`)}
+        </select>`;
+      }
+      case 'named':
+        return this._renderNamed(rowKey(entry), entry.valueLabel ?? entry.value);
+      case 'boolean':
+        return html`<input
+          class="property-value"
+          type="checkbox"
+          .checked=${live(entry.value === 'true' || entry.value === '1')}
+          @change=${(e: Event) => this._onPropertyChange(entry, String((e.target as HTMLInputElement).checked))}
+        />`;
+      case 'textarea':
+        return html`<textarea
+          class="property-value"
+          .value=${live(entry.value)}
+          placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
+          ?readonly=${entry.readonly}
+          @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLTextAreaElement).value)}
+        ></textarea>`;
+      case 'field':
+        return html`<input
           class="property-value ${entry.inherited ? 'inherited' : ''}"
           type=${this._inputType(entry)}
           .value=${live(entry.value)}
           placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
           ?readonly=${entry.readonly}
-          @change=${(e: Event) =>
-            this._onPropertyChange(entry, (e.target as HTMLInputElement).value)}
-        />
-        ${this._renderIris(entry)}
-      </li>
-    `;
+          @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLInputElement).value)}
+        />`;
+    }
+  }
+
+  /**
+   * The Properties tab's list: a row a value — the property's name, once for all its values; the value, edited as
+   * its kind says; and, at the end of the row, a button that removes it, shown when the row is pointed at or in use.
+   */
+  private _renderPropertyList(entries: PropertyEntry[]) {
+    return html`<ul class="property-list compact">
+      ${entries.map((entry, i) => this._renderPropertyRow(entry, i === 0 || entries[i - 1]!.predicate !== entry.predicate))}
+    </ul>`;
+  }
+
+  /** One value of the Properties tab's list; `first`, the first of its property's values, which names it. */
+  private _renderPropertyRow(entry: PropertyEntry, first: boolean) {
+    const kind = this._valueKind(entry);
+    const language =
+      kind === 'field' && entry.language && entry.language !== NAMES_LANGUAGE
+        ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
+        : nothing;
+    return html`<li class="property-row compact-row" data-kind=${kind} data-predicate=${entry.predicate}>
+      ${first
+        ? this._renderLabel(entry, kind === 'field', false)
+        : html`<div class="property-label-continued" title=${`Another value of ${entry.label}`}>${language}</div>`}
+      <div class="compact-value">${this._renderValue(entry)}</div>
+      <div class="compact-remove">${this._renderRemove(entry, true)}</div>
+      ${this._renderIris(entry)}
+    </li>`;
   }
 
   override render() {
@@ -3366,9 +3565,7 @@ export class PropertyPanel extends LitElement {
                 ${this._renderContextNames()} ${this._renderProvenance()}
               </ul>`
             : active === 'properties'
-              ? html`${added.length > 0
-                  ? html`<ul class="property-list">${added.map((entry) => this._renderEntry(entry))}</ul>`
-                  : html`<div class="muted">No properties yet — add one below.</div>`}
+              ? html`${added.length > 0 ? this._renderPropertyList(added) : html`<div class="muted no-properties">No properties yet.</div>`}
                 ${this._renderAdd()}`
               : active === 'analysis'
                 ? this._renderRelationships()

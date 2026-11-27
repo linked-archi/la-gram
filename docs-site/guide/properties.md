@@ -109,9 +109,17 @@ mp:user-9d41… a prov:Person ;
 or relationship, a view, a value of the metamodel's reference data such as a lifecycle stage, or an address
 outside the model — and *Created* and *Modified*, which la-gram keeps as the concept changes
 ([Last changed](#last-changed)). Its relationships are on the [Analysis tab](#analysis-tab), not here, and
-its provenance is not a property. Each value has a × to remove it.
+its provenance is not a property.
 
-The row at the bottom adds one: *Add a property…*, a value, and *Add*.
+The properties are a list, a row for each value: the property's name on the left — once, for a property
+with several values — and the value beside it, edited in place. Click a name for its IRIs. A bin at the end
+of the row removes the value: it shows when the pointer is over the row or the row is in use (on a touch
+screen, always), and is named for what it removes, *Remove Cost: 100*.
+
+*+ Add property*, under the list, opens a row that adds one: the property in the name's column, its value
+beside it, then *Add*. ++enter++ in the value adds it too. Either closes the row and puts the focus back on
+*+ Add property*, to add the next. ++esc++ — once the property list is closed — or × leaves the row without
+adding.
 
 | What | Offers |
 |---|---|
@@ -119,8 +127,8 @@ The row at the bottom adds one: *Add a property…*, a value, and *Add*.
 | the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; for a link, the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; else text (*Value*) |
 
 1. Select "Web shop", and open *Properties*.
-2. In *Add a property…*, type `dcterms:creator` and pick it.
-3. In *Value*, type "Acme platform team", and choose *Add*.
+2. Choose *+ Add property*. In *Add a property…*, type `dcterms:creator` and pick it.
+3. In *Value*, type "Acme platform team", and press ++enter++: *Creator* is listed, and the row closes.
 
 ```turtle
 @prefix dcterms: <http://purl.org/dc/terms/> .

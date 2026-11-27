@@ -669,18 +669,24 @@ describe('the layout and the property panel', () => {
     await until(async () => (await definitions()).length === 0, 'the definition removed');
     expect(await labels()).toContain('Definition');
 
-    // The Properties tab: a plain name typed in the picker is a new property in the model's namespace.
+    // The Properties tab: + Add property opens a row; a plain name typed in its picker is a new property in the
+    // model's namespace; Enter in the value adds it and closes the row, focus back on + Add property.
     await openTab('properties');
+    const addProperty = panel.locator('button.add-property');
     const picker = panel.locator('property-picker input');
     for (const [name, value] of [
       ['owner', 'Team A'],
       ['cost', '100'],
     ]) {
+      await addProperty.click();
       await picker.fill(name);
       await picker.press('Enter');
       await panel.locator('.add-row .new-value').fill(value);
-      await panel.locator('.add-row button.add').click();
+      await panel.locator('.add-row .new-value').press('Enter');
+      await panel.locator('.add-row').waitFor({ state: 'detached' });
     }
+    // Once the key is done: moved while it is handled, the same Enter would press the button.
+    await until(async () => addProperty.evaluate((button) => button.matches(':focus')), 'the focus back on + Add property');
     await until(async () => (await labels()).includes('Cost'), 'the added properties');
     // With the two dates la-gram keeps as the element is edited, shown and saved as any property (Req 9.16).
     expect(await labels()).toEqual(['Cost', 'Created', 'Modified', 'Owner']);
@@ -691,9 +697,17 @@ describe('the layout and the property panel', () => {
       [actor, `${ns}owner`],
     );
     expect(owner).toBe(1);
+    // A row a value: its name, its value, and a bin shown when the row is pointed at.
+    const costRow = panel.locator('.pane li.compact-row', { has: page.locator('.field-name', { hasText: 'Cost' }) });
+    const bin = costRow.locator('button.remove');
+    expect(await bin.evaluate((b) => getComputedStyle(b).opacity)).toBe('0');
+    await costRow.hover();
+    await until(async () => (await bin.evaluate((b) => getComputedStyle(b).opacity)) === '1', 'the bin shown');
+    expect(await bin.getAttribute('aria-label')).toBe('Remove Cost: 100');
     await session.screenshot('workbench-property-tabs');
 
     // The list: what applies to a Business Actor, what the model uses, documentation; More folded; no geometry.
+    await addProperty.click();
     await picker.click();
     const list = panel.locator('property-picker .list');
     await list.waitFor();
@@ -711,9 +725,14 @@ describe('the layout and the property panel', () => {
     expect(nameColor).toBe('rgb(32, 33, 36)');
     expect(curieColor).toBe('rgb(128, 134, 139)');
     await session.screenshot('workbench-property-picker');
+    // Esc closes the list first, then leaves the row.
     await picker.press('Escape');
+    expect(await panel.locator('.add-row').count()).toBe(1);
+    await picker.press('Escape');
+    await panel.locator('.add-row').waitFor({ state: 'detached' });
 
     // A link's value is picked from the model by name — here, the view — and shown by it.
+    await addProperty.click();
     await picker.fill('rdfs:seeAlso');
     await picker.press('Enter');
     const linkValue = panel.locator('.add-row named-picker.link-value input[type="text"]');

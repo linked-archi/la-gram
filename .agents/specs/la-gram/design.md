@@ -1388,6 +1388,13 @@ window.
 
 ### Adding a property
 
+The Properties tab lists a concept's added values a row a value (`_renderPropertyList`): three columns — the
+name, once for a property's values; the value, edited by the same control the information tab uses
+(`_renderValue`, by `_valueKind`); and a bin (`_renderRemove`), its opacity 0 until the row is hovered or has the
+focus, so a list of many values reads as names and values. *+ Add property* (`_adding`) opens the add row on the
+same columns. Adding closes it and puts the focus back on the button — after the key's own events, since a
+focus moved while Enter is being handled lets the same key press the button and open the row again.
+
 The property panel's "Add a property…" field is a picker over
 `model-manager/property-catalog.ts`, which decides what to offer from the loaded
 vocabularies' own `rdfs:domain` declarations (and SHACL shapes) rather than

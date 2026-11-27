@@ -326,6 +326,12 @@ describe('PropertyPanel', () => {
         '_renderContextPictures',
         '_hasContextPictures',
         '_renderFold',
+        '_valueKind',
+        '_renderValue',
+        '_renderPropertyList',
+        '_renderPropertyRow',
+        '_startAdding',
+        '_stopAdding',
         '_renderProvenance',
         '_takesLinks',
         '_renderRelationshipGroup',
@@ -679,11 +685,40 @@ describe('PropertyPanel', () => {
       expect(o).not.toContain('@en');
     });
 
+    it('lists the properties a row a value — the name once for all its values — each with a bin named for what it removes', () => {
+      const entries: PropertyEntry[] = [
+        ...TABBED,
+        { predicate: 'https://example.org/owner', label: 'Owner', value: 'B', readonly: false, custom: true },
+      ];
+      const o = renderPanel({ selectedIri: 'https://example.org/elem1', _entries: entries, _tab: 'properties' });
+      expect(o).toContain('property-list compact');
+      // Cost; Owner, then its second value without the name again.
+      expect(o.match(/class="property-row compact-row"/g)).toHaveLength(3);
+      expect(o.match(/>Owner</g)).toHaveLength(1);
+      expect(o).toContain('property-label-continued');
+      // (Flattened here, a bound attribute has no quotes.)
+      expect(o).toContain('aria-label=Remove Owner: B');
+      expect(o).toContain('<svg viewBox="0 0 16 16"');
+    });
+
+    it('adds a property from + Add property: closed, the button; open, the picker, the value, Add and ×', () => {
+      const base = { selectedIri: 'https://example.org/elem1', _entries: TABBED, _tab: 'properties' };
+      const closed = renderPanel(base);
+      expect(closed).toContain('+ Add property');
+      expect(closed).not.toContain('<property-picker');
+      const open = renderPanel({ ...base, _adding: true });
+      expect(open).not.toContain('+ Add property');
+      expect(open).toContain('<property-picker');
+      expect(open).toContain('class="add"');
+      expect(open).toContain('aria-label="Cancel adding a property"');
+      expect(renderPanel({ ...base, _entries: TABBED.filter((e) => !e.custom) })).toContain('No properties yet.');
+    });
+
     it('picks the value of a link from the model’s concepts, by name; text stays a text field', () => {
       const SEE_ALSO = NAMESPACES.rdfs + 'seeAlso';
       const catalog = { suggest: () => [], resolve: () => undefined, takesLinks: (iri: string) => iri === SEE_ALSO };
       const add = (picked: string) =>
-        renderPanel({ selectedIri: 'https://example.org/elem1', _entries: TABBED, _tab: 'properties', catalog, _pickedPredicate: picked });
+        renderPanel({ selectedIri: 'https://example.org/elem1', _entries: TABBED, _tab: 'properties', catalog, _adding: true, _pickedPredicate: picked });
       expect(add(SEE_ALSO)).toContain('<named-picker');
       expect(add(SEE_ALSO)).toContain('link-value');
       expect(add('https://example.org/owner')).not.toContain('link-value');
@@ -1113,9 +1148,12 @@ describe('a property whose shape lists its values (sh:in), and a boolean', () =>
         _picker: { value: { iri: NAMESPACES.rdfs + 'seeAlso' }, clear: vi.fn(), focus: vi.fn() },
         _linkPicker: { choice, clear: vi.fn() },
         _emit: (_name: string, detail: unknown) => added.push(detail),
+        _stopAdding: vi.fn(),
       };
       (PropertyPanel.prototype as any)._add.call(ctx);
       expect(ctx._linkPicker.clear).toHaveBeenCalled();
+      // Added: the row closes.
+      expect(ctx._stopAdding).toHaveBeenCalled();
     };
     add({ iri: 'https://example.org/m/element-clerk', label: 'Clerk' });
     add({ iri: 'see the wiki', label: 'see the wiki', text: true });
@@ -1134,6 +1172,7 @@ describe('a property whose shape lists its values (sh:in), and a boolean', () =>
         _newValue: value,
         _picker: { value: { iri: predicate }, clear: vi.fn(), focus: vi.fn() },
         _emit: (_name: string, detail: unknown) => added.push(detail),
+        _stopAdding: vi.fn(),
       };
       (PropertyPanel.prototype as any)._add.call(ctx);
     };

@@ -137,6 +137,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] The File menu in sections with icons; *Save as ▸*, a module's submenu (*Git ▸*), *Export view ▸*; a submenu by pointer, click or keyboard (Req 11.12; 2026-11-20) — *workbench.test, git-merge.spec*
 - [x] The canvas toolbar's switches as pictures, taking little room: *Relationship names* ("Tx" over a line between two ends), *Notation only* (a box and a paint drop, struck through while on), *Shapes* (a square, a circle and a triangle, ▸/▾), each named in its tooltip and `aria-label`, pressed while on or open (Req 11.2; 2026-11-27) — *canvas-toolbar.test, workbench.spec*
 - [x] *Names by presentation* and *Pictures by presentation* folded, closed at first, counting what is set; *Pictures by presentation* at the foot of the Image tab, which an element picked in the tree has for it (Req 3.19, 3.20; 2026-11-27) — *property-panel.test, workbench.test, workbench.spec*
+- [x] The Properties tab as a list, a row a value — the name once, the value, a bin on hover — and *+ Add property* opening a row on the same columns, Enter adding and closing it, Esc leaving it (Req 3.6; 2026-11-27) — *property-panel.test, workbench.spec*
 
 ---
 
@@ -495,6 +496,19 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-27 — The Properties tab: a list, and adding from + Add property
+
+- **A list, a row a value** (Req 3.6; design, *Adding a property*). Properties were cards three across, the name
+  above each field and a × at the card's far corner: read across and down, a long value cut to a third of the pane,
+  the × beside the next card. Now the name is on the left — once for a property's values — the value beside it,
+  and a bin at the end of the row, shown when the row is pointed at or in use, named for what it removes
+  (*Remove Cost: 100*). The list keeps to 820 px.
+- **+ Add property** (Req 3.6). The picker, the value and *Add* took two full-width rows whether or not anything was
+  being added. *+ Add property* opens a row on the list's columns; *Add* or Enter adds and closes it, the focus back
+  on *+ Add property*; × or Esc leaves it. The picker's list, in the name's column, is sized to its entries (320 px).
+  *property-panel.test, workbench.test, workbench.spec*
+- **Docs**: *Properties* (*Properties tab*).
 
 ### 2026-11-27 — Names and Pictures by presentation folded; pictures in the Image tab
 
