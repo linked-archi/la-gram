@@ -24,7 +24,13 @@ After them come the format painter (🖌, see [Appearance](appearance.md#format-
 it for the other ways to arrange, the quick actions that align, distribute, size, fit to text and route what is
 selected (see [Tidy a diagram](#tidy-a-diagram)), *Line shape* (a bent line with ▾; see
 [Line shape](#line-shape)), *Order* (two squares with ▾; see [Order](#order)), 🔍 ([Search](#search)), and
-three switches: *Relationship names*, *Notation only* and *Shapes*.
+three switches, each a picture named in its tooltip. A switch that is on is shown pressed, in blue.
+
+| Switch | Picture | Does |
+|---|---|---|
+| *Relationship names* | a name in a box on a line | shows relationships' names on their lines ([Relationship names](#relationship-names)) |
+| *Notation only* | a box and a paint drop, struck through while it is on | draws the notation without the look set in the view ([Notation only](appearance.md#notation-only)) |
+| *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes and shapes, and shows ▾ while it is open ([Shapes](#shapes)) |
 
 1. Click ⬚ in the canvas toolbar.
 2. Drag a rectangle round "Customer" and "Place order": both are selected.
@@ -245,7 +251,7 @@ Drawing a relationship the model already has between the two, but this view does
 
 ## Relationship names {#relationship-names}
 
-The *Relationship names* switch shows each named relationship's name on its line, at its middle, or near
+The *Relationship names* switch (a name in a box on a line) shows each named relationship's name on its line, at its middle, or near
 its source or its target where the line's Appearance tab (or its notation) puts it. It is **off** by
 default, remembered in this browser. A relationship without a name shows nothing.
 
@@ -259,7 +265,8 @@ the line moves. Right-click › *Move name back to its place* undoes that. All u
 
 ## Shapes {#shapes}
 
-The *Shapes* switch opens a second row of figures, drawn with no model element behind them. It is
+The *Shapes* switch (a square, a circle and a triangle) opens a second row of figures, drawn with no model
+element behind them. It is
 **closed** by default, remembered in this browser.
 
 | Figure | Drawn as |

@@ -128,8 +128,8 @@ that presentation.
 
 ## Notation only {#notation-only}
 
-*Notation only*, above the canvas, draws every element and relationship as its notation does, leaving
-out the colours, fonts and lines set in the view. It is **off** by default, remembered in this browser.
+*Notation only* — a box and a paint drop above the canvas, struck through while it is on — draws every element and relationship as
+its notation does, leaving out the colours, fonts and lines set in the view. It is **off** by default, remembered in this browser.
 It changes nothing in the model. While it is on, the Appearance tab says so, and what you set there is
 kept but not drawn. A model converted from Archi, or an ArchiMate Exchange file, keeps its diagrams'
 colours and fonts: *Notation only* shows it as the notation draws it.

@@ -124,9 +124,34 @@ describe('CanvasToolbar', () => {
     expect(buttons().every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
   });
 
+  it('the switches are pictures, each named in its tooltip and to a screen reader, with no words on the toolbar', async () => {
+    await mount();
+    const switches = Array.from(root().querySelectorAll<HTMLButtonElement>('button.switch'));
+    expect(switches.map((b) => b.dataset['switch'])).toEqual(['relationship-names', 'notation-only', 'figures']);
+    expect(switches.map((b) => b.getAttribute('aria-label'))).toEqual(['Relationship names', 'Notation only', 'Shapes']);
+    for (const button of switches) {
+      expect(button.title.startsWith(`${button.getAttribute('aria-label')} — `)).toBe(true);
+      expect(button.querySelector('svg')).not.toBeNull();
+      // Only the Shapes switch's ▸, which says it opens a row.
+      expect(button.textContent?.replace(/[▸▾]/g, '').trim()).toBe('');
+    }
+    // Notation only: a box and a paint drop, struck through while it is on.
+    const notation = switches[1]!;
+    expect(notation.querySelector('line.struck')).toBeNull();
+    toolbar.notationOnly = true;
+    await toolbar.updateComplete;
+    expect([notation.getAttribute('aria-pressed'), notation.querySelector('line.struck') !== null]).toEqual(['true', true]);
+    // The Shapes row open: the switch shows it, pressed and ▾.
+    const shapes = switches[2]!;
+    expect([shapes.getAttribute('aria-expanded'), shapes.textContent?.trim()]).toEqual(['false', '▸']);
+    toolbar.figuresOpen = true;
+    await toolbar.updateComplete;
+    expect([shapes.getAttribute('aria-expanded'), shapes.textContent?.trim()]).toEqual(['true', '▾']);
+  });
+
   it('has a Relationship names switch after the tools: off by default, asking for the other state, pressed as it is told', async () => {
     await mount();
-    expect(namesSwitch().textContent?.trim()).toBe('Relationship names');
+    expect(namesSwitch().getAttribute('aria-label')).toBe('Relationship names');
     expect(namesSwitch().getAttribute('aria-pressed')).toBe('false');
     const asked: boolean[] = [];
     document.body.addEventListener('relationship-names', (e) => asked.push((e as CustomEvent<{ shown: boolean }>).detail.shown));

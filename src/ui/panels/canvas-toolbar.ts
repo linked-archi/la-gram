@@ -114,6 +114,26 @@ const FIT_GLYPHS: Record<SizeDimension, ReturnType<typeof svg>> = {
 };
 const fitGlyph = (dimension: SizeDimension) => glyph(FIT_GLYPHS[dimension]);
 
+/**
+ * The switches' pictures, each named in its tooltip: *Relationship names*, a name on a line; *Shapes*, a square, a
+ * circle and a triangle; *Notation only*, {@link notationOnlyGlyph}.
+ */
+const SWITCH_GLYPHS = {
+  relationshipNames: svg`<path d="M1 8h2.5M12.5 8H15"/><rect x="3.5" y="4.5" width="9" height="7" rx="1"/><path d="M5.5 7h5M5.5 9h3.5"/>`,
+  shapes: svg`<rect x="1.5" y="8.5" width="6" height="6"/><circle cx="11.5" cy="11.5" r="3"/><path d="M8 1.5l3.5 5.5h-7z"/>`,
+} as const;
+
+/**
+ * *Notation only*'s picture: a box and a paint drop — the look set in the view — struck through while it is on, the
+ * look left out; read as "custom colour removed". Drawn on 24 units, its 1.8 stroke the others' 1.2 at 16 px.
+ */
+const notationOnlyGlyph = (on: boolean) => html`<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
+  fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="3" y="9" width="10" height="10" rx="1.5"/>
+  <path d="M17 3s3 3.4 3 5.4a3 3 0 0 1-6 0C14 6.4 17 3 17 3z"/>
+  ${on ? svg`<line class="struck" x1="3" y1="3" x2="21" y2="21"/>` : nothing}
+</svg>`;
+
 /** The quick actions, in groups separated on the toolbar. */
 function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDimension): QuickButton[][] {
   const to = REFERENCE_WORDS[reference];
@@ -170,8 +190,9 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * selected lines a shape — straight, right angles, horizontal or vertical first — disabled until a line
  * is selected (`linesSelected`). Then *Order* (DO-3), whose menu brings the selected elements and figures to the
  * front or forward, or sends them backward or to the back, disabled until one is selected. Then 🔍, which opens the
- * search of the diagram (Req 23.2). Then one switch: *Relationship names*, which shows relationships'
- * names on their lines (off by default; the host remembers it). Pressed is on.
+ * search of the diagram (Req 23.2). Then the switches, each a picture named in its tooltip, so the toolbar takes
+ * little room: *Relationship names*, which shows relationships' names on their lines, and *Notation only*, which
+ * draws the notation without the look set in the view (each off by default; the host remembers them). Pressed is on.
  *
  * Then *Shapes*, which opens a second row: figures drawn with no model element
  * behind them — a group, a sticky note, the core-vis shapes. A figure is pressed
@@ -296,11 +317,11 @@ export class CanvasToolbar extends LitElement {
       background: #dadce0;
     }
 
-    /* A switch, not a tool: labelled in words, as wide as its label. */
-    button.switch {
-      width: auto;
-      padding: 0 8px;
-      font-size: 12px;
+    /* A switch, not a tool: a picture, named in its tooltip; pressed is on. The Shapes row open shows as pressed too. */
+    button.switch[aria-expanded='true'] {
+      background: #1a73e8;
+      border-color: #1a73e8;
+      color: #fff;
     }
 
     .figures {
@@ -712,31 +733,34 @@ export class CanvasToolbar extends LitElement {
           type="button"
           class="switch"
           data-switch="relationship-names"
-          title="Show relationships’ names on their lines"
+          title="Relationship names — show relationships’ names on their lines"
+          aria-label="Relationship names"
           aria-pressed=${this.relationshipNames ? 'true' : 'false'}
           @click=${() => this._onNamesClick()}
         >
-          Relationship names
+          ${glyph(SWITCH_GLYPHS.relationshipNames)}
         </button>
         <button
           type="button"
           class="switch"
           data-switch="notation-only"
-          title="Draw every element and relationship as its notation does, leaving out the colours, fonts and lines set on it in the view"
+          title="Notation only — draw every element and relationship as its notation does, leaving out the colours, fonts and lines set on it in the view"
+          aria-label="Notation only"
           aria-pressed=${this.notationOnly ? 'true' : 'false'}
           @click=${() => this._onNotationOnlyClick()}
         >
-          Notation only
+          ${notationOnlyGlyph(this.notationOnly)}
         </button>
         <button
           type="button"
-          class="switch"
+          class="switch line-shape"
           data-switch="figures"
-          title="Groups, notes and shapes: drawing with no model element behind it"
+          title=${`Shapes — ${this.figuresOpen ? 'close' : 'open'} the row of groups, notes and shapes: drawing with no model element behind it`}
+          aria-label="Shapes"
           aria-expanded=${this.figuresOpen ? 'true' : 'false'}
           @click=${() => this._onFiguresClick()}
         >
-          Shapes ${this.figuresOpen ? '▾' : '▸'}
+          ${glyph(SWITCH_GLYPHS.shapes)}<span class="caret" aria-hidden="true">${this.figuresOpen ? '▾' : '▸'}</span>
         </button>
       </div>
       ${this.figuresOpen
