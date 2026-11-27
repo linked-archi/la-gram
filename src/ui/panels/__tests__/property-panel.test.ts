@@ -324,6 +324,8 @@ describe('PropertyPanel', () => {
         '_renderDerivation',
         '_renderContextNames',
         '_renderContextPictures',
+        '_hasContextPictures',
+        '_renderFold',
         '_renderProvenance',
         '_takesLinks',
         '_renderRelationshipGroup',
@@ -535,6 +537,31 @@ describe('PropertyPanel', () => {
       expect(at('>ID<')).toBeGreaterThan(at('>Appears in views<'));
       expect(at('>ID<')).toBeLessThan(at('>Type<'));
       expect(o).not.toContain('>Cost<');
+    });
+
+    it('an element picked in the tree, presentations loaded: an Image tab with Pictures by presentation alone, folded; a relationship, none', () => {
+      const base = {
+        selectedIri: 'https://example.org/elem1',
+        _entries: TABBED,
+        rdfStore: { getQuads: () => [] },
+        presentationContexts: [
+          { iri: 'https://example.org/pc#Executive', label: 'Executive' },
+          { iri: 'https://example.org/pc#Developer', label: 'Developer' },
+        ],
+        _openFolds: new Set(),
+      };
+      const info = renderPanel({ ...base, heading: { kind: 'Element' } });
+      expect(info).toContain('>Image<');
+      // Its names, folded in its information; its pictures not there.
+      expect(info).toContain('Names by presentation');
+      expect(info).not.toContain('Pictures by presentation');
+      const image = renderPanel({ ...base, heading: { kind: 'Element' }, _tab: 'image' });
+      expect(image).toContain('Pictures by presentation');
+      // Every presentation and the two: none set (rendered flat here, the 0 drops out).
+      expect(image).toContain('of 3 set');
+      // No placement selected: none of its placement's fields.
+      expect(image).not.toContain('image-tab');
+      expect(renderPanel({ ...base, heading: { kind: 'Relationship' } })).not.toContain('>Image<');
     });
 
     it('shows the open tab’s pane only', () => {

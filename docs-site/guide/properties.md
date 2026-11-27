@@ -23,7 +23,7 @@ meta.linked.archi.
 | *Properties* (with a count) | its properties, and adding one |
 | *Analysis* (with a count) | its relationships |
 | *Appears in views* (with a count) | the views it is drawn in |
-| *Appearance*, *Label*, *Figure*, *Image* | how this placement is drawn: [Appearance, labels and pictures](appearance.md) |
+| *Appearance*, *Label*, *Figure*, *Image* | how this placement is drawn: [Appearance, labels and pictures](appearance.md). An element has an *Image* tab when picked in the model tree too, for its [*Pictures by presentation*](appearance.md#element-picture) |
 
 ## Information tab {#information-tab}
 
@@ -37,21 +37,27 @@ The first tab is named after what is selected: *Element information*, *Relations
 | *Model* | the model it is in |
 | *Name* | its name, `skos:prefLabel`, in English |
 | *Definition* | its definition, `skos:definition` (*Add a definition…* while empty) |
-| *Names by presentation* | a name for each presentation context, drawn in its place while that presentation is chosen; empty, its own name is drawn |
-| *Pictures by presentation* | a picture for every presentation, and one for each, by address or *Choose file…* (up to 200 KB); drawn on its placements while that presentation is chosen: inside a box, as the figure of one drawn as its icon, or in the badge ([An element's own picture](appearance.md#element-picture)) |
+| *Names by presentation* | a name for each presentation context, drawn in its place while that presentation is chosen; empty, its own name is drawn. **Folded** ([below](#names-by-presentation)) |
 | *Last changed* | when it was last changed, by whom and with which la-gram, read-only ([below](#last-changed)); a converted model's source, too |
-
-*Names by presentation* and *Pictures by presentation* show when the loaded metamodels define
-presentation contexts. A name for an audience is written as a SKOS-XL `skosxl:altLabel`, its text also a
-`skos:altLabel`; the element's own name stays its `skos:prefLabel`, and `{name}` in a
-[label expression](appearance.md#label-expressions) shows the audience's name. A picture for an audience
-is an `arch:altVisNotation` to a `schema:ImageObject` with its address and its presentation context; the
-picture for every presentation is the element's `arch:prefVisNotation`.
 
 1. Select "Web shop".
 2. In *Definition*, type "Where customers place their orders." and click outside the field.
-3. In *Names by presentation*, beside **Developer / Engineering**, type "shop-web".
-4. Choose *Presentation* › **Developer / Engineering** in the toolbar: the diagram says "shop-web".
+
+### Names by presentation {#names-by-presentation}
+
+*Names by presentation* shows when the loaded metamodels define presentation contexts. It is **folded**:
+its title says how many of the presentations have a name (*Names by presentation 1 of 5 set*); click it
+to open it, and again to fold it. It stays as you leave it, open or folded, from one element to the next,
+until la-gram is opened again. The element's own pictures, by presentation, are at the foot of its
+[*Image* tab](appearance.md#element-picture).
+
+A name for an audience is written as a SKOS-XL `skosxl:altLabel`, its text also a `skos:altLabel`; the
+element's own name stays its `skos:prefLabel`, and `{name}` in a
+[label expression](appearance.md#label-expressions) shows the audience's name.
+
+1. Select "Web shop", and click *Names by presentation* to open it.
+2. Beside **Developer / Engineering**, type "shop-web".
+3. Choose *Presentation* › **Developer / Engineering** in the toolbar: the diagram says "shop-web".
 
 ## Last changed {#last-changed}
 

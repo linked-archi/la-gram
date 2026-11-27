@@ -656,6 +656,9 @@ const ID_ROW = 'id';
 /** The panel's vertical tabs, top to bottom. */
 export type PanelSection = 'info' | 'properties' | 'analysis' | 'views' | 'appearance' | 'label' | 'figure' | 'image';
 
+/** A section folded away until opened: *Names by presentation*, *Pictures by presentation*. */
+type PresentationFold = 'names' | 'pictures';
+
 /** localStorage key of the open tab (kept across selections and reloads). */
 const TAB_KEY = 'la-gram:property-panel-tab';
 
@@ -1256,6 +1259,35 @@ export class PropertyPanel extends LitElement {
     .context-label .muted {
       color: #80868b;
       font-weight: normal;
+    }
+
+    /* Names and Pictures by presentation: folded, their title and how many are set on one line. */
+    .presentation-fold > summary {
+      cursor: pointer;
+      font-weight: 500;
+      font-size: 11px;
+      color: #555;
+      padding: 2px 0;
+    }
+
+    .presentation-fold > summary:hover .fold-title {
+      color: #1a73e8;
+    }
+
+    .presentation-fold[open] > summary {
+      margin-bottom: 4px;
+    }
+
+    .presentation-fold .fold-count {
+      font-weight: normal;
+      color: #80868b;
+    }
+
+    /* At the foot of the Image tab: the element's own pictures, apart from its placement's. */
+    .context-pictures {
+      padding: 6px 12px 10px;
+      max-width: 736px;
+      border-top: 1px solid #f0f0f0;
     }
 
     /* The Label tab: the expression, what it shows, and what it can say. */
@@ -2681,10 +2713,41 @@ export class PropertyPanel extends LitElement {
   }
 
   /**
+   * The folds of *Names by presentation* and *Pictures by presentation* that are
+   * open: closed at first, each kept as it is left while the app is open — so it
+   * stays open from one element to the next — and closed again after a reload.
+   */
+  @state() private _openFolds: ReadonlySet<PresentationFold> = new Set();
+
+  /**
+   * A fold: its title, how many of its rows are set — so what is folded away
+   * is not missed — and, opened, its rows.
+   */
+  private _renderFold(fold: PresentationFold, title: string, hint: string, set: number, of: number, body: unknown) {
+    return html`<details
+      class="presentation-fold"
+      data-fold=${fold}
+      ?open=${this._openFolds.has(fold)}
+      @toggle=${(e: Event) => {
+        const open = (e.target as HTMLDetailsElement).open;
+        if (open === this._openFolds.has(fold)) return;
+        const next = new Set(this._openFolds);
+        if (open) next.add(fold);
+        else next.delete(fold);
+        this._openFolds = next;
+      }}
+    >
+      <summary title=${hint}><span class="fold-title">${title}</span> <span class="muted fold-count">${set} of ${of} set</span></summary>
+      ${body}
+    </details>`;
+  }
+
+  /**
    * *Names by presentation*: what an element or a relationship is called for
    * each presentation context (core 0.5.0's SKOS-XL names), each typed in its
    * own field — empty, it is called by its own name there; the context chosen
-   * now marked. A change is `context-name-change`, for the host to write.
+   * now marked. Folded, closed at first ({@link _renderFold}). A change is
+   * `context-name-change`, for the host to write.
    */
   private _renderContextNames() {
     const kind = this.heading?.kind;
@@ -2695,9 +2758,9 @@ export class PropertyPanel extends LitElement {
     const iri = this.selectedIri;
     const names = contextNamesOf(this.rdfStore, iri);
     const nameFor = (context: string) => (names.find((n) => n.context === context && n.language === 'en') ?? names.find((n) => n.context === context))?.name ?? '';
+    const named = contexts.filter((context) => nameFor(context.iri) !== '').length;
     return html`<li class="property-row wide context-names">
-      <div class="property-label"><span class="field-name" title="What it is called for each audience">Names by presentation</span></div>
-      <ul class="context-name-list">
+      ${this._renderFold('names', 'Names by presentation', 'What it is called for each audience', named, contexts.length, html`<ul class="context-name-list">
         ${contexts.map(
           (context) => html`<li class="context-name" data-context=${context.iri} data-active=${context.iri === this.activeContextIri ? 'true' : nothing}>
             <span class="context-label">${context.label}${context.iri === this.activeContextIri ? html` <span class="muted">(chosen)</span>` : nothing}</span>
@@ -2717,22 +2780,29 @@ export class PropertyPanel extends LitElement {
             />
           </li>`,
         )}
-      </ul>
+      </ul>`)}
     </li>`;
   }
 
+  /** Whether the element shown has *Pictures by presentation*: an element, with presentations loaded. */
+  private _hasContextPictures(): boolean {
+    return this.heading?.kind === 'Element' && !this.heading.figure && (this.presentationContexts ?? []).length > 0 && !!this.rdfStore && !!this.selectedIri;
+  }
+
   /**
-   * *Pictures by presentation*: an element's own picture for every presentation
-   * (`arch:prefVisNotation`) and one for each (`arch:altVisNotation`, core
-   * 0.5.0), each an address typed or a picture file kept in the model —
-   * empty, none. Drawn where a placement of it is drawn as its icon. A change
-   * is `context-picture-change`, for the host to write.
+   * *Pictures by presentation*, at the foot of the Image tab: an element's own
+   * picture for every presentation (`arch:prefVisNotation`) and one for each
+   * (`arch:altVisNotation`, core 0.5.0), each an address typed or a picture
+   * file kept in the model — empty, none. It is the element's, in every view;
+   * the Image tab's other fields are its placement's. Drawn where a placement
+   * of it is drawn as its icon. Folded, closed at first ({@link _renderFold}).
+   * A change is `context-picture-change`, for the host to write.
    */
   private _renderContextPictures() {
+    if (!this._hasContextPictures()) return nothing;
     const contexts = this.presentationContexts ?? [];
-    if (this.heading?.kind !== 'Element' || contexts.length === 0 || !this.rdfStore || !this.selectedIri) return nothing;
     const iri = this.selectedIri;
-    const pictures = picturesOf(this.rdfStore, iri);
+    const pictures = picturesOf(this.rdfStore!, iri);
     const send = (context: string | null, url: string | null) =>
       this.dispatchEvent(
         new CustomEvent<ContextPictureChangeDetail>('context-picture-change', { detail: { elementIri: iri, context, url }, bubbles: true, composed: true }),
@@ -2753,10 +2823,10 @@ export class PropertyPanel extends LitElement {
             @change=${(e: Event) => {
               const typed = (e.target as HTMLInputElement).value.trim();
               if (typed && !imageUri(typed)) {
-                this._imageError = 'An https:// address, or a data:image/… URI.';
+                this._pictureError = 'An https:// address, or a data:image/… URI.';
                 return;
               }
-              this._imageError = '';
+              this._pictureError = '';
               send(context, typed || null);
             }}
           />
@@ -2765,21 +2835,30 @@ export class PropertyPanel extends LitElement {
             Choose file…
           </button>
           <input class="context-picture-file" type="file" accept="image/*" hidden
-            @change=${(e: Event) => this._keepPictureFile(e.target as HTMLInputElement, current, (uri) => send(context, uri))} />
+            @change=${(e: Event) => this._keepPictureFile(e.target as HTMLInputElement, current, (uri) => send(context, uri), 'pictures')} />
         </span>
       </li>`;
     };
-    return html`<li class="property-row wide context-pictures">
-      <div class="property-label"><span class="field-name" title="Its own picture for each audience">Pictures by presentation</span></div>
-      <ul class="context-name-list">
-        ${row(null, 'Every presentation')} ${contexts.map((context) => row(context.iri, context.label))}
-      </ul>
-      ${this._imageError ? html`<div class="image-error" role="alert">${this._imageError}</div>` : nothing}
-    </li>`;
+    const given = [null, ...contexts.map((context) => context.iri)].filter((context) => pictures.some((p) => (p.context ?? null) === context)).length;
+    return html`<div class="context-pictures">
+      ${this._renderFold(
+        'pictures',
+        'Pictures by presentation',
+        "Its element's own picture for each audience, in every view",
+        given,
+        contexts.length + 1,
+        html`<ul class="context-name-list">
+            ${row(null, 'Every presentation')} ${contexts.map((context) => row(context.iri, context.label))}
+          </ul>
+          ${this._pictureError ? html`<div class="image-error" role="alert">${this._pictureError}</div>` : nothing}`,
+      )}
+    </div>`;
   }
 
   /** What was typed as a picture's address and is not one: said under the field, nothing written. */
   @state() private _imageError = '';
+  /** The same, for *Pictures by presentation*, under its own fields. */
+  @state() private _pictureError = '';
 
   /**
    * The scope the Appearance, Figure and Image tabs share — they write the same
@@ -2825,33 +2904,43 @@ export class PropertyPanel extends LitElement {
   /**
    * A picture file chosen with "Choose file…": kept in the model as a
    * `data:` URI — an image, no larger than {@link KEPT_PICTURE_LIMIT} — or
-   * refused, the tab saying why.
+   * refused, said under the fields it was chosen from: the Image tab's own, or
+   * *Pictures by presentation*'s (`where`).
    */
-  private _keepPictureFile(input: HTMLInputElement, current: string | undefined, give: (uri: string) => void): void {
+  private _keepPictureFile(
+    input: HTMLInputElement,
+    current: string | undefined,
+    give: (uri: string) => void,
+    where: 'image' | 'pictures' = 'image',
+  ): void {
+    const say = (message: string) => {
+      if (where === 'pictures') this._pictureError = message;
+      else this._imageError = message;
+    };
     const file = input.files?.[0];
     // Cleared, so choosing the same file again is a change.
     input.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      this._imageError = `${file.name} is not a picture.`;
+      say(`${file.name} is not a picture.`);
       return;
     }
     if (file.size > KEPT_PICTURE_LIMIT) {
-      this._imageError = `${file.name} is over ${KEPT_PICTURE_LIMIT / 1024} KB, too large to keep in the model: put it where it can be linked, and type its address.`;
+      say(`${file.name} is over ${KEPT_PICTURE_LIMIT / 1024} KB, too large to keep in the model: put it where it can be linked, and type its address.`);
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const uri = imageUri(typeof reader.result === 'string' ? reader.result : undefined);
       if (!uri) {
-        this._imageError = `${file.name} could not be read as a picture.`;
+        say(`${file.name} could not be read as a picture.`);
         return;
       }
-      this._imageError = '';
+      say('');
       if (uri !== current) give(uri);
     };
     reader.onerror = () => {
-      this._imageError = `${file.name} could not be read.`;
+      say(`${file.name} could not be read.`);
     };
     reader.readAsDataURL(file);
   }
@@ -3224,7 +3313,8 @@ export class PropertyPanel extends LitElement {
       ...(appearance ? [{ id: 'appearance' as const, title: 'Appearance' }] : []),
       ...(appearance?.label ? [{ id: 'label' as const, title: 'Label' }] : []),
       ...(appearance?.figure ? [{ id: 'figure' as const, title: 'Figure' }] : []),
-      ...(appearance?.image ? [{ id: 'image' as const, title: 'Image' }] : []),
+      // Its placement's picture; and, for an element — picked in the tree too — its own, by presentation.
+      ...(appearance?.image || this._hasContextPictures() ? [{ id: 'image' as const, title: 'Image' }] : []),
     ];
     // A remembered tab this concept does not have (a model has no analysis) falls back.
     const remembered = this._tab ?? 'info';
@@ -3256,8 +3346,9 @@ export class PropertyPanel extends LitElement {
             ? this._renderAppearance(appearance)
             : active === 'figure' && appearance?.figure
               ? this._renderFigureChoices(appearance.figure, appearance.targets.length)
-            : active === 'image' && appearance?.image
-              ? this._renderImage(appearance.image, appearance.targets.length)
+            : active === 'image'
+              ? html`${appearance?.image ? this._renderImage(appearance.image, appearance.targets.length) : nothing}
+                  ${this._renderContextPictures()}`
             : active === 'label' && appearance?.label
               ? this._renderLabelTab(appearance.label, appearance.targets.length)
             : active === 'info' && drawing === 'figure'
@@ -3272,7 +3363,7 @@ export class PropertyPanel extends LitElement {
             ? html`<ul class="property-list">
                 ${this._renderDerivation()} ${this._renderId()} ${leading.map((entry) => this._renderEntry(entry))}
                 ${this._renderReferencedFrom()} ${this.heading?.reference ? this._renderReference(this.heading.reference) : nothing}
-                ${this._renderContextNames()} ${this._renderContextPictures()} ${this._renderProvenance()}
+                ${this._renderContextNames()} ${this._renderProvenance()}
               </ul>`
             : active === 'properties'
               ? html`${added.length > 0

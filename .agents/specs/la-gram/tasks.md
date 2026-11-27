@@ -136,6 +136,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Right-click canvas menu — see Phase 5 (Req 11.9)
 - [x] The File menu in sections with icons; *Save as ▸*, a module's submenu (*Git ▸*), *Export view ▸*; a submenu by pointer, click or keyboard (Req 11.12; 2026-11-20) — *workbench.test, git-merge.spec*
 - [x] The canvas toolbar's switches as pictures, taking little room: *Relationship names* ("Tx" over a line between two ends), *Notation only* (a box and a paint drop, struck through while on), *Shapes* (a square, a circle and a triangle, ▸/▾), each named in its tooltip and `aria-label`, pressed while on or open (Req 11.2; 2026-11-27) — *canvas-toolbar.test, workbench.spec*
+- [x] *Names by presentation* and *Pictures by presentation* folded, closed at first, counting what is set; *Pictures by presentation* at the foot of the Image tab, which an element picked in the tree has for it (Req 3.19, 3.20; 2026-11-27) — *property-panel.test, workbench.test, workbench.spec*
 
 ---
 
@@ -494,6 +495,19 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-27 — Names and Pictures by presentation folded; pictures in the Image tab
+
+- **Folded** (Req 3.19, 3.20). *Names by presentation* and *Pictures by presentation* took a row a presentation
+  context — five or more — in every element's information, whether or not any was used. Each is now a fold, closed
+  at first, its title saying how many are set (*Names by presentation 1 of 5 set*), and kept as it is left from one
+  element to the next until la-gram is opened again (`_openFolds`, `_renderFold`).
+- **Pictures by presentation in the Image tab** (Req 3.20). The element's own pictures sit with its pictures, at the
+  foot of the Image tab, under the placement's; an element picked in the model tree has an Image tab for them
+  (`_hasContextPictures`). Their errors are said under their own fields. *property-panel.test, workbench.test,
+  workbench.spec*
+- **Docs**: *Properties* (*Names by presentation*, its own section; the tabs); *Appearance* (*Image tab*, *An
+  element's own picture*, with its fields); *Models and views* (a name for executives).
 
 ### 2026-11-27 — The canvas toolbar's switches as pictures
 

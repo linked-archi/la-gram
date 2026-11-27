@@ -330,6 +330,8 @@ describe('the workbench', () => {
       ['properties', 'Properties', 'false'],
       ['analysis', 'Analysis', 'false'],
       ['views', 'Appears in views', 'false'],
+      // Its own pictures by presentation, picked in the tree too (no placement's look).
+      ['image', 'Image', 'false'],
     ]);
     expect(root.querySelector('.pane')!.getAttribute('data-tab')).toBe('info');
     expect(root.querySelector('.pane .id-row')).not.toBeNull();
@@ -343,8 +345,13 @@ describe('the workbench', () => {
     expect(stored.get('la-gram:property-panel-tab')).toBe('views');
     expect(document.createElement('property-panel').activeTab).toBe('views');
 
-    // Up / Down move between the tabs.
+    // Up / Down move between the tabs, from the last back to the first.
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="views"]')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    );
+    await ui.propertyPanel.updateComplete;
+    expect(ui.propertyPanel.activeTab).toBe('image');
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="image"]')!.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
     );
     await ui.propertyPanel.updateComplete;
@@ -827,6 +834,14 @@ describe('the workbench', () => {
     await panel.updateComplete;
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="info"]')!.click();
     await panel.updateComplete;
+    // Folded at first, saying how many are set; opened, it stays open from one element to the next.
+    const namesFold = () => root.querySelector<HTMLDetailsElement>('.presentation-fold[data-fold="names"]')!;
+    expect(namesFold().open).toBe(false);
+    expect(namesFold().querySelector('summary')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Names by presentation 0 of 5 set');
+    namesFold().open = true;
+    namesFold().dispatchEvent(new Event('toggle'));
+    await panel.updateComplete;
+    expect(namesFold().open).toBe(true);
     // Every audience the metamodel names, one field each.
     const rows = () => [...root.querySelectorAll('.context-name')];
     expect(rows().map((r) => r.querySelector('.context-label')!.textContent!.trim()).sort()).toEqual([
@@ -845,6 +860,8 @@ describe('the workbench', () => {
     expect(xl).toHaveLength(1);
     expect(store.getQuads(xl[0]!.object as never, DataFactory.namedNode(SKOSXL + 'literalForm') as never)[0]?.object.value).toBe('pgw-svc');
     expect(labelOf(store, a)).toBe('Payment gateway');
+    await panel.updateComplete;
+    expect(namesFold().querySelector('.fold-count')!.textContent).toBe('1 of 5 set');
     // Its own name until developers are chosen; then theirs.
     expect(drawnLines()).toEqual(['Payment gateway']);
     app.setPresentationContext(`${PC}DeveloperContext`);
@@ -955,11 +972,17 @@ describe('the workbench', () => {
     app.setPresentationContext(EXECUTIVE);
     expect(inside()).toBe(FOR_EXECUTIVES);
 
-    // An element's own picture for executives (Pictures by presentation), drawn as its figure there.
+    // An element's own picture for executives (Pictures by presentation, folded at the foot of the Image tab, not in
+    // its information), drawn as its figure there.
     ui.diagramCanvas.selectIris([a]);
     await panel.updateComplete;
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="info"]')!.click();
     await panel.updateComplete;
+    expect(root.querySelector('.context-picture')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="image"]')!.click();
+    await panel.updateComplete;
+    const picturesFold = root.querySelector<HTMLDetailsElement>('.presentation-fold[data-fold="pictures"]')!;
+    expect([picturesFold.open, root.querySelector('.image-tab ~ .context-pictures') !== null]).toEqual([false, true]);
     expect([...root.querySelectorAll('.context-picture')].map((r) => r.getAttribute('data-context'))).toContain('every');
     const pictureField = root.querySelector<HTMLInputElement>(`.context-picture[data-context="${EXECUTIVE}"] input.property-value`)!;
     pictureField.value = CARD;
@@ -1005,8 +1028,6 @@ describe('the workbench', () => {
     ).toEqual([]);
     // Followed, not copied: a new picture for executives is what the badge shows.
     const CARD_2 = 'https://example.org/pictures/card-payments-2.png';
-    root.querySelector<HTMLButtonElement>('.vtab[data-tab="info"]')!.click();
-    await panel.updateComplete;
     const newPicture = root.querySelector<HTMLInputElement>(`.context-picture[data-context="${EXECUTIVE}"] input.property-value`)!;
     newPicture.value = CARD_2;
     newPicture.dispatchEvent(new Event('change'));

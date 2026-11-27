@@ -2369,7 +2369,10 @@ context, linked by `skosxl:altLabel`, its text also a `skos:altLabel`). The
 property panel lists the loaded metamodels' presentation contexts
 (`presentationContexts`, set with the toolbar's; the chosen one,
 `activeContextIri`, marked) as *Names by presentation* in the information tab
-of an element or a relationship (`_renderContextNames`), each a field;
+of an element or a relationship (`_renderContextNames`), each a field, in a
+`<details>` fold (`_renderFold`) whose summary counts the names set; which folds
+are open is the panel's state (`_openFolds`), so it outlives a selection and not
+a reload;
 `skosxl:altLabel` is a hidden field there (`HIDDEN_FIELDS`). A change is
 `context-name-change` (`ContextNameChangeDetail`); `mount-ui` applies
 `contextNameChange` in `changeProperties` — one undoable step — and redraws the
@@ -2423,7 +2426,12 @@ tabs to every presentation), its changes an `appearance-change` with
 `context`, or — for every presentation with one chosen — `clearContext`
 (`IMAGE_SCOPE_KEYS` taken away from the chosen presentation's style); the
 Figure tab sends `clearContext` for the figure keys. `mount-ui` writes both in
-one `recordChange`. *Pictures by presentation* (`_renderContextPictures`) sends
+one `recordChange`. *Pictures by presentation* (`_renderContextPictures`), folded
+as the names are, sits at the foot of the Image tab: the element's pictures beside
+its placement's, though they are model data and the rest of the tab the view's.
+The tab is offered for an element whenever it has them (`_hasContextPictures`) —
+picked in the tree, with no look to show, it holds them alone — and its address
+errors are its own (`_pictureError`), apart from the tab's. It sends
 `context-picture-change`, applied with `pictureChange` in `changeProperties`;
 `usedImages` adds the model's elements' pictures. The cascade (`ownedQuads`)
 takes an element's pictures and every style of a node or a link.

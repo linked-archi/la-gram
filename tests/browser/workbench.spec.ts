@@ -571,10 +571,16 @@ describe('the layout and the property panel', () => {
       'Properties',
       'Analysis',
       'Appears in views',
+      // Its own pictures by presentation, picked in the tree too.
+      'Image',
     ]);
-    // Its name and its picture for each audience (the metamodel's presentation contexts), then when it was last
-    // changed, by whom and with which la-gram — read-only (Req 9.16) — by their first words.
-    expect(await labels()).toEqual(['ID', 'Type', 'Model', 'Name', 'Definition', 'Names', 'Pictures', 'Last']);
+    // Its fields, then when it was last changed, by whom and with which la-gram — read-only (Req 9.16) — by their
+    // first words; its names for each audience (the metamodel's presentation contexts) folded between them.
+    expect(await labels()).toEqual(['ID', 'Type', 'Model', 'Name', 'Definition', 'Last']);
+    const namesFold = panel.locator('.presentation-fold[data-fold="names"]');
+    expect((await namesFold.locator('summary').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^Names by presentation 0 of \d+ set$/);
+    expect(await namesFold.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(false);
+    expect(await panel.locator('.pane .context-name').first().isVisible()).toBe(false);
     const changed = panel.locator('.pane [data-provenance="changed"]');
     expect(await changed.innerText()).toMatch(/^\d{1,2} \w{3} \d{4}, \d\d:\d\d · with la-gram \d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/);
     expect(await panel.locator('.pane li.provenance-row input, .pane li.provenance-row textarea').count()).toBe(0);
@@ -3318,7 +3324,13 @@ describe('the Appearance tab', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32"><rect width="48" height="32" rx="6" fill="#e37400"/></svg>';
     const panel = page.locator('property-panel');
     await page.evaluate((element) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([element]), iri);
-    await panel.locator('.vtab[data-tab="info"]').click();
+    // At the foot of the Image tab, folded: opened to give the picture.
+    await panel.locator('.vtab[data-tab="image"]').click();
+    const fold = panel.locator('.presentation-fold[data-fold="pictures"]');
+    expect(await fold.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(false);
+    await fold.locator('summary').click();
+    await panel.locator(`.context-picture[data-context="${PC}ExecutiveContext"]`).waitFor({ state: 'visible' });
+    await session.screenshot('properties-pictures-by-presentation');
     await panel
       .locator(`.context-picture[data-context="${PC}ExecutiveContext"] .context-picture-file`)
       .setInputFiles({ name: 'card.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });

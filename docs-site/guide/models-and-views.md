@@ -206,11 +206,12 @@ ArchiMate 4.0 has *Governance / Compliance*, *Operations / Infrastructure*, *Dev
 
 Choosing one draws the view for that audience: in its notation set, with the names, labels and pictures
 given for it ([Appearance, labels and pictures](appearance.md#per-presentation), and *Names by
-presentation* in [Properties](properties.md#information-tab)). It changes how the model is drawn, not the
+presentation* in [Properties](properties.md#names-by-presentation)). It changes how the model is drawn, not the
 model. The choice lasts for the session: la-gram starts with **Default notation**.
 
 1. In the example, choose *Presentation* › **Executive / C-Level**.
-2. Give "Web shop" a name for executives in the Properties tab's *Names by presentation*, "Online shop".
+2. Give "Web shop" a name for executives in the Properties tab's *Names by presentation* (click it to
+   open it), "Online shop".
    The diagram shows it at once.
 3. Choose **Default notation**: "Web shop" again.
 
