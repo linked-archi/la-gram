@@ -6,3 +6,11 @@ adoption and UI. Apply starts from the exported quads of this session, with exac
 
 The parent presents Apply & close and Cancel. It applies the edit against the captured draft and records one
 undo step. The workbench keeps the editing gestures and history it already runs.
+
+The host sends both the model's declarations and the resolved metamodel IRIs. A manifest URL can name the
+same metamodel as its subject. The workbench resolves the declarations using the supplied asset documents
+and compares the loaded identities to the host's. The original declarations stay in the model RDF.
+
+Serve the packaged site under the same origin as the workspace. The child uses a private model store,
+in-memory checkpoints and the native TriG download. The parent is responsible for applying and saving.
+Apply keeps the session open while la-gram has a dialog or a running operation.

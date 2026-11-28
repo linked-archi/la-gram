@@ -21,7 +21,8 @@ async function startSession(input: SessionOpen, port: MessagePort): Promise<void
       validationDelayMs: 300,
     });
     const loaded = new Set(app.loadedMetamodels().map(metamodel => metamodel.metamodelIri));
-    if (input.metamodels.some(iri => !loaded.has(iri))) {
+    const expected = new Set(input.loadedMetamodels);
+    if (loaded.size !== expected.size || [...expected].some(iri => !loaded.has(iri))) {
       throw new Error('The session could not load the draft’s pinned metamodels.');
     }
     const quads = decodeQuads(input.quads);
@@ -38,6 +39,10 @@ async function startSession(input: SessionOpen, port: MessagePort): Promise<void
       if (event.data?.type !== 'collect') return;
       if (document.querySelector('.la-dialog')) {
         send({ type: 'error', message: 'Finish the open la-gram dialog before applying the session.' });
+        return;
+      }
+      if (document.querySelector('.la-busy')) {
+        send({ type: 'error', message: 'Wait for la-gram to finish the current operation before applying the session.' });
         return;
       }
       const modelIri = app.session.modelIri;

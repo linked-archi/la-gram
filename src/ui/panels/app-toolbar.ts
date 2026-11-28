@@ -1015,7 +1015,7 @@ export class AppToolbar extends LitElement {
       >
         { }<span class="toggle-name"> RDF</span>
       </button>
-      ${this._collab()}
+      ${this.editingSession ? nothing : this._collab()}
     `;
   }
 }

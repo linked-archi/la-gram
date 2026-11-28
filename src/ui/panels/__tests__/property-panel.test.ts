@@ -301,6 +301,11 @@ describe('PropertyPanel', () => {
         _addingValueTo: '',
         _renameEverywhere: '',
         _owners: new Map(),
+        _suggestOutside: true,
+        _listIris: false,
+        _filter: '',
+        _curies: new Map(),
+        _newLanguage: '',
         ...overrides,
       };
       // Bind methods from prototype
@@ -372,6 +377,26 @@ describe('PropertyPanel', () => {
         '_renderRename',
         '_ownersOf',
         '_takeProposed',
+        '_notPresent',
+        '_outsideElsewhere',
+        '_setSuggestOutside',
+        '_renderPropertiesTab',
+        '_renderListBar',
+        '_filtered',
+        '_filterWords',
+        '_suggestionMatches',
+        '_curieOf',
+        '_setListIris',
+        '_proposalGroup',
+        '_ownFindings',
+        '_findingsOf',
+        '_findingsElsewhere',
+        '_renderFindings',
+        '_renderFindingsElsewhere',
+        '_languageApplies',
+        '_defaultLanguage',
+        '_languageOptions',
+        '_renderLanguageField',
       ]) {
         if (typeof (PropertyPanel.prototype as any)[m] === 'function') {
           ctx[m] = (PropertyPanel.prototype as any)[m].bind(ctx);
@@ -828,6 +853,59 @@ describe('PropertyPanel', () => {
       });
     });
 
+    describe('a text value’s language (Req 3.33)', () => {
+      const NOTE = NAMESPACES.skos + 'note';
+      const COST = 'https://example.org/m/cost';
+      const SEE_ALSO = NAMESPACES.rdfs + 'seeAlso';
+      const ELEMENT = 'https://example.org/elem1';
+      const entries: PropertyEntry[] = [...TABBED, { predicate: NOTE, label: 'Note', value: 'Alt', language: 'de', readonly: false, custom: true }];
+      const base = {
+        selectedIri: ELEMENT,
+        _entries: entries,
+        _tab: 'properties',
+        catalog: { suggest: () => [], resolve: () => undefined, takesLinks: (iri: string) => iri === SEE_ALSO },
+        updateComplete: Promise.resolve(true),
+      };
+
+      it('is asked beside a text value added: the language the concept’s values have, else English for documentation, else none', () => {
+        const ctx = makeCtx(base);
+        expect(ctx._languageApplies(NOTE)).toBe(true);
+        expect(ctx._languageApplies(COST)).toBe(true);
+        expect(ctx._languageApplies(customKey('Owner'))).toBe(false); // plain text
+        expect(ctx._languageApplies(SEE_ALSO)).toBe(false); // a link
+        expect(ctx._languageApplies(NAMESPACES.dcterms + 'created')).toBe(false); // a date la-gram keeps
+        expect(ctx._defaultLanguage(NOTE)).toBe('de');
+        expect(ctx._defaultLanguage(NAMESPACES.skos + 'example')).toBe('en');
+        expect(ctx._defaultLanguage(COST)).toBe('');
+        const o = renderPanel({ ...base, _adding: true, _pickedPredicate: NOTE, _newLanguage: 'de' });
+        expect(o).toMatch(/class="value-language">[\s\S]*?class="property-value new-value"[\s\S]*?class="new-language"\s+list="value-languages"/);
+        expect(o).toMatch(/<option value=de label=German><\/option>/);
+        expect(renderPanel({ ...base, _adding: true, _pickedPredicate: SEE_ALSO })).not.toContain('class="new-language"');
+      });
+
+      it('is written with the text typed: a tag, or none; what is no tag is refused, the language field in focus', () => {
+        const add = (language: string) => {
+          const ctx = makeCtx({
+            ...base,
+            _adding: true,
+            _pickedPredicate: NOTE,
+            _picker: { value: { iri: NOTE }, clear: vi.fn(), focus: vi.fn() },
+            _newValue: 'Notiz',
+            _newLanguage: language,
+            renderRoot: { querySelectorAll: () => [], querySelector: vi.fn(() => null) },
+          });
+          ctx._add();
+          return ctx;
+        };
+        const detail = (ctx: any) => (ctx.dispatchEvent.mock.calls.at(-1)?.[0] as CustomEvent | undefined)?.detail;
+        expect(detail(add('de-CH'))).toEqual({ elementIri: ELEMENT, predicate: NOTE, value: 'Notiz', language: 'de-CH' });
+        expect(detail(add(''))).toEqual({ elementIri: ELEMENT, predicate: NOTE, value: 'Notiz', language: '' });
+        const refused = add('not a tag');
+        expect(refused.dispatchEvent).not.toHaveBeenCalled();
+        expect(refused.renderRoot.querySelector).toHaveBeenCalledWith('.new-language');
+      });
+    });
+
     it('adds a property from + Add property: closed, the button; open, the picker, the value, Add and ×', () => {
       const base = { selectedIri: 'https://example.org/elem1', _entries: TABBED, _tab: 'properties' };
       const closed = renderPanel(base);
@@ -901,6 +979,78 @@ describe('PropertyPanel', () => {
           ['Tier', '1'],
           ['Cost', '10'],
         ]);
+      });
+
+      it('shows each property’s prefixed name under its name with Show IRIs (Req 3.30)', async () => {
+        const curie = (iri: string) => (iri === 'https://example.org/m/cost' ? 'm:cost' : iri === CUSTOM ? 'schema:additionalProperty' : iri);
+        const ctx = await loaded({ catalog: { suggest: () => [], resolve: () => undefined, curie } });
+        const off = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(off).toMatch(/class="list-iris"[\s\S]*?\/>Show\s+IRIs<\/label/);
+        expect(off).not.toContain('class="curie"');
+        ctx._setListIris(true);
+        expect(ctx._listIris).toBe(true);
+        const on = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(on).toMatch(/<div class="label-cell">[\s\S]*?<div class="curie" title=https:\/\/example.org\/m\/cost>m:cost<\/div>/);
+        // Once for a property, with its first value: Owner's two values, one name.
+        expect(on.match(/>schema:additionalProperty<\/div>/g)).toHaveLength(2);
+        ctx._setListIris(false);
+      });
+
+      it('filters the list by name, IRI or value, a property with all its values; Esc empties it (Req 3.31)', async () => {
+        const curie = (iri: string) => (iri === 'https://example.org/m/cost' ? 'm:cost' : iri === CUSTOM ? 'schema:additionalProperty' : iri);
+        const ctx = await loaded({ catalog: { suggest: () => [], resolve: () => undefined, curie } });
+        const added = () => ctx._entries.filter((e: PropertyEntry) => e.custom);
+        const left = (filter: string) => {
+          ctx._filter = filter;
+          return ctx._filtered(added()).map((e: PropertyEntry) => `${e.label}=${e.value}`);
+        };
+        // A value: its property, both values.
+        expect(left('team b')).toEqual(['Owner=Team A', 'Owner=Team B']);
+        expect(left('m:cost')).toEqual(['Cost=10']);
+        expect(left('TIER')).toEqual(['Tier=1']);
+        expect(left('schema')).toEqual(['Owner=Team A', 'Owner=Team B', 'Tier=1']);
+        ctx._filter = 'owner';
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toContain('<span class="muted filter-count">1 of 3</span>');
+        expect(o).not.toContain(`data-predicate=https://example.org/m/cost`);
+        ctx._filter = 'nothing like it';
+        expect(flat((PropertyPanel.prototype as any).render.call(ctx))).toContain('No property matches “nothing like it”.');
+        ctx._filter = '';
+        expect(left('')).toHaveLength(4);
+      });
+
+      it('shows the concept’s findings under the rows they are about, and the rest at the top (Req 3.32)', async () => {
+        const nn = (value: string) => ({ termType: 'NamedNode', value });
+        const finding = (focus: string, path: string | undefined, severity: string, message: string) => ({
+          focusNode: nn(focus),
+          resultPath: path === undefined ? { termType: 'BlankNode', value: 'b0' } : nn(path),
+          sourceShape: nn('https://example.org/shapes#S'),
+          severity,
+          message,
+        });
+        const findings = [
+          finding(E, 'https://example.org/m/cost', 'Violation', 'Cost must be a number.'),
+          finding(E, 'https://example.org/m/cost', 'Warning', 'Cost is usually under 100.'),
+          finding(E, 'https://example.org/lang#criticality', 'Violation', 'Criticality is required.'),
+          finding(E, undefined, 'Info', 'The component is not in any view.'),
+          finding(E, CUSTOM, 'Warning', 'A pair has no name.'),
+          finding('https://example.org/m/element/other', 'https://example.org/m/cost', 'Violation', 'Another concept’s.'),
+        ];
+        const ctx = await loaded({ findings });
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        // Under Cost's row, both, each by its severity.
+        const cost = o.slice(o.indexOf('data-predicate=https://example.org/m/cost'), o.indexOf('data-predicate=https://schema.org/additionalProperty'));
+        expect(cost).toMatch(/class="finding violation" title=Violation>[\s\S]*?✖[\s\S]*?Cost must be a number\./);
+        expect(cost).toMatch(/class="finding warning" title=Warning>[\s\S]*?⚠[\s\S]*?Cost is usually under 100\./);
+        // At the top: a property it has no value of, by its name; the concept as a whole; a pair's, which no row is.
+        const top = o.slice(o.indexOf('findings-elsewhere'), o.indexOf('class="list-bar"'));
+        expect(top).toMatch(/<span class="finding-property">Criticality<\/span><span class="finding-message">Criticality is required\.<\/span>/);
+        expect(top).toContain('The component is not in any view.');
+        expect(top).toContain('A pair has no name.');
+        expect(o).not.toContain('Another concept’s.');
+        // Nothing to say: no block.
+        ctx.findings = [];
+        expect(flat((PropertyPanel.prototype as any).render.call(ctx))).not.toContain('findings-elsewhere');
       });
 
       it('edits, removes and adds through the pair, as plain text', async () => {
@@ -1053,6 +1203,47 @@ describe('PropertyPanel', () => {
         catalog,
         heading: { kind: 'Element', typeLabel: 'Application Component' },
       };
+
+      it('lists what the model uses from vocabularies not loaded for every type, after the rest, unless switched off (Req 3.24)', () => {
+        const about = suggestion('https://schema.org/about', 'About', 'model', { outside: true });
+        const keywords = suggestion('https://schema.org/keywords', 'Keywords', 'model', { outside: true, usage: { count: 1, of: 4 } });
+        const withOutside = { ...catalog, suggest: () => [...SUGGESTIONS, about, keywords] };
+        const names = (o: string) => [...o.matchAll(/suggested-row[^"]*"\s+data-predicate=(\S+?) data-key=/g)].map((m) => m[1]);
+        const on = renderPanel({ ...base, catalog: withOutside, _openFolds: new Set(['suggested']) });
+        // About, which no Application Component has, last; Keywords, which one has, among the used.
+        expect(names(on)).toEqual([
+          `${EX}criticality`,
+          `${EX}version`,
+          `${EX}lifecycle`,
+          `${M}steward`,
+          NAMESPACES.skos + 'note',
+          'https://schema.org/keywords',
+          'https://schema.org/about',
+        ]);
+        expect(on).toMatch(/class="suggest-outside"[\s\S]*?\/>From vocabularies not loaded, used on other types \(1\)<\/label/);
+        expect(on).toMatch(/data-predicate=https:\/\/schema.org\/about[\s\S]*?<span class="usage">on other types<\/span>/);
+        // Off: only what the type declares and what others of the type have; the switch stays, to turn it on again.
+        const off = renderPanel({ ...base, catalog: withOutside, _suggestOutside: false, _openFolds: new Set(['suggested']) });
+        expect(names(off)).not.toContain('https://schema.org/about');
+        expect(names(off)).toContain('https://schema.org/keywords');
+        expect(off).toContain('From vocabularies not loaded, used on other types (1)');
+        // None from outside: no switch.
+        expect(renderPanel({ ...base, _openFolds: new Set(['suggested']) })).not.toContain('suggest-outside');
+      });
+
+      it('proposes, for a property from outside none of the type has, what the model has, under Used in this model', () => {
+        const keywords = suggestion('https://schema.org/keywords', 'Keywords', 'model', {
+          outside: true,
+          valuesInModel: true,
+          values: [{ value: 'payments', count: 2 }],
+        });
+        const ctx = makeCtx({ ...base, catalog: { ...catalog, suggest: () => [...SUGGESTIONS, keywords] } });
+        expect(ctx._proposedOptions('https://schema.org/keywords')).toEqual([
+          { iri: 'payments', label: 'payments', text: true, groupLabel: 'Used in this model', note: 'on 2' },
+        ]);
+        // The type's own, as before.
+        expect(ctx._proposedOptions(NAMESPACES.skos + 'note')[0]).toMatchObject({ groupLabel: 'Used for Application Component', note: 'on 2 of 4' });
+      });
 
       it('lists, under the list, what the type declares and what others of its type have — not what it has; required first, then the type’s, then the most used', () => {
         const o = renderPanel({ ...base, _openFolds: new Set(['suggested']) });

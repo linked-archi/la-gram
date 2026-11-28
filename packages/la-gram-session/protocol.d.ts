@@ -7,6 +7,7 @@ export interface SessionOpen {
   viewIri: string;
   quads: EncodedQuad[];
   metamodels: string[];
+  loadedMetamodels: string[];
   assets: Array<[string, AssetDocument]>;
   language: string;
 }

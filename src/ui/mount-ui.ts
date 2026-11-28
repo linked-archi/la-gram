@@ -1377,9 +1377,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         ? DataFactory.literal(d.value, d.language)
         : d.datatype
           ? DataFactory.literal(d.value, DataFactory.namedNode(d.datatype))
-          : DataFactory.literal(
+          : // A language chosen as none (`''`, Req 3.33) is none; unsaid, documentation text is English.
+            DataFactory.literal(
               d.value,
-              d.predicate.startsWith(NAMESPACES.skos) || d.predicate.startsWith(NAMESPACES.dcterms) ? 'en' : undefined,
+              d.language === undefined && (d.predicate.startsWith(NAMESPACES.skos) || d.predicate.startsWith(NAMESPACES.dcterms)) ? 'en' : undefined,
             )) as unknown as Term;
 
   /** The element's own values of a property (not the metamodel's), matching `value` and, when given, `language`. */
@@ -3861,6 +3862,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.conforms = detail?.conforms ?? true;
     validationPanel.results = results;
     validationPanel.validating = false;
+    // The selected concept's show on its properties' rows (Req 3.32).
+    propertyPanel.findings = results;
     // The violations show on the Validation tab, which may not be the open one.
     scopeValidation();
     markViolations();
@@ -4016,6 +4019,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       validationPanel.results = [];
       validationPanel.conforms = true;
       validationPanel.validating = true;
+      propertyPanel.findings = [];
     }
     // The model checks were the last model's; its languages' are offered.
     validationPanel.checks = undefined;

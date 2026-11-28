@@ -55,6 +55,7 @@ export function suggestionSentence(s: PropertySuggestion, type: string): string 
   const parts = [
     s.required ? `Required: the metamodel's shape for ${type} asks for a value.` : '',
     s.usage ? `${s.usage.count} of the ${s.usage.of} of type ${type} in this model ${s.usage.count === 1 ? 'has' : 'have'} it.` : '',
+    s.outside && !s.usage ? `Concepts of other types in this model have it; its vocabulary is not loaded, so it may apply to ${type} too.` : '',
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : undefined;
 }

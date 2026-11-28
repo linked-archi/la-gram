@@ -89,6 +89,8 @@ Each is off until you switch it on.
 |---|---|---|
 | `la-gram:property-panel-tab` | the property panel's open tab | **the first** |
 | `la-gram:property-panel-relationships-open` | whether the *Relationships* group of the *Properties* tab is open | **folded** |
+| `la-gram:property-list-iris` | whether the Properties tab shows each property's prefixed name under its name ([*Show IRIs*](../guide/properties.md#filter)): `true` once switched on | **off** |
+| `la-gram:suggest-outside` | whether [*Suggested for ‹type›*](../guide/properties.md#suggested) lists properties from vocabularies that are not loaded, used on other types: `false` once switched off, `true` once switched on again | **on** |
 | `la-gram:explorer-grouping` | the model tree by `folders` or by `types` | **`folders`** |
 | `la-gram:rdf-scope` | the RDF panel's scope | **View** |
 | `la-gram:validation-scope` | the Validation tab's scope | **View** |

@@ -1434,10 +1434,18 @@ the row now in the place of the one added (`_addSuggested`). A row's *Add* (`.ad
 bin is) runs `_addSuggestedFrom`, which commits what the row's control holds as Enter would: a field's text, a
 picker's `choice` — through `_takeProposed` for one of values proposed, as a link for a link's — and with nothing
 in it focuses the control. A link's picker commits nothing when the focus leaves it, so its typed address is added
-by *Add* or Enter.
+by *Add* or Enter. A property from a vocabulary that is not loaded, once the model links by it (`schema:about`), is
+the catalog's under *Used in this model*, counted as any, and `takesLinks` says it is a link (the kernel's KD-13): the
+fold offers it on the next concept of the type with what others link to first. The catalog marks it `outside`, as it
+marks any property from a vocabulary that is not loaded, so `_suggested` lists it for every type too, after the rest,
+while `_suggestOutside` is on — a switch above the rows (`.suggest-outside`), remembered under
+`la-gram:suggest-outside` (`storedOutside`). `_outsideElsewhere` counts what it adds; the fold is shown while that is
+not none, even when it would list nothing, so that the switch can be turned on again.
 
 **Values proposed** (Req 3.25, DD-51). `_proposals` is the suggestion's `values` less the concept's own of the
-property (same text, and the same language, or both IRIs). For a text value (`_inputType` is `text`), the control
+property (same text, and the same language, or both IRIs). A suggestion with `valuesInModel` — from outside, none
+of the type has it (the kernel's KD-13) — has the model's values: `_proposalGroup` heads them *Used in this model*,
+and `_proposalNote`, with no `usage`, says *on 1*. For a text value (`_inputType` is `text`), the control
 is a `named-picker.proposed-value`: `_proposedOptions` makes each an entry with `text`, the group *Used for
 ‹type›*, a `note` (`_proposalNote`, *on 3 of 4*) and a language named as `detail`; its `iri` is `proposalKey` —
 the text, with `@lang` or `^^datatype` when it has one — so that typed text equal to a plain value is not offered
@@ -1464,7 +1472,8 @@ after the key, as `_stopAdding` does: on the group's *+ Add a value*, or, none, 
 
 **A property's datatype** (Req 3.27, DD-53). `_datatypeOf` is the shape's `sh:datatype`, else the catalog's
 `datatypeOf` (the range). It decides `_addChoices` (true and false for a boolean), the empty value's input type,
-`_takesLinks` (a datatype is not a link) and what `_emitAdd` writes. `_loadProperties` gives a listed custom
+`_takesLinks` (a datatype is not a link) and what `_emitAdd` writes. A listed boolean's checkbox is not a field's
+full width, which would draw it in its middle: `input.property-value[type='checkbox']` starts its cell. `_loadProperties` gives a listed custom
 literal its range's datatype when no shape gives one, so a boolean is a checkbox. `buildPropertyEntries` keeps a
 literal's own datatype as `valueDatatype` (not `xsd:string`), which `_onPropertyChange` writes when the entry has
 no `datatype`.
@@ -1497,6 +1506,35 @@ when the row is no longer listed — the focus leaving a row renamed already. `m
 `changeProperties`: one undoable step for every value, on every concept. The renamed pairs keep their IRIs, so the
 row's details stay open (`_shownIris` is keyed by the pair). *Only here* is the default because each value in the
 panel is the selected concept's, as an edit is.
+
+**The list's bar: Show IRIs and the filter** (Req 3.30–3.31). `_renderPropertiesTab` draws, above the list, the
+bar (`_renderListBar`) while there are properties or suggestions. *Show IRIs* (`_listIris`, stored under
+`la-gram:property-list-iris`) wraps a row's label in a `.label-cell` with its prefixed name under it (`_curieOf`, the
+catalog's `curie`, cached per listing in `_curies`, which `_loadProperties` fills as it sorts): outside the label's
+flex row, so a long name still ends in "…" rather than wrapping. The filter (`_filter`, emptied for another
+selection) is words, each to be found, ignoring case. `_filtered` keeps a property's every value when its name, IRI,
+prefixed name, custom name or any value has them, so a group keeps its rule and its count; `_suggestionMatches`
+filters *Suggested for ‹type›* by name and IRI.
+
+**Findings on the properties** (Req 3.32). `mount-ui` gives the panel the App's SHACL results as the Validation tab
+gets them (`findings`, on `validation-updated`, emptied while another model's are pending). `_ownFindings` keeps the
+selected concept's; `findingPath` is the result's path when it is an IRI (a path written inline is a blank node,
+no row). `_renderEntry` (the information tab) and the first row of a property in the list (`_renderPropertyRow`)
+render `_findingsOf` their predicate under them, in the grid's value columns; a custom property's rows do not, as all
+are `schema:additionalProperty`. `_findingsElsewhere` — no row's path: a value missing, the concept as a whole, a
+pair's — heads the Properties tab, each by `fieldName` of its path. The findings are the Validation tab's, so they
+follow each validation run, a direct write to the store only once the App schedules one.
+
+**A text value's language** (Req 3.33). `_languageApplies` is true for a predicate added as text: no custom key, no
+`_addChoices`, no `_takesLinks`, no datatype or `rdf:langString`, not a date la-gram keeps. `_renderNewValue` then
+wraps the value in `.value-language` with `_renderLanguageField`: an input bound to `_newLanguage` with a `pattern`
+(BCP 47's shape) and a `datalist` (`_languageOptions`: common tags, `navigator.languages`, the concept's values'). The
+property chosen sets it (`_defaultLanguage`): the concept's values' language of the property, else English for SKOS
+and Dublin Core text or a `rdf:langString` shape, else empty. `_add` passes it to `_emitAdd` for text typed — not a
+proposal, not a link — when the field was shown for that predicate, and refuses a value that is no tag, focusing the
+field. `_emitAdd` writes `language`, `''` for none; `mount-ui`'s `termFor` makes `''` a plain literal, where nothing
+said still gives documentation text English. A suggestion's row has no field: its value is added when the field is
+left, which choosing a language would do first.
 
 ### Relationship graph
 
@@ -4194,6 +4232,13 @@ dialog; the modules' section).
     property; on the selected concept unless *Across the model* is chosen, as every edit in the panel is the
     concept's. The choice is offered only when something else has the name, and goes back to *Only here* after each
     rename, so a rename reaches other concepts only when asked each time.
+
+56. **A host can stage a draft in the existing workbench** (Req 26, L02, 2026-11-28). The packaged entry
+    takes a selected view, the model quads and the loaded asset documents from a same-origin parent.
+    It loads them into a private store via the application factory, checks the resolved metamodels and
+    preserves RDF term identities. The editing tools and history come from the workbench. The host collects
+    the edited quads over a dedicated message port and decides when to apply them. The File menu provides
+    a TriG download. See the [editing session task](../../tasks/embedded-editing-session/README.md).
 
 ## Running
 

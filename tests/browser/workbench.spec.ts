@@ -847,6 +847,25 @@ describe('the layout and the property panel', () => {
     );
     expect(linked).toEqual([['NamedNode', viewIri]]);
 
+    // A property from a vocabulary that is not loaded, typed as its IRI, with an address: a link. Another actor is
+    // offered it in Suggested for Business Actor (below), as any concept is under Add a property…'s Used in this model.
+    await addProperty.click();
+    await picker.fill('https://schema.org/about');
+    await picker.press('Enter');
+    await panel.locator('.add-row .new-value').fill('https://example.org/topics/payments');
+    await panel.locator('.add-row .new-value').press('Enter');
+    await panel.locator('.add-row').waitFor({ state: 'detached' });
+    const aboutOf = (iri: string) =>
+      page.evaluate(
+        ([subject, p]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: p })
+            .map((q: any) => [q.object.termType, q.object.value]),
+        [iri, 'https://schema.org/about'],
+      );
+    await until(async () => (await aboutOf(actor)).length === 1, 'schema:about added');
+    expect(await aboutOf(actor)).toEqual([['NamedNode', 'https://example.org/topics/payments']]);
+
     // Suggested for Business Actor: a second actor is offered what the first has, folded at first. How many of the
     // model's actors have it shows when its row is pointed at, or its name clicked, which shows its IRI too.
     await dropActor(page, 560, 200);
@@ -871,6 +890,23 @@ describe('the layout and the property panel', () => {
     expect(await ownerUsage.isVisible()).toBe(false);
     expect(await suggested('Cost').locator('.usage').innerText()).toBe('on 1 of 2');
     expect(await suggested('See also').locator('named-picker.suggested-value').count()).toBe(1);
+    // schema:about, from outside the loaded vocabularies, as the first actor has it — and in the list too.
+    expect(await suggested('About').locator('.usage').textContent()).toBe('on 1 of 2');
+    // A link, as the model has it: the address the first actor links to is proposed first.
+    const aboutValue = suggested('About').locator('named-picker.suggested-value.link-value');
+    await aboutValue.locator('input[type="text"]').click();
+    const aboutProposal = aboutValue.locator('.list .option[data-iri="https://example.org/topics/payments"]');
+    await aboutProposal.waitFor();
+    expect(await aboutProposal.locator('.note').innerText()).toBe('on 1 of 2');
+    await page.keyboard.press('Escape');
+    await addProperty.click();
+    await picker.click();
+    await panel.locator('property-picker .list').waitFor();
+    const aboutOption = panel.locator('property-picker .list .option[data-iri="https://schema.org/about"]');
+    expect(await aboutOption.count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await panel.locator('.add-row').waitFor({ state: 'detached' });
     // Is abstract is a boolean, as its range says: true or false.
     expect(await suggested('Is abstract').locator('select.suggested-value option').allInnerTexts()).toEqual(['Choose…', 'true', 'false']);
     // Nothing of the fold counts as a property the actor has.
@@ -928,7 +964,11 @@ describe('the layout and the property panel', () => {
     const isAbstract = 'https://meta.linked.archi/core#isAbstract';
     await until(async () => (await valuesOf(isAbstract)).length === 1, 'is abstract added');
     expect(await valuesOf(isAbstract)).toEqual([['true', 'http://www.w3.org/2001/XMLSchema#boolean']]);
-    expect(await panel.locator(`.pane li.property-row[data-predicate="${isAbstract}"] input[type="checkbox"]`).isChecked()).toBe(true);
+    const abstractRow = panel.locator(`.pane li.property-row[data-predicate="${isAbstract}"]`);
+    expect(await abstractRow.locator('input[type="checkbox"]').isChecked()).toBe(true);
+    // At the start of its value's cell, as a value's text is.
+    const [box, cell] = await Promise.all([abstractRow.locator('input[type="checkbox"]').boundingBox(), abstractRow.locator('.compact-value').boundingBox()]);
+    expect(Math.abs(box!.x - cell!.x)).toBeLessThanOrEqual(1);
 
     // A property's several values are a group: its name once, with how many, and + Add a value under them. Added
     // here: the value the other actor has, proposed when the property is picked.
@@ -980,6 +1020,113 @@ describe('the layout and the property panel', () => {
     expect(await customValues(other, 'Owner')).toEqual(['Team A', 'Team B', 'Team C']);
     await until(async () => (await ownerRows.count()) === 3, 'listed by the old name');
     await ownerRows.first().locator('button.field-name').click();
+
+    // A concept of another type is suggested schema:about too, which the first actor has from a vocabulary not
+    // loaded; the switch above the rows leaves it out, remembered, and puts it back (Req 3.24).
+    const role = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      return app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#BusinessRole', app.session.modelIri, { label: 'Clerk role' }).value as string;
+    });
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), role);
+    await fold.waitFor();
+    expect(await fold.locator('summary .fold-title').innerText()).toBe('Suggested for Business Role');
+    const outsideSwitch = fold.locator('label.suggest-outside input');
+    expect(await fold.locator('label.suggest-outside').innerText()).toBe('From vocabularies not loaded, used on other types (1)');
+    expect(await outsideSwitch.isChecked()).toBe(true);
+    expect(await suggested('About').count()).toBe(1);
+    expect(await suggested('About').locator('.usage').textContent()).toBe('on other types');
+    await session.screenshot('workbench-property-suggested-outside');
+    await outsideSwitch.uncheck();
+    await until(async () => (await suggested('About').count()) === 0, 'left out');
+    expect(await page.evaluate(() => localStorage.getItem('la-gram:suggest-outside'))).toBe('false');
+    await outsideSwitch.check();
+    await until(async () => (await suggested('About').count()) === 1, 'listed again');
+    // No role has About: its value proposes what the model has, under Used in this model (the kernel's KD-13).
+    const roleAbout = suggested('About').locator('named-picker.suggested-value.link-value');
+    await roleAbout.locator('input[type="text"]').click();
+    const roleProposal = roleAbout.locator('.list .option[data-iri="https://example.org/topics/payments"]');
+    await roleProposal.waitFor();
+    expect(await roleProposal.locator('.note').innerText()).toBe('on 1');
+    expect((await roleAbout.locator('.list .group').allInnerTexts()).map((g) => g.toUpperCase())).toContain('USED IN THIS MODEL');
+    await page.keyboard.press('Escape');
+
+    // A text value's language, chosen when it is added (Req 3.33): German here; what is no tag is refused.
+    await addProperty.click();
+    await picker.fill('skos:note');
+    await picker.press('Enter');
+    const language = panel.locator('.add-row input.new-language');
+    expect(await language.inputValue()).toBe('en');
+    await panel.locator('.add-row input.new-value').fill('Notiz');
+    await language.fill('not a tag');
+    await panel.locator('.add-row button.add').click();
+    expect(await language.evaluate((field) => field.matches(':focus'))).toBe(true);
+    await language.fill('de');
+    await session.screenshot('workbench-property-language');
+    await panel.locator('.add-row button.add').click();
+    const notes = () =>
+      page.evaluate(
+        (iri) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: 'http://www.w3.org/2004/02/skos/core#note' })
+            .map((q: any) => [q.object.value, q.object.language]),
+        role,
+      );
+    await until(async () => (await notes()).length === 1, 'the note added');
+    expect(await notes()).toEqual([['Notiz', 'de']]);
+
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), other);
+    await until(async () => (await ownerRows.count()) === 3, 'the second actor again');
+    // A finding shows under the row it is about (Req 3.32): a name without a language breaks ArchiMate's element shape.
+    const nameOf = () =>
+      page.evaluate((iri) => {
+        const store = (window as any).__LA_GRAM_APP__.components.store;
+        const q = store.getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: 'http://www.w3.org/2004/02/skos/core#prefLabel' })[0];
+        return q.object.value as string;
+      }, other);
+    const otherName = await nameOf();
+    const relabel = (lang: string | undefined) =>
+      page.evaluate(
+        ([iri, name, l]) => {
+          const store = (window as any).__LA_GRAM_APP__.components.store;
+          const node = (value: string) => ({ termType: 'NamedNode', value });
+          const label = 'http://www.w3.org/2004/02/skos/core#prefLabel';
+          store.removeQuads(store.getQuads(node(iri!), node(label)));
+          const literal = l
+            ? { termType: 'Literal', value: name, language: l, datatype: node('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString') }
+            : { termType: 'Literal', value: name, language: '', datatype: node('http://www.w3.org/2001/XMLSchema#string') };
+          store.addQuads([{ termType: 'Quad', subject: node(iri!), predicate: node(label), object: literal, graph: { termType: 'DefaultGraph', value: '' } }]);
+          // Written to the store directly, as a collaborator's edit is: validated when asked.
+          (window as any).__LA_GRAM_APP__.scheduleValidation();
+        },
+        [other, otherName, lang] as const,
+      );
+    await relabel(undefined);
+    await openTab('info');
+    const nameFinding = panel.locator('.pane li.property-row .finding.violation');
+    await until(async () => (await nameFinding.count()) > 0, 'the finding on the name');
+    expect(await nameFinding.first().innerText()).toMatch(/language-tagged/);
+    await session.screenshot('workbench-property-finding');
+    await relabel('en');
+    await until(async () => (await nameFinding.count()) === 0, 'the finding gone');
+    await openTab('properties');
+
+    // The filter: a property with all its values, by its name, IRI or a value; Esc empties it (Req 3.31). Show IRIs puts
+    // each prefixed name under its name, remembered (Req 3.30).
+    const filter = panel.locator('.list-bar input.filter-properties');
+    await filter.fill('team b');
+    await until(async () => (await panel.locator('.pane li.property-row').count()) === 3, 'only Owner left');
+    expect(await ownerRows.count()).toBe(3);
+    expect(await panel.locator('.list-bar .filter-count').innerText()).toBe('1 of 5');
+    await filter.press('Escape');
+    await until(async () => (await panel.locator('.pane li.property-row').count()) > 3, 'all again');
+    expect(await filter.inputValue()).toBe('');
+    await panel.locator('.list-bar label.list-iris input').check();
+    const curies = await panel.locator('.pane li.property-row .label-cell .curie').allInnerTexts();
+    expect(curies).toEqual(['arch:isAbstract', 'dcterms:created', 'dcterms:modified', 'rdfs:seeAlso', 'schema:additionalProperty']);
+    expect(await page.evaluate(() => localStorage.getItem('la-gram:property-list-iris'))).toBe('true');
+    await session.screenshot('workbench-property-iris');
+    await panel.locator('.list-bar label.list-iris input').uncheck();
+    expect(await panel.locator('.pane li.property-row .label-cell').count()).toBe(0);
 
     // Analysis and views have tabs of their own.
     await openTab('views');

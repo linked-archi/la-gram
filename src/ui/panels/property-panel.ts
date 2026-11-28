@@ -19,13 +19,13 @@
  * ElementManager when one is given.
  */
 
-import { LitElement, html, css, nothing, svg } from 'lit';
+import { LitElement, html, css, nothing, svg, type TemplateResult } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import { DataFactory } from 'n3';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
+import type { RdfStore, ValidationResult } from '@linked-archi/kernel/rdf-engine/interfaces.js';
 import type { ElementManager, FigureColours, FigureKind, ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js';
 import {
   colourAlpha,
@@ -667,6 +667,16 @@ const NAMES_LANGUAGE = 'en';
 /** The dates la-gram keeps as a concept is edited (Req 9.16): one of each, never another added. */
 const KEPT_DATES = new Set([NAMESPACES.dcterms + 'created', NAMESPACES.dcterms + 'modified']);
 
+/** Text in a language, as a shape asks for it (`sh:datatype rdf:langString`). */
+const RDF_LANG_STRING = NAMESPACES.rdf + 'langString';
+
+/** A language tag as the language field takes it (BCP 47's shape: `en`, `de-CH`, `zh-Hant-TW`). */
+const LANGUAGE_PATTERN = '[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*';
+const LANGUAGE_TAG = new RegExp(`^${LANGUAGE_PATTERN}$`);
+
+/** The languages the language field lists first, with the browser's and those the concept's values have. */
+const COMMON_LANGUAGES = ['en', 'de', 'fr', 'es', 'it', 'nl', 'pt'];
+
 /** A language's name (`de` → `German`), else its tag. */
 function languageName(tag: string): string {
   try {
@@ -718,6 +728,42 @@ const BIN_GLYPH = html`<svg viewBox="0 0 16 16" width="14" height="14" aria-hidd
 const TAB_KEY = 'la-gram:property-panel-tab';
 
 const PANEL_SECTIONS: PanelSection[] = ['info', 'properties', 'analysis', 'views', 'appearance', 'label', 'figure', 'image'];
+
+/** A finding's mark, by severity: as the Validation tab marks them. */
+const SEVERITY_MARK: Record<string, string> = { Violation: '✖', Warning: '⚠', Info: 'ℹ' };
+
+/**
+ * The property a finding is about, or `undefined`: none, or a path written inline in the shapes (a blank node, or a
+ * path that is no IRI), which no row is.
+ */
+function findingPath(result: ValidationResult): string | undefined {
+  const path = result.resultPath as { termType?: string; value: string } | undefined;
+  return path && path.termType !== 'BlankNode' && /^[a-z][a-z0-9+.-]*:/i.test(path.value) ? path.value : undefined;
+}
+
+/** localStorage key: `false` when *Suggested for ‹type›* leaves out what other types use from outside (Req 3.24). */
+const OUTSIDE_KEY = 'la-gram:suggest-outside';
+
+/** Whether *Suggested for ‹type›* lists properties from vocabularies not loaded that other types use: **on** unless turned off. */
+function storedOutside(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(OUTSIDE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+/** localStorage key: `true` while the Properties tab shows each property's prefixed name under its name (Req 3.30). */
+const LIST_IRIS_KEY = 'la-gram:property-list-iris';
+
+/** Whether the Properties tab shows prefixed names: **off** unless switched on. */
+function storedListIris(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(LIST_IRIS_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 /** The tab the user last opened, per browser; the information tab otherwise. */
 function storedTab(): PanelSection {
@@ -879,6 +925,14 @@ export class PropertyPanel extends LitElement {
       outline: none;
       border-color: #1a73e8;
       box-shadow: 0 0 0 1px #1a73e8;
+    }
+
+    /* A boolean's checkbox starts its cell, as a value's text does: as wide as a field, it is drawn in its middle. */
+    input.property-value[type='checkbox'] {
+      display: block;
+      width: auto;
+      margin: 0;
+      padding: 0;
     }
 
     .property-value[readonly] {
@@ -1283,6 +1337,140 @@ export class PropertyPanel extends LitElement {
     .suggested-row .suggested-name:hover,
     .suggested-row .suggested-name[aria-expanded='true'] {
       color: #1a73e8;
+    }
+
+    /* Findings: under a property's row, and at the top of the Properties tab those no row shows (Req 3.32). */
+    .findings {
+      grid-column: 2 / -1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 3px 0 0;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .findings-elsewhere {
+      max-width: 820px;
+      box-sizing: border-box;
+      margin: 0 0 6px;
+      padding: 6px 12px;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .finding {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .finding-mark {
+      flex: none;
+    }
+    .finding-property {
+      flex: none;
+      font-weight: 500;
+    }
+    .finding.violation {
+      color: #c5221f;
+    }
+    .finding.warning {
+      color: #b06000;
+    }
+    .finding.info {
+      color: #1967d2;
+    }
+
+    /* A text value added, with its language beside it (Req 3.33). */
+    .value-language {
+      display: flex;
+      gap: 6px;
+      min-width: 0;
+    }
+    .value-language > .new-value {
+      flex: 1;
+      min-width: 0;
+    }
+    .new-language {
+      flex: 0 0 6.5em;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 4px 6px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .new-language:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+    .new-language:invalid {
+      border-color: #c5221f;
+    }
+
+    /* Above the list: the filter, how many it leaves, and *Show IRIs*. */
+    .list-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      max-width: 820px;
+      box-sizing: border-box;
+      padding: 4px 12px 6px;
+      font-size: 12px;
+      color: #5f6368;
+    }
+    .filter-properties {
+      flex: 0 1 260px;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 3px 6px;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      font: inherit;
+      font-size: 12px;
+    }
+    .filter-properties:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+    .list-iris {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: auto;
+      cursor: pointer;
+    }
+    .list-iris input {
+      margin: 0;
+    }
+
+    /* A property's prefixed name, under its name, while *Show IRIs* is on. */
+    .label-cell {
+      min-width: 0;
+    }
+    .label-cell .curie {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: normal;
+      color: #80868b;
+    }
+
+    /* The switch for what other types use from vocabularies not loaded, above the rows. */
+    .suggest-outside {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 820px;
+      box-sizing: border-box;
+      padding: 4px 12px;
+      font-size: 12px;
+      color: #5f6368;
+      cursor: pointer;
+    }
+    .suggest-outside input {
+      margin: 0;
     }
 
     /* How many of the type have it: when the row is pointed at or in use, or its name was clicked. */
@@ -1971,6 +2159,13 @@ export class PropertyPanel extends LitElement {
     curie?(iri: string): string;
   };
 
+  /**
+   * The model's validation findings, as the Validation tab has them (Req 3.32): the selected concept's show on the
+   * rows of the properties they are about, and the rest of its own at the top of the Properties tab.
+   */
+  @property({ attribute: false })
+  findings?: readonly ValidationResult[];
+
   /** The model's concepts, by name, for the value of a link added; supplied by the host. */
   @property({ attribute: false })
   concepts?: () => NamedOption[];
@@ -2024,6 +2219,21 @@ export class PropertyPanel extends LitElement {
   /** The row whose custom property is renamed *Across the model*, chosen beside its name; none, *Only here*. */
   @state() private _renameEverywhere = '';
 
+  /** *Suggested for ‹type›* lists what other types use from vocabularies not loaded (Req 3.24); remembered per browser. */
+  @state() private _suggestOutside = storedOutside();
+
+  /** *Show IRIs*: each property's prefixed name under its name, in the list and the fold (Req 3.30); per browser. */
+  @state() private _listIris = storedListIris();
+
+  /** The Properties tab's filter, as typed (Req 3.31); emptied for another selection. */
+  @state() private _filter = '';
+
+  /** The language of a text value added (Req 3.33): a tag, or empty for none; set when the property is chosen. */
+  @state() private _newLanguage = '';
+
+  /** Each property's IRI as shown, prefixed when a prefix covers it (the catalog's `curie`): read once a listing. */
+  private _curies = new Map<string, string>();
+
   /** How many in the model have a custom property, by its name: read once a listing, for *Across the model (n)*. */
   private _owners = new Map<string, number>();
 
@@ -2054,6 +2264,7 @@ export class PropertyPanel extends LitElement {
     if (changedProperties.has('selectedIri')) {
       this._shownIris = new Set();
       this._renameEverywhere = '';
+      this._filter = '';
       this._changingReference = false;
       this._adding = false;
       this._addingValueTo = '';
@@ -2091,6 +2302,7 @@ export class PropertyPanel extends LitElement {
   private _loadProperties(): void {
     this._suggestions = undefined;
     this._owners = new Map();
+    this._curies = new Map();
     if (!this.selectedIri || !this.rdfStore) {
       this._entries = [];
       this._provenance = { other: [] };
@@ -2164,7 +2376,8 @@ export class PropertyPanel extends LitElement {
     // The added properties as the add-property list orders them (Req 3.6, the kernel's KD-10): by prefixed name, those
     // no prefix covers after them, then by name — a custom property, all `schema:additionalProperty`, by its own — each
     // property's values together, then by value.
-    const curies = new Map<string, string>();
+    // Into the listing's cache, which `_curieOf` reads too.
+    const curies = this._curies;
     const shown = (e: PropertyEntry) => {
       let curie = curies.get(e.predicate);
       if (curie === undefined) curies.set(e.predicate, (curie = this.catalog?.curie?.(e.predicate) ?? e.predicate));
@@ -2304,7 +2517,15 @@ export class PropertyPanel extends LitElement {
       this._valueInput?.focus();
       return;
     }
-    this._emitAdd(predicate, value, link, proposal);
+    // Text typed takes the language field's (Req 3.33) — shown for this property — a value proposed its own.
+    const typed = !proposal && !(link && !link.text);
+    const shownFor = another || this._pickedPredicate;
+    const language = typed && shownFor === predicate && this._languageApplies(predicate) ? this._newLanguage.trim() : undefined;
+    if (language && !LANGUAGE_TAG.test(language)) {
+      this.renderRoot.querySelector<HTMLInputElement>('.new-language')?.focus();
+      return;
+    }
+    this._emitAdd(predicate, value, link, proposal, language);
     this._linkPicker?.clear();
     if (another) {
       this._stopAddingValue(another);
@@ -2319,7 +2540,7 @@ export class PropertyPanel extends LitElement {
    * range's; a link's, the concept picked (`link`), or the address or text typed. A value proposed (`proposal`) is
    * added as the others have it, in its language or of its datatype, where neither the shape nor the range says.
    */
-  private _emitAdd(predicate: string, value: string, link?: NamedOption, proposal?: ProposedValue): void {
+  private _emitAdd(predicate: string, value: string, link?: NamedOption, proposal?: ProposedValue, language?: string): void {
     if (!this.selectedIri) return;
     // A custom property's key (Req 3.28): its pair, the value plain text whatever was proposed.
     const customName = customNameOf(predicate);
@@ -2337,7 +2558,10 @@ export class PropertyPanel extends LitElement {
       value,
       ...(isIri
         ? { isIri: true }
-        : datatype
+        : language !== undefined && (!datatype || datatype === RDF_LANG_STRING)
+          ? // The language field's: a tag, or `''`, none (Req 3.33).
+            { language }
+          : datatype
           ? { datatype }
           : proposal?.language
             ? { language: proposal.language }
@@ -2412,6 +2636,7 @@ export class PropertyPanel extends LitElement {
           @property-picked=${(e: CustomEvent<{ iri: string }>) => {
             this._pickedPredicate = e.detail?.iri ?? '';
             this._newValue = '';
+            this._newLanguage = this._defaultLanguage(this._pickedPredicate);
             void this.updateComplete.then(() => this._valueInput?.focus());
           }}
         ></property-picker>
@@ -2430,6 +2655,7 @@ export class PropertyPanel extends LitElement {
   private _startAdding(): void {
     this._addingValueTo = '';
     this._newValue = '';
+    this._newLanguage = '';
     this._adding = true;
     void this.updateComplete.then(() => this._picker?.focus());
   }
@@ -2442,6 +2668,7 @@ export class PropertyPanel extends LitElement {
     this._adding = false;
     this._pickedPredicate = '';
     this._newValue = '';
+    this._newLanguage = '';
     setTimeout(() => this.renderRoot.querySelector<HTMLButtonElement>('.add-property')?.focus(), 0);
   }
 
@@ -2479,8 +2706,10 @@ export class PropertyPanel extends LitElement {
     }
     const type = this._inputType({ datatype: this._datatypeOf(predicate) });
     const proposed = type === 'text' ? this._proposedOptions(predicate) : [];
+    const withLanguage = (control: TemplateResult) =>
+      this._languageApplies(predicate) ? html`<div class="value-language">${control}${this._renderLanguageField(label)}</div>` : control;
     if (proposed.length > 0) {
-      return html`<named-picker
+      return withLanguage(html`<named-picker
         class="new-value proposed-value"
         label=${label}
         placeholder="Type a value, or pick one others have"
@@ -2488,9 +2717,9 @@ export class PropertyPanel extends LitElement {
         .options=${() => proposed}
         .typed=${typedText}
         @named-submit=${() => this._add()}
-      ></named-picker>`;
+      ></named-picker>`);
     }
-    return html`<input
+    return withLanguage(html`<input
       class="property-value new-value"
       aria-label=${label}
       placeholder="Value"
@@ -2502,7 +2731,59 @@ export class PropertyPanel extends LitElement {
         e.preventDefault();
         this._add();
       }}
-    />`;
+    />`);
+  }
+
+  /**
+   * Whether a value of `predicate` added as text may be in a language (Req 3.33): text — no choice, no link, no number
+   * or date, no datatype but text in a language — and no custom property's, whose value is plain text.
+   */
+  private _languageApplies(predicate: string): boolean {
+    if (customNameOf(predicate) !== undefined || KEPT_DATES.has(predicate)) return false;
+    if (this._addChoices(predicate) || this._takesLinks(predicate)) return false;
+    const datatype = this._datatypeOf(predicate);
+    return !datatype || datatype === RDF_LANG_STRING;
+  }
+
+  /**
+   * The language field's first value for `predicate`: the language the concept's values of it have; else English for
+   * documentation text (SKOS, Dublin Core) and text a shape asks a language of, as la-gram writes them; else none.
+   */
+  private _defaultLanguage(predicate: string): string {
+    const own = this._entries.find((e) => e.predicate === predicate && !e.subject && e.language)?.language;
+    if (own) return own;
+    const documentation = predicate.startsWith(NAMESPACES.skos) || predicate.startsWith(NAMESPACES.dcterms);
+    return documentation || this._datatypeOf(predicate) === RDF_LANG_STRING ? NAMES_LANGUAGE : '';
+  }
+
+  /** The language tags the field lists: English and the common ones, the browser's, and those of the concept's values. */
+  private _languageOptions(): string[] {
+    const browser = (globalThis.navigator?.languages ?? []).flatMap((tag) => [tag, tag.split('-')[0]!]);
+    const own = this._entries.flatMap((e) => (e.language ? [e.language] : []));
+    return [...new Set([...COMMON_LANGUAGES, ...browser, ...own].map((tag) => tag.trim()).filter((tag) => LANGUAGE_TAG.test(tag)))];
+  }
+
+  /** Beside a text value added: its language, typed or picked from the list; Enter adds, as in the value. */
+  private _renderLanguageField(label: string) {
+    return html`<input
+        class="new-language"
+        list="value-languages"
+        pattern=${LANGUAGE_PATTERN}
+        placeholder="Language"
+        title="The value's language, as a tag: en, de, de-CH. Empty: none."
+        aria-label=${`Language of ${label}`}
+        autocomplete="off"
+        spellcheck="false"
+        .value=${live(this._newLanguage)}
+        @input=${(e: Event) => (this._newLanguage = (e.target as HTMLInputElement).value)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          this._add();
+        }}
+      /><datalist id="value-languages">
+        ${this._languageOptions().map((tag) => html`<option value=${tag} label=${languageName(tag)}></option>`)}
+      </datalist>`;
   }
 
   /**
@@ -2670,9 +2951,16 @@ export class PropertyPanel extends LitElement {
    * A row's name — clicked, its IRIs — marked when required, with its language, and its remove button unless
    * `withRemove` is false; the first of several values, how many (`count`).
    */
-  private _renderLabel(entry: PropertyEntry, withLanguage = false, withRemove = true, count = 1) {
+  private _renderLabel(entry: PropertyEntry, withLanguage = false, withRemove = true, count = 1, curie?: string): TemplateResult {
     const isRequired = entry.minCount !== undefined && entry.minCount > 0;
     const key = rowKey(entry);
+    // With *Show IRIs*, the prefixed name goes under the name, in a cell of its own (Req 3.30).
+    if (curie) {
+      return html`<div class="label-cell">
+        ${this._renderLabel(entry, withLanguage, withRemove, count)}
+        <div class="curie" title=${entry.predicate}>${curie}</div>
+      </div>`;
+    }
     return html`
       <div class="property-label">
         <button
@@ -2796,6 +3084,147 @@ export class PropertyPanel extends LitElement {
       ...(everywhere ? { everywhere: true } : {}),
     });
     this._loadProperties();
+  }
+
+  /** The selected concept's findings ({@link findings}). */
+  private _ownFindings(): ValidationResult[] {
+    const iri = this.selectedIri;
+    return iri ? (this.findings ?? []).filter((r) => r.focusNode.value === iri) : [];
+  }
+
+  /** The selected concept's findings about `predicate`. */
+  private _findingsOf(predicate: string): ValidationResult[] {
+    return this._ownFindings().filter((r) => findingPath(r) === predicate);
+  }
+
+  /**
+   * Its findings no row shows (Req 3.32): about a property it has no value of — a required one missing — or about the
+   * concept as a whole, or about a property only a custom property's pairs or another resource's text stand for.
+   */
+  private _findingsElsewhere(): ValidationResult[] {
+    const rows = new Set(this._entries.filter((e) => !e.subject && e.customName === undefined).map((e) => e.predicate));
+    return this._ownFindings().filter((r) => !rows.has(findingPath(r) ?? ''));
+  }
+
+  /** Findings under a row: each with its severity's mark and colour, and its message. */
+  private _renderFindings(found: readonly ValidationResult[]) {
+    if (found.length === 0) return nothing;
+    return html`<div class="findings">
+      ${found.map(
+        (r) => html`<div class="finding ${r.severity.toLowerCase()}" title=${r.severity}>
+          <span class="finding-mark" aria-label=${r.severity}>${SEVERITY_MARK[r.severity]}</span><span class="finding-message"
+            >${r.message}</span
+          >
+        </div>`,
+      )}
+    </div>`;
+  }
+
+  /** At the top of the Properties tab: the findings no row shows, each by the property it is about. */
+  private _renderFindingsElsewhere() {
+    const found = this._findingsElsewhere();
+    if (found.length === 0) return nothing;
+    return html`<div class="findings findings-elsewhere">
+      ${found.map((r) => {
+        const path = findingPath(r);
+        const name = path ? fieldName(path, this._shapes.get(path), this.nameOf) : '';
+        return html`<div class="finding ${r.severity.toLowerCase()}" title=${r.severity}>
+          <span class="finding-mark" aria-label=${r.severity}>${SEVERITY_MARK[r.severity]}</span
+          >${name ? html`<span class="finding-property">${name}</span>` : nothing}<span class="finding-message">${r.message}</span>
+        </div>`;
+      })}
+    </div>`;
+  }
+
+  /** A property's IRI as the list shows it: prefixed when a prefix covers it ({@link _curies}). */
+  private _curieOf(predicate: string): string {
+    let curie = this._curies.get(predicate);
+    if (curie === undefined) this._curies.set(predicate, (curie = this.catalog?.curie?.(predicate) ?? predicate));
+    return curie;
+  }
+
+  /** The filter's words, lower-cased: every one is to be found. */
+  private _filterWords(): string[] {
+    return this._filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  /**
+   * The added properties the filter leaves (Req 3.31): a property, all its values together, when its name, its IRI,
+   * its prefixed name or one of its values has each word typed.
+   */
+  private _filtered(added: PropertyEntry[]): PropertyEntry[] {
+    const words = this._filterWords();
+    if (words.length === 0) return added;
+    const texts = new Map<string, string[]>();
+    for (const e of added) {
+      const key = entryKey(e);
+      texts.set(key, [...(texts.get(key) ?? [e.label, e.predicate, this._curieOf(e.predicate), e.customName ?? '']), e.value, e.valueLabel ?? '']);
+    }
+    const kept = new Set(
+      [...texts].filter(([, t]) => {
+        const text = t.join('\n').toLowerCase();
+        return words.every((w) => text.includes(w));
+      }).map(([key]) => key),
+    );
+    return added.filter((e) => kept.has(entryKey(e)));
+  }
+
+  /** Whether a suggestion has each word of the filter in its name, its IRI or its prefixed name. */
+  private _suggestionMatches(s: PropertySuggestion): boolean {
+    const words = this._filterWords();
+    const text = [s.label, s.iri, s.curie, s.customName ?? ''].join('\n').toLowerCase();
+    return words.every((w) => text.includes(w));
+  }
+
+  /**
+   * Above the Properties tab's list: the filter (Req 3.31) — Esc empties it — with how many properties it leaves, and
+   * *Show IRIs* (Req 3.30), remembered per browser.
+   */
+  private _renderListBar(total: number, shown: number) {
+    return html`<div class="list-bar">
+      <input
+        type="search"
+        class="filter-properties"
+        placeholder="Filter properties"
+        aria-label="Filter properties by name, IRI or value"
+        .value=${live(this._filter)}
+        @input=${(e: Event) => (this._filter = (e.target as HTMLInputElement).value)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'Escape' || !this._filter) return;
+          e.stopPropagation();
+          this._filter = '';
+        }}
+      />
+      ${this._filterWords().length > 0 ? html`<span class="muted filter-count">${shown} of ${total}</span>` : nothing}
+      <label class="list-iris" title="Each property's prefixed name — its IRI when no prefix covers it — under its name"
+        ><input type="checkbox" .checked=${this._listIris} @change=${(e: Event) => this._setListIris((e.target as HTMLInputElement).checked)} />Show
+        IRIs</label
+      >
+    </div>`;
+  }
+
+  /** *Show IRIs*: on or off, remembered per browser. */
+  private _setListIris(on: boolean): void {
+    this._listIris = on;
+    try {
+      globalThis.localStorage?.setItem(LIST_IRIS_KEY, String(on));
+    } catch {
+      /* not remembered: fine */
+    }
+  }
+
+  /** The Properties tab: the bar, the list as the filter leaves it, *Suggested for ‹type›* and *+ Add property*. */
+  private _renderPropertiesTab(added: PropertyEntry[]) {
+    const listed = this._filtered(added);
+    const filtering = this._filterWords().length > 0;
+    const bar = added.length > 0 || this._suggested().length > 0 ? this._renderListBar(new Set(added.map(entryKey)).size, new Set(listed.map(entryKey)).size) : nothing;
+    const list =
+      listed.length > 0
+        ? this._renderPropertyList(listed)
+        : filtering && added.length > 0
+          ? html`<div class="muted no-properties">No property matches “${this._filter.trim()}”.</div>`
+          : html`<div class="muted no-properties">No properties yet.</div>`;
+    return html`${this._renderFindingsElsewhere()}${bar}${list}${this._renderSuggested()}${this._renderAdd()}`;
   }
 
   /** A resource by its name, read-only; clicked, it shows the IRIs of its row (`key`). */
@@ -3867,6 +4296,7 @@ export class PropertyPanel extends LitElement {
     return html`
       <li class="${rowClass}${kind === 'textarea' ? ' wide' : ''}">
         ${this._renderLabel(entry, kind === 'field')} ${this._renderValue(entry)} ${this._renderIris(entry)}
+        ${entry.subject ? nothing : this._renderFindings(this._findingsOf(entry.predicate))}
       </li>
     `;
   }
@@ -3972,7 +4402,7 @@ export class PropertyPanel extends LitElement {
       data-group=${group?.place ?? nothing}
     >
       ${first
-        ? this._renderLabel(entry, kind === 'field', false, group?.count)
+        ? this._renderLabel(entry, kind === 'field', false, group?.count, this._listIris ? this._curieOf(entry.predicate) : undefined)
         : html`<div class="property-label-continued" title=${`Another value of ${entry.label}`}>${language}</div>`}
       <div class="compact-value">${this._renderValue(entry)}</div>
       <div class="compact-actions">
@@ -3990,6 +4420,7 @@ export class PropertyPanel extends LitElement {
         ${this._renderRemove(entry, true)}
       </div>
       ${this._renderIris(entry)}
+      ${first && entry.customName === undefined ? this._renderFindings(this._findingsOf(entry.predicate)) : nothing}
     </li>`;
   }
 
@@ -4050,6 +4481,7 @@ export class PropertyPanel extends LitElement {
     this._adding = false;
     this._pickedPredicate = '';
     this._newValue = '';
+    this._newLanguage = this._defaultLanguage(predicate);
     this._addingValueTo = predicate;
     void this.updateComplete.then(() => this._addValueRow(predicate)?.querySelector<HTMLElement>('.new-value')?.focus());
   }
@@ -4096,15 +4528,24 @@ export class PropertyPanel extends LitElement {
     return this._proposals(predicate).find((p) => proposalKey(p) === key);
   }
 
-  /** How many of the type have a value, as a picker's entry says it (`on 3 of 4`). */
+  /** How many of the type have a value, as a picker's entry says it (`on 3 of 4`); over the model, how many (`on 1`). */
   private _proposalNote(predicate: string, p: ProposedValue): string {
     const of = this._allSuggestions().find((s) => suggestionKey(s) === predicate)?.usage?.of;
     return of ? `on ${p.count} of ${of}` : `on ${p.count}`;
   }
 
+  /**
+   * The heading values proposed are under: *Used for ‹type›*, or — a property from outside no concept of the type has,
+   * its values the model's (the kernel's KD-13) — *Used in this model*.
+   */
+  private _proposalGroup(predicate: string): string {
+    const inModel = this._allSuggestions().find((s) => suggestionKey(s) === predicate)?.valuesInModel;
+    return inModel ? 'Used in this model' : `Used for ${this.heading?.typeLabel || 'this type'}`;
+  }
+
   /** Text values proposed, as a picker's entries: the most used first, each with how many have it, its language named. */
   private _proposedOptions(predicate: string): NamedOption[] {
-    const groupLabel = `Used for ${this.heading?.typeLabel || 'this type'}`;
+    const groupLabel = this._proposalGroup(predicate);
     return this._proposals(predicate)
       .filter((p) => !p.isIri)
       .map((p) => ({
@@ -4122,7 +4563,7 @@ export class PropertyPanel extends LitElement {
     const concepts = (this.concepts?.() ?? []).filter((c) => c.iri !== this.selectedIri);
     const proposed = this._proposals(predicate).filter((p) => p.isIri && p.value !== this.selectedIri);
     if (proposed.length === 0) return concepts;
-    const groupLabel = `Used for ${this.heading?.typeLabel || 'this type'}`;
+    const groupLabel = this._proposalGroup(predicate);
     const byIri = new Map(concepts.map((c) => [c.iri, c]));
     const listed = new Set(proposed.map((p) => p.value));
     return [
@@ -4229,11 +4670,34 @@ export class PropertyPanel extends LitElement {
    * type's, then the most used.
    */
   private _suggested(): PropertySuggestion[] {
-    const present = new Set(this._entries.map(entryKey));
     const rank = (s: PropertySuggestion) => (s.required ? 0 : s.group === 'type' ? 1 : 2);
-    return this._allSuggestions()
-      .filter((s) => !present.has(suggestionKey(s)) && (s.group === 'type' || s.usage !== undefined))
+    return this._notPresent()
+      .filter((s) => s.group === 'type' || s.usage !== undefined || (this._suggestOutside && s.outside))
       .sort((a, b) => rank(a) - rank(b) || (b.usage?.count ?? 0) - (a.usage?.count ?? 0) || a.label.localeCompare(b.label));
+  }
+
+  /** The catalog's suggestions the concept has no value of. */
+  private _notPresent(): PropertySuggestion[] {
+    const present = new Set(this._entries.map(entryKey));
+    return this._allSuggestions().filter((s) => !present.has(suggestionKey(s)));
+  }
+
+  /**
+   * What the model uses from vocabularies not loaded and no other concept of the type has (the kernel's KD-13): in the
+   * fold for every type unless the switch above the rows leaves it out.
+   */
+  private _outsideElsewhere(): PropertySuggestion[] {
+    return this._notPresent().filter((s) => s.outside && s.usage === undefined && s.group !== 'type');
+  }
+
+  /** The switch: list them, or not; remembered per browser. */
+  private _setSuggestOutside(on: boolean): void {
+    this._suggestOutside = on;
+    try {
+      globalThis.localStorage?.setItem(OUTSIDE_KEY, String(on));
+    } catch {
+      /* not remembered: fine */
+    }
   }
 
   /**
@@ -4243,19 +4707,34 @@ export class PropertyPanel extends LitElement {
    * up into the list.
    */
   private _renderSuggested() {
-    const suggested = this._suggested();
-    if (suggested.length === 0) return nothing;
+    const suggested = this._suggested().filter((s) => this._suggestionMatches(s));
+    const elsewhere = this._outsideElsewhere().length;
+    // Shown while the switch has something to list, so that it can be turned on again here.
+    if (suggested.length === 0 && elsewhere === 0) return nothing;
     const type = this.heading?.typeLabel || 'this type';
     return html`<div class="suggested">
       ${this._renderFold(
         'suggested',
         `Suggested for ${type}`,
-        `What the metamodel declares for ${type}, and what others of its type in this model have`,
+        `What the metamodel declares for ${type}, what others of its type in this model have, and what the model uses from vocabularies that are not loaded`,
         `${suggested.length} ${suggested.length === 1 ? 'property' : 'properties'}`,
-        // Keyed: a row's value field is its property's, not reused for the next one once a value moves up.
-        html`<ul class="property-list compact suggested-list">
-          ${repeat(suggested, suggestionKey, (s) => this._renderSuggestedRow(s, type))}
-        </ul>`,
+        html`${elsewhere > 0
+            ? html`<label
+                class="suggest-outside"
+                title=${`Properties from vocabularies that are not loaded, which concepts of other types in this model have. Off: what the metamodel declares for ${type}, and what others of its type have.`}
+                ><input
+                  type="checkbox"
+                  .checked=${this._suggestOutside}
+                  @change=${(e: Event) => this._setSuggestOutside((e.target as HTMLInputElement).checked)}
+                />From vocabularies not loaded, used on other types (${elsewhere})</label
+              >`
+            : nothing}
+          ${suggested.length > 0
+            ? // Keyed: a row's value field is its property's, not reused for the next one once a value moves up.
+              html`<ul class="property-list compact suggested-list">
+                ${repeat(suggested, suggestionKey, (s) => this._renderSuggestedRow(s, type))}
+              </ul>`
+            : nothing}`,
       )}
     </div>`;
   }
@@ -4265,13 +4744,18 @@ export class PropertyPanel extends LitElement {
     const key = `suggested ${suggestionKey(s)}`;
     const shown = this._irisShown(key);
     // Not a `property-row`: a value not filled in yet, which nothing reading the list's rows should count.
-    return html`<li class="compact-row suggested-row ${shown ? 'shown' : ''}" data-predicate=${s.iri} data-key=${suggestionKey(s)}>
-      <div class="property-label" title=${title}>
-        <button class="field-name suggested-name" aria-expanded=${shown ? 'true' : 'false'} @click=${() => this._toggleIris(key)}>${s.label}</button>${s.required
-          ? html`<span class="required">*</span>`
+    const label = html`<div class="property-label" title=${title}>
+      <button class="field-name suggested-name" aria-expanded=${shown ? 'true' : 'false'} @click=${() => this._toggleIris(key)}>${s.label}</button>${s.required
+        ? html`<span class="required">*</span>`
+        : nothing}
+      ${s.usage
+        ? html`<span class="usage">on ${s.usage.count} of ${s.usage.of}</span>`
+        : s.outside
+          ? html`<span class="usage">on other types</span>`
           : nothing}
-        ${s.usage ? html`<span class="usage">on ${s.usage.count} of ${s.usage.of}</span>` : nothing}
-      </div>
+    </div>`;
+    return html`<li class="compact-row suggested-row ${shown ? 'shown' : ''}" data-predicate=${s.iri} data-key=${suggestionKey(s)}>
+      ${this._listIris ? html`<div class="label-cell">${label}<div class="curie" title=${s.iri}>${s.curie}</div></div>` : label}
       <div class="compact-value">${this._renderSuggestedValue(s)}</div>
       <span class="add-actions">
         <button
@@ -4428,8 +4912,7 @@ export class PropertyPanel extends LitElement {
                 ${this._renderContextNames()} ${this._renderProvenance()}
               </ul>`
             : active === 'properties'
-              ? html`${added.length > 0 ? this._renderPropertyList(added) : html`<div class="muted no-properties">No properties yet.</div>`}
-                ${this._renderSuggested()} ${this._renderAdd()}`
+              ? this._renderPropertiesTab(added)
               : active === 'analysis'
                 ? this._renderRelationships()
                 : this._renderViews()}

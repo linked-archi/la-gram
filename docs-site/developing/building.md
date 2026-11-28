@@ -1,11 +1,11 @@
 ---
 title: Building
-description: Build la-gram's web app, desktop app, diagram preview and la-gram-git from source.
+description: Build the la-gram apps, embedded preview and editor, and la-gram-git from source.
 ---
 # Building
 
 The TypeScript source builds the web app, the desktop app (Electron), the la-gram-git command line and the
-embedded diagram preview. MkDocs builds these pages ([Writing the documentation](documentation.md)).
+embedded preview and editor. MkDocs builds these pages ([Writing the documentation](documentation.md)).
 Every command runs from the checkout's top folder.
 
 ```sh
@@ -82,6 +82,20 @@ renderDiagramPreview(container, {
   resolveAsset: path => new URL(`assets/${path}`, assetBase).href,
 });
 ```
+
+### `npm run build:session` {#npm-run-build-session}
+
+Builds the `@linked-archi/la-gram-session` package into `dist/session/`.
+
+```sh
+npm run build:session
+npm pack ./dist/session --pack-destination dist
+```
+
+Serve the package's `site/` directory on the host's origin. The TypeScript exports describe the messages.
+The host transfers a message port with the opening snapshot, selected view and pinned metamodel documents.
+It can then collect the edited RDF and apply it to its own draft. The editor uses the normal editing tools
+and session history, including File's TriG download for recovering staged work.
 
 ### `npm run build:web` {#npm-run-build-web}
 

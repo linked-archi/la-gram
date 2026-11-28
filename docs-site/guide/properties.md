@@ -118,6 +118,35 @@ pointer is over the row or the row is in use (on a touch screen, always), and is
 *Remove Cost: 100*. Before the bin, + adds another value of the property (*Add a value of Cost*), and shows when
 the bin does.
 
+### Filter and Show IRIs {#filter}
+
+Above the list, a bar has a filter and a switch.
+
+| Control | Values |
+|---|---|
+| *Filter properties* | words; a property stays, with all its values, when its name, its IRI, its prefixed name or one of its values has every word, in any case; **empty**: all. *2 of 7* says how many stay; ++esc++ empties it, and so does selecting another concept |
+| *Show IRIs* | **off**; on, each property's prefixed name — its IRI when no prefix covers it — is shown under its name, in the list and in *Suggested for ‹type›*. Remembered in this browser ([Stored data](../reference/stored-data.md#panel-choices)) |
+
+The filter also narrows *Suggested for ‹type›*, by name and IRI.
+
+1. Select "Web shop", open *Properties*, and type "team" in *Filter properties*: *Owner* stays, with each of its
+   values, because one is "Shop team"; the bar says how many of the properties stay, *1 of ‹all›*.
+2. Press ++esc++: all of them are back.
+3. Tick *Show IRIs*: `dcterms:created` is under *Created*, `schema:additionalProperty` under *Owner*.
+
+### Findings {#findings}
+
+The selected concept's validation findings — what the [Validation tab](validation.md) lists for it — show under the
+property each is about, in its colour: ✖ a violation, ⚠ a warning, ℹ an information. On the *Element information*
+tab, a finding about the name shows under *Name*. Findings no row shows are listed at the top of *Properties*, each
+by the property's name: a value the metamodel requires and the concept has none of, or the concept as a whole (*has
+no relationships to any other element*). They follow each validation, a moment after an edit.
+
+1. Select an ArchiMate element whose name has no language — a model written by hand, `skos:prefLabel "Billing"`.
+2. Under *Name*: ✖ *Every ArchiMate element instance must have at least one skos:prefLabel, and it must be
+   language-tagged…*
+3. Type the name again: it is saved in English, and the finding goes.
+
 A property with several values is a group: its name once, with how many values beside it (*Owner 2*), the
 values joined by a line down their left, and *+ Add a value* under them. *+ Add a value* — or a single value's
 + — opens a row under the values as *+ Add property*'s, for that property: its value, which proposes what others
@@ -146,23 +175,30 @@ adding.
 
 | What | Offers |
 |---|---|
-| *Add a property…* | what applies to its type (by the vocabularies' `rdfs:domain` and the SHACL shapes) — its links among them, `ad:hasDecisionGoal` for a decision, but not one drawn as a relationship on the canvas — what the model already uses — its [custom properties](#custom-properties) by name among it — and documentation properties; or a prefixed name or IRI typed, as a property, and any other name, as a custom property |
-| the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link, the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
+| *Add a property…* | what applies to its type (by the vocabularies' `rdfs:domain` and the SHACL shapes) — its links among them, `ad:hasDecisionGoal` for a decision, but not one drawn as a relationship on the canvas — what the model already uses — its [custom properties](#custom-properties) by name among it, and a property from a vocabulary that is not loaded once a concept has it, `https://schema.org/about` — and documentation properties; or a prefixed name or IRI typed, as a property, and any other name, as a custom property |
+| *Language* | beside a value added as text — not a choice, a link, a number, a date or a custom property — its language as a tag: `en`, `de`, `de-CH`, picked from the list or typed; **the language the concept's values of the property have**, else **`en`** for SKOS and Dublin Core text and text the metamodel asks a language of, else **empty**: none. What is no tag is refused. A value picked from those proposed keeps its own |
+| the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link — a property its vocabulary declares a link, or one from a vocabulary not loaded whose values in the model are links — the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
 
 The property's datatype — a boolean, a number, a date — is its shape's (`sh:datatype`), else the one its
 vocabulary declares as its range (`rdfs:range`), and the value is saved with it. *Is abstract*, which every
-element can have, has the range `xsd:boolean`: it is *true* or *false*, and a checkbox once listed. A value of a
+element can have, has the range `xsd:boolean`: it is *true* or *false*, and a checkbox once listed, at the start
+of its value's place as text is. A value of a
 property that gives no datatype keeps its own when edited: `"10"^^xsd:integer` stays an integer.
 
 1. Select "Web shop", and open *Properties*.
 2. Choose *+ Add property*. In *Add a property…*, type `dcterms:creator` and pick it.
-3. In *Value*, type "Acme platform team", and press ++enter++: *Creator* is listed, and the row closes.
+3. In *Value*, type "Acme platform team"; *Language* reads `en`. Press ++enter++: *Creator* is listed, and the row
+   closes.
+4. Choose *+ Add property* again, pick `skos:note`, type "Wird 2027 abgelöst" as the value and `de` in *Language*,
+   and choose *Add*: *Note* is listed, marked *German*.
 
 ```turtle
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix m: <https://example.org/acme/shop/> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
 
-m:web-shop dcterms:creator "Acme platform team" .
+m:web-shop dcterms:creator "Acme platform team"@en ;
+    skos:note "Wird 2027 abgelöst"@de .
 ```
 
 In *Add a property…*, an entry says at the end of its line whether the metamodel's shape for the type requires
@@ -249,6 +285,20 @@ to suggest, it is not shown.
 | marked \* | the metamodel's shape for the type asks for a value (`sh:minCount` 1 or more) — listed first |
 | the type's | the metamodel declares it for the type: its `rdfs:domain`, or a SHACL shape for the type — *Is abstract*, for one, applies to every element |
 | *on 1 of 2* | others of the type in this model have it: how many of the type have it, of how many — the most used first |
+| *on other types* | it is from a vocabulary that is not loaded, and concepts of other types in this model have it — listed last, for every type, while *From vocabularies not loaded, used on other types* is on |
+
+A property from a vocabulary that is not loaded has no declared domain, so where the model uses it is all
+la-gram knows of it: it is suggested for every type. The switch above the rows, *From vocabularies not loaded, used
+on other types (1)*, with how many it adds, leaves those out: **on** at first, and remembered in this browser
+([Stored data](../reference/stored-data.md#panel-choices)). To
+suggest an outside property for some types only, name it in a form of the metamodel, made with
+[Metamodel Studio](https://linked-archi.github.io/metamodel-studio/): la-gram then lists it under *For ‹type›* for
+those types, and as required when the form asks for a value.
+
+1. Give "Web shop", an Application Component, `https://schema.org/about` with an address.
+2. Select "Clerk", a Business Role, and open *Suggested for Business Role*: *About* is listed last, *on other types*.
+3. Clear *From vocabularies not loaded, used on other types (1)*: *About* is no longer listed, for any type, until
+   it is ticked again.
 
 Each row has the property's name, greyed, an empty value that takes the same control as the add row's — a
 choice, the model's concepts by name for a link, the values others have, or *Value* — and *Add*, shown as a listed
@@ -268,6 +318,22 @@ puts the focus there.
 2. In *See also*, type `https://example.org/wiki/clerk`, and choose *Add*: *See also* is listed, linking to the
    address.
 
+A property from a vocabulary that is not loaded is typed once, as its IRI, and then offered like any other. With a
+link as its value, its value on the next concept is a link too.
+
+1. Select "Web shop", choose *+ Add property*, type `https://schema.org/about`, and press ++enter++. Type
+   `https://example.org/topics/payments` as the value, and press ++enter++: *About* is listed, a link to the address.
+2. Select "Payment portal", another Application Component, and open *Suggested for Application Component*: *About*
+   is there, *on 1 of 2*, and its value lists the address first, under *Used for Application Component*.
+3. On an element of another type, *Add a property…* lists *About* under *Used in this model*.
+
+```turtle
+@prefix m: <https://example.org/acme/shop/> .
+@prefix schema: <https://schema.org/> .
+
+m:web-shop schema:about <https://example.org/topics/payments> .
+```
+
 How many of the type have it (*on 1 of 2*) shows beside the name while the pointer is over the row or the row
 is in use. Click the name to keep it shown and to see the property's IRI under the row; click it again to hide
 both. Hover over a name for its prefixed IRI, why it is suggested, and its definition.
@@ -282,7 +348,8 @@ row, pick one, or type your own and press ++enter++ or leave the field. In the a
 or type one, then choose *Add* or press ++enter++. A value picked is added as the others have it — in its language,
 of its datatype — unless the property's shape or range says its datatype. For a link, the concepts others link
 to are listed first, under *Used for ‹type›*, then the rest of the model. A number, a date or a choice proposes
-nothing.
+nothing. A property from a vocabulary that is not loaded, suggested on a type none of whose concepts has it,
+proposes what the model's concepts have instead, under *Used in this model*, with how many have it (*on 1*).
 
 1. Select "Payments", open *Properties*, and add *Owner* "Payments team" with *+ Add property*.
 2. Select "Web shop", the other application component, and open *Suggested for Application Component*.

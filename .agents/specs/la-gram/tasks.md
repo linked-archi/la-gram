@@ -75,6 +75,14 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Renaming a custom property across the model, as a choice beside its name shown when others have it: *Only here* or *Across the model (n)* (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
 - [x] *Add* on each row of *Suggested for ‹type›*, shown as a bin is: adds what the value holds, a link's typed address too (Req 3.24, DD-50) — *property-panel.test, workbench.spec*
 - [x] The add-property list and the Properties tab's list in one order: by the prefixed name shown, as text, an IRI no prefix covers after them, then by name (Req 3.6, 3.24; the kernel's KD-10) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] A property from a vocabulary that is not loaded, linking by its value, offered again once used: under *Used in this model*, in *Suggested for ‹type›* when others of the type have it, its value a link with theirs proposed (Req 3.6, 3.24; the kernel's KD-13) — *workbench.spec; the kernel's property-usage.test, custom-properties.test*
+- [x] A listed boolean's checkbox at the start of its value's cell (Req 3.27) — *workbench.spec*
+- [x] *Suggested for ‹type›* lists what the model uses from vocabularies not loaded for every type, behind a switch, **on** and remembered per browser; provenance records' statements offered nowhere (Req 3.24; the kernel's KD-13) — *property-panel.test, workbench.spec; the kernel's property-usage.test, custom-properties.test; metamodel-studio's consumers.test (a form's field naming one, offered for its type)*
+- [x] *Show IRIs* above the Properties tab's list: each prefixed name under its name, remembered per browser (Req 3.30) — *property-panel.test, workbench.spec*
+- [x] *Filter properties*: by name, IRI, prefixed name or value, a property with all its values; Esc empties it (Req 3.31) — *property-panel.test, workbench.spec*
+- [x] Values proposed for a property from outside none of the type has: the model's, under *Used in this model* (Req 3.25; the kernel's KD-13) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] Validation findings under the rows they are about, the rest at the top of the Properties tab (Req 3.32) — *property-panel.test, workbench.spec*
+- [x] A text value's language, chosen beside it in the add row and *+ Add a value*'s (Req 3.33) — *property-panel.test, workbench.spec*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -466,6 +474,9 @@ Agreed order; relationship visuals come first.
   3.29, DD-55).
 - [x] **Embedded diagram preview** (Req 25, DD-54, L02). The workspace host draws saved geometry and notation from
   its existing kernel session. See [checks and file changes](../../tasks/embedded-diagram-preview/tasks.md).
+- [x] **Embedded editing session** (Req 26, DD-56, L02). The browser package opens the workspace's
+  live draft and loaded assets in the existing workbench. See the
+  [editing session task](../../tasks/embedded-editing-session/tasks.md) for checks and file changes.
 ---
 
 ## Known limitations
@@ -526,10 +537,68 @@ Agreed order; relationship visuals come first.
     `schema:additionalProperty`, `schema:name` and `schema:value`. An edited value, or a renamed pair, keeps the
     pair's IRI, which then no longer says what the pair says. Its value is plain text, also when it reads as an
     address.
+20. **The Properties tab's findings** (Req 3.32) are the last validation run's: a value edited shows its finding gone
+    once validation has run again, a second or so later on a large model. A finding about a custom property's pair is
+    listed at the top, not under its row. A suggestion's row takes no language (Req 3.33): its text is added in
+    English for documentation properties and in none otherwise; its language is edited afterwards, or the value
+    added with *+ Add property*.
 
 ---
 
 ## Change log
+
+### 2026-11-28 — The Properties tab: Show IRIs, a filter, findings, a text value's language
+
+- **Show IRIs** (Req 3.30). A switch above the list puts each property's prefixed name under its name, in the list
+  and the fold — what the list is sorted by; **off** at first, remembered per browser.
+- **Filter properties** (Req 3.31). Words typed keep the properties whose name, IRI, prefixed name or a value has
+  them, each with all its values, and the suggestions by name; *‹n› of ‹m›*; Esc empties it.
+- **Values proposed from the model** (Req 3.25; the kernel's KD-13). A property from a vocabulary that is not loaded,
+  suggested on a type none of whose concepts has it, proposes what the model's concepts have, under *Used in this
+  model*. It proposed nothing there.
+- **Findings on the rows** (Req 3.32). The selected concept's validation findings show under the property they are
+  about, with their severity; the rest — a missing value, the concept as a whole — at the top of the Properties tab.
+  They were in the Validation tab only.
+- **A text value's language** (Req 3.33). The add row and *+ Add a value* take a language tag beside a text value:
+  the concept's values' language, else English for documentation text, else none. Text was added in English for
+  SKOS and Dublin Core properties, in none otherwise, with no choice.
+- **Kernel 0.1.5, repacked again.** `PropertySuggestion.valuesInModel`.
+  *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- **Docs**: *Properties* (*Properties tab*, *Findings*, *Values proposed*); *Stored data* (`la-gram:property-list-iris`).
+
+### 2026-11-28 — Properties from vocabularies not loaded, suggested for every type
+
+- **Suggested for ‹type›** (Req 3.24; the kernel's KD-13). A property the model uses from a vocabulary that is not
+  loaded is suggested for every type, after the rest, *on other types*: it has no declared domain, so its use is all
+  that is known of it. A switch above the rows, *From vocabularies not loaded, used on other types (n)*, leaves those
+  out; **on** at first, remembered per browser. They were suggested only where others of the type had them.
+- **Fix: la-gram's change records were offered as properties.** The provenance agent's `schema:name` and
+  `schema:softwareVersion`, and an edit's statements, were listed under *Used in this model*; the catalog leaves
+  provenance records out.
+- **Kernel 0.1.5, repacked again.** `PropertySuggestion.outside`; provenance records skipped.
+- **A metamodel says it per type.** A Metamodel Studio form whose field names `https://schema.org/about` makes it
+  offered for the form's types, under *For ‹type›*, required as the field asks: proven in metamodel-studio's kernel
+  checks. *property-panel.test, workbench.spec; the kernel's property-usage.test, custom-properties.test;
+  metamodel-studio's consumers.test*
+- **Docs**: *Properties* (*Suggested for ‹type›*); *Stored data* (`la-gram:suggest-outside`).
+
+### 2026-11-28 — Embedded editing session
+
+- **Embedded workbench** (Req 26, DD-56, L02). The workspace stages its current draft at the selected view
+  in a packaged la-gram workbench, uses native editing and returns the edited RDF for the workspace to apply.
+
+### 2026-11-28 — A property from outside offered again; a checkbox at the start of its cell
+
+- **Add a property…, Suggested for ‹type›** (Req 3.6, 3.24; the kernel's KD-13). A property from a vocabulary that
+  is not loaded, typed as its IRI with an address as its value (`schema:about`), is offered again under *Used in this
+  model*, and in *Suggested for ‹type›* on the next concept of the type, its value a link with the others' proposed
+  first. It was offered only when its value was text, so it had to be typed again.
+- **Kernel 0.1.5, repacked again.** The catalog offers a link by a property no loaded vocabulary declares — not a
+  relationship drawn, not a custom property's pair, not RDF's own — and `takesLinks` is true for one whose values in
+  the model are links.
+- **The Properties tab** (Req 3.27). A boolean's checkbox starts its value's cell; it took a field's width and was
+  drawn in the middle. *workbench.spec; the kernel's property-usage.test, custom-properties.test*
+- **Docs**: *Properties* (*Add a property…*'s table, a property from a vocabulary not loaded, *Is abstract*).
 
 ### 2026-11-28 — Properties in the order of their prefixed names
 
