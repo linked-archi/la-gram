@@ -705,6 +705,35 @@ describe('the layout and the property panel', () => {
     await until(async () => (await bin.evaluate((b) => getComputedStyle(b).opacity)) === '1', 'the bin shown');
     expect(await bin.getAttribute('aria-label')).toBe('Remove Cost: 100');
     await session.screenshot('workbench-property-tabs');
+    // A single value has + before its bin, shown as the bin is: it opens a row under it as the add row is, for the
+    // property — its value, Add and × — and Add adds the value: the property's values a group now, the focus on its
+    // + Add a value.
+    const addAnother = costRow.locator('button.add-another');
+    expect(await addAnother.getAttribute('aria-label')).toBe('Add a value of Cost');
+    expect(await addAnother.evaluate((b) => getComputedStyle(b).opacity)).toBe('1');
+    const [plusX, binX] = await Promise.all([addAnother.boundingBox(), bin.boundingBox()]);
+    expect(plusX!.x).toBeLessThan(binX!.x);
+    await addAnother.click();
+    const costAdding = panel.locator(`.pane li.add-value-row[data-predicate="${ns}cost"]`);
+    expect(await costAdding.locator('.add-actions button').allInnerTexts()).toEqual(['Add', '×']);
+    await costAdding.locator('input.new-value').fill('200');
+    await session.screenshot('workbench-property-add-value');
+    await costAdding.locator('button.add').click();
+    const costs = () =>
+      page.evaluate(
+        ([iri, p]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: p })
+            .map((q: any) => q.object.value)
+            .sort(),
+        [actor, `${ns}cost`],
+      );
+    await until(async () => (await costs()).length === 2, 'the second cost');
+    expect(await costs()).toEqual(['100', '200']);
+    const addCost = panel.locator(`.pane li.add-value-row[data-predicate="${ns}cost"] button.add-value`);
+    await until(async () => addCost.evaluate((button) => button.matches(':focus')), 'the focus on + Add a value');
+    expect(await costRow.locator('.value-count').innerText()).toBe('2');
+    expect(await costRow.locator('button.add-another').count()).toBe(0);
 
     // The list: what applies to a Business Actor, what the model uses, documentation; More folded; no geometry.
     await addProperty.click();
@@ -717,6 +746,11 @@ describe('the layout and the property panel', () => {
     const options = await list.locator('.option').allInnerTexts();
     expect(options.some((o) => /bounds|point-x|fillColor|unqualifiedForm|skos:definition|dcterms:description/.test(o))).toBe(false);
     expect(options.some((o) => o.includes('m:owner'))).toBe(true);
+    // Each group by namespace, as its prefix shows it, then by name: dcterms:created before m:cost, then m:owner.
+    const iris = await list.locator('.option .iri').allInnerTexts();
+    expect(iris.indexOf('dcterms:created')).toBeGreaterThanOrEqual(0);
+    expect(iris.indexOf('dcterms:created')).toBeLessThan(iris.indexOf('m:cost'));
+    expect(iris.indexOf('m:cost')).toBeLessThan(iris.indexOf('m:owner'));
     // The name reads first; the prefixed IRI is quieter.
     const [nameColor, curieColor] = await list.locator('.option').first().evaluate((o) => [
       getComputedStyle(o.querySelector('.name')!).color,
@@ -751,6 +785,94 @@ describe('the layout and the property panel', () => {
       [actor, 'http://www.w3.org/2000/01/rdf-schema#seeAlso'],
     );
     expect(linked).toEqual([['NamedNode', viewIri]]);
+
+    // Suggested for Business Actor: a second actor is offered what the first has, folded at first. How many of the
+    // model's actors have it shows when its row is pointed at, or its name clicked, which shows its IRI too.
+    await dropActor(page, 560, 200);
+    await until(async () => (await model(page)).actors.length === 2, 'the second actor');
+    const other = (await model(page)).actors.find((a) => a !== actor)!;
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), other);
+    await openTab('properties');
+    const fold = panel.locator('details[data-fold="suggested"]');
+    await fold.waitFor();
+    expect(await fold.locator('summary .fold-title').innerText()).toBe('Suggested for Business Actor');
+    expect(await fold.evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false);
+    await fold.locator('summary').click();
+    const suggested = (name: string) => fold.locator('li.suggested-row', { has: page.locator('.suggested-name', { hasText: name }) });
+    const ownerUsage = suggested('Owner').locator('.usage');
+    expect(await ownerUsage.isVisible()).toBe(false);
+    await suggested('Owner').hover();
+    await until(() => ownerUsage.isVisible(), 'how many have it, the row pointed at');
+    expect(await ownerUsage.innerText()).toBe('on 1 of 2');
+    await suggested('Cost').locator('.suggested-name').click();
+    expect(await suggested('Cost').locator('.iris dd').innerText()).toBe(`${ns}cost`);
+    await page.mouse.move(0, 0);
+    expect(await ownerUsage.isVisible()).toBe(false);
+    expect(await suggested('Cost').locator('.usage').innerText()).toBe('on 1 of 2');
+    expect(await suggested('See also').locator('named-picker.suggested-value').count()).toBe(1);
+    // Is abstract is a boolean, as its range says: true or false.
+    expect(await suggested('Is abstract').locator('select.suggested-value option').allInnerTexts()).toEqual(['Choose…', 'true', 'false']);
+    // Nothing of the fold counts as a property the actor has.
+    expect(await labels()).toEqual(['Created', 'Modified']);
+    // Owner proposes what the other actor has, with how many have it; a value typed is a new one. It moves up into
+    // the list, and focus goes on to the next suggestion.
+    const ownerValue = suggested('Owner').locator('named-picker.proposed-value input[type="text"]');
+    await ownerValue.click();
+    const proposal = suggested('Owner').locator('named-picker .list .option').first();
+    await proposal.waitFor();
+    expect(await proposal.locator('.name').innerText()).toBe('Team A');
+    expect(await proposal.locator('.note').innerText()).toBe('on 1 of 2');
+    await session.screenshot('workbench-property-proposed');
+    await ownerValue.fill('Team B');
+    await ownerValue.press('Enter');
+    await until(async () => (await labels()).includes('Owner'), 'the owner added');
+    expect(await suggested('Owner').count()).toBe(0);
+    await until(async () => (await fold.locator('.suggested-value:focus').count()) === 1, 'the focus on the next suggestion');
+    // Here a link, searched for: focused, its list stays closed until typed in.
+    expect(await suggested('See also').locator('named-picker.suggested-value:focus').count()).toBe(1);
+    expect(await suggested('See also').locator('.list').count()).toBe(0);
+    const valuesOf = (p: string) =>
+      page.evaluate(
+        ([iri, predicate]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: predicate })
+            .map((q: any) => [q.object.value, q.object.datatype?.value ?? ''])
+            .sort(),
+        [other, p],
+      );
+    expect((await valuesOf(`${ns}owner`)).map(([v]: string[]) => v)).toEqual(['Team B']);
+    await session.screenshot('workbench-property-suggested');
+    // Chosen, Is abstract is saved as a boolean, and ticked in the list.
+    await suggested('Is abstract').locator('select').selectOption('true');
+    const isAbstract = 'https://meta.linked.archi/core#isAbstract';
+    await until(async () => (await valuesOf(isAbstract)).length === 1, 'is abstract added');
+    expect(await valuesOf(isAbstract)).toEqual([['true', 'http://www.w3.org/2001/XMLSchema#boolean']]);
+    expect(await panel.locator(`.pane li.property-row[data-predicate="${isAbstract}"] input[type="checkbox"]`).isChecked()).toBe(true);
+
+    // A property's several values are a group: its name once, with how many, and + Add a value under them. Added
+    // here: the value the other actor has, proposed when the property is picked.
+    await addProperty.click();
+    await picker.fill('owner');
+    await picker.press('Enter');
+    const proposed = panel.locator('.add-row named-picker.new-value.proposed-value');
+    await proposed.locator('.option', { hasText: 'Team A' }).click();
+    await panel.locator('.add-row button.add').click();
+    await until(async () => (await valuesOf(`${ns}owner`)).length === 2, 'the second owner');
+    const ownerRows = panel.locator(`.pane li.property-row[data-predicate="${ns}owner"]`);
+    expect(await ownerRows.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-group')))).toEqual(['first', 'middle']);
+    expect(await ownerRows.first().locator('.value-count').innerText()).toBe('2');
+    expect(await labels()).toEqual(['Created', 'Is', 'Modified', 'Owner']);
+    // Nothing left to propose: a plain field. Enter adds the value, and focus goes back to + Add a value.
+    const addValue = panel.locator(`.pane li.add-value-row[data-predicate="${ns}owner"] button.add-value`);
+    await addValue.click();
+    const another = panel.locator(`.pane li.add-value-row[data-predicate="${ns}owner"] input.new-value`);
+    await another.fill('Team C');
+    await another.press('Enter');
+    await until(async () => (await valuesOf(`${ns}owner`)).length === 3, 'the third owner');
+    await until(async () => addValue.evaluate((button) => button.matches(':focus')), 'the focus back on + Add a value');
+    expect((await valuesOf(`${ns}owner`)).map(([v]: string[]) => v)).toEqual(['Team A', 'Team B', 'Team C']);
+    expect(await ownerRows.first().locator('.value-count').innerText()).toBe('3');
+    await session.screenshot('workbench-property-values');
 
     // Analysis and views have tabs of their own.
     await openTab('views');

@@ -20,7 +20,7 @@ meta.linked.archi.
 | Tab | For |
 |---|---|
 | *Element information*, *Relationship information*, *View information*… | what it is: see below |
-| *Properties* (with a count) | its properties, and adding one |
+| *Properties* (with a count) | its properties, adding one, and what its type suggests |
 | *Analysis* (with a count) | its relationships |
 | *Appears in views* (with a count) | the views it is drawn in |
 | *Appearance*, *Label*, *Figure*, *Image* | how this placement is drawn: [Appearance, labels and pictures](appearance.md). An element has an *Image* tab when picked in the model tree too, for its [*Pictures by presentation*](appearance.md#element-picture) |
@@ -111,10 +111,28 @@ outside the model — and *Created* and *Modified*, which la-gram keeps as the c
 ([Last changed](#last-changed)). Its relationships are on the [Analysis tab](#analysis-tab), not here, and
 its provenance is not a property.
 
-The properties are a list, a row for each value: the property's name on the left — once, for a property
-with several values — and the value beside it, edited in place. Click a name for its IRIs. A bin at the end
-of the row removes the value: it shows when the pointer is over the row or the row is in use (on a touch
-screen, always), and is named for what it removes, *Remove Cost: 100*.
+The properties are a list, a row for each value: the property's name on the left and the value beside it,
+edited in place. Click a name for its IRIs. A bin at the end of the row removes the value: it shows when the
+pointer is over the row or the row is in use (on a touch screen, always), and is named for what it removes,
+*Remove Cost: 100*. Before the bin, + adds another value of the property (*Add a value of Cost*), and shows when
+the bin does.
+
+A property with several values is a group: its name once, with how many values beside it (*Owner 2*), the
+values joined by a line down their left, and *+ Add a value* under them. *+ Add a value* — or a single value's
++ — opens a row under the values as *+ Add property*'s, for that property: its value, which proposes what others
+of the type have ([values proposed](#values-proposed)), then *Add* and ×. *Add*, or ++enter++ in the value, adds
+it, and the focus goes back to *+ Add a value*. ++esc++ or × leaves it. A property whose shape allows no more values (`sh:maxCount`), a
+boolean, and *Created* and *Modified* have neither.
+
+1. Select "Web shop", open *Properties*, and add *Cost* "100" with *+ Add property*.
+2. Point at *Cost*, and click + before the bin.
+3. Type "120", and choose *Add*: *Cost 2* lists both values, with *+ Add a value* under them.
+
+```turtle
+@prefix m: <https://example.org/acme/shop/> .
+
+m:web-shop m:cost "100", "120" .
+```
 
 *+ Add property*, under the list, opens a row that adds one: the property in the name's column, its value
 beside it, then *Add*. ++enter++ in the value adds it too. Either closes the row and puts the focus back on
@@ -124,7 +142,12 @@ adding.
 | What | Offers |
 |---|---|
 | *Add a property…* | what applies to its type (by the vocabularies' `rdfs:domain` and the SHACL shapes) — its links among them, `ad:hasDecisionGoal` for a decision, but not one drawn as a relationship on the canvas — what the model already uses, and documentation properties; or any name, prefixed name or IRI typed |
-| the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; for a link, the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; else text (*Value*) |
+| the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link, the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
+
+The property's datatype — a boolean, a number, a date — is its shape's (`sh:datatype`), else the one its
+vocabulary declares as its range (`rdfs:range`), and the value is saved with it. *Is abstract*, which every
+element can have, has the range `xsd:boolean`: it is *true* or *false*, and a checkbox once listed. A value of a
+property that gives no datatype keeps its own when edited: `"10"^^xsd:integer` stays an integer.
 
 1. Select "Web shop", and open *Properties*.
 2. Choose *+ Add property*. In *Add a property…*, type `dcterms:creator` and pick it.
@@ -135,6 +158,60 @@ adding.
 @prefix m: <https://example.org/acme/shop/> .
 
 m:web-shop dcterms:creator "Acme platform team" .
+```
+
+In *Add a property…*, an entry says at the end of its line whether the metamodel's shape for the type requires
+a value (*required*), and how many of the model's concepts of the same type have it, this one included
+(*on 3 of 4*). Each group is sorted by namespace, as the prefixed name under the entry shows it, then by name:
+*Created* (`dcterms:created`) before *Cost* (`m:cost`), and *Cost* before *Owner* (`m:owner`).
+
+### Suggested for ‹type› {#suggested}
+
+*Suggested for ‹type›*, between the list and *+ Add property*, holds what the concept has no value of yet that
+its type would take, with how many: *Suggested for Application Component*, *2 properties*. It is folded,
+**closed** at first; opened, it stays open from one concept to the next until la-gram is reloaded. With nothing
+to suggest, it is not shown.
+
+| Listed | When |
+|---|---|
+| marked \* | the metamodel's shape for the type asks for a value (`sh:minCount` 1 or more) — listed first |
+| the type's | the metamodel declares it for the type: its `rdfs:domain`, or a SHACL shape for the type — *Is abstract*, for one, applies to every element |
+| *on 1 of 2* | others of the type in this model have it: how many of the type have it, of how many — the most used first |
+
+Each row has the property's name, greyed, and an empty value that takes the same control as the add row's: a
+choice, the model's concepts by name for a link, the values others have, or *Value*. Typing a value, then
+++enter++ or leaving the field, adds it, and so does choosing one. The property moves up into the list, and the
+focus goes on to the next suggestion.
+
+How many of the type have it (*on 1 of 2*) shows beside the name while the pointer is over the row or the row
+is in use. Click the name to keep it shown and to see the property's IRI under the row; click it again to hide
+both. Hover over a name for its prefixed IRI, why it is suggested, and its definition.
+
+### Values proposed {#values-proposed}
+
+An empty value — a suggestion's, the add row's, *+ Add a value*'s — proposes what the model's other concepts of
+the same type have for the property, and this one does not yet. For text, the field lists them under *Used for
+‹type›* when you click or type in it: the most used first, each with how many have it (*on 1 of 2*), a value in
+another language than English named (*German*). What you type is offered last, *New value: …*. In a suggestion's
+row, pick one, or type your own and press ++enter++ or leave the field. In the add row and *+ Add a value*'s, pick
+or type one, then choose *Add* or press ++enter++. A value picked is added as the others have it — in its language,
+of its datatype — unless the property's shape or range says its datatype. For a link, the concepts others link
+to are listed first, under *Used for ‹type›*, then the rest of the model. A number, a date or a choice proposes
+nothing.
+
+1. Select "Payments", open *Properties*, and add *Owner* "Payments team" with *+ Add property*.
+2. Select "Web shop", the other application component, and open *Suggested for Application Component*.
+   Point at *Owner*: it reads *on 1 of 2*.
+3. Click in *Owner*'s value: it proposes "Payments team", *on 1 of 2*. Type "Shop team", and press ++enter++:
+   *Owner* is listed above.
+4. Choose *+ Add property*, type `owner` and pick *Owner*. Its value proposes "Payments team": pick it, and
+   choose *Add*. *Owner 2* lists both values, joined, with *+ Add a value* under them.
+
+```turtle
+@prefix m: <https://example.org/acme/shop/> .
+
+m:payments m:owner "Payments team" .
+m:web-shop m:owner "Shop team", "Payments team" .
 ```
 
 ## Analysis tab {#analysis-tab}

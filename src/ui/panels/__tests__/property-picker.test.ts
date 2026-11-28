@@ -22,9 +22,10 @@ const SUGGESTIONS = [
 const resolve = (text: string): ResolvedProperty | undefined =>
   /^[a-z]+$/i.test(text) ? { iri: `${M}${text}`, curie: `m:${text}`, label: text[0].toUpperCase() + text.slice(1) } : undefined;
 
-async function mount() {
+async function mount(suggestions: PropertySuggestion[] = SUGGESTIONS, typeLabel = '') {
   const picker = document.createElement('property-picker') as PropertyPicker;
-  picker.suggest = () => SUGGESTIONS;
+  picker.suggest = () => suggestions;
+  picker.typeLabel = typeLabel;
   picker.resolve = resolve;
   document.body.append(picker);
   await picker.updateComplete;
@@ -53,6 +54,27 @@ afterEach(() => {
 });
 
 describe('<property-picker>', () => {
+  it('says at the end of an entry’s line whether a shape requires it and how many of the type have it; in its tooltip, in words', async () => {
+    const criticality: PropertySuggestion = {
+      ...s('https://example.org/x#criticality', 'Criticality', 'x:criticality', 'type', 'For Business Actor'),
+      required: true,
+      usage: { count: 3, of: 4 },
+      description: 'How much depends on it.',
+    };
+    const owner: PropertySuggestion = { ...s(`${M}owner`, 'Owner', 'm:owner', 'model', 'Used in this model'), usage: { count: 1, of: 4 } };
+    const { root, open, names } = await mount([criticality, owner, SUGGESTIONS[0]!], 'Business Actor');
+    await open();
+    const rows = [...root.querySelectorAll('.option')];
+    expect(rows.map((r) => r.querySelector('.note')?.textContent ?? null)).toEqual(['required · on 3 of 4', 'on 1 of 4', null]);
+    // Not part of the name, which reads and searches as it did.
+    expect(names()).toEqual(['Criticality', 'Owner', 'Is abstract']);
+    expect(rows[0]!.getAttribute('title')).toBe(
+      'https://example.org/x#criticality\n\nRequired: the metamodel\'s shape for Business Actor asks for a value. ' +
+        '3 of the 4 of type Business Actor in this model have it.\n\nHow much depends on it.',
+    );
+    expect(rows[1]!.getAttribute('title')).toContain('1 of the 4 of type Business Actor in this model has it.');
+  });
+
   it('lists the groups with the name first and the prefixed IRI under it, More folded', async () => {
     const { root, open, groups, names } = await mount();
     await open();

@@ -294,6 +294,8 @@ describe('PropertyPanel', () => {
         dispatchEvent: vi.fn(),
         catalog: undefined,
         _shownIris: new Set(),
+        _openFolds: new Set(),
+        _addingValueTo: '',
         ...overrides,
       };
       // Bind methods from prototype
@@ -332,6 +334,27 @@ describe('PropertyPanel', () => {
         '_renderPropertyRow',
         '_startAdding',
         '_stopAdding',
+        '_emitAdd',
+        '_addChoices',
+        '_suggested',
+        '_renderSuggested',
+        '_renderSuggestedRow',
+        '_renderSuggestedValue',
+        '_addSuggested',
+        '_datatypeOf',
+        '_renderValueControl',
+        '_allSuggestions',
+        '_proposals',
+        '_proposalFor',
+        '_proposalNote',
+        '_proposedOptions',
+        '_linkOptions',
+        '_renderAddValueRow',
+        '_startAddingValue',
+        '_stopAddingValue',
+        '_addValue',
+        '_addValueRow',
+        '_takesAnotherValue',
         '_renderProvenance',
         '_takesLinks',
         '_renderRelationshipGroup',
@@ -362,6 +385,10 @@ describe('PropertyPanel', () => {
         return o;
       }
       if (Array.isArray(t)) return t.map(flat).join('');
+      // `repeat(items, key, template)`: each item's template.
+      if (t._$litDirective$ && Array.isArray(t.values?.[0]) && typeof t.values.at(-1) === 'function') {
+        return t.values[0].map((item: unknown, i: number) => flat(t.values.at(-1)(item, i))).join('');
+      }
       return String(t ?? '');
     }
 
@@ -701,6 +728,97 @@ describe('PropertyPanel', () => {
       expect(o).toContain('<svg viewBox="0 0 16 16"');
     });
 
+    describe('a property’s several values (Req 3.26)', () => {
+      const OWNER = 'https://example.org/owner';
+      const entries: PropertyEntry[] = [
+        ...TABBED,
+        { predicate: OWNER, label: 'Owner', value: 'B', readonly: false, custom: true },
+      ];
+      const values = [
+        { value: 'A', count: 3 },
+        { value: 'C', count: 2 },
+        { value: 'B', count: 1 },
+      ];
+      const catalog = {
+        suggest: () => [{ iri: OWNER, label: 'Owner', curie: 'ex:owner', group: 'model', groupLabel: 'Used in this model', usage: { count: 3, of: 4 }, values }],
+        resolve: () => undefined,
+      };
+      const base = { selectedIri: 'https://example.org/elem1', _entries: entries, _tab: 'properties', catalog, heading: { kind: 'Element', typeLabel: 'Application Component' } };
+
+      it('are a group: the name once, with how many, the values joined, and + Add a value under them', () => {
+        const o = renderPanel(base);
+        expect(o).toMatch(/data-predicate=https:\/\/example.org\/owner data-group=first>/);
+        expect(o).toMatch(/data-predicate=https:\/\/example.org\/owner data-group=middle>/);
+        expect(o).toMatch(/class="value-count" title=2 values>2</);
+        expect(o).toMatch(/class="compact-row add-value-row"\s+data-group="last"\s+data-predicate=https:\/\/example.org\/owner/);
+        expect(o).toContain('+ Add a value');
+        // A single value is no group.
+        expect(o).not.toMatch(/data-predicate=https:\/\/example.org\/cost data-group=(first|middle|last)/);
+      });
+
+      it('take no more than the shape allows', () => {
+        const full = entries.map((e) => (e.predicate === OWNER ? { ...e, maxCount: 2 } : e));
+        const o = renderPanel({ ...base, _entries: full });
+        expect(o).not.toContain('+ Add a value');
+        expect(o).toMatch(/data-predicate=https:\/\/example.org\/owner data-group=last>/);
+      });
+
+      it('open an empty value of the property, proposing what others of the type have and it has not', () => {
+        const ctx = makeCtx({ ...base, _addingValueTo: OWNER });
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).not.toContain('+ Add a value');
+        expect(o).toMatch(/<named-picker\s+class="new-value proposed-value"\s+label=Another value of Owner/);
+        // As the add row: Add and ×.
+        expect(o).toMatch(/<span class="add-actions">\s*<button type="button" class="add"/);
+        expect(o).toContain('>Add</button>');
+        expect(o).toContain('aria-label=Cancel adding a value of Owner');
+        // A and B it has; C, on 2 of the 4.
+        expect(ctx._proposedOptions(OWNER)).toEqual([
+          { iri: 'C', label: 'C', text: true, groupLabel: 'Used for Application Component', note: 'on 2 of 4' },
+        ]);
+      });
+
+      it('give a single value + before its bin, which opens an empty value under it, as a group of one', () => {
+        const COST = 'https://example.org/cost';
+        const o = renderPanel(base);
+        // Cost has one value: +; Owner's two are a group, with + Add a value instead.
+        expect(o).toContain('aria-label=Add a value of Cost');
+        expect(o).not.toContain('aria-label=Add a value of Owner');
+        expect(o.indexOf('aria-label=Add a value of Cost')).toBeLessThan(o.indexOf('aria-label=Remove Cost: 1'));
+        const ctx = makeCtx({ ...base, _addingValueTo: COST });
+        const open = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(open).toMatch(/data-predicate=https:\/\/example.org\/cost data-group=first>/);
+        expect(open).toMatch(/<input\s+class="property-value new-value"\s+aria-label=Another value of Cost/);
+        expect(open).not.toContain('aria-label=Add a value of Cost');
+        // No count for one value.
+        expect(open).not.toMatch(/title=1 values/);
+      });
+
+      it('take no + where one value is all there is: a shape’s maximum of one, a boolean, the dates la-gram keeps', () => {
+        const single = (entry: Partial<PropertyEntry>) =>
+          renderPanel({ ...base, _entries: [{ predicate: 'https://example.org/p', label: 'P', value: 'x', readonly: false, custom: true, ...entry }] });
+        expect(single({})).toContain('aria-label=Add a value of P');
+        expect(single({ maxCount: 1 })).not.toContain('aria-label=Add a value of P');
+        expect(single({ datatype: NAMESPACES.xsd + 'boolean', value: 'true' })).not.toContain('aria-label=Add a value of P');
+        expect(single({ predicate: NAMESPACES.dcterms + 'created' })).not.toContain('aria-label=Add a value of P');
+      });
+
+      it('add the value with Add, as the add row does, and close', () => {
+        const picker = { choice: { iri: 'C', label: 'C', text: true }, clear: vi.fn() };
+        const ctx = makeCtx({
+          ...base,
+          _addingValueTo: OWNER,
+          _linkPicker: picker,
+          updateComplete: Promise.resolve(true),
+          renderRoot: { querySelectorAll: () => [] },
+        });
+        ctx._add();
+        expect((ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail).toEqual({ elementIri: 'https://example.org/elem1', predicate: OWNER, value: 'C' });
+        expect(picker.clear).toHaveBeenCalled();
+        expect(ctx._addingValueTo).toBe('');
+      });
+    });
+
     it('adds a property from + Add property: closed, the button; open, the picker, the value, Add and ×', () => {
       const base = { selectedIri: 'https://example.org/elem1', _entries: TABBED, _tab: 'properties' };
       const closed = renderPanel(base);
@@ -722,6 +840,164 @@ describe('PropertyPanel', () => {
       expect(add(SEE_ALSO)).toContain('<named-picker');
       expect(add(SEE_ALSO)).toContain('link-value');
       expect(add('https://example.org/owner')).not.toContain('link-value');
+    });
+
+    describe('Suggested for ‹type›', () => {
+      const EX = 'https://example.org/lang#';
+      const M = 'https://example.org/m/';
+      const suggestion = (iri: string, label: string, group: string, extra: Record<string, unknown> = {}) => ({
+        iri,
+        label,
+        curie: iri.replace(EX, 'ex:').replace(M, 'm:'),
+        group,
+        groupLabel: group === 'type' ? 'For Application Component' : 'Used in this model',
+        ...extra,
+      });
+      const SUGGESTIONS = [
+        suggestion(`${EX}version`, 'Version', 'type', { usage: { count: 1, of: 4 } }),
+        suggestion(`${EX}lifecycle`, 'Lifecycle', 'type'),
+        suggestion(`${EX}criticality`, 'Criticality', 'type', { required: true, description: 'How much depends on it.' }),
+        suggestion(`${M}team`, 'Team', 'model'),
+        suggestion(`${M}steward`, 'Steward', 'model', { usage: { count: 3, of: 4 } }),
+        suggestion('https://example.org/owner', 'Owner', 'model', { usage: { count: 2, of: 4 } }),
+        suggestion(NAMESPACES.skos + 'note', 'Note', 'documentation', {
+          usage: { count: 2, of: 4 },
+          values: [
+            { value: 'Legacy', language: 'en', count: 2 },
+            { value: 'Alt', language: 'de', count: 1 },
+          ],
+        }),
+        suggestion(NAMESPACES.skos + 'altLabel', 'Alt label', 'documentation'),
+      ];
+      const catalog = { suggest: vi.fn(() => SUGGESTIONS), resolve: () => undefined, takesLinks: (iri: string) => iri === `${M}steward` };
+      const base = {
+        selectedIri: 'https://example.org/elem1',
+        _entries: TABBED,
+        _tab: 'properties',
+        catalog,
+        heading: { kind: 'Element', typeLabel: 'Application Component' },
+      };
+
+      it('lists, under the list, what the type declares and what others of its type have — not what it has; required first, then the type’s, then the most used', () => {
+        const o = renderPanel({ ...base, _openFolds: new Set(['suggested']) });
+        expect(o).toContain('Suggested for Application Component');
+        expect(o).toContain('5 properties');
+        const label = new Map(SUGGESTIONS.map((s) => [s.iri, s.label]));
+        const names = [...o.matchAll(/suggested-row[^"]*"\s+data-predicate=(\S+?)>/g)].map((m) => label.get(m[1]!));
+        // Owner is set already; Team and Alt label are used on no Application Component. Among the type's own, the
+        // used first.
+        expect(names).toEqual(['Criticality', 'Version', 'Lifecycle', 'Steward', 'Note']);
+        expect(o).toContain('on 3 of 4');
+        expect(o).toMatch(/>Criticality<\/button><span class="required">\*<\/span>/);
+        // Between the list and + Add property.
+        expect(o.indexOf('Suggested for')).toBeGreaterThan(o.indexOf('property-list compact'));
+        expect(o.indexOf('Suggested for')).toBeLessThan(o.indexOf('+ Add property'));
+      });
+
+      it('says why in its tooltip: the IRI, required, how many have it, the definition', () => {
+        const o = renderPanel(base);
+        expect(o).toContain('Criticality — ex:criticality');
+        expect(o).toContain("Required: the metamodel's shape for Application Component asks for a value.");
+        expect(o).toContain('How much depends on it.');
+        expect(o).toContain('3 of the 4 of type Application Component in this model have it.');
+      });
+
+      it('shows a property’s IRI, and keeps how many have it shown, once its name is clicked', () => {
+        const ctx = makeCtx(base);
+        const row = () => /<li class="compact-row suggested-row ([^"]*)"\s+data-predicate=https:\/\/example.org\/lang#version>/.exec(flat((PropertyPanel.prototype as any).render.call(ctx)))![1];
+        expect(row()).toBe('');
+        ctx._toggleIris(`${EX}version`.replace(/^/, 'suggested '));
+        expect(row()).toBe('shown');
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toMatch(/<dt>Property IRI<\/dt><dd><a href="?https:\/\/example.org\/lang#version/);
+      });
+
+      it('proposes for a text value what others of the type have, the most used first, in its language', () => {
+        const ctx = makeCtx({ ...base, updateComplete: Promise.resolve(true), renderRoot: { querySelectorAll: () => [], querySelector: () => null } });
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toMatch(/<named-picker\s+class="suggested-value proposed-value"\s+label=Value of Note/);
+        expect(ctx._proposedOptions(NAMESPACES.skos + 'note')).toEqual([
+          { iri: 'Legacy@en', label: 'Legacy', text: true, groupLabel: 'Used for Application Component', note: 'on 2 of 4' },
+          { iri: 'Alt@de', label: 'Alt', text: true, groupLabel: 'Used for Application Component', note: 'on 1 of 4', detail: 'German' },
+        ]);
+        // Picked, it is added as the others have it; typed, as text.
+        ctx._addSuggested(NAMESPACES.skos + 'note', 'Alt', undefined, ctx._proposalFor(NAMESPACES.skos + 'note', 'Alt@de'));
+        expect((ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail).toMatchObject({ value: 'Alt', language: 'de' });
+      });
+
+      it('lists first, for a link, what others of the type link to', () => {
+        const STEWARD = `${M}steward`;
+        const withValues = {
+          ...catalog,
+          suggest: () => SUGGESTIONS.map((s) => (s.iri === STEWARD ? { ...s, values: [{ value: `${M}shop`, isIri: true, count: 3 }] } : s)),
+        };
+        const concepts = () => [
+          { iri: `${M}web`, label: 'Web', groupLabel: 'Elements' },
+          { iri: `${M}shop`, label: 'Shop', groupLabel: 'Elements' },
+          { iri: 'https://example.org/elem1', label: 'Itself', groupLabel: 'Elements' },
+        ];
+        const ctx = makeCtx({ ...base, catalog: withValues, concepts });
+        expect(ctx._linkOptions(STEWARD)).toEqual([
+          { iri: `${M}shop`, label: 'Shop', groupLabel: 'Used for Application Component', note: 'on 3 of 4' },
+          { iri: `${M}web`, label: 'Web', groupLabel: 'Elements' },
+        ]);
+      });
+
+      it('takes a value of the datatype its range declares, where no shape says: a boolean is true or false', () => {
+        const IS_ABSTRACT = NAMESPACES.arch + 'isAbstract';
+        const ranged = { ...catalog, datatypeOf: (iri: string) => (iri === IS_ABSTRACT ? NAMESPACES.xsd + 'boolean' : iri === `${EX}version` ? XSD_INTEGER : undefined) };
+        const ctx = makeCtx({ ...base, catalog: ranged });
+        expect(ctx._addChoices(IS_ABSTRACT)?.map((c: { value: string }) => c.value)).toEqual(['true', 'false']);
+        ctx._emitAdd(IS_ABSTRACT, 'true');
+        expect((ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail).toMatchObject({ value: 'true', datatype: NAMESPACES.xsd + 'boolean' });
+        // A number is typed as one.
+        expect(flat((PropertyPanel.prototype as any).render.call(ctx))).toMatch(/aria-label=Value of Version\s+placeholder="Value"\s+type=number/);
+      });
+
+      it('is closed at first, and shows nothing when there is nothing to suggest', () => {
+        // (Flattened here, false is empty.)
+        expect(renderPanel(base)).toMatch(/<details\s+class="presentation-fold"\s+data-fold=suggested\s+\?open=\s/);
+        const none = { ...catalog, suggest: () => [suggestion('https://example.org/owner', 'Owner', 'model', { usage: { count: 2, of: 4 } })] };
+        expect(renderPanel({ ...base, catalog: none })).not.toContain('Suggested for');
+      });
+
+      it('takes a value as the add row would: a choice from its shape, a link by name, else a field', () => {
+        const shapes = new Map([[`${EX}criticality`, { path: `${EX}criticality`, in: [{ value: 'high', isIri: false }, { value: 'low', isIri: false }] }]]);
+        const o = renderPanel({ ...base, _shapes: shapes });
+        expect(o).toMatch(/<select\s+class="property-value suggested-value"\s+aria-label=Value of Criticality/);
+        expect(o).toContain('<option value="" selected>Choose…</option>');
+        expect(o).toMatch(/<named-picker\s+class="suggested-value link-value"\s+label=Value of Steward/);
+        expect(o).toMatch(/<input\s+class="property-value suggested-value"\s+aria-label=Value of Version/);
+      });
+
+      it('adds the value typed or chosen, with the shape’s datatype, and asks the catalog once for each reading', async () => {
+        const shapes = new Map([[`${EX}version`, { path: `${EX}version`, datatype: XSD_INTEGER }]]);
+        const focused = { dataset: { predicate: `${EX}lifecycle` }, focus: vi.fn() };
+        const ctx = makeCtx({
+          ...base,
+          _shapes: shapes,
+          updateComplete: Promise.resolve(true),
+          renderRoot: { querySelectorAll: () => [focused], querySelector: () => null },
+        });
+        catalog.suggest.mockClear();
+        flat((PropertyPanel.prototype as any).render.call(ctx));
+        flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(catalog.suggest).toHaveBeenCalledTimes(1);
+        ctx._addSuggested(`${EX}version`, '2');
+        const event = ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent;
+        expect(event.type).toBe('property-add');
+        expect(event.detail).toEqual({ elementIri: 'https://example.org/elem1', predicate: `${EX}version`, value: '2', datatype: XSD_INTEGER });
+        ctx._addSuggested(`${M}steward`, 'https://example.org/m/element-1', { iri: 'https://example.org/m/element-1', label: 'Web' });
+        expect((ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail).toMatchObject({ value: 'https://example.org/m/element-1', isIri: true });
+        // An empty value adds nothing.
+        const calls = ctx.dispatchEvent.mock.calls.length;
+        ctx._addSuggested(`${EX}version`, '');
+        expect(ctx.dispatchEvent.mock.calls.length).toBe(calls);
+        // Focus goes on to the suggestion in the place of the one added.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await Promise.resolve();
+        expect(focused.focus).toHaveBeenCalled();
+      });
     });
 
     it('renders textarea for definition fields', () => {
@@ -939,6 +1215,38 @@ describe('PropertyPanel', () => {
   });
 
   describe('_onPropertyChange', () => {
+    it('keeps a value’s own datatype when it is edited and nothing else gives one; the range gives a property its datatype', () => {
+      const iri = 'https://example.org/elem1';
+      const SIZE = 'https://example.org/size';
+      const IS_ABSTRACT = NAMESPACES.arch + 'isAbstract';
+      const BOOLEAN = NAMESPACES.xsd + 'boolean';
+      const node = (v: string) => DataFactory.namedNode(v);
+      const quads = [
+        ...sampleQuads(iri),
+        DataFactory.quad(node(iri), node(SIZE), DataFactory.literal('10', node(XSD_INTEGER))),
+        DataFactory.quad(node(iri), node(IS_ABSTRACT), DataFactory.literal('true')),
+      ] as unknown as Quad[];
+      const em = mockElementManager();
+      const ctx: any = {
+        selectedIri: iri,
+        elementManager: em,
+        rdfStore: mockRdfStore(quads),
+        shapesGraph: undefined,
+        _entries: [],
+        dispatchEvent: vi.fn(),
+        catalog: { suggest: () => [], resolve: () => undefined, datatypeOf: (p: string) => (p === IS_ABSTRACT ? BOOLEAN : undefined) },
+      };
+      ctx._loadProperties = (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
+      ctx._loadProperties();
+      const size = ctx._entries.find((e: PropertyEntry) => e.predicate === SIZE);
+      expect(size).toMatchObject({ valueDatatype: XSD_INTEGER });
+      expect(size.datatype).toBeUndefined();
+      // Saved as text before its range was read: a tick now, saved as a boolean.
+      expect(ctx._entries.find((e: PropertyEntry) => e.predicate === IS_ABSTRACT).datatype).toBe(BOOLEAN);
+      (PropertyPanel.prototype as any)._onPropertyChange.call(ctx, size, '11');
+      expect((em.updateProperty as any).mock.calls[0][2]).toMatchObject({ value: '11', datatype: { value: XSD_INTEGER } });
+    });
+
     it('calls elementManager.updateProperty', () => {
       const em = mockElementManager();
       const store = mockRdfStore(sampleQuads('https://example.org/elem1'));
@@ -1148,6 +1456,9 @@ describe('a property whose shape lists its values (sh:in), and a boolean', () =>
         _picker: { value: { iri: NAMESPACES.rdfs + 'seeAlso' }, clear: vi.fn(), focus: vi.fn() },
         _linkPicker: { choice, clear: vi.fn() },
         _emit: (_name: string, detail: unknown) => added.push(detail),
+        _emitAdd: (PropertyPanel.prototype as any)._emitAdd,
+        _datatypeOf: (PropertyPanel.prototype as any)._datatypeOf,
+        _proposalFor: () => undefined,
         _stopAdding: vi.fn(),
       };
       (PropertyPanel.prototype as any)._add.call(ctx);
@@ -1172,6 +1483,9 @@ describe('a property whose shape lists its values (sh:in), and a boolean', () =>
         _newValue: value,
         _picker: { value: { iri: predicate }, clear: vi.fn(), focus: vi.fn() },
         _emit: (_name: string, detail: unknown) => added.push(detail),
+        _emitAdd: (PropertyPanel.prototype as any)._emitAdd,
+        _datatypeOf: (PropertyPanel.prototype as any)._datatypeOf,
+        _proposalFor: () => undefined,
         _stopAdding: vi.fn(),
       };
       (PropertyPanel.prototype as any)._add.call(ctx);

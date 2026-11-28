@@ -62,6 +62,13 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] The property picker offers a type's links by domain, none a relationship class draws (Req 3.6) — *property-catalog.test*
 - [x] A reference to another view (core-vis 0.9 `arch-vis:ViewReferenceNode`) is a figure: drawn with a small view, named *View reference* with the view it opens; its view's `arch:inView` follows its first and last reference; deleting the view deletes it; copied and pasted, a note where the target model lacks its view; imported from an Exchange `Label` with a `<viewRef>` (Req 3.23, 13.4) — *view-manager.test, archimate-importer.test, appearance-render.test*
 - [x] A view reference made, nested, linked, opened and changed: a view's row dragged from the tree onto the diagram or into an element, a group or a shape, or *Reference in the open view*; the open view's own row refused, said why; its view's name drawn until it has text of its own (F2, the panel's *Text*), emptied back to it; double-click, pad and menu *Open view*, a missing view said; *Opens* with *Open* and *Change…*; lines from and to it; deleting a view counts the references going with it, undoably; a view's *Referenced from*; the canvas's right-click menu on figures (Req 3.23, 11.9, 10.5) — *view-manager.test, view-canvas.test, model-explorer.test, property-panel.test, rdf-label-editing.test, rdf-rule-provider.test, workbench.test, workbench.spec*
+- [x] Suggested properties: the picker's entries say *required* and *on 3 of 4*; *Suggested for ‹type›*, folded between the list and *+ Add property*, rows ready for a value, focus on to the next (Req 3.24, DD-50; the kernel's KReq 4.8) — *property-panel.test, property-picker.test, named-picker.test, workbench.spec; the kernel's property-usage.test*
+- [x] The picker's groups by namespace, then by name; a suggestion's count shown on hover, in use, or its name clicked, which shows its IRI (Req 3.24, DD-50; the kernel's KD-10) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] Values proposed: what others of the type have, the most used first, with how many, for text in a picker of them and for a link first; added in their language or of their datatype (Req 3.25, DD-51; the kernel's KD-9) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] A property's several values as a group: the name once with how many, a rule, *+ Add a value* unless `sh:maxCount` is reached (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
+- [x] A single value's +, before its bin: an empty value under the row, the property a group once added; none for `sh:maxCount` 1, a boolean, *Created* and *Modified* (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
+- [x] The row + and *+ Add a value* open is the add row for the property: its value, *Add* and ×; *Add* or Enter adds (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
+- [x] A property's datatype from its shape, else its range: *Is abstract* true or false, saved as a boolean, a checkbox once listed; a value's own datatype kept when edited (Req 3.27, DD-53; the kernel's KReq 4.9, KD-11) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -445,6 +452,7 @@ Agreed order; relationship visuals come first.
   wrapped to the width beside the badge but centred on the whole box (`labelLayout`), so a long first line can run
   under the glyph; a box fitted to a long name (Req 22.13) shows it most. Its top lines could be wrapped narrower,
   or the block moved down to clear the badge, as a `Center` badge moves it.
+- [x] **A suggested property's datatype from its range** — recorded (2026-11-28), done the same day (Req 3.27, DD-53).
 ---
 
 ## Known limitations
@@ -492,10 +500,70 @@ Agreed order; relationship visuals come first.
     word longer than a line is broken in it; *Fit to text* or *Fit width to text* gives it room. A name under an icon
     or in a container's band has the lines it has (three, two): its height alone does not fit it, and fitting it says
     so.
+17. **Suggested for ‹type›, values proposed** (Req 3.24–3.25). They are worked out when the concept is read: a value
+    given to another concept of its type meanwhile shows in its counts and proposals once the concept is selected
+    again, or anything in the model changes. Counts and values are by the concept's own type, not its supertypes. A
+    property proposes its 50 most used values; one whose values all differ, such as a cost, proposes values that do
+    not help. A number, a date or a choice proposes nothing.
+18. **Several values** (Req 3.26). + and *+ Add a value* follow a shape's `sh:maxCount`, and leave out booleans and
+    the dates la-gram keeps; a property no shape limits may be given more values than its vocabulary means it to
+    have. A property's datatype comes from its shape or its range only (Req 3.27); one declared neither way, and
+    with no value yet, is text.
 
 ---
 
 ## Change log
+
+### 2026-11-28 — + on a single value
+
+- **The Properties tab** (Req 3.26, DD-52). A single value has +, before its bin, shown as the bin is. It opens an
+  empty value under the row, as *+ Add a value* does under a group; added, the property is a group of two.
+  Another value of a property with one took *+ Add property* and picking the property again. Not for a shape's
+  maximum of one, a boolean, *Created* or *Modified*. The row's actions keep a place each, so the bin stays at the
+  end. *property-panel.test, workbench.spec*
+- **The row that adds a value** (Req 3.26, DD-52). The row + and *+ Add a value* open is the add row for the
+  property, as *+ Add property*'s: its value, *Add* and ×; *Add* or Enter adds the value, a pick fills it. It had ×
+  only, and added on Enter, a pick or leaving the field: two ways of adding a value that worked differently.
+  *property-panel.test, workbench.spec*
+- **Docs**: *Properties* (*Properties tab*).
+
+### 2026-11-28 — Values proposed, several values as a group, a datatype from the range
+
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.8–4.9, KD-9 to KD-11). A suggestion lists `values`, what the
+  type's concepts have, with how many, the most used first; `PropertyCatalog.datatypeOf` gives a property's
+  `rdfs:range` datatype; a group is sorted by namespace, then by name. The archive in `vendor/` and the lockfile's
+  integrity change; the workspace and metamodel-studio install the same bytes.
+- **The picker** (Req 3.24). Each group by namespace, as the prefixed name shows it, then by name, so that a
+  vocabulary's properties stay together: by count, entries moved about from one concept to the next.
+- **Suggested for ‹type›** (Req 3.24, DD-50). How many of the type have a property shows while its row is pointed at
+  or in use, and stays once its name is clicked, which shows its IRI as a listed property's does. A count beside
+  every name made the fold read as numbers.
+- **Values proposed** (Req 3.25, DD-51). An empty value — a suggestion's, the add row's, *+ Add a value*'s — lists
+  what others of the type have, the most used first, *on 1 of 2*: for text a picker of them, a new value typed last;
+  for a link, those first. Added as the others have it, in its language or of its datatype.
+- **Several values** (Req 3.26, DD-52). A property's values are a group: the name once with how many, a rule down
+  the values, no divider between them, and *+ Add a value* under them unless the shape allows no more. The name
+  shown once over rows that otherwise looked like separate properties did not say they were one property's.
+- **A property's datatype** (Req 3.27, DD-53). From its shape, else its range: *Is abstract* is *true* or *false*,
+  saved as an `xsd:boolean`, a checkbox once listed; it was saved as the text "true". A value's own datatype is kept
+  when it is edited; an integer edited was written as text. *property-panel.test, workbench.spec; the kernel's
+  property-usage.test*
+- **Docs**: *Properties* (*Properties tab*, *Suggested for ‹type›*).
+
+### 2026-11-28 — Suggested properties: what the type has, counted by the kernel
+
+- **Kernel 0.1.5, repacked** (the kernel's KReq 4.8, KD-9). `PropertyCatalog.suggest` gives each suggestion
+  `usage`, how many of the model's concepts of the type have it, and `required`, from a shape's `sh:minCount`;
+  within a group, required first, then the most used. The archive in `vendor/` and the lockfile's integrity
+  change; the version stays `0.1.5`, unpublished. The workspace and metamodel-studio install the same bytes.
+- **The picker** (Req 3.24). *Used in this model* listed every property used on any concept, by name. An entry now
+  says, at the end of its line, *required* and *on 3 of 4*, and in its tooltip, in words; the required and the
+  most used come first.
+- **Suggested for ‹type›** (Req 3.24, DD-50). Folded between the list and *+ Add property*, closed at first: what
+  the concept has no value of, of what its type declares and what others of its type have, as rows ready for a
+  value. A value typed or chosen adds it, and the focus goes on to the next; a link picker takes the focus without
+  opening its list (`focusQuietly`). *property-panel.test, property-picker.test, named-picker.test, workbench.spec*
+- **Docs**: *Properties* (*Suggested for ‹type›*).
 
 ### 2026-11-27 — Shared kernel 0.1.5
 

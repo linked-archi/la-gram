@@ -1416,6 +1416,55 @@ field, or above it when there is more room there — as in the bottom panel — 
 no scrolling container clips it; a native `<datalist>` could neither group
 nor put the name first.
 
+**What the type suggests** (Req 3.24, DD-50). Each suggestion carries the kernel's `usage` — how many of the
+model's concepts of the concept's asserted types have the property, of how many, the concept included — its
+`values`, and `required`, from `sh:minCount` in a shape for the type; within a group the catalog sorts by the
+namespace its prefixed name shows, then by name (the kernel's KD-10), and the picker keeps that order. The picker
+shows `usage` and `required` as a `note` at the end of the entry's line (`named-picker.ts`), not searched, and in
+words in the entry's tooltip (`suggestionNote`, `suggestionSentence`). *Suggested for ‹type›*
+(`_renderSuggested`) is a fold (`_renderFold`, `_openFolds`) between the list and *+ Add property*. `_suggested`
+takes the catalog's suggestions — asked once each time the concept is read (`_allSuggestions`, `_suggestions`,
+cleared by `_loadProperties`) — that the concept has no value of and that are the type's or used by its type;
+ranked required, the type's, then by count. Its rows are keyed by property (`repeat`), so that a value field is
+never reused for the next property once a value moves up. A row's name is a `field-name` button: clicked, it
+shows the property's IRI (`_shownIris`, keyed `suggested ‹iri›`) and the row is `shown`; the count beside it is
+CSS's to show, on `:hover`, `:focus-within` and `.shown`. A row's value is `_renderValueControl`, added as it
+is committed; a value committed is `property-add` through `_emitAdd`, and the focus goes to
+the row now in the place of the one added (`_addSuggested`).
+
+**Values proposed** (Req 3.25, DD-51). `_proposals` is the suggestion's `values` less the concept's own of the
+property (same text, and the same language, or both IRIs). For a text value (`_inputType` is `text`), the control
+is a `named-picker.proposed-value`: `_proposedOptions` makes each an entry with `text`, the group *Used for
+‹type›*, a `note` (`_proposalNote`, *on 3 of 4*) and a language named as `detail`; its `iri` is `proposalKey` —
+the text, with `@lang` or `^^datatype` when it has one — so that typed text equal to a plain value is not offered
+twice, and `_proposalFor` finds the value again. `typedText` offers the text typed last, as *New value: …*. In a
+suggestion's row (`_renderValueControl`) a pick, `named-submit` or `focusout` with text takes it: the picker is
+cleared first and is no longer connected after, so the field's `focusout` once the row has gone adds nothing. In
+the add row and *+ Add a value*'s (`_renderNewValue`) a pick fills the value, and *Add* or `named-submit` adds it
+(`_add`). For a link, `_linkOptions` lists the values
+others link to first, under the same group, then the host's concepts less those. `_emitAdd` takes the proposal:
+an IRI, else the datatype of the shape or the range, else the proposal's language, else its datatype.
+
+**Several values** (Req 3.26, DD-52). `_renderPropertyList` runs the entries — sorted by name, then value — into
+groups by predicate. A group's rows keep one `li.property-row` a value, with `data-group` `first`, `middle` or
+`last`; CSS draws the rule (the value cell's left border), drops the dividers inside, and the label's
+`value-count`. `_renderAddValueRow` closes the group: a `compact-row add-value-row`, not a `property-row`, with
+*+ Add a value* or, for `_addingValueTo`, the add row for the property: its `_renderNewValue` and the add row's
+*Add* and × (`add-actions`). `_add` adds `_addingValueTo`'s property when it is set, else the one picked; the value
+`@query`s find either row's, as one is open at a time (`_startAdding` and `_startAddingValue` close the other).
+The row is left out once `maxCount` is reached (`_takesAnotherValue`), for a boolean and for the dates la-gram
+keeps (`KEPT_DATES`). A single value's row has `add-another`, +, in the first of the two places of its actions
+(`compact-actions`), the bin in the second, so each stays where it is whether or not the other is there. + sets `_addingValueTo`, and a single value so marked
+is rendered as a group of one with its add row open. Added or left, `_stopAddingValue` puts the focus back
+after the key, as `_stopAdding` does: on the group's *+ Add a value*, or, none, the row's +.
+
+**A property's datatype** (Req 3.27, DD-53). `_datatypeOf` is the shape's `sh:datatype`, else the catalog's
+`datatypeOf` (the range). It decides `_addChoices` (true and false for a boolean), the empty value's input type,
+`_takesLinks` (a datatype is not a link) and what `_emitAdd` writes. `_loadProperties` gives a listed custom
+literal its range's datatype when no shape gives one, so a boolean is a checkbox. `buildPropertyEntries` keeps a
+literal's own datatype as `valueDatatype` (not `xsd:string`), which `_onPropertyChange` writes when the entry has
+no `datatype`.
+
 ### Relationship graph
 
 The Graph tab (`ui/panels/graph-panel.ts`) draws the relationships around the
@@ -4049,6 +4098,41 @@ dialog; the modules' section).
     them, that nobody was looking at. A name's lines follow the shape's height, at least the three a default box
     holds, so that a box made taller by hand or by a fit shows more of it; the "…" says that a name is longer than
     what is shown.
+
+50. **What a type's concepts have is counted by the kernel, and suggested folded** (Req 3.24; the kernel's KD-9;
+    2026-11-28). The picker and *Suggested for ‹type›* read one answer, `PropertyCatalog.suggest`'s `usage` and
+    `required`, so the count is the same in both and in the workspace, which uses the same catalog. The fold is
+    closed at first: in a language that declares no attributes, such as ArchiMate, it holds little more than core's
+    *Is abstract*, and an open fold on every element would be noise; opened, it stays open, as the other folds do.
+    Its rows are not `property-row`s, so a value not filled in yet is never read as one the concept has. Focus
+    moves on to the next suggestion so that a type's properties are filled in one after another. A link picker is
+    focused quietly (`focusQuietly`): its list opening because the last value was added would cover the fold. How
+    many have it is shown on demand — pointed at, in use, or clicked — since a count beside every name made the
+    fold read as numbers; the picker's order is the catalog's, by namespace then name, and the fold keeps its own,
+    by what to fill in first (decision confirmed on 2026-11-28).
+
+51. **Values proposed are the kernel's, and added as found** (Req 3.25; the kernel's KD-9; 2026-11-28). What others
+    of the type have is the same model query as how many have it, so it comes with `usage`. A value is proposed
+    with its language and datatype and added with them, so "Legacy"@en picked stays English; the property's shape
+    or range still decides first, as SHACL is the contract. Text gets the named picker, not a `<datalist>`: the
+    list shows how many have each, takes the keys the other pickers take, and can be tested. A number, a date or a
+    choice keeps its native control: what others typed is no help there, and a picker would lose the number
+    field's checking.
+
+52. **A property's several values are one group, a row a value** (Req 3.26; 2026-11-28). The values stay rows of
+    the list, placed by `data-group`, rather than a nested list: each keeps its own bin, IRIs and hover, the
+    columns stay aligned with single values without a subgrid, and what reads the list's rows — tests, the
+    tab's count — still finds one row a value. A single value's way to another is + among its row's actions, not
+    *+ Add a value* under it: a button under every property would double the list's length. + opens the same empty
+    value under the row, so a property gets its second value the way it gets its third (decision confirmed on
+    2026-11-28). That row is the add row for the property, with *Add* and ×, so a value is added the same way
+    wherever it starts (decision confirmed on 2026-11-28).
+
+53. **A value's datatype from its range where no shape gives one** (Req 3.27; the kernel's KD-11; 2026-11-28).
+    core's *Is abstract* has `rdfs:range xsd:boolean` and no shape, so it was added as the text "true". The
+    shape's `sh:datatype` decides where there is one; the range is the fallback, and only for a value added or a
+    listed one without a datatype. A value keeps its own datatype when edited, since writing it plain changed an
+    integer into text.
 
 ## Running
 

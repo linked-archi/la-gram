@@ -22,6 +22,7 @@
 import { LitElement, html, css, nothing, svg } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import { DataFactory } from 'n3';
 import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
@@ -41,7 +42,7 @@ import {
 } from '@linked-archi/kernel/model-manager/appearance.js';
 import type { AppearanceSelection, FigureChoices, ImageChoices, ImageScope, LabelChoices } from '../appearance-selection.js';
 import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
+import type { PropertySuggestion, ProposedValue, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
 import { localName } from '@linked-archi/kernel/model-manager/vocabulary.js';
 import { contextNamesOf } from '@linked-archi/kernel/model-manager/context-names.js';
 import { picturesOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
@@ -50,8 +51,8 @@ import { isQualifiedPredicate } from '@linked-archi/kernel/model-manager/cascade
 import { provenanceOf, type ConceptProvenance } from '@linked-archi/kernel/model-manager/provenance.js';
 import './named-picker.js';
 import './property-picker.js';
-import type { NamedOption, NamedPicker, TypedOption } from './named-picker.js';
-import type { PropertyPicker } from './property-picker.js';
+import { NamedPicker, type NamedOption, type TypedOption } from './named-picker.js';
+import { suggestionSentence, type PropertyPicker } from './property-picker.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
 
@@ -105,8 +106,10 @@ export interface PropertyEntry {
   valueLabel?: string;
   /** Whether this is a read-only field (e.g. rdf:type). */
   readonly: boolean;
-  /** XSD datatype IRI when known from SHACL shape. */
+  /** XSD datatype IRI when known from SHACL shape — or, for a property added, the range its vocabulary declares. */
   datatype?: string;
+  /** The value's own datatype, when it is not a plain string: kept when the value is edited where nothing else says. */
+  valueDatatype?: string;
   /** Minimum cardinality from SHACL shape. */
   minCount?: number;
   /** Maximum cardinality from SHACL shape. */
@@ -184,8 +187,10 @@ export interface PropertyChangeDetail {
   value: string;
   /** An added value is an IRI (chosen from the shape's `sh:in`), not text. */
   isIri?: boolean;
-  /** An added literal's datatype, from the property's SHACL shape. */
+  /** An added literal's datatype: the property's SHACL shape's, else its range's; or a value proposed's own. */
   datatype?: string;
+  /** An added literal's language: a value proposed's, as the other concepts have it. */
+  language?: string;
 }
 
 /** What the analysis section lists about the selected concept. */
@@ -580,6 +585,8 @@ export function buildPropertyEntries(
 
     const isIri = q.object.termType === 'NamedNode';
     const language = (q.object as { language?: string }).language || undefined;
+    const written = q.object.termType === 'Literal' && !language ? (q.object as { datatype?: { value: string } }).datatype?.value : undefined;
+    const valueDatatype = written && written !== NAMESPACES.xsd + 'string' ? written : undefined;
     const custom = !LEADING_FIELDS.includes(predicate);
     const choices = isType ? undefined : choicesOf(shape, nameOf);
     entries.push({
@@ -596,6 +603,7 @@ export function buildPropertyEntries(
       minCount: shape?.minCount,
       maxCount: shape?.maxCount,
       ...(language ? { language } : {}),
+      ...(valueDatatype ? { valueDatatype } : {}),
       ...(isIri ? { isIri } : {}),
       ...(custom ? { custom } : {}),
     });
@@ -627,6 +635,9 @@ export function buildPropertyEntries(
 /** The language la-gram reads names in (`labelOf`): a value in it is not marked. */
 const NAMES_LANGUAGE = 'en';
 
+/** The dates la-gram keeps as a concept is edited (Req 9.16): one of each, never another added. */
+const KEPT_DATES = new Set([NAMESPACES.dcterms + 'created', NAMESPACES.dcterms + 'modified']);
+
 /** A language's name (`de` → `German`), else its tag. */
 function languageName(tag: string): string {
   try {
@@ -637,6 +648,17 @@ function languageName(tag: string): string {
 }
 
 /** Text typed as a link's value: an address (`https:`, `urn:`, `mailto:`) links, anything else is text. */
+/** Text typed for a value that others' values are proposed for: a new value, listed after them. */
+function typedText(text: string): TypedOption | undefined {
+  const value = text.trim();
+  return value ? { iri: value, label: value, text: true, prefix: 'New value: ' } : undefined;
+}
+
+/** A value proposed, as an entry of its picker: its text — or, in a language or of a datatype, with it. */
+function proposalKey(p: ProposedValue): string {
+  return p.isIri ? p.value : p.language ? `${p.value}@${p.language}` : p.datatype ? `${p.value}^^${p.datatype}` : p.value;
+}
+
 function typedValue(text: string): TypedOption | undefined {
   const value = text.trim();
   if (!value) return undefined;
@@ -656,8 +678,8 @@ const ID_ROW = 'id';
 /** The panel's vertical tabs, top to bottom. */
 export type PanelSection = 'info' | 'properties' | 'analysis' | 'views' | 'appearance' | 'label' | 'figure' | 'image';
 
-/** A section folded away until opened: *Names by presentation*, *Pictures by presentation*. */
-type PresentationFold = 'names' | 'pictures';
+/** A section folded away until opened: *Names by presentation*, *Pictures by presentation*, *Suggested for ‹type›*. */
+type PanelFold = 'names' | 'pictures' | 'suggested';
 
 /** A bin: what removes a value in the Properties tab's list. */
 const BIN_GLYPH = html`<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor"
@@ -1033,17 +1055,27 @@ export class PropertyPanel extends LitElement {
       box-sizing: border-box;
     }
 
-    .compact-row .compact-remove {
-      display: flex;
-      justify-content: center;
-      width: 24px;
+    /* A row's actions, each in its own place: + (another value) before the bin, which is last. */
+    .compact-row .compact-actions {
+      display: grid;
+      grid-template-columns: 24px 24px;
+      justify-items: center;
+    }
+
+    .compact-actions .add-another {
+      grid-column: 1;
+    }
+
+    .compact-actions .remove {
+      grid-column: 2;
     }
 
     .compact-row .iris {
       grid-column: 2 / -1;
     }
 
-    .compact-row .remove {
+    .compact-row .remove,
+    .compact-row .add-another {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -1055,8 +1087,20 @@ export class PropertyPanel extends LitElement {
       opacity: 0;
     }
 
+    .compact-row .add-another {
+      border: 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
     .compact-row:hover .remove,
-    .compact-row:focus-within .remove {
+    .compact-row:focus-within .remove,
+    .compact-row:hover .add-another,
+    .compact-row:focus-within .add-another {
       opacity: 1;
     }
 
@@ -1064,9 +1108,14 @@ export class PropertyPanel extends LitElement {
       background: #fce8e6;
     }
 
-    /* Where nothing points — a touch screen — the bin is always there. */
+    .compact-row .add-another:hover {
+      background: #e8f0fe;
+    }
+
+    /* Where nothing points — a touch screen — the bin and + are always there. */
     @media (hover: none) {
-      .compact-row .remove {
+      .compact-row .remove,
+      .compact-row .add-another {
         opacity: 1;
       }
     }
@@ -1075,8 +1124,110 @@ export class PropertyPanel extends LitElement {
       background: #f8f9fa;
     }
 
+    /*
+     * A property's several values: its name once, with how many; the values joined by a rule down the value column,
+     * from the first to *+ Add a value* under the last.
+     */
+    .value-count {
+      flex: none;
+      min-width: 14px;
+      padding: 0 4px;
+      border-radius: 8px;
+      background: #f1f3f4;
+      color: #5f6368;
+      font-size: 10px;
+      line-height: 14px;
+      text-align: center;
+    }
+
+    .property-list.compact .compact-row[data-group] {
+      padding-top: 0;
+      padding-bottom: 0;
+    }
+
+    .property-list.compact .compact-row[data-group='first'] {
+      padding-top: 3px;
+    }
+
+    .property-list.compact .compact-row[data-group='last'] {
+      padding-bottom: 3px;
+    }
+
+    .compact-row[data-group] .compact-value {
+      padding: 2px 0 2px 8px;
+      border-left: 2px solid #dadce0;
+    }
+
+    /* One divider under the whole group, not between its values. */
+    .property-list.compact .compact-row[data-group='first'],
+    .property-list.compact .compact-row[data-group='middle'] {
+      border-bottom: 0;
+    }
+
+    .add-value-row {
+      border-bottom: 1px solid #f0f0f0;
+    }
+
+    .add-value {
+      border: 0;
+      padding: 1px 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .add-value:hover,
+    .add-value:focus-visible {
+      text-decoration: underline;
+    }
+
+
     .no-properties {
       padding: 8px 12px 0;
+    }
+
+    /* Suggested for ‹type›: under the list, on its columns; the names greyed, as values not filled in yet. */
+    .suggested {
+      max-width: 820px;
+      padding-top: 6px;
+    }
+
+    .suggested > .presentation-fold > summary {
+      padding: 2px 12px;
+    }
+
+    .suggested-row .suggested-name {
+      min-width: 0;
+      color: #80868b;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .suggested-row .suggested-name:hover,
+    .suggested-row .suggested-name[aria-expanded='true'] {
+      color: #1a73e8;
+    }
+
+    /* How many of the type have it: when the row is pointed at or in use, or its name was clicked. */
+    .suggested-row .usage {
+      display: none;
+      flex: none;
+      color: #80868b;
+      font-weight: normal;
+      font-size: 11px;
+    }
+
+    .suggested-row:hover .usage,
+    .suggested-row:focus-within .usage,
+    .suggested-row.shown .usage {
+      display: inline;
+    }
+
+    .suggested-row .property-value::placeholder {
+      color: #bdc1c6;
     }
 
     .add-bar {
@@ -1740,6 +1891,8 @@ export class PropertyPanel extends LitElement {
     resolve(text: string): ResolvedProperty | undefined;
     /** Whether a property's values are resources: its value is then picked from {@link concepts}. */
     takesLinks?(iri: string): boolean;
+    /** The datatype a property's vocabulary declares as its range, for a value no shape gives one (kernel KD-11). */
+    datatypeOf?(iri: string): string | undefined;
   };
 
   /** The model's concepts, by name, for the value of a link added; supplied by the host. */
@@ -1789,6 +1942,9 @@ export class PropertyPanel extends LitElement {
   /** Whether the row that adds a property is open (*+ Add property*); closed for another selection. */
   @state() private _adding = false;
 
+  /** The property whose values' group has its *+ Add a value* open; none, for another selection. */
+  @state() private _addingValueTo = '';
+
 
   /** The rows whose IRIs are showing ({@link rowKey}); none, for another selection. */
   @state() private _shownIris: ReadonlySet<string> = new Set();
@@ -1800,8 +1956,9 @@ export class PropertyPanel extends LitElement {
   private _shapes = new Map<string, ShaclPropertyShape>();
 
   @query('property-picker') private _picker?: PropertyPicker;
-  @query('.add-row .new-value') private _valueInput?: HTMLInputElement;
-  @query('.add-row named-picker.new-value') private _linkPicker?: NamedPicker;
+  // The add row's value, or *+ Add a value*'s — one of them open at a time.
+  @query('.add-row .new-value, .add-value-row .new-value') private _valueInput?: HTMLInputElement;
+  @query('.add-row named-picker.new-value, .add-value-row named-picker.new-value') private _linkPicker?: NamedPicker;
 
   /** Computed property entries for the selected element. */
   @state()
@@ -1816,6 +1973,7 @@ export class PropertyPanel extends LitElement {
       this._shownIris = new Set();
       this._changingReference = false;
       this._adding = false;
+      this._addingValueTo = '';
       this._pickedPredicate = '';
       this._newValue = '';
     }
@@ -1843,8 +2001,12 @@ export class PropertyPanel extends LitElement {
     this.requestUpdate();
   }
 
+  /** The catalog's suggestions for the selected concept: asked once each time it is read ({@link _suggested}). */
+  private _suggestions?: PropertySuggestion[];
+
   /** Query the RDF store for the selected element's properties. */
   private _loadProperties(): void {
+    this._suggestions = undefined;
     if (!this.selectedIri || !this.rdfStore) {
       this._entries = [];
       this._provenance = { other: [] };
@@ -1892,9 +2054,12 @@ export class PropertyPanel extends LitElement {
       }
       return relationshipPredicates.get(predicate)!;
     };
-    this._entries = buildPropertyEntries(quads, shaclShapes, this.nameOf).map((entry) =>
-      entry.custom && entry.isIri && isRelationship(entry.predicate) ? { ...entry, drawn: true } : entry,
-    );
+    this._entries = buildPropertyEntries(quads, shaclShapes, this.nameOf).map((entry) => {
+      if (entry.custom && entry.isIri && isRelationship(entry.predicate)) return { ...entry, drawn: true };
+      // A property no shape constrains is edited as its range says: core's isAbstract, a boolean (kernel KD-11).
+      const range = entry.custom && !entry.datatype && !entry.isIri ? this.catalog?.datatypeOf?.(entry.predicate) : undefined;
+      return range ? { ...entry, datatype: range } : entry;
+    });
   }
 
   /** Handle input change and propagate to ElementManager. */
@@ -1923,6 +2088,8 @@ export class PropertyPanel extends LitElement {
     const language = entry.language ?? (TEXT_PREDICATES.has(entry.predicate) ? 'en' : undefined);
 
     const chosen = entry.choices?.find((c) => c.value === newValue);
+    // Of the shape's or the range's datatype, else of the value's own: an integer edited stays one.
+    const datatype = entry.datatype ?? entry.valueDatatype;
     // Propagate through ElementManager if available
     if (this.elementManager) {
       const valueTerm = (
@@ -1930,8 +2097,8 @@ export class PropertyPanel extends LitElement {
           ? DataFactory.namedNode(newValue)
           : language
             ? DataFactory.literal(newValue, language)
-            : entry.datatype
-              ? DataFactory.literal(newValue, DataFactory.namedNode(entry.datatype))
+            : datatype
+              ? DataFactory.literal(newValue, DataFactory.namedNode(datatype))
               : DataFactory.literal(newValue)
       ) as unknown as Term;
       this.elementManager.updateProperty(subject, entry.predicate, valueTerm);
@@ -1945,7 +2112,7 @@ export class PropertyPanel extends LitElement {
           predicate: entry.predicate,
           value: newValue,
           ...(language ? { language } : {}),
-          ...(chosen?.isIri ? { isIri: true } : !language && entry.datatype ? { datatype: entry.datatype } : {}),
+          ...(chosen?.isIri ? { isIri: true } : !language && datatype ? { datatype } : {}),
           ...(own ? { previous: entry.value } : {}),
           ...(own && entry.language ? { previousLanguage: entry.language } : {}),
         },
@@ -1964,7 +2131,7 @@ export class PropertyPanel extends LitElement {
   }
 
   /** Determine the HTML input type from SHACL datatype. */
-  private _inputType(entry: PropertyEntry): string {
+  private _inputType(entry: { datatype?: string }): string {
     if (!entry.datatype) return 'text';
     const dt = entry.datatype;
     if (dt.endsWith('integer') || dt.endsWith('int') || dt.endsWith('double') || dt.endsWith('decimal') || dt.endsWith('float')) {
@@ -1989,40 +2156,74 @@ export class PropertyPanel extends LitElement {
     });
   }
 
+  /**
+   * *Add*, or Enter in the value: the add row's property — or, *+ Add a value*'s open, that property — with the value
+   * given; the row closes.
+   */
   private _add(): void {
-    const predicate = this._picker?.value?.iri;
+    const another = this._addingValueTo;
+    const predicate = another || this._picker?.value?.iri;
     if (!this.selectedIri) return;
     if (!predicate) {
       this._picker?.focus();
       return;
     }
-    // A link's value: the concept picked, or what was typed — an address, or text.
+    // A link's value: the concept picked, or what was typed — an address, or text. A value others have: as they have it.
     const link = this._linkPicker?.choice;
-    const value = this._linkPicker ? (link?.iri ?? '') : this._newValue;
+    const proposal = link ? this._proposalFor(predicate, link.iri) : undefined;
+    const value = this._linkPicker ? (proposal?.value ?? link?.iri ?? '') : this._newValue;
     if (value === '') {
       this._valueInput?.focus();
       return;
     }
-    // The value takes the property's shape: a chosen IRI, or a literal of its datatype.
+    this._emitAdd(predicate, value, link, proposal);
+    this._linkPicker?.clear();
+    if (another) {
+      this._stopAddingValue(another);
+      return;
+    }
+    this._picker?.clear();
+    this._stopAdding();
+  }
+
+  /**
+   * `property-add`: the value takes the property's shape — a chosen IRI, or a literal of its datatype, else of its
+   * range's; a link's, the concept picked (`link`), or the address or text typed. A value proposed (`proposal`) is
+   * added as the others have it, in its language or of its datatype, where neither the shape nor the range says.
+   */
+  private _emitAdd(predicate: string, value: string, link?: NamedOption, proposal?: ProposedValue): void {
+    if (!this.selectedIri) return;
     const shape = this._shapes.get(predicate);
     const chosen = choicesOf(shape, this.nameOf)?.find((c) => c.value === value);
-    const isIri = chosen?.isIri || (link !== undefined && !link.text);
+    const isIri = chosen?.isIri || proposal?.isIri || (link !== undefined && !link.text);
+    const datatype = this._datatypeOf(predicate);
     this._emit<PropertyChangeDetail>('property-add', {
       elementIri: this.selectedIri,
       predicate,
       value,
-      ...(isIri ? { isIri: true } : shape?.datatype ? { datatype: shape.datatype } : {}),
+      ...(isIri
+        ? { isIri: true }
+        : datatype
+          ? { datatype }
+          : proposal?.language
+            ? { language: proposal.language }
+            : proposal?.datatype
+              ? { datatype: proposal.datatype }
+              : {}),
     });
-    this._picker?.clear();
-    this._linkPicker?.clear();
-    this._stopAdding();
+  }
+
+  /** A property's datatype: its shape's (`sh:datatype`), else the range its vocabulary declares (Req 3.27; kernel KD-11). */
+  private _datatypeOf(predicate: string): string | undefined {
+    if (!predicate) return undefined;
+    return this._shapes.get(predicate)?.datatype ?? this.catalog?.datatypeOf?.(predicate);
   }
 
   /** Whether a property's values are resources: its shape or its vocabulary says so. */
   private _takesLinks(predicate: string): boolean {
     if (!predicate) return false;
     const shape = this._shapes.get(predicate);
-    if (shape?.datatype) return false;
+    if (this._datatypeOf(predicate)) return false;
     return Boolean(shape?.links || this.catalog?.takesLinks?.(predicate));
   }
 
@@ -2072,6 +2273,7 @@ export class PropertyPanel extends LitElement {
         <property-picker
           .suggest=${() => (this.selectedIri && this.catalog ? this.catalog.suggest(this.selectedIri) : [])}
           .resolve=${(text: string) => this.catalog?.resolve(text)}
+          .typeLabel=${this.heading?.typeLabel ?? ''}
           @property-picked=${(e: CustomEvent<{ iri: string }>) => {
             this._pickedPredicate = e.detail?.iri ?? '';
             this._newValue = '';
@@ -2091,6 +2293,8 @@ export class PropertyPanel extends LitElement {
 
   /** Open the row that adds a property, the picker in focus. */
   private _startAdding(): void {
+    this._addingValueTo = '';
+    this._newValue = '';
     this._adding = true;
     void this.updateComplete.then(() => this._picker?.focus());
   }
@@ -2107,23 +2311,17 @@ export class PropertyPanel extends LitElement {
   }
 
   /**
-   * The add row's value field, following the picked property's shape: a
+   * The add row's value field — or *+ Add a value*'s, for `predicate` — following the property's shape: a
    * choice of its `sh:in` values, true/false for a boolean; for a link, the
-   * model's concepts by name (or an address or text typed); else text.
+   * model's concepts by name (or an address or text typed); for text others
+   * of the type have values of, those (Req 3.25); else text. `label` names it.
    */
-  private _renderNewValue() {
-    const shape = this._shapes.get(this._pickedPredicate);
-    const choices =
-      choicesOf(shape, this.nameOf) ??
-      (shape?.datatype === XSD_BOOLEAN
-        ? [
-            { value: 'true', label: 'true', isIri: false },
-            { value: 'false', label: 'false', isIri: false },
-          ]
-        : undefined);
+  private _renderNewValue(predicate = this._pickedPredicate, label = 'Value') {
+    const choices = this._addChoices(predicate);
     if (choices) {
       return html`<select
         class="property-value new-value"
+        aria-label=${label}
         .value=${live(this._newValue)}
         @change=${(e: Event) => (this._newValue = (e.target as HTMLSelectElement).value)}
       >
@@ -2131,22 +2329,37 @@ export class PropertyPanel extends LitElement {
         ${choices.map((c) => html`<option value=${c.value} ?selected=${c.value === this._newValue}>${c.label}</option>`)}
       </select>`;
     }
-    if (this._takesLinks(this._pickedPredicate)) {
+    if (this._takesLinks(predicate)) {
       return html`<named-picker
         class="new-value link-value"
-        label="Value"
+        label=${label}
         group-filter
         placeholder="Search the model, or type an address or text"
         iris="toggle"
         limit="100"
-        .options=${() => (this.concepts?.() ?? []).filter((c) => c.iri !== this.selectedIri)}
+        .options=${() => this._linkOptions(predicate)}
         .typed=${typedValue}
+        @named-submit=${() => this._add()}
+      ></named-picker>`;
+    }
+    const type = this._inputType({ datatype: this._datatypeOf(predicate) });
+    const proposed = type === 'text' ? this._proposedOptions(predicate) : [];
+    if (proposed.length > 0) {
+      return html`<named-picker
+        class="new-value proposed-value"
+        label=${label}
+        placeholder="Type a value, or pick one others have"
+        limit="100"
+        .options=${() => proposed}
+        .typed=${typedText}
         @named-submit=${() => this._add()}
       ></named-picker>`;
     }
     return html`<input
       class="property-value new-value"
+      aria-label=${label}
       placeholder="Value"
+      type=${type}
       .value=${this._newValue}
       @input=${(e: Event) => (this._newValue = (e.target as HTMLInputElement).value)}
       @keydown=${(e: KeyboardEvent) => {
@@ -2155,6 +2368,23 @@ export class PropertyPanel extends LitElement {
         this._add();
       }}
     />`;
+  }
+
+  /**
+   * What a property added takes when it is a choice: its shape's `sh:in` values, or true and false for a boolean — by
+   * its shape or its range.
+   */
+  private _addChoices(predicate: string): PropertyChoice[] | undefined {
+    const shape = this._shapes.get(predicate);
+    return (
+      choicesOf(shape, this.nameOf) ??
+      (this._datatypeOf(predicate) === XSD_BOOLEAN
+        ? [
+            { value: 'true', label: 'true', isIri: false },
+            { value: 'false', label: 'false', isIri: false },
+          ]
+        : undefined)
+    );
   }
 
   /** The open vertical tab. */
@@ -2301,8 +2531,11 @@ export class PropertyPanel extends LitElement {
    * A row's name — clicked, it shows the IRIs behind the row — then whether it
    * is required, the value's language when asked for, and ×.
    */
-  /** A row's name — clicked, its IRIs — marked when required, with its language, and its remove button unless `withRemove` is false. */
-  private _renderLabel(entry: PropertyEntry, withLanguage = false, withRemove = true) {
+  /**
+   * A row's name — clicked, its IRIs — marked when required, with its language, and its remove button unless
+   * `withRemove` is false; the first of several values, how many (`count`).
+   */
+  private _renderLabel(entry: PropertyEntry, withLanguage = false, withRemove = true, count = 1) {
     const isRequired = entry.minCount !== undefined && entry.minCount > 0;
     const key = rowKey(entry);
     return html`
@@ -2313,6 +2546,7 @@ export class PropertyPanel extends LitElement {
           aria-expanded=${this._irisShown(key) ? 'true' : 'false'}
           @click=${() => this._toggleIris(key)}
         >${entry.label}</button>${isRequired ? html`<span class="required">*</span>` : nothing}
+        ${count > 1 ? html`<span class="value-count" title=${`${count} values`}>${count}</span>` : nothing}
         ${withLanguage && entry.language && entry.language !== NAMES_LANGUAGE
           ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
           : nothing}
@@ -2903,17 +3137,19 @@ export class PropertyPanel extends LitElement {
   }
 
   /**
-   * The folds of *Names by presentation* and *Pictures by presentation* that are
-   * open: closed at first, each kept as it is left while the app is open — so it
-   * stays open from one element to the next — and closed again after a reload.
+   * The folds that are open — *Names by presentation*, *Pictures by presentation*,
+   * *Suggested for ‹type›*: closed at first, each kept as it is left while the app
+   * is open — so it stays open from one element to the next — and closed again
+   * after a reload.
    */
-  @state() private _openFolds: ReadonlySet<PresentationFold> = new Set();
+  @state() private _openFolds: ReadonlySet<PanelFold> = new Set();
 
   /**
-   * A fold: its title, how many of its rows are set — so what is folded away
-   * is not missed — and, opened, its rows.
+   * A fold: its title, a note of what it holds — how many of its rows are set,
+   * how many it suggests — so what is folded away is not missed, and, opened,
+   * its rows.
    */
-  private _renderFold(fold: PresentationFold, title: string, hint: string, set: number, of: number, body: unknown) {
+  private _renderFold(fold: PanelFold, title: string, hint: string, note: string, body: unknown) {
     return html`<details
       class="presentation-fold"
       data-fold=${fold}
@@ -2927,7 +3163,7 @@ export class PropertyPanel extends LitElement {
         this._openFolds = next;
       }}
     >
-      <summary title=${hint}><span class="fold-title">${title}</span> <span class="muted fold-count">${set} of ${of} set</span></summary>
+      <summary title=${hint}><span class="fold-title">${title}</span> <span class="muted fold-count">${note}</span></summary>
       ${body}
     </details>`;
   }
@@ -2950,7 +3186,7 @@ export class PropertyPanel extends LitElement {
     const nameFor = (context: string) => (names.find((n) => n.context === context && n.language === 'en') ?? names.find((n) => n.context === context))?.name ?? '';
     const named = contexts.filter((context) => nameFor(context.iri) !== '').length;
     return html`<li class="property-row wide context-names">
-      ${this._renderFold('names', 'Names by presentation', 'What it is called for each audience', named, contexts.length, html`<ul class="context-name-list">
+      ${this._renderFold('names', 'Names by presentation', 'What it is called for each audience', `${named} of ${contexts.length} set`, html`<ul class="context-name-list">
         ${contexts.map(
           (context) => html`<li class="context-name" data-context=${context.iri} data-active=${context.iri === this.activeContextIri ? 'true' : nothing}>
             <span class="context-label">${context.label}${context.iri === this.activeContextIri ? html` <span class="muted">(chosen)</span>` : nothing}</span>
@@ -3035,8 +3271,7 @@ export class PropertyPanel extends LitElement {
         'pictures',
         'Pictures by presentation',
         "Its element's own picture for each audience, in every view",
-        given,
-        contexts.length + 1,
+        `${given} of ${contexts.length + 1} set`,
         html`<ul class="context-name-list">
             ${row(null, 'Every presentation')} ${contexts.map((context) => row(context.iri, context.label))}
           </ul>
@@ -3458,30 +3693,367 @@ export class PropertyPanel extends LitElement {
   }
 
   /**
-   * The Properties tab's list: a row a value — the property's name, once for all its values; the value, edited as
-   * its kind says; and, at the end of the row, a button that removes it, shown when the row is pointed at or in use.
+   * The Properties tab's list: a row a value — the property's name, its value, edited as its kind says, and at the
+   * end of the row a button that removes it, shown when the row is pointed at or in use — and, for a single value
+   * that may have another, + before it. A property's several values are a group (Req 3.26, DD-52): the name once,
+   * with how many; the values joined by a rule; and *+ Add a value* under them. A single value whose + was clicked is
+   * a group of one, its empty value under it. Each value stays a row of its own (`data-group` places it).
    */
   private _renderPropertyList(entries: PropertyEntry[]) {
+    const groups: PropertyEntry[][] = [];
+    for (const entry of entries) {
+      const last = groups.at(-1);
+      if (last && last[0]!.predicate === entry.predicate) last.push(entry);
+      else groups.push([entry]);
+    }
     return html`<ul class="property-list compact">
-      ${entries.map((entry, i) => this._renderPropertyRow(entry, i === 0 || entries[i - 1]!.predicate !== entry.predicate))}
+      ${groups.map((values) => {
+        const first = values[0]!;
+        if (values.length === 1 && this._addingValueTo !== first.predicate) return this._renderPropertyRow(first, true);
+        const more = this._takesAnotherValue(first, values.length);
+        return html`${values.map((entry, i) =>
+          this._renderPropertyRow(entry, i === 0, {
+            count: values.length,
+            place: i === 0 ? 'first' : i === values.length - 1 && !more ? 'last' : 'middle',
+          }),
+        )}${more ? this._renderAddValueRow(first) : nothing}`;
+      })}
     </ul>`;
   }
 
-  /** One value of the Properties tab's list; `first`, the first of its property's values, which names it. */
-  private _renderPropertyRow(entry: PropertyEntry, first: boolean) {
+  /**
+   * One value of the Properties tab's list; `first`, the first of its property's values, which names it; `group`, of
+   * several values: how many, and where this one is among them.
+   */
+  private _renderPropertyRow(entry: PropertyEntry, first: boolean, group?: { count: number; place: 'first' | 'middle' | 'last' }) {
     const kind = this._valueKind(entry);
     const language =
       kind === 'field' && entry.language && entry.language !== NAMES_LANGUAGE
         ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
         : nothing;
-    return html`<li class="property-row compact-row" data-kind=${kind} data-predicate=${entry.predicate}>
+    return html`<li class="property-row compact-row" data-kind=${kind} data-predicate=${entry.predicate} data-group=${group?.place ?? nothing}>
       ${first
-        ? this._renderLabel(entry, kind === 'field', false)
+        ? this._renderLabel(entry, kind === 'field', false, group?.count)
         : html`<div class="property-label-continued" title=${`Another value of ${entry.label}`}>${language}</div>`}
       <div class="compact-value">${this._renderValue(entry)}</div>
-      <div class="compact-remove">${this._renderRemove(entry, true)}</div>
+      <div class="compact-actions">
+        ${!group && this._takesAnotherValue(entry, 1)
+          ? html`<button
+              type="button"
+              class="add-another"
+              title="Add a value"
+              aria-label=${`Add a value of ${entry.label}`}
+              @click=${() => this._startAddingValue(entry.predicate)}
+            >
+              +
+            </button>`
+          : nothing}
+        ${this._renderRemove(entry, true)}
+      </div>
       ${this._renderIris(entry)}
     </li>`;
+  }
+
+  /**
+   * Whether a property with `count` values may be given another: not when its shape allows no more (`sh:maxCount`),
+   * not a boolean — true or false, one or the other — and not the dates la-gram keeps.
+   */
+  private _takesAnotherValue(entry: PropertyEntry, count: number): boolean {
+    if (entry.maxCount !== undefined && count >= entry.maxCount) return false;
+    return this._valueKind(entry) !== 'boolean' && !KEPT_DATES.has(entry.predicate);
+  }
+
+  /**
+   * Under a property's values, *+ Add a value*: clicked, the add row for the property in its place — its value, as the
+   * add row's is (what others of the type have proposed among it), *Add* and ×. *Add*, or Enter in the value, adds
+   * it; Esc or × leaves it.
+   */
+  private _renderAddValueRow(first: PropertyEntry) {
+    const predicate = first.predicate;
+    const adding = this._addingValueTo === predicate;
+    return html`<li
+      class="compact-row add-value-row"
+      data-group="last"
+      data-predicate=${predicate}
+      @keydown=${(e: KeyboardEvent) => {
+        // A picker's open list takes Esc first.
+        if (adding && e.key === 'Escape') this._stopAddingValue(predicate);
+      }}
+    >
+      <div class="property-label-continued"></div>
+      <div class="compact-value">
+        ${adding
+          ? this._renderNewValue(predicate, `Another value of ${first.label}`)
+          : html`<button type="button" class="add-value" @click=${() => this._startAddingValue(predicate)}>+ Add a value</button>`}
+      </div>
+      ${adding
+        ? html`<span class="add-actions">
+            <button type="button" class="add" @click=${() => this._add()}>Add</button>
+            <button
+              type="button"
+              class="cancel-add"
+              title="Cancel (Esc)"
+              aria-label=${`Cancel adding a value of ${first.label}`}
+              @click=${() => this._stopAddingValue(predicate)}
+            >
+              ×
+            </button>
+          </span>`
+        : html`<div class="compact-actions"></div>`}
+    </li>`;
+  }
+
+  /** Open the row that adds another value of a property, its value in focus — a picker of what others have lists it at once. */
+  private _startAddingValue(predicate: string): void {
+    // One row that adds at a time: they share the value.
+    this._adding = false;
+    this._pickedPredicate = '';
+    this._newValue = '';
+    this._addingValueTo = predicate;
+    void this.updateComplete.then(() => this._addValueRow(predicate)?.querySelector<HTMLElement>('.new-value')?.focus());
+  }
+
+  /**
+   * Close it, focus back on its *+ Add a value* — or, a single value again, on its + — once the key that closed it is
+   * done, as {@link _stopAdding} says.
+   */
+  private _stopAddingValue(predicate: string): void {
+    this._addingValueTo = '';
+    this._newValue = '';
+    setTimeout(() => {
+      void this.updateComplete.then(() => {
+        const row = [...this.renderRoot.querySelectorAll<HTMLElement>('.property-row')].find((r) => r.dataset.predicate === predicate);
+        (this._addValueRow(predicate)?.querySelector<HTMLElement>('.add-value') ?? row?.querySelector<HTMLElement>('.add-another'))?.focus();
+      });
+    }, 0);
+  }
+
+  private _addValueRow(predicate: string): HTMLElement | undefined {
+    return [...this.renderRoot.querySelectorAll<HTMLElement>('.add-value-row')].find((row) => row.dataset.predicate === predicate);
+  }
+
+  /** The catalog's suggestions for the selected concept, all of them: asked once each time it is read. */
+  private _allSuggestions(): PropertySuggestion[] {
+    if (!this.selectedIri || !this.catalog) return [];
+    return (this._suggestions ??= this.catalog.suggest(this.selectedIri));
+  }
+
+  /**
+   * The values the model's other concepts of the type have for a property (the kernel's KD-9), less those the
+   * concept has: proposed for its value.
+   */
+  private _proposals(predicate: string): ProposedValue[] {
+    const values = this._allSuggestions().find((s) => s.iri === predicate)?.values ?? [];
+    const own = this._entries.filter((e) => e.predicate === predicate);
+    return values.filter(
+      (p) => !own.some((e) => e.value === p.value && (p.isIri ? e.isIri : !e.isIri && (e.language ?? '') === (p.language ?? ''))),
+    );
+  }
+
+  /** The value proposed that a picker's entry stands for ({@link proposalKey}). */
+  private _proposalFor(predicate: string, key: string): ProposedValue | undefined {
+    return this._proposals(predicate).find((p) => proposalKey(p) === key);
+  }
+
+  /** How many of the type have a value, as a picker's entry says it (`on 3 of 4`). */
+  private _proposalNote(predicate: string, p: ProposedValue): string {
+    const of = this._allSuggestions().find((s) => s.iri === predicate)?.usage?.of;
+    return of ? `on ${p.count} of ${of}` : `on ${p.count}`;
+  }
+
+  /** Text values proposed, as a picker's entries: the most used first, each with how many have it, its language named. */
+  private _proposedOptions(predicate: string): NamedOption[] {
+    const groupLabel = `Used for ${this.heading?.typeLabel || 'this type'}`;
+    return this._proposals(predicate)
+      .filter((p) => !p.isIri)
+      .map((p) => ({
+        iri: proposalKey(p),
+        label: p.value,
+        text: true,
+        groupLabel,
+        note: this._proposalNote(predicate, p),
+        ...(p.language && p.language !== NAMES_LANGUAGE ? { detail: languageName(p.language) } : {}),
+      }));
+  }
+
+  /** A link's value, picked from the model's concepts: those others of the type link to first, the most used first. */
+  private _linkOptions(predicate: string): NamedOption[] {
+    const concepts = (this.concepts?.() ?? []).filter((c) => c.iri !== this.selectedIri);
+    const proposed = this._proposals(predicate).filter((p) => p.isIri && p.value !== this.selectedIri);
+    if (proposed.length === 0) return concepts;
+    const groupLabel = `Used for ${this.heading?.typeLabel || 'this type'}`;
+    const byIri = new Map(concepts.map((c) => [c.iri, c]));
+    const listed = new Set(proposed.map((p) => p.value));
+    return [
+      ...proposed.map((p) => ({
+        ...(byIri.get(p.value) ?? { iri: p.value, label: choiceLabel(p.value, true, this.nameOf) }),
+        groupLabel,
+        note: this._proposalNote(predicate, p),
+      })),
+      ...concepts.filter((c) => !listed.has(c.iri)),
+    ];
+  }
+
+  /**
+   * An empty value of `predicate`, as the property takes one, adding what is chosen or typed (`add`): a choice of its
+   * shape's values, or true and false; a link, searched for in the model, what others of the type link to first; text
+   * — with what others of the type have, to pick from (Req 3.25, DD-51) — a number or a date, by its datatype
+   * (Req 3.27). `label` names it; `cls`, where it is.
+   */
+  private _renderValueControl(
+    predicate: string,
+    label: string,
+    cls: string,
+    add: (value: string, link?: NamedOption, proposal?: ProposedValue) => void,
+  ) {
+    const choices = this._addChoices(predicate);
+    if (choices) {
+      return html`<select class="property-value ${cls}" aria-label=${label} @change=${(e: Event) => add((e.target as HTMLSelectElement).value)}>
+        <option value="" selected>Choose…</option>
+        ${choices.map((c) => html`<option value=${c.value}>${c.label}</option>`)}
+      </select>`;
+    }
+    if (this._takesLinks(predicate)) {
+      return html`<named-picker
+        class="${cls} link-value"
+        label=${label}
+        group-filter
+        placeholder="Search the model, or type an address or text"
+        iris="toggle"
+        limit="100"
+        .options=${() => this._linkOptions(predicate)}
+        .typed=${typedValue}
+        @named-picked=${(e: CustomEvent<NamedOption>) => {
+          e.stopPropagation();
+          add(e.detail.iri, e.detail, this._proposalFor(predicate, e.detail.iri));
+        }}
+      ></named-picker>`;
+    }
+    const type = this._inputType({ datatype: this._datatypeOf(predicate) });
+    const proposed = type === 'text' ? this._proposedOptions(predicate) : [];
+    if (proposed.length > 0) {
+      // A value picked, or the text typed — picked as a new value, Enter on the closed list, or the field left.
+      const take = (picker: NamedPicker, option: NamedOption | undefined) => {
+        if (!option || !picker.isConnected) return;
+        const proposal = this._proposalFor(predicate, option.iri);
+        picker.clear();
+        add(proposal?.value ?? option.label, undefined, proposal);
+      };
+      return html`<named-picker
+        class="${cls} proposed-value"
+        label=${label}
+        placeholder="Type a value, or pick one others have"
+        limit="100"
+        .options=${() => proposed}
+        .typed=${typedText}
+        @named-picked=${(e: CustomEvent<NamedOption>) => {
+          e.stopPropagation();
+          take(e.currentTarget as NamedPicker, e.detail);
+        }}
+        @named-submit=${(e: Event) => take(e.currentTarget as NamedPicker, (e.currentTarget as NamedPicker).choice)}
+        @focusout=${(e: Event) => take(e.currentTarget as NamedPicker, (e.currentTarget as NamedPicker).choice)}
+      ></named-picker>`;
+    }
+    const commit = (input: HTMLInputElement) => {
+      const value = input.value;
+      if (value.trim() === '') return;
+      input.value = '';
+      add(value);
+    };
+    return html`<input
+      class="property-value ${cls}"
+      aria-label=${label}
+      placeholder="Value"
+      type=${type}
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        commit(e.target as HTMLInputElement);
+      }}
+      @change=${(e: Event) => commit(e.target as HTMLInputElement)}
+    />`;
+  }
+
+  /**
+   * *Suggested for ‹type›*: the properties the concept has no value of yet, of those its metamodel declares for its
+   * type and those the model's other concepts of its type have (the kernel's KD-9). The required come first, then the
+   * type's, then the most used.
+   */
+  private _suggested(): PropertySuggestion[] {
+    const present = new Set(this._entries.map((e) => e.predicate));
+    const rank = (s: PropertySuggestion) => (s.required ? 0 : s.group === 'type' ? 1 : 2);
+    return this._allSuggestions()
+      .filter((s) => !present.has(s.iri) && (s.group === 'type' || s.usage !== undefined))
+      .sort((a, b) => rank(a) - rank(b) || (b.usage?.count ?? 0) - (a.usage?.count ?? 0) || a.label.localeCompare(b.label));
+  }
+
+  /**
+   * The fold under the list: a row a suggestion, on the list's columns — the name greyed; how many of the type have
+   * it, shown when the row is pointed at or in use, or its name clicked, which shows its IRI too; an empty value. A
+   * value typed (Enter, or leaving the field) or chosen adds it, and it moves up into the list.
+   */
+  private _renderSuggested() {
+    const suggested = this._suggested();
+    if (suggested.length === 0) return nothing;
+    const type = this.heading?.typeLabel || 'this type';
+    return html`<div class="suggested">
+      ${this._renderFold(
+        'suggested',
+        `Suggested for ${type}`,
+        `What the metamodel declares for ${type}, and what others of its type in this model have`,
+        `${suggested.length} ${suggested.length === 1 ? 'property' : 'properties'}`,
+        // Keyed: a row's value field is its property's, not reused for the next one once a value moves up.
+        html`<ul class="property-list compact suggested-list">
+          ${repeat(suggested, (s) => s.iri, (s) => this._renderSuggestedRow(s, type))}
+        </ul>`,
+      )}
+    </div>`;
+  }
+
+  private _renderSuggestedRow(s: PropertySuggestion, type: string) {
+    const title = [`${s.label} — ${s.curie}`, suggestionSentence(s, type), s.description].filter(Boolean).join('\n\n');
+    const key = `suggested ${s.iri}`;
+    const shown = this._irisShown(key);
+    // Not a `property-row`: a value not filled in yet, which nothing reading the list's rows should count.
+    return html`<li class="compact-row suggested-row ${shown ? 'shown' : ''}" data-predicate=${s.iri}>
+      <div class="property-label" title=${title}>
+        <button class="field-name suggested-name" aria-expanded=${shown ? 'true' : 'false'} @click=${() => this._toggleIris(key)}>${s.label}</button>${s.required
+          ? html`<span class="required">*</span>`
+          : nothing}
+        ${s.usage ? html`<span class="usage">on ${s.usage.count} of ${s.usage.of}</span>` : nothing}
+      </div>
+      <div class="compact-value">${this._renderSuggestedValue(s)}</div>
+      <div class="compact-actions"></div>
+      ${shown ? html`<dl class="iris"><dt>Property IRI</dt><dd>${iriLink(s.iri)}</dd></dl>` : nothing}
+    </li>`;
+  }
+
+  /** A suggestion's empty value, as the add row's would be for the property ({@link _renderValueControl}). */
+  private _renderSuggestedValue(s: PropertySuggestion) {
+    return this._renderValueControl(s.iri, `Value of ${s.label}`, 'suggested-value', (value, link, proposal) =>
+      this._addSuggested(s.iri, value, link, proposal),
+    );
+  }
+
+  /**
+   * Add a suggestion's value; focus goes on to the suggestion that takes its place, once the property has moved up
+   * into the list — or, none left, to *+ Add property*.
+   */
+  private _addSuggested(predicate: string, value: string, link?: NamedOption, proposal?: ProposedValue): void {
+    if (value === '') return;
+    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>('.suggested-row')];
+    const index = Math.max(0, rows.findIndex((row) => row.dataset.predicate === predicate));
+    this._emitAdd(predicate, value, link, proposal);
+    setTimeout(() => {
+      void this.updateComplete.then(() => {
+        const next =
+          this.renderRoot.querySelectorAll<HTMLElement>('.suggested-row .suggested-value')[index] ??
+          this.renderRoot.querySelector<HTMLElement>('.add-property');
+        // A link's value is searched for: its list opens when asked for, not because the last value was added.
+        if (next instanceof NamedPicker) next.focusQuietly();
+        else next?.focus();
+      });
+    }, 0);
   }
 
   override render() {
@@ -3566,7 +4138,7 @@ export class PropertyPanel extends LitElement {
               </ul>`
             : active === 'properties'
               ? html`${added.length > 0 ? this._renderPropertyList(added) : html`<div class="muted no-properties">No properties yet.</div>`}
-                ${this._renderAdd()}`
+                ${this._renderSuggested()} ${this._renderAdd()}`
               : active === 'analysis'
                 ? this._renderRelationships()
                 : this._renderViews()}

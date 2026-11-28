@@ -8,6 +8,10 @@
  * prefixed IRI underneath, smaller: the name is what one looks for, the IRI is
  * there for when it matters.
  *
+ * An entry says, at the end of its line, whether a shape for the type requires
+ * it and how many of the model's concepts of the type have it (`required · on
+ * 3 of 4`), as the catalog counts them (the kernel's KD-9).
+ *
  * Anything can be typed: when the text is not one of the entries, the last row
  * offers it as a new property — a plain name in the model's namespace
  * (`owner` → `m:owner`), a CURIE, or a full IRI.
@@ -18,6 +22,21 @@
 import { customElement, property } from 'lit/decorators.js';
 import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
 import { NamedPicker, type NamedOption } from './named-picker.js';
+
+/** A suggestion's note in the list: required by a shape, and how many of the type have it (`required · on 3 of 4`). */
+export function suggestionNote(s: PropertySuggestion): string | undefined {
+  const parts = [s.required ? 'required' : '', s.usage ? `on ${s.usage.count} of ${s.usage.of}` : ''].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
+/** The same in words, for a tooltip; `type`, the concept's type by name. */
+export function suggestionSentence(s: PropertySuggestion, type: string): string | undefined {
+  const parts = [
+    s.required ? `Required: the metamodel's shape for ${type} asks for a value.` : '',
+    s.usage ? `${s.usage.count} of the ${s.usage.of} of type ${type} in this model ${s.usage.count === 1 ? 'has' : 'have'} it.` : '',
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(' ') : undefined;
+}
 
 /** Detail of `property-picked`. */
 export interface PropertyPickedDetail {
@@ -34,6 +53,9 @@ export class PropertyPicker extends NamedPicker {
   /** What typed text means as a property, or `undefined`. */
   @property({ attribute: false }) resolve?: (text: string) => ResolvedProperty | undefined;
 
+  /** The concept's type by name, for what an entry's tooltip says of its use. */
+  @property({ type: String }) typeLabel = '';
+
   constructor() {
     super();
     this.placeholder = 'Add a property…';
@@ -41,14 +63,19 @@ export class PropertyPicker extends NamedPicker {
     this.hint = 'Type a name (a new property in this model), a prefixed name such as dcterms:source, or an IRI.';
     this.showChosen = true;
     this.options = () =>
-      (this.suggest?.() ?? []).map((s) => ({
-        iri: s.iri,
-        label: s.label,
-        iriText: s.curie,
-        groupLabel: s.groupLabel,
-        ...(s.group === 'more' ? { more: true } : {}),
-        ...(s.description ? { description: s.description } : {}),
-      }));
+      (this.suggest?.() ?? []).map((s) => {
+        const note = suggestionNote(s);
+        const description = [suggestionSentence(s, this.typeLabel || 'this type'), s.description].filter(Boolean).join('\n\n');
+        return {
+          iri: s.iri,
+          label: s.label,
+          iriText: s.curie,
+          groupLabel: s.groupLabel,
+          ...(s.group === 'more' ? { more: true } : {}),
+          ...(description ? { description } : {}),
+          ...(note ? { note } : {}),
+        };
+      });
     this.typed = (text) => {
       const resolved = this.resolve?.(text);
       return resolved

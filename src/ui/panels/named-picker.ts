@@ -46,6 +46,8 @@ export interface NamedOption {
   more?: boolean;
   /** Shown on hovering, after the IRI. */
   description?: string;
+  /** A few words at the end of the name's line, not searched: how a property is used (`required · on 3 of 4`). */
+  note?: string;
   /** Plain text, as typed: no IRI. */
   text?: boolean;
 }
@@ -154,6 +156,13 @@ export class NamedPicker extends LitElement {
       color: #202124;
       font-size: 13px;
     }
+    .note {
+      float: right;
+      margin-left: 8px;
+      color: #5f6368;
+      font-size: 11px;
+      line-height: 17px;
+    }
     .detail {
       color: #5f6368;
       font-size: 11px;
@@ -248,6 +257,22 @@ export class NamedPicker extends LitElement {
 
   override focus(): void {
     this._input?.focus();
+  }
+
+  /** Set while {@link focusQuietly} focuses the field. */
+  private _quiet = false;
+
+  /**
+   * Focus the field without opening the list: for focus moved here by the host, not asked for by the user — typing,
+   * or ↓, opens it.
+   */
+  focusQuietly(): void {
+    this._quiet = true;
+    try {
+      this._input?.focus();
+    } finally {
+      this._quiet = false;
+    }
   }
 
   override willUpdate(changed: Map<string, unknown>): void {
@@ -402,6 +427,7 @@ export class NamedPicker extends LitElement {
       @mouseenter=${() => (this._active = i)}
       @click=${() => this._pick(row)}
     >
+      ${row.note ? html`<span class="note">${row.note}</span>` : nothing}
       <div class="name" data-prefix=${prefix ?? ''}>${row.label}</div>
       ${row.detail ? html`<div class="detail">${row.detail}</div>` : nothing}
       ${showIri ? html`<div class="iri">${row.iriText ?? row.iri}</div>` : nothing}
@@ -421,7 +447,9 @@ export class NamedPicker extends LitElement {
         autocomplete="off"
         placeholder=${this.placeholder}
         .value=${this._text}
-        @focus=${() => this._openList()}
+        @focus=${() => {
+          if (!this._quiet) this._openList();
+        }}
         @click=${() => !this._open && this._openList()}
         @blur=${() => this._onBlur()}
         @input=${(e: Event) => {
