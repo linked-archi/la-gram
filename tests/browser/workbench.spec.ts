@@ -691,7 +691,7 @@ describe('the layout and the property panel', () => {
     await until(async () => addProperty.evaluate((button) => button.matches(':focus')), 'the focus back on + Add property');
     await until(async () => (await labels()).includes('Cost'), 'the added properties');
     // With the two dates la-gram keeps as the element is edited, shown and saved as any property (Req 9.16).
-    expect(await labels()).toEqual(['Cost', 'Created', 'Modified', 'Owner']);
+    expect(await labels()).toEqual(['Created', 'Modified', 'Cost', 'Owner']);
     expect(await panel.locator('.vtab[data-tab="properties"] .count').innerText()).toBe('4');
     // A custom property's values on a concept: its pairs' schema:value, by its schema:name — with each pair's IRI and
     // whether its value is plain text.
@@ -793,7 +793,21 @@ describe('the layout and the property panel', () => {
     // The custom properties the model has, by name, under schema:additionalProperty.
     const owners = list.locator(`.option[data-iri="${CUSTOM} Owner"]`);
     expect(await owners.locator('.iri').innerText()).toBe('schema:additionalProperty');
-    // Each group by namespace, as its prefix shows it, then by name: dcterms:created before the custom Cost, then Owner.
+    // Each group by the prefixed name shown under each entry — an IRI no prefix covers after them — then by name:
+    // dcterms:created before the custom Cost, then Owner.
+    const groupsShown = await list.evaluate((l) => {
+      const found: string[][] = [];
+      for (const child of l.querySelectorAll('.group, .option')) {
+        if (child.classList.contains('group')) found.push([]);
+        else found.at(-1)?.push(child.querySelector('.iri')?.textContent?.trim() ?? '');
+      }
+      return found.filter((g) => g.length > 0);
+    });
+    expect(groupsShown.length).toBeGreaterThanOrEqual(3);
+    const whole = (c: string) => (/^[a-z][\w.-]*:\/\//i.test(c) ? 1 : 0);
+    for (const shown of groupsShown) {
+      expect(shown).toEqual([...shown].sort((a, b) => whole(a) - whole(b) || a.localeCompare(b)));
+    }
     const names = (await list.locator('.option .name').allInnerTexts()).map((n) => n.trim());
     expect(names.indexOf('Created')).toBeGreaterThanOrEqual(0);
     expect(names.indexOf('Created')).toBeLessThan(names.indexOf('Cost'));
@@ -928,7 +942,7 @@ describe('the layout and the property panel', () => {
     const ownerRows = panel.locator(`.pane li.property-row[data-key="${CUSTOM} Owner"]`);
     expect(await ownerRows.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-group')))).toEqual(['first', 'middle']);
     expect(await ownerRows.first().locator('.value-count').innerText()).toBe('2');
-    expect(await labels()).toEqual(['Created', 'Is', 'Modified', 'Owner', 'See']);
+    expect(await labels()).toEqual(['Is', 'Created', 'Modified', 'See', 'Owner']);
     // Nothing left to propose: a plain field. Enter adds the value, and focus goes back to + Add a value.
     const addValue = panel.locator(`.pane li.add-value-row[data-key="${CUSTOM} Owner"] button.add-value`);
     await addValue.click();

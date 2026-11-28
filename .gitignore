@@ -71,6 +71,7 @@ data/
 .agents/tasks/*
 !.agents/tasks/drawing-order/
 !.agents/tasks/embedded-diagram-preview/
+!.agents/tasks/embedded-editing-session/
 !.agents/tasks/git-sync/
 !.agents/tasks/github-move/
 !.agents/tasks/kernel-migration/

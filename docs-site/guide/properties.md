@@ -112,7 +112,8 @@ outside the model — and *Created* and *Modified*, which la-gram keeps as the c
 its provenance is not a property.
 
 The properties are a list, a row for each value: the property's name on the left and the value beside it,
-edited in place. Click a name for its IRIs. A bin at the end of the row removes the value: it shows when the
+edited in place, in the order *Add a property…* lists them: by prefixed name, then by name. Click a name for its
+IRIs. A bin at the end of the row removes the value: it shows when the
 pointer is over the row or the row is in use (on a touch screen, always), and is named for what it removes,
 *Remove Cost: 100*. Before the bin, + adds another value of the property (*Add a value of Cost*), and shows when
 the bin does.
@@ -166,9 +167,10 @@ m:web-shop dcterms:creator "Acme platform team" .
 
 In *Add a property…*, an entry says at the end of its line whether the metamodel's shape for the type requires
 a value (*required*), and how many of the model's concepts of the same type have it, this one included
-(*on 3 of 4*). Each group is sorted by namespace, as the prefixed name under the entry shows it, then by name:
-*Created* (`dcterms:created`) before the custom properties *Cost* and *Owner* (`schema:additionalProperty`), and
-*Cost* before *Owner*.
+(*on 3 of 4*). Each group is sorted by the prefixed name under each entry, alphabetically, whatever the names say, then by
+name: *Created* (`dcterms:created`) before the custom properties *Cost* and *Owner* (`schema:additionalProperty`),
+and *Cost* before *Owner*; *has decision goal* (`ad:hasDecisionGoal`) before *Justification* (`ad:justification`).
+A property no prefix covers, shown by its whole IRI, comes after those that have one.
 
 ### Custom properties {#custom-properties}
 

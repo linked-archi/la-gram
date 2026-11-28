@@ -42,7 +42,7 @@ import {
 } from '@linked-archi/kernel/model-manager/appearance.js';
 import type { AppearanceSelection, FigureChoices, ImageChoices, ImageScope, LabelChoices } from '../appearance-selection.js';
 import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import type { PropertySuggestion, ProposedValue, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
+import { compareProperties, type PropertySuggestion, type ProposedValue, type ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
 import { localName } from '@linked-archi/kernel/model-manager/vocabulary.js';
 import { contextNamesOf } from '@linked-archi/kernel/model-manager/context-names.js';
 import { picturesOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
@@ -1967,6 +1967,8 @@ export class PropertyPanel extends LitElement {
     takesLinks?(iri: string): boolean;
     /** The datatype a property's vocabulary declares as its range, for a value no shape gives one (kernel KD-11). */
     datatypeOf?(iri: string): string | undefined;
+    /** A property's IRI as shown, prefixed when a prefix covers it: what the list is sorted by (kernel KD-10). */
+    curie?(iri: string): string;
   };
 
   /** The model's concepts, by name, for the value of a link added; supplied by the host. */
@@ -2159,9 +2161,17 @@ export class PropertyPanel extends LitElement {
       ...(p.language ? { language: p.language } : {}),
       ...(p.datatype ? { valueDatatype: p.datatype } : {}),
     }));
-    // The added properties by name — a custom one among them — each property's values together, then by value.
+    // The added properties as the add-property list orders them (Req 3.6, the kernel's KD-10): by prefixed name, those
+    // no prefix covers after them, then by name — a custom property, all `schema:additionalProperty`, by its own — each
+    // property's values together, then by value.
+    const curies = new Map<string, string>();
+    const shown = (e: PropertyEntry) => {
+      let curie = curies.get(e.predicate);
+      if (curie === undefined) curies.set(e.predicate, (curie = this.catalog?.curie?.(e.predicate) ?? e.predicate));
+      return { iri: e.predicate, curie, label: e.label };
+    };
     const added = [...entries.filter((e) => e.custom), ...custom].sort(
-      (a, b) => a.label.localeCompare(b.label) || entryKey(a).localeCompare(entryKey(b)) || a.value.localeCompare(b.value),
+      (a, b) => compareProperties(shown(a), shown(b)) || entryKey(a).localeCompare(entryKey(b)) || a.value.localeCompare(b.value),
     );
     this._entries = [...entries.filter((e) => !e.custom), ...added];
   }

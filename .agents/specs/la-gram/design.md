@@ -1419,7 +1419,7 @@ nor put the name first.
 **What the type suggests** (Req 3.24, DD-50). Each suggestion carries the kernel's `usage` — how many of the
 model's concepts of the concept's asserted types have the property, of how many, the concept included — its
 `values`, and `required`, from `sh:minCount` in a shape for the type; within a group the catalog sorts by the
-namespace its prefixed name shows, then by name (the kernel's KD-10), and the picker keeps that order. The picker
+prefixed name shown, then by name (`compareProperties`, the kernel's KD-10), and the picker keeps that order. The picker
 shows `usage` and `required` as a `note` at the end of the entry's line (`named-picker.ts`), not searched, and in
 words in the entry's tooltip (`suggestionNote`, `suggestionSentence`). *Suggested for ‹type›*
 (`_renderSuggested`) is a fold (`_renderFold`, `_openFolds`) between the list and *+ Add property*. `_suggested`
@@ -1449,7 +1449,7 @@ the add row and *+ Add a value*'s (`_renderNewValue`) a pick fills the value, an
 others link to first, under the same group, then the host's concepts less those. `_emitAdd` takes the proposal:
 an IRI, else the datatype of the shape or the range, else the proposal's language, else its datatype.
 
-**Several values** (Req 3.26, DD-52). `_renderPropertyList` runs the entries — sorted by name, then value — into
+**Several values** (Req 3.26, DD-52). `_renderPropertyList` runs the entries — sorted as the catalog sorts, then by value — into
 groups by predicate. A group's rows keep one `li.property-row` a value, with `data-group` `first`, `middle` or
 `last`; CSS draws the rule (the value cell's left border), drops the dividers inside, and the label's
 `value-count`. `_renderAddValueRow` closes the group: a `compact-row add-value-row`, not a `property-row`, with
@@ -1472,7 +1472,9 @@ no `datatype`.
 **Custom properties** (Req 3.28, DD-55). The kernel's `custom-properties.ts` reads and writes them (its KD-12).
 `_loadProperties` lists each pair (`customPropertiesOf`) as an entry with `predicate` `schema:additionalProperty`,
 `label` its name, `value` its value, `pair` its IRI and `customName` its name, and leaves out the link to it; the
-added properties are sorted by name, then by key, then by value, so a property's values stay together. A custom
+added properties are sorted by the kernel's `compareProperties` — the prefixed name the catalog shows (`curie`), then
+the name — then by key, then by value, so a property's values stay together and the list reads in the add-property
+list's order. A custom
 property is known by its key, `customKey` (`property-picker.ts`): `schema:additionalProperty`, a space and the name.
 An IRI has no space, so no key is one. `entryKey` and `suggestionKey` give an entry's and a suggestion's key, and
 the list's groups, `data-key`, `_addingValueTo`, the fold's rows and the proposals use keys where they used
@@ -4140,7 +4142,7 @@ dialog; the modules' section).
     moves on to the next suggestion so that a type's properties are filled in one after another. A link picker is
     focused quietly (`focusQuietly`): its list opening because the last value was added would cover the fold. How
     many have it is shown on demand — pointed at, in use, or clicked — since a count beside every name made the
-    fold read as numbers; the picker's order is the catalog's, by namespace then name, and the fold keeps its own,
+    fold read as numbers; the picker's order is the catalog's, by prefixed name then name, and the fold keeps its own,
     by what to fill in first (decision confirmed on 2026-11-28).
 
 51. **Values proposed are the kernel's, and added as found** (Req 3.25; the kernel's KD-9; 2026-11-28). What others

@@ -74,6 +74,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property across the model, as a choice beside its name shown when others have it: *Only here* or *Across the model (n)* (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
 - [x] *Add* on each row of *Suggested for ‹type›*, shown as a bin is: adds what the value holds, a link's typed address too (Req 3.24, DD-50) — *property-panel.test, workbench.spec*
+- [x] The add-property list and the Properties tab's list in one order: by the prefixed name shown, as text, an IRI no prefix covers after them, then by name (Req 3.6, 3.24; the kernel's KD-10) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -529,6 +530,17 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-28 — Properties in the order of their prefixed names
+
+- **Add a property…** (Req 3.24; the kernel's KD-10). Each group is sorted by the prefixed name shown under each
+  entry, as text, then by name; a property no prefix covers comes after, by its IRI. It was sorted by prefix, then
+  by name, so the prefixed names were out of order wherever a vocabulary's names differ from its local names
+  (`ad:hasDecisionGoal`, *has decision goal*) or a model's properties are named apart from their IRIs.
+- **The Properties tab** (Req 3.6). The added properties are listed in the same order; they were listed by name.
+- **Kernel 0.1.5, repacked again.** `compareProperties` and `PropertyCatalog.curie`.
+  *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- **Docs**: *Properties* (*Properties tab*, the order of *Add a property…*).
 
 ### 2026-11-28 — Renaming a custom property across the model, and *Add* on a suggestion
 

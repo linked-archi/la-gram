@@ -505,6 +505,8 @@ export class AppToolbar extends LitElement {
   @property({ attribute: false }) fileMenuItems: () => FileMenuItem[] = () => [];
   /** Whether File › Settings… is offered: there is a module to switch, or a part with settings. */
   @property({ type: Boolean }) settingsMenu = false;
+  /** The workspace owns the active draft and its file lifecycle. */
+  @property({ type: Boolean }) editingSession = false;
   /** The channel la-gram is built for (`alpha`), whose documentation its menu opens; empty for a release. */
   @property({ type: String }) channel = '';
 
@@ -693,7 +695,9 @@ export class AppToolbar extends LitElement {
       );
     };
     return html`<div class="dropdown file" role="menu" @mouseover=${this._onMenuHover}>
-      ${this._item('new-model', 'new', 'New model')}
+      ${this.editingSession
+        ? this._item('save-as', 'save-as', 'Download session RDF…', { value: 'trig', hint: '.trig' })
+        : html`${this._item('new-model', 'new', 'New model')}
       ${this._item('open-model', 'open', 'Open…', { keys: keys('Mod+O') })}
       ${this._item('import-archimate', 'import', 'Import ArchiMate exchange…', { hint: '.xml' })}
       ${loose('open')}
@@ -709,7 +713,7 @@ export class AppToolbar extends LitElement {
           <hr />
           ${this._item('save-no-geometry', undefined, 'Turtle without diagram geometry', { hint: '.ttl' })}`,
       )}
-      ${loose('save')} ${[...submenus.values()].map(moduleSubmenu)}
+      ${loose('save')} ${[...submenus.values()].map(moduleSubmenu)}`}
       <hr />
       ${this._submenu(
         'export',
@@ -722,7 +726,7 @@ export class AppToolbar extends LitElement {
           ${this._item('copy-svg', 'copy', 'Copy as SVG', { hint: 'vector, or its markup' })}`,
       )}
       <hr />
-      ${this._item('model-settings', 'model', 'Model settings…', { hint: 'name, namespace' })}
+      ${this.editingSession ? nothing : this._item('model-settings', 'model', 'Model settings…', { hint: 'name, namespace' })}
       ${this.settingsMenu ? this._item('settings', 'settings', 'Settings…', { hint: 'modules, defaults' }) : nothing}
     </div>`;
   }
@@ -885,7 +889,7 @@ export class AppToolbar extends LitElement {
         ${this._open === 'app' ? this._appMenu() : nothing}
       </div>
       <span class="sep"></span>
-      <button class="model-name" title="Model settings: name, namespace" @click=${() => this._cmd('model-settings')}>
+      <button class="model-name" ?disabled=${this.editingSession} title="Model settings: name, namespace" @click=${() => this._cmd('model-settings')}>
         ${this.modelLabel}${this.dirty ? html`<span class="dirty" title="Unsaved changes">●</span>` : nothing}
       </button>
       <div class="menu-wrap">
@@ -894,7 +898,7 @@ export class AppToolbar extends LitElement {
         </button>
         ${this._open === 'file' ? this._fileMenu() : nothing}
       </div>
-      <div class="menu-wrap">
+      ${this.editingSession ? nothing : html`<div class="menu-wrap">
         <button
           class="menu-button ${this._open === 'metamodels' ? 'open' : ''}"
           data-menu="metamodels"
@@ -903,7 +907,7 @@ export class AppToolbar extends LitElement {
           Metamodels ▾
         </button>
         ${this._open === 'metamodels' ? this._metamodelMenu() : nothing}
-      </div>
+      </div>`}
       <button class="icon" title="Undo (Ctrl+Z)" @click=${() => this._cmd('undo')}>↶</button>
       <button class="icon" title="Redo (Ctrl+Y)" @click=${() => this._cmd('redo')}>↷</button>
       <span class="sep"></span>

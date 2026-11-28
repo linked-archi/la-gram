@@ -891,6 +891,18 @@ describe('PropertyPanel', () => {
         expect(shown).toMatch(new RegExp(`<dt>Property value IRI</dt><dd><a href="?${esc(E)}/property/b`));
       });
 
+      it('lists the properties as the add-property list orders them: by prefixed name, then by name (Req 3.6)', async () => {
+        // Cost is `zz:cost` here: after the custom properties, `schema:additionalProperty`, whatever its name says.
+        const curie = (iri: string) => (iri === 'https://example.org/m/cost' ? 'zz:cost' : iri === CUSTOM ? 'schema:additionalProperty' : iri);
+        const ctx = await loaded({ catalog: { suggest: () => [], resolve: () => undefined, curie } });
+        expect(ctx._entries.filter((e: PropertyEntry) => e.custom).map((e: PropertyEntry) => [e.label, e.value])).toEqual([
+          ['Owner', 'Team A'],
+          ['Owner', 'Team B'],
+          ['Tier', '1'],
+          ['Cost', '10'],
+        ]);
+      });
+
       it('edits, removes and adds through the pair, as plain text', async () => {
         const elementManager = mockElementManager();
         const ctx = await loaded({ elementManager });

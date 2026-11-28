@@ -153,7 +153,7 @@ const deploymentConfig = () =>
  * imports, which would hash the filenames and need per-file import statements
  * that Vitest cannot resolve — is what keeps both of those true.
  */
-const bundledAssetsPlugin = () =>
+const bundledAssetsPlugin = (svgOnly = false) =>
   new CopyWebpackPlugin({
     patterns: [
       {
@@ -161,6 +161,7 @@ const bundledAssetsPlugin = () =>
         to: 'assets',
         // Skip dotfiles; everything else under assets/ is shipped as-is.
         globOptions: { ignore: ['**/.*'] },
+        filter: (file) => !svgOnly || file.endsWith('.svg'),
       },
       // diagram-js ships its own stylesheet — selection outlines, the palette,
       // the context pad and the drag cursors are all invisible or unusable
@@ -260,6 +261,27 @@ export default (env, argv) => {
     ],
     devtool,
   };
+
+  if (env?.session) {
+    return {
+      ...webConfig,
+      name: 'editing-session',
+      entry: './src/editing-session.ts',
+      output: { ...webConfig.output, path: path.resolve(__dirname, 'dist/session/site'), clean: true },
+      devtool: false,
+      plugins: [
+        new HtmlWebpackPlugin({ template: './src/index.html', title: 'la-gram editing session' }),
+        bundledAssetsPlugin(true),
+        buildFlags(),
+        new ThirdPartyLicencesPlugin(),
+        new CopyWebpackPlugin({ patterns: [
+          { from: 'packages/la-gram-session/package.json', to: '../package.json' },
+          { from: 'packages/la-gram-session/protocol.d.ts', to: '../protocol.d.ts' },
+          { from: 'LICENSE', to: '../LICENSE', toType: 'file' },
+        ] }),
+      ],
+    };
+  }
 
   /**
    * Electron main process (Node.js context). CommonJS, so `.cjs`: the package is

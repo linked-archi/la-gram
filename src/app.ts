@@ -45,6 +45,7 @@ import { SparqlViewpointManager } from '@linked-archi/kernel/metamodel-manager/v
 import { DEFAULT_METAMODEL, type BundledAssetRole } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
 import {
   BundledAssetSource,
+  ChainedAssetSource,
   RemoteAssetSource,
   UploadedAssetSource,
   createAssetSource,
@@ -516,6 +517,26 @@ export class App {
     return { ...adopted, quadCount, missingMetamodels };
   }
 
+  /** Open an already adopted host draft in a fresh editing session. */
+  openEditingSnapshot(quads: readonly Quad[], modelIri: string, viewIri: string): void {
+    const store = this.components.store;
+    if (!(store instanceof ObservableRdfStore) || this.session.modelIri || modelQuads(store).length) {
+      throw new Error('An editing snapshot needs a fresh session.');
+    }
+    this.withoutStamps(() => store.batch(() => {
+      store.addQuads([...quads]);
+      // Adoption initializes the session. The host already owns the normalized
+      // RDF, including any intentionally empty diagrams and deleted placements.
+      const adoption = store.record(() => this.session.adopt({ emit: false }));
+      store.applyDiff(adoption, true);
+      if (adoption.result.modelIri !== modelIri || !this.components.viewManager.getView(viewIri)) {
+        throw new Error('The requested model or view is unavailable in the editing snapshot.');
+      }
+      this.session.openView(viewIri);
+    }));
+    this.scheduleValidation();
+  }
+
   /**
    * Run `fn` without recording its changes as edits (`ObservableRdfStore.withoutStamps`): opening, importing,
    * merging, restoring a version — changes that are not the user's edits.
@@ -864,6 +885,8 @@ export interface CreateAppOptions {
    * `offline` elsewhere (tests and tools never touch the network unasked).
    */
   assetMode?: AssetMode;
+  /** The exact metamodel documents of a host's editing snapshot. */
+  assetSource?: AssetSource;
   /**
    * Where the published catalogue of metamodels is read from: meta.linked.archi
    * unless `assetMode` is `offline`, when only the bundled copy is read.
@@ -917,7 +940,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const metamodelLoader = new N3MetamodelLoader(
     parser,
     store,
-    createAssetSource(assetMode, uploaded, { allowedPrefixes: [] }, { version: ASSETS_VERSION }),
+    options.assetSource
+      ? new ChainedAssetSource([uploaded, options.assetSource])
+      : createAssetSource(assetMode, uploaded, { allowedPrefixes: [] }, { version: ASSETS_VERSION }),
   );
   const paletteGenerator = new SparqlPaletteGenerator(store);
   const viewpointManager = new SparqlViewpointManager(store);

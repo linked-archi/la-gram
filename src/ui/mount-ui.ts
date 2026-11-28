@@ -33,7 +33,7 @@ import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-s
 import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
 import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked-archi/kernel/rdf-engine/iri.js';
 import type { ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { VersionHistory, createVersionStore } from '@linked-archi/kernel/model-manager/version-history.js';
+import { MemoryVersionStore, VersionHistory, createVersionStore } from '@linked-archi/kernel/model-manager/version-history.js';
 import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
 import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
@@ -138,7 +138,7 @@ import './panels/history-panel.js';
 import './panels/type-guide-panel.js';
 
 import type { AppShell, BottomTab } from './app-shell.js';
-import type { AppToolbar, FileMenuItem, FileSubmenu, LabelledIri, ToolbarCommandDetail } from './panels/app-toolbar.js';
+import type { AppToolbar, FileMenuItem, FileSubmenu, LabelledIri, ToolbarCommand, ToolbarCommandDetail } from './panels/app-toolbar.js';
 import type { ModuleSwitch } from '../modules.js';
 import type {
   PalettePanel,
@@ -412,7 +412,16 @@ export interface MountOptions {
   saveFile?: (content: string | Blob, fileName: string, mediaType: string) => Promise<void> | void;
   /** Start with the RDF panel open (`?rdf=1`). Hidden by default. */
   rdfOpen?: boolean;
+  /** The host handles the draft, model files and metamodel pins. */
+  editingSession?: boolean;
+  /** Preferred language for RDF labels from the host. */
+  language?: string;
 }
+
+const sessionFileCommands = new Set<ToolbarCommand>([
+  'new-model', 'open-model', 'import-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
+  'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'share',
+]);
 
 /** Let the user pick a file with a hidden input. */
 function defaultPickFile(accept: string): Promise<{ name: string; text: string } | null> {
@@ -498,20 +507,23 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let classClosure: ClassClosure = buildClassClosure(store);
   const closureLookup: ClassClosure = (typeIri) => classClosure(typeIri);
 
-  const describe = (iri: string) => describeCanvasConcept(store, iri, closure);
+  const describe = (iri: string) => describeCanvasConcept(store, iri, closure, options.language);
 
   // ── Top: app toolbar ─────────────────────────────────────────────────
   const appToolbar = document.createElement('app-toolbar');
   appToolbar.slot = 'toolbar';
+  appToolbar.editingSession = options.editingSession ?? false;
   // la-gram's documentation: the published one, the release's or the alpha's, wherever la-gram runs. The
   // licences file is the build's own, beside the web app; the desktop app has no site, so the published one.
   appToolbar.channel = BUILD.channel ?? '';
   const appBase = isElectronEnvironment() ? undefined : document.baseURI;
   // The bundled catalogue, then the published one (App.loadCatalogue).
   appToolbar.catalogue = [];
-  void app.loadCatalogue((entries) => {
-    appToolbar.catalogue = entries;
-  });
+  if (!options.editingSession) {
+    void app.loadCatalogue((entries) => {
+      appToolbar.catalogue = entries;
+    });
+  }
 
   // ── Right: palette ───────────────────────────────────────────────────
   const palettePanel = document.createElement('palette-panel');
@@ -578,6 +590,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     describe,
     () => (labelPrefixes ??= app.modelIO.collectPrefixes(session.modelIri)),
     () => app.activePresentationContext(),
+    options.language,
   );
   eventBus.on('model-changed', forgetLabelPrefixes);
   eventBus.on('metamodel-loaded', forgetLabelPrefixes);
@@ -779,7 +792,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // ── Bottom, "History" tab: the model's commits ───────────────────────
   const historyPanel = document.createElement('history-panel');
   historyPanel.slot = 'history';
-  const versionHistory = new VersionHistory(store, createVersionStore(scopedName('la-gram-history')));
+  const versionHistory = new VersionHistory(store, options.editingSession
+    ? new MemoryVersionStore()
+    : createVersionStore(scopedName('la-gram-history')));
   const typeGuidePanel = document.createElement('type-guide-panel');
   typeGuidePanel.slot = 'guide';
 
@@ -2173,6 +2188,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // relationship type's line and ends.
     const generated = withRelationshipIcons(
       paletteGenerator.generatePalette(currentMetamodelIri, {
+        preferredLanguage: options.language,
         ...(metamodelIris.length > 0 ? { metamodelIris } : {}),
         ...(checkedMetamodels.length > 0 ? { metamodels: checkedMetamodels } : {}),
         ...(currentAxisIri ? { axisIri: currentAxisIri } : {}),
@@ -3611,6 +3627,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const runCommand = async (detail: ToolbarCommandDetail): Promise<void> => {
     const { command, value } = detail;
+    if (options.editingSession && sessionFileCommands.has(command)) return;
     try {
       switch (command) {
         case 'view-back':
