@@ -497,6 +497,12 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-11-27 — Shared kernel 0.1.5
+
+- la-gram and the workspace install the same packed kernel release. The migration task records the API
+  freeze, clean install, 102 browser checks including Electron, two la-gram-git model checks, and the
+  42 browser cases that pass between both editors. [Kernel migration checks](../../tasks/kernel-migration/tasks.md)
+
 ### 2026-11-27 — The Properties tab: a list, and adding from + Add property
 
 - **A list, a row a value** (Req 3.6; design, *Adding a property*). Properties were cards three across, the name

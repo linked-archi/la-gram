@@ -1,5 +1,33 @@
 # la-gram on @linked-archi/kernel — tasks
 
+## K02b local 0.1.5 release — 2026-11-27
+
+- [x] Install the workspace's byte-identical `vendor/linked-archi-kernel-0.1.5.tgz` and remove the
+  superseded archives. SHA-256 `56820a90bb081232e7bb59ea289f8c44096749642fadaea2ea6dda9917c3789c`.
+  A clean install of `8a8a2ad` with the release pin resolves one n3 `2.13.12` and one
+  Oxigraph `0.5.11`. The archive carries the candidate's code, assets and fixtures byte for byte.
+- [x] Regenerate the API inventory and check its 60 application module paths against the freeze.
+  The full audit covers 65 paths and 307 named imports with tests and build scripts included.
+- [x] Typecheck, production web/Electron/CLI builds, 2,141 unit and timing tests across 127 files,
+  and 102 browser checks across four suites pass. The browser total includes both Electron checks.
+  The strict MkDocs build passes. The built and independently installed la-gram-git each check
+  both the shop example and CLI smoke model with the expected advisories.
+- [x] All 42 workspace browser checks pass on the matched production builds. The suite compares
+  installed asset bytes and bidirectional RDF edits for ArchiMate 4.0, 3.2 and the Studio extension.
+  The migration's file-level reasons are recorded in [workspace integration changes](workspace-integration-changes.md).
+- [ ] Requalify the registry artifact with the workspace after K02b publication.
+
+## Stage A pre-release recheck (2026-11-27)
+
+- [x] Clean locked install on committed `8a8a2ad` pins the workspace's byte-identical `0.1.5-k02b.3`
+  archive and resolves one n3 `2.13.12` and one Oxigraph `0.5.11`.
+- [x] Typecheck, web/Electron/CLI builds, 2,141 unit and timing tests, and 102 browser tests across
+  four files pass, including the Electron suite. The strict docs build passes. `la-gram-git check`
+  passes on the shop example and the CLI smoke model.
+- [x] The updated workspace passes all 42 interoperability checks against the isolated `8a8a2ad`
+  build. The earlier fresh run on `244ea0d` passed 2,138 tests, 102 browser tests and the same 42
+  workspace handoff checks. These are local candidate results for the owner's review.
+
 ## K02b local Stage A candidate — 2026-11-27
 
 - [x] Supply la-gram's asset version, software agent and checkpoint database name at the kernel call sites.
@@ -12,7 +40,7 @@
   and the strict docs build pass. A clean install of the packed la-gram-git checks the shop example and smoke model.
 - [x] The two-app browser matrix qualifies exact RDF handoff and bundled asset parity through the normal apps.
   The active checkout also pins the candidate for review alongside the ongoing canvas work.
-- [ ] Review and adopt the final registry release after both applications pass on the candidate.
+- [x] Qualify the stable local release. Registry adoption is tracked in the 0.1.5 section above.
 
 ## K02b shared candidate — 2026-11-26
 
@@ -31,10 +59,10 @@
   core-vis files, the drawing-order modules and the version. la-gram's 2,069 unit tests passed on it before its
   drawing-order change, and every check after (the change log). `vendor/linked-archi-kernel-0.1.5-k02b.0.tgz` is
   no longer installed.
-- [ ] Adopt the reviewed registry version with the workspace after K02b publication.
+- [x] Install the qualified local 0.1.5 archive alongside the workspace. The registry step is tracked above.
 
-Recorded 2026-11-20. **Implementation verified 2026-11-24; documentation follow-up remains.** Criteria refer to [requirements.md](requirements.md); the stages and choices
-are in [design.md](design.md).
+Recorded 2026-11-20. **Implementation verified 2026-11-24.** Documentation and local release checks are
+recorded in the stages below. See [requirements.md](requirements.md) and [design.md](design.md).
 
 ## Owner-requested sequence, 2026-11-24
 

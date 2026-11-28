@@ -1,5 +1,16 @@
 # Why la-gram changes during workspace completion
 
+## K02b local 0.1.5 release — 2026-11-27
+
+| File | Reason |
+| --- | --- |
+| `package.json`, `package-lock.json`, `vendor/linked-archi-kernel-0.1.5.tgz` | Give the modeller and workspace the same supported kernel paths, code and metamodel assets in clean installs. |
+| `vendor/linked-archi-kernel-0.1.4.tgz`, `vendor/linked-archi-kernel-0.1.5-k02b.0.tgz`, `vendor/linked-archi-kernel-0.1.5-k02b.1.tgz`, `vendor/linked-archi-kernel-0.1.5-k02b.3.tgz` | Retire the archives superseded by the lockfile's 0.1.5 pin. |
+| `docs-site/developing/assets.md` | Keep the documented install command aligned with the included archive. |
+| `.agents/tasks/kernel-migration/inventory-api.mjs`, `.agents/tasks/kernel-migration/api-usage.md` | Describe the frozen local consumer API and keep its generated inventory reproducible. |
+| `.agents/tasks/kernel-migration/tasks.md`, `.agents/specs/la-gram/tasks.md` | Record the fresh build, unit, Chromium, Electron, CLI and two-tool evidence and the release history. |
+| `.agents/tasks/kernel-migration/workspace-integration-changes.md` | Give the reason for each file changed by this migration step. |
+
 ## K02b local Stage A candidate — 2026-11-27
 
 | File | Reason |

@@ -1,8 +1,8 @@
 # Kernel API used by la-gram
 
 Generated from application source by `node .agents/tasks/kernel-migration/inventory-api.mjs`.
-Includes type imports; excludes tests. These are exercised provisional module paths, not a declaration that K02
-is frozen. The package has the same implementations in the browser, desktop and CLI.
+Includes type imports and excludes tests. K02b preserves these module paths and names in the shared
+package. Web, desktop and CLI use the same implementation.
 
 | Module | Exported names | Callers |
 |---|---|---|

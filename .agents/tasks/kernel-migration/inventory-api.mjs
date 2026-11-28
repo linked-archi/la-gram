@@ -23,7 +23,7 @@ for(const file of walk(join(root,'src')).filter(f=>f.endsWith('.ts')&&!f.include
     ts.forEachChild(node,visit);
   };visit(source);
 }
-let out='# Kernel API used by la-gram\n\nGenerated from application source by `node .agents/tasks/kernel-migration/inventory-api.mjs`.\nIncludes type imports; excludes tests. These are exercised provisional module paths, not a declaration that K02\nis frozen. The package has the same implementations in the browser, desktop and CLI.\n\n| Module | Exported names | Callers |\n|---|---|---|\n';
+let out='# Kernel API used by la-gram\n\nGenerated from application source by `node .agents/tasks/kernel-migration/inventory-api.mjs`.\nIncludes type imports and excludes tests. K02b preserves these module paths and names in the shared\npackage. Web, desktop and CLI use the same implementation.\n\n| Module | Exported names | Callers |\n|---|---|---|\n';
 for(const [name,item] of [...modules].sort(([a],[b])=>a.localeCompare(b)))out+=`| \`${name}\` | ${[...item.names].sort().map(n=>'`'+n+'`').join(', ')} | ${[...item.files].sort().map(f=>'`'+f+'`').join(', ')} |\n`;
 writeFileSync('.agents/tasks/kernel-migration/api-usage.md',out);
 console.log(`Inventoried ${modules.size} kernel module paths.`);
