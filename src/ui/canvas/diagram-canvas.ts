@@ -273,6 +273,8 @@ export interface DiagramCanvasOptions {
   relationshipManager: RelationshipManager;
   paletteDefinition: PaletteDefinition;
   modelIri: string;
+  /** Resolve bundled notation symbols for a canvas embedded in another app. */
+  resolveAsset?: (path: string) => string;
   /**
    * `rdfs:subClassOf*` closure resolver, used to match domain/range constraints
    * that metamodels declare against abstract superclasses. Defaults to treating
@@ -825,6 +827,7 @@ export class DiagramCanvas {
     this.rdfStore = options.rdfStore;
     this.onToolChanged = options.onToolChanged;
     this.onNotice = options.onNotice;
+    this.renderOptions.resolveAsset = options.resolveAsset;
     this.viewManager = options.viewManager;
     this.changeStore = options.changeStore;
     this.describeElement = options.describeElement;
@@ -2552,7 +2555,10 @@ export class DiagramCanvas {
    */
   private figureChoices(selected: DjsShape[], own: Appearance, defaults: Appearance, everyLook?: Appearance): FigureChoices | undefined {
     if (selected.length === 0 || selected.some((element) => element.businessObject?.kind !== 'element')) return undefined;
-    const hrefs = selected.map((element) => iconHref(this.notationStyles.styleFor(element.businessObject?.typeIri)?.iconSymbol, assetUrl));
+    const hrefs = selected.map((element) => iconHref(
+      this.notationStyles.styleFor(element.businessObject?.typeIri)?.iconSymbol,
+      this.renderOptions.resolveAsset ?? assetUrl,
+    ));
     const [iconHrefOfFirst] = hrefs;
     if (!iconHrefOfFirst || hrefs.some((href) => !href)) return undefined;
     const typeIri = selected[0]!.businessObject?.typeIri;
@@ -3467,9 +3473,15 @@ export class DiagramCanvas {
    * in their own. Its pictures are still linked: `inlineImages` puts them in.
    */
   toSvg(padding = 20): string {
+    const svg = this.toSvgElement(padding);
+    return svg ? new XMLSerializer().serializeToString(svg) : '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  }
+
+  /** A copy of the rendered scene for hosts that can attach SVG DOM directly. */
+  toSvgElement(padding = 20): SVGSVGElement | undefined {
     const services = this.services();
     const svg = this.container.querySelector('svg');
-    if (!services || !svg) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    if (!services || !svg) return undefined;
 
     let minX = Infinity;
     let minY = Infinity;
@@ -3532,7 +3544,7 @@ export class DiagramCanvas {
     background.setAttribute('fill', '#ffffff');
     out.appendChild(background);
     for (const child of Array.from(layer?.childNodes ?? [])) out.appendChild(child);
-    return new XMLSerializer().serializeToString(out);
+    return out;
   }
 
   /** Tear the diagram down and leave the host container empty. */

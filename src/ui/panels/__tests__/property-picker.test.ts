@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
 import '../property-picker.js';
-import type { PropertyPicker, PropertyPickedDetail } from '../property-picker.js';
+import { customKey, customNameOf, type PropertyPicker, type PropertyPickedDetail } from '../property-picker.js';
 
 const M = 'https://example.org/archimate/1/';
 const s = (iri: string, label: string, curie: string, group: PropertySuggestion['group'], groupLabel: string): PropertySuggestion => ({
@@ -54,6 +54,26 @@ afterEach(() => {
 });
 
 describe('<property-picker>', () => {
+  it('lists a custom property by its name and picks it by its key; a name typed is offered as one (the kernel’s KD-12)', async () => {
+    const CUSTOM = 'https://schema.org/additionalProperty';
+    const release: PropertySuggestion = { ...s(CUSTOM, 'Release', 'schema:additionalProperty', 'model', 'Used in this model'), customName: 'Release' };
+    const { picker, root, open, type, key } = await mount([...SUGGESTIONS, release]);
+    picker.resolve = (text) => ({ iri: CUSTOM, curie: 'schema:additionalProperty', label: text, customName: text });
+    await open();
+    const entry = root.querySelector<HTMLElement>(`.option[data-iri="${customKey('Release')}"]`)!;
+    expect(entry.querySelector('.name')!.textContent!.trim()).toBe('Release');
+    expect(entry.querySelector('.iri')!.textContent!.trim()).toBe('schema:additionalProperty');
+    await type('Cost center (EUR)');
+    const typed = root.querySelector<HTMLElement>('.option.new')!;
+    expect(typed.querySelector('.name')!.getAttribute('data-prefix')).toBe('＋ Custom property: ');
+    const picked: PropertyPickedDetail[] = [];
+    picker.addEventListener('property-picked', (e) => picked.push((e as CustomEvent<PropertyPickedDetail>).detail));
+    await key('Enter');
+    expect(picked[0]!.iri).toBe(customKey('Cost center (EUR)'));
+    expect(customNameOf(picked[0]!.iri)).toBe('Cost center (EUR)');
+    expect(customNameOf(CUSTOM)).toBeUndefined();
+  });
+
   it('says at the end of an entry’s line whether a shape requires it and how many of the type have it; in its tooltip, in words', async () => {
     const criticality: PropertySuggestion = {
       ...s('https://example.org/x#criticality', 'Criticality', 'x:criticality', 'type', 'For Business Actor'),

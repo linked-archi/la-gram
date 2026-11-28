@@ -1,11 +1,11 @@
 ---
 title: Building
-description: How to build la-gram's web app, desktop app and la-gram-git from source, with every npm script, build switch and output folder.
+description: Build la-gram's web app, desktop app, diagram preview and la-gram-git from source.
 ---
 # Building
 
-One TypeScript source tree, built by webpack into four things: the web app, the desktop app (Electron),
-the la-gram-git command line, and, with MkDocs, these pages ([Writing the documentation](documentation.md)).
+The TypeScript source builds the web app, the desktop app (Electron), the la-gram-git command line and the
+embedded diagram preview. MkDocs builds these pages ([Writing the documentation](documentation.md)).
 Every command runs from the checkout's top folder.
 
 ```sh
@@ -56,6 +56,32 @@ $ npm run build
 The two warnings are webpack's size hints, against its 244 KiB recommendation: one names the assets
 over it, the WebAssembly (3.86 MiB), the main bundle (2.12 MiB) and ArchiMate 3.2's relationship
 shapes (1.24 MiB); the other the entry point (2.12 MiB). Expected, and harmless.
+
+### `npm run build:canvas` {#npm-run-build-canvas}
+
+Builds the read-only `@linked-archi/la-gram-canvas` package into `dist/canvas/`. Use the host application's
+existing kernel store and palette to draw a saved diagram. Pass the host's asset resolver when bundled assets
+are served under a custom base. The browser host can style the SVG through the component's `canvas` part.
+
+```sh
+npm run build:canvas
+npm pack ./dist/canvas --pack-destination dist
+```
+
+Import `renderDiagramPreview` in the consuming app's browser build and call it with a connected host element
+and the model options. The package resolves `@linked-archi/kernel` and `n3` through the consumer.
+
+```ts
+renderDiagramPreview(container, {
+  store,
+  modelIri,
+  viewIri,
+  palette,
+  label: diagramLabel,
+  language: 'en',
+  resolveAsset: path => new URL(`assets/${path}`, assetBase).href,
+});
+```
 
 ### `npm run build:web` {#npm-run-build-web}
 

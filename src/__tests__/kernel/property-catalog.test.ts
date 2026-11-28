@@ -134,10 +134,14 @@ describe('PropertyCatalog.suggest', () => {
 });
 
 describe('PropertyCatalog.resolve', () => {
-  it('makes a plain name a property in the model namespace', () => {
+  it('makes a name a custom property, as typed — no property in the model namespace (the kernel’s KD-12)', () => {
+    const custom = NAMESPACES.schema + 'additionalProperty';
+    expect(catalog.resolve('owner')).toEqual({ iri: custom, curie: 'schema:additionalProperty', label: 'owner', customName: 'owner' });
+    expect(catalog.resolve(' Cost (EUR) ')).toMatchObject({ iri: custom, customName: 'Cost (EUR)' });
+    expect(catalog.resolve('zz:unknownPrefix')).toMatchObject({ customName: 'zz:unknownPrefix' });
+    // The model's namespace, prefixed, is a property.
     const ns = app.session.namespace()!.namespace;
-    expect(catalog.resolve('owner')).toEqual({ iri: `${ns}owner`, curie: 'm:owner', label: 'Owner' });
-    expect(catalog.resolve('cost center')).toMatchObject({ iri: `${ns}costCenter`, curie: 'm:costCenter' });
+    expect(catalog.resolve('m:owner')).toEqual({ iri: `${ns}owner`, curie: 'm:owner', label: 'Owner' });
   });
 
   it('expands a known prefix and takes a full IRI as it is', () => {
@@ -150,10 +154,9 @@ describe('PropertyCatalog.resolve', () => {
     expect(catalog.resolve('urn:acme:budget')?.iri).toBe('urn:acme:budget');
   });
 
-  it('refuses what is none of those', () => {
+  it('refuses nothing typed', () => {
     expect(catalog.resolve('')).toBeUndefined();
-    expect(catalog.resolve('zz:unknownPrefix')).toBeUndefined();
-    expect(catalog.resolve('cost (EUR)')).toBeUndefined();
+    expect(catalog.resolve('   ')).toBeUndefined();
   });
 });
 

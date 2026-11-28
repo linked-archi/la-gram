@@ -202,6 +202,14 @@ was. Opening a file keeps the two in step: a relationship
 without `rdf:reifies` is given the triple its type's predicate names, and one whose triple names other ends
 than its `arch:source` and `arch:target` is made to name its own, its predicate kept.
 
+**A custom property** — a name and a value no vocabulary declares ([Custom
+properties](../guide/properties.md#custom-properties)) — is a `schema:PropertyValue` the concept has through
+`schema:additionalProperty`, with its `schema:name` and `schema:value` as plain text. It is named under the
+concept: `property/` and the first 20 hex characters of the SHA-256 of the concept's IRI, `property`, and the
+pair's property ID, name, value and description, each written as its length, `:`, itself and `;` — an absent one as
+`-;`. That is the name the Linked.Archi converters give it, so the same name and value on the same concept are one
+resource whichever wrote them. A pair whose value is edited keeps its name.
+
 **A link written only as a triple** is a relationship once the file is open. A tool or a hand-written file
 may state `m:card-payment am4:serves m:web-shop` and nothing more; la-gram gives it the resource, of the most
 general type whose predicate it is (`am4:Serving`), named `relationship/` and the first 20 hex characters of

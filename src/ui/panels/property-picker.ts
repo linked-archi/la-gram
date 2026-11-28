@@ -13,15 +13,36 @@
  * 3 of 4`), as the catalog counts them (the kernel's KD-9).
  *
  * Anything can be typed: when the text is not one of the entries, the last row
- * offers it as a new property — a plain name in the model's namespace
- * (`owner` → `m:owner`), a CURIE, or a full IRI.
+ * offers it — a CURIE or a full IRI as a new property, anything else as a
+ * custom property of that name (`＋ Custom property: Cost center`): a name and a
+ * value no vocabulary declares, kept as the converters keep one (the kernel's
+ * KD-12). A custom property is listed, and picked, by {@link customKey}.
  *
  * The list itself is the named picker's (`named-picker.ts`).
  */
 
 import { customElement, property } from 'lit/decorators.js';
 import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
+import { CUSTOM_PROPERTY } from '@linked-archi/kernel/model-manager/custom-properties.js';
 import { NamedPicker, type NamedOption } from './named-picker.js';
+
+/**
+ * A custom property's key: `schema:additionalProperty`, a space and its name. What the picker and the panel know it
+ * by, where a property is known by its IRI; an IRI has no space, so no key is one.
+ */
+export function customKey(name: string): string {
+  return `${CUSTOM_PROPERTY} ${name}`;
+}
+
+/** The custom property's name a key stands for; `undefined` for a property's IRI. */
+export function customNameOf(key: string): string | undefined {
+  return key.startsWith(`${CUSTOM_PROPERTY} `) ? key.slice(CUSTOM_PROPERTY.length + 1) : undefined;
+}
+
+/** A suggestion's key: its IRI, or a custom property's {@link customKey}. */
+export function suggestionKey(s: { iri: string; customName?: string }): string {
+  return s.customName !== undefined ? customKey(s.customName) : s.iri;
+}
 
 /** A suggestion's note in the list: required by a shape, and how many of the type have it (`required · on 3 of 4`). */
 export function suggestionNote(s: PropertySuggestion): string | undefined {
@@ -67,7 +88,7 @@ export class PropertyPicker extends NamedPicker {
         const note = suggestionNote(s);
         const description = [suggestionSentence(s, this.typeLabel || 'this type'), s.description].filter(Boolean).join('\n\n');
         return {
-          iri: s.iri,
+          iri: suggestionKey(s),
           label: s.label,
           iriText: s.curie,
           groupLabel: s.groupLabel,
@@ -78,9 +99,10 @@ export class PropertyPicker extends NamedPicker {
       });
     this.typed = (text) => {
       const resolved = this.resolve?.(text);
-      return resolved
-        ? { iri: resolved.iri, label: resolved.label, iriText: resolved.curie, prefix: '＋ New property: ' }
-        : undefined;
+      if (!resolved) return undefined;
+      return resolved.customName !== undefined
+        ? { iri: customKey(resolved.customName), label: resolved.label, iriText: resolved.curie, prefix: '＋ Custom property: ' }
+        : { iri: resolved.iri, label: resolved.label, iriText: resolved.curie, prefix: '＋ New property: ' };
     };
   }
 

@@ -69,6 +69,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] A single value's +, before its bin: an empty value under the row, the property a group once added; none for `sh:maxCount` 1, a boolean, *Created* and *Modified* (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
 - [x] The row + and *+ Add a value* open is the add row for the property: its value, *Add* and ×; *Add* or Enter adds (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
 - [x] A property's datatype from its shape, else its range: *Is abstract* true or false, saved as a boolean, a checkbox once listed; a value's own datatype kept when edited (Req 3.27, DD-53; the kernel's KReq 4.9, KD-11) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -453,6 +454,15 @@ Agreed order; relationship visuals come first.
   under the glyph; a box fitted to a long name (Req 22.13) shows it most. Its top lines could be wrapped narrower,
   or the block moved down to clear the badge, as a `Center` badge moves it.
 - [x] **A suggested property's datatype from its range** — recorded (2026-11-28), done the same day (Req 3.27, DD-53).
+- [ ] **The ArchiMate exchange import's properties as custom properties** — recorded (2026-11-28), not started: an
+  Exchange property is imported as a predicate named after its property definition's name
+  (`{model}/property/{slug}`), while the converter and la-gram's picker keep a name no vocabulary declares as a
+  `schema:PropertyValue` pair (DD-55).
+  One model imported both ways holds "Owner" two ways until the import writes pairs too.
+- [ ] **Renaming a custom property** — recorded (2026-11-28), not started: its name is set when it is added; a
+  pair's `schema:name` is not edited in the panel.
+- [x] **Embedded diagram preview** (Req 25, DD-54, L02). The workspace host draws saved geometry and notation from
+  its existing kernel session. See [checks and file changes](../../tasks/embedded-diagram-preview/tasks.md).
 ---
 
 ## Known limitations
@@ -509,10 +519,38 @@ Agreed order; relationship visuals come first.
     the dates la-gram keeps; a property no shape limits may be given more values than its vocabulary means it to
     have. A property's datatype comes from its shape or its range only (Req 3.27); one declared neither way, and
     with no value yet, is text.
+19. **Custom properties** (Req 3.28). A pair is not queried as a predicate: a SPARQL query reaches its value through
+    `schema:additionalProperty`, `schema:name` and `schema:value`. Its name is not edited (*Queued next*). An edited
+    value keeps the pair's IRI, which then no longer says what the pair says. Its value is plain text, also when it
+    reads as an address.
 
 ---
 
 ## Change log
+
+### 2026-11-28 — Custom properties, as the converters keep them
+
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.10, KD-12). `custom-properties.ts`, exported: a concept's
+  `schema:PropertyValue` pairs read, added — named `{concept}/property/{digest}` as the converters name them —
+  edited and removed, and taken with the concept when it is deleted. The catalog offers the model's by name and
+  resolves a name typed to one. The archive in `vendor/` and the lockfile's integrity change; the workspace and
+  metamodel-studio install the same bytes.
+- **Add a property…** (Req 3.6, 3.28, DD-55). A name typed that is no prefixed name with a known prefix and no IRI is
+  *＋ Custom property: ‹name›*, a pair with its value as plain text; it was a property minted in the model's
+  namespace (`owner` → `m:owner`). The converters keep a name no vocabulary declares as a pair, so one model held
+  "Owner" two ways. `m:owner` is still typed with its prefix.
+- **The Properties tab** (Req 3.28). A pair is a property by its name, its value edited, removed, grouped, suggested
+  and proposed as any; it was a read-only link named by a digest, its name and value hidden. A converted model's
+  pairs are listed so too. *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the
+  kernel's custom-properties.test*
+- **Docs**: *Properties* (*Custom properties*, and the examples as pairs), *File formats* (a custom property's
+  name), README.
+
+### 2026-11-28 — Embedded diagram preview
+
+- The browser canvas package draws saved diagrams using la-gram's renderer and RDF label readers. The workspace's
+  strict-CSP host and browser interoperability checks cover geometry, appearance, routing, drawing order and
+  a Studio extension. *verify-host.mjs, verify-interoperability.mjs*
 
 ### 2026-11-28 — + on a single value
 

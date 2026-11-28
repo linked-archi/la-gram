@@ -1401,16 +1401,16 @@ vocabularies' own `rdfs:domain` declarations (and SHACL shapes) rather than
 offering every declared property — the core-vis ontology alone would bring the
 diagram geometry and notation styling. Groups: **For ‹type›** (domain or shape
 covers the selected concept's type closure), **Used in this model** (literal-valued
-properties on the model's concepts, and anything in the model's namespace — so a
-custom property added once is offered everywhere), **Documentation** (SKOS, Dublin
+properties on the model's concepts, anything in the model's namespace, and the
+model's custom properties by name — so one added once is offered everywhere), **Documentation** (SKOS, Dublin
 Core, PROV — not `skos:definition`, which the panel always lists under the name,
 nor `dcterms:description`, which would say it again), and **More** (no declared domain; folded until opened or searched).
 Never offered: `arch-vis:` / `sh:` / `owl:` terms, what the tool writes itself
 (type, membership, ends, conformance, the name, the model's namespace) and the
 metamodel-authoring annotations (`arch:unqualifiedForm`, `domainIncludes`, …).
 A property whose domain is another class is not listed but can be typed. Typed
-text resolves as a CURIE with a known prefix, an absolute IRI, or a plain name in
-the model's namespace (`cost center` → `m:costCenter`). Each entry shows the name
+text resolves as a CURIE with a known prefix or an absolute IRI; anything else is
+a custom property's name, as typed (Req 3.28). Each entry shows the name
 first and the prefixed IRI under it, always. The list floats (`position: fixed`) under the
 field, or above it when there is more room there — as in the bottom panel — so
 no scrolling container clips it; a native `<datalist>` could neither group
@@ -1464,6 +1464,20 @@ after the key, as `_stopAdding` does: on the group's *+ Add a value*, or, none, 
 literal its range's datatype when no shape gives one, so a boolean is a checkbox. `buildPropertyEntries` keeps a
 literal's own datatype as `valueDatatype` (not `xsd:string`), which `_onPropertyChange` writes when the entry has
 no `datatype`.
+
+**Custom properties** (Req 3.28, DD-55). The kernel's `custom-properties.ts` reads and writes them (its KD-12).
+`_loadProperties` lists each pair (`customPropertiesOf`) as an entry with `predicate` `schema:additionalProperty`,
+`label` its name, `value` its value, `pair` its IRI and `customName` its name, and leaves out the link to it; the
+added properties are sorted by name, then by key, then by value, so a property's values stay together. A custom
+property is known by its key, `customKey` (`property-picker.ts`): `schema:additionalProperty`, a space and the name.
+An IRI has no space, so no key is one. `entryKey` and `suggestionKey` give an entry's and a suggestion's key, and
+the list's groups, `data-key`, `_addingValueTo`, the fold's rows and the proposals use keys where they used
+predicates. `customNameOf` tells a key from an IRI, so `_datatypeOf` and `_takesLinks` give text for one, and
+`_emitAdd` emits `property-add` with `customName` and the value as plain text. `_onPropertyChange` emits
+`property-edit` with `pair` and `_remove` `property-remove` with `pair`; neither goes through `ElementManager`, whose
+`updateProperty` would replace every pair. `mount-ui` writes them in `changeProperties`, so each is one undoable
+step: `customPropertyQuads`, `setCustomPropertyValue` and `collectCustomProperty`. The picker lists a custom
+suggestion by its key, and `typed` offers a name the catalog resolves to one as *＋ Custom property: ‹name›*.
 
 ### Relationship graph
 
@@ -4133,6 +4147,22 @@ dialog; the modules' section).
     shape's `sh:datatype` decides where there is one; the range is the fallback, and only for a value added or a
     listed one without a datatype. A value keeps its own datatype when edited, since writing it plain changed an
     integer into text.
+
+54. **An embedded preview uses the saved-view renderer** (Req 25, L02, 2026-11-28). The component draws and
+    exports SVG with the same canvas and RDF label readers as the standalone app. It supplies a read-only
+    store adapter, uses the host's loaded palette and asset resolver, then disposes the canvas. Its shadow root
+    scopes the resulting SVG and its definitions to the preview. The package resolves the kernel and RDF
+    library in the consumer's build.
+
+55. **A name typed is a custom property, kept as the converters keep one** (Req 3.28; the kernel's KD-12;
+    2026-11-28). Decision confirmed on 2026-11-28: a name typed in *Add a property…* that is no prefixed name with a
+    known prefix and no IRI is a `schema:PropertyValue` pair, its value plain text, rather than a property minted in
+    the model's namespace (`owner` → `m:owner`). A model converted from Archi or Structurizr holds its free-text
+    properties that way; minting `m:owner` for the same property in la-gram would give one model two forms of
+    "Owner". A pair keeps the name as typed, and its IRI is the converters', so the same property converted later is
+    the same resource. A pair is not queried as a predicate. A property in the model's namespace is still made by
+    typing its prefix, and those a model has are offered as before. Rows are keyed by name for a custom property, as
+    every custom property shares one predicate.
 
 ## Running
 

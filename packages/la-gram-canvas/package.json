@@ -1,0 +1,17 @@
+{
+  "name": "@linked-archi/la-gram-canvas",
+  "version": "0.1.0",
+  "description": "Render a diagram from an open Linked.Archi kernel session with la-gram's canvas.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./index.js"
+    }
+  },
+  "peerDependencies": {
+    "@linked-archi/kernel": "0.1.5",
+    "n3": "2.13.12"
+  }
+}

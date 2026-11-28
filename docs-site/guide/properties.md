@@ -130,8 +130,12 @@ boolean, and *Created* and *Modified* have neither.
 
 ```turtle
 @prefix m: <https://example.org/acme/shop/> .
+@prefix schema: <https://schema.org/> .
+@prefix ws: <https://example.org/acme/shop/web-shop/property/> .
 
-m:web-shop m:cost "100", "120" .
+m:web-shop schema:additionalProperty ws:44106e9f7b25c61b7572, ws:8825c49f1a392a04c5b1 .
+ws:44106e9f7b25c61b7572 a schema:PropertyValue ; schema:name "Cost" ; schema:value "100" .
+ws:8825c49f1a392a04c5b1 a schema:PropertyValue ; schema:name "Cost" ; schema:value "120" .
 ```
 
 *+ Add property*, under the list, opens a row that adds one: the property in the name's column, its value
@@ -141,7 +145,7 @@ adding.
 
 | What | Offers |
 |---|---|
-| *Add a property…* | what applies to its type (by the vocabularies' `rdfs:domain` and the SHACL shapes) — its links among them, `ad:hasDecisionGoal` for a decision, but not one drawn as a relationship on the canvas — what the model already uses, and documentation properties; or any name, prefixed name or IRI typed |
+| *Add a property…* | what applies to its type (by the vocabularies' `rdfs:domain` and the SHACL shapes) — its links among them, `ad:hasDecisionGoal` for a decision, but not one drawn as a relationship on the canvas — what the model already uses — its [custom properties](#custom-properties) by name among it — and documentation properties; or a prefixed name or IRI typed, as a property, and any other name, as a custom property |
 | the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link, the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
 
 The property's datatype — a boolean, a number, a date — is its shape's (`sh:datatype`), else the one its
@@ -163,7 +167,40 @@ m:web-shop dcterms:creator "Acme platform team" .
 In *Add a property…*, an entry says at the end of its line whether the metamodel's shape for the type requires
 a value (*required*), and how many of the model's concepts of the same type have it, this one included
 (*on 3 of 4*). Each group is sorted by namespace, as the prefixed name under the entry shows it, then by name:
-*Created* (`dcterms:created`) before *Cost* (`m:cost`), and *Cost* before *Owner* (`m:owner`).
+*Created* (`dcterms:created`) before the custom properties *Cost* and *Owner* (`schema:additionalProperty`), and
+*Cost* before *Owner*.
+
+### Custom properties {#custom-properties}
+
+A custom property is a name and a value that no vocabulary declares: what an Archi or Structurizr property
+becomes when it is converted, and what *Add a property…* makes of a name typed that is no prefixed name and no
+IRI. It is offered last, *＋ Custom property: Cost center (EUR)*, and keeps the name as typed. Its value is plain
+text, also when it reads as an address.
+
+It is kept as the Linked.Archi converters keep one: a `schema:PropertyValue` the concept has through
+`schema:additionalProperty`, with its `schema:name` and `schema:value`, named under the concept by a digest of what
+it says. The same name and value on the same concept are the same resource whichever tool wrote them.
+
+On the Properties tab, a custom property is listed by its name with the other properties, its value edited in
+place, and removed with its bin. It takes values proposed, *+ Add a value* and + as any property does, and
+*Suggested for ‹type›* and *Add a property…* offer the model's custom properties by name. Click its name for the
+property's IRI, `schema:additionalProperty`, and its *Property value IRI*. A property in the model's namespace is
+typed with its prefix, `m:owner`.
+
+1. Select "Web shop", open *Properties*, and choose *+ Add property*.
+2. Type "Cost center (EUR)": the last entry reads *＋ Custom property: Cost center (EUR)*. Press ++enter++.
+3. Type "4711" in the value, and press ++enter++: *Cost center (EUR)* is listed.
+
+```turtle
+@prefix m: <https://example.org/acme/shop/> .
+@prefix schema: <https://schema.org/> .
+@prefix ws: <https://example.org/acme/shop/web-shop/property/> .
+
+m:web-shop schema:additionalProperty ws:a4de9f5d61c99ad2beaf .
+ws:a4de9f5d61c99ad2beaf a schema:PropertyValue ;
+    schema:name "Cost center (EUR)" ;
+    schema:value "4711" .
+```
 
 ### Suggested for ‹type› {#suggested}
 
@@ -209,9 +246,15 @@ nothing.
 
 ```turtle
 @prefix m: <https://example.org/acme/shop/> .
+@prefix schema: <https://schema.org/> .
+@prefix pay: <https://example.org/acme/shop/payments/property/> .
+@prefix ws: <https://example.org/acme/shop/web-shop/property/> .
 
-m:payments m:owner "Payments team" .
-m:web-shop m:owner "Shop team", "Payments team" .
+m:payments schema:additionalProperty pay:e0cc5ae10fc0ba24ee26 .
+pay:e0cc5ae10fc0ba24ee26 a schema:PropertyValue ; schema:name "Owner" ; schema:value "Payments team" .
+m:web-shop schema:additionalProperty ws:96a96568047c54c4dc5a, ws:68490232dc4c06d8ff10 .
+ws:96a96568047c54c4dc5a a schema:PropertyValue ; schema:name "Owner" ; schema:value "Shop team" .
+ws:68490232dc4c06d8ff10 a schema:PropertyValue ; schema:name "Owner" ; schema:value "Payments team" .
 ```
 
 ## Analysis tab {#analysis-tab}

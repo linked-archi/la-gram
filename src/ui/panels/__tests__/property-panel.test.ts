@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { DataFactory } from 'n3';
+import { DataFactory, Parser } from 'n3';
+import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
+import { customKey } from '../property-picker.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
 import type { ElementManager } from '@linked-archi/kernel/model-manager/interfaces.js';
@@ -747,20 +749,20 @@ describe('PropertyPanel', () => {
 
       it('are a group: the name once, with how many, the values joined, and + Add a value under them', () => {
         const o = renderPanel(base);
-        expect(o).toMatch(/data-predicate=https:\/\/example.org\/owner data-group=first>/);
-        expect(o).toMatch(/data-predicate=https:\/\/example.org\/owner data-group=middle>/);
+        expect(o).toMatch(/data-key=https:\/\/example.org\/owner\s+data-group=first\s*>/);
+        expect(o).toMatch(/data-key=https:\/\/example.org\/owner\s+data-group=middle\s*>/);
         expect(o).toMatch(/class="value-count" title=2 values>2</);
-        expect(o).toMatch(/class="compact-row add-value-row"\s+data-group="last"\s+data-predicate=https:\/\/example.org\/owner/);
+        expect(o).toMatch(/class="compact-row add-value-row"\s+data-group="last"\s+data-predicate=https:\/\/example.org\/owner\s+data-key=https:\/\/example.org\/owner/);
         expect(o).toContain('+ Add a value');
         // A single value is no group.
-        expect(o).not.toMatch(/data-predicate=https:\/\/example.org\/cost data-group=(first|middle|last)/);
+        expect(o).not.toMatch(/data-key=https:\/\/example.org\/cost\s+data-group=(first|middle|last)/);
       });
 
       it('take no more than the shape allows', () => {
         const full = entries.map((e) => (e.predicate === OWNER ? { ...e, maxCount: 2 } : e));
         const o = renderPanel({ ...base, _entries: full });
         expect(o).not.toContain('+ Add a value');
-        expect(o).toMatch(/data-predicate=https:\/\/example.org\/owner data-group=last>/);
+        expect(o).toMatch(/data-key=https:\/\/example.org\/owner\s+data-group=last\s*>/);
       });
 
       it('open an empty value of the property, proposing what others of the type have and it has not', () => {
@@ -787,7 +789,7 @@ describe('PropertyPanel', () => {
         expect(o.indexOf('aria-label=Add a value of Cost')).toBeLessThan(o.indexOf('aria-label=Remove Cost: 1'));
         const ctx = makeCtx({ ...base, _addingValueTo: COST });
         const open = flat((PropertyPanel.prototype as any).render.call(ctx));
-        expect(open).toMatch(/data-predicate=https:\/\/example.org\/cost data-group=first>/);
+        expect(open).toMatch(/data-key=https:\/\/example.org\/cost\s+data-group=first\s*>/);
         expect(open).toMatch(/<input\s+class="property-value new-value"\s+aria-label=Another value of Cost/);
         expect(open).not.toContain('aria-label=Add a value of Cost');
         // No count for one value.
@@ -842,6 +844,99 @@ describe('PropertyPanel', () => {
       expect(add('https://example.org/owner')).not.toContain('link-value');
     });
 
+    describe('custom properties (Req 3.28)', () => {
+      const E = 'https://example.org/m/element/web';
+      const CUSTOM = NAMESPACES.schema + 'additionalProperty';
+      const TTL = `
+        @prefix schema: <https://schema.org/> .
+        <${E}> a <https://example.org/lang#Component> ;
+          schema:additionalProperty <${E}/property/a>, <${E}/property/b>, <${E}/property/c> ;
+          <https://example.org/m/cost> "10" .
+        <${E}/property/a> a schema:PropertyValue ; schema:name "Owner" ; schema:value "Team B" .
+        <${E}/property/b> a schema:PropertyValue ; schema:name "Owner" ; schema:value "Team A" .
+        <${E}/property/c> a schema:PropertyValue ; schema:name "Tier" ; schema:value "1" .`;
+      const loaded = async (overrides: Record<string, unknown> = {}) => {
+        const store = await OxigraphRdfStore.create();
+        store.addQuads(new Parser().parse(TTL) as unknown as Quad[]);
+        const ctx = makeCtx({ selectedIri: E, rdfStore: store, _tab: 'properties', ...overrides });
+        ctx._loadProperties();
+        return ctx;
+      };
+
+      it('lists each by its name with its value — not a link to its pair — among the properties by name', async () => {
+        const ctx = await loaded();
+        const added = ctx._entries.filter((e: PropertyEntry) => e.custom);
+        expect(added.map((e: PropertyEntry) => [e.label, e.value])).toEqual([
+          ['Cost', '10'],
+          ['Owner', 'Team A'],
+          ['Owner', 'Team B'],
+          ['Tier', '1'],
+        ]);
+        expect(added[1]).toMatchObject({ predicate: CUSTOM, pair: `${E}/property/b`, customName: 'Owner', readonly: false });
+        expect(added.some((e: PropertyEntry) => e.isIri)).toBe(false);
+        // A property's values together, as a group by its name.
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toContain(`data-key=${CUSTOM} Owner`);
+        expect(o).toMatch(new RegExp(`data-key=${esc(CUSTOM)} Owner\\s+data-group=first`));
+        // Clicked, its name shows the property's IRI and its pair's.
+        ctx._toggleIris(`${CUSTOM} ${E}/property/b`);
+        const shown = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(shown).toMatch(new RegExp(`<dt>Property value IRI</dt><dd><a href="?${esc(E)}/property/b`));
+      });
+
+      it('edits, removes and adds through the pair, as plain text', async () => {
+        const elementManager = mockElementManager();
+        const ctx = await loaded({ elementManager });
+        const teamA = ctx._entries.find((e: PropertyEntry) => e.value === 'Team A');
+        ctx._onPropertyChange(teamA, 'Team C');
+        expect(elementManager.updateProperty).not.toHaveBeenCalled();
+        const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team C', pair: `${E}/property/b`, previous: 'Team A' });
+        ctx._remove(teamA);
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team A', pair: `${E}/property/b` });
+        // A value proposed in a language is added as plain text all the same.
+        ctx._emitAdd(customKey('Cost center'), '4711', undefined, { value: '4711', language: 'en', count: 1 });
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: '4711', customName: 'Cost center' });
+      });
+
+      it('suggests the model’s by name, with what others have, and shows what it is when its name is clicked', async () => {
+        const release = {
+          iri: CUSTOM,
+          customName: 'Release',
+          label: 'Release',
+          curie: 'schema:additionalProperty',
+          group: 'model',
+          groupLabel: 'Used in this model',
+          usage: { count: 2, of: 3 },
+          values: [{ value: '2026.1', count: 2 }],
+        };
+        // Owner, which it has, is not suggested again.
+        const owner = { ...release, customName: 'Owner', label: 'Owner' };
+        const catalog = { suggest: () => [release, owner], resolve: () => undefined };
+        const ctx = await loaded({
+          catalog,
+          heading: { kind: 'Element', typeLabel: 'Application Component' },
+          updateComplete: Promise.resolve(true),
+          renderRoot: { querySelectorAll: () => [], querySelector: () => null },
+        });
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toContain(`data-key=${CUSTOM} Release`);
+        expect(o).not.toContain(`suggested-row " data-predicate=${CUSTOM} data-key=${CUSTOM} Owner`);
+        expect(ctx._proposedOptions(customKey('Release'))).toEqual([
+          { iri: '2026.1', label: '2026.1', text: true, groupLabel: 'Used for Application Component', note: 'on 2 of 3' },
+        ]);
+        ctx._toggleIris(`suggested ${customKey('Release')}`);
+        expect(flat((PropertyPanel.prototype as any).render.call(ctx))).toMatch(/<dt>Custom property<\/dt><dd>Release<\/dd>/);
+        ctx._addSuggested(customKey('Release'), '2026.1', undefined, ctx._proposalFor(customKey('Release'), '2026.1'));
+        expect((ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail).toEqual({
+          elementIri: E,
+          predicate: CUSTOM,
+          value: '2026.1',
+          customName: 'Release',
+        });
+      });
+    });
+
     describe('Suggested for ‹type›', () => {
       const EX = 'https://example.org/lang#';
       const M = 'https://example.org/m/';
@@ -883,7 +978,7 @@ describe('PropertyPanel', () => {
         expect(o).toContain('Suggested for Application Component');
         expect(o).toContain('5 properties');
         const label = new Map(SUGGESTIONS.map((s) => [s.iri, s.label]));
-        const names = [...o.matchAll(/suggested-row[^"]*"\s+data-predicate=(\S+?)>/g)].map((m) => label.get(m[1]!));
+        const names = [...o.matchAll(/suggested-row[^"]*"\s+data-predicate=(\S+?) data-key=/g)].map((m) => label.get(m[1]!));
         // Owner is set already; Team and Alt label are used on no Application Component. Among the type's own, the
         // used first.
         expect(names).toEqual(['Criticality', 'Version', 'Lifecycle', 'Steward', 'Note']);
@@ -904,12 +999,12 @@ describe('PropertyPanel', () => {
 
       it('shows a property’s IRI, and keeps how many have it shown, once its name is clicked', () => {
         const ctx = makeCtx(base);
-        const row = () => /<li class="compact-row suggested-row ([^"]*)"\s+data-predicate=https:\/\/example.org\/lang#version>/.exec(flat((PropertyPanel.prototype as any).render.call(ctx)))![1];
+        const row = () => /<li class="compact-row suggested-row ([^"]*)"\s+data-predicate=https:\/\/example.org\/lang#version /.exec(flat((PropertyPanel.prototype as any).render.call(ctx)))![1];
         expect(row()).toBe('');
         ctx._toggleIris(`${EX}version`.replace(/^/, 'suggested '));
         expect(row()).toBe('shown');
         const o = flat((PropertyPanel.prototype as any).render.call(ctx));
-        expect(o).toMatch(/<dt>Property IRI<\/dt><dd><a href="?https:\/\/example.org\/lang#version/);
+        expect(o).toMatch(/<dt>Property IRI<\/dt>\s*<dd><a href="?https:\/\/example.org\/lang#version/);
       });
 
       it('proposes for a text value what others of the type have, the most used first, in its language', () => {

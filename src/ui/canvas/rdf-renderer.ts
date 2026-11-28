@@ -134,6 +134,9 @@ const CONNECTION_LABEL_END_GAP = 8;
 
 /** What the renderer draws beyond the notation; the canvas changes it, then redraws. */
 export interface RenderOptions {
+  /** Map bundled notation symbols to the asset URLs of the embedding host. */
+  resolveAsset?: (path: string) => string;
+
   /**
    * Draw a relationship's name on its line. Off by default: a view reads its
    * relationships from their lines' notation, and names on all of them crowd it.
@@ -1063,7 +1066,7 @@ export class RdfRenderer extends BaseRenderer {
       const declared = own?.renderingMode ?? this.notationStyles.renderingModeFor(businessObject?.typeIri);
       if (declared === 'IconCentric') return { href: picture, elementPicture: true };
     }
-    return { href: iconHref(style?.iconSymbol, assetUrl), elementPicture: false };
+    return { href: iconHref(style?.iconSymbol, this.renderOptions.resolveAsset ?? assetUrl), elementPicture: false };
   }
 
   /**
@@ -1451,7 +1454,7 @@ export class RdfRenderer extends BaseRenderer {
    * geometry and are replaced when it arrives ({@link upgradeMarkers}).
    */
   private decorationSymbol(decoration: Decoration): DecorationSymbol | undefined {
-    const href = iconHref(this.notationStyles.decorationSymbolFor?.(decoration), assetUrl);
+    const href = iconHref(this.notationStyles.decorationSymbolFor?.(decoration), this.renderOptions.resolveAsset ?? assetUrl);
     if (!href) return undefined;
     const known = this.symbols.get(href);
     if (known === undefined) this.symbols.set(href, this.loadSymbol(href, decoration));

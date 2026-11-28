@@ -179,8 +179,43 @@ const bundledAssetsPlugin = () =>
     ],
   });
 
-export default (_env, argv) => {
+export default (env, argv) => {
   const devtool = argv.mode === 'development' ? 'eval-source-map' : 'source-map';
+
+  if (env?.canvas) {
+    const canvasPackage = path.resolve(__dirname, 'packages/la-gram-canvas');
+    return {
+      name: 'canvas',
+      target: 'web',
+      entry: './src/ui/canvas/embedded-diagram-preview.ts',
+      resolve: sharedResolve,
+      module: {
+        rules: [{
+          test: /\.ts$/,
+          use: { loader: 'ts-loader', options: { compilerOptions: { declaration: false, declarationMap: false } } },
+          exclude: /node_modules/,
+        }],
+      },
+      experiments: { outputModule: true },
+      output: {
+        path: path.resolve(__dirname, 'dist/canvas'),
+        filename: 'index.js',
+        library: { type: 'module' },
+        clean: true,
+      },
+      externalsType: 'module',
+      externals: [/^@linked-archi\/kernel(?:\/|$)/, 'n3'],
+      plugins: [
+        new CopyWebpackPlugin({ patterns: [
+          { from: path.join(canvasPackage, 'package.json'), to: 'package.json' },
+          { from: path.join(canvasPackage, 'index.d.ts'), to: 'index.d.ts' },
+          { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+        ] }),
+        new ThirdPartyLicencesPlugin(),
+      ],
+      devtool,
+    };
+  }
 
   /** Web browser bundle */
   const webConfig = {

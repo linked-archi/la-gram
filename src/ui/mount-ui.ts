@@ -36,8 +36,8 @@ import type { ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js'
 import { VersionHistory, createVersionStore } from '@linked-archi/kernel/model-manager/version-history.js';
 import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
-import { ModelContentsIndex, hasLabel, labelOf, modelNameOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { contextNameChange, contextNameOf } from '@linked-archi/kernel/model-manager/context-names.js';
+import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
+import { contextNameChange } from '@linked-archi/kernel/model-manager/context-names.js';
 import { pictureChange, pictureOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
 import type { AppearanceChanges } from '@linked-archi/kernel/model-manager/appearance.js';
 import { contextChoices } from './presentation-contexts.js';
@@ -59,7 +59,7 @@ import {
   type FolderChange,
   type FolderKind,
 } from '@linked-archi/kernel/model-manager/folders.js';
-import { confirmationQuads, derivationDetails, derivationStatus, ruleOf } from '@linked-archi/kernel/model-manager/derivations.js';
+import { confirmationQuads, derivationDetails } from '@linked-archi/kernel/model-manager/derivations.js';
 import { humanize, localName as localNameOf } from '@linked-archi/kernel/model-manager/vocabulary.js';
 import { accountText } from '@linked-archi/kernel/model-manager/provenance.js';
 import { fromTextField } from './canvas/canvas-clipboard.js';
@@ -96,6 +96,7 @@ import {
   type QuestionBindings,
 } from '@linked-archi/kernel/model-manager/questions.js';
 import { PropertyCatalog, curieOf } from '@linked-archi/kernel/model-manager/property-catalog.js';
+import { collectCustomProperty, customPropertyQuads, setCustomPropertyValue } from '@linked-archi/kernel/model-manager/custom-properties.js';
 import { MODEL_FORMATS, formatInfo, partitionModel, type ModelFormat, type SerializationProfile } from '@linked-archi/kernel/import-export/model-io.js';
 import { conceptStatements, viewMembers, viewStatements } from '@linked-archi/kernel/model-manager/rdf-scope.js';
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
@@ -181,10 +182,10 @@ import { FIT_TO_TEXT_ACTIONS } from './canvas/fit-to-text-actions.js';
 import {
   DiagramCanvas,
   type CanvasContextAction,
-  type ConceptDescription,
   type DeleteFromModelRequest,
   type RetypeElementRequest,
 } from './canvas/diagram-canvas.js';
+import { canvasLabelSource, describeCanvasConcept, mainType } from './canvas/canvas-model-readers.js';
 import { buildClassClosure, type ClassClosure } from './canvas/relationship-resolution.js';
 import type { FittedToText, ShapedLines } from './canvas/canvas-arrange.js';
 
@@ -447,13 +448,6 @@ function deepActiveElement(): HTMLElement | undefined {
   return active instanceof HTMLElement && active !== document.body ? active : undefined;
 }
 
-/** Most specific type of a resource: the one whose closure is largest, never the core's generic relationship types. */
-function mainType(types: string[], closure: TypeClosure): string | undefined {
-  const generic = new Set([NAMESPACES.arch + 'QualifiedRelationship', NAMESPACES.arch + 'ModelConcept']);
-  const specific = types.filter((t) => !generic.has(t));
-  return [...(specific.length > 0 ? specific : types)].sort((a, b) => closure(b).length - closure(a).length)[0];
-}
-
 /**
  * Create every panel, wire it to the App's components, and mount it into an
  * `<app-shell>` under `root`.
@@ -497,34 +491,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let classClosure: ClassClosure = buildClassClosure(store);
   const closureLookup: ClassClosure = (typeIri) => classClosure(typeIri);
 
-  const describe = (iri: string): ConceptDescription | undefined => {
-    const types = statementsOf(store, namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).map((q) => q.object.value);
-    if (types.length === 0) return undefined;
-    // The name only when asked for: drawing a view asks a link its type and its
-    // name in the model (`modelName`), never `label`, which looks in every graph (Task 22).
-    return {
-      typeIri: mainType(types, closure),
-      get label() {
-        return labelOf(store, iri);
-      },
-      get named() {
-        return hasLabel(store, iri);
-      },
-      // A relationship's line is labelled from the model alone: cheap enough for every line of a view.
-      get modelName() {
-        return modelNameOf(store, iri);
-      },
-      // A derivation the model does not state: a valid one, or a potential one not confirmed.
-      get derivation() {
-        const status = derivationStatus(store, iri);
-        return status && !status.confirmed ? status.certainty : undefined;
-      },
-      get derivationRule() {
-        const rule = ruleOf(store, iri);
-        return rule ? localNameOf(rule) : undefined;
-      },
-    };
-  };
+  const describe = (iri: string) => describeCanvasConcept(store, iri, closure);
 
   // ── Top: app toolbar ─────────────────────────────────────────────────
   const appToolbar = document.createElement('app-toolbar');
@@ -599,27 +566,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const forgetLabelPrefixes = (): void => {
     labelPrefixes = undefined;
   };
-  const labelSource: NonNullable<DiagramCanvas['labelSource']> = {
-    values: (subject, predicate) =>
-      statementsOf(store, namedNode(subject) as unknown as NamedNode, namedNode(predicate) as unknown as NamedNode).map((q) =>
-        q.object.termType === 'Literal'
-          ? { literal: q.object.value, ...((q.object as { language?: string }).language ? { language: (q.object as { language: string }).language } : {}) }
-          : { iri: q.object.value },
-      ),
-    subjectsOf: (object, predicate) =>
-      store.getQuads(null, namedNode(predicate) as never, namedNode(object) as never).map((q) => q.subject.value),
-    // A resource's name for the presentation context chosen (a SKOS-XL name), else its own.
-    nameOf: (iri) => contextNameOf(store, iri, app.activePresentationContext()) ?? (hasLabel(store, iri) ? labelOf(store, iri) : undefined),
-    nameForContext: (iri) => contextNameOf(store, iri, app.activePresentationContext()),
-    pictureFor: (iri) => pictureOf(store, iri, app.activePresentationContext()),
-    typeOf: (iri) => {
-      const typeIri = describe(iri)?.typeIri;
-      return typeIri ? labelOf(store, typeIri) : undefined;
-    },
-    get prefixes() {
-      return (labelPrefixes ??= app.modelIO.collectPrefixes(session.modelIri));
-    },
-  };
+  const labelSource = canvasLabelSource(
+    store,
+    describe,
+    () => (labelPrefixes ??= app.modelIO.collectPrefixes(session.modelIri)),
+    () => app.activePresentationContext(),
+  );
   eventBus.on('model-changed', forgetLabelPrefixes);
   eventBus.on('metamodel-loaded', forgetLabelPrefixes);
 
@@ -1421,6 +1373,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   /** Replace one value of a property — only it: the name in another language stays. */
   const editProperty = (d: PropertyEditDetail): void => {
+    // A custom property's value: its pair's, as plain text (Req 3.28).
+    if (d.pair) {
+      const pair = d.pair;
+      changeProperties(d.elementIri, () => setCustomPropertyValue(store, pair, d.value));
+      return;
+    }
     const value = termFor(d);
     changeProperties(d.elementIri, () => {
       // The value edited — an empty one too, a view reference's text written empty.
@@ -1433,6 +1391,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const onPropertyEdit = (e: Event): void => editProperty((e as CustomEvent<PropertyEditDetail>).detail);
   const onPropertyAdd = (e: Event): void => {
     const d = (e as CustomEvent<PropertyChangeDetail>).detail;
+    // A custom property: a pair, as the converters write one (Req 3.28).
+    if (d.customName !== undefined) {
+      const name = d.customName;
+      changeProperties(d.elementIri, () => store.addQuads(customPropertyQuads(store, d.elementIri, name, d.value)));
+      return;
+    }
     const value = termFor(d);
     changeProperties(d.elementIri, () => {
       store.addQuads([DataFactory.quad(DataFactory.namedNode(d.elementIri), DataFactory.namedNode(d.predicate), value as never) as unknown as Quad]);
@@ -1441,7 +1405,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const onPropertyRemove = (e: Event): void => {
     const d = (e as CustomEvent<PropertyChangeDetail>).detail;
     changeProperties(d.elementIri, () => {
-      const stale = valuesOf(d.elementIri, d.predicate, d.value);
+      // A custom property goes with its pair.
+      const stale = d.pair ? collectCustomProperty(store, d.elementIri, d.pair) : valuesOf(d.elementIri, d.predicate, d.value);
       if (stale.length > 0) store.removeQuads(stale);
     });
   };

@@ -669,17 +669,19 @@ describe('the layout and the property panel', () => {
     await until(async () => (await definitions()).length === 0, 'the definition removed');
     expect(await labels()).toContain('Definition');
 
-    // The Properties tab: + Add property opens a row; a plain name typed in its picker is a new property in the
-    // model's namespace; Enter in the value adds it and closes the row, focus back on + Add property.
+    // The Properties tab: + Add property opens a row; a name typed in its picker that no vocabulary has is a custom
+    // property — a schema:PropertyValue, as the converters write one (Req 3.28); Enter in the value adds it and closes
+    // the row, focus back on + Add property.
     await openTab('properties');
     const addProperty = panel.locator('button.add-property');
     const picker = panel.locator('property-picker input');
     for (const [name, value] of [
-      ['owner', 'Team A'],
-      ['cost', '100'],
+      ['Owner', 'Team A'],
+      ['Cost', '100'],
     ]) {
       await addProperty.click();
       await picker.fill(name);
+      expect(await panel.locator('property-picker .option.new .name').getAttribute('data-prefix')).toBe('＋ Custom property: ');
       await picker.press('Enter');
       await panel.locator('.add-row .new-value').fill(value);
       await panel.locator('.add-row .new-value').press('Enter');
@@ -691,12 +693,38 @@ describe('the layout and the property panel', () => {
     // With the two dates la-gram keeps as the element is edited, shown and saved as any property (Req 9.16).
     expect(await labels()).toEqual(['Cost', 'Created', 'Modified', 'Owner']);
     expect(await panel.locator('.vtab[data-tab="properties"] .count').innerText()).toBe('4');
+    // A custom property's values on a concept: its pairs' schema:value, by its schema:name — with each pair's IRI and
+    // whether its value is plain text.
+    const CUSTOM = 'https://schema.org/additionalProperty';
+    const pairsOf = (iri: string, name: string) =>
+      page.evaluate(
+        ([subject, n, custom]) => {
+          const store = (window as any).__LA_GRAM_APP__.components.store;
+          const node = (value: string) => ({ termType: 'NamedNode', value });
+          return store
+            .getQuads(node(subject), node(custom))
+            .map((q: any) => q.object)
+            .filter((pair: any) => store.getQuads(pair, node('https://schema.org/name')).some((q: any) => q.object.value === n))
+            .flatMap((pair: any) =>
+              store.getQuads(pair, node('https://schema.org/value')).map((q: any) => ({ pair: pair.value, value: q.object.value, datatype: q.object.datatype?.value })),
+            )
+            .sort((a: any, b: any) => a.value.localeCompare(b.value));
+        },
+        [iri, name, CUSTOM],
+      );
+    const customValues = async (iri: string, name: string) => (await pairsOf(iri, name)).map((p: { value: string }) => p.value);
+    const [ownerPair] = await pairsOf(actor, 'Owner');
+    expect(ownerPair).toMatchObject({ value: 'Team A', datatype: 'http://www.w3.org/2001/XMLSchema#string' });
+    // Named as the converters name it: under the element, by a digest of what it says.
+    expect(ownerPair!.pair.startsWith(actor)).toBe(true);
+    expect(ownerPair!.pair.slice(actor.length)).toMatch(/^\/property\/[0-9a-f]{20}$/);
     const ns = await page.evaluate(() => (window as any).__LA_GRAM_APP__.session.namespace().namespace as string);
-    const owner = await page.evaluate(
-      ([iri, p]) => (window as any).__LA_GRAM_APP__.components.store.getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: p }).length,
-      [actor, `${ns}owner`],
-    );
-    expect(owner).toBe(1);
+    expect(
+      await page.evaluate(
+        ([iri, p]) => (window as any).__LA_GRAM_APP__.components.store.getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: p }).length,
+        [actor, `${ns}owner`],
+      ),
+    ).toBe(0);
     // A row a value: its name, its value, and a bin shown when the row is pointed at.
     const costRow = panel.locator('.pane li.compact-row', { has: page.locator('.field-name', { hasText: 'Cost' }) });
     const bin = costRow.locator('button.remove');
@@ -714,23 +742,15 @@ describe('the layout and the property panel', () => {
     const [plusX, binX] = await Promise.all([addAnother.boundingBox(), bin.boundingBox()]);
     expect(plusX!.x).toBeLessThan(binX!.x);
     await addAnother.click();
-    const costAdding = panel.locator(`.pane li.add-value-row[data-predicate="${ns}cost"]`);
+    const costAdding = panel.locator(`.pane li.add-value-row[data-key="${CUSTOM} Cost"]`);
     expect(await costAdding.locator('.add-actions button').allInnerTexts()).toEqual(['Add', '×']);
     await costAdding.locator('input.new-value').fill('200');
     await session.screenshot('workbench-property-add-value');
     await costAdding.locator('button.add').click();
-    const costs = () =>
-      page.evaluate(
-        ([iri, p]) =>
-          (window as any).__LA_GRAM_APP__.components.store
-            .getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: p })
-            .map((q: any) => q.object.value)
-            .sort(),
-        [actor, `${ns}cost`],
-      );
+    const costs = () => customValues(actor, 'Cost');
     await until(async () => (await costs()).length === 2, 'the second cost');
     expect(await costs()).toEqual(['100', '200']);
-    const addCost = panel.locator(`.pane li.add-value-row[data-predicate="${ns}cost"] button.add-value`);
+    const addCost = panel.locator(`.pane li.add-value-row[data-key="${CUSTOM} Cost"] button.add-value`);
     await until(async () => addCost.evaluate((button) => button.matches(':focus')), 'the focus on + Add a value');
     expect(await costRow.locator('.value-count').innerText()).toBe('2');
     expect(await costRow.locator('button.add-another').count()).toBe(0);
@@ -745,12 +765,14 @@ describe('the layout and the property panel', () => {
     expect(groups[3]).toMatch(/^MORE \(\d+\)/);
     const options = await list.locator('.option').allInnerTexts();
     expect(options.some((o) => /bounds|point-x|fillColor|unqualifiedForm|skos:definition|dcterms:description/.test(o))).toBe(false);
-    expect(options.some((o) => o.includes('m:owner'))).toBe(true);
-    // Each group by namespace, as its prefix shows it, then by name: dcterms:created before m:cost, then m:owner.
-    const iris = await list.locator('.option .iri').allInnerTexts();
-    expect(iris.indexOf('dcterms:created')).toBeGreaterThanOrEqual(0);
-    expect(iris.indexOf('dcterms:created')).toBeLessThan(iris.indexOf('m:cost'));
-    expect(iris.indexOf('m:cost')).toBeLessThan(iris.indexOf('m:owner'));
+    // The custom properties the model has, by name, under schema:additionalProperty.
+    const owners = list.locator(`.option[data-iri="${CUSTOM} Owner"]`);
+    expect(await owners.locator('.iri').innerText()).toBe('schema:additionalProperty');
+    // Each group by namespace, as its prefix shows it, then by name: dcterms:created before the custom Cost, then Owner.
+    const names = (await list.locator('.option .name').allInnerTexts()).map((n) => n.trim());
+    expect(names.indexOf('Created')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('Created')).toBeLessThan(names.indexOf('Cost'));
+    expect(names.indexOf('Cost')).toBeLessThan(names.indexOf('Owner'));
     // The name reads first; the prefixed IRI is quieter.
     const [nameColor, curieColor] = await list.locator('.option').first().evaluate((o) => [
       getComputedStyle(o.querySelector('.name')!).color,
@@ -805,7 +827,7 @@ describe('the layout and the property panel', () => {
     await until(() => ownerUsage.isVisible(), 'how many have it, the row pointed at');
     expect(await ownerUsage.innerText()).toBe('on 1 of 2');
     await suggested('Cost').locator('.suggested-name').click();
-    expect(await suggested('Cost').locator('.iris dd').innerText()).toBe(`${ns}cost`);
+    expect(await suggested('Cost').locator('.iris dd').allInnerTexts()).toEqual([CUSTOM, 'Cost']);
     await page.mouse.move(0, 0);
     expect(await ownerUsage.isVisible()).toBe(false);
     expect(await suggested('Cost').locator('.usage').innerText()).toBe('on 1 of 2');
@@ -840,7 +862,7 @@ describe('the layout and the property panel', () => {
             .sort(),
         [other, p],
       );
-    expect((await valuesOf(`${ns}owner`)).map(([v]: string[]) => v)).toEqual(['Team B']);
+    expect(await customValues(other, 'Owner')).toEqual(['Team B']);
     await session.screenshot('workbench-property-suggested');
     // Chosen, Is abstract is saved as a boolean, and ticked in the list.
     await suggested('Is abstract').locator('select').selectOption('true');
@@ -857,20 +879,20 @@ describe('the layout and the property panel', () => {
     const proposed = panel.locator('.add-row named-picker.new-value.proposed-value');
     await proposed.locator('.option', { hasText: 'Team A' }).click();
     await panel.locator('.add-row button.add').click();
-    await until(async () => (await valuesOf(`${ns}owner`)).length === 2, 'the second owner');
-    const ownerRows = panel.locator(`.pane li.property-row[data-predicate="${ns}owner"]`);
+    await until(async () => (await customValues(other, 'Owner')).length === 2, 'the second owner');
+    const ownerRows = panel.locator(`.pane li.property-row[data-key="${CUSTOM} Owner"]`);
     expect(await ownerRows.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-group')))).toEqual(['first', 'middle']);
     expect(await ownerRows.first().locator('.value-count').innerText()).toBe('2');
     expect(await labels()).toEqual(['Created', 'Is', 'Modified', 'Owner']);
     // Nothing left to propose: a plain field. Enter adds the value, and focus goes back to + Add a value.
-    const addValue = panel.locator(`.pane li.add-value-row[data-predicate="${ns}owner"] button.add-value`);
+    const addValue = panel.locator(`.pane li.add-value-row[data-key="${CUSTOM} Owner"] button.add-value`);
     await addValue.click();
-    const another = panel.locator(`.pane li.add-value-row[data-predicate="${ns}owner"] input.new-value`);
+    const another = panel.locator(`.pane li.add-value-row[data-key="${CUSTOM} Owner"] input.new-value`);
     await another.fill('Team C');
     await another.press('Enter');
-    await until(async () => (await valuesOf(`${ns}owner`)).length === 3, 'the third owner');
+    await until(async () => (await customValues(other, 'Owner')).length === 3, 'the third owner');
     await until(async () => addValue.evaluate((button) => button.matches(':focus')), 'the focus back on + Add a value');
-    expect((await valuesOf(`${ns}owner`)).map(([v]: string[]) => v)).toEqual(['Team A', 'Team B', 'Team C']);
+    expect(await customValues(other, 'Owner')).toEqual(['Team A', 'Team B', 'Team C']);
     expect(await ownerRows.first().locator('.value-count').innerText()).toBe('3');
     await session.screenshot('workbench-property-values');
 
