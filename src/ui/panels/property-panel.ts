@@ -53,7 +53,7 @@ import './named-picker.js';
 import './property-picker.js';
 import { NamedPicker, type NamedOption, type TypedOption } from './named-picker.js';
 import { customKey, customNameOf, suggestionKey, suggestionSentence, type PropertyPicker } from './property-picker.js';
-import { CUSTOM_PROPERTY, customPropertiesOf } from '@linked-archi/kernel/model-manager/custom-properties.js';
+import { CUSTOM_PROPERTY, customPropertiesOf, customPropertyOwners } from '@linked-archi/kernel/model-manager/custom-properties.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
 
@@ -209,6 +209,17 @@ export interface PropertyChangeDetail {
   customName?: string;
   /** A custom property removed: its pair. */
   pair?: string;
+}
+
+/**
+ * Detail of `property-rename`: the concept's custom property `name` — `''`, one without a name — named `to` (Req 3.29,
+ * the kernel's KReq 4.11): each of its values; `everywhere`, on everything in the model that has it.
+ */
+export interface PropertyRenameDetail {
+  elementIri: string;
+  name: string;
+  to: string;
+  everywhere?: boolean;
 }
 
 /** What the analysis section lists about the selected concept. */
@@ -1004,6 +1015,43 @@ export class PropertyPanel extends LitElement {
       user-select: all;
     }
 
+    /* A custom property's name, edited where its IRIs are shown. */
+    .iris dd.custom-name {
+      font-family: inherit;
+      user-select: auto;
+    }
+    .rename-custom {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 2px 6px;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      font: inherit;
+      font-size: 12px;
+      color: #202124;
+      background: #fff;
+    }
+    .rename-custom:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+    .rename-scope {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 12px;
+      margin-top: 4px;
+      color: #3c4043;
+    }
+    .rename-scope label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .rename-scope input {
+      margin: 0;
+    }
+
     .lang {
       color: #80868b;
       font-weight: 400;
@@ -1115,10 +1163,17 @@ export class PropertyPanel extends LitElement {
       cursor: pointer;
     }
 
+    /* A suggestion's *Add*: shown as the bin is. */
+    .suggested-row .add-suggested {
+      opacity: 0;
+    }
+
     .compact-row:hover .remove,
     .compact-row:focus-within .remove,
     .compact-row:hover .add-another,
-    .compact-row:focus-within .add-another {
+    .compact-row:focus-within .add-another,
+    .suggested-row:hover .add-suggested,
+    .suggested-row:focus-within .add-suggested {
       opacity: 1;
     }
 
@@ -1130,10 +1185,11 @@ export class PropertyPanel extends LitElement {
       background: #e8f0fe;
     }
 
-    /* Where nothing points — a touch screen — the bin and + are always there. */
+    /* Where nothing points — a touch screen — the bin, + and a suggestion's *Add* are always there. */
     @media (hover: none) {
       .compact-row .remove,
-      .compact-row .add-another {
+      .compact-row .add-another,
+      .suggested-row .add-suggested {
         opacity: 1;
       }
     }
@@ -1963,6 +2019,12 @@ export class PropertyPanel extends LitElement {
   /** The property whose values' group has its *+ Add a value* open; none, for another selection. */
   @state() private _addingValueTo = '';
 
+  /** The row whose custom property is renamed *Across the model*, chosen beside its name; none, *Only here*. */
+  @state() private _renameEverywhere = '';
+
+  /** How many in the model have a custom property, by its name: read once a listing, for *Across the model (n)*. */
+  private _owners = new Map<string, number>();
+
 
   /** The rows whose IRIs are showing ({@link rowKey}); none, for another selection. */
   @state() private _shownIris: ReadonlySet<string> = new Set();
@@ -1989,6 +2051,7 @@ export class PropertyPanel extends LitElement {
   override willUpdate(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has('selectedIri')) {
       this._shownIris = new Set();
+      this._renameEverywhere = '';
       this._changingReference = false;
       this._adding = false;
       this._addingValueTo = '';
@@ -2025,6 +2088,7 @@ export class PropertyPanel extends LitElement {
   /** Query the RDF store for the selected element's properties. */
   private _loadProperties(): void {
     this._suggestions = undefined;
+    this._owners = new Map();
     if (!this.selectedIri || !this.rdfStore) {
       this._entries = [];
       this._provenance = { other: [] };
@@ -2603,7 +2667,7 @@ export class PropertyPanel extends LitElement {
       <div class="property-label">
         <button
           class="field-name"
-          title="Show the IRIs"
+          title=${entry.customName !== undefined ? 'Show the name, to rename it, and the IRIs' : 'Show the IRIs'}
           aria-expanded=${this._irisShown(key) ? 'true' : 'false'}
           @click=${() => this._toggleIris(key)}
         >${entry.label}</button>${isRequired ? html`<span class="required">*</span>` : nothing}
@@ -2616,15 +2680,112 @@ export class PropertyPanel extends LitElement {
     `;
   }
 
-  /** A row's IRIs, once shown: the property's, and the value's when it is a link. */
+  /** A row's IRIs, once shown: the property's, and the value's when it is a link; a custom property's name first. */
   private _renderIris(entry: PropertyEntry) {
     if (!this._irisShown(rowKey(entry))) return nothing;
     return html`<dl class="iris">
+      ${entry.customName !== undefined ? this._renderRename(entry) : nothing}
       <dt>Property IRI</dt>
       <dd>${iriLink(entry.predicate)}</dd>
       ${entry.isIri ? html`<dt>Value IRI</dt><dd>${iriLink(entry.value)}</dd>` : nothing}
       ${entry.pair ? html`<dt>Property value IRI</dt><dd>${iriLink(entry.pair)}</dd>` : nothing}
     </dl>`;
+  }
+
+  /**
+   * A custom property's name, as a field (Req 3.29), and — when others in the model have it too — where to rename it:
+   * *Only here*, at first, or *Across the model (n)*. Enter, or focus leaving the name and the choice, renames it; Esc
+   * puts the name back. The field is not bound `live`, so a choice made after typing keeps what was typed.
+   */
+  private _renderRename(entry: PropertyEntry) {
+    const key = rowKey(entry);
+    const name = entry.customName ?? '';
+    const owners = this._ownersOf(name);
+    const everywhere = this._renameEverywhere === key;
+    return html`<dt>Name</dt>
+      <dd
+        class="custom-name"
+        @focusout=${(e: FocusEvent) => {
+          const dd = e.currentTarget as HTMLElement;
+          if (e.relatedTarget instanceof Node && dd.contains(e.relatedTarget)) return;
+          const input = dd.querySelector<HTMLInputElement>('input.rename-custom');
+          if (input) this._renameCustom(entry, input);
+        }}
+      >
+        <input
+          type="text"
+          class="rename-custom"
+          aria-label=${`Name of the custom property ${entry.label}`}
+          title=${owners > 1 ? 'Renames this property here, or across the model' : 'Renames this property: each of its values here'}
+          .value=${name}
+          @keydown=${(e: KeyboardEvent) => {
+            const input = e.target as HTMLInputElement;
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              this._renameCustom(entry, input);
+            } else if (e.key === 'Escape') {
+              e.stopPropagation();
+              input.value = name;
+            }
+          }}
+        />
+        ${owners > 1
+          ? html`<div class="rename-scope" role="radiogroup" aria-label=${`Where to rename ${entry.label}`}>
+              <label
+                ><input
+                  type="radio"
+                  name=${`rename ${key}`}
+                  value="here"
+                  .checked=${!everywhere}
+                  @change=${() => (this._renameEverywhere = '')}
+                />Only here</label
+              >
+              <label title=${`Everything in the model with ${entry.label}: ${owners}`}
+                ><input
+                  type="radio"
+                  name=${`rename ${key}`}
+                  value="everywhere"
+                  .checked=${everywhere}
+                  @change=${() => (this._renameEverywhere = key)}
+                />Across the model (${owners})</label
+              >
+            </div>`
+          : nothing}
+      </dd>`;
+  }
+
+  /** How many in the model have a custom property `name` ({@link _owners}). */
+  private _ownersOf(name: string): number {
+    if (!this.rdfStore) return 0;
+    let count = this._owners.get(name);
+    if (count === undefined) this._owners.set(name, (count = customPropertyOwners(this.rdfStore, name).length));
+    return count;
+  }
+
+  /**
+   * Rename the custom property `entry` is a value of, as its field says: each of its values on the concept selected, or
+   * across the model when that is chosen (Req 3.29). Emptied, or the same, it keeps its name, and the field shows it
+   * again; a row no longer listed — renamed already — renames nothing.
+   */
+  private _renameCustom(entry: PropertyEntry, input: HTMLInputElement): void {
+    const name = entry.customName ?? '';
+    const named = input.value.trim();
+    const listed = this._entries.some((e) => e.pair === entry.pair && e.customName === entry.customName);
+    if (!this.selectedIri || !listed) return;
+    if (named === '' || named === name) {
+      input.value = name;
+      return;
+    }
+    const everywhere = this._renameEverywhere === rowKey(entry);
+    if (this._addingValueTo === customKey(name)) this._addingValueTo = '';
+    this._renameEverywhere = '';
+    this._emit<PropertyRenameDetail>('property-rename', {
+      elementIri: this.selectedIri,
+      name,
+      to: named,
+      ...(everywhere ? { everywhere: true } : {}),
+    });
+    this._loadProperties();
   }
 
   /** A resource by its name, read-only; clicked, it shows the IRIs of its row (`key`). */
@@ -4003,12 +4164,7 @@ export class PropertyPanel extends LitElement {
     const proposed = type === 'text' ? this._proposedOptions(predicate) : [];
     if (proposed.length > 0) {
       // A value picked, or the text typed — picked as a new value, Enter on the closed list, or the field left.
-      const take = (picker: NamedPicker, option: NamedOption | undefined) => {
-        if (!option || !picker.isConnected) return;
-        const proposal = this._proposalFor(predicate, option.iri);
-        picker.clear();
-        add(proposal?.value ?? option.label, undefined, proposal);
-      };
+      const take = (picker: NamedPicker, option: NamedOption | undefined) => this._takeProposed(predicate, picker, option, add);
       return html`<named-picker
         class="${cls} proposed-value"
         label=${label}
@@ -4044,6 +4200,19 @@ export class PropertyPanel extends LitElement {
     />`;
   }
 
+  /** A value taken from a picker of what others have: the proposal picked, or the text typed; the picker emptied. */
+  private _takeProposed(
+    predicate: string,
+    picker: NamedPicker,
+    option: NamedOption | undefined,
+    add: (value: string, link?: NamedOption, proposal?: ProposedValue) => void,
+  ): void {
+    if (!option || !picker.isConnected) return;
+    const proposal = this._proposalFor(predicate, option.iri);
+    picker.clear();
+    add(proposal?.value ?? option.label, undefined, proposal);
+  }
+
   /**
    * *Suggested for ‹type›*: the properties the concept has no value of yet, of those its metamodel declares for its
    * type and those the model's other concepts of its type have (the kernel's KD-9). The required come first, then the
@@ -4059,8 +4228,9 @@ export class PropertyPanel extends LitElement {
 
   /**
    * The fold under the list: a row a suggestion, on the list's columns — the name greyed; how many of the type have
-   * it, shown when the row is pointed at or in use, or its name clicked, which shows its IRI too; an empty value. A
-   * value typed (Enter, or leaving the field) or chosen adds it, and it moves up into the list.
+   * it, shown when the row is pointed at or in use, or its name clicked, which shows its IRI too; an empty value; and
+   * *Add*, shown as a row's bin is. A value typed (Enter, *Add*, or leaving the field) or chosen adds it, and it moves
+   * up into the list.
    */
   private _renderSuggested() {
     const suggested = this._suggested();
@@ -4093,7 +4263,16 @@ export class PropertyPanel extends LitElement {
         ${s.usage ? html`<span class="usage">on ${s.usage.count} of ${s.usage.of}</span>` : nothing}
       </div>
       <div class="compact-value">${this._renderSuggestedValue(s)}</div>
-      <div class="compact-actions"></div>
+      <span class="add-actions">
+        <button
+          type="button"
+          class="add add-suggested"
+          aria-label=${`Add ${s.label}`}
+          @click=${(e: Event) => this._addSuggestedFrom(e.currentTarget as HTMLElement, suggestionKey(s))}
+        >
+          Add
+        </button>
+      </span>
       ${shown
         ? html`<dl class="iris">
             <dt>Property IRI</dt>
@@ -4110,6 +4289,31 @@ export class PropertyPanel extends LitElement {
     return this._renderValueControl(key, `Value of ${s.label}`, 'suggested-value', (value, link, proposal) =>
       this._addSuggested(key, value, link, proposal),
     );
+  }
+
+  /**
+   * *Add* on a suggestion's row: what its value holds, added as Enter adds it — the text typed, a value picked, or the
+   * typed text of a picker; nothing in it, the focus goes there.
+   */
+  private _addSuggestedFrom(button: HTMLElement, predicate: string): void {
+    const control = button.closest('li')?.querySelector<HTMLElement>('.suggested-value');
+    if (!control) return;
+    const add = (value: string, link?: NamedOption, proposal?: ProposedValue) => this._addSuggested(predicate, value, link, proposal);
+    if (control instanceof NamedPicker) {
+      const option = control.choice;
+      if (!option) control.focus();
+      else if (control.classList.contains('link-value')) add(option.iri, option, this._proposalFor(predicate, option.iri));
+      else this._takeProposed(predicate, control, option, add);
+      return;
+    }
+    const field = control as HTMLInputElement | HTMLSelectElement;
+    const value = field.value;
+    if (value.trim() === '') {
+      field.focus();
+      return;
+    }
+    field.value = '';
+    add(value);
   }
 
   /**

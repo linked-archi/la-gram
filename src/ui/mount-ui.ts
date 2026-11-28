@@ -96,7 +96,13 @@ import {
   type QuestionBindings,
 } from '@linked-archi/kernel/model-manager/questions.js';
 import { PropertyCatalog, curieOf } from '@linked-archi/kernel/model-manager/property-catalog.js';
-import { collectCustomProperty, customPropertyQuads, setCustomPropertyValue } from '@linked-archi/kernel/model-manager/custom-properties.js';
+import {
+  collectCustomProperty,
+  customPropertyQuads,
+  customPropertyRename,
+  customPropertyRenameInModel,
+  setCustomPropertyValue,
+} from '@linked-archi/kernel/model-manager/custom-properties.js';
 import { MODEL_FORMATS, formatInfo, partitionModel, type ModelFormat, type SerializationProfile } from '@linked-archi/kernel/import-export/model-io.js';
 import { conceptStatements, viewMembers, viewStatements } from '@linked-archi/kernel/model-manager/rdf-scope.js';
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
@@ -144,6 +150,7 @@ import type { CanvasToolbar, ToolbarFigureDetail, ToolbarToolDetail } from './pa
 import type {
   PropertyPanel,
   PropertyEditDetail,
+  PropertyRenameDetail,
   PropertyChangeDetail,
   PropertyAnalysis,
   PropertyHeading,
@@ -1410,6 +1417,21 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       if (stale.length > 0) store.removeQuads(stale);
     });
   };
+  /**
+   * A custom property renamed, every value of it, on its concept or across the model: one undoable step, and none when
+   * nothing changes (Req 3.29).
+   */
+  const onPropertyRename = (e: Event): void => {
+    const d = (e as CustomEvent<PropertyRenameDetail>).detail;
+    const { removed, added } = d.everywhere
+      ? customPropertyRenameInModel(store, d.name, d.to)
+      : customPropertyRename(store, d.elementIri, d.name, d.to);
+    if (removed.length === 0 && added.length === 0) return;
+    changeProperties(d.elementIri, () => {
+      if (removed.length > 0) store.removeQuads(removed);
+      if (added.length > 0) store.addQuads(added);
+    });
+  };
   const onPanelNavigate = (e: Event): void => {
     void revealAnywhere((e as CustomEvent<{ iri: string }>).detail.iri);
   };
@@ -1451,6 +1473,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   propertyPanel.addEventListener('property-edit', onPropertyEdit);
   propertyPanel.addEventListener('property-add', onPropertyAdd);
   propertyPanel.addEventListener('property-remove', onPropertyRemove);
+  propertyPanel.addEventListener('property-rename', onPropertyRename);
   propertyPanel.addEventListener('panel-navigate', onPanelNavigate);
   const onConfirmDerivation = (e: Event): void => confirmDerivation((e as CustomEvent<{ iri: string }>).detail.iri);
   propertyPanel.addEventListener('confirm-derivation', onConfirmDerivation);
@@ -4224,6 +4247,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('property-edit', onPropertyEdit);
     propertyPanel.removeEventListener('property-add', onPropertyAdd);
     propertyPanel.removeEventListener('property-remove', onPropertyRemove);
+    propertyPanel.removeEventListener('property-rename', onPropertyRename);
     propertyPanel.removeEventListener('panel-navigate', onPanelNavigate);
     propertyPanel.removeEventListener('confirm-derivation', onConfirmDerivation);
     propertyPanel.removeEventListener('panel-open-view', onPanelOpenView);

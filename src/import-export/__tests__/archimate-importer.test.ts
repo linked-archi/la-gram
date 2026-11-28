@@ -7,6 +7,7 @@ import { OxigraphElementManager } from '@linked-archi/kernel/model-manager/eleme
 import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked-archi/kernel/model-manager/view-manager.js';
 import { modelQuads } from '@linked-archi/kernel/model-manager/model-queries.js';
+import { customPropertiesOf, customPropertyIri } from '@linked-archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
 import {
   ARCHIMATE_NS,
@@ -15,8 +16,10 @@ import {
   exchangeTypeIri,
   parseArchiMateExchange,
 } from '../archimate-importer.js';
-import { DataFactory } from 'n3';
-import type { NamedNode } from '@rdfjs/types';
+import { DataFactory, Parser } from 'n3';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { NamedNode, Quad } from '@rdfjs/types';
 
 const nn = (v: string) => DataFactory.namedNode(v) as unknown as NamedNode;
 const AM3 = ARCHIMATE_NS;
@@ -32,7 +35,10 @@ const EXCHANGE = `<?xml version="1.0" encoding="UTF-8"?>
     <element identifier="id-web" xsi:type="ApplicationComponent">
       <name xml:lang="en">Web Shop</name>
       <documentation xml:lang="en">Customer-facing web front end.</documentation>
-      <properties><property propertyDefinitionRef="pd-owner"><value xml:lang="en">Team A</value></property></properties>
+      <properties>
+        <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Team A</value></property>
+        <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Team B</value></property>
+      </properties>
     </element>
     <element identifier="id-api" xsi:type="ApplicationComponent"><name xml:lang="en">Order API</name></element>
     <element identifier="id-cust" xsi:type="BusinessActor"><name xml:lang="en">Customer</name></element>
@@ -50,6 +56,7 @@ const EXCHANGE = `<?xml version="1.0" encoding="UTF-8"?>
   <views>
     <diagrams>
       <view identifier="id-v1" xsi:type="Diagram" viewpoint="Application Cooperation">
+        <properties><property propertyDefinitionRef="pd-owner"><value>Architecture</value></property></properties>
         <name xml:lang="en">Main</name>
         <node identifier="n-group" xsi:type="Container" x="10" y="10" w="400" h="300">
           <label xml:lang="en">Front end</label>
@@ -101,7 +108,11 @@ describe('parseArchiMateExchange', () => {
       'AndJunction',
       'SomethingProprietary',
     ]);
-    expect(model.elements[0].properties).toEqual([{ name: 'Owner', value: 'Team A' }]);
+    expect(model.elements[0].properties).toEqual([
+      { propertyId: 'pd-owner', name: 'Owner', value: 'Team A' },
+      { propertyId: 'pd-owner', name: 'Owner', value: 'Team B' },
+    ]);
+    expect(model.views[0].properties).toEqual([{ propertyId: 'pd-owner', name: 'Owner', value: 'Architecture' }]);
     expect(model.relationships[0]).toMatchObject({ id: 'id-r1', type: 'Serving', source: 'id-api', target: 'id-web' });
     const view = model.views[0];
     expect(view.viewpoint).toBe('Application Cooperation');
@@ -113,6 +124,31 @@ describe('parseArchiMateExchange', () => {
       ['n-note', 'Label', 'Remember the SLA'],
     ]);
     expect(view.connections[0].bendpoints).toEqual([{ x: 230, y: 150 }]);
+  });
+
+  it('reads a property as the ArchiMate converter reads it: its key, else its definition’s last name; its last value, trimmed', () => {
+    const model = parseArchiMateExchange(`<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+  <elements>
+    <element identifier="e" xsi:type="ApplicationComponent">
+      <properties>
+        <property propertyDefinitionRef="pd-cost"><value xml:lang="en">100</value><value xml:lang="de"> 100,00 </value></property>
+        <property key="Cost center">  4711  </property>
+        <property propertyDefinitionRef="pd-cost"><value>   </value></property>
+        <property propertyDefinitionRef="pd-none" value="x"/>
+      </properties>
+    </element>
+  </elements>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-cost"><name xml:lang="en">Cost</name><name xml:lang="de"> Kosten </name></propertyDefinition>
+  </propertyDefinitions>
+</model>`);
+    expect(model.elements[0]!.properties).toEqual([
+      { propertyId: 'pd-cost', name: 'Kosten', value: '100,00' },
+      { name: 'Cost center', value: '4711' },
+      { propertyId: 'pd-cost', name: 'Kosten' },
+      { propertyId: 'pd-none', value: 'x' },
+    ]);
   });
 
   it('rejects text that is not an exchange model', () => {
@@ -146,6 +182,38 @@ describe('parseArchiMateExchange', () => {
   });
 });
 
+describe('applyExchangeModel and the ArchiMate converter', () => {
+  it('gives an exchange file’s properties the pairs the converter gives them — the same IRIs, saying the same', async () => {
+    const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
+    const SCHEMA = NAMESPACES.schema;
+    // What says what, pair by pair: its concept, its IRI, its propertyID, name and value.
+    const pairsIn = (quads: readonly Quad[]) => {
+      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      return quads
+        .filter((q) => q.predicate.value === `${SCHEMA}additionalProperty`)
+        .map((q) => [q.subject.value, q.object.value, ...['propertyID', 'name', 'value'].map((p) => objectOf(q.object.value, SCHEMA + p))].join(' | '))
+        .sort();
+    };
+    const converted = pairsIn(new Parser({ format: 'application/trig' }).parse(fixture('archimate-payment-platform.trig')) as unknown as Quad[]);
+    expect(converted).toHaveLength(12);
+
+    const imported = new OxigraphRdfStore();
+    try {
+      applyExchangeModel(parseArchiMateExchange(fixture('archimate-payment-platform.xml')), {
+        store: imported,
+        elements: new OxigraphElementManager(imported),
+        relationships: new OxigraphRelationshipManager(imported),
+        views: new OxigraphViewManager(imported),
+        modelIri: 'https://example.org/la/model/payment-platform/model',
+        modelNamespace: 'https://example.org/la/model/payment-platform/',
+      });
+      expect(pairsIn(imported.getQuads(null, null, null))).toEqual(converted);
+    } finally {
+      imported.dispose();
+    }
+  });
+});
+
 describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () => {
   let store: OxigraphRdfStore;
   beforeAll(async () => {
@@ -164,6 +232,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
       store.getQuads(nn(iri), nn(NAMESPACES.rdf + 'type'), nn(NAMESPACES.owl + 'Class')).length > 0;
 
     const report = applyExchangeModel(parseArchiMateExchange(EXCHANGE), {
+      store,
       elements,
       relationships,
       views,
@@ -187,7 +256,15 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     expect(q(web, NAMESPACES.rdf + 'type')).toEqual([AM3 + 'ApplicationComponent']);
     expect(q(web, NAMESPACES.skos + 'prefLabel')).toEqual(['Web Shop']);
     expect(q(web, NAMESPACES.skos + 'definition')).toEqual(['Customer-facing web front end.']);
-    expect(q(web, `${ns}property-owner`)).toEqual(['Team A']);
+    // Its properties: custom properties, as the ArchiMate converter writes them — two of one name, two values; and
+    // no property in the model's namespace (Req 13.7).
+    expect(customPropertiesOf(store, web)).toEqual([
+      { iri: customPropertyIri(web, 'Owner', 'Team A', 'pd-owner'), name: 'Owner', value: 'Team A', propertyId: 'pd-owner' },
+      { iri: customPropertyIri(web, 'Owner', 'Team B', 'pd-owner'), name: 'Owner', value: 'Team B', propertyId: 'pd-owner' },
+    ]);
+    expect(customPropertyIri(web, 'Owner', 'Team A', 'pd-owner')).toMatch(new RegExp(`^${ns}element/id-web/property/[0-9a-f]{20}$`));
+    expect(store.getQuads(nn(web)).some((x) => x.predicate.value.startsWith(`${ns}property`))).toBe(false);
+    expect(customPropertiesOf(store, `${ns}view/id-v1`).map((p) => [p.name, p.value])).toEqual([['Owner', 'Architecture']]);
     expect(q(`${ns}element/id-j`, NAMESPACES.rdf + 'type')).toEqual([AM3 + 'Junction_And']);
 
     // Qualified relationship + unqualified triple.
@@ -264,6 +341,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/styled/';
     applyExchangeModel(parsed, {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -306,6 +384,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/nested/';
     applyExchangeModel(parseArchiMateExchange(NESTED), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -346,6 +425,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/ordered/';
     applyExchangeModel(parseArchiMateExchange(ORDERED), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -393,6 +473,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/references/';
     const report = applyExchangeModel(parseArchiMateExchange(REFERENCES), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -442,6 +523,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/twice/';
     const report = applyExchangeModel(parseArchiMateExchange(TWICE), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -483,6 +565,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/on-line/';
     const report = applyExchangeModel(parseArchiMateExchange(ON_LINE), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -508,6 +591,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const knownClass = (iri: string) =>
       store.getQuads(nn(iri), nn(NAMESPACES.rdf + 'type'), nn(NAMESPACES.owl + 'Class')).length > 0;
     applyExchangeModel(parseArchiMateExchange(KINDS), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views: new OxigraphViewManager(store),

@@ -755,6 +755,31 @@ describe('the layout and the property panel', () => {
     expect(await costRow.locator('.value-count').innerText()).toBe('2');
     expect(await costRow.locator('button.add-another').count()).toBe(0);
 
+    // Its name, clicked, shows itself as a field before the IRIs (Req 3.29): Esc puts it back; Enter renames the
+    // property — both values, each pair kept — in one step, undone.
+    await costRow.locator('button.field-name').click();
+    const rename = costRow.locator('input.rename-custom');
+    expect(await rename.inputValue()).toBe('Cost');
+    expect(await costRow.locator('.iris dt').allInnerTexts()).toEqual(['Name', 'Property IRI', 'Property value IRI']);
+    await rename.fill('Wrong');
+    await rename.press('Escape');
+    expect(await rename.inputValue()).toBe('Cost');
+    const costPairs = (await pairsOf(actor, 'Cost')).map((p: { pair: string }) => p.pair);
+    await rename.fill('Cost (EUR)');
+    await session.screenshot('workbench-property-rename');
+    await rename.press('Enter');
+    await until(async () => (await customValues(actor, 'Cost (EUR)')).length === 2, 'the property renamed');
+    expect((await pairsOf(actor, 'Cost (EUR)')).map((p: { pair: string }) => p.pair)).toEqual(costPairs);
+    expect(await customValues(actor, 'Cost')).toEqual([]);
+    const fieldNames = () => panel.locator('.pane li.property-row button.field-name').allInnerTexts();
+    await until(async () => (await fieldNames()).includes('Cost (EUR)'), 'the new name listed');
+    expect(await panel.locator(`.pane li.property-row[data-key="${CUSTOM} Cost (EUR)"]`).count()).toBe(2);
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await customValues(actor, 'Cost')).length === 2, 'the rename undone');
+    await until(async () => (await fieldNames()).includes('Cost'), 'the name back');
+    await costRow.locator('button.field-name').click();
+    expect(await costRow.locator('input.rename-custom').count()).toBe(0);
+
     // The list: what applies to a Business Actor, what the model uses, documentation; More folded; no geometry.
     await addProperty.click();
     await picker.click();
@@ -853,6 +878,26 @@ describe('the layout and the property panel', () => {
     // Here a link, searched for: focused, its list stays closed until typed in.
     expect(await suggested('See also').locator('named-picker.suggested-value:focus').count()).toBe(1);
     expect(await suggested('See also').locator('.list').count()).toBe(0);
+    // Each row has Add, shown as a bin is: it adds what the value holds — here an address typed, which leaving the
+    // field does not add. With nothing in the value, it puts the focus there.
+    const seeAlsoAdd = suggested('See also').locator('button.add-suggested');
+    expect(await seeAlsoAdd.getAttribute('aria-label')).toBe('Add See also');
+    expect(await suggested('Is abstract').locator('button.add-suggested').evaluate((b) => getComputedStyle(b).opacity)).toBe('0');
+    await suggested('Is abstract').locator('button.add-suggested').click();
+    await until(async () => (await suggested('Is abstract').locator('select.suggested-value:focus').count()) === 1, 'the focus on the empty value');
+    await suggested('See also').locator('named-picker.suggested-value input[type="text"]').fill('https://example.org/wiki/clerk');
+    await seeAlsoAdd.click();
+    const seeAlsoOther = () =>
+      page.evaluate(
+        ([iri, p]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: p })
+            .map((q: any) => [q.object.termType, q.object.value]),
+        [other, 'http://www.w3.org/2000/01/rdf-schema#seeAlso'],
+      );
+    await until(async () => (await seeAlsoOther()).length === 1, 'the address added with Add');
+    expect(await seeAlsoOther()).toEqual([['NamedNode', 'https://example.org/wiki/clerk']]);
+    expect(await suggested('See also').count()).toBe(0);
     const valuesOf = (p: string) =>
       page.evaluate(
         ([iri, predicate]) =>
@@ -883,7 +928,7 @@ describe('the layout and the property panel', () => {
     const ownerRows = panel.locator(`.pane li.property-row[data-key="${CUSTOM} Owner"]`);
     expect(await ownerRows.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-group')))).toEqual(['first', 'middle']);
     expect(await ownerRows.first().locator('.value-count').innerText()).toBe('2');
-    expect(await labels()).toEqual(['Created', 'Is', 'Modified', 'Owner']);
+    expect(await labels()).toEqual(['Created', 'Is', 'Modified', 'Owner', 'See']);
     // Nothing left to propose: a plain field. Enter adds the value, and focus goes back to + Add a value.
     const addValue = panel.locator(`.pane li.add-value-row[data-key="${CUSTOM} Owner"] button.add-value`);
     await addValue.click();
@@ -895,6 +940,32 @@ describe('the layout and the property panel', () => {
     expect(await customValues(other, 'Owner')).toEqual(['Team A', 'Team B', 'Team C']);
     expect(await ownerRows.first().locator('.value-count').innerText()).toBe('3');
     await session.screenshot('workbench-property-values');
+
+    // Owner, which the first actor has too, is renamed here or across the model (Req 3.29): chosen beside its name,
+    // with how many have it. Across the model, both actors' values are renamed, each pair kept, in one step undone.
+    await ownerRows.first().locator('button.field-name').click();
+    const ownerScope = ownerRows.first().locator('.rename-scope');
+    expect(await ownerScope.locator('label').allInnerTexts()).toEqual(['Only here', 'Across the model (2)']);
+    expect(await ownerScope.locator('input[value="here"]').isChecked()).toBe(true);
+    const ownerPairs = async () => [...(await pairsOf(actor, 'Owner')), ...(await pairsOf(other, 'Owner'))].map((p: { pair: string }) => p.pair);
+    const ownerPairsBefore = await ownerPairs();
+    await ownerRows.first().locator('input.rename-custom').fill('Steward');
+    await ownerScope.locator('input[value="everywhere"]').check();
+    expect(await ownerRows.first().locator('input.rename-custom').inputValue()).toBe('Steward');
+    await session.screenshot('workbench-property-rename-everywhere');
+    await ownerRows.first().locator('input.rename-custom').press('Enter');
+    await until(async () => (await customValues(actor, 'Steward')).length === 1, 'renamed across the model');
+    expect(await customValues(other, 'Steward')).toEqual(['Team A', 'Team B', 'Team C']);
+    expect([...(await pairsOf(actor, 'Steward')), ...(await pairsOf(other, 'Steward'))].map((p: { pair: string }) => p.pair)).toEqual(ownerPairsBefore);
+    const stewardRows = panel.locator(`.pane li.property-row[data-key="${CUSTOM} Steward"]`);
+    await until(async () => (await stewardRows.count()) === 3, 'listed by the new name');
+    // The choice back to Only here.
+    expect(await stewardRows.first().locator('.rename-scope input[value="here"]').isChecked()).toBe(true);
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await customValues(actor, 'Owner')).length === 1, 'the rename undone on the first actor');
+    expect(await customValues(other, 'Owner')).toEqual(['Team A', 'Team B', 'Team C']);
+    await until(async () => (await ownerRows.count()) === 3, 'listed by the old name');
+    await ownerRows.first().locator('button.field-name').click();
 
     // Analysis and views have tabs of their own.
     await openTab('views');

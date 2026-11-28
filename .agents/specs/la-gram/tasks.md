@@ -69,7 +69,11 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] A single value's +, before its bin: an empty value under the row, the property a group once added; none for `sh:maxCount` 1, a boolean, *Created* and *Modified* (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
 - [x] The row + and *+ Add a value* open is the add row for the property: its value, *Add* and ×; *Add* or Enter adds (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
 - [x] A property's datatype from its shape, else its range: *Is abstract* true or false, saved as a boolean, a checkbox once listed; a value's own datatype kept when edited (Req 3.27, DD-53; the kernel's KReq 4.9, KD-11) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] The ArchiMate exchange import's properties as custom properties, the converter's pairs for the same file — an element's, a relationship's, a view's (Req 13.7, DD-55) — *archimate-importer.test*
 - [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
+- [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- [x] Renaming a custom property across the model, as a choice beside its name shown when others have it: *Only here* or *Across the model (n)* (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- [x] *Add* on each row of *Suggested for ‹type›*, shown as a bin is: adds what the value holds, a link's typed address too (Req 3.24, DD-50) — *property-panel.test, workbench.spec*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -454,13 +458,11 @@ Agreed order; relationship visuals come first.
   under the glyph; a box fitted to a long name (Req 22.13) shows it most. Its top lines could be wrapped narrower,
   or the block moved down to clear the badge, as a `Center` badge moves it.
 - [x] **A suggested property's datatype from its range** — recorded (2026-11-28), done the same day (Req 3.27, DD-53).
-- [ ] **The ArchiMate exchange import's properties as custom properties** — recorded (2026-11-28), not started: an
-  Exchange property is imported as a predicate named after its property definition's name
-  (`{model}/property/{slug}`), while the converter and la-gram's picker keep a name no vocabulary declares as a
-  `schema:PropertyValue` pair (DD-55).
-  One model imported both ways holds "Owner" two ways until the import writes pairs too.
-- [ ] **Renaming a custom property** — recorded (2026-11-28), not started: its name is set when it is added; a
-  pair's `schema:name` is not edited in the panel.
+- [x] **The ArchiMate exchange import's properties as custom properties** — recorded (2026-11-28), done the same day
+  (Req 13.7, DD-55).
+- [x] **Renaming a custom property** — recorded (2026-11-28), done the same day (Req 3.29, DD-55).
+- [x] **Renaming a custom property across the model** — recorded (2026-11-28), done the same day, as a choice (Req
+  3.29, DD-55).
 - [x] **Embedded diagram preview** (Req 25, DD-54, L02). The workspace host draws saved geometry and notation from
   its existing kernel session. See [checks and file changes](../../tasks/embedded-diagram-preview/tasks.md).
 ---
@@ -520,13 +522,53 @@ Agreed order; relationship visuals come first.
     have. A property's datatype comes from its shape or its range only (Req 3.27); one declared neither way, and
     with no value yet, is text.
 19. **Custom properties** (Req 3.28). A pair is not queried as a predicate: a SPARQL query reaches its value through
-    `schema:additionalProperty`, `schema:name` and `schema:value`. Its name is not edited (*Queued next*). An edited
-    value keeps the pair's IRI, which then no longer says what the pair says. Its value is plain text, also when it
-    reads as an address.
+    `schema:additionalProperty`, `schema:name` and `schema:value`. An edited value, or a renamed pair, keeps the
+    pair's IRI, which then no longer says what the pair says. Its value is plain text, also when it reads as an
+    address.
 
 ---
 
 ## Change log
+
+### 2026-11-28 — Renaming a custom property across the model, and *Add* on a suggestion
+
+- **Rename across the model** (Req 3.29, DD-55). When something else in the model has a custom property of the
+  same name, a choice under its *Name* says where to rename it: *Only here*, at first and again after each rename,
+  or *Across the model (n)*, with how many have it. Across the model, every element, relationship and view with
+  the name, and the model itself, has it renamed in one undoable step, each pair keeping its IRI. A rename reached
+  only the selected concept.
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.11). `customPropertyOwners`, `customPropertyRenameInModel`
+  and `renameCustomPropertyInModel`; a pair several of them share is renamed once.
+- **Suggested for ‹type›** (Req 3.24, DD-50). Each row has *Add*, shown as a bin is. It adds what the value holds:
+  an address typed in a link's field, which leaving the field does not add, too. With nothing in the value, it puts
+  the focus there. A row had no button, unlike the add row and *+ Add a value*.
+  *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- **Docs**: *Properties* (*Rename a custom property*, *Suggested for ‹type›*); *File formats* (a pair keeps its IRI
+  when renamed).
+
+### 2026-11-28 — Renaming a custom property
+
+- **Properties tab** (Req 3.29, DD-55). Clicked, a custom property's name shows itself as a field, *Name*, before
+  its IRIs. Enter or leaving the field renames the property on the selected concept, every value of it, as one
+  undoable step. Each pair keeps its IRI. Esc puts the name back; an empty name or the same name changes nothing.
+  A name was set when the property was added and could not be changed afterwards.
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.11). `customPropertyRename` gives the change and
+  `renameCustomProperty` makes it. A pair another concept links to is copied for the renamed concept, not renamed
+  under the other. A value the concept already has by the new name is not added twice.
+  *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- **Docs**: *Properties* (*Rename a custom property*).
+
+### 2026-11-28 — The ArchiMate exchange import's properties as custom properties
+
+- **Import** (Req 13.7, DD-55). An exchange file's properties — an element's, a relationship's, and now a view's —
+  are custom properties, `schema:PropertyValue` pairs, as the ArchiMate converter writes them: read as it reads
+  them, with their `schema:propertyID`, and named as it names them, so a file imported and the same file converted
+  hold the same pairs. They were predicates named after the definition's name (`{ns}property-{slug}`), written so
+  that of two values of one name only the last stayed; and properties written straight in an element, as some
+  tools write them, were skipped.
+- **Kernel 0.1.5, repacked again.** `customPropertyQuads` takes a source's property ID, and leaves out a name or a
+  value the source lacks. *archimate-importer.test; the kernel's custom-properties.test*
+- **Docs**: *Files* (*Import ArchiMate exchange*).
 
 ### 2026-11-28 — Custom properties, as the converters keep them
 

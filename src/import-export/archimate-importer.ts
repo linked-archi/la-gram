@@ -28,7 +28,7 @@
  * | `<relationship xsi:type="Access" accessType="Read">` | `am3:ReadAccess` (`Write`, the default → `am3:WriteAccess`; `ReadWrite` → `am3:ReadWriteAccess`; `Access` → `am3:Access`) |
  * | `<relationship xsi:type="Association" isDirected="true">` | `am3:DirectedAssociation` |
  * | `<name>` / `<documentation>`          | `skos:prefLabel` / `skos:definition`, language-tagged |
- * | `<property propertyDefinitionRef>`    | `<model>/property/<slug>` with the value       |
+ * | `<property propertyDefinitionRef>` on an element, a relationship or a view | a custom property: a `schema:PropertyValue`, its `schema:propertyID` the definition's id, `schema:name` its name, `schema:value` the value, named `{concept}/property/{digest}` as the ArchiMate converter names it (Req 13.7) |
  * | `<view xsi:type="Diagram">`           | `arch:Diagram` (+ viewpoint when it resolves)   |
  * | `<node elementRef x y w h>`           | `arch-vis:ArchNode` with bounds                 |
  * | `<node xsi:type="Container">`         | a group: `arch-vis:ContainerNode`, its `<label>` its text |
@@ -52,6 +52,8 @@ import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
 import { ensureNamespace, pathSegment } from '@linked-archi/kernel/rdf-engine/iri.js';
 import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@linked-archi/kernel/model-manager/appearance.js';
 import { derivedNamespace } from '@linked-archi/kernel/model-manager/model-namespace.js';
+import { customPropertyQuads } from '@linked-archi/kernel/model-manager/custom-properties.js';
+import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
 
 /** The ArchiMate 3.2 ontology namespace exchange types map into. */
 export const ARCHIMATE_NS = 'https://meta.linked.archi/archimate3/onto#';
@@ -80,10 +82,15 @@ const ACCESS_KINDS: Record<string, string> = {
 
 // ── Parsed structure ──────────────────────────────────────────────────────
 
-/** A property value on an element, relationship or the model. */
+/**
+ * A property on an element, a relationship or a view, as the ArchiMate converter reads it: the definition it names
+ * (`propertyDefinitionRef`), its name — a `key` or `name` attribute, else the definition's — and its value, trimmed;
+ * whichever the file lacks, absent.
+ */
 export interface ExchangeProperty {
-  name: string;
-  value: string;
+  propertyId?: string;
+  name?: string;
+  value?: string;
 }
 
 /** An element or relationship from the exchange file. */
@@ -143,6 +150,7 @@ export interface ExchangeView {
   id: string;
   name?: string;
   viewpoint?: string;
+  properties?: ExchangeProperty[];
   nodes: ExchangeNode[];
   connections: ExchangeConnection[];
 }
@@ -245,23 +253,37 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
     throw new Error(`Not an ArchiMate exchange file (root element <${root.localName}>)`);
   }
 
-  // Property definitions: id → name.
+  // Property definitions: id → name. Read as the ArchiMate converter reads them, so that a property's pair is named
+  // as it names it: the last of a definition's names (one a language), trimmed.
+  const trimmed = (text: string | null | undefined) => text?.trim() || undefined;
   const propertyNames = new Map<string, string>();
   for (const defs of getChildElements(root, 'propertyDefinitions')) {
     for (const def of getChildElements(defs, 'propertyDefinition')) {
-      const id = def.getAttribute('identifier');
-      const name = getChildText(def, 'name');
+      const id = def.getAttribute('identifier') ?? def.getAttribute('id');
+      const name = trimmed(getChildElements(def, 'name').at(-1)?.textContent);
       if (id && name) propertyNames.set(id, name);
     }
   }
   const propertiesOf = (el: Element): ExchangeProperty[] => {
     const out: ExchangeProperty[] = [];
-    for (const block of getChildElements(el, 'properties')) {
-      for (const prop of getChildElements(block, 'property')) {
-        const ref = prop.getAttribute('propertyDefinitionRef') ?? '';
-        const value = getChildText(prop, 'value');
-        const name = propertyNames.get(ref) ?? ref;
-        if (name && value !== null) out.push({ name, value });
+    // In a <properties> block, as the format has them, or — as some tools write them — straight in the element.
+    const props = [...el.children].flatMap((child) =>
+      child.localName === 'properties' ? getChildElements(child, 'property') : child.localName === 'property' ? [child] : [],
+    );
+    {
+      for (const prop of props) {
+        const ref =
+          prop.getAttribute('propertyDefinitionRef') ??
+          prop.getAttribute('propertydefinitionref') ??
+          prop.getAttribute('propertyDefinition') ??
+          prop.getAttribute('propertyDefinitionId') ??
+          undefined;
+        const name = prop.getAttribute('key') ?? prop.getAttribute('name') ?? (ref ? propertyNames.get(ref) : undefined);
+        // Its last <value> (one a language), else its value attribute, else the text written in it.
+        const values = getChildElements(prop, 'value');
+        const own = [...prop.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').find((t) => t.trim());
+        const value = trimmed(values.length > 0 ? values.at(-1)!.textContent : (prop.getAttribute('value') ?? own));
+        out.push({ ...(ref ? { propertyId: ref } : {}), ...(name ? { name } : {}), ...(value !== undefined ? { value } : {}) });
       }
     }
     return out;
@@ -315,6 +337,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
         if (name) view.name = name;
         const viewpoint = viewEl.getAttribute('viewpoint');
         if (viewpoint) view.viewpoint = viewpoint;
+        const properties = propertiesOf(viewEl);
+        if (properties.length > 0) view.properties = properties;
 
         const walk = (parent: Element, parentId?: string): void => {
           for (const nodeEl of getChildElements(parent, 'node')) {
@@ -391,6 +415,8 @@ export interface ApplyExchangeDeps {
   elements: ElementManager;
   relationships: RelationshipManager;
   views: ViewManager;
+  /** The store the managers write to: a property's pair is written to it (Req 13.7). */
+  store: RdfStore;
   modelIri: string;
   /** Whether the loaded ontology defines a class; unknown types are reported. */
   knownClass?: (iri: string) => boolean;
@@ -427,11 +453,6 @@ function safeId(id: string): string {
 
 /** A shape id that is another id followed by a shape part's name (`-style`, `-point-0`), and that other id. */
 const SHAPE_PART = /^(.*)-(?:(?:style|label-expression)(?:-[0-9a-f]{8})?|label|points-\d+|point-\d+)$/;
-
-/** A property-name slug. */
-function slug(name: string): string {
-  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'property';
-}
 
 /**
  * Where a line from a rectangle's centre towards `toward` leaves the
@@ -487,13 +508,16 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   const literal = (value: string, lang?: string) =>
     DataFactory.literal(value, lang ?? model.lang ?? 'en') as unknown as Term;
 
+  // Each property a custom property, as the ArchiMate converter writes it: its pair named by what it says, so a
+  // property imported and the same one converted are one resource; two of one name are two values (Req 13.7).
+  const writeProperties = (iri: string, properties: readonly ExchangeProperty[]) => {
+    for (const prop of properties) deps.store.addQuads(customPropertyQuads(deps.store, iri, prop.name, prop.value, prop.propertyId));
+  };
   const writeExtras = (iri: string, concept: ExchangeConcept) => {
     if (concept.documentation) {
       deps.elements.updateProperty(iri, NAMESPACES.skos + 'definition', literal(concept.documentation, concept.lang));
     }
-    for (const prop of concept.properties) {
-      deps.elements.updateProperty(iri, `${base}property-${slug(prop.name)}`, DataFactory.literal(prop.value) as unknown as Term);
-    }
+    writeProperties(iri, concept.properties);
   };
 
   for (const el of model.elements) {
@@ -559,6 +583,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       modelIri: deps.modelIri,
     }).value;
     report.viewCount += 1;
+    writeProperties(viewIri, view.properties ?? []);
 
     const nodeRect = new Map<string, ExchangeNode>();
     /** Each node drawn, by its id: the view's node for it — a placement of its element, or a figure. */

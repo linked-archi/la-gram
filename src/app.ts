@@ -579,6 +579,7 @@ export class App {
       const RDF_TYPE = namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode;
       const OWL_CLASS = namedNode(NAMESPACES.owl + 'Class') as unknown as NamedNode;
       const report = applyExchangeModel(parsed, {
+        store,
         elements: this.components.elementManager,
         relationships: this.components.relationshipManager,
         views: this.components.viewManager,

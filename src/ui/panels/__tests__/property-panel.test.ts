@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DataFactory, Parser } from 'n3';
 import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
+import { renameCustomProperty } from '@linked-archi/kernel/model-manager/custom-properties.js';
 import { customKey } from '../property-picker.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
@@ -298,6 +299,8 @@ describe('PropertyPanel', () => {
         _shownIris: new Set(),
         _openFolds: new Set(),
         _addingValueTo: '',
+        _renameEverywhere: '',
+        _owners: new Map(),
         ...overrides,
       };
       // Bind methods from prototype
@@ -365,6 +368,10 @@ describe('PropertyPanel', () => {
         '_renderFigureText',
         '_renderReference',
         '_renderOpens',
+        '_renameCustom',
+        '_renderRename',
+        '_ownersOf',
+        '_takeProposed',
       ]) {
         if (typeof (PropertyPanel.prototype as any)[m] === 'function') {
           ctx[m] = (PropertyPanel.prototype as any)[m].bind(ctx);
@@ -899,6 +906,66 @@ describe('PropertyPanel', () => {
         expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: '4711', customName: 'Cost center' });
       });
 
+      it('renames one from its name, shown with its IRIs: every value of it; emptied or unchanged, its name stays (Req 3.29)', async () => {
+        const ctx = await loaded({ requestUpdate: vi.fn() });
+        const owner = ctx._entries.find((e: PropertyEntry) => e.value === 'Team A');
+        // Clicked, the name shows itself as a field, before the IRIs; a property's own row has none.
+        ctx._toggleIris(`${CUSTOM} ${E}/property/b`);
+        ctx._toggleIris(`https://example.org/m/cost 10`);
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toMatch(/<dt>Name<\/dt>\s*<dd\s+class="custom-name"[\s\S]*?<input[\s\S]*?class="rename-custom"\s+aria-label=Name of the custom property Owner/);
+        expect(o.match(/class="rename-custom"/g)).toHaveLength(1);
+        expect(o.indexOf('<dt>Name</dt>')).toBeLessThan(o.indexOf('<dt>Property value IRI</dt>'));
+        // Only this concept has Owner: no choice of where.
+        expect(o).not.toContain('rename-scope');
+        const events = () => ctx.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0]).filter((e: CustomEvent) => e.type === 'property-rename');
+        const field = (value: string) => ({ value });
+        for (const typed of ['   ', ' Owner ']) {
+          const input = field(typed);
+          ctx._renameCustom(owner, input);
+          expect(input.value).toBe('Owner');
+        }
+        expect(events()).toHaveLength(0);
+        ctx._renameCustom(owner, field('  Steward '));
+        expect(events().map((e: CustomEvent) => e.detail)).toEqual([{ elementIri: E, name: 'Owner', to: 'Steward' }]);
+        // What the App does with it, then listed again: both values by the new name, the same pairs, still shown.
+        renameCustomProperty(ctx.rdfStore, E, 'Owner', 'Steward');
+        ctx._loadProperties();
+        expect(ctx._entries.filter((e: PropertyEntry) => e.custom).map((e: PropertyEntry) => [e.label, e.value, e.pair])).toEqual([
+          ['Cost', '10', undefined],
+          ['Steward', 'Team A', `${E}/property/b`],
+          ['Steward', 'Team B', `${E}/property/a`],
+          ['Tier', '1', `${E}/property/c`],
+        ]);
+        expect(ctx._irisShown(`${CUSTOM} ${E}/property/b`)).toBe(true);
+        // The row as it was — focus leaving its field after Enter — renames nothing more: it is no longer listed.
+        ctx._renameCustom(owner, field('Steward'));
+        expect(events()).toHaveLength(1);
+      });
+
+      it('renames one across the model when chosen: the choice shown when others have it, with how many (Req 3.29)', async () => {
+        const ctx = await loaded();
+        ctx.rdfStore.addQuads(
+          new Parser().parse(
+            `<${E}-2> <${CUSTOM}> <${E}-2/property/x> . <${E}-2/property/x> <https://schema.org/name> "Owner" ; <https://schema.org/value> "Team C" .`,
+          ) as unknown as Quad[],
+        );
+        ctx._loadProperties();
+        const owner = ctx._entries.find((e: PropertyEntry) => e.value === 'Team A');
+        const key = `${CUSTOM} ${E}/property/b`;
+        ctx._toggleIris(key);
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toMatch(/class="rename-scope" role="radiogroup" aria-label=Where to rename Owner/);
+        expect(o).toMatch(/value="here"[\s\S]*?\/>Only here<\/label/);
+        expect(o).toMatch(/value="everywhere"[\s\S]*?\/>Across the model \(2\)<\/label/);
+        const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
+        ctx._renameEverywhere = key;
+        ctx._renameCustom(owner, { value: 'Steward' });
+        expect(detail()).toEqual({ elementIri: E, name: 'Owner', to: 'Steward', everywhere: true });
+        // Back to *Only here* once renamed.
+        expect(ctx._renameEverywhere).toBe('');
+      });
+
       it('suggests the model’s by name, with what others have, and shows what it is when its name is clicked', async () => {
         const release = {
           iri: CUSTOM,
@@ -925,6 +992,8 @@ describe('PropertyPanel', () => {
         expect(ctx._proposedOptions(customKey('Release'))).toEqual([
           { iri: '2026.1', label: '2026.1', text: true, groupLabel: 'Used for Application Component', note: 'on 2 of 3' },
         ]);
+        // Each row has Add, named for its property.
+        expect(o).toMatch(/class="add add-suggested"\s+aria-label=Add Release/);
         ctx._toggleIris(`suggested ${customKey('Release')}`);
         expect(flat((PropertyPanel.prototype as any).render.call(ctx))).toMatch(/<dt>Custom property<\/dt><dd>Release<\/dd>/);
         ctx._addSuggested(customKey('Release'), '2026.1', undefined, ctx._proposalFor(customKey('Release'), '2026.1'));

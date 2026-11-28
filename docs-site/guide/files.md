@@ -134,7 +134,8 @@ ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x forma
 | In the exchange file | In la-gram |
 |---|---|
 | elements and relationships | ArchiMate 3.2 elements and relationships (an access's read or write kind, a directed association) |
-| names, documentation, properties | names, definitions, and properties under the model's namespace |
+| names, documentation | names, definitions |
+| properties of elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values |
 | diagrams, their viewpoints | diagram views, with their viewpoint when it resolves |
 | nodes, nested ones | placements, nested |
 | connections and their bendpoints | lines, with their routes |

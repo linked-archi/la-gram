@@ -1430,7 +1430,11 @@ never reused for the next property once a value moves up. A row's name is a `fie
 shows the property's IRI (`_shownIris`, keyed `suggested ‹iri›`) and the row is `shown`; the count beside it is
 CSS's to show, on `:hover`, `:focus-within` and `.shown`. A row's value is `_renderValueControl`, added as it
 is committed; a value committed is `property-add` through `_emitAdd`, and the focus goes to
-the row now in the place of the one added (`_addSuggested`).
+the row now in the place of the one added (`_addSuggested`). A row's *Add* (`.add-suggested`, shown by CSS as a
+bin is) runs `_addSuggestedFrom`, which commits what the row's control holds as Enter would: a field's text, a
+picker's `choice` — through `_takeProposed` for one of values proposed, as a link for a link's — and with nothing
+in it focuses the control. A link's picker commits nothing when the focus leaves it, so its typed address is added
+by *Add* or Enter.
 
 **Values proposed** (Req 3.25, DD-51). `_proposals` is the suggestion's `values` less the concept's own of the
 property (same text, and the same language, or both IRIs). For a text value (`_inputType` is `text`), the control
@@ -1478,6 +1482,19 @@ predicates. `customNameOf` tells a key from an IRI, so `_datatypeOf` and `_takes
 `updateProperty` would replace every pair. `mount-ui` writes them in `changeProperties`, so each is one undoable
 step: `customPropertyQuads`, `setCustomPropertyValue` and `collectCustomProperty`. The picker lists a custom
 suggestion by its key, and `typed` offers a name the catalog resolves to one as *＋ Custom property: ‹name›*.
+
+**Renaming a custom property** (Req 3.29, DD-55). `_renderIris` puts a custom entry's name first in its details
+(`_renderRename`): an input (`.rename-custom`) and, when `_ownersOf` — the kernel's `customPropertyOwners`, counted
+once a listing (`_owners`) — finds more than one, two radios (`.rename-scope`): *Only here* and *Across the model
+(n)*. The input is bound without `live`, so choosing a radio, which renders again, keeps what was typed; a name
+refused is put back by `_renameCustom` itself. Enter, or `focusout` from the `dd` to outside it, calls
+`_renameCustom`. It emits `property-rename` with the concept, the name (`''` for a pair without one), the new name
+trimmed and `everywhere` when the row is `_renameEverywhere`. It does nothing when the name is empty or the same, or
+when the row is no longer listed — the focus leaving a row renamed already. `mount-ui` computes the kernel's
+`customPropertyRename` or `customPropertyRenameInModel` and, unless it is empty, applies it inside
+`changeProperties`: one undoable step for every value, on every concept. The renamed pairs keep their IRIs, so the
+row's details stay open (`_shownIris` is keyed by the pair). *Only here* is the default because each value in the
+panel is the selected concept's, as an edit is.
 
 ### Relationship graph
 
@@ -3834,7 +3851,8 @@ dialog; the modules' section).
     model can no longer have (`namespaceProblem`) — a shape is minted flat, `{ns}node-{uuid}`, as before:
     an IRI holds one `#`, and asking for a namespace change before the first shape would rename the whole
     model. An Exchange import names what it makes as the ArchiMate converter does (`pathSegment`, Java's
-    `URLEncoder`), so an import and a conversion of one file give the same local names. A namespace change
+    `URLEncoder`), so an import and a conversion of one file give the same local names — a property's pair too
+    (Req 13.7, decision 55). A namespace change
     keeps every local part. A relationship made for a bare triple is named as meta's rules name it
     (decision 36).
 
@@ -4162,7 +4180,18 @@ dialog; the modules' section).
     "Owner". A pair keeps the name as typed, and its IRI is the converters', so the same property converted later is
     the same resource. A pair is not queried as a predicate. A property in the model's namespace is still made by
     typing its prefix, and those a model has are offered as before. Rows are keyed by name for a custom property, as
-    every custom property shares one predicate.
+    every custom property shares one predicate. The ArchiMate exchange import writes a file's properties so too
+    (Req 13.7, decision confirmed on 2026-11-28): it wrote `{ns}property-{slug}`, named after the definition's
+    name, through `updateProperty`, which kept the last of two values of one name. `propertiesOf` reads a property
+    as the converter reads it — its definition's id, its `key`, `name` or definition's last name, its last value
+    trimmed, in a `<properties>` block or straight in the element — so the digest is the converter's, and
+    `applyExchangeModel` writes `customPropertyQuads` (with the `schema:propertyID`) to `deps.store` for elements,
+    relationships and views. *archimate-importer.test* imports the converter's payment platform sample and
+    compares its twelve pairs with the converter's output. A custom property is renamed by name (Req 3.29, the
+    kernel's KReq 4.11; decision confirmed on 2026-11-28): every value of it, since the panel lists them as one
+    property; on the selected concept unless *Across the model* is chosen, as every edit in the panel is the
+    concept's. The choice is offered only when something else has the name, and goes back to *Only here* after each
+    rename, so a rename reaches other concepts only when asked each time.
 
 ## Running
 

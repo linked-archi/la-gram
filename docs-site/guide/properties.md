@@ -173,8 +173,9 @@ a value (*required*), and how many of the model's concepts of the same type have
 ### Custom properties {#custom-properties}
 
 A custom property is a name and a value that no vocabulary declares: what an Archi or Structurizr property
-becomes when it is converted, and what *Add a property…* makes of a name typed that is no prefixed name and no
-IRI. It is offered last, *＋ Custom property: Cost center (EUR)*, and keeps the name as typed. Its value is plain
+becomes when it is converted, what an ArchiMate exchange file's property becomes when it is
+[imported](files.md#import-archimate-exchange), and what *Add a property…* makes of a name typed that is no
+prefixed name and no IRI. It is offered last, *＋ Custom property: Cost center (EUR)*, and keeps the name as typed. Its value is plain
 text, also when it reads as an address.
 
 It is kept as the Linked.Archi converters keep one: a `schema:PropertyValue` the concept has through
@@ -183,9 +184,9 @@ it says. The same name and value on the same concept are the same resource which
 
 On the Properties tab, a custom property is listed by its name with the other properties, its value edited in
 place, and removed with its bin. It takes values proposed, *+ Add a value* and + as any property does, and
-*Suggested for ‹type›* and *Add a property…* offer the model's custom properties by name. Click its name for the
-property's IRI, `schema:additionalProperty`, and its *Property value IRI*. A property in the model's namespace is
-typed with its prefix, `m:owner`.
+*Suggested for ‹type›* and *Add a property…* offer the model's custom properties by name. Click its name for its
+*Name*, to [rename it](#rename-a-custom-property), the property's IRI, `schema:additionalProperty`, and its
+*Property value IRI*. A property in the model's namespace is typed with its prefix, `m:owner`.
 
 1. Select "Web shop", open *Properties*, and choose *+ Add property*.
 2. Type "Cost center (EUR)": the last entry reads *＋ Custom property: Cost center (EUR)*. Press ++enter++.
@@ -202,6 +203,38 @@ ws:a4de9f5d61c99ad2beaf a schema:PropertyValue ;
     schema:value "4711" .
 ```
 
+### Rename a custom property {#rename-a-custom-property}
+
+Click a custom property's name. Its details open with *Name* first, the name as a field. When anything else in
+the model has a custom property of that name, a choice under the field says where to rename it. Type the new name,
+then press ++enter++ or leave the field. The property is renamed, every value of it, as one step; undo takes it
+back. ++esc++ puts the name back, and an empty name or the same name changes nothing.
+
+| Field | Values |
+|---|---|
+| *Name* | the property's name as plain text, kept as typed, spaces at either end trimmed; **its name now** until changed |
+| where | **Only here**: the selected concept; *Across the model (3)*: everything in the model with a custom property of that name — elements, relationships, views and the model itself — 3 of them, this one included. Shown only when something else has the name; back to **Only here** after each rename |
+
+Each value keeps its IRI. If a concept already has the same value under the new name, it is kept once. Only here,
+other concepts with a property of the old name keep it, as every edit on the tab changes the selected concept only;
+a value a file shares between two concepts stays as it is for the other one, and the selected concept gets its own
+copy under the new name. Across the model, a shared value is renamed once, for all of them.
+
+1. Select "Web shop", open *Properties*, and click *Cost center (EUR)*.
+2. In *Name*, type "Cost center", and press ++enter++: *Cost center* is listed, its value "4711".
+
+```turtle
+ws:a4de9f5d61c99ad2beaf a schema:PropertyValue ;
+    schema:name "Cost center" ;
+    schema:value "4711" .
+```
+
+To rename it on every concept that has it, as when "Payment API" has *Cost center (EUR)* too:
+
+1. Select "Web shop", open *Properties*, and click *Cost center (EUR)*.
+2. Under *Name*, choose *Across the model (2)*.
+3. Type "Cost center", and press ++enter++: both have *Cost center*, each with its own value.
+
 ### Suggested for ‹type› {#suggested}
 
 *Suggested for ‹type›*, between the list and *+ Add property*, holds what the concept has no value of yet that
@@ -215,10 +248,23 @@ to suggest, it is not shown.
 | the type's | the metamodel declares it for the type: its `rdfs:domain`, or a SHACL shape for the type — *Is abstract*, for one, applies to every element |
 | *on 1 of 2* | others of the type in this model have it: how many of the type have it, of how many — the most used first |
 
-Each row has the property's name, greyed, and an empty value that takes the same control as the add row's: a
-choice, the model's concepts by name for a link, the values others have, or *Value*. Typing a value, then
-++enter++ or leaving the field, adds it, and so does choosing one. The property moves up into the list, and the
-focus goes on to the next suggestion.
+Each row has the property's name, greyed, an empty value that takes the same control as the add row's — a
+choice, the model's concepts by name for a link, the values others have, or *Value* — and *Add*, shown as a listed
+value's bin is: while the pointer is over the row or the row is in use (on a touch screen, always).
+
+| To add | Do |
+|---|---|
+| text, a number, a date | type it, then ++enter++, *Add*, or leave the field |
+| a value others have | pick it from the list, or type it and press ++enter++, choose *Add*, or leave the field |
+| a link | pick a concept or view, or type an address and press ++enter++ or choose *Add* — leaving the field adds nothing |
+| a choice, *true* or *false* | choose it |
+
+The property moves up into the list, and the focus goes on to the next suggestion. *Add* with nothing in the value
+puts the focus there.
+
+1. Select a second actor, open *Properties*, and open *Suggested for Business Actor*.
+2. In *See also*, type `https://example.org/wiki/clerk`, and choose *Add*: *See also* is listed, linking to the
+   address.
 
 How many of the type have it (*on 1 of 2*) shows beside the name while the pointer is over the row or the row
 is in use. Click the name to keep it shown and to see the property's IRI under the row; click it again to hide
