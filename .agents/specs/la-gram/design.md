@@ -4324,6 +4324,22 @@ dialog; the modules' section).
     `arch-vis:labelExpression` stays what a line's middle says. It is drawn whether *Relationship names* is on or not:
     it is part of what the relationship says, as its ends' markers are, and a relationship has it only where the
     modeller gave it. Decision confirmed on 2026-11-29.
+59. **Advice can be switched off in this browser; rules cannot** (Req 6.13; the kernel's KReq 6.4, KD-20; 2026-11-29).
+    *File › Settings… › Validation* lists each loaded shapes document that gives advice — a shape that reports
+    Warnings or Infos, and every property shape under it does too (`switchableShapes`) — and keeps what is
+    unticked as `PersonalSettings`' `validation`: documents whole, so the advice a document gains later is left out
+    too, and single shapes. `App.shapesGraph` adds `sh:deactivated true` for them to the shapes handed to the
+    validator (`switchShapesOff`), never to the store, and counts them: the Validation tab says *N shapes switched
+    off*, which opens the tab, as *Advice…* in its header does whatever is switched off; a finding of advice has
+    *Switch off…*, which opens it at the shape's row (the form's `focusField`). The tab is a list (a `group` of
+    `layout: 'list'`): each shape's definition, its findings' messages (the kernel's `messages`, their `{$this}` and
+    `{?var}` shown as …) as `notes`, and its IRI as a `link` — so that a finding's text tells which switch is its. Why: a team weighs advice — a principle, a viewpoint's completeness — differently, and
+    a finding that never applies hides the ones that do; a rule (a Violation) is what makes the model conform, so
+    a model shown as conforming with one off would not conform anywhere else. Why the severity and not a list of
+    documents: the metamodel is data (principle 2), and the core shapes hold both. Why per browser: it is one
+    person's way of reading the findings, as the Metamodels menu's choice is; la-gram-git, another browser and the
+    workspace check everything, and the count keeps what is left out from going unnoticed. Decision confirmed on
+    2026-11-29.
 
 ## Running
 

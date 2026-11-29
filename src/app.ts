@@ -31,6 +31,7 @@ import { N3TtlSerializer } from '@linked-archi/kernel/rdf-engine/ttl-serializer.
 import { RdfShaclValidator } from '@linked-archi/kernel/rdf-engine/shacl-validator.js';
 import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
 import { SingleValued } from '@linked-archi/kernel/rdf-engine/single-valued.js';
+import { switchableShapes, switchShapesOff, type SwitchableShape } from '@linked-archi/kernel/rdf-engine/shape-switches.js';
 
 // Metamodel Manager
 import type {
@@ -194,6 +195,12 @@ export class App {
   private coreGraphs: Partial<Record<BundledAssetRole, string[]>>;
   private readonly catalogueSource: AssetSource | undefined;
   private shapesCache: Quad[] | null = null;
+  /** The loaded documents of advice, read again when the metamodels change. */
+  private shapeDocumentsCache: Array<{ iri: string; title: string; shapes: SwitchableShape[] }> | null = null;
+  /** The advice switched off (Req 6.13): documents whole, and single shapes. */
+  private shapesOff: { documents: ReadonlySet<string>; shapes: ReadonlySet<string> } = { documents: new Set(), shapes: new Set() };
+  /** How many shapes the last {@link shapesGraph} switched off. */
+  private switchedOff = 0;
   private singleValuedCache: SingleValued | null = null;
   /** The shapes split for validation: what SHACL checks, what the relationship tables check. */
   private relationshipCheckCache: { shapes: Quad[]; split: TableShapes; tables: TablePermissions; closure: TypeClosure } | null = null;
@@ -644,13 +651,76 @@ export class App {
    */
   shapesGraph(): Quad[] {
     if (this.shapesCache) return this.shapesCache;
-    const store = this.components.store;
+    const quads: Quad[] = [];
+    const off = new Set(this.shapesOff.shapes);
+    for (const g of this.shapesGraphIris()) {
+      const graph = this.graphQuads(g);
+      quads.push(...graph);
+      // A document switched off whole: its advice, the shapes it gains later included (Req 6.13).
+      if (this.shapesOff.documents.has(g)) for (const s of switchableShapes(graph)) off.add(s.iri);
+    }
+    const switched = switchShapesOff(quads, off);
+    this.switchedOff = switched.length - quads.length;
+    this.shapesCache = switched;
+    return switched;
+  }
+
+  /** The shapes graphs validation reads: the legacy one, the core shapes, every loaded metamodel's `shapes`. */
+  private shapesGraphIris(): string[] {
     const graphs = new Set<string>([LEGACY_SHAPES_GRAPH, ...(this.coreGraphs.coreShapes ?? [])]);
     for (const m of this.metamodels) for (const g of m.graphsByRole.shapes ?? []) graphs.add(g);
-    const quads: Quad[] = [];
-    for (const g of graphs) quads.push(...store.getQuads(null, null, null, namedNode(g) as unknown as NamedNode));
-    this.shapesCache = quads;
-    return quads;
+    return [...graphs];
+  }
+
+  private graphQuads(graph: string): Quad[] {
+    return this.components.store.getQuads(null, null, null, namedNode(graph) as unknown as NamedNode);
+  }
+
+  /**
+   * The loaded shapes documents that give advice, each with its switchable shapes — `sh:Warning` or `sh:Info`, every
+   * property shape under them too (the kernel's KD-20) — for *File › Settings… › Validation* (Req 6.13). A document
+   * is named by its `dcterms:title`, else its IRI; one with only rules (Violations) is not listed.
+   */
+  shapeDocuments(): Array<{ iri: string; title: string; shapes: SwitchableShape[] }> {
+    if (this.shapeDocumentsCache) return this.shapeDocumentsCache;
+    const store = this.components.store;
+    const title = namedNode(`${NAMESPACES.dcterms}title`) as unknown as NamedNode;
+    this.shapeDocumentsCache = this.shapesGraphIris().flatMap((iri) => {
+      const shapes = switchableShapes(this.graphQuads(iri));
+      if (shapes.length === 0) return [];
+      const titles = store.getQuads(namedNode(iri) as unknown as NamedNode, title, null, namedNode(iri) as unknown as NamedNode);
+      const named = titles.find((q) => (q.object as { language?: string }).language === 'en') ?? titles[0];
+      return [{ iri, title: named?.object.value ?? iri, shapes }];
+    });
+    return this.shapeDocumentsCache;
+  }
+
+  /** The loaded shapes that may be switched off, by IRI: a finding of one offers its switch (Req 6.13). */
+  switchableShapeIris(): ReadonlySet<string> {
+    return new Set(this.shapeDocuments().flatMap((d) => d.shapes.map((s) => s.iri)));
+  }
+
+  /**
+   * Switch advice off in validation, as *File › Settings… › Validation* keeps it in this browser (Req 6.13): whole
+   * documents — the advice they give now and later — and single shapes. A rule cannot be switched off; one named is
+   * passed over. Validates again.
+   */
+  setShapesSwitchedOff(off: { documents?: readonly string[]; shapes?: readonly string[] }): void {
+    this.shapesOff = { documents: new Set(off.documents ?? []), shapes: new Set(off.shapes ?? []) };
+    this.shapesCache = null;
+    this.validationSetupDirty = true;
+    this.scheduleValidation();
+  }
+
+  /** What is switched off, as last set. */
+  shapesSwitchedOff(): { documents: string[]; shapes: string[] } {
+    return { documents: [...this.shapesOff.documents], shapes: [...this.shapesOff.shapes] };
+  }
+
+  /** How many loaded shapes of advice validation leaves out: what the Validation tab says. */
+  switchedOffCount(): number {
+    this.shapesGraph();
+    return this.switchedOff;
   }
 
   /**
@@ -845,6 +915,7 @@ export class App {
 
   private afterMetamodelsChanged(): void {
     this.shapesCache = null;
+    this.shapeDocumentsCache = null;
     this.singleValuedCache = null;
     this.validationSetupDirty = true;
     this.session.setMetamodels(this.metamodels.map((m) => m.metamodelIri));

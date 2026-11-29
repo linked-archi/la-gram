@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: la-gram's personal settings, under File › Settings…, with which metamodels the menu offers, the name recorded with your edits, which modules are on, and Git storage's defaults and tokens.
+description: la-gram's personal settings, under File › Settings… — the metamodels the menu offers, the advice validation leaves out, the name recorded with your edits, the modules, and Git storage.
 ---
 # Settings
 
@@ -16,13 +16,15 @@ What the deployment sets is shown, not offered for change.* It has a tab for eac
 | Tab | Shown |
 |---|---|
 | *Metamodels* | always |
+| *Validation* | always |
 | *You* | always |
 | *Git storage* | while Git storage is on |
 | *Modules* | when there is a module to switch |
 
 *Apply* applies every tab at once; *Cancel*, or ++esc++, changes nothing. ++up++ and ++down++ move
 through the tabs. A field with a problem opens its tab, marked, and *Apply* waits until it is put right.
-*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab. The settings are kept in
+*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab, and the Validation tab's
+*Advice…* and *… shapes switched off* at its *Validation* tab. The settings are kept in
 this browser's `localStorage` (in the desktop app, on the computer), not in the model.
 
 1. Choose *File › Settings…*.
@@ -39,6 +41,32 @@ entries hidden, so a metamodel the catalogue gains later is offered.
 1. Choose *Metamodels › Choose which to show…*.
 2. Under *Extensions*, choose *None*, and *Apply*. The menu has no *Extensions* section, and
    *Choose which to show…* says how many are hidden.
+
+## Validation tab {#validation-tab}
+
+*The advice validation gives — the shapes that report Warnings or Infos — by document.* The tab lists each
+loaded shapes document that gives advice, by its title, with *All* and *None*, and under it its shapes, one
+to a row:
+
+| In a row | Shows |
+|---|---|
+| the checkbox | the shape's name and severity: *Single Point of Failure (Info)* |
+| under it | what it checks, its definition, when it has one |
+| in quotes | what its findings say, their values left as …: *“Service … is provided by only one technology element (…).”* |
+| the link | its IRI, which opens its page in the metamodel's documentation |
+
+Every one is **ticked** at first. Unticked, a shape is left out of validation, and the [Validation
+tab](validation.md#switching-advice-off) says how many are: *1 shape switched off*. *None* leaves out its
+document whole, and so the advice it gains later. A finding's *Switch off…* opens the tab at its shape's
+row, scrolled to and marked.
+
+A shape that reports Violations is a rule, such as a relationship the tables forbid, and is not listed:
+rules always run. What is left out is kept in this browser: [la-gram-git](../reference/la-gram-git.md),
+another browser and other tools check everything.
+
+1. Choose *File › Settings…*, then *Validation*, or *Advice…* in the Validation tab.
+2. Under *Linked.Archi ArchiMate 4.0 Architecture Principle Shapes*, find *Single Point of Failure (Info)*
+   and what its findings say, untick it, and *Apply*.
 
 ## You tab {#you-tab}
 

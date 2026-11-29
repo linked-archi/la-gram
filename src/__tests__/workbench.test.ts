@@ -2125,6 +2125,82 @@ describe('the workbench', () => {
     }
   });
 
+  it('leaves out the advice Settings › Validation switches off, a shape or a document whole, and the Validation tab says so (Req 6.13)', async () => {
+    const PSH = 'https://meta.linked.archi/archimate4/principle-shapes#';
+    const SPOF = `${PSH}SinglePointOfFailureShape`;
+    const lastForm = () => vi.mocked(script.dialogs.form).mock.calls.at(-1)!;
+    const settle = async () => {
+      await ui.validationPanel.updateComplete;
+    };
+    try {
+      // A group per document of advice, a checkbox per shape with its severity, ticked; no document of rules only.
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      const [, fields, options] = lastForm();
+      expect(options?.openSection).toBe('validation');
+      const groups = fields.filter((f) => f.name.startsWith('validation.') && f.type === 'group');
+      expect(groups.find((g) => g.name === `validation.document:${PSH}`)?.label).toBe('Linked.Archi ArchiMate 4.0 Architecture Principle Shapes');
+      expect(groups.map((g) => g.name)).not.toContain('validation.document:https://meta.linked.archi/archimate4/shapes#');
+      // A list: each shape with what it checks, what its findings say, and its page.
+      expect(groups.every((g) => g.layout === 'list')).toBe(true);
+      expect(fields.find((f) => f.name === `validation.${SPOF}`)).toMatchObject({
+        type: 'checkbox',
+        label: 'Single Point of Failure (Info)',
+        value: true,
+        hint: expect.stringContaining('single point of failure'),
+        notes: ['“Service … is provided by only one technology element (…). Consider redundancy for critical infrastructure services.”'],
+        link: SPOF,
+      });
+      const principles = app.shapeDocuments().find((d) => d.iri === PSH)!.shapes.map((s) => `validation.${s.iri}`);
+      expect(principles).toHaveLength(21);
+
+      // One shape unticked: left out, kept, and said in the Validation tab.
+      script.forms.push({ [`validation.${SPOF}`]: false });
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      await settle();
+      expect(app.shapesSwitchedOff()).toEqual({ documents: [], shapes: [SPOF] });
+      expect(ui.validationPanel.switchedOff).toBe(1);
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      expect(lastForm()[1].find((f) => f.name === `validation.${SPOF}`)?.value).toBe(false);
+
+      // The whole document unticked (its None): kept as the document, so what it gains later is left out too.
+      script.forms.push(Object.fromEntries(principles.map((name) => [name, false])));
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      await settle();
+      expect(app.shapesSwitchedOff()).toEqual({ documents: [PSH], shapes: [] });
+      expect(ui.validationPanel.switchedOff).toBe(21);
+
+      // "21 shapes switched off" opens Settings at Validation.
+      const button = ui.validationPanel.shadowRoot!.querySelector<HTMLButtonElement>('button.switched-off')!;
+      expect(button.textContent!.trim()).toBe('21 shapes switched off');
+      const calls = vi.mocked(script.dialogs.form).mock.calls.length;
+      button.click();
+      await vi.waitFor(() => expect(vi.mocked(script.dialogs.form).mock.calls.length).toBe(calls + 1));
+      expect(lastForm()[2]?.openSection).toBe('validation');
+
+      // Advice…, in the tab's header, opens it too — whatever is switched off.
+      const advice = ui.validationPanel.shadowRoot!.querySelector<HTMLButtonElement>('.panel-header button.switches-btn')!;
+      expect(advice.textContent!.trim()).toBe('Advice…');
+      const before = vi.mocked(script.dialogs.form).mock.calls.length;
+      advice.click();
+      await vi.waitFor(() => expect(vi.mocked(script.dialogs.form).mock.calls.length).toBe(before + 1));
+      expect(lastForm()[2]?.openSection).toBe('validation');
+
+      // A finding's Switch off…: at its shape's switch.
+      const count = vi.mocked(script.dialogs.form).mock.calls.length;
+      ui.validationPanel.requestSwitches(SPOF);
+      await vi.waitFor(() => expect(vi.mocked(script.dialogs.form).mock.calls.length).toBe(count + 1));
+      expect(lastForm()[2]).toMatchObject({ openSection: 'validation', focusField: `validation.${SPOF}` });
+      expect(ui.validationPanel.switchable?.has(SPOF)).toBe(true);
+    } finally {
+      // Everything back on.
+      script.forms.push(Object.fromEntries(app.shapeDocuments().flatMap((d) => d.shapes.map((s) => [`validation.${s.iri}`, true]))));
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      await settle();
+    }
+    expect(app.shapesSwitchedOff()).toEqual({ documents: [], shapes: [] });
+    expect(ui.validationPanel.switchedOff).toBe(0);
+  });
+
   it('makes elements and views in a folder of the model tree, or from a type’s row — an element in no view, undoably (Req 10.16)', async () => {
     const act = (detail: Record<string, unknown>) => ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail }));
     const folders = () => contents().folders ?? [];

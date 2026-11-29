@@ -81,6 +81,7 @@ function makeCtx(overrides: Record<string, any> = {}) {
     '_renderSummary',
     '_renderChecksStatus',
     'requestChecks',
+    'requestSwitches',
     'willUpdate',
     'render',
   ]) {
@@ -205,6 +206,44 @@ describe('validation scope', () => {
     expect(o).toContain('on a');
     expect(o).not.toContain('on b');
     expect(o).toContain('2 more in the model');
+  });
+
+  it('says how many shapes of advice are switched off, beside the summary, in either scope (Req 6.13)', () => {
+    const off = (switchedOff: number, extra: Record<string, unknown> = {}) =>
+      flat(makeCtx({ results: results(), conforms: false, viewIris: new Set(['urn:a']), switchedOff, ...extra }).render());
+    expect(off(0)).not.toContain('switched off');
+    expect(off(1)).toContain('1 shape switched off');
+    expect(off(21)).toContain('21 shapes switched off');
+    expect(off(2, { _scope: 'model' })).toContain('2 shapes switched off');
+    // A view that conforms says so too: a finding it would have may be one switched off.
+    expect(flat(makeCtx({ viewIris: new Set(['urn:view']), switchedOff: 3 }).render())).toContain('3 shapes switched off');
+  });
+
+  it('offers Advice… in its header, always, which asks for the Validation settings (Req 6.13)', () => {
+    expect(flat(makeCtx().render())).toContain('Advice…');
+    expect(flat(makeCtx({ results: results(), conforms: false, _scope: 'model', switchedOff: 2 }).render())).toContain('Advice…');
+    const ctx = makeCtx();
+    ctx.requestSwitches();
+    const event = ctx.dispatchEvent.mock.calls[0][0] as CustomEvent;
+    expect(event.type).toBe('validation-switches-request');
+    expect(event.bubbles && event.composed).toBe(true);
+  });
+
+  it("offers a finding of a shape that may be switched off Switch off…, to that shape's switch (Req 6.13)", () => {
+    const advice = makeResult('Warning', 'urn:c', 'on c');
+    (advice as any).sourceShape = { termType: 'NamedNode', value: 'https://example.org/shapes#Advice' };
+    const rule = makeResult('Violation', 'urn:a', 'on a');
+    (rule as any).sourceShape = { termType: 'NamedNode', value: 'https://example.org/shapes#Rule' };
+    const switchable = new Set(['https://example.org/shapes#Advice']);
+    const ctx = makeCtx({ results: [advice, rule], conforms: false, _scope: 'model', switchable });
+    const o = flat(ctx.render());
+    expect(o.match(/Switch off…/g)).toHaveLength(1);
+    // Without the set, none.
+    expect(flat(makeCtx({ results: [advice], conforms: false, _scope: 'model' }).render())).not.toContain('Switch off…');
+    ctx.requestSwitches('https://example.org/shapes#Advice');
+    const event = ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent;
+    expect(event.type).toBe('validation-switches-request');
+    expect(event.detail).toEqual({ shape: 'https://example.org/shapes#Advice' });
   });
 
   it('says the view conforms when none of the findings are on it', () => {

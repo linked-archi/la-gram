@@ -42,6 +42,12 @@ export interface FormField {
    * `disabled` one, its text can be selected.
    */
   readOnly?: boolean;
+  /** Further lines under the hint, each as written: what a validation shape's findings say. */
+  notes?: string[];
+  /** A web address shown under the field, opened in a new tab: the page of what the field is about. */
+  link?: string;
+  /** A `group`'s fields one to a row, a list, rather than switches in two columns. */
+  layout?: 'list';
 }
 
 /** What {@link Dialogs.form} resolves with: text fields trimmed, checkboxes as booleans. */
@@ -67,6 +73,11 @@ export interface FormOptions {
   tabs?: boolean;
   /** With `tabs`: the section (by its field's name) to open first; the first otherwise. */
   openSection?: string;
+  /**
+   * A field (by its name) to show first: its tab opened, the field scrolled to, focused and marked — the
+   * switch a finding of the Validation tab asks about.
+   */
+  focusField?: string;
 }
 
 /** A part of a {@link Dialogs.details} dialog. */
@@ -253,6 +264,15 @@ export const domDialogs: Dialogs = {
     const body: Node[] = [];
     if (options.message) body.push(el('p', { text: options.message }));
     const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+    const rows = new Map<string, HTMLElement>();
+    /** A field's hint, notes and link, under it. */
+    const under = (field: FormField, line: HTMLElement): void => {
+      if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+      for (const note of field.notes ?? []) line.append(el('div', { class: 'la-form-note', text: note }));
+      if (field.link) {
+        line.append(el('a', { class: 'la-form-link', href: field.link, target: '_blank', rel: 'noopener noreferrer', text: field.link }));
+      }
+    };
 
     /** One field's row; its input is kept by name. */
     const row = (field: FormField): HTMLElement => {
@@ -264,8 +284,9 @@ export const domDialogs: Dialogs = {
         if (typeof field.value === 'string') select.value = field.value;
         select.disabled = field.disabled === true;
         line.append(el('label', { class: 'la-dialog-label', for: id, text: field.label }), select);
-        if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+        under(field, line);
         inputs.set(field.name, select);
+        rows.set(field.name, line);
         return line;
       }
       if (field.type === 'textarea') {
@@ -273,8 +294,9 @@ export const domDialogs: Dialogs = {
         area.value = typeof field.value === 'string' ? field.value : '';
         area.disabled = field.disabled === true;
         line.append(el('label', { class: 'la-dialog-label', for: id, text: field.label }), area);
-        if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+        under(field, line);
         inputs.set(field.name, area);
+        rows.set(field.name, line);
         return line;
       }
       const type = field.type === 'checkbox' ? 'checkbox' : field.type === 'password' ? 'password' : 'text';
@@ -295,8 +317,9 @@ export const domDialogs: Dialogs = {
         input.setAttribute('aria-label', field.label);
         line.append(el('label', { class: 'la-dialog-label', for: id, text: field.label }), input);
       }
-      if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+      under(field, line);
       inputs.set(field.name, input);
+      rows.set(field.name, line);
       return line;
     };
 
@@ -306,7 +329,7 @@ export const domDialogs: Dialogs = {
      */
     const group = (field: FormField, members: () => HTMLInputElement[]): { head: HTMLElement; box: HTMLElement } => {
       const head = el('div', { class: 'la-form-group' }, el('span', { text: field.label }));
-      const box = el('div', { class: 'la-form-group-body' });
+      const box = el('div', { class: `la-form-group-body${field.layout === 'list' ? ' list' : ''}` });
       for (const [label, checked] of [['All', true], ['None', false]] as const) {
         const button = el('button', { type: 'button', class: 'la-form-group-all', text: label, title: `${checked ? 'Tick' : 'Untick'} all in ${field.label}` });
         button.addEventListener('click', () => {
@@ -389,7 +412,18 @@ export const domDialogs: Dialogs = {
         });
       });
       body.push(el('div', { class: 'la-form-tabbed' }, tabList, panes));
-      select(tabs.find((t) => t.name === options.openSection) ?? tabs[0]);
+      const focusTab = options.focusField ? tabOf.get(options.focusField) : undefined;
+      select(focusTab ?? tabs.find((t) => t.name === options.openSection) ?? tabs[0]);
+    }
+    // The field asked for: scrolled to once the dialog is shown, focused and marked.
+    const focusRow = options.focusField ? rows.get(options.focusField) : undefined;
+    const focusInput = options.focusField ? inputs.get(options.focusField) : undefined;
+    if (focusRow && focusInput) {
+      focusRow.classList.add('focused');
+      queueMicrotask(() => {
+        focusRow.scrollIntoView?.({ block: 'center' });
+        focusInput.focus();
+      });
     }
 
     const error = el('div', { class: 'la-dialog-error', role: 'alert' });
@@ -409,7 +443,7 @@ export const domDialogs: Dialogs = {
       ([name, i]) =>
         i instanceof HTMLInputElement && !i.disabled && !i.readOnly && (i.type === 'text' || i.type === 'password') && (!opened || tabOf.get(name) === opened),
     )?.[1] as HTMLInputElement | undefined;
-    if (first) queueMicrotask(() => first.select());
+    if (first && !focusInput) queueMicrotask(() => first.select());
     return modal<FormValues | null>(
       title,
       body,

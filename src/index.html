@@ -626,6 +626,39 @@
     .la-form-group-body > .la-form-row:not(.check) {
       grid-column: 1 / -1;
     }
+    /* A list: one field to a row, each ruled off, its hint, notes and link under its label. */
+    .la-form-group-body.list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .la-form-group-body.list > .la-form-row {
+      margin-bottom: 0;
+      padding: 6px 4px;
+      border-bottom: 1px solid #f1f3f4;
+    }
+    .la-form-group-body.list > .la-form-row.check > .la-dialog-hint,
+    .la-form-group-body.list > .la-form-row.check > .la-form-note,
+    .la-form-group-body.list > .la-form-row.check > .la-form-link {
+      margin-left: 22px;
+    }
+    .la-form-note {
+      flex-basis: 100%;
+      font-size: 12px;
+      color: #5f6368;
+      font-style: italic;
+      margin-top: 2px;
+    }
+    .la-form-link {
+      flex-basis: 100%;
+      font-size: 11px;
+      color: #1a73e8;
+      overflow-wrap: anywhere;
+      margin-top: 2px;
+    }
+    /* The field a dialog was opened for. */
+    .la-form-row.focused {
+      background: #fef7e0;
+      box-shadow: inset 3px 0 0 #f9ab00;
+    }
 
     /* A form of several parts (Settings): its sections as tabs down the side;
        only the open one's fields scroll. */

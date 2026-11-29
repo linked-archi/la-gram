@@ -41,7 +41,8 @@ shows:
 - the message: *Service Gift wrapping is not realized by anything.*;
 - the property it is about, when there is one (*Property: View conforms to viewpoint*);
 - the shape it comes from, *Shape: ServiceWithoutRealizationShape*, a link to the shape on the
-  metamodel's documentation, or for a model check, *Check:* and the question.
+  metamodel's documentation, or for a model check, *Check:* and the question;
+- for advice, *Switch off…*: the shape's switch, in [*Settings*](#switching-advice-off).
 
 Click a finding (or press ++enter++ on it) to **show the concept**: it is selected, on the canvas when
 the view shows it. Click the shape's name to open its documentation in a new tab.
@@ -60,6 +61,29 @@ both components run on, and the only provider of "Hosting". Neither is in a view
 2. In the palette, click **Realization**, then "Payments", then "Gift wrapping".
 3. The warning goes, and nothing takes its place: one application component realizing a service is no
    single point of failure. One node, device or system software alone providing it is, as for "Hosting".
+
+## Switching advice off {#switching-advice-off}
+
+A finding is a rule's or advice. A **rule** reports a Violation: the model does not conform, as with a
+relationship the tables forbid. **Advice** reports a Warning or an Info: a principle, such as a single point
+of failure, or a viewpoint's completeness. Advice that does not fit how you work can be left out, in
+[*File › Settings… › Validation*](settings.md#validation-tab): a shape at a time, or a document of them
+whole. Rules cannot be.
+
+A finding of advice has *Switch off…* after its shape: it opens those settings at that shape's switch,
+scrolled to, marked and focused, with what the shape checks, what its findings say and a link to its page,
+so a finding's message tells you which switch is its. *Advice…*, in the tab's header beside *Model
+checks*, opens them at *Validation*. What is left out is said after the summary, *2 shapes switched off*,
+in either scope; click it to open them too. It is kept in this browser:
+[la-gram-git](../reference/la-gram-git.md), another browser and other tools still report it.
+
+1. Open the example, and the *Validation* tab: "✗ 1 warning(s), 2 info(s)", and *1 more in the model*,
+   Hosting's single point of failure. Click *1 more in the model*.
+2. On Hosting's finding, click *Switch off…*. *Settings* opens at *Single Point of Failure (Info)*, marked:
+   *“Service … is provided by only one technology element (…). Consider redundancy for critical
+   infrastructure services.”* Untick it, and *Apply*.
+3. Hosting's finding goes, and the summary says *1 shape switched off*.
+4. Click *1 shape switched off*, or *Advice…*: *Settings* opens at *Validation*. Tick it again, and *Apply*.
 
 ## Model checks {#model-checks}
 

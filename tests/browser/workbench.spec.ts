@@ -2856,6 +2856,77 @@ describe('model questions', () => {
   });
 });
 
+describe('advice switched off (Req 6.13)', () => {
+  it('Settings › Validation leaves out a shape, which the Validation tab says and opens again; None, a document whole', async () => {
+    const { page, session } = await openPage();
+    await page.locator('app-shell .tab[data-tab="validation"]').click();
+    const summary = page.locator('validation-panel .summary');
+    // A new model's view has no viewpoint: the core's warning, advice.
+    await until(async () => /1 warning/.test(await summary.innerText()), 'the viewpoint warning');
+    await session.screenshot('validation-advice');
+
+    const VIEWPOINT = 'https://meta.linked.archi/core-shapes#ViewDeclaresViewpointShape';
+    const settings = async () => {
+      await page.locator('app-toolbar button[data-menu="file"]').click();
+      await page.locator('app-toolbar button[data-command="settings"]').click();
+      const dialog = page.locator('.la-dialog');
+      await dialog.waitFor({ state: 'visible' });
+      await dialog.locator('.la-form-tab', { hasText: 'Validation' }).click();
+      return dialog;
+    };
+    const apply = async (dialog: ReturnType<Page['locator']>) => {
+      await dialog.locator('.la-button.primary').click();
+      await dialog.waitFor({ state: 'detached' });
+    };
+    const off = page.locator('validation-panel button.switched-off');
+
+    // Advice…, in the Validation tab's header: Settings at Validation.
+    const advice = page.locator('validation-panel .panel-header button.switches-btn');
+    expect((await advice.innerText()).trim()).toBe('Advice…');
+    await advice.click();
+    let dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect((await dialog.locator('.la-form-tab[aria-selected="true"]').innerText()).trim()).toBe('Validation');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+
+    // The warning's Switch off…: Settings at its shape's switch — marked, focused, with what its findings say and
+    // its page.
+    await page.locator('validation-panel .result-item button.switch-off').click();
+    dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    const box = dialog.locator(`input[name="validation.${VIEWPOINT}"]`);
+    const row = dialog.locator('.la-form-row.focused');
+    expect(await row.count()).toBe(1);
+    expect(await row.locator('input').getAttribute('name')).toBe(`validation.${VIEWPOINT}`);
+    await until(async () => (await box.evaluate((input) => input === document.activeElement)), 'the switch focused');
+    expect(await row.locator('.la-form-note').innerText()).toContain('Every View must declare exactly one arch:viewConformsToViewpoint');
+    expect(await row.locator('a.la-form-link').getAttribute('href')).toBe(VIEWPOINT);
+    expect(await box.isChecked()).toBe(true);
+    await box.uncheck();
+    await session.screenshot('settings-validation');
+    await apply(dialog);
+    await until(async () => (await off.count()) === 1 && (await off.innerText()).trim() === '1 shape switched off', 'one shape switched off');
+    expect(await summary.innerText()).toMatch(/View conforms/);
+
+    // The count opens Settings at Validation; None leaves the principle shapes out whole.
+    await off.click();
+    dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect((await dialog.locator('.la-form-tab[aria-selected="true"]').innerText()).trim()).toBe('Validation');
+    await dialog.locator('.la-form-group', { hasText: 'Principle Shapes' }).locator('.la-form-group-all', { hasText: 'None' }).click();
+    await apply(dialog);
+    await until(async () => (await off.innerText()).trim() === '22 shapes switched off', 'the principle shapes switched off');
+
+    // All of them back on: the warning again, and nothing said.
+    dialog = await settings();
+    for (const all of await dialog.locator('.la-form-group-all:visible', { hasText: 'All' }).all()) await all.click();
+    await apply(dialog);
+    await until(async () => (await off.count()) === 0 && /1 warning/.test(await summary.innerText()), 'everything on again');
+    findings.push('advice switched off: a shape, a document whole, said in the Validation tab, opened from it: ok');
+  });
+});
+
 describe('Basic, the generic language', () => {
   it('adds Basic from the Metamodels menu — bundled, offline — and places a Node', async () => {
     const { page, session } = await openPage();
@@ -3347,11 +3418,11 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     await page.locator('app-toolbar button[data-command="save"]').waitFor({ state: 'visible' });
     expect(await page.locator('app-toolbar button[data-submenu="module-git"]').count()).toBe(0);
     expect(await page.locator('app-toolbar button[data-command="module"]').count()).toBe(0);
-    // Settings has la-gram's own (Metamodels, You), but no Git section and no switch to turn Git on.
+    // Settings has la-gram's own (Metamodels, Validation, You), but no Git section and no switch to turn Git on.
     await page.locator('app-toolbar button[data-command="settings"]').click();
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
-    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'You']);
+    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You']);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     findings.push('config: git unavailable → no entries, no switch: ok');
@@ -3402,7 +3473,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
     // A tab per part; Git's fields in its own.
-    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'You', 'Git storage', 'Modules']);
+    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Git storage', 'Modules']);
     expect(await dialog.locator('input[name="git.folder"]').isVisible()).toBe(false);
     await dialog.locator('.la-form-tab', { hasText: 'Git storage' }).click();
     const hosts = dialog.locator('input[name="git.hosts"]');

@@ -122,6 +122,42 @@ describe('a form of several parts, as tabs', () => {
     expect(await answer).toMatchObject({ 'metamodels.am3': true, 'metamodels.am4': true, 'metamodels.togaf': false });
   });
 
+  it('lays a list group out one to a row, each with its notes and its page; opens at a field, marked and focused (Req 6.13)', async () => {
+    const SHAPE = 'https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape';
+    const listed = [
+      ...parts,
+      { name: 'validation', label: 'Validation', type: 'section' as const },
+      { name: 'validation.document', label: 'Principle Shapes', type: 'group' as const, layout: 'list' as const },
+      { name: 'validation.other', label: 'Orphaned Element (Info)', type: 'checkbox' as const, value: true },
+      {
+        name: `validation.${SHAPE}`,
+        label: 'Single Point of Failure (Info)',
+        type: 'checkbox' as const,
+        value: true,
+        hint: 'A service provided by exactly one technology element.',
+        notes: ['“Service … is provided by only one technology element (…).”'],
+        link: SHAPE,
+      },
+    ];
+    const answer = domDialogs.form('Settings', listed, { tabs: true, openSection: 'metamodels', focusField: `validation.${SHAPE}` });
+    expect(shown()).toEqual(['validation']);
+    const body = dialog().querySelector('.la-form-pane[data-section="validation"] .la-form-group-body')!;
+    expect(body.classList.contains('list')).toBe(true);
+    const row = dialog().querySelector<HTMLInputElement>(`input[name="validation.${SHAPE}"]`)!.closest('.la-form-row')!;
+    expect(row.querySelector('.la-dialog-hint')!.textContent).toBe('A service provided by exactly one technology element.');
+    expect(row.querySelector('.la-form-note')!.textContent).toBe('“Service … is provided by only one technology element (…).”');
+    const link = row.querySelector<HTMLAnchorElement>('a.la-form-link')!;
+    expect(link.href).toBe(SHAPE);
+    expect(link.target).toBe('_blank');
+    // Marked, and focused once shown; the other row is not.
+    expect(row.classList.contains('focused')).toBe(true);
+    expect(dialog().querySelector('input[name="validation.other"]')!.closest('.la-form-row')!.classList.contains('focused')).toBe(false);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(row.querySelector('input'));
+    ok();
+    expect(await answer).toMatchObject({ [`validation.${SHAPE}`]: true });
+  });
+
   it('opens and marks the part a problem is in', async () => {
     let tries = 0;
     void domDialogs.form('Settings', parts, {

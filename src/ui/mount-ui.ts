@@ -176,7 +176,7 @@ import type {
   ExplorerDragDetail,
   ExplorerMoveDetail,
 } from './panels/model-explorer.js';
-import type { ValidationPanel, ValidationNavigateDetail, FocusDescription } from './panels/validation-panel.js';
+import type { ValidationPanel, ValidationNavigateDetail, ValidationSwitchesDetail, FocusDescription } from './panels/validation-panel.js';
 import type { SparqlEditor } from './panels/sparql-editor.js';
 import type { TypeGuidePanel } from './panels/type-guide-panel.js';
 import type { CatalogView, CatalogSelectDetail } from './views/catalog-view.js';
@@ -3277,6 +3277,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onModelChecksEvent = (): void => void onModelChecksRequest();
   validationPanel.addEventListener('model-checks-request', onModelChecksEvent);
+  // Advice…, "N shapes switched off" and a finding's Switch off… open where they are switched — at the finding's
+  // shape (Req 6.13).
+  const onValidationSwitchesRequest = (e: Event): void => {
+    const shape = (e as CustomEvent<ValidationSwitchesDetail>).detail?.shape;
+    void openSettings('validation', shape);
+  };
+  validationPanel.addEventListener('validation-switches-request', onValidationSwitchesRequest);
   /** An edit after the checks ran: their findings may no longer hold. */
   const onEditAfterChecks: ModelEventHandler = () => {
     const checks = validationPanel.checks;
@@ -3457,9 +3464,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   /**
    * File › Settings…: one dialog, a tab per part, applied at once (Req 19.5);
-   * opened at the part `open` names (its section id), else at the first.
+   * opened at the part `open` names (its section id), else at the first — and,
+   * with `focus`, at that part's field, scrolled to and marked (Req 6.13).
    */
-  const openSettings = async (open?: string): Promise<void> => {
+  const openSettings = async (open?: string, focus?: string): Promise<void> => {
     const sections = [...settingsSections.values(), ...[modulesSection()].filter((s): s is SettingsSection => !!s)];
     if (sections.length === 0) return;
     const fields: FormField[] = [];
@@ -3478,6 +3486,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       confirmLabel: 'Apply',
       tabs: true,
       ...(open && sections.some((s) => s.id === open) ? { openSection: open } : {}),
+      ...(open && focus ? { focusField: `${open}.${focus}` } : {}),
       // A part's problem opens its tab, marked.
       validate: (v) => {
         for (const section of sections) {
@@ -3522,6 +3531,62 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       const hidden = [...unseen, ...entries.filter((e) => values[e.iri] === false).map((e) => e.iri)];
       personalSettings.set('metamodels', { hidden: hidden.length > 0 ? hidden : undefined });
       appToolbar.hiddenCatalogue = new Set(hidden);
+    },
+  });
+
+  // ── File › Settings… › Validation: the advice validation leaves out (Req 6.13) ──
+  // Kept as what is switched off: a document whole — and so the advice it gains later — or single shapes. Only
+  // advice is offered (the kernel's KD-20): a rule always runs.
+  const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  const keptSwitches = (): { documents: string[]; shapes: string[] } => {
+    const kept = personalSettings.get<{ documents: unknown; shapes: unknown }>('validation');
+    return { documents: strings(kept.documents), shapes: strings(kept.shapes) };
+  };
+  app.setShapesSwitchedOff(keptSwitches());
+  addSettingsSection({
+    id: 'validation',
+    title: 'Validation',
+    detail:
+      'The advice validation gives — the shapes that report Warnings or Infos — by document. Untick a shape to leave it out; None leaves out its document, and the advice it gains later. Rules, which report Violations, always run. Kept in this browser: la-gram-git and other tools check everything.',
+    fields: () => {
+      const { documents, shapes } = keptSwitches();
+      const offDocuments = new Set(documents);
+      const offShapes = new Set(shapes);
+      // A list: each shape with what it checks, what its findings say — their values left as … — and its page.
+      const said = (message: string) => `“${message.replace(/\{[$?][A-Za-z_][\w]*\}/g, '…')}”`;
+      return app.shapeDocuments().flatMap((doc): FormField[] => [
+        { name: `document:${doc.iri}`, label: doc.title, type: 'group', layout: 'list' },
+        ...doc.shapes.map(
+          (s): FormField => ({
+            name: s.iri,
+            label: `${s.label} (${s.severity})`,
+            type: 'checkbox',
+            value: !offDocuments.has(doc.iri) && !offShapes.has(s.iri),
+            ...(s.definition ? { hint: s.definition } : {}),
+            ...(s.messages.length > 0 ? { notes: s.messages.map(said) } : {}),
+            link: s.iri,
+          }),
+        ),
+      ]);
+    },
+    apply: (values) => {
+      const loaded = app.shapeDocuments();
+      const before = keptSwitches();
+      // What was switched off in a document not loaded now stays switched off.
+      const shown = new Set(loaded.flatMap((doc) => [doc.iri, ...doc.shapes.map((s) => s.iri)]));
+      const documents = before.documents.filter((iri) => !shown.has(iri));
+      const shapes = before.shapes.filter((iri) => !shown.has(iri));
+      for (const doc of loaded) {
+        const off = doc.shapes.filter((s) => values[s.iri] === false).map((s) => s.iri);
+        if (off.length === doc.shapes.length) documents.push(doc.iri);
+        else shapes.push(...off);
+      }
+      personalSettings.set('validation', {
+        documents: documents.length > 0 ? documents : undefined,
+        shapes: shapes.length > 0 ? shapes : undefined,
+      });
+      app.setShapesSwitchedOff({ documents, shapes });
     },
   });
 
@@ -3965,6 +4030,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.conforms = detail?.conforms ?? true;
     validationPanel.results = results;
     validationPanel.validating = false;
+    // What the report leaves out, said beside it, and the findings whose shape may be switched off (Req 6.13).
+    validationPanel.switchedOff = app.switchedOffCount();
+    validationPanel.switchable = app.switchableShapeIris();
     // The selected concept's show on its properties' rows (Req 3.32).
     propertyPanel.findings = results;
     // The violations show on the Validation tab, which may not be the open one.
@@ -4369,6 +4437,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.removeEventListener('validation-navigate', onValidationNavigate);
     validationPanel.removeEventListener('validation-scope-change', onValidationScopeChange);
     validationPanel.removeEventListener('model-checks-request', onModelChecksEvent);
+    validationPanel.removeEventListener('validation-switches-request', onValidationSwitchesRequest);
     propertyPanel.removeEventListener('property-edit', onPropertyEdit);
     propertyPanel.removeEventListener('property-add', onPropertyAdd);
     propertyPanel.removeEventListener('property-remove', onPropertyRemove);

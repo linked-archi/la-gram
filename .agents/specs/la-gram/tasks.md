@@ -141,6 +141,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Results named by label; click reveals the concept (opening a view that has it)
 - [x] Violations marked on the canvas — *workbench.test*
 - [x] Validation tab under the canvas; Violations counted on the tab, Warnings/Infos listed only — *workbench.test, workbench.spec*
+- [x] Advice switched off in this browser — *File › Settings… › Validation*: a shape, or a document whole and what it gains later; rules always run; a list — each shape's definition, its findings' messages and its IRI as a link; a finding's *Switch off…* opening it at its shape, marked; *Advice…* in the Validation tab's header, and *N shapes switched off* after its summary, opening the tab (Req 6.13; key design decision 59; 2026-11-29) — *shape-switches.test, validation-panel.test, dialogs.test, workbench.test, git-module.test, workbench.spec; the kernel's shape-switches.test*
 
 ### Task 7: Collaboration (Req 7)
 - [x] Store ⇄ Y.Doc binding: triple set keyed by canonical N-Triples; echo prevention — *rdf-yjs-binding.test*
@@ -567,6 +568,24 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — Advice switched off in validation
+
+- **File › Settings… › Validation** (Req 6.13; key design decision 59; the kernel's KReq 6.4, KD-20). Each loaded
+  shapes document that gives advice is listed by its title — the core shapes, ArchiMate 4.0's element shapes and
+  principle shapes — its shapes one to a row: a checkbox with the shape's name and severity (*Single Point of
+  Failure (Info)*), what it checks, what its findings say (*“Service … is provided by only one technology element
+  (…).”*) and its IRI, a link to its page; a shape with no label is named from its IRI in words (*View Declares
+  Viewpoint*). A finding of advice has *Switch off…*, which opens the tab at its shape's row, scrolled to, marked and
+  focused. The form dialog gained what this needs: a field's `notes` and `link`, a group's `list` layout, and
+  `focusField`. Unticked, a shape is left out of validation;
+  *None* leaves out a document whole, and the advice it gains later. A rule — a shape that reports Violations — is
+  not listed: the relationship shapes and the core's rules always run. Kept in this browser; la-gram-git checks
+  everything. The Validation tab's header has *Advice…*, which opens the tab, and *N shapes switched off* after its
+  summary opens it too. Uploading
+  a document of `sh:deactivated true` statements did this before, until the page was reloaded.
+  *shape-switches.test, validation-panel.test, dialogs.test, workbench.test, git-module.test, workbench.spec; the
+  kernel's shape-switches.test*
 
 ### 2026-11-29 — The RDF panel's header within the panel
 

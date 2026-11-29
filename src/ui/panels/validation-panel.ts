@@ -149,6 +149,11 @@ export function resultsWithin(results: ValidationResult[], iris: ReadonlySet<str
   return results.filter((r) => iris.has(r.focusNode?.value));
 }
 
+/** `validation-switches-request`: open *File › Settings… › Validation*, at a shape's switch when one is named. */
+export interface ValidationSwitchesDetail {
+  shape?: string;
+}
+
 /** Extracts unique focus node IRIs from validation results. */
 export function extractViolatedIris(results: ValidationResult[]): string[] {
   const set = new Set<string>();
@@ -211,6 +216,19 @@ export class ValidationPanel extends LitElement {
     }
 
     .summary .rest:hover {
+      text-decoration: underline;
+    }
+
+    .result-details .switch-off {
+      padding: 0;
+      border: none;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .result-details .switch-off:hover {
       text-decoration: underline;
     }
 
@@ -328,7 +346,8 @@ export class ValidationPanel extends LitElement {
       text-decoration: underline;
     }
 
-    .panel-header .checks-btn {
+    .panel-header .checks-btn,
+    .panel-header .switches-btn {
       font-size: 11px;
       font-weight: normal;
       padding: 1px 8px;
@@ -338,7 +357,8 @@ export class ValidationPanel extends LitElement {
       cursor: pointer;
     }
 
-    .panel-header .checks-btn:hover:not(:disabled) {
+    .panel-header .checks-btn:hover:not(:disabled),
+    .panel-header .switches-btn:hover {
       background: #f1f3f4;
     }
 
@@ -414,6 +434,17 @@ export class ValidationPanel extends LitElement {
   /** Whether the model checks are running. */
   @property({ type: Boolean })
   checking = false;
+
+  /**
+   * How many shapes of advice are switched off in this browser (*File › Settings… › Validation*): said after the
+   * summary, so that a finding they would give is not missed unknowingly (Req 6.13).
+   */
+  @property({ type: Number })
+  switchedOff = 0;
+
+  /** The shapes that may be switched off, by IRI: a finding of one offers *Switch off…*, to its switch (Req 6.13). */
+  @property({ attribute: false })
+  switchable?: ReadonlySet<string>;
 
   /** The model checks' results, told from the SHACL results when a row is drawn. */
   private _checkResults: ReadonlySet<ValidationResult> = new Set();
@@ -569,6 +600,17 @@ export class ValidationPanel extends LitElement {
             : nothing}
           ${path && shape ? html` · ` : nothing}
           ${shape ? html`${check ? 'Check' : 'Shape'}: ${shapeLink(shape)}` : nothing}
+          ${shape && !check && this.switchable?.has(shape)
+            ? html` · <button
+                  class="switch-off"
+                  title="Find this shape in File › Settings… › Validation, to leave it out"
+                  @click=${(e: Event) => {
+                    e.stopPropagation();
+                    this.requestSwitches(shape);
+                  }}
+                  @keydown=${(e: Event) => e.stopPropagation()}
+                >Switch off…</button>`
+            : nothing}
         </div>
       </div>
     `;
@@ -617,6 +659,13 @@ export class ValidationPanel extends LitElement {
               ${this.checking ? 'Checking…' : this.checks ? 'Run checks again' : 'Model checks'}
             </button>`
           : nothing}
+        <button
+          class="switches-btn"
+          title="Choose the advice validation gives: File › Settings… › Validation"
+          @click=${() => this.requestSwitches()}
+        >
+          Advice…
+        </button>
         <select
           class="scope"
           aria-label="Findings of"
@@ -641,6 +690,17 @@ export class ValidationPanel extends LitElement {
       ${this._renderSeverityGroup('Warnings', 'Warning', grouped.warnings)}
       ${this._renderSeverityGroup('Info', 'Info', grouped.infos)}
     `;
+  }
+
+  /** Ask for *File › Settings… › Validation*: what advice is left out — at a shape's switch, when one is named (Req 6.13). */
+  requestSwitches(shape?: string): void {
+    this.dispatchEvent(
+      new CustomEvent<ValidationSwitchesDetail>('validation-switches-request', {
+        detail: shape ? { shape } : {},
+        bubbles: true,
+        composed: true,
+      }),
+    );
   }
 
   /** How the model checks went: how many ran and found, which stopped at their limit, which could not run. */
@@ -670,6 +730,15 @@ export class ValidationPanel extends LitElement {
         ${rest > 0
           ? html`<button class="rest" title="Show the whole model's findings" @click=${() => (this.scope = 'model')}>
               ${rest} more in the model
+            </button>`
+          : nothing}
+        ${this.switchedOff > 0
+          ? html`<button
+              class="rest switched-off"
+              title="Advice not checked in this browser: File › Settings… › Validation"
+              @click=${() => this.requestSwitches()}
+            >
+              ${this.switchedOff} ${this.switchedOff === 1 ? 'shape' : 'shapes'} switched off
             </button>`
           : nothing}
       </div>
