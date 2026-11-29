@@ -2140,7 +2140,8 @@ describe('the workbench', () => {
       const groups = fields.filter((f) => f.name.startsWith('validation.') && f.type === 'group');
       expect(groups.find((g) => g.name === `validation.document:${PSH}`)?.label).toBe('Linked.Archi ArchiMate 4.0 Architecture Principle Shapes');
       expect(groups.map((g) => g.name)).not.toContain('validation.document:https://meta.linked.archi/archimate4/shapes#');
-      // A list: each shape with what it checks, what its findings say, and its page.
+      // A list, with a filter: each shape with what it checks, what its findings say, and its page.
+      expect(fields.find((f) => f.name === 'validation')).toMatchObject({ type: 'section', filter: 'Filter by name, message or IRI' });
       expect(groups.every((g) => g.layout === 'list')).toBe(true);
       expect(fields.find((f) => f.name === `validation.${SPOF}`)).toMatchObject({
         type: 'checkbox',

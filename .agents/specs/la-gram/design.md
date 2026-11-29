@@ -4333,7 +4333,9 @@ dialog; the modules' section).
     off*, which opens the tab, as *Advice…* in its header does whatever is switched off; a finding of advice has
     *Switch off…*, which opens it at the shape's row (the form's `focusField`). The tab is a list (a `group` of
     `layout: 'list'`): each shape's definition, its findings' messages (the kernel's `messages`, their `{$this}` and
-    `{?var}` shown as …) as `notes`, and its IRI as a `link` — so that a finding's text tells which switch is its. Why: a team weighs advice — a principle, a viewpoint's completeness — differently, and
+    `{?var}` shown as …) as `notes`, and its IRI as a `link` — so that a finding's text tells which switch is its —
+    with a `filter` over it (a section's): every word, anywhere in a row, as the choice dialog's filter matches,
+    groups left empty hidden, *All* and *None* on the rows shown, and Enter in it filtering rather than applying. Why: a team weighs advice — a principle, a viewpoint's completeness — differently, and
     a finding that never applies hides the ones that do; a rule (a Violation) is what makes the model conform, so
     a model shown as conforming with one off would not conform anywhere else. Why the severity and not a list of
     documents: the metamodel is data (principle 2), and the core shapes hold both. Why per browser: it is one

@@ -48,6 +48,11 @@ export interface FormField {
   link?: string;
   /** A `group`'s fields one to a row, a list, rather than switches in two columns. */
   layout?: 'list';
+  /**
+   * A `section`'s filter, shown as a tab (`tabs`): a box at its top, with this placeholder, that hides the fields
+   * not holding every word typed — in their label, hint, notes or link — and a group left empty.
+   */
+  filter?: string;
 }
 
 /** What {@link Dialogs.form} resolves with: text fields trimmed, checkboxes as booleans. */
@@ -211,7 +216,8 @@ function modal<T>(
         e.stopPropagation();
         close(cancelValue);
       }
-      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
+      const filtering = e.target instanceof HTMLElement && e.target.classList.contains('la-form-filter');
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();
@@ -332,12 +338,45 @@ export const domDialogs: Dialogs = {
       const box = el('div', { class: `la-form-group-body${field.layout === 'list' ? ' list' : ''}` });
       for (const [label, checked] of [['All', true], ['None', false]] as const) {
         const button = el('button', { type: 'button', class: 'la-form-group-all', text: label, title: `${checked ? 'Tick' : 'Untick'} all in ${field.label}` });
+        // What a filter hides is left as it is: All and None act on the switches shown.
         button.addEventListener('click', () => {
-          for (const input of members()) if (!input.disabled) input.checked = checked;
+          for (const input of members()) if (!input.disabled && !(input.closest('.la-form-row') as HTMLElement | null)?.hidden) input.checked = checked;
         });
         head.append(button);
       }
       return { head, box };
+    };
+
+    /**
+     * A tab's filter box, at its top: every word typed, anywhere in a field's label, hint, notes or link — "redundan
+     * info" finds the Info shapes about redundancy. A group left with nothing shown is hidden, and when nothing is,
+     * the tab says so.
+     */
+    const tabFilter = (placeholder: string, pane: HTMLElement): TabFilter => {
+      const input = el('input', { class: 'la-input la-form-filter', type: 'search', placeholder, 'aria-label': placeholder });
+      const none = el('div', { class: 'la-dialog-hint la-form-filter-none', text: 'Nothing matches.' });
+      none.hidden = true;
+      pane.append(input, none);
+      const filter: TabFilter = { input, groups: [], loose: [] };
+      input.addEventListener('input', () => {
+        const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        let shown = 0;
+        const show = (rows: Filterable[]) => {
+          for (const { row, text } of rows) {
+            row.hidden = !words.every((word) => text.includes(word));
+            if (!row.hidden) shown++;
+          }
+        };
+        for (const { head, box, rows } of filter.groups) {
+          show(rows);
+          const empty = rows.length > 0 && rows.every(({ row }) => row.hidden);
+          head.hidden = empty;
+          box.hidden = empty;
+        }
+        show(filter.loose);
+        none.hidden = shown > 0;
+      });
+      return filter;
     };
 
     // Lay the fields out: sections (tabs, or headed parts), groups within them.
@@ -347,6 +386,12 @@ export const domDialogs: Dialogs = {
     let target: { append(...nodes: Node[]): void } = { append: (...nodes: Node[]) => body.push(...nodes) };
     let section: HTMLElement | undefined;
     let tab: Tab | undefined;
+    /** A tab's filter and what it filters: its groups and their rows, and the rows in no group. */
+    interface Filterable { row: HTMLElement; text: string }
+    interface TabFilter { input: HTMLInputElement; groups: Array<{ head: HTMLElement; box: HTMLElement; rows: Filterable[] }>; loose: Filterable[] }
+    const filterOf = new Map<Tab, TabFilter>();
+    let filtering: TabFilter | undefined;
+    let filteredRows: Filterable[] | undefined;
     const tabList = el('div', { class: 'la-form-tabs', role: 'tablist', 'aria-orientation': 'vertical' });
     const panes = el('div', { class: 'la-form-panes' });
     for (const field of fields) {
@@ -356,6 +401,9 @@ export const domDialogs: Dialogs = {
           const pane = el('div', { class: 'la-form-pane', role: 'tabpanel', 'data-section': field.name });
           if (field.hint) pane.append(el('div', { class: 'la-dialog-hint la-form-pane-hint', text: field.hint }));
           tab = { name: field.name, button, pane };
+          filtering = field.filter ? tabFilter(field.filter, pane) : undefined;
+          if (filtering) filterOf.set(tab, filtering);
+          filteredRows = filtering?.loose;
           tabs.push(tab);
           tabList.append(button);
           panes.append(pane);
@@ -375,6 +423,11 @@ export const domDialogs: Dialogs = {
         const { head, box } = group(field, () =>
           names.map((n) => inputs.get(n)).filter((i): i is HTMLInputElement => i instanceof HTMLInputElement && i.type === 'checkbox'),
         );
+        if (filtering) {
+          const rows: Filterable[] = [];
+          filtering.groups.push({ head, box, rows });
+          filteredRows = rows;
+        }
         (section ?? { append: (...nodes: Node[]) => body.push(...nodes) }).append(head, box);
         target = {
           append: (...nodes: Node[]) => {
@@ -390,7 +443,9 @@ export const domDialogs: Dialogs = {
         continue;
       }
       if (tab) tabOf.set(field.name, tab);
-      target.append(row(field));
+      const line = row(field);
+      target.append(line);
+      filteredRows?.push({ row: line, text: [field.label, field.hint, ...(field.notes ?? []), field.link].filter(Boolean).join('\n').toLowerCase() });
     }
 
     const select = (chosen: Tab | undefined, focus = false): void => {
@@ -444,6 +499,10 @@ export const domDialogs: Dialogs = {
         i instanceof HTMLInputElement && !i.disabled && !i.readOnly && (i.type === 'text' || i.type === 'password') && (!opened || tabOf.get(name) === opened),
     )?.[1] as HTMLInputElement | undefined;
     if (first && !focusInput) queueMicrotask(() => first.select());
+    else if (!focusInput && opened && filterOf.has(opened)) {
+      const box = filterOf.get(opened)!.input;
+      queueMicrotask(() => box.focus());
+    }
     return modal<FormValues | null>(
       title,
       body,

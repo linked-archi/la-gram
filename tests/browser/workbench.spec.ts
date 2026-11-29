@@ -2918,8 +2918,16 @@ describe('advice switched off (Req 6.13)', () => {
     await apply(dialog);
     await until(async () => (await off.innerText()).trim() === '22 shapes switched off', 'the principle shapes switched off');
 
-    // All of them back on: the warning again, and nothing said.
+    // The filter: every word, in a shape's name, its findings' message or its IRI.
     dialog = await settings();
+    const filter = dialog.locator('input.la-form-filter');
+    await filter.fill('single point');
+    await until(async () => (await dialog.locator('.la-form-pane:visible .la-form-row:visible').count()) === 1, 'one shape matching');
+    expect(await dialog.locator('.la-form-pane:visible .la-form-row:visible label').innerText()).toBe('Single Point of Failure (Info)');
+    await session.screenshot('settings-validation-filter');
+    await filter.fill('');
+
+    // All of them back on: the warning again, and nothing said.
     for (const all of await dialog.locator('.la-form-group-all:visible', { hasText: 'All' }).all()) await all.click();
     await apply(dialog);
     await until(async () => (await off.count()) === 0 && /1 warning/.test(await summary.innerText()), 'everything on again');

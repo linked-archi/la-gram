@@ -60,13 +60,18 @@ tab](validation.md#switching-advice-off) says how many are: *1 shape switched of
 document whole, and so the advice it gains later. A finding's *Switch off…* opens the tab at its shape's
 row, scrolled to and marked.
 
+*Filter by name, message or IRI*, over the list, keeps the shapes that hold every word typed — in their
+name, what they check, what their findings say or their IRI — and the documents they are in: *single
+point* leaves *Single Point of Failure (Info)*. *All* and *None* then act on the shapes shown. Enter in it
+filters, and does not apply.
+
 A shape that reports Violations is a rule, such as a relationship the tables forbid, and is not listed:
 rules always run. What is left out is kept in this browser: [la-gram-git](../reference/la-gram-git.md),
 another browser and other tools check everything.
 
 1. Choose *File › Settings…*, then *Validation*, or *Advice…* in the Validation tab.
-2. Under *Linked.Archi ArchiMate 4.0 Architecture Principle Shapes*, find *Single Point of Failure (Info)*
-   and what its findings say, untick it, and *Apply*.
+2. Type *single point* in the filter: *Single Point of Failure (Info)*, and what its findings say. Untick
+   it, and *Apply*.
 
 ## You tab {#you-tab}
 

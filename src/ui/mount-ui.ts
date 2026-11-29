@@ -388,6 +388,8 @@ export interface SettingsSection {
   title: string;
   /** A line under the title. */
   detail?: string;
+  /** A filter box at the top of the section's tab, with this placeholder: for a long list (Req 6.13). */
+  filter?: string;
   /**
    * The section's fields with their current values, asked each time the dialog
    * opens; a field the deployment sets is `disabled` (Req 19.6).
@@ -3472,7 +3474,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (sections.length === 0) return;
     const fields: FormField[] = [];
     for (const section of sections) {
-      fields.push({ name: section.id, label: section.title, type: 'section', ...(section.detail ? { hint: section.detail } : {}) });
+      fields.push({
+        name: section.id,
+        label: section.title,
+        type: 'section',
+        ...(section.detail ? { hint: section.detail } : {}),
+        ...(section.filter ? { filter: section.filter } : {}),
+      });
       for (const field of await section.fields()) fields.push({ ...field, name: `${section.id}.${field.name}` });
     }
     const own = (values: FormValues, id: string): FormValues =>
@@ -3547,6 +3555,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   addSettingsSection({
     id: 'validation',
     title: 'Validation',
+    filter: 'Filter by name, message or IRI',
     detail:
       'The advice validation gives — the shapes that report Warnings or Infos — by document. Untick a shape to leave it out; None leaves out its document, and the advice it gains later. Rules, which report Violations, always run. Kept in this browser: la-gram-git and other tools check everything.',
     fields: () => {
