@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DataFactory, Parser } from 'n3';
 import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { renameCustomProperty } from '@linked-archi/kernel/model-manager/custom-properties.js';
+import { convertCustomProperty, renameCustomProperty } from '@linked-archi/kernel/model-manager/custom-properties.js';
 import { customKey } from '../property-picker.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
@@ -87,6 +87,22 @@ function mockElementManager(): ElementManager {
 }
 
 // ── Tests ───────────────────────────────────────────────────────────────
+
+
+/** `_onPropertyChange` on a bare context: what it calls bound to it, as a panel has it. */
+function editor(ctx: any): (entry: unknown, value: string) => void {
+  for (const m of ['_emit', '_multiple']) ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
+  ctx.selectedIris ??= [];
+  return (PropertyPanel.prototype as any)._onPropertyChange.bind(ctx);
+}
+
+/** `_loadProperties` on a bare context: what it calls bound to it, as a panel has it. */
+function loader(ctx: any): () => void {
+  for (const m of ['_readEntries', '_multiple', '_curieOf']) ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
+  ctx._others ??= [];
+  ctx.selectedIris ??= [];
+  return (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
+}
 
 describe('extractShaclShapes', () => {
   it('extracts property shapes for a matching target class', () => {
@@ -299,13 +315,17 @@ describe('PropertyPanel', () => {
         _shownIris: new Set(),
         _openFolds: new Set(),
         _addingValueTo: '',
-        _renameEverywhere: '',
+        _acrossModel: '',
+        _convertTo: undefined,
         _owners: new Map(),
+        _propertyOwners: new Map(),
         _suggestOutside: true,
         _listIris: false,
         _filter: '',
         _curies: new Map(),
         _newLanguage: '',
+        selectedIris: [],
+        _others: [],
         ...overrides,
       };
       // Bind methods from prototype
@@ -397,6 +417,27 @@ describe('PropertyPanel', () => {
         '_defaultLanguage',
         '_languageOptions',
         '_renderLanguageField',
+        '_readEntries',
+        '_multiple',
+        '_renderGroup',
+        '_sharedProperties',
+        '_renderSharedTab',
+        '_renderDifferingRow',
+        '_setOnEach',
+        '_removeFromEach',
+        '_renderLanguageList',
+        '_renderScope',
+        '_renderConvert',
+        '_convertCustom',
+        '_conversionTarget',
+        '_canMakeCustom',
+        '_renderMakeCustom',
+        '_makeCustom',
+        '_propertyOwnersOf',
+        '_pairFindings',
+        '_suggestedLanguage',
+        '_addSuggestedOnLeave',
+        '_addSuggestedFrom',
       ]) {
         if (typeof (PropertyPanel.prototype as any)[m] === 'function') {
           ctx[m] = (PropertyPanel.prototype as any)[m].bind(ctx);
@@ -853,6 +894,65 @@ describe('PropertyPanel', () => {
       });
     });
 
+    describe('several selected (Req 3.34)', () => {
+      const OWNER = 'https://example.org/m/owner';
+      const COST = 'https://example.org/m/cost';
+      const [A, B, C] = ['https://example.org/m/a', 'https://example.org/m/b', 'https://example.org/m/c'];
+      const value = (predicate: string, label: string, v: string): PropertyEntry => ({ predicate, label, value: v, readonly: false, custom: true });
+      const multi = (overrides: Record<string, unknown> = {}) =>
+        makeCtx({
+          selectedIri: A,
+          selectedIris: [A, B, C],
+          _tab: 'properties',
+          _entries: [value(COST, 'Cost', '10'), value(NAMESPACES.dcterms + 'created', 'Created', '2026-01-01'), value(OWNER, 'Owner', 'Team A')],
+          _others: [
+            { iri: B, entries: [value(COST, 'Cost', '20'), value(OWNER, 'Owner', 'Team A')] },
+            { iri: C, entries: [value(OWNER, 'Owner', 'Team A')] },
+          ],
+          catalog: { suggest: () => [], resolve: () => undefined },
+          ...overrides,
+        });
+      const detail = (ctx: any) => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
+
+      it('lists each property once: one they all have alike as one concept’s, one that differs as a row for all', () => {
+        const ctx = multi();
+        expect(ctx._sharedProperties().map((p: any) => [p.key, p.holders, p.distinct, p.same])).toEqual([
+          [COST, 2, 2, false],
+          [OWNER, 3, 1, true],
+        ]);
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toContain('Properties of the 3 selected: a change applies to every one of them.');
+        expect(o).toMatch(/class="property-row compact-row differing-row" data-kind="field" data-predicate=https:\/\/example.org\/m\/cost/);
+        expect(o).toMatch(/placeholder=Differs: on 2 of 3/);
+        expect(o).toMatch(/aria-label=Remove Cost from the 3 selected/);
+        expect(o).toMatch(/data-predicate=https:\/\/example.org\/m\/owner\s+data-key=https:\/\/example.org\/m\/owner/);
+        // Nothing suggested: what to suggest is each one's.
+        expect(o).not.toContain('Suggested for');
+      });
+
+      it('makes each change on every one: a value edited, added, made the same, or removed from all', () => {
+        const ctx = multi();
+        const owner = ctx._entries.find((e: PropertyEntry) => e.predicate === OWNER);
+        ctx._onPropertyChange(owner, 'Team B');
+        expect(detail(ctx)).toMatchObject({ elementIri: A, elementIris: [A, B, C], predicate: OWNER, value: 'Team B', previous: 'Team A' });
+        ctx._emitAdd(NAMESPACES.skos + 'note', 'Shared note');
+        expect(detail(ctx)).toMatchObject({ elementIri: A, elementIris: [A, B, C], value: 'Shared note' });
+        const cost = ctx._sharedProperties()[0].first;
+        ctx._setOnEach(cost, '30');
+        expect((ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).type).toBe('property-set');
+        expect(detail(ctx)).toEqual({ elementIri: A, elementIris: [A, B, C], predicate: COST, value: '30' });
+        ctx._removeFromEach(cost);
+        expect(detail(ctx)).toEqual({ elementIri: A, elementIris: [A, B, C], predicate: COST, value: '', all: true });
+      });
+
+      it('is one concept again when one is selected', () => {
+        const ctx = multi({ selectedIris: [A] });
+        expect(ctx._multiple()).toBe(false);
+        ctx._onPropertyChange(ctx._entries.find((e: PropertyEntry) => e.predicate === OWNER), 'Team B');
+        expect(detail(ctx).elementIris).toBeUndefined();
+      });
+    });
+
     describe('a text value’s language (Req 3.33)', () => {
       const NOTE = NAMESPACES.skos + 'note';
       const COST = 'https://example.org/m/cost';
@@ -902,7 +1002,7 @@ describe('PropertyPanel', () => {
         expect(detail(add(''))).toEqual({ elementIri: ELEMENT, predicate: NOTE, value: 'Notiz', language: '' });
         const refused = add('not a tag');
         expect(refused.dispatchEvent).not.toHaveBeenCalled();
-        expect(refused.renderRoot.querySelector).toHaveBeenCalledWith('.new-language');
+        expect(refused.renderRoot.querySelector).toHaveBeenCalledWith('.add-row .new-language, .add-value-row .new-language');
       });
     });
 
@@ -1021,12 +1121,13 @@ describe('PropertyPanel', () => {
 
       it('shows the concept’s findings under the rows they are about, and the rest at the top (Req 3.32)', async () => {
         const nn = (value: string) => ({ termType: 'NamedNode', value });
-        const finding = (focus: string, path: string | undefined, severity: string, message: string) => ({
+        const finding = (focus: string, path: string | undefined, severity: string, message: string, value?: string) => ({
           focusNode: nn(focus),
           resultPath: path === undefined ? { termType: 'BlankNode', value: 'b0' } : nn(path),
           sourceShape: nn('https://example.org/shapes#S'),
           severity,
           message,
+          ...(value ? { value: nn(value) } : {}),
         });
         const findings = [
           finding(E, 'https://example.org/m/cost', 'Violation', 'Cost must be a number.'),
@@ -1035,6 +1136,9 @@ describe('PropertyPanel', () => {
           finding(E, undefined, 'Info', 'The component is not in any view.'),
           finding(E, CUSTOM, 'Warning', 'A pair has no name.'),
           finding('https://example.org/m/element/other', 'https://example.org/m/cost', 'Violation', 'Another concept’s.'),
+          // About one pair — by its value, or its own — under its custom property's row (the kernel's KD-17).
+          finding(E, CUSTOM, 'Violation', 'Team A is no property value.', `${E}/property/b`),
+          finding(`${E}/property/c`, 'https://schema.org/value', 'Warning', 'Tier is not a level.'),
         ];
         const ctx = await loaded({ findings });
         const o = flat((PropertyPanel.prototype as any).render.call(ctx));
@@ -1048,6 +1152,14 @@ describe('PropertyPanel', () => {
         expect(top).toContain('The component is not in any view.');
         expect(top).toContain('A pair has no name.');
         expect(o).not.toContain('Another concept’s.');
+        const rowOf = (pair: string) => {
+          const at = o.indexOf(`data-key=${CUSTOM} ${pair === 'b' ? 'Owner' : 'Tier'}`);
+          return o.slice(at, o.indexOf('</li>', at));
+        };
+        expect(rowOf('b')).toMatch(/class="finding violation" title=Violation>[\s\S]*?Team A is no property value\./);
+        expect(rowOf('c')).toMatch(/class="finding warning" title=Warning>[\s\S]*?Tier is not a level\./);
+        expect(top).not.toContain('Team A is no property value.');
+        expect(top).not.toContain('Tier is not a level.');
         // Nothing to say: no block.
         ctx.findings = [];
         expect(flat((PropertyPanel.prototype as any).render.call(ctx))).not.toContain('findings-elsewhere');
@@ -1117,15 +1229,100 @@ describe('PropertyPanel', () => {
         const key = `${CUSTOM} ${E}/property/b`;
         ctx._toggleIris(key);
         const o = flat((PropertyPanel.prototype as any).render.call(ctx));
-        expect(o).toMatch(/class="rename-scope" role="radiogroup" aria-label=Where to rename Owner/);
+        expect(o).toMatch(/class="rename-scope" role="radiogroup" aria-label=Where to rename or convert Owner/);
         expect(o).toMatch(/value="here"[\s\S]*?\/>Only here<\/label/);
         expect(o).toMatch(/value="everywhere"[\s\S]*?\/>Across the model \(2\)<\/label/);
         const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
-        ctx._renameEverywhere = key;
+        ctx._acrossModel = key;
         ctx._renameCustom(owner, { value: 'Steward' });
         expect(detail()).toEqual({ elementIri: E, name: 'Owner', to: 'Steward', everywhere: true });
         // Back to *Only here* once renamed.
-        expect(ctx._renameEverywhere).toBe('');
+        expect(ctx._acrossModel).toBe('');
+      });
+
+      it('converts one to the property picked, here or across the model, as the property takes a value (Req 3.35)', async () => {
+        const ctx = await loaded();
+        const render = () => flat((PropertyPanel.prototype as any).render.call(ctx));
+        const owner = ctx._entries.find((e: PropertyEntry) => e.value === 'Team A');
+        const key = `${CUSTOM} ${E}/property/b`;
+        ctx._toggleIris(key);
+        // After the name: a property to convert it to, and *Convert*, which waits for one.
+        expect(render()).toMatch(/<dt>Convert to<\/dt>\s*<dd class="convert-custom"><div class="convert-row">\s*<property-picker\s+class="convert-picker"/);
+        expect(render()).toMatch(/class="convert"\s+\?disabled=true/);
+        const events = () => ctx.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0]).filter((e: CustomEvent) => e.type === 'property-convert');
+        ctx._convertCustom(owner);
+        expect(events()).toHaveLength(0);
+        const CREATOR = `${NAMESPACES.dcterms}creator`;
+        ctx._convertTo = { key, iri: CREATOR, label: 'Creator' };
+        expect(render()).toMatch(/class="convert"\s+\?disabled=\s+title=Makes each value of Owner a value of Creator/);
+        ctx._convertCustom(owner);
+        // Documentation text: in English, as the add row writes it.
+        expect(events().map((e: CustomEvent) => e.detail)).toEqual([
+          { elementIri: E, name: 'Owner', predicate: CREATOR, label: 'Creator', target: { language: 'en' } },
+        ]);
+        expect(ctx._convertTo).toBeUndefined();
+        // Across the model, when chosen; a property whose shape says a number.
+        const BUDGET = 'https://example.org/m/budget';
+        ctx._shapes = new Map([[BUDGET, { path: BUDGET, datatype: `${NAMESPACES.xsd}decimal` }]]);
+        ctx._acrossModel = key;
+        ctx._convertTo = { key, iri: BUDGET, label: 'Budget' };
+        ctx._convertCustom(owner);
+        expect(events().at(-1).detail).toEqual({
+          elementIri: E,
+          name: 'Owner',
+          predicate: BUDGET,
+          label: 'Budget',
+          target: { datatype: `${NAMESPACES.xsd}decimal` },
+          everywhere: true,
+        });
+        expect(ctx._acrossModel).toBe('');
+        // One of a shape's values: its choices, by label too.
+        const LIFECYCLE = 'https://example.org/lang#lifecycle';
+        ctx._shapes = new Map([[LIFECYCLE, { path: LIFECYCLE, in: [{ value: 'https://example.org/lang#Production', isIri: true }] }]]);
+        expect(ctx._conversionTarget(LIFECYCLE)).toEqual({ choices: [{ value: 'https://example.org/lang#Production', label: 'Production', isIri: true }] });
+        // What the App does with it: listed again as the property's values.
+        convertCustomProperty(ctx.rdfStore, E, 'Owner', CREATOR, { language: 'en' });
+        ctx._loadProperties();
+        expect(ctx._entries.filter((e: PropertyEntry) => e.predicate === CREATOR).map((e: PropertyEntry) => [e.value, e.language])).toEqual([
+          ['Team A', 'en'],
+          ['Team B', 'en'],
+        ]);
+        expect(ctx._entries.some((e: PropertyEntry) => e.customName === 'Owner')).toBe(false);
+      });
+
+      it('makes a property’s values a custom property of its name, here or across the model (Req 3.35)', async () => {
+        const ctx = await loaded();
+        const render = () => flat((PropertyPanel.prototype as any).render.call(ctx));
+        const COST = 'https://example.org/m/cost';
+        const cost = ctx._entries.find((e: PropertyEntry) => e.predicate === COST);
+        ctx._toggleIris(`${COST} 10`);
+        expect(render()).toMatch(/<dt>Convert to<\/dt>\s*<dd class="make-custom">\s*<button\s+type="button"\s+class="make-custom-property"/);
+        // Only this concept has Cost: no choice of where.
+        expect(render()).not.toContain('Where to make Cost a custom property');
+        const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
+        ctx._makeCustom(cost);
+        expect(detail()).toEqual({ elementIri: E, predicate: COST, name: 'Cost' });
+        ctx.rdfStore.addQuads(new Parser().parse(`<${E}-2> a <https://example.org/lang#Component> ; <${COST}> "20" .`) as unknown as Quad[]);
+        ctx._loadProperties();
+        expect(render()).toMatch(/class="rename-scope" role="radiogroup" aria-label=Where to make Cost a custom property/);
+        expect(render()).toContain('Across the model (2)');
+        ctx._acrossModel = `${COST} 10`;
+        ctx._makeCustom(cost);
+        expect(detail()).toEqual({ elementIri: E, predicate: COST, name: 'Cost', everywhere: true });
+        // Not the type, the name, the dates la-gram keeps, another resource's text, nor a custom property.
+        const row = (extra: Partial<PropertyEntry>) => ({ predicate: COST, label: 'Cost', value: '1', readonly: false, custom: true, ...extra });
+        expect(ctx._canMakeCustom(row({}))).toBe(true);
+        for (const extra of [
+          { predicate: RDF_TYPE },
+          { predicate: SKOS_PREF_LABEL },
+          { predicate: `${NAMESPACES.dcterms}modified` },
+          { subject: `${E}-2` },
+          { readonly: true },
+          { custom: false },
+          { customName: 'Owner', pair: `${E}/property/b` },
+        ]) {
+          expect(ctx._canMakeCustom(row(extra)), JSON.stringify(extra)).toBe(false);
+        }
       });
 
       it('suggests the model’s by name, with what others have, and shows what it is when its name is clicked', async () => {
@@ -1245,6 +1442,37 @@ describe('PropertyPanel', () => {
         expect(ctx._proposedOptions(NAMESPACES.skos + 'note')[0]).toMatchObject({ groupLabel: 'Used for Application Component', note: 'on 2 of 4' });
       });
 
+      it('heads what others have by the type counted over, when broader than the concept’s (the kernel’s KD-14)', () => {
+        const replicas = suggestion(`${M}replicas`, 'Replicas', 'model', {
+          usage: { count: 1, of: 7, over: 'Application Component' },
+          values: [{ value: '3', count: 1 }],
+        });
+        const ctx = makeCtx({ ...base, heading: { kind: 'Element', typeLabel: 'Microservice' }, catalog: { ...catalog, suggest: () => [replicas] } });
+        expect(ctx._proposedOptions(`${M}replicas`)[0]).toMatchObject({ groupLabel: 'Used for Application Component', note: 'on 1 of 7' });
+      });
+
+      it('reads the concept again once writes to the store pause — not when an edit’s own reload has read them', () => {
+        vi.useFakeTimers();
+        try {
+          const ctx = makeCtx({ ...base, _writes: 0, _readAt: 0 });
+          ctx.reload = vi.fn();
+          const storeChanged = (PropertyPanel.prototype as any).storeChanged.bind(ctx);
+          storeChanged();
+          storeChanged();
+          vi.advanceTimersByTime(100);
+          expect(ctx.reload).not.toHaveBeenCalled();
+          vi.advanceTimersByTime(300);
+          expect(ctx.reload).toHaveBeenCalledTimes(1);
+          // An edit reloads at once: by the time the writes pause, there is nothing new to read.
+          storeChanged();
+          ctx._readAt = ctx._writes;
+          vi.advanceTimersByTime(400);
+          expect(ctx.reload).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it('lists, under the list, what the type declares and what others of its type have — not what it has; required first, then the type’s, then the most used', () => {
         const o = renderPanel({ ...base, _openFolds: new Set(['suggested']) });
         expect(o).toContain('Suggested for Application Component');
@@ -1335,6 +1563,38 @@ describe('PropertyPanel', () => {
         expect(o).toContain('<option value="" selected>Choose…</option>');
         expect(o).toMatch(/<named-picker\s+class="suggested-value link-value"\s+label=Value of Steward/);
         expect(o).toMatch(/<input\s+class="property-value suggested-value"\s+aria-label=Value of Version/);
+      });
+
+      it('asks a text value’s language beside it, as the add row does, and adds the text in it (Req 3.33)', () => {
+        const o = flat((PropertyPanel.prototype as any).render.call(makeCtx(base)));
+        const row = (iri: string) => {
+          const at = o.indexOf(`data-predicate=${iri} data-key=`);
+          return o.slice(at, o.indexOf('</li>', at));
+        };
+        // Text: its language beside it — English for documentation, none at first otherwise. A link takes none.
+        expect(row(NAMESPACES.skos + 'note')).toMatch(/class="suggested-language"[\s\S]*?aria-label=Language of Note[\s\S]*?value=en/);
+        expect(row(`${EX}lifecycle`)).toContain('class="suggested-language"');
+        expect(row(`${EX}lifecycle`)).not.toContain('value=en');
+        expect(row(`${M}steward`)).not.toContain('suggested-language');
+        expect(o.match(/<datalist id="value-languages">/g)).toHaveLength(1);
+        const field = { value: 'de', focus: vi.fn() };
+        const teamRow = { dataset: { key: `${M}team` }, focus: vi.fn(), querySelector: (sel: string) => (sel === '.suggested-language' ? field : null) };
+        const ctx = makeCtx({ ...base, updateComplete: Promise.resolve(true), renderRoot: { querySelectorAll: () => [teamRow], querySelector: () => null } });
+        const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)?.[0] as CustomEvent | undefined)?.detail;
+        ctx._addSuggested(`${M}team`, 'Blau');
+        expect(detail()).toEqual({ elementIri: 'https://example.org/elem1', predicate: `${M}team`, value: 'Blau', language: 'de' });
+        field.value = '';
+        ctx._addSuggested(`${M}team`, 'Blue');
+        expect(detail()).toEqual({ elementIri: 'https://example.org/elem1', predicate: `${M}team`, value: 'Blue', language: '' });
+        // No tag: nothing added, the field in focus.
+        field.value = 'not a tag';
+        const calls = ctx.dispatchEvent.mock.calls.length;
+        ctx._addSuggested(`${M}team`, 'Blue');
+        expect(ctx.dispatchEvent.mock.calls.length).toBe(calls);
+        expect(field.focus).toHaveBeenCalled();
+        // A value proposed: in its own language, whatever the field says.
+        ctx._addSuggested(`${M}team`, 'Legacy', undefined, { value: 'Legacy', language: 'en', count: 2 });
+        expect(detail()).toMatchObject({ value: 'Legacy', language: 'en' });
       });
 
       it('adds the value typed or chosen, with the shape’s datatype, and asks the catalog once for each reading', async () => {
@@ -1435,7 +1695,7 @@ describe('PropertyPanel', () => {
         shapesGraph: undefined,
         _entries: [],
       };
-      (PropertyPanel.prototype as any)._loadProperties.call(ctx);
+      loader(ctx)();
       expect(ctx._entries.length).toBe(4);
       expect(store.getQuads).toHaveBeenCalled();
     });
@@ -1454,7 +1714,7 @@ describe('PropertyPanel', () => {
         iriQuad(iri, AM4 + 'serves', 'https://example.org/elem2'),
       ]);
       const ctx: any = { selectedIri: iri, rdfStore: store, shapesGraph: undefined, _entries: [] };
-      (PropertyPanel.prototype as any)._loadProperties.call(ctx);
+      loader(ctx)();
       const predicates = ctx._entries.map((e: PropertyEntry) => e.predicate);
       expect(predicates).not.toContain(NAMESPACES.arch + 'hasQualifiedRelationship');
       expect(predicates).not.toContain(AM4 + 'qualifiedServing');
@@ -1485,7 +1745,7 @@ describe('PropertyPanel', () => {
         ),
       } as unknown as RdfStore;
       const ctx: any = { selectedIri: iri, rdfStore: store, shapesGraph: undefined, _entries: [] };
-      (PropertyPanel.prototype as any)._loadProperties.call(ctx);
+      loader(ctx)();
       const byPredicate = new Map<string, PropertyEntry>(ctx._entries.map((e: PropertyEntry) => [e.predicate, e]));
       expect(byPredicate.has(AM3 + 'qualifiedAggregates')).toBe(false);
       expect(byPredicate.get(AM3 + 'serves')?.drawn).toBe(true);
@@ -1520,7 +1780,7 @@ describe('PropertyPanel', () => {
         ),
       } as unknown as RdfStore;
       const ctx: any = { selectedIri: iri, rdfStore: store, shapesGraph: undefined, _entries: [] };
-      (PropertyPanel.prototype as any)._loadProperties.call(ctx);
+      loader(ctx)();
       expect(ctx._entries.some((e: PropertyEntry) => e.predicate.startsWith(PROV))).toBe(false);
       expect(ctx._provenance).toEqual({
         changed: { at: '2026-11-20T16:40:31Z', by: 'Ada', tool: 'la-gram 0.3.0' },
@@ -1548,7 +1808,7 @@ describe('PropertyPanel', () => {
         rdfStore: mockRdfStore([]),
         _entries: [{ predicate: 'x', label: 'x', value: 'x', readonly: false }],
       };
-      (PropertyPanel.prototype as any)._loadProperties.call(ctx);
+      loader(ctx)();
       expect(ctx._entries).toEqual([]);
     });
 
@@ -1558,7 +1818,7 @@ describe('PropertyPanel', () => {
         rdfStore: undefined,
         _entries: [{ predicate: 'x', label: 'x', value: 'x', readonly: false }],
       };
-      (PropertyPanel.prototype as any)._loadProperties.call(ctx);
+      loader(ctx)();
       expect(ctx._entries).toEqual([]);
     });
 
@@ -1574,7 +1834,7 @@ describe('PropertyPanel', () => {
         shapesGraph: shapesQuads,
         _entries: [],
       };
-      (PropertyPanel.prototype as any)._loadProperties.call(ctx);
+      loader(ctx)();
       const labelEntry = ctx._entries.find((e: PropertyEntry) => e.predicate === SKOS_PREF_LABEL);
       expect(labelEntry?.minCount).toBe(1);
       expect(labelEntry?.datatype).toBe(XSD_STRING);
@@ -1603,14 +1863,14 @@ describe('PropertyPanel', () => {
         dispatchEvent: vi.fn(),
         catalog: { suggest: () => [], resolve: () => undefined, datatypeOf: (p: string) => (p === IS_ABSTRACT ? BOOLEAN : undefined) },
       };
-      ctx._loadProperties = (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
+      ctx._loadProperties = loader(ctx);
       ctx._loadProperties();
       const size = ctx._entries.find((e: PropertyEntry) => e.predicate === SIZE);
       expect(size).toMatchObject({ valueDatatype: XSD_INTEGER });
       expect(size.datatype).toBeUndefined();
       // Saved as text before its range was read: a tick now, saved as a boolean.
       expect(ctx._entries.find((e: PropertyEntry) => e.predicate === IS_ABSTRACT).datatype).toBe(BOOLEAN);
-      (PropertyPanel.prototype as any)._onPropertyChange.call(ctx, size, '11');
+      editor(ctx)( size, '11');
       expect((em.updateProperty as any).mock.calls[0][2]).toMatchObject({ value: '11', datatype: { value: XSD_INTEGER } });
     });
 
@@ -1626,7 +1886,7 @@ describe('PropertyPanel', () => {
         dispatchEvent: vi.fn(),
       };
       // Bind _loadProperties so it can be called after change
-      ctx._loadProperties = (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
+      ctx._loadProperties = loader(ctx);
 
       const entry: PropertyEntry = {
         predicate: SKOS_PREF_LABEL,
@@ -1634,7 +1894,7 @@ describe('PropertyPanel', () => {
         value: 'Old',
         readonly: false,
       };
-      (PropertyPanel.prototype as any)._onPropertyChange.call(ctx, entry, 'New Value');
+      editor(ctx)( entry, 'New Value');
       expect(em.updateProperty).toHaveBeenCalledWith(
         'https://example.org/elem1',
         SKOS_PREF_LABEL,
@@ -1653,7 +1913,7 @@ describe('PropertyPanel', () => {
         _entries: [],
         dispatchEvent: spy,
       };
-      ctx._loadProperties = (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
+      ctx._loadProperties = loader(ctx);
 
       const entry: PropertyEntry = {
         predicate: SKOS_PREF_LABEL,
@@ -1661,7 +1921,7 @@ describe('PropertyPanel', () => {
         value: 'Old',
         readonly: false,
       };
-      (PropertyPanel.prototype as any)._onPropertyChange.call(ctx, entry, 'New');
+      editor(ctx)( entry, 'New');
       const evt = spy.mock.calls[0][0] as CustomEvent<PropertyEditDetail>;
       expect(evt.type).toBe('property-edit');
       expect(evt.detail.elementIri).toBe('https://example.org/elem1');
@@ -1685,7 +1945,7 @@ describe('PropertyPanel', () => {
         value: 'https://example.org/BP',
         readonly: true,
       };
-      (PropertyPanel.prototype as any)._onPropertyChange.call(ctx, entry, 'new');
+      editor(ctx)( entry, 'new');
       expect(em.updateProperty).not.toHaveBeenCalled();
       expect(spy).not.toHaveBeenCalled();
     });
@@ -1704,7 +1964,7 @@ describe('PropertyPanel', () => {
         value: 'Old',
         readonly: false,
       };
-      (PropertyPanel.prototype as any)._onPropertyChange.call(ctx, entry, 'new');
+      editor(ctx)( entry, 'new');
       expect(em.updateProperty).not.toHaveBeenCalled();
       expect(spy).not.toHaveBeenCalled();
     });
@@ -1720,7 +1980,7 @@ describe('PropertyPanel', () => {
         _entries: [],
         dispatchEvent: spy,
       };
-      ctx._loadProperties = (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
+      ctx._loadProperties = loader(ctx);
 
       const entry: PropertyEntry = {
         predicate: SKOS_PREF_LABEL,
@@ -1728,7 +1988,7 @@ describe('PropertyPanel', () => {
         value: 'Old',
         readonly: false,
       };
-      (PropertyPanel.prototype as any)._onPropertyChange.call(ctx, entry, 'New');
+      editor(ctx)( entry, 'New');
       expect(spy).toHaveBeenCalledTimes(1);
     });
   });
@@ -1798,7 +2058,7 @@ describe('a property whose shape lists its values (sh:in), and a boolean', () =>
   it('saves a chosen value as the IRI it is, and a ticked box as true', () => {
     const elementManager = mockElementManager();
     const ctx: any = { selectedIri: DB, elementManager, dispatchEvent: vi.fn(), requestUpdate: vi.fn(), _loadProperties: vi.fn() };
-    const change = (PropertyPanel.prototype as any)._onPropertyChange.bind(ctx);
+    const change = editor(ctx);
     const [typeEntry, externalEntry] = [`${BS}lifecycleState`, `${BS}orphan`].map(
       (p) =>
         buildPropertyEntries(

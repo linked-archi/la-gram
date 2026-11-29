@@ -83,6 +83,12 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Values proposed for a property from outside none of the type has: the model's, under *Used in this model* (Req 3.25; the kernel's KD-13) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
 - [x] Validation findings under the rows they are about, the rest at the top of the Properties tab (Req 3.32) — *property-panel.test, workbench.spec*
 - [x] A text value's language, chosen beside it in the add row and *+ Add a value*'s (Req 3.33) — *property-panel.test, workbench.spec*
+- [x] *Suggested for ‹type›* counted over the concept's kind — subtypes, and a parent type a concept can be of — and current without selecting again (Req 3.24; the kernel's KD-14) — *property-panel.test, property-picker.test, workbench.spec; the kernel's property-usage.test*
+- [x] Several selected: the Properties tab theirs — properties alike edited on each, differing ones made the same or removed from each, *+ Add property* to each, one undoable step (Req 3.34) — *property-panel.test, workbench.spec*
+- [x] Converting a property: a custom property to one picked or typed — a new one in the model's namespace for a name — and a property's values to a custom property, here or across the model, one undoable step; a value not taken kept and said (Req 3.35, DD-57; the kernel's KReq 4.12, KD-15) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- [x] A finding about a custom property's pair under its value (Req 3.32; the kernel's KD-17) — *property-panel.test, validation-engine.test; the kernel's shacl-validator.test*
+- [x] A suggestion's text value in the language beside it (Req 3.33) — *property-panel.test, workbench.spec*
+- [x] No values proposed for a property five or more concepts each have their own of (Req 3.25; the kernel's KD-16) — *the kernel's property-usage.test*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -524,28 +530,81 @@ Agreed order; relationship visuals come first.
     word longer than a line is broken in it; *Fit to text* or *Fit width to text* gives it room. A name under an icon
     or in a container's band has the lines it has (three, two): its height alone does not fit it, and fitting it says
     so.
-17. **Suggested for ‹type›, values proposed** (Req 3.24–3.25). They are worked out when the concept is read: a value
-    given to another concept of its type meanwhile shows in its counts and proposals once the concept is selected
-    again, or anything in the model changes. Counts and values are by the concept's own type, not its supertypes. A
-    property proposes its 50 most used values; one whose values all differ, such as a cost, proposes values that do
-    not help. A number, a date or a choice proposes nothing.
+17. **Suggested for ‹type›, values proposed** (Req 3.24–3.25). They are worked out when the concept is read, and read
+    again after an edit or once writes to the store pause (250 ms), so a burst of writes — a collaborator's, an
+    import — costs one reading. Counts are over the concept's kind (the kernel's KD-14): a type that a metamodel marks
+    neither abstract (`arch:isAbstractClass`) nor places under one is counted over with its parent, so an extension's
+    unmarked grouping class would widen the counts. A property proposes its 50 most used values, none when five or more
+    concepts each have one of their own (the kernel's KD-16); below five, values that each identify a concept are still
+    proposed, and above it a property whose values are mostly unique, with one shared, proposes them all. A number, a
+    date or a choice proposes nothing.
 18. **Several values** (Req 3.26). + and *+ Add a value* follow a shape's `sh:maxCount`, and leave out booleans and
     the dates la-gram keeps; a property no shape limits may be given more values than its vocabulary means it to
     have. A property's datatype comes from its shape or its range only (Req 3.27); one declared neither way, and
     with no value yet, is text.
-19. **Custom properties** (Req 3.28). A pair is not queried as a predicate: a SPARQL query reaches its value through
-    `schema:additionalProperty`, `schema:name` and `schema:value`. An edited value, or a renamed pair, keeps the
-    pair's IRI, which then no longer says what the pair says. Its value is plain text, also when it reads as an
-    address.
+19. **Custom properties** (Req 3.28, 3.35). A pair is not queried as a predicate: a SPARQL query reaches its value
+    through `schema:additionalProperty`, `schema:name` and `schema:value`, unless it is converted to a property. An
+    edited value, or a renamed pair, keeps the pair's IRI, which then no longer says what the pair says. Its value is
+    plain text, also when it reads as an address. Converted across the model, every value is written as the selected
+    concept's shape for the property says, though another type's shape may say otherwise; a value's datatype is
+    checked by its lexical form only (`300` is taken as an `xsd:byte`), and a choice by its value or name, not by its
+    meaning. A name typed for a new property is words only — letters, digits, `_`, `-` and spaces — run together
+    (`SLA tier` → `m:SLATier`); any other name is typed as an IRI.
+21. **Several selected** (Req 3.34). A differing value is typed — a link's address too — or chosen from its shape's
+    values, not picked among the model's concepts; it is written as the add row writes text (English for
+    documentation properties). Suggested properties, findings, and renaming or converting a property are each concept's,
+    when it is selected alone. Only the canvas selects
+    several: the model tree selects one.
 20. **The Properties tab's findings** (Req 3.32) are the last validation run's: a value edited shows its finding gone
-    once validation has run again, a second or so later on a large model. A finding about a custom property's pair is
-    listed at the top, not under its row. A suggestion's row takes no language (Req 3.33): its text is added in
-    English for documentation properties and in none otherwise; its language is edited afterwards, or the value
-    added with *+ Add property*.
+    once validation has run again, a second or so later on a large model. A finding about one of a property's several
+    values shows under the first of them; only a custom property's are placed by their value (`sh:value`).
 
 ---
 
 ## Change log
+
+### 2026-11-29 — Converting a property; findings on custom properties; a suggestion's language
+
+- **Converting a property** (Req 3.35, DD-57; the kernel's KReq 4.12, KD-15). A custom property's details have
+  *Convert to*: a property picked, or typed — a name typed is a new property in the model's namespace (`m:teamOwner`)
+  — and *Convert*; a property's own row has *Convert to* *Custom property*. Here or across the model, as a rename, in
+  one undoable step. Each value is written as the add row would write one of the property; a value it does not take
+  stays a custom property, and a warning names it. A custom property could not be queried as a predicate, and a
+  property from a vocabulary not loaded could not be made a custom one, without retyping every value.
+  *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- **Findings on custom properties** (Req 3.32; the kernel's KD-17). A finding about one pair shows under its custom
+  property's value, by the result's `sh:value`; it was listed at the top. *property-panel.test,
+  validation-engine.test; the kernel's shacl-validator.test*
+- **A suggestion's language** (Req 3.33). A row of *Suggested for ‹type›* has the add row's language field beside a
+  text value. Its text was added in English for documentation properties and in none otherwise. *property-panel.test,
+  workbench.spec*
+- **No values that identify one concept** (Req 3.25; the kernel's KD-16). A property five or more concepts have, no
+  two the same value, proposes none. *the kernel's property-usage.test*
+- **Kernel 0.1.5, repacked again.**
+- **Docs**: *Properties* (*Convert a property*, *Suggested for ‹type›*, *Findings*, *Values proposed*, *Several
+  selected*).
+
+### 2026-11-28 — The Properties tab for several selected
+
+- **Several selected** (Req 3.34). With several elements selected on the canvas, the Properties tab is theirs: a
+  property all have alike is edited, removed or added to on each; one that differs, or that some lack, is a row whose
+  value makes it the same on all, and whose bin removes it from all; *+ Add property* adds to each. Each change is one
+  undoable step. The tab showed the first selected only.
+  *property-panel.test, workbench.spec*
+- **Docs**: *Properties* (*Several selected*).
+
+### 2026-11-28 — Suggested for ‹type›: counted over the concept's kind, and current
+
+- **Counts by kind** (Req 3.24; the kernel's KD-14). A concept's counts and values cover its type's subtypes, and its
+  parent type when a concept can be of that type: a Microservice, under Application Component, is counted among
+  the Application Components, and the tooltip and *Used for Application Component* say so. An abstract grouping —
+  ArchiMate's *Application Domain Element* — is not counted over. They were by the concept's own type alone, so an
+  extension's subtype was counted apart from its parent's concepts.
+- **Current.** The panel reads the concept again once writes to the store pause, so a value another concept gets —
+  from a collaborator, or a write no edit announces — counts without selecting it again.
+- **Kernel 0.1.5, repacked again.** `PropertyUsage.over`. *property-panel.test, property-picker.test, workbench.spec;
+  the kernel's property-usage.test*
+- **Docs**: *Properties* (*Suggested for ‹type›*).
 
 ### 2026-11-28 — The Properties tab: Show IRIs, a filter, findings, a text value's language
 

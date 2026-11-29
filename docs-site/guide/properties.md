@@ -134,13 +134,36 @@ The filter also narrows *Suggested for ‹type›*, by name and IRI.
 2. Press ++esc++: all of them are back.
 3. Tick *Show IRIs*: `dcterms:created` is under *Created*, `schema:additionalProperty` under *Owner*.
 
+### Several selected {#several-selected}
+
+Select several elements on the canvas — click one, then ++shift++-click the others — and the *Properties* tab is
+theirs: *Properties of the 3 selected: a change applies to every one of them.* Each property any of them has is
+listed once.
+
+| A property | Is | A change |
+|---|---|---|
+| all have, with the same values | listed as one element's | edit a value, remove it, or add another with + or *+ Add a value*: on each |
+| some have, or with different values | a row, its value empty: *Differs: on 2 of 3*, or *Differs: 3 different values*; a choice of its values when its shape lists them | a value given there replaces the property on each, so all have it alike; the bin removes it from each |
+
+*+ Add property* adds to each. Every change is one step, which undo takes back on all of them. *Filter properties*
+and *Show IRIs* work as for one. *Suggested for ‹type›*, the findings, renaming or converting a property, and
+*Created* and *Modified* are each element's own, shown when it is selected alone; the other tabs show the first
+selected.
+
+1. Select "Web shop", then ++shift++-click "Payments" on the canvas, and open *Properties*.
+2. *Cost* reads *Differs: on 1 of 2*: only "Web shop" has one. Type "120", and press ++enter++: both have *Cost*
+   "120", listed as one.
+3. Undo: "Web shop" has its own again, and "Payments" none.
+
 ### Findings {#findings}
 
 The selected concept's validation findings — what the [Validation tab](validation.md) lists for it — show under the
 property each is about, in its colour: ✖ a violation, ⚠ a warning, ℹ an information. On the *Element information*
 tab, a finding about the name shows under *Name*. Findings no row shows are listed at the top of *Properties*, each
 by the property's name: a value the metamodel requires and the concept has none of, or the concept as a whole (*has
-no relationships to any other element*). They follow each validation, a moment after an edit.
+no relationships to any other element*). A finding about one value of a [custom property](#custom-properties) — a
+metamodel's shape for `schema:PropertyValue`, say — shows under that value. They follow each validation, a moment
+after an edit.
 
 1. Select an ArchiMate element whose name has no language — a model written by hand, `skos:prefLabel "Billing"`.
 2. Under *Name*: ✖ *Every ArchiMate element instance must have at least one skos:prefLabel, and it must be
@@ -223,8 +246,9 @@ it says. The same name and value on the same concept are the same resource which
 On the Properties tab, a custom property is listed by its name with the other properties, its value edited in
 place, and removed with its bin. It takes values proposed, *+ Add a value* and + as any property does, and
 *Suggested for ‹type›* and *Add a property…* offer the model's custom properties by name. Click its name for its
-*Name*, to [rename it](#rename-a-custom-property), the property's IRI, `schema:additionalProperty`, and its
-*Property value IRI*. A property in the model's namespace is typed with its prefix, `m:owner`.
+*Name*, to [rename it](#rename-a-custom-property), *Convert to*, to [make it a property](#convert), the property's
+IRI, `schema:additionalProperty`, and its *Property value IRI*. A property in the model's namespace is typed with
+its prefix, `m:owner`.
 
 1. Select "Web shop", open *Properties*, and choose *+ Add property*.
 2. Type "Cost center (EUR)": the last entry reads *＋ Custom property: Cost center (EUR)*. Press ++enter++.
@@ -273,6 +297,58 @@ To rename it on every concept that has it, as when "Payment API" has *Cost cente
 2. Under *Name*, choose *Across the model (2)*.
 3. Type "Cost center", and press ++enter++: both have *Cost center*, each with its own value.
 
+### Convert a property {#convert}
+
+A custom property can be made a property of its own — one a vocabulary declares, such as Dublin Core's
+`dcterms:creator`, or a new one in the model's namespace — so that a query reaches its values as any property's.
+A property's values can be made a custom property too. Click the property's name: its details have *Convert to*.
+
+| Field | Values |
+|---|---|
+| *Convert to*, a custom property's | the property, picked from what *Add a property…* lists but the custom properties, or typed: a prefixed name (`dcterms:creator`), an IRI, or a name for a new property in the model's namespace, offered as *＋ New property: Team owner* with its prefixed name, `m:teamOwner` — the words run together, the first from a small letter unless it is an acronym (`SLA tier` → `m:SLATier`). **None** at first; *Convert* converts to the one picked |
+| *Convert to*, a property's | *Custom property*: its values become a custom property named as the property is (*Creator*). Not offered for the type, the name, the definition, *Created* or *Modified* |
+| where | **Only here**: the selected concept; *Across the model (3)*: everything in the model with the property, as for [renaming](#rename-a-custom-property). Shown only when something else has it; back to **Only here** after each change |
+
+Made a property, each value is written as *+ Add property* would write one of it:
+
+| The property takes | A value becomes |
+|---|---|
+| a datatype — its shape's, or its range's: a number, a date, a boolean | a value of it: "300" is `300` as an `xsd:decimal`. One that is not ("about 400") stays a custom property, and a message says which |
+| one of the values its shape lists (`sh:in`) | the one it is, or names, whatever the case; any other stays a custom property |
+| links | a link when the value is an address (`https://…`, `urn:…`), text otherwise |
+| text | text in the language its *Language* would start with: **English** for SKOS and Dublin Core text, else none |
+
+The custom property's values go with it, unless something else links to one. Made a custom property, each value
+becomes one, text keeping its language and datatype, a link its address as text. A value the concept has already
+is not had twice. Each conversion is one step; undo takes it back.
+
+1. Select "Web shop", open *Properties*, and click *Owner*.
+2. In *Convert to*, type `dcterms:creator`, and press ++enter++.
+3. Choose *Across the model (2)*, and *Convert*: "Web shop" and "Payments" have *Creator*, in English, and no
+   *Owner*.
+
+```turtle
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix m: <https://example.org/acme/shop/> .
+
+m:web-shop dcterms:creator "Shop team"@en .
+m:payments dcterms:creator "Payments team"@en .
+```
+
+A new property, and back:
+
+1. Select "Web shop", and click *Cost center*.
+2. In *Convert to*, type "Cost center": the list offers *＋ New property: Cost center*, `m:costCenter`. Pick it, and
+   choose *Convert*: *Cost center* is listed, its IRI `m:costCenter`.
+3. Click *Cost center* again, and choose *Convert to* *Custom property*: it is a custom property again, named
+   *Cost center*.
+
+```turtle
+@prefix m: <https://example.org/acme/shop/> .
+
+m:web-shop m:costCenter "4711" .
+```
+
 ### Suggested for ‹type› {#suggested}
 
 *Suggested for ‹type›*, between the list and *+ Add property*, holds what the concept has no value of yet that
@@ -284,7 +360,7 @@ to suggest, it is not shown.
 |---|---|
 | marked \* | the metamodel's shape for the type asks for a value (`sh:minCount` 1 or more) — listed first |
 | the type's | the metamodel declares it for the type: its `rdfs:domain`, or a SHACL shape for the type — *Is abstract*, for one, applies to every element |
-| *on 1 of 2* | others of the type in this model have it: how many of the type have it, of how many — the most used first |
+| *on 1 of 2* | others of the type in this model have it: how many of the type have it, of how many — the most used first. A type's subtypes count as the type, and a subtype's concept is counted among its parent type's when a concept can be of the parent: a Microservice, under Application Component, among the Application Components (the tooltip says *of type Application Component*). An abstract grouping such as *Application Domain Element* is not counted over |
 | *on other types* | it is from a vocabulary that is not loaded, and concepts of other types in this model have it — listed last, for every type, while *From vocabularies not loaded, used on other types* is on |
 
 A property from a vocabulary that is not loaded has no declared domain, so where the model uses it is all
@@ -306,7 +382,8 @@ value's bin is: while the pointer is over the row or the row is in use (on a tou
 
 | To add | Do |
 |---|---|
-| text, a number, a date | type it, then ++enter++, *Add*, or leave the field |
+| text | type it, with its language in the field beside it — as the add row's *Language*: **the language the concept's values of it have**, else **`en`** for SKOS and Dublin Core text, else **empty** — then ++enter++ in either, *Add*, or leave both |
+| a number, a date | type it, then ++enter++, *Add*, or leave the field |
 | a value others have | pick it from the list, or type it and press ++enter++, choose *Add*, or leave the field |
 | a link | pick a concept or view, or type an address and press ++enter++ or choose *Add* — leaving the field adds nothing |
 | a choice, *true* or *false* | choose it |
@@ -317,6 +394,8 @@ puts the focus there.
 1. Select a second actor, open *Properties*, and open *Suggested for Business Actor*.
 2. In *See also*, type `https://example.org/wiki/clerk`, and choose *Add*: *See also* is listed, linking to the
    address.
+3. The first actor has a *Note* too. In its row, type "Guichet", type `fr` in the field beside it — `en` at first —
+   and press ++enter++: *Note* is listed, marked *French*.
 
 A property from a vocabulary that is not loaded is typed once, as its IRI, and then offered like any other. With a
 link as its value, its value on the next concept is a link too.
@@ -334,7 +413,8 @@ link as its value, its value on the next concept is a link too.
 m:web-shop schema:about <https://example.org/topics/payments> .
 ```
 
-How many of the type have it (*on 1 of 2*) shows beside the name while the pointer is over the row or the row
+The counts follow the model: a value another concept gets — from a collaborator too — counts a moment later,
+without selecting this one again. How many of the type have it (*on 1 of 2*) shows beside the name while the pointer is over the row or the row
 is in use. Click the name to keep it shown and to see the property's IRI under the row; click it again to hide
 both. Hover over a name for its prefixed IRI, why it is suggested, and its definition.
 
@@ -348,7 +428,7 @@ row, pick one, or type your own and press ++enter++ or leave the field. In the a
 or type one, then choose *Add* or press ++enter++. A value picked is added as the others have it — in its language,
 of its datatype — unless the property's shape or range says its datatype. For a link, the concepts others link
 to are listed first, under *Used for ‹type›*, then the rest of the model. A number, a date or a choice proposes
-nothing. A property from a vocabulary that is not loaded, suggested on a type none of whose concepts has it,
+nothing, and neither does a property five or more concepts have, each a value of its own — a cost, an identifier. A property from a vocabulary that is not loaded, suggested on a type none of whose concepts has it,
 proposes what the model's concepts have instead, under *Used in this model*, with how many have it (*on 1*).
 
 1. Select "Payments", open *Properties*, and add *Owner* "Payments team" with *+ Add property*.

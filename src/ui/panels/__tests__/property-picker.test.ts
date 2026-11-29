@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
 import '../property-picker.js';
-import { customKey, customNameOf, type PropertyPicker, type PropertyPickedDetail } from '../property-picker.js';
+import { customKey, customNameOf, suggestionSentence, type PropertyPicker, type PropertyPickedDetail } from '../property-picker.js';
 
 const M = 'https://example.org/archimate/1/';
 const s = (iri: string, label: string, curie: string, group: PropertySuggestion['group'], groupLabel: string): PropertySuggestion => ({
@@ -153,5 +153,17 @@ describe('<property-picker>', () => {
     picker.clear();
     await picker.updateComplete;
     expect(picker.value).toBeUndefined();
+  });
+});
+
+describe('suggestionSentence', () => {
+  const base = { iri: 'https://example.org/m/owner', label: 'Owner', curie: 'm:owner', group: 'model' as const, groupLabel: 'Used in this model' };
+  it('names the type counted over: the concept’s, or the broader one the kernel counted over (its KD-14)', () => {
+    expect(suggestionSentence({ ...base, usage: { count: 2, of: 3 } }, 'Application Component')).toBe(
+      '2 of the 3 of type Application Component in this model have it.',
+    );
+    expect(suggestionSentence({ ...base, usage: { count: 1, of: 7, over: 'Application Component' } }, 'Microservice')).toBe(
+      '1 of the 7 of type Application Component in this model has it.',
+    );
   });
 });

@@ -1440,7 +1440,11 @@ fold offers it on the next concept of the type with what others link to first. T
 marks any property from a vocabulary that is not loaded, so `_suggested` lists it for every type too, after the rest,
 while `_suggestOutside` is on — a switch above the rows (`.suggest-outside`), remembered under
 `la-gram:suggest-outside` (`storedOutside`). `_outsideElsewhere` counts what it adds; the fold is shown while that is
-not none, even when it would list nothing, so that the switch can be turned on again.
+not none, even when it would list nothing, so that the switch can be turned on again. The counts are the kernel's over the
+concept's kind (its KD-14): `usage.over` names the type counted over when broader, which `suggestionSentence` and
+`_proposalGroup` use. `mount-ui` subscribes the panel to the store (`storeChanged`): a write bumps `_writes`, and once
+writes pause for `STORE_CHANGE_SETTLE_MS` (250 ms) the panel reloads — unless `_loadProperties` has read since
+(`_readAt`), as after an edit's `model-changed`, so an edit is read once.
 
 **Values proposed** (Req 3.25, DD-51). `_proposals` is the suggestion's `values` less the concept's own of the
 property (same text, and the same language, or both IRIs). A suggestion with `valuesInModel` — from outside, none
@@ -1495,17 +1499,33 @@ step: `customPropertyQuads`, `setCustomPropertyValue` and `collectCustomProperty
 suggestion by its key, and `typed` offers a name the catalog resolves to one as *＋ Custom property: ‹name›*.
 
 **Renaming a custom property** (Req 3.29, DD-55). `_renderIris` puts a custom entry's name first in its details
-(`_renderRename`): an input (`.rename-custom`) and, when `_ownersOf` — the kernel's `customPropertyOwners`, counted
-once a listing (`_owners`) — finds more than one, two radios (`.rename-scope`): *Only here* and *Across the model
-(n)*. The input is bound without `live`, so choosing a radio, which renders again, keeps what was typed; a name
-refused is put back by `_renameCustom` itself. Enter, or `focusout` from the `dd` to outside it, calls
-`_renameCustom`. It emits `property-rename` with the concept, the name (`''` for a pair without one), the new name
-trimmed and `everywhere` when the row is `_renameEverywhere`. It does nothing when the name is empty or the same, or
+(`_renderRename`): an input (`.rename-custom`), what to convert it to (below) and, when `_ownersOf` — the kernel's
+`customPropertyOwners`, counted once a listing (`_owners`) — finds more than one, two radios (`_renderScope`,
+`.rename-scope`): *Only here* and *Across the model (n)*. The three are one `.custom-property` group, `display:
+contents` in the details' grid. The input is bound without `live`, so choosing a radio, which renders again, keeps
+what was typed; a name refused is put back by `_renameCustom` itself. Enter, or `focusout` from the group to outside
+it, calls `_renameCustom`. It emits `property-rename` with the concept, the name (`''` for a pair without one), the
+new name trimmed and `everywhere` when the row is `_acrossModel`. It does nothing when the name is empty or the same, or
 when the row is no longer listed — the focus leaving a row renamed already. `mount-ui` computes the kernel's
 `customPropertyRename` or `customPropertyRenameInModel` and, unless it is empty, applies it inside
 `changeProperties`: one undoable step for every value, on every concept. The renamed pairs keep their IRIs, so the
 row's details stay open (`_shownIris` is keyed by the pair). *Only here* is the default because each value in the
 panel is the selected concept's, as an edit is.
+
+**Converting a property** (Req 3.35, DD-57). A custom entry's details have *Convert to* (`_renderConvert`): a
+`property-picker` (`.convert-picker`) offering the catalog's suggestions but the custom ones, resolving typed text with
+the catalog's `resolveProperty` — a plain name a property in the model's namespace — and `.convert`, disabled until
+`property-picked` sets `_convertTo` for that row. The add row's picker is queried as `.add-row property-picker`, as
+the details may hold another. `_convertCustom` emits `property-convert` with the concept, the custom property's name,
+the property, its name and `_conversionTarget`: the shape's `sh:in` values (`choicesOf`), `_datatypeOf`, `_takesLinks`
+and, where `_languageApplies`, `_defaultLanguage` — what `_emitAdd` would write for a value typed — and `everywhere`
+when the row is `_acrossModel`. A property's entry that `_canMakeCustom` (`custom`, not read-only, drawn, another
+resource's, the type, the name, the definition or a date la-gram keeps) has *Convert to* *Custom property* after its
+IRIs (`_renderMakeCustom`), with `_renderScope` when `_propertyOwnersOf` — the kernel's `propertyOwners`, counted once a
+listing — finds more than one; `_makeCustom` emits `property-make-custom` with the entry's label as the name.
+`mount-ui` computes the kernel's `customPropertyConversion(InModel)` or `customPropertyFromProperty(InModel)` and applies
+it inside `changeProperties`, one undoable step; for the values a conversion keeps it toasts a warning naming up to
+three. Both handlers in the panel read the properties again at once (`_loadProperties`), as a rename does.
 
 **The list's bar: Show IRIs and the filter** (Req 3.30–3.31). `_renderPropertiesTab` draws, above the list, the
 bar (`_renderListBar`) while there are properties or suggestions. *Show IRIs* (`_listIris`, stored under
@@ -1520,10 +1540,27 @@ filters *Suggested for ‹type›* by name and IRI.
 gets them (`findings`, on `validation-updated`, emptied while another model's are pending). `_ownFindings` keeps the
 selected concept's; `findingPath` is the result's path when it is an IRI (a path written inline is a blank node,
 no row). `_renderEntry` (the information tab) and the first row of a property in the list (`_renderPropertyRow`)
-render `_findingsOf` their predicate under them, in the grid's value columns; a custom property's rows do not, as all
-are `schema:additionalProperty`. `_findingsElsewhere` — no row's path: a value missing, the concept as a whole, a
-pair's — heads the Properties tab, each by `fieldName` of its path. The findings are the Validation tab's, so they
+render `_findingsOf` their predicate under them, in the grid's value columns. A custom property's rows, all
+`schema:additionalProperty`, render each its pair's instead (`_pairFindings`): those whose focus is the pair, and the
+concept's about `schema:additionalProperty` whose `value` — the kernel's `ValidationResult.value`, `sh:value` (its
+KD-17) — is the pair. `_findingsElsewhere` — no row's path: a value missing, the concept as a whole, a custom
+property's that names no pair listed — heads the Properties tab, each by `fieldName` of its path. The findings are the Validation tab's, so they
 follow each validation run, a direct write to the store only once the App schedules one.
+
+**Several selected** (Req 3.34). `mount-ui` gives the panel `selectedIris` from the canvas selection — the concepts
+among it, a view reference as its view, not a figure or a line from one (`figureOf`, `connectorOf`), the first
+first — and `[iri]` for one. `_multiple()` is true when it has several, the first being `selectedIri`.
+`_loadProperties` reads the first as before, through `_readEntries(subject, main)` — split from it so that each of
+the others is read too, their added properties kept in `_others`. `_sharedProperties` groups every one's by key, the
+dates la-gram keeps left out, with how many have each, how many different values, and whether all have it alike (the
+same values, by text, language and kind). `_renderSharedTab` lists those alike with `_renderGroup` — the one concept's
+rows, split from `_renderPropertyList` — and the others with `_renderDifferingRow`. `_emit` adds `elementIris` to
+`property-add`, `-edit`, `-remove` and `-set` while several are selected, and a custom property's edit and removal
+carry its name, as each concept has its own pair; a plain edit goes through `_emit` too, and not through
+`ElementManager`. `mount-ui` makes each change on every concept (`changedConcepts`) inside one `changeProperties`: an
+edit replaces the value edited, a custom one each pair by its name and that value (`pairsNamed`); a removal with
+`all` takes every value (`allValuesOf`); `property-set` takes them all and adds the one. Suggestions, findings and
+the rename are left out while several are selected (`_renderSuggested`, `_ownFindings`, `_renderIris`).
 
 **A text value's language** (Req 3.33). `_languageApplies` is true for a predicate added as text: no custom key, no
 `_addChoices`, no `_takesLinks`, no datatype or `rdf:langString`, not a date la-gram keeps. `_renderNewValue` then
@@ -1533,8 +1570,12 @@ property chosen sets it (`_defaultLanguage`): the concept's values' language of 
 and Dublin Core text or a `rdf:langString` shape, else empty. `_add` passes it to `_emitAdd` for text typed — not a
 proposal, not a link — when the field was shown for that predicate, and refuses a value that is no tag, focusing the
 field. `_emitAdd` writes `language`, `''` for none; `mount-ui`'s `termFor` makes `''` a plain literal, where nothing
-said still gives documentation text English. A suggestion's row has no field: its value is added when the field is
-left, which choosing a language would do first.
+said still gives documentation text English. A suggestion's row has its own field (`_renderSuggestedValue`,
+`.suggested-language`), its first value an attribute (`value=`), so a render does not overwrite what is typed; the
+`datalist` is rendered once a tab (`_renderLanguageList`). Its value control is rendered `grouped`: the field's
+`change` and a proposed picker's `focusout`, which add on their own elsewhere, add nothing, and the `.value-language`
+group's `focusout` to outside it adds what is typed (`_addSuggestedOnLeave`). `_addSuggested` reads the row's field
+(`_suggestedLanguage`) for text typed, refusing what is no tag with the field in focus.
 
 ### Relationship graph
 
@@ -4239,6 +4280,17 @@ dialog; the modules' section).
     preserves RDF term identities. The editing tools and history come from the workbench. The host collects
     the edited quads over a dedicated message port and decides when to apply them. The File menu provides
     a TriG download. See the [editing session task](../../tasks/embedded-editing-session/README.md).
+
+57. **A property is converted as the add row would write its values** (Req 3.35; the kernel's KReq 4.12, KD-15;
+    2026-11-29). A custom property becomes a property — one a vocabulary declares, or a new one in the model's
+    namespace, typed as a name — and a property's values a custom property, in the details of a row, on the concept or
+    across the model, as a rename is (decision 55). What the property takes is the panel's to say, from what it already
+    knows for a value typed — the shape for the concept's type, else the vocabulary's range — so a converted value is
+    the one the add row would have written: a number of the property's datatype, a choice by its value or name, a link
+    where it takes links, documentation text in English. A value it does not take stays a custom property and is named
+    in a warning, rather than written as something validation rejects or lost. *Convert* waits for a property picked,
+    so a pick from the list does not convert at once. Decision confirmed on 2026-11-29: a name typed is a property in the
+    model's namespace here, as nowhere else in the panel, where it is a custom property (decision 55).
 
 ## Running
 

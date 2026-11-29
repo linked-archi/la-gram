@@ -98,6 +98,11 @@ import {
 import { PropertyCatalog, curieOf } from '@linked-archi/kernel/model-manager/property-catalog.js';
 import {
   collectCustomProperty,
+  customPropertiesOf,
+  customPropertyConversion,
+  customPropertyConversionInModel,
+  customPropertyFromProperty,
+  customPropertyFromPropertyInModel,
   customPropertyQuads,
   customPropertyRename,
   customPropertyRenameInModel,
@@ -151,6 +156,9 @@ import type {
   PropertyPanel,
   PropertyEditDetail,
   PropertyRenameDetail,
+  PropertyConvertDetail,
+  PropertyMakeCustomDetail,
+  PropertySetDetail,
   PropertyChangeDetail,
   PropertyAnalysis,
   PropertyHeading,
@@ -1073,6 +1081,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     selecting = true;
     try {
       propertyPanel.selectedIri = iri ?? '';
+      // One concept; the canvas says when there are several (Req 3.34).
+      propertyPanel.selectedIris = iri ? [iri] : [];
       // Its look in the view, for what is selected on the canvas — not a concept picked in the tree.
       // Another selection: the tabs' scope back to its default.
       lookScope = undefined;
@@ -1127,9 +1137,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
     // A reference is its view's placement: selected, the view is — with the reference's look and own text (VC-1).
     selectConcept(referencedViewOf(iri) ?? iri, { fromCanvas: true });
-    // The rest of the panels follow the first; the RDF panel shows them all.
+    // The rest of the panels follow the first; the RDF panel shows them all, and the Properties tab the concepts among
+    // them — not a figure or a line from one (Req 3.34).
     const iris = (event.detail?.iris as string[] | undefined) ?? [iri];
     rdfPanel.selectedIris = [...new Set(iris.map((selected) => referencedViewOf(selected) ?? selected))];
+    const first = propertyPanel.selectedIri;
+    const concepts = [...new Set(iris.map((selected) => referencedViewOf(selected) ?? selected))].filter(
+      (selected) =>
+        !figureOf(selected) &&
+        !connectorOf(selected) &&
+        store.getQuads(namedNode(selected) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).some((q) => q.graph.termType === 'DefaultGraph'),
+    );
+    propertyPanel.selectedIris = concepts.length > 1 && concepts.includes(first) ? [first, ...concepts.filter((c) => c !== first)] : first ? [first] : [];
   };
 
   modelExplorer.addEventListener('explorer-select', onExplorerSelect);
@@ -1395,42 +1414,86 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       );
 
   /** Replace one value of a property — only it: the name in another language stays. */
-  const editProperty = (d: PropertyEditDetail): void => {
-    // A custom property's value: its pair's, as plain text (Req 3.28).
-    if (d.pair) {
-      const pair = d.pair;
-      changeProperties(d.elementIri, () => setCustomPropertyValue(store, pair, d.value));
+  /** The concepts a change is made to: every one selected (Req 3.34), or the one. */
+  const changedConcepts = (d: { elementIri: string; elementIris?: string[] }): string[] =>
+    d.elementIris && d.elementIris.length > 1 ? d.elementIris : [d.elementIri];
+
+  /** A concept's custom properties called `name` — and, given, with `value` (Req 3.28, 3.34). */
+  const pairsNamed = (iri: string, name: string, value?: string): string[] =>
+    customPropertiesOf(store, iri)
+      .filter((p) => p.name === name && (value === undefined || p.value === value))
+      .map((p) => p.iri);
+
+  /** Every value of a property on a concept, in the model (not the metamodel's). */
+  const allValuesOf = (iri: string, predicate: string): Quad[] =>
+    store
+      .getQuads(namedNode(iri) as unknown as NamedNode, namedNode(predicate) as unknown as NamedNode)
+      .filter((q) => q.graph.termType === 'DefaultGraph');
+
+  const addValue = (iri: string, d: PropertyChangeDetail | PropertySetDetail): void => {
+    // A custom property: a pair, as the converters write one (Req 3.28).
+    if (d.customName !== undefined) {
+      store.addQuads(customPropertyQuads(store, iri, d.customName, d.value));
       return;
     }
-    const value = termFor(d);
+    store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
+  };
+
+  const removeValues = (iri: string, d: PropertyChangeDetail): void => {
+    const custom = d.customName !== undefined ? pairsNamed(iri, d.customName, d.all ? undefined : d.value) : undefined;
+    // A custom property goes with its pair: the one shown, or — several selected — each one's by its name and value.
+    const stale = d.pair && !d.elementIris
+      ? collectCustomProperty(store, iri, d.pair)
+      : custom
+        ? custom.flatMap((pair) => collectCustomProperty(store, iri, pair))
+        : d.all
+          ? allValuesOf(iri, d.predicate)
+          : valuesOf(iri, d.predicate, d.value);
+    if (stale.length > 0) store.removeQuads(stale);
+  };
+
+  /** Replace one value of a property — only it: the name in another language stays; on each selected (Req 3.34). */
+  const editProperty = (d: PropertyEditDetail): void => {
     changeProperties(d.elementIri, () => {
-      // The value edited — an empty one too, a view reference's text written empty.
-      const replaced = d.previous !== undefined ? valuesOf(d.elementIri, d.predicate, d.previous, d.previousLanguage) : [];
-      if (replaced.length > 0) store.removeQuads(replaced);
-      store.addQuads([DataFactory.quad(DataFactory.namedNode(d.elementIri), DataFactory.namedNode(d.predicate), value as never) as unknown as Quad]);
+      for (const iri of changedConcepts(d)) {
+        // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
+        if (d.pair && !d.elementIris) {
+          setCustomPropertyValue(store, d.pair, d.value);
+          continue;
+        }
+        if (d.customName !== undefined) {
+          for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) setCustomPropertyValue(store, pair, d.value);
+          continue;
+        }
+        // The value edited — an empty one too, a view reference's text written empty.
+        const replaced = d.previous !== undefined ? valuesOf(iri, d.predicate, d.previous, d.previousLanguage) : [];
+        if (replaced.length > 0) store.removeQuads(replaced);
+        store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
+      }
     });
   };
 
   const onPropertyEdit = (e: Event): void => editProperty((e as CustomEvent<PropertyEditDetail>).detail);
   const onPropertyAdd = (e: Event): void => {
     const d = (e as CustomEvent<PropertyChangeDetail>).detail;
-    // A custom property: a pair, as the converters write one (Req 3.28).
-    if (d.customName !== undefined) {
-      const name = d.customName;
-      changeProperties(d.elementIri, () => store.addQuads(customPropertyQuads(store, d.elementIri, name, d.value)));
-      return;
-    }
-    const value = termFor(d);
     changeProperties(d.elementIri, () => {
-      store.addQuads([DataFactory.quad(DataFactory.namedNode(d.elementIri), DataFactory.namedNode(d.predicate), value as never) as unknown as Quad]);
+      for (const iri of changedConcepts(d)) addValue(iri, d);
     });
   };
   const onPropertyRemove = (e: Event): void => {
     const d = (e as CustomEvent<PropertyChangeDetail>).detail;
     changeProperties(d.elementIri, () => {
-      // A custom property goes with its pair.
-      const stale = d.pair ? collectCustomProperty(store, d.elementIri, d.pair) : valuesOf(d.elementIri, d.predicate, d.value);
-      if (stale.length > 0) store.removeQuads(stale);
+      for (const iri of changedConcepts(d)) removeValues(iri, d);
+    });
+  };
+  /** A property made the same on each selected (Req 3.34): its values replaced by one, in one undoable step. */
+  const onPropertySet = (e: Event): void => {
+    const d = (e as CustomEvent<PropertySetDetail>).detail;
+    changeProperties(d.elementIri, () => {
+      for (const iri of changedConcepts(d)) {
+        removeValues(iri, { elementIri: iri, predicate: d.predicate, value: '', all: true, ...(d.customName !== undefined ? { customName: d.customName } : {}) });
+        addValue(iri, d);
+      }
     });
   };
   /**
@@ -1442,6 +1505,40 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const { removed, added } = d.everywhere
       ? customPropertyRenameInModel(store, d.name, d.to)
       : customPropertyRename(store, d.elementIri, d.name, d.to);
+    if (removed.length === 0 && added.length === 0) return;
+    changeProperties(d.elementIri, () => {
+      if (removed.length > 0) store.removeQuads(removed);
+      if (added.length > 0) store.addQuads(added);
+    });
+  };
+  /**
+   * A custom property made a property, on its concept or across the model: one undoable step (Req 3.35, the kernel's
+   * KReq 4.12). A value the property does not take stays a custom property, and a toast says which.
+   */
+  const onPropertyConvert = (e: Event): void => {
+    const d = (e as CustomEvent<PropertyConvertDetail>).detail;
+    const { removed, added, kept } = d.everywhere
+      ? customPropertyConversionInModel(store, d.name, d.predicate, d.target)
+      : customPropertyConversion(store, d.elementIri, d.name, d.predicate, d.target);
+    if (removed.length > 0 || added.length > 0) {
+      changeProperties(d.elementIri, () => {
+        if (removed.length > 0) store.removeQuads(removed);
+        if (added.length > 0) store.addQuads(added);
+      });
+    }
+    if (kept.length > 0) {
+      const values = [...new Set(kept.map((k) => k.value))];
+      const shown = values.slice(0, 3).map((v) => (v === '' ? 'an empty one' : `“${v}”`)).join(', ') + (values.length > 3 ? ', …' : '');
+      const what = kept.length === 1 ? 'value stays a custom property' : 'values stay custom properties';
+      dialogs.toast(`${kept.length} ${what}: ${d.label} does not take ${shown}.`, 'warning');
+    }
+  };
+  /** A property's values made a custom property of its name, on its concept or across the model: one undoable step (Req 3.35). */
+  const onPropertyMakeCustom = (e: Event): void => {
+    const d = (e as CustomEvent<PropertyMakeCustomDetail>).detail;
+    const { removed, added } = d.everywhere
+      ? customPropertyFromPropertyInModel(store, d.predicate, d.name)
+      : customPropertyFromProperty(store, d.elementIri, d.predicate, d.name);
     if (removed.length === 0 && added.length === 0) return;
     changeProperties(d.elementIri, () => {
       if (removed.length > 0) store.removeQuads(removed);
@@ -1490,6 +1587,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   propertyPanel.addEventListener('property-add', onPropertyAdd);
   propertyPanel.addEventListener('property-remove', onPropertyRemove);
   propertyPanel.addEventListener('property-rename', onPropertyRename);
+  propertyPanel.addEventListener('property-set', onPropertySet);
+  propertyPanel.addEventListener('property-convert', onPropertyConvert);
+  propertyPanel.addEventListener('property-make-custom', onPropertyMakeCustom);
   propertyPanel.addEventListener('panel-navigate', onPanelNavigate);
   const onConfirmDerivation = (e: Event): void => confirmDerivation((e as CustomEvent<{ iri: string }>).detail.iri);
   propertyPanel.addEventListener('confirm-derivation', onConfirmDerivation);
@@ -2455,6 +2555,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     prefixes: () => app.modelIO.collectPrefixes(session.modelIri),
     modelNamespace: () => session.namespace()?.namespace ?? DEFAULT_MODEL_BASE,
   });
+  // Every change to the model, also one no `model-changed` announces: the panel reads the concept again once writes
+  // pause, so what others have is current (Req 3.24).
+  const stopPanelWatch = (store as Partial<ObservableRdfStore>).subscribe?.(() => propertyPanel.storeChanged());
 
   // ── Search on the canvas (Req 23.1–23.5; `.agents/tasks/search/`) ──────
   // Its find bar over the diagram's top right, inside the host: hidden with it while a catalog or a matrix is open.
@@ -4193,6 +4296,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (globalThis.document) document.title = pageTitle;
     if (iconRepair) clearTimeout(iconRepair);
     stopIndexing?.();
+    stopPanelWatch?.();
     eventBus.off('validation-updated', onValidationUpdated);
     eventBus.off('metamodel-loaded', onMetamodelLoaded);
     eventBus.off('model-loaded', onModelLoaded);
@@ -4269,6 +4373,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('property-add', onPropertyAdd);
     propertyPanel.removeEventListener('property-remove', onPropertyRemove);
     propertyPanel.removeEventListener('property-rename', onPropertyRename);
+    propertyPanel.removeEventListener('property-set', onPropertySet);
+    propertyPanel.removeEventListener('property-convert', onPropertyConvert);
+    propertyPanel.removeEventListener('property-make-custom', onPropertyMakeCustom);
     propertyPanel.removeEventListener('panel-navigate', onPanelNavigate);
     propertyPanel.removeEventListener('confirm-derivation', onConfirmDerivation);
     propertyPanel.removeEventListener('panel-open-view', onPanelOpenView);

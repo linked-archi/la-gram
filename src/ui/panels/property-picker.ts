@@ -54,7 +54,10 @@ export function suggestionNote(s: PropertySuggestion): string | undefined {
 export function suggestionSentence(s: PropertySuggestion, type: string): string | undefined {
   const parts = [
     s.required ? `Required: the metamodel's shape for ${type} asks for a value.` : '',
-    s.usage ? `${s.usage.count} of the ${s.usage.of} of type ${type} in this model ${s.usage.count === 1 ? 'has' : 'have'} it.` : '',
+    // Counted over the type it names when that is broader than the concept's own (the kernel's KD-14).
+    s.usage
+      ? `${s.usage.count} of the ${s.usage.of} of type ${s.usage.over ?? type} in this model ${s.usage.count === 1 ? 'has' : 'have'} it.`
+      : '',
     s.outside && !s.usage ? `Concepts of other types in this model have it; its vocabulary is not loaded, so it may apply to ${type} too.` : '',
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(' ') : undefined;

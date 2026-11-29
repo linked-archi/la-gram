@@ -4,7 +4,7 @@
  * to date by changes; the worker service coalescing requests.
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest';
-import { DataFactory } from 'n3';
+import { DataFactory, termToId } from 'n3';
 import type { Quad } from '@rdfjs/types';
 import { decodeQuads, encodeQuads } from '@linked-archi/kernel/rdf-engine/term-codec.js';
 import { ValidationEngine, fromPlainReport } from '@linked-archi/kernel/rdf-engine/validation-engine.js';
@@ -81,6 +81,21 @@ describe('the engine', () => {
       String((r.resultPath as { value?: string }).value ?? r.resultPath) === 'http://www.w3.org/2004/02/skos/core#prefLabel';
     expect(report.results.find(label)?.withinShape).toBe(shape);
     expect(fromPlainReport(report, (v) => namedNode(v)).results.find(label)?.withinShape?.value).toBe(shape);
+  });
+
+  it('a finding names the value it is about, as data and back (the kernel’s KD-17)', () => {
+    // A name as a plain string, which the element shapes reject: the finding is about that value.
+    const plain = quad(namedNode(iri.role), namedNode('http://www.w3.org/2004/02/skos/core#prefLabel'), literal('agent'));
+    engine.apply(encodeQuads([plain as unknown as Quad]), []);
+    try {
+      const report = engine.validate();
+      const about = report.results.filter((r) => r.focusNode === iri.role && r.value);
+      expect(about.map((r) => r.value)).toContain('"agent"');
+      const back = fromPlainReport(report, (v) => namedNode(v)).results;
+      report.results.forEach((r, i) => expect(back[i]?.value ? termToId(back[i]!.value as never) : undefined).toBe(r.value));
+    } finally {
+      engine.apply([], encodeQuads([plain as unknown as Quad]));
+    }
   });
 
   it('follows changes: a relationship removed takes its findings with it', () => {

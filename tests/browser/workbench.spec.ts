@@ -674,7 +674,8 @@ describe('the layout and the property panel', () => {
     // the row, focus back on + Add property.
     await openTab('properties');
     const addProperty = panel.locator('button.add-property');
-    const picker = panel.locator('property-picker input');
+    // The add row's: a custom property's details have a picker of their own (Req 3.35).
+    const picker = panel.locator('.add-row property-picker input');
     for (const [name, value] of [
       ['Owner', 'Team A'],
       ['Cost', '100'],
@@ -755,12 +756,12 @@ describe('the layout and the property panel', () => {
     expect(await costRow.locator('.value-count').innerText()).toBe('2');
     expect(await costRow.locator('button.add-another').count()).toBe(0);
 
-    // Its name, clicked, shows itself as a field before the IRIs (Req 3.29): Esc puts it back; Enter renames the
-    // property — both values, each pair kept — in one step, undone.
+    // Its name, clicked, shows itself as a field before the IRIs (Req 3.29), and what to convert it to (Req 3.35): Esc
+    // puts it back; Enter renames the property — both values, each pair kept — in one step, undone.
     await costRow.locator('button.field-name').click();
     const rename = costRow.locator('input.rename-custom');
     expect(await rename.inputValue()).toBe('Cost');
-    expect(await costRow.locator('.iris dt').allInnerTexts()).toEqual(['Name', 'Property IRI', 'Property value IRI']);
+    expect(await costRow.locator('.iris dt').allInnerTexts()).toEqual(['Name', 'Convert to', 'Property IRI', 'Property value IRI']);
     await rename.fill('Wrong');
     await rename.press('Escape');
     expect(await rename.inputValue()).toBe('Cost');
@@ -1127,6 +1128,162 @@ describe('the layout and the property panel', () => {
     await session.screenshot('workbench-property-iris');
     await panel.locator('.list-bar label.list-iris input').uncheck();
     expect(await panel.locator('.pane li.property-row .label-cell').count()).toBe(0);
+
+    // Written to the first actor straight in the store — as a collaborator's or a script's change is — while this one is
+    // selected: Suggested for Business Actor counts it once the writes pause, with nothing selected again (Req 3.24).
+    const nickname = 'https://example.org/ext#nickname';
+    const writeNickname = (add: boolean) =>
+      page.evaluate(
+        ([iri, p, adding]) => {
+          const store = (window as any).__LA_GRAM_APP__.components.store;
+          const node = (value: string) => ({ termType: 'NamedNode', value });
+          const quad = {
+            termType: 'Quad',
+            subject: node(iri as string),
+            predicate: node(p as string),
+            object: { termType: 'Literal', value: 'Clerky', language: '', datatype: node('http://www.w3.org/2001/XMLSchema#string') },
+            graph: { termType: 'DefaultGraph', value: '' },
+          };
+          if (adding) store.addQuads([quad]);
+          else store.removeQuads(store.getQuads(node(iri as string), node(p as string)));
+        },
+        [actor, nickname, add] as const,
+      );
+    await writeNickname(true);
+    const nicknameRow = fold.locator(`li.suggested-row[data-predicate="${nickname}"]`);
+    await until(async () => (await nicknameRow.count()) === 1, 'the other actor’s new property suggested');
+    expect(await nicknameRow.locator('.usage').textContent()).toBe('on 1 of 2');
+    await writeNickname(false);
+    await until(async () => (await nicknameRow.count()) === 0, 'gone again');
+
+    // Both actors selected (Req 3.34): the Properties tab is theirs, a change made to each, one undoable step. Cost, which
+    // only the first has, differs: a value there makes it the same on both.
+    const host1 = (await page.locator('.la-diagram-host').boundingBox())!;
+    await page.mouse.click(host1.x + host1.width - 40, host1.y + host1.height - 40);
+    await page.waitForTimeout(450);
+    const shapesBoth = page.locator(SHAPE);
+    await shapesBoth.nth(0).click();
+    await shapesBoth.nth(1).click({ modifiers: ['Shift'] });
+    await openTab('properties');
+    const sharedNote = panel.locator('.pane .shared-note');
+    await until(async () => (await sharedNote.count()) === 1, 'both selected');
+    expect(await sharedNote.innerText()).toBe('Properties of the 2 selected: a change applies to every one of them.');
+    const costDiffers = panel.locator(`.pane li.differing-row[data-key="${CUSTOM} Cost"] input.differing-value`);
+    expect(await costDiffers.getAttribute('placeholder')).toBe('Differs: on 1 of 2');
+    await session.screenshot('workbench-property-several');
+    await costDiffers.fill('300');
+    await costDiffers.press('Enter');
+    await until(async () => (await customValues(other, 'Cost')).length === 1, 'Cost on both');
+    expect(await customValues(actor, 'Cost')).toEqual(['300']);
+    expect(await customValues(other, 'Cost')).toEqual(['300']);
+    await until(async () => (await panel.locator(`.pane li.differing-row[data-key="${CUSTOM} Cost"]`).count()) === 0, 'the same on both');
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await customValues(other, 'Cost')).length === 0, 'undone on both');
+    expect(await customValues(actor, 'Cost')).toEqual(['100', '200']);
+    // Added to both, and removed from both.
+    await addProperty.click();
+    await picker.fill('skos:example');
+    await picker.press('Enter');
+    await panel.locator('.add-row input.new-value').fill('Counter clerk');
+    await panel.locator('.add-row button.add').click();
+    const examples = (iri: string) =>
+      page.evaluate(
+        (subject) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: 'http://www.w3.org/2004/02/skos/core#example' })
+            .map((q: any) => `${q.object.value}@${q.object.language}`),
+        iri,
+      );
+    await until(async () => (await examples(other)).length === 1, 'the example on both');
+    expect(await examples(actor)).toEqual(['Counter clerk@en']);
+    const exampleRow = panel.locator(`.pane li.property-row[data-predicate="http://www.w3.org/2004/02/skos/core#example"]`);
+    await exampleRow.hover();
+    await exampleRow.locator('button.remove').click();
+    await until(async () => (await examples(actor)).length === 0 && (await examples(other)).length === 0, 'removed from both');
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), other);
+    await until(async () => (await sharedNote.count()) === 0, 'one selected again');
+
+    // A custom property made a property (Req 3.35): Owner, across the model, Dublin Core's creator — documentation text,
+    // in English — every pair gone; one step undone.
+    const statementsOf = (iri: string, test: string) =>
+      page.evaluate(
+        ([subject, suffix]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: subject }, null, null, { termType: 'DefaultGraph', value: '' })
+            .filter((q: any) => q.predicate.value.endsWith(suffix))
+            .map((q: any) => `${q.object.value}${q.object.language ? `@${q.object.language}` : ''}`)
+            .sort(),
+        [iri, test] as const,
+      );
+    // A row's details, opened unless they are: they stay open for the same row after an undo.
+    const openDetails = async (row: ReturnType<typeof panel.locator>) => {
+      const name = row.locator('button.field-name');
+      if ((await name.getAttribute('aria-expanded')) !== 'true') await name.click();
+    };
+    await openDetails(ownerRows.first());
+    const convertPicker = ownerRows.first().locator('property-picker.convert-picker input');
+    const convert = ownerRows.first().locator('button.convert');
+    expect(await convert.isDisabled()).toBe(true);
+    await convertPicker.fill('dcterms:creator');
+    await convertPicker.press('Enter');
+    await until(async () => !(await convert.isDisabled()), 'a property picked');
+    await ownerRows.first().locator('.rename-scope input[value="everywhere"]').check();
+    await session.screenshot('workbench-property-convert');
+    await convert.click();
+    await until(async () => (await statementsOf(actor, '/terms/creator')).length === 1, 'converted across the model');
+    expect(await statementsOf(actor, '/terms/creator')).toEqual(['Team A@en']);
+    expect(await statementsOf(other, '/terms/creator')).toEqual(['Team A@en', 'Team B@en', 'Team C@en']);
+    expect(await customValues(actor, 'Owner')).toEqual([]);
+    expect(await customValues(other, 'Owner')).toEqual([]);
+    const creatorRows = panel.locator('.pane li.property-row[data-predicate="http://purl.org/dc/terms/creator"]');
+    await until(async () => (await creatorRows.count()) === 3, 'listed as creator');
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await customValues(actor, 'Owner')).length === 1, 'the conversion undone');
+    expect(await customValues(other, 'Owner')).toEqual(['Team A', 'Team B', 'Team C']);
+    expect(await statementsOf(other, '/terms/creator')).toEqual([]);
+    await until(async () => (await ownerRows.count()) === 3, 'custom again');
+
+    // A name typed: a new property in the model's namespace, here only. Then back: a custom property of its name.
+    await openDetails(ownerRows.first());
+    await convertPicker.fill('Team owner');
+    const typedOption = ownerRows.first().locator('property-picker.convert-picker .option', { hasText: 'Team owner' });
+    await typedOption.waitFor();
+    expect(await typedOption.innerText()).toContain(':teamOwner');
+    await typedOption.click();
+    await until(async () => !(await convert.isDisabled()), 'the new property picked');
+    await convert.click();
+    await until(async () => (await statementsOf(other, 'teamOwner')).length === 3, 'converted here');
+    expect(await statementsOf(other, 'teamOwner')).toEqual(['Team A', 'Team B', 'Team C']);
+    expect(await customValues(actor, 'Owner')).toEqual(['Team A']);
+    const teamOwnerRows = panel.locator('.pane li.property-row[data-predicate$="teamOwner"]');
+    await until(async () => (await teamOwnerRows.count()) === 3, 'listed as the new property');
+    await openDetails(teamOwnerRows.first());
+    const makeCustom = teamOwnerRows.first().locator('button.make-custom-property');
+    expect(await teamOwnerRows.first().locator('.make-custom .rename-scope').count()).toBe(0);
+    await makeCustom.click();
+    await until(async () => (await customValues(other, 'Team owner')).length === 3, 'a custom property again');
+    expect(await statementsOf(other, 'teamOwner')).toEqual([]);
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await customValues(other, 'Owner')).length === 3, 'both undone');
+    expect(await customValues(other, 'Team owner')).toEqual([]);
+
+    // A suggestion's text, in the language beside it (Req 3.33): another role, which the first's note is suggested to.
+    const role2 = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      return app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#BusinessRole', app.session.modelIri, { label: 'Teller role' }).value as string;
+    });
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), role2);
+    await fold.waitFor();
+    const noteLanguage = suggested('Note').locator('input.suggested-language');
+    expect(await noteLanguage.inputValue()).toBe('en');
+    await suggested('Note').locator('named-picker.suggested-value input[type="text"]').fill('Bonjour');
+    await noteLanguage.fill('fr');
+    await session.screenshot('workbench-property-suggested-language');
+    await noteLanguage.press('Enter');
+    await until(async () => (await statementsOf(role2, '/core#note')).length === 1, 'the suggestion added');
+    expect(await statementsOf(role2, '/core#note')).toEqual(['Bonjour@fr']);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), other);
 
     // Analysis and views have tabs of their own.
     await openTab('views');
