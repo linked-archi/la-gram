@@ -516,8 +516,8 @@ const DEFAULT_FIELD_PLACEHOLDER: Record<string, string> = {
  * "Appears in views", so an `arch:inView` row per view repeats them.
  */
 // A SKOS-XL name's link and a picture's: the names and pictures for each presentation are shown as such
-// (Names by presentation, Pictures by presentation).
-const HIDDEN_FIELDS = new Set([
+// (Names by presentation, Pictures by presentation). The model tree's filter leaves them out too (Req 10.20).
+export const HIDDEN_FIELDS: ReadonlySet<string> = new Set([
   NAMESPACES.arch + 'inView',
   NAMESPACES.rdf + 'reifies',
   'http://www.w3.org/2008/05/skos-xl#altLabel',

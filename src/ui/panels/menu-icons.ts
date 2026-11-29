@@ -15,6 +15,7 @@ export type MenuIconName =
   | 'copy'
   | 'model'
   | 'settings'
+  | 'filter'
   | 'chevron';
 
 const DRAWINGS: Record<MenuIconName, SVGTemplateResult> = {
@@ -38,6 +39,8 @@ const DRAWINGS: Record<MenuIconName, SVGTemplateResult> = {
   model: svg`<path d="M1.5 8.6V2.5a1 1 0 0 1 1-1h6.1l6 6-7.1 7.1z"/><circle cx="5" cy="5" r="1"/>`,
   // Three sliders.
   settings: svg`<path d="M2 4h7M12 4h2M2 8h3M8 8h6M2 12h8M13 12h1"/><circle cx="10.5" cy="4" r="1.5"/><circle cx="6.5" cy="8" r="1.5"/><circle cx="11.5" cy="12" r="1.5"/>`,
+  // A funnel: the model tree's filter options.
+  filter: svg`<path d="M2 3h12l-4.5 5.5v4.5l-3-1.5v-3z"/>`,
   // A submenu's arrow.
   chevron: svg`<path d="M6 3.5l4.5 4.5L6 12.5"/>`,
 };

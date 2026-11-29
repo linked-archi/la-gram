@@ -41,6 +41,13 @@
  * and concepts filed by their *Move to folder…*, or dragged onto a folder of
  * their group (onto the group: out of their folders). How the folders fall into
  * the groups, and the changes, are `model-manager/folders.ts`'s.
+ *
+ * The box under the header filters the tree by the words typed; the funnel
+ * beside it, *Filter options*, says where the words are looked for and adds the
+ * conditions every concept shown meets — of a type ticked, in no view, with
+ * findings, a property's value — each a chip under the box (Req 10.9,
+ * 10.18–10.21; `tree-filter.ts`). What the conditions read of the model beyond
+ * its rows, the host gives (`filterFacts`, `findings`).
 
  * ## Interactions
  *
@@ -69,6 +76,27 @@ import type { ModelContents, ConceptSummary, FolderSummary, RelationshipSummary 
 import { FOLDER_KINDS, folderLayout, folderWithin, type FolderKind } from '@linked-archi/kernel/model-manager/folders.js';
 import type { ViewInfo } from '@linked-archi/kernel/model-manager/interfaces.js';
 import type { EventBus, ModelEventHandler, ModelEventType } from '../event-bus.js';
+import { menuIcon } from './menu-icons.js';
+import {
+  DEFAULT_LOOK_IN,
+  LOOK_IN,
+  PROPERTY_TESTS,
+  VIEW_KINDS,
+  activeConditions,
+  conditionChips,
+  filterPlaceholder,
+  filterTree,
+  withoutChip,
+  type ChipNames,
+  type ConceptPropertyIndex,
+  type LookIn,
+  type PropertyCondition,
+  type PropertyTest,
+  type TreeConditions,
+  type TreeFilter,
+} from './tree-filter.js';
+
+export { filterTree };
 
 /** Kinds of row in the tree. */
 export type TreeNodeKind = 'model' | 'folder' | 'view' | 'element' | 'relationship' | 'unclassified';
@@ -88,6 +116,8 @@ export interface TreeNode {
   /** Secondary text: a type, a count, a view kind. */
   detail?: string;
   typeIri?: string;
+  /** A concept's type, by name: what the filter's words find it by in the folders too (Req 10.9). */
+  typeLabel?: string;
   /** Element or relationship drawn in the open view. */
   placed?: boolean;
   /** The view on the canvas. */
@@ -126,6 +156,129 @@ function rememberGrouping(grouping: TreeGrouping): void {
     /* not remembered: fine */
   }
 }
+
+/** localStorage key of where the filter's words are looked for (Req 10.18). */
+const LOOK_IN_KEY = 'la-gram:explorer-filter-in';
+
+/** Where the filter's words were looked for last in this browser; names, types and folders, and IRIs by default. */
+export function storedLookIn(): ReadonlySet<LookIn> {
+  try {
+    const stored = globalThis.localStorage?.getItem(LOOK_IN_KEY);
+    const places = (stored ?? '').split(',').filter((id): id is LookIn => LOOK_IN.some((place) => place.id === id));
+    if (places.length > 0) return new Set(places);
+  } catch {
+    /* the default */
+  }
+  return DEFAULT_LOOK_IN;
+}
+
+function rememberLookIn(lookIn: ReadonlySet<LookIn>): void {
+  try {
+    globalThis.localStorage?.setItem(LOOK_IN_KEY, LOOK_IN.filter((place) => lookIn.has(place.id)).map((place) => place.id).join(','));
+  } catch {
+    /* not remembered: fine */
+  }
+}
+
+/**
+ * What the filter's conditions read of the model beyond the tree's rows (Req 10.19–10.20) — the host's, read only
+ * while a condition needs it, once for each time the model is read.
+ */
+export interface TreeFilterFactsProvider {
+  /** A type and the types it is a kind of: a type ticked keeps its kinds — a Microservice, an Application Component. */
+  kindsOf?(typeIri: string): readonly string[];
+  /** The elements and relationships some view holds: read while *In no view* is ticked. */
+  inViews?(): ReadonlySet<string>;
+  /** The properties of the concepts named, as the Properties tab names them: read while a property is looked at. */
+  properties?(concepts: ReadonlySet<string>): ConceptPropertyIndex;
+  /** The element types, as the palette groups them: how *Show only* lists the model's. */
+  typeGroups?(): ReadonlyArray<{ category: string; elements: ReadonlyArray<{ iri: string }> }>;
+}
+
+/** A type *Show only* lists: its key among the types ticked, its name, and how many of the model's concepts are of it. */
+export interface TypeChoice {
+  key: string;
+  label: string;
+  count: number;
+}
+
+/** A part of *Show only*'s list: the model's elements by the palette's groups, then its relationships, views, and unclassified concepts. */
+export interface TypeSection {
+  id: 'elements' | 'relationships' | 'views' | 'unclassified';
+  label: string;
+  /** The palette's groups, each with the model's types in it, in the palette's order. */
+  categories: Array<{ label: string; types: TypeChoice[] }>;
+  /** The types in no group of the palette, by name. */
+  types: TypeChoice[];
+}
+
+/**
+ * The types of the model's concepts, as *Show only* lists them (Req 10.19): element types under the palette's groups —
+ * the rest after them, by name — then relationship types, the kinds of view, and unclassified concepts' types; each
+ * with how many concepts are of it, its own and no kind of it. A part with nothing is left out.
+ */
+export function typeSections(
+  contents: ModelContents,
+  paletteGroups: ReadonlyArray<{ category: string; elements: ReadonlyArray<{ iri: string }> }> = [],
+): TypeSection[] {
+  const tally = (items: readonly ConceptSummary[]): Map<string, TypeChoice> => {
+    const byType = new Map<string, TypeChoice>();
+    for (const item of items) {
+      const choice = byType.get(item.typeIri);
+      if (choice) choice.count += 1;
+      else byType.set(item.typeIri, { key: item.typeIri, label: item.typeLabel, count: 1 });
+    }
+    return byType;
+  };
+  const byLabel = (a: TypeChoice, b: TypeChoice) => a.label.localeCompare(b.label) || a.key.localeCompare(b.key);
+  const sections: TypeSection[] = [];
+  const elements = tally(contents.elements);
+  if (elements.size > 0) {
+    const grouped = new Set<string>();
+    const categories = paletteGroups
+      .map((group) => ({
+        label: group.category,
+        types: group.elements.flatMap((type) => {
+          const choice = elements.get(type.iri);
+          if (!choice || grouped.has(type.iri)) return [];
+          grouped.add(type.iri);
+          return [choice];
+        }),
+      }))
+      .filter((category) => category.types.length > 0);
+    const rest = [...elements.values()].filter((choice) => !grouped.has(choice.key)).sort(byLabel);
+    sections.push({ id: 'elements', label: 'Elements', categories, types: rest });
+  }
+  const relationships = tally(contents.relationships);
+  if (relationships.size > 0) {
+    sections.push({ id: 'relationships', label: 'Relationships', categories: [], types: [...relationships.values()].sort(byLabel) });
+  }
+  const views = VIEW_KINDS.map((kind) => ({
+    key: kind.key,
+    label: kind.label,
+    count: contents.views.filter((view) => viewKindDetail(view) === kind.detail).length,
+  })).filter((kind) => kind.count > 0);
+  if (views.length > 0) sections.push({ id: 'views', label: 'Views', categories: [], types: views });
+  const unclassified = tally(contents.unclassified);
+  if (unclassified.size > 0) {
+    sections.push({ id: 'unclassified', label: 'Unclassified', categories: [], types: [...unclassified.values()].sort(byLabel) });
+  }
+  return sections;
+}
+
+/** The concepts the tree shows rows for: the model, its views, elements and relationships, derived ones included. */
+export function conceptIris(contents: ModelContents): Set<string> {
+  return new Set([
+    ...(contents.model ? [contents.model.iri] : []),
+    ...contents.views.map((view) => view.iri),
+    ...contents.elements.map((element) => element.iri),
+    ...contents.relationships.map((relationship) => relationship.iri),
+    ...contents.unclassified.map((concept) => concept.iri),
+  ]);
+}
+
+/** From how many types on *Show only* has *Filter types…* over its list. */
+const TYPE_FILTER_FROM = 10;
 
 /** Detail of `explorer-select`. */
 export interface ExplorerSelectDetail {
@@ -269,6 +422,7 @@ function groupByType(
       kind,
       label: item.label,
       typeIri: item.typeIri,
+      typeLabel: item.typeLabel,
       placed: placed.has(item.iri),
       ...(item.derivation ? { derivation: item.derivation.certainty, ...(item.derivation.rule ? { detail: item.derivation.rule } : {}) } : {}),
       children: [],
@@ -323,6 +477,8 @@ function typeGroups(
     folderKind,
     label,
     detail: String(count + (folders?.counts[folderKind] ?? 0)),
+    // Relationships start folded — there are many — and unfold while the filter keeps any (Req 10.12).
+    ...(folderKind === 'relationship' ? { folded: true } : {}),
     children: [...(folders?.nodes[folderKind] ?? []), ...own],
   });
   const groups: TreeNode[] = [
@@ -353,7 +509,7 @@ function derivedGroup(contents: ModelContents, placed: ReadonlySet<string>): Tre
   const byCertainty = [...derived('valid', 'Valid'), ...derived('potential', 'Potential')];
   if (byCertainty.length === 0) return [];
   const count = contents.relationships.filter((r) => r.derivation).length;
-  return [{ id: 'folder:derived', kind: 'folder', label: 'Derived relationships', detail: String(count), children: byCertainty }];
+  return [{ id: 'folder:derived', kind: 'folder', label: 'Derived relationships', detail: String(count), folded: true, children: byCertainty }];
 }
 
 /** The model's stated contents: what derivation rules concluded left out. */
@@ -383,7 +539,16 @@ function folderGroups(contents: ModelContents, activeViewIri: string | undefined
   const rows = new Map<string, () => TreeNode>();
   for (const v of stated.views) rows.set(v.iri, () => viewNode(v, activeViewIri, placed));
   const concept = (kind: 'element' | 'relationship' | 'unclassified') => (item: ConceptSummary) =>
-    rows.set(item.iri, () => ({ id: item.iri, iri: item.iri, kind, label: item.label, typeIri: item.typeIri, placed: placed.has(item.iri), children: [] }));
+    rows.set(item.iri, () => ({
+      id: item.iri,
+      iri: item.iri,
+      kind,
+      label: item.label,
+      typeIri: item.typeIri,
+      typeLabel: item.typeLabel,
+      placed: placed.has(item.iri),
+      children: [],
+    }));
   stated.elements.forEach(concept('element'));
   stated.relationships.forEach(concept('relationship'));
   stated.unclassified.forEach(concept('unclassified'));
@@ -465,34 +630,6 @@ export function buildModelTree(
     children: groups,
   };
   return [root];
-}
-
-/**
- * Keep the rows that hold every word typed, with their ancestors (Req 10.9): each word in the row's name or detail,
- * its IRI, or the name of a type or folder it is in — "service pay" finds the services whose name has "pay". A word
- * is looked for in an IRI's last part, after its last `/` or `#` (`web-shop`), so that a word of the model's
- * namespace does not find everything; a word with `/`, `#` or `:` in it, an IRI pasted, in the whole IRI. A folder —
- * a type's or the model's own — that holds every word itself keeps its whole subtree.
- */
-export function filterTree(nodes: TreeNode[], query: string): TreeNode[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return nodes;
-  const found = (word: string, node: TreeNode, above: string): boolean => {
-    if (above.includes(word) || node.label.toLowerCase().includes(word) || (node.detail ?? '').toLowerCase().includes(word)) return true;
-    if (!node.iri) return false;
-    const iri = node.iri.toLowerCase();
-    return /[/#:]/.test(word) ? iri.includes(word) : iriFragment(iri).includes(word);
-  };
-  const visit = (node: TreeNode, above: string): TreeNode | null => {
-    const self = words.every((word) => found(word, node, above));
-    if (self && node.kind === 'folder') return node;
-    // A folder's name counts for what is in it: "service pay" reaches into Service.
-    const within = node.kind === 'folder' ? `${above}\n${node.label.toLowerCase()}` : above;
-    const children = node.children.map((c) => visit(c, within)).filter((c): c is TreeNode => c !== null);
-    if (self || children.length > 0) return { ...node, children };
-    return null;
-  };
-  return nodes.map((n) => visit(n, '')).filter((n): n is TreeNode => n !== null);
 }
 
 /**
@@ -656,9 +793,15 @@ export class ModelExplorer extends LitElement {
       background: #e8f0fe;
       color: #1a73e8;
     }
-    .filter-input {
-      display: block;
+    .filter-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
       margin: 6px 8px;
+    }
+    .filter-input {
+      flex: 1 1 auto;
+      min-width: 0;
       padding: 4px 8px;
       border: 1px solid #ccc;
       border-radius: 4px;
@@ -668,6 +811,227 @@ export class ModelExplorer extends LitElement {
       outline: none;
       border-color: #1a73e8;
       box-shadow: 0 0 0 1px #1a73e8;
+    }
+    /* Filter options: the funnel, with how many conditions are in force (Req 10.18). */
+    .filter-options-btn {
+      position: relative;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 26px;
+      padding: 0;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      background: #fff;
+      color: #5f6368;
+      cursor: pointer;
+    }
+    .filter-options-btn:hover {
+      background: #f1f3f4;
+    }
+    .filter-options-btn.active,
+    .filter-options-btn[aria-expanded='true'] {
+      color: #1a73e8;
+      border-color: #1a73e8;
+    }
+    .filter-options-btn svg {
+      width: 14px;
+      height: 14px;
+    }
+    .filter-options-btn .badge {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      box-sizing: border-box;
+      min-width: 15px;
+      height: 15px;
+      padding: 0 4px;
+      border-radius: 8px;
+      background: #1a73e8;
+      color: #fff;
+      font-size: 10px;
+      line-height: 15px;
+      text-align: center;
+    }
+    /* The conditions in force, each with × (Req 10.21). */
+    .filter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      margin: -2px 8px 6px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      max-width: 100%;
+      padding: 1px 2px 1px 8px;
+      border-radius: 10px;
+      background: #e8f0fe;
+      color: #174ea6;
+      font-size: 11px;
+    }
+    .chip-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .chip-remove {
+      border: 0;
+      border-radius: 8px;
+      background: none;
+      color: inherit;
+      font: inherit;
+      font-size: 13px;
+      line-height: 1;
+      padding: 0 4px;
+      cursor: pointer;
+    }
+    .chip-remove:hover {
+      background: #d2e3fc;
+    }
+    .chips-clear {
+      border: 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      font-size: 11px;
+      padding: 1px 4px;
+      cursor: pointer;
+    }
+    .chips-clear:hover {
+      text-decoration: underline;
+    }
+    .filter-options {
+      position: fixed;
+      z-index: 1000;
+      box-sizing: border-box;
+      padding: 2px 12px 10px;
+      overflow: auto;
+      background: #fff;
+      border: 1px solid #dadce0;
+      border-radius: 6px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+      font-size: 12px;
+    }
+    .filter-options h4 {
+      margin: 10px 0 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #5f6368;
+    }
+    .filter-options label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 0;
+      cursor: pointer;
+    }
+    .filter-options .look-in {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: 14px;
+    }
+    .filter-options .hint {
+      color: #80868b;
+      font-size: 11px;
+    }
+    .filter-options .count {
+      margin-left: auto;
+      padding-left: 8px;
+      color: #80868b;
+      font-size: 11px;
+    }
+    .filter-options .type-filter {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 4px 0;
+      padding: 3px 6px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      font: inherit;
+    }
+    .filter-options .type-section > label[data-group] {
+      font-weight: 600;
+    }
+    .filter-options .type-category > label[data-group] {
+      color: #3c4043;
+      font-weight: 500;
+    }
+    .filter-options .type-category,
+    .filter-options .type-choice {
+      padding-left: 16px;
+    }
+    .filter-options .type-category > .type-choice {
+      padding-left: 16px;
+    }
+    .filter-options .none {
+      padding: 2px 0;
+      color: #80868b;
+      font-style: italic;
+    }
+    .filter-options .condition {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      margin: 4px 0;
+    }
+    .filter-options select,
+    .filter-options .condition input {
+      max-width: 100%;
+      font: inherit;
+      font-size: 12px;
+    }
+    /* The property, its test and × on a line; the value *is* and *contains* ask for under them. */
+    .filter-options .condition-property {
+      flex: 1 1 120px;
+      min-width: 0;
+    }
+    .filter-options .condition-test {
+      flex: none;
+    }
+    .filter-options .condition-value,
+    .filter-options .condition-text {
+      flex: 1 1 100%;
+      min-width: 0;
+      box-sizing: border-box;
+    }
+    .filter-options .condition-remove {
+      border: 0;
+      background: none;
+      color: #5f6368;
+      font-size: 14px;
+      padding: 0 4px;
+      cursor: pointer;
+    }
+    .filter-options .add-condition {
+      border: 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      padding: 2px 0;
+      cursor: pointer;
+    }
+    .filter-options footer {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 12px;
+    }
+    .filter-options footer button {
+      padding: 3px 12px;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      background: #fff;
+      font: inherit;
+      cursor: pointer;
+    }
+    .filter-options footer .done {
+      border-color: #1a73e8;
+      background: #1a73e8;
+      color: #fff;
     }
     .tree-scroll {
       overflow: auto;
@@ -814,9 +1178,41 @@ export class ModelExplorer extends LitElement {
   @property({ type: String })
   selectedIri = '';
 
+  /**
+   * What the filter's conditions read of the model beyond its rows, the host's (Req 10.19–10.20): the types a type is
+   * a kind of, the concepts some view holds, the concepts' properties, the palette's groups.
+   */
+  @property({ attribute: false })
+  filterFacts?: TreeFilterFactsProvider;
+
+  /** The concepts the Validation tab has findings for: what *With findings* keeps (Req 10.19). */
+  get findings(): ReadonlySet<string> {
+    return this._findings;
+  }
+
+  set findings(iris: ReadonlySet<string>) {
+    this._findings = iris;
+    // Validation follows every edit: the tree is drawn again only when the findings show in it.
+    if (this._conditions.withFindings) this.requestUpdate();
+  }
+
   @state() private _tree: TreeNode[] = [];
   @state() private _filterQuery = '';
-  @state() private _collapsed: Set<string> = new Set(['folder:relationships', 'folder:derived']);
+  /** Where the filter's words are looked for, remembered in this browser (Req 10.18). */
+  @state() private _lookIn: ReadonlySet<LookIn> = storedLookIn();
+  /** The conditions every concept shown meets — the model's: another model starts without them (Req 10.21). */
+  @state() private _conditions: TreeConditions = {};
+  /** *Filter options*, while open: where. */
+  @state() private _options: { left: number; top: number; width: number; maxHeight: number } | null = null;
+  /** What *Filter types…* holds. */
+  @state() private _typeQuery = '';
+  /** What the conditions read of the model as last read: each read when one first needs it (Req 10.19–10.20). */
+  private _facts: { inViews?: ReadonlySet<string>; properties?: ConceptPropertyIndex } = {};
+  /** The model the conditions are for, by its IRI. */
+  private _conditionsModel?: string;
+  private _findings: ReadonlySet<string> = new Set();
+  /** Rows folded by hand; the Relationships group and the model's folders start folded ({@link TreeNode.folded}). */
+  @state() private _collapsed: Set<string> = new Set();
   /** Rows that start folded ({@link TreeNode.folded}) and were unfolded. */
   @state() private _expanded: Set<string> = new Set();
   @state() private _grouping: TreeGrouping = storedGrouping();
@@ -895,6 +1291,11 @@ export class ModelExplorer extends LitElement {
   refresh(): void {
     this._stale = false;
     this._contents = this.contentsProvider?.();
+    this._facts = {};
+    // The conditions name the model's types and properties: another model starts without them (Req 10.21).
+    const model = this._contents?.model?.iri ?? '';
+    if (this._conditionsModel !== undefined && model !== this._conditionsModel) this._conditions = {};
+    this._conditionsModel = model;
     this._build();
   }
 
@@ -969,10 +1370,14 @@ export class ModelExplorer extends LitElement {
 
   /**
    * Focus the filter, its text selected — set to `query` first when one is given: Ctrl/⌘+F in the tree (Req 23.7),
-   * and what a search finds in other views (Req 23.4).
+   * and what a search finds in other views (Req 23.4), which clears the conditions so that the tree shows what the
+   * search counted (Req 10.21).
    */
   async focusFilter(query?: string): Promise<void> {
-    if (query !== undefined) this._filterQuery = query;
+    if (query !== undefined) {
+      this._filterQuery = query;
+      this._conditions = {};
+    }
     await this.updateComplete;
     const input = this.renderRoot.querySelector<HTMLInputElement>('.filter-input');
     input?.focus();
@@ -984,6 +1389,72 @@ export class ModelExplorer extends LitElement {
     return this._filterQuery;
   }
 
+  /** The conditions every concept shown meets (Req 10.19–10.20). */
+  get filterConditions(): TreeConditions {
+    return this._conditions;
+  }
+
+  /** Narrow the tree to these conditions — what *Filter options* sets. */
+  set filterConditions(conditions: TreeConditions) {
+    this._conditions = conditions;
+  }
+
+  /** Where the filter's words are looked for (Req 10.18). */
+  get lookIn(): ReadonlySet<LookIn> {
+    return this._lookIn;
+  }
+
+  /** Look for the words there, and remember it in this browser; never nowhere. */
+  set lookIn(places: ReadonlySet<LookIn>) {
+    if (places.size === 0) return;
+    this._lookIn = new Set(places);
+    rememberLookIn(this._lookIn);
+  }
+
+  /** Whether the filter narrows the tree: words typed, or a condition in force. */
+  private _filtering(): boolean {
+    return this._filterQuery.trim() !== '' || activeConditions(this._conditions) !== undefined;
+  }
+
+  /** The filter as it stands, with what it reads of the model, each read once for each time the model is read. */
+  private _treeFilter(): TreeFilter {
+    const conditions = activeConditions(this._conditions);
+    const provider = this.filterFacts;
+    const words = this._filterQuery.trim() !== '';
+    const readsProperties =
+      (conditions?.properties.length ?? 0) > 0 || (words && (this._lookIn.has('definitions') || this._lookIn.has('values')));
+    const properties = readsProperties ? this._propertyIndex() : undefined;
+    return {
+      lookIn: this._lookIn,
+      conditions: this._conditions,
+      facts: {
+        ...(provider?.kindsOf ? { kindsOf: (type: string) => provider.kindsOf!(type) } : {}),
+        ...(conditions?.inNoView ? { inViews: this._inViews() } : {}),
+        findings: this._findings,
+        ...(properties ? { properties } : {}),
+      },
+    };
+  }
+
+  /** The elements and relationships some view holds, as last read. */
+  private _inViews(): ReadonlySet<string> {
+    this._facts.inViews ??= this.filterFacts?.inViews?.() ?? new Set<string>();
+    return this._facts.inViews;
+  }
+
+  /** The concepts' properties, as last read; none without a host to read them. */
+  private _propertyIndex(): ConceptPropertyIndex | undefined {
+    if (!this._facts.properties && this.filterFacts?.properties && this._contents) {
+      this._facts.properties = this.filterFacts.properties(conceptIris(this._contents));
+    }
+    return this._facts.properties;
+  }
+
+  /** The tree as the filter leaves it. */
+  private _filtered(): TreeNode[] {
+    return filterTree(this._tree, this._filterQuery, this._treeFilter());
+  }
+
   private _emit<T>(name: string, detail: T): void {
     this.dispatchEvent(new CustomEvent<T>(name, { detail, bubbles: true, composed: true }));
   }
@@ -992,7 +1463,7 @@ export class ModelExplorer extends LitElement {
   private _isFolded(node: TreeNode): boolean {
     if (this._collapsed.has(node.id)) return true;
     if (this._expanded.has(node.id)) return false;
-    return node.folded === true && this._filterQuery.trim() === '';
+    return node.folded === true && !this._filtering();
   }
 
   private _toggle(node: TreeNode): void {
@@ -1050,7 +1521,7 @@ export class ModelExplorer extends LitElement {
         if (!this._isFolded(n)) walk(n.children);
       }
     };
-    walk(filterTree(this._tree, this._filterQuery));
+    walk(this._filtered());
     return out;
   }
 
@@ -1200,13 +1671,328 @@ export class ModelExplorer extends LitElement {
     if (e.key === 'Escape' && this._drag) this._endDrag();
   };
 
-  /** Close the menu on any press outside it. */
+  /**
+   * Close the menu on any press outside it; *Filter options* on a press outside the tree — it stays open while the
+   * tree it narrows is used.
+   */
   private _onDocumentDown = (e: MouseEvent): void => {
-    if (!this._menu) return;
-    const menu = this.renderRoot.querySelector('.menu');
-    if (menu && e.composedPath().includes(menu)) return;
-    this._menu = null;
+    const path = e.composedPath();
+    if (this._menu) {
+      const menu = this.renderRoot.querySelector('.menu');
+      if (!(menu && path.includes(menu))) this._menu = null;
+    }
+    if (this._options && !path.includes(this)) this._closeOptions();
   };
+
+  // ── Filter options (Req 10.18–10.21) ────────────────────────────────
+
+  /**
+   * Open *Filter options* beside the tree, level with the filter — under it when there is no room beside — its first
+   * choice focused; or close it. Beside, it leaves the tree and the chips in sight, narrowing as choices are made.
+   */
+  private _toggleOptions(e: Event): void {
+    if (this._options) {
+      this._closeOptions();
+      return;
+    }
+    const row = (e.currentTarget as HTMLElement).closest('.filter-row')?.getBoundingClientRect();
+    const tree = this.getBoundingClientRect();
+    const width = 320;
+    let left = tree.right + 6;
+    let top = row?.top ?? 0;
+    if (left + width > globalThis.innerWidth - 8) {
+      left = Math.max(8, Math.min(row?.left ?? 0, globalThis.innerWidth - width - 8));
+      top = (row?.bottom ?? 0) + 4;
+    }
+    this._options = { left, top, width, maxHeight: Math.max(160, globalThis.innerHeight - top - 12) };
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.filter-options input')?.focus());
+  }
+
+  /** Close *Filter options* — with *Done* or Esc, the focus back on the funnel. */
+  private _closeOptions(refocus = false): void {
+    this._options = null;
+    this._typeQuery = '';
+    if (refocus) void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.filter-options-btn')?.focus());
+  }
+
+  /** Look for the words in a place too, or not; one place stays. */
+  private _setLookIn(place: LookIn, on: boolean): void {
+    const next = new Set(this._lookIn);
+    if (on) next.add(place);
+    else next.delete(place);
+    this.lookIn = next;
+  }
+
+  /** Tick types, or untick them. */
+  private _setTypes(keys: readonly string[], on: boolean): void {
+    const types = new Set(this._conditions.types ?? []);
+    for (const key of keys) {
+      if (on) types.add(key);
+      else types.delete(key);
+    }
+    this._conditions = { ...this._conditions, types: [...types] };
+  }
+
+  /** Change a property condition: another property, or another test, asks for its value again. */
+  private _setCondition(index: number, change: Partial<PropertyCondition>): void {
+    const properties = [...(this._conditions.properties ?? [])];
+    const before = properties[index];
+    if (!before) return;
+    const next = { ...before, ...change };
+    if ((change.property !== undefined && change.property !== before.property) || (change.test !== undefined && change.test !== before.test)) {
+      delete next.value;
+    }
+    properties[index] = next;
+    this._conditions = { ...this._conditions, properties };
+  }
+
+  /** A new property condition, its property to choose — focused. */
+  private _addCondition(): void {
+    const properties = [...(this._conditions.properties ?? []), { property: '', test: 'any' as PropertyTest }];
+    this._conditions = { ...this._conditions, properties };
+    void this.updateComplete.then(() => {
+      const selects = this.renderRoot.querySelectorAll<HTMLSelectElement>('.filter-options .condition-property');
+      selects[selects.length - 1]?.focus();
+    });
+  }
+
+  private _removeCondition(index: number): void {
+    this._conditions = { ...this._conditions, properties: (this._conditions.properties ?? []).filter((_, i) => i !== index) };
+  }
+
+  /** *Reset*: no condition, and the words looked for where they are by default. */
+  private _resetFilter(): void {
+    this._conditions = {};
+    this._typeQuery = '';
+    this.lookIn = DEFAULT_LOOK_IN;
+  }
+
+  /** What the chips name: the model's types, the properties and their values, as the options list them. */
+  private _chipNames(): ChipNames {
+    const types = new Map<string, string>(VIEW_KINDS.map((kind) => [kind.key, kind.label]));
+    if ((this._conditions.types ?? []).length > 0) {
+      const contents = this._contents;
+      for (const concept of [...(contents?.elements ?? []), ...(contents?.relationships ?? []), ...(contents?.unclassified ?? [])]) {
+        types.set(concept.typeIri, concept.typeLabel);
+      }
+    }
+    const index = (this._conditions.properties ?? []).length > 0 ? this._propertyIndex() : undefined;
+    const property = (key: string) => index?.properties.find((p) => p.key === key);
+    return {
+      typeLabel: (key) => types.get(key) ?? iriFragment(key),
+      propertyLabel: (key) => property(key)?.label ?? iriFragment(key),
+      valueLabel: (key, value) => property(key)?.values.find((v) => v.value === value)?.label ?? value,
+    };
+  }
+
+  /** A checkbox standing for several: ticked when all are, half when some are; a click ticks all, or none. */
+  private _renderGroupBox(keys: readonly string[], label: string, count: number, kind: string) {
+    const ticked = new Set(this._conditions.types ?? []);
+    const on = keys.filter((key) => ticked.has(key)).length;
+    return html`<label data-group=${kind}>
+      <input
+        type="checkbox"
+        .checked=${on > 0 && on === keys.length}
+        .indeterminate=${on > 0 && on < keys.length}
+        @change=${() => this._setTypes(keys, on < keys.length)}
+      />${label}<span class="count">${count}</span>
+    </label>`;
+  }
+
+  private _renderTypeBox(choice: { key: string; label: string; count: number }) {
+    const ticked = (this._conditions.types ?? []).includes(choice.key);
+    return html`<label class="type-choice" data-type=${choice.key} title=${choice.key.startsWith('view:') ? choice.label : choice.key}>
+      <input type="checkbox" .checked=${ticked} @change=${(e: Event) => this._setTypes([choice.key], (e.target as HTMLInputElement).checked)} />${choice.label}<span
+        class="count"
+        >${choice.count}</span
+      >
+    </label>`;
+  }
+
+  /** *Show only*'s types: the model's, by part and the palette's groups — narrowed by *Filter types…* when it is there. */
+  private _renderTypes() {
+    if (!this._contents) return nothing;
+    const sections = typeSections(this._contents, this.filterFacts?.typeGroups?.() ?? []);
+    const all = sections.flatMap((s) => [...s.categories.flatMap((c) => c.types), ...s.types]);
+    const words = this._typeQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const keeps = (choice: TypeChoice, ...within: string[]) => {
+      const text = [choice.label, ...within].join('\n').toLowerCase();
+      return words.every((word) => text.includes(word));
+    };
+    const shown = sections
+      .map((section) => ({
+        ...section,
+        categories: section.categories
+          .map((category) => ({ ...category, types: category.types.filter((t) => keeps(t, category.label, section.label)) }))
+          .filter((category) => category.types.length > 0),
+        types: section.types.filter((t) => keeps(t, section.label)),
+      }))
+      .filter((section) => section.categories.length > 0 || section.types.length > 0);
+    const total = (types: readonly TypeChoice[]) => types.reduce((n, t) => n + t.count, 0);
+    return html`
+      ${all.length > TYPE_FILTER_FROM
+        ? html`<input
+            class="type-filter"
+            type="search"
+            placeholder="Filter types…"
+            aria-label="Filter types"
+            .value=${this._typeQuery}
+            @input=${(e: Event) => (this._typeQuery = (e.target as HTMLInputElement).value)}
+          />`
+        : nothing}
+      ${shown.length === 0 ? html`<div class="none">${all.length === 0 ? 'The model has nothing yet.' : 'No type matches.'}</div>` : nothing}
+      ${shown.map((section) => {
+        const types = [...section.categories.flatMap((c) => c.types), ...section.types];
+        return html`<div class="type-section" data-section=${section.id}>
+          ${this._renderGroupBox(types.map((t) => t.key), section.label, total(types), section.id)}
+          ${section.categories.map(
+            (category) => html`<div class="type-category">
+              ${this._renderGroupBox(category.types.map((t) => t.key), category.label, total(category.types), `category:${category.label}`)}
+              ${category.types.map((t) => this._renderTypeBox(t))}
+            </div>`,
+          )}
+          ${section.types.map((t) => this._renderTypeBox(t))}
+        </div>`;
+      })}
+    `;
+  }
+
+  /** A property condition's row: the property, the test, and the value *is* and *contains* ask for. */
+  private _renderCondition(condition: PropertyCondition, index: number, propertyIndex: ConceptPropertyIndex | undefined) {
+    const properties = propertyIndex?.properties ?? [];
+    const chosen = properties.find((p) => p.key === condition.property);
+    const values = chosen?.values ?? [];
+    return html`<div class="condition" data-index=${index}>
+      <select class="condition-property" aria-label="Property" @change=${(e: Event) => this._setCondition(index, { property: (e.target as HTMLSelectElement).value })}>
+        <option value="" ?selected=${!condition.property}>Choose a property…</option>
+        ${properties.map((p) => {
+          const title = p.customName !== undefined ? `Custom property: ${p.customName}` : p.iri;
+          return html`<option value=${p.key} ?selected=${p.key === condition.property} title=${title}>${p.label} (${p.count})</option>`;
+        })}
+      </select>
+      <select class="condition-test" aria-label="Test" ?disabled=${!condition.property} @change=${(e: Event) => this._setCondition(index, { test: (e.target as HTMLSelectElement).value as PropertyTest })}>
+        ${PROPERTY_TESTS.map((test) => html`<option value=${test.id} ?selected=${test.id === condition.test}>${test.label}</option>`)}
+      </select>
+      <button type="button" class="condition-remove" title="Remove this condition" aria-label="Remove this condition" @click=${() => this._removeCondition(index)}>×</button>
+      ${condition.property && condition.test === 'is'
+        ? html`<select class="condition-value" aria-label="Value" @change=${(e: Event) => this._setCondition(index, { value: (e.target as HTMLSelectElement).value })}>
+            <option value="" ?selected=${!condition.value}>${values.length > 0 ? 'Choose a value…' : 'No values'}</option>
+            ${values.map((v) => html`<option value=${v.value} ?selected=${v.value === condition.value}>${v.label} (${v.count})</option>`)}
+          </select>`
+        : nothing}
+      ${condition.property && condition.test === 'contains'
+        ? html`<input
+            class="condition-text"
+            type="text"
+            aria-label="Text"
+            placeholder="Words…"
+            .value=${condition.value ?? ''}
+            @input=${(e: Event) => this._setCondition(index, { value: (e.target as HTMLInputElement).value })}
+          />`
+        : nothing}
+    </div>`;
+  }
+
+  /** *Filter options*: where the words are looked for, *Show only*, *Properties*, then *Reset* and *Done*. */
+  private _renderOptions() {
+    const at = this._options;
+    if (!at) return nothing;
+    const conditions = this._conditions;
+    const index = this._propertyIndex();
+    return html`<div
+      class="filter-options"
+      role="dialog"
+      aria-label="Filter options"
+      style="left:${at.left}px;top:${at.top}px;width:${at.width}px;max-height:${at.maxHeight}px"
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        this._closeOptions(true);
+      }}
+    >
+      <h4>Look for the words in</h4>
+      <div class="look-in">
+        ${LOOK_IN.map((place) => {
+          const on = this._lookIn.has(place.id);
+          return html`<label data-look-in=${place.id}>
+            <input
+              type="checkbox"
+              .checked=${on}
+              ?disabled=${on && this._lookIn.size === 1}
+              @change=${(e: Event) => this._setLookIn(place.id, (e.target as HTMLInputElement).checked)}
+            />${place.label}
+          </label>`;
+        })}
+      </div>
+      <h4>Show only</h4>
+      <label data-condition="in-no-view" title="Elements and relationships no view holds">
+        <input
+          type="checkbox"
+          .checked=${conditions.inNoView === true}
+          @change=${(e: Event) => (this._conditions = { ...this._conditions, inNoView: (e.target as HTMLInputElement).checked })}
+        />In no view <span class="hint">elements and relationships</span>
+      </label>
+      <label data-condition="with-findings" title="What the Validation tab has a finding for">
+        <input
+          type="checkbox"
+          .checked=${conditions.withFindings === true}
+          @change=${(e: Event) => (this._conditions = { ...this._conditions, withFindings: (e.target as HTMLInputElement).checked })}
+        />With findings <span class="hint">in the Validation tab</span>
+      </label>
+      ${this._renderTypes()}
+      <h4>Properties</h4>
+      ${(conditions.properties ?? []).map((condition, i) => this._renderCondition(condition, i, index))}
+      ${this.filterFacts?.properties
+        ? html`<button type="button" class="add-condition" @click=${() => this._addCondition()}>+ Add a condition</button>`
+        : html`<div class="none">No properties to filter by.</div>`}
+      <footer>
+        <button type="button" class="reset" @click=${() => this._resetFilter()}>Reset</button>
+        <button type="button" class="done" @click=${() => this._closeOptions(true)}>Done</button>
+      </footer>
+    </div>`;
+  }
+
+  /** The filter's box, the funnel with how many conditions are in force, and the chips under them. */
+  private _renderFilter() {
+    const chips = activeConditions(this._conditions) ? conditionChips(this._conditions, this._chipNames()) : [];
+    const placeholder = filterPlaceholder(this._lookIn);
+    return html`
+      <div class="filter-row">
+        <input
+          class="filter-input"
+          type="search"
+          placeholder=${placeholder}
+          aria-label=${placeholder.replace(/…$/, '')}
+          .value=${this._filterQuery}
+          @input=${(e: Event) => (this._filterQuery = (e.target as HTMLInputElement).value)}
+        />
+        <button
+          type="button"
+          class="filter-options-btn ${chips.length > 0 ? 'active' : ''}"
+          title="Filter options"
+          aria-label=${chips.length > 0 ? `Filter options: ${chips.length} in force` : 'Filter options'}
+          aria-haspopup="dialog"
+          aria-expanded=${this._options ? 'true' : 'false'}
+          @click=${(e: Event) => this._toggleOptions(e)}
+        >
+          ${menuIcon('filter')}${chips.length > 0 ? html`<span class="badge">${chips.length}</span>` : nothing}
+        </button>
+      </div>
+      ${chips.length > 0
+        ? html`<div class="filter-chips">
+            ${chips.map(
+              (chip) => html`<span class="chip" data-chip=${chip.id} title=${chip.label}>
+                <span class="chip-text">${chip.label}</span>
+                <button type="button" class="chip-remove" aria-label="Remove: ${chip.label}" @click=${() => (this._conditions = withoutChip(this._conditions, chip.id))}>
+                  ×
+                </button>
+              </span>`,
+            )}
+            <button type="button" class="chips-clear" @click=${() => (this._conditions = {})}>Clear</button>
+          </div>`
+        : nothing}
+    `;
+  }
 
   /** A row's icon: an element's own picture when it has one, else its kind's mark. */
   private _renderIcon(node: TreeNode) {
@@ -1272,7 +2058,7 @@ export class ModelExplorer extends LitElement {
   }
 
   override render() {
-    const tree = filterTree(this._tree, this._filterQuery);
+    const tree = this._filtered();
     this._rowNodes.clear();
     // What the tree shows: by type when the model has no folders, whatever was picked.
     const folders = hasFolders(this._contents);
@@ -1296,18 +2082,13 @@ export class ModelExplorer extends LitElement {
             : grouping('folders', 'Folders', 'This model has no folders', true)}${grouping('types', 'Types', 'By kind and type')}
         </span>
       </div>
-      <input
-        class="filter-input"
-        type="search"
-        placeholder="Filter by name, type or IRI…"
-        .value=${this._filterQuery}
-        @input=${(e: Event) => (this._filterQuery = (e.target as HTMLInputElement).value)}
-      />
+      ${this._renderFilter()}
       <div class="tree-scroll">
         ${tree.length === 0
-          ? html`<div class="empty">${this._filterQuery ? 'Nothing matches.' : 'No model loaded.'}</div>`
+          ? html`<div class="empty">${this._filtering() ? 'Nothing matches.' : 'No model loaded.'}</div>`
           : html`<ul class="tree">${tree.map((n) => this._renderNode(n))}</ul>`}
       </div>
+      ${this._renderOptions()}
       ${this._menu
         ? html`<div class="menu" style="left:${this._menu.x}px;top:${this._menu.y}px" role="menu">
             ${actionsFor(this._menu.node, {

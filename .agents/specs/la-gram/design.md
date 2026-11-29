@@ -1114,6 +1114,22 @@ reads the whole model at first, when the metamodels or the class hierarchy
 change, and when a change touches more than 2 000 concepts. The RDF panel's
 counts and the Graph tab's types read the same.
 
+The tree's filter (Req 10.9, 10.18–10.21) is `filterTree` in `panels/tree-filter.ts`, which reads no store: the
+words, where they are looked for (`LookIn`), the conditions (`TreeConditions`), and the facts the conditions read
+(`TreeFilterFacts`). A concept's row carries its type's name (`typeLabel`), so that a word of the type finds it in
+the model's own folders too. The explorer asks its host for the facts (`filterFacts`): a type's kinds (the type
+closure), the concepts some view holds (`conceptsInViews`), the concepts' properties (`readConceptProperties`, both
+in `model-tree-facts.ts`) and the palette's groups. Each is read when a condition first needs it after the model is
+read again (`ModelExplorer.refresh` forgets them), never for the tree alone. `readConceptProperties` reads the model
+in one pass: a concept's properties are those the Properties tab lists — its `HIDDEN_FIELDS`, the type, the model,
+provenance, the way to each relationship and the relationship stated left out — each custom property by its name
+(the kernel's `customPropertiesOf`), each named by the kernel's `fieldName`, a link's value by the name of what it
+links to. `findings` is set wherever the canvas's violations are marked (`markViolations`, after each validation
+and each run of the model checks), and draws the tree again only while *With findings* is ticked. *Filter
+options* is the explorer's own panel, `position: fixed` beside the tree, level with the filter, under it when the
+window has no room; the conditions are the explorer's state, cleared when the model's IRI changes and by the
+search's `focusFilter(query)`.
+
 **Folders** (Req 10.10–10.12; key decisions 13, 14). `readFolders` (`model-queries.ts`)
 reads the model's `arch:Folder`s: a folder's name is its `schema:name`, else its
 label; its members are what says `dcterms:isPartOf` it together with the
@@ -4342,6 +4358,19 @@ dialog; the modules' section).
     person's way of reading the findings, as the Metamodels menu's choice is; la-gram-git, another browser and the
     workspace check everything, and the count keeps what is left out from going unnoticed. Decision confirmed on
     2026-11-29.
+60. **The tree's conditions are chips, from a panel beside the tree, of what the model has** (Req 10.18–10.21;
+    2026-11-29). *Filter options* lists the model's types with their counts, under the palette's groups, and the
+    properties its concepts have, as the Properties tab names them, with the values they have; each condition in
+    force is a chip under the box, and the funnel counts them. Why chips: a condition left in a menu is forgotten,
+    and the tree then looks as if the model had lost what it hides. Why only what the model has: a language's
+    catalogue of types is long, and a type or a property the model has none of filters nothing, while a count says
+    what ticking it will leave. Why beside the tree: the tree narrows in sight as a box is ticked, and a press in it
+    leaves the panel open. Why *has no value*: it is the completeness check — every application component without an
+    owner — that no other part of la-gram lists. Why a type keeps its kinds: a specialization is a kind of its type,
+    as the palette and the shapes treat it. Why the conditions are the model's and not remembered: they name its
+    types and properties; where the words are looked for is a way of reading, remembered in this browser as
+    *Folders* | *Types* is. Why la-gram's and not the kernel's: what it reads, the kernel exports — the contents, the
+    custom properties, the field names — and the workspace has a tree of its own. Decision confirmed on 2026-11-29.
 
 ## Running
 

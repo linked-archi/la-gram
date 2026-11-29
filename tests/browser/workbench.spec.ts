@@ -4469,3 +4469,76 @@ describe('search', () => {
     findings.push('search: the diagram by Ctrl+F — outlined, stepped, elsewhere counted — and the RDF panel’s text, highlighted, by case: ok');
   }, 120_000);
 });
+
+describe("the model tree's Filter options (Req 10.18–10.21)", () => {
+  it('narrows the tree beside it — types, in no view, findings, a property — said in chips; Esc and a press elsewhere close it', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+    await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const [m, v] = [app.session.modelIri, app.session.activeViewIri];
+      const make = (type: string, label: string, at?: { x: number; y: number }) => {
+        const iri = app.components.elementManager.createElement(am4 + type, m, { label }).value;
+        if (at) app.components.viewManager.addElementToView(v, iri, { ...at, width: 120, height: 55 });
+        return iri as string;
+      };
+      make('Service', 'Order service', { x: 100, y: 100 });
+      make('ApplicationComponent', 'Orders', { x: 400, y: 300 });
+      make('ApplicationComponent', 'Order archive');
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+    }, AM4);
+    const elements = () => page.locator('model-explorer .row[data-kind="element"] .label').allInnerTexts();
+    const chips = () => page.locator('model-explorer .chip .chip-text').allInnerTexts();
+    await until(async () => (await elements()).length === 3, 'the three elements in the tree');
+
+    const funnel = page.locator('model-explorer .filter-options-btn');
+    await funnel.click();
+    const panel = page.locator('model-explorer .filter-options');
+    await panel.waitFor({ state: 'visible' });
+    // Beside the tree, which stays in sight as it narrows.
+    const tree = (await page.locator('model-explorer').boundingBox())!;
+    expect((await panel.boundingBox())!.x).toBeGreaterThanOrEqual(tree.x + tree.width);
+
+    await panel.locator('[data-condition="in-no-view"] input').click();
+    await until(async () => JSON.stringify(await elements()) === JSON.stringify(['Order archive']), 'what no view holds');
+    await panel.locator(`[data-type="${AM4}ApplicationComponent"] input`).click();
+    expect(await chips()).toEqual(['In no view', 'Application Component']);
+    expect(await funnel.locator('.badge').innerText()).toBe('2');
+    // A chip's ×, the options open: the tree is used, they stay.
+    await page.locator('model-explorer .chip[data-chip="in-no-view"] .chip-remove').click();
+    await until(async () => JSON.stringify(await elements()) === JSON.stringify(['Order archive', 'Orders']), 'the application components');
+    expect(await panel.isVisible()).toBe(true);
+
+    // A property: the name, by its words.
+    await panel.locator('.add-condition').click();
+    await panel.locator('.condition-property').selectOption('http://www.w3.org/2004/02/skos/core#prefLabel');
+    await panel.locator('.condition-test').selectOption('contains');
+    await panel.locator('.condition-text').fill('archive');
+    await until(async () => JSON.stringify(await elements()) === JSON.stringify(['Order archive']), 'the name holding "archive"');
+    expect(await chips()).toEqual(['Application Component', 'Name contains “archive”']);
+
+    // With findings: what the Validation tab has findings for, as validation reports them.
+    await page.locator('model-explorer .chips-clear').click();
+    await panel.locator('[data-condition="with-findings"] input').click();
+    await until(async () => (await page.locator('model-explorer .row[data-kind="element"]').count()) > 0, 'concepts with findings');
+    const flagged = await page.evaluate(() => {
+      const explorer = document.querySelector('model-explorer') as any;
+      const rows = [...explorer.shadowRoot.querySelectorAll('.row[data-iri]')].filter((r: any) => r.dataset.kind !== 'model' && r.dataset.kind !== 'folder');
+      return rows.every((r: any) => explorer.findings.has(r.dataset.iri));
+    });
+    expect(flagged).toBe(true);
+    await session.screenshot('workbench-tree-filter-options');
+
+    // Esc closes it, the focus back on the funnel; opened again, a press on the canvas closes it.
+    await panel.locator('[data-look-in="names"] input').focus();
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
+    await until(async () => funnel.evaluate((b) => b.matches(':focus')), 'the focus back on the funnel');
+    await funnel.click();
+    await panel.waitFor({ state: 'visible' });
+    await page.locator('.la-diagram-host').click({ position: { x: 600, y: 40 } });
+    await panel.waitFor({ state: 'detached' });
+    findings.push('tree filter options: beside the tree, in no view, types, a property, findings, chips, Esc: ok');
+  }, 120_000);
+});

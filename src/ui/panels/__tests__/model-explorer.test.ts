@@ -15,6 +15,7 @@ import {
 } from '../model-explorer.js';
 import { EventBus } from '../../event-bus.js';
 import { modelFolderOf } from '@linked-archi/kernel/model-manager/folders.js';
+import { customPropertyKey } from '../tree-filter.js';
 
 const M = 'urn:m';
 const contents = (): ModelContents => ({
@@ -744,5 +745,227 @@ describe('<model-explorer>', () => {
     el.activeViewIri = 'urn:another-view';
     await el.updateComplete;
     expect(provider).not.toHaveBeenCalled();
+  });
+
+  describe('Filter options (Req 10.18–10.21)', () => {
+    const OWNER = customPropertyKey('Owner');
+    const $ = <T extends Element = HTMLElement>(el: ModelExplorer, selector: string) => el.shadowRoot!.querySelector<T>(selector);
+    const options = async (el: ModelExplorer) => {
+      $<HTMLButtonElement>(el, '.filter-options-btn')!.click();
+      await el.updateComplete;
+      return $(el, '.filter-options')!;
+    };
+    const tick = async (el: ModelExplorer, selector: string) => {
+      $<HTMLInputElement>(el, `.filter-options ${selector} input`)!.click();
+      await el.updateComplete;
+    };
+    const chips = (el: ModelExplorer) => [...el.shadowRoot!.querySelectorAll('.chip .chip-text')].map((c) => c.textContent!.trim());
+    const choose = async (el: ModelExplorer, select: HTMLSelectElement, value: string) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      await el.updateComplete;
+    };
+
+    it('opens under the funnel as a dialog; Done, Esc and a press outside close it, the first two focusing the funnel', async () => {
+      const el = await mount();
+      const funnel = $<HTMLButtonElement>(el, '.filter-options-btn')!;
+      expect(funnel.getAttribute('aria-expanded')).toBe('false');
+      const panel = await options(el);
+      expect(panel.getAttribute('role')).toBe('dialog');
+      expect(funnel.getAttribute('aria-expanded')).toBe('true');
+      // The first choice has the focus.
+      expect(el.shadowRoot!.activeElement).toBe(panel.querySelector('input'));
+      $<HTMLButtonElement>(el, '.filter-options .done')!.click();
+      await el.updateComplete;
+      await el.updateComplete;
+      expect($(el, '.filter-options')).toBeNull();
+      expect(el.shadowRoot!.activeElement).toBe(funnel);
+
+      (await options(el)).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect($(el, '.filter-options')).toBeNull();
+
+      // It stays open while the tree is used — a row pressed, a chip taken away — and closes on a press elsewhere.
+      await options(el);
+      row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect($(el, '.filter-options')).not.toBeNull();
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await el.updateComplete;
+      expect($(el, '.filter-options')).toBeNull();
+    });
+
+    it('looks for the words where ticked, says so in the placeholder, remembers it, and never nowhere (Req 10.18)', async () => {
+      const el = await mount();
+      const input = $<HTMLInputElement>(el, '.filter-input')!;
+      expect(input.placeholder).toBe('Filter by name, type or IRI…');
+      await options(el);
+      await tick(el, '[data-look-in="types"]');
+      expect(input.placeholder).toBe('Filter by name or IRI…');
+      expect(remembered.get('la-gram:explorer-filter-in')).toBe('names,iris');
+      // "component" is only in a type's name.
+      input.value = 'component';
+      input.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      await tick(el, '[data-look-in="names"]');
+      expect($<HTMLInputElement>(el, '[data-look-in="iris"] input')!.disabled).toBe(true);
+      // Reset: where they are looked for by default.
+      $<HTMLButtonElement>(el, '.filter-options .reset')!.click();
+      await el.updateComplete;
+      expect(input.placeholder).toBe('Filter by name, type or IRI…');
+      expect(row(el, `${M}/element/a`)).not.toBeNull();
+      // Opened again, as last chosen.
+      remembered.set('la-gram:explorer-filter-in', 'names,definitions');
+      const again = await mount();
+      expect($<HTMLInputElement>(again, '.filter-input')!.placeholder).toBe('Filter by name or definition…');
+    });
+
+    it('shows only the types ticked, says so with a chip and a count, and takes one away with × or all with Clear (Req 10.19, 10.21)', async () => {
+      const el = await mount();
+      el.filterFacts = { typeGroups: () => [{ category: 'Business', elements: [{ iri: 'urn:t#Actor' }] }] };
+      await options(el);
+      // The model's types, under the palette's groups, each with its count.
+      expect($(el, '[data-type="urn:t#Actor"]')!.textContent).toContain('Business Actor');
+      expect($(el, '[data-type="urn:t#Actor"] .count')!.textContent).toBe('1');
+      expect($(el, '[data-type="urn:t#AppComponent"] .count')!.textContent).toBe('2');
+      await tick(el, '[data-type="urn:t#Actor"]');
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      expect(row(el, `${M}/view/1`)).toBeNull();
+      await tick(el, '[data-type="view:catalog"]');
+      expect(row(el, `${M}/view/2`)).not.toBeNull();
+      expect(chips(el)).toEqual(['Business Actor', 'Catalog views']);
+      expect($(el, '.filter-options-btn .badge')!.textContent).toBe('2');
+      expect($(el, '.filter-options-btn')!.getAttribute('aria-label')).toBe('Filter options: 2 in force');
+      // Elements, ticked: all its types; half ticked while some are.
+      const elements = $<HTMLInputElement>(el, '[data-group="elements"] input')!;
+      expect(elements.indeterminate).toBe(true);
+      await tick(el, '[data-group="elements"]');
+      expect(row(el, `${M}/element/a`)).not.toBeNull();
+      expect(elements.checked).toBe(true);
+      $<HTMLButtonElement>(el, '[data-chip="type:view:catalog"] .chip-remove')!.click();
+      await el.updateComplete;
+      expect(row(el, `${M}/view/2`)).toBeNull();
+      $<HTMLButtonElement>(el, '.chips-clear')!.click();
+      await el.updateComplete;
+      expect(chips(el)).toEqual([]);
+      expect(row(el, `${M}/view/2`)).not.toBeNull();
+    });
+
+    it('unfolds the Relationships group, folded at first, while the filter keeps any', async () => {
+      const el = await mount();
+      expect(row(el, `${M}/rel/1`)).toBeNull();
+      el.filterConditions = { types: ['urn:t#Serving'] };
+      await el.updateComplete;
+      expect(row(el, `${M}/rel/1`)).not.toBeNull();
+      el.filterConditions = {};
+      await el.updateComplete;
+      expect(row(el, `${M}/rel/1`)).toBeNull();
+    });
+
+    it('In no view and With findings, as the host reads them (Req 10.19)', async () => {
+      const el = await mount();
+      const inViews = vi.fn(() => new Set([`${M}/element/a`, `${M}/rel/1`]));
+      el.filterFacts = { inViews };
+      el.findings = new Set([`${M}/element/b`, `${M}/view/2`]);
+      await options(el);
+      expect(inViews).not.toHaveBeenCalled();
+      await tick(el, '[data-condition="in-no-view"]');
+      expect(row(el, `${M}/element/b`)).not.toBeNull();
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      // Views are not what it is about.
+      expect(row(el, `${M}/view/1`)).toBeNull();
+      await tick(el, '[data-condition="with-findings"]');
+      expect(row(el, `${M}/element/b`)).not.toBeNull();
+      expect(row(el, `${M}/element/c`)).toBeNull();
+      // Read once for each time the model is.
+      expect(inViews).toHaveBeenCalledTimes(1);
+      // New findings show at once.
+      el.findings = new Set([`${M}/element/c`]);
+      await el.updateComplete;
+      expect(row(el, `${M}/element/b`)).toBeNull();
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(chips(el)).toEqual(['In no view', 'With findings']);
+    });
+
+    it('a property condition: its property, its test, its value, said in a chip (Req 10.20)', async () => {
+      const el = await mount();
+      const values = new Map([
+        [`${M}/element/a`, new Map([[OWNER, [{ value: 'Shop team', label: 'Shop team' }]]])],
+        [`${M}/element/b`, new Map([[OWNER, [{ value: 'Platform team', label: 'Platform team' }]]])],
+      ]);
+      const read = vi.fn(() => ({
+        properties: [
+          {
+            key: OWNER,
+            label: 'Owner',
+            iri: 'https://schema.org/additionalProperty',
+            customName: 'Owner',
+            count: 2,
+            values: [
+              { value: 'Platform team', label: 'Platform team', count: 1 },
+              { value: 'Shop team', label: 'Shop team', count: 1 },
+            ],
+          },
+        ],
+        valuesOf: (iri: string) => values.get(iri),
+      }));
+      el.filterFacts = { properties: read };
+      await options(el);
+      $<HTMLButtonElement>(el, '.filter-options .add-condition')!.click();
+      await el.updateComplete;
+      // Said in part, it narrows nothing.
+      expect(chips(el)).toEqual([]);
+      const property = $<HTMLSelectElement>(el, '.condition-property')!;
+      expect([...property.options].map((o) => o.textContent!.trim())).toEqual(['Choose a property…', 'Owner (2)']);
+      await choose(el, property, OWNER);
+      expect(chips(el)).toEqual(['Owner has a value']);
+      expect(row(el, `${M}/element/c`)).toBeNull();
+      await choose(el, $<HTMLSelectElement>(el, '.condition-test')!, 'none');
+      expect(chips(el)).toEqual(['Owner has no value']);
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      await choose(el, $<HTMLSelectElement>(el, '.condition-test')!, 'is');
+      const value = $<HTMLSelectElement>(el, '.condition-value')!;
+      expect([...value.options].map((o) => o.textContent!.trim())).toEqual(['Choose a value…', 'Platform team (1)', 'Shop team (1)']);
+      await choose(el, value, 'Shop team');
+      expect(chips(el)).toEqual(['Owner is Shop team']);
+      expect(row(el, `${M}/element/a`)).not.toBeNull();
+      expect(row(el, `${M}/element/b`)).toBeNull();
+      await choose(el, $<HTMLSelectElement>(el, '.condition-test')!, 'contains');
+      const text = $<HTMLInputElement>(el, '.condition-text')!;
+      text.value = 'team';
+      text.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+      expect(chips(el)).toEqual(['Owner contains “team”']);
+      expect(row(el, `${M}/element/b`)).not.toBeNull();
+      // The properties are read once for each time the model is.
+      expect(read).toHaveBeenCalledTimes(1);
+      $<HTMLButtonElement>(el, '.condition-remove')!.click();
+      await el.updateComplete;
+      expect(chips(el)).toEqual([]);
+      expect($(el, '.condition')).toBeNull();
+    });
+
+    it("keeps the conditions until another model is opened — or the diagram's search hands over its words (Req 10.21)", async () => {
+      let model = contents();
+      const el = await mount(() => model);
+      el.filterConditions = { types: ['urn:t#Actor'] };
+      el.refresh();
+      await el.updateComplete;
+      expect(chips(el)).toEqual(['Business Actor']);
+      model = { ...contents(), model: { iri: 'urn:another', label: 'Another' } };
+      el.refresh();
+      await el.updateComplete;
+      expect(chips(el)).toEqual([]);
+      el.filterConditions = { types: ['urn:t#Actor'] };
+      await el.focusFilter();
+      expect(el.filterConditions.types).toEqual(['urn:t#Actor']);
+      await el.focusFilter('web');
+      expect(el.filterConditions).toEqual({});
+      expect(el.filterQuery).toBe('web');
+    });
   });
 });

@@ -197,6 +197,7 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] Model → Views / Elements by type / Relationships by type / Unclassified; placed markers — *model-explorer.test*
 - [x] Context menus per kind; filter; reveal on canvas selection; drag to place — *workbench.spec*
 - [x] The filter by every word, in a row's name, the type or folder it is in, or its IRI — the IRI's last part, the whole IRI pasted (Req 10.9; 2026-11-29) — *model-explorer.test*
+- [x] *Filter options* beside the tree: where the words are looked for (definitions and property values too), remembered per browser; *Show only* — *In no view*, *With findings*, the model's types with their counts under the palette's groups, a type keeping its kinds; property conditions (*has a value*, *is*, *contains*, *has no value*); chips with × and *Clear*, the funnel's count; cleared for another model and by the search's hand-off; *Relationships* unfolded while the filter keeps any (Req 10.18–10.21, 10.12; key design decision 60; 2026-11-29) — *tree-filter.test, model-explorer.test, model-tree-facts.test, workbench.spec*
 - [x] A view deleted with everything it drew, its placements' and lines' own styles and label expressions included; its concepts stay (Req 10.8) — *view-manager.test, iri-layout.test*
 - [x] A model's own folders (`arch:Folder`, made here or brought over by the converters) in the three groups, each kind its own: a group's folders first — nested, folded, by name, with their counts — then what none holds, by type; a top *Elements*/*Relationships*/*Views* folder is its group, any other folder under the groups of what it holds (no tool's folder names known); a converter's folder for the model itself left out; filter and reveal reach into folded folders (Req 10.10, 10.12) — *model-explorer.test, converter-models.test*
 - [x] Folders kept in step by `ModelContentsIndex`, read again only after a change that touches one (Req 10.10) — *model-contents-index.test*
@@ -491,6 +492,10 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Known limitations
+- The model tree's *Filter options* (Req 10.18–10.21): a property condition, or definitions and property values
+  looked in, reads every concept's properties again after each change to the model, in one pass; on a model of
+  many thousands of concepts an edit then takes longer while one is in force. *Show only* lists the types the
+  model has: a type ticked whose last concept goes stays ticked, as a chip, until taken away there.
 - A relationship's multiplicity (Req 4.24) is drawn where it is computed to fall, not moved by hand, and is not
   kept clear of a name anchored at the same end (Req 3.15) or of another line's text.
 - View references (Req 3.23): deleting a view is undone, with the references and the relationships that went with
@@ -569,6 +574,25 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — The model tree's Filter options: types, properties, in no view, findings
+
+- **Filter options** (Req 10.18–10.21; key design decision 60). A funnel beside *Filter by name, type or IRI…* opens
+  a panel beside the tree, which stays in sight and narrows as choices are made. *Look for the words in*: names,
+  types and folders, IRIs by default, definitions and property values when ticked — the placeholder names them,
+  remembered in this browser (`la-gram:explorer-filter-in`). *Show only*: *In no view* (the elements and
+  relationships no view holds), *With findings* (what the Validation tab lists, the model checks' too), and the
+  model's types with their counts — element types under the palette's groups, relationship types, the kinds of view,
+  unclassified types — a type keeping its specializations, a group's box ticking all its types. *Properties*: any
+  property the model's concepts have, as the Properties tab names it, with *has a value*, *is* one of its values,
+  *contains* words or *has no value*: Application Component and *Owner has no value* lists the components without
+  an owner. Each condition is a chip under the box with ×, and *Clear*; the funnel counts them. Another model, or
+  the search's *N more in other views*, clears them. What they read of the model is read when one first needs it.
+  The tree's rows now carry their type's name, so a word of the type finds a concept in the model's own folders too,
+  and *Relationships* and *Derived relationships* start folded rather than folded by hand, so the filter shows what
+  it keeps in them. The guide's *Filter options* has a screenshot of its own; the workbench and Validation
+  screenshots show the funnel and *Advice…*. *tree-filter.test, model-explorer.test, model-tree-facts.test,
+  workbench.spec*
 
 ### 2026-11-29 — The model tree's filter: every word, and IRIs
 

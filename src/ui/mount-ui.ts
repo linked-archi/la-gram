@@ -133,6 +133,7 @@ import { textsMatch, type CanvasSearchState } from './canvas/canvas-search.js';
 import './panels/property-panel.js';
 import { fieldName } from './panels/property-panel.js';
 import { hasFolders } from './panels/model-explorer.js';
+import { conceptsInViews, readConceptProperties } from './model-tree-facts.js';
 import './panels/validation-panel.js';
 import './panels/sparql-editor.js';
 import './views/catalog-view.js';
@@ -881,6 +882,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   modelExplorer.pictureProvider = (iri) => pictureOf(store, iri, app.activePresentationContext());
   modelExplorer.eventBus = eventBus;
   modelExplorer.activeViewIri = session.activeViewIri;
+  // What the filter's conditions read of the model beyond the tree's rows (Req 10.19–10.20): a type ticked keeps its
+  // kinds, by the loaded metamodels' hierarchy; *Show only* lists element types as the palette groups them.
+  modelExplorer.filterFacts = {
+    kindsOf: (typeIri) => closure(typeIri),
+    inViews: () => conceptsInViews(store),
+    properties: (concepts) => readConceptProperties(store, concepts, propertyPanel.nameOf),
+    typeGroups: () => currentPalette.elementGroups,
+  };
 
   // ── Selection routing ────────────────────────────────────────────────
   /**
@@ -3250,6 +3259,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const markViolations = (): void => {
     const violations = new Set(validationPanel.allResults.filter((r) => r.severity === 'Violation').map((r) => r.focusNode.value));
     eachCanvas((canvas) => canvas.setMarkers(VIOLATION_MARKER, violations));
+    // Every finding, of any severity and the model checks' too: what the tree's *With findings* keeps (Req 10.19).
+    modelExplorer.findings = new Set(validationPanel.allResults.map((r) => r.focusNode.value));
   };
   /**
    * Run the model checks on request (Requirement 12.2) and list their findings

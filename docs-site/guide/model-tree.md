@@ -1,6 +1,6 @@
 ---
 title: Model tree and folders
-description: The model tree in la-gram, its groups, filter and menus, the model's own folders, making views and elements in them, and moving views, elements and relationships into them.
+description: The model tree in la-gram, its groups, filter and filter options, menus, the model's own folders, making views and elements in them, and moving concepts into them.
 ---
 # Model tree and folders
 
@@ -17,7 +17,8 @@ draws: its views, its elements and its relationships. ☰ *Model* in the toolbar
 | Unclassified | concepts whose types no loaded metamodel defines: an unloaded language's, or a file's own; shown only when there are some |
 | Derived relationships | relationships a derivation rule concluded and the model does not state, under *Valid* and *Potential*; shown only when the model's file brings some (see [Derived relationships](#derived-relationships)) |
 
-The groups and the types fold; a folded group keeps its count.
+The groups and the types fold; a folded group keeps its count. *Relationships* and *Derived relationships*
+start folded, and unfold while the [filter](#filter) keeps any of what they hold.
 
 1. Open the example model. *Elements* lists **Application Component** (2), **Business Actor** (2),
    **Node** (1), **Process** (1) and **Service** (4).
@@ -45,12 +46,12 @@ folders, opens in its folders. To keep an Archi model's folders, export it from 
 ## Filter {#filter}
 
 *Filter by name, type or IRI…*, under the header, keeps the rows that hold every word you type, in folded
-folders too: each word in the row's name, in the type or folder it is in, or in its IRI. In an IRI a word is
-looked for in its last part, after the last `/` or `#` — `m:web-shop`'s is `web-shop` — so that a word of
-the model's namespace does not find every concept; a word with `/`, `#` or `:` in it, an IRI pasted, is
-looked for in the whole IRI. A type or a folder whose own name holds every word keeps all that is in it.
-*Nothing matches.* says when nothing does. ++ctrl+f++ (++cmd+f++ on a Mac) in the tree
-puts the cursor in it, and the diagram's [search](canvas.md#search) sets it with *N more in other views*.
+folders too: each word in the row's name, in its type or the type or folder it is in, or in its IRI. In an
+IRI a word is looked for in its last part, after the last `/` or `#` — `m:web-shop`'s is `web-shop` — so
+that a word of the model's namespace does not find every concept; a word with `/`, `#` or `:` in it, an IRI
+pasted, is looked for in the whole IRI. A type or a folder whose own name holds every word keeps all that
+is in it. *Nothing matches.* says when nothing does. ++ctrl+f++ (++cmd+f++ on a Mac) in the tree puts the
+cursor in it, and the diagram's [search](canvas.md#search) sets it with *N more in other views*.
 
 1. Type "pay" in *Filter by name, type or IRI…*. Under *Elements*, the tree shows "Payments" and "Card
    payment" only.
@@ -58,6 +59,47 @@ puts the cursor in it, and the diagram's [search](canvas.md#search) sets it with
 3. Type "serving hosting": under *Relationships*, the two Serving relationships from "Hosting".
 4. Type "web-shop": "Web shop", and the five relationships whose IRI has it, such as
    `m:card-payment-serves-web-shop`.
+
+### Filter options {#filter-options}
+
+The funnel beside the box, *Filter options*, opens a panel beside the tree: where the words are looked
+for, and conditions every concept shown meets. The tree stays in sight, and narrows as you choose. *Done*,
+++esc++ or a click outside the tree closes the panel; the conditions stay.
+
+<figure markdown="span">
+  ![The model tree with Filter options open beside it: Look for the words in, with Names, Types and folders and IRIs ticked; Show only, with In no view ticked, then the model's types under Elements, Relationships and Views, each with its count; Properties with + Add a condition; Reset and Done. The tree shows Shop server, Hosting and their five relationships; under the filter box, the chip In no view and Clear, and the funnel's count, 1.](../assets/screenshots/guide/model-tree/filter-options.png)
+  <figcaption>What no view holds: the Shop server, Hosting, and the relationships around them.</figcaption>
+</figure>
+
+| Part | Values |
+|---|---|
+| *Look for the words in* | *Names*, *Types and folders* and *IRIs*, **ticked**; *Definitions* and *Property values*, **unticked**. *Types and folders* is the concept's type, a view's kind, and the groups and folders it is in; *Property values*, its other properties' values, a link's by the name of what it links to. One stays ticked. The box's text names them, *Filter by name, type, IRI or definition…*, and the choice is remembered in this browser |
+| *Show only* › *In no view* | **unticked**; ticked, the elements and relationships no view holds, those whose [*Appears in views*](properties.md#appears-in-views) lists none |
+| *Show only* › *With findings* | **unticked**; ticked, what the [Validation tab](validation.md) has a finding for, of any severity, the model checks' once they have run |
+| *Show only*, the types | the model's types, each with how many of its concepts are of it: element types under the palette's groups, then relationship types, *Diagram views*, *Catalog views* and *Matrix views*, and the types of unclassified concepts. **None ticked**: every type. A type ticked keeps its specializations too; a group's box ticks every type in it, and is half ticked while some are. A list of more than ten types has *Filter types…* over it |
+| *Properties* | **none**; *+ Add a condition* adds one. Its property, at *Choose a property…*, is one the model's concepts have, named as the [Properties tab](properties.md#properties-tab) names it, with how many have it — *Name* and *Definition* always. Its test: **has a value**, *is* one of the values they have (with how many have it), *contains* the words typed, or *has no value*. × takes it away |
+| *Reset* | takes every condition away, and looks for the words in names, types and folders, and IRIs again |
+
+A concept is shown when it holds every word typed and meets every condition: one of the types ticked, in
+no view, with findings, and each property condition. Each condition in force is a chip under the box —
+*In no view*, *Application Component*, *Owner has no value* — with × to take it away, and *Clear* takes
+them all; the funnel says how many. The conditions are the open model's: opening another clears them, and
+so does the diagram's *N more in other views*, which shows in the tree what the search counted.
+
+1. Click the funnel beside *Filter by name, type or IRI…*, and tick *In no view*: the tree keeps "Shop
+   server", "Hosting", and the five relationships from them.
+2. Tick **Service**, under *Common Domain*: "Hosting" alone, with the chips *In no view* and *Service*.
+3. Choose *Clear*, then tick *With findings*: "Gift wrapping", "Hosting", "Payments" and "Web shop", what
+   the Validation tab lists.
+
+With a property:
+
+1. Select "Web shop", and add *Owner* "Shop team" with [*+ Add property*](properties.md#properties-tab).
+2. In *Filter options*, choose *Reset*, tick **Application Component**, then choose *+ Add a condition*,
+   *Owner* and *has no value*: "Payments" alone, the component without an owner.
+3. Choose *is* and **Shop team**: "Web shop".
+4. Choose *Reset*, tick *Property values* under *Look for the words in*, and type "team" in the box: "Web
+   shop", whose owner is the Shop team, "Shop team", and its two Association relationships.
 
 ## Select and open {#select-and-open}
 

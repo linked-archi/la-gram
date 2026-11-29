@@ -662,7 +662,7 @@ across a row.
 | ↓ or ++enter++ | the next match; after the last, the first |
 | ↑ or ++shift+enter++ | the previous match |
 | *Select all* | selects every match, to move, align or style them together; the bar stays open |
-| *4 more in other views* | shown when the model has elements or relationships that match but are not in this view: opens the [model tree](model-tree.md#filter), filtered by the same text |
+| *4 more in other views* | shown when the model has elements or relationships that match but are not in this view: opens the [model tree](model-tree.md#filter), filtered by the same text, its [conditions](model-tree.md#filter-options) cleared |
 | × or ++esc++ | closes the bar; the outlines go, the selection stays |
 
 The search follows the diagram: after an edit, an undo, a collaborator's change or another view, it

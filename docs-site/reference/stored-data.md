@@ -92,6 +92,7 @@ Each is off until you switch it on.
 | `la-gram:property-list-iris` | whether the Properties tab shows each property's prefixed name under its name ([*Show IRIs*](../guide/properties.md#filter)): `true` once switched on | **off** |
 | `la-gram:suggest-outside` | whether [*Suggested for ‹type›*](../guide/properties.md#suggested) lists properties from vocabularies that are not loaded, used on other types: `false` once switched off, `true` once switched on again | **on** |
 | `la-gram:explorer-grouping` | the model tree by `folders` or by `types` | **`folders`** |
+| `la-gram:explorer-filter-in` | where the model tree's filter looks for the words ([*Look for the words in*](../guide/model-tree.md#filter-options)): `names`, `types`, `iris`, `definitions`, `values`, comma-separated | **`names,types,iris`** |
 | `la-gram:rdf-scope` | the RDF panel's scope | **View** |
 | `la-gram:validation-scope` | the Validation tab's scope | **View** |
 | `la-gram:graph-depth`, `la-gram:graph-layout`, `la-gram:graph-query-form` | the Graph tab's depth, layout and query form | **2**, **Force**, **SELECT** |

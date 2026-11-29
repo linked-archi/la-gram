@@ -9,7 +9,7 @@ waits for it. The *Validation* tab, under the canvas, lists what it finds, and i
 violations. Violations are marked on the canvas too.
 
 <figure markdown="span">
-  ![The Validation tab for the example's diagram: 1 warning(s), 2 info(s), and the button 1 more in the model; under Warnings, Gift wrapping, a Service, is not realized by anything, from ServiceWithoutRealizationShape; under Info, Payments, an Application Component, is deployed on only one node or device, Shop server.](../assets/screenshots/guide/validation/validation-tab.png)
+  ![The Validation tab for the example's diagram: Model checks and Advice… beside its title, 1 warning(s), 2 info(s), and the button 1 more in the model; under Warnings, Gift wrapping, a Service, is not realized by anything, from ServiceWithoutRealizationShape, with Switch off… beside it; under Info, Payments, an Application Component, is deployed on only one node or device, Shop server.](../assets/screenshots/guide/validation/validation-tab.png)
   <figcaption>The example's findings: the planted warning on "Gift wrapping", and the first of two Info findings in the view.</figcaption>
 </figure>
 

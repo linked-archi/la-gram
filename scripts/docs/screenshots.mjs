@@ -19,7 +19,7 @@
  *
  * Chrome is the system's (channel "chrome"), or the one LA_GRAM_CHROME names.
  *
- * Exit 0 when all eight are written; 1 when a shot fails (a wait timed out, the
+ * Exit 0 when all nine are written; 1 when a shot fails (a wait timed out, the
  * page threw) or a file cannot be written; 2 when the build, the model or
  * Chrome is missing.
  */
@@ -322,6 +322,23 @@ const SHOTS = [
         'headed "Loaded", with at least one more',
       );
       return clipOf(shot, page, ['app-toolbar button[data-menu="metamodels"]', 'app-toolbar .dropdown'], 24);
+    },
+  },
+  {
+    file: 'guide/model-tree/filter-options.png',
+    async take(shot, page) {
+      await click(shot, page, 'model-explorer .filter-options-btn');
+      await waitFor(shot, page.locator('model-explorer .filter-options'), 'model-explorer .filter-options');
+      await click(shot, page, 'model-explorer .filter-options [data-condition="in-no-view"] input');
+      // What no view holds: the Shop server and Hosting, and the relationships from them.
+      await waitForText(
+        shot,
+        page.locator('model-explorer .row[data-kind="element"] .label'),
+        'model-explorer .row[data-kind="element"] .label',
+        (t) => t.length === 2 && t.includes('Shop server') && t.includes('Hosting'),
+        'to be Shop server and Hosting',
+      );
+      return clipOf(shot, page, ['model-explorer', 'model-explorer .filter-options'], 0);
     },
   },
 ];

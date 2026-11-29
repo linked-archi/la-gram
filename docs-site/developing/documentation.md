@@ -159,15 +159,16 @@ leaves the committed ones as they were. The PNGs are committed: CI has no Chrome
 ```console
 $ npm run build:web && npm run docs:screenshots
 …
-docs-site/assets/screenshots/guide/index/workbench.png  425 KiB
+docs-site/assets/screenshots/guide/index/workbench.png  427 KiB
 docs-site/assets/screenshots/guide/canvas/context-pad.png  12 KiB
 docs-site/assets/screenshots/guide/appearance/appearance-tab.png  95 KiB
-docs-site/assets/screenshots/guide/validation/validation-tab.png  86 KiB
+docs-site/assets/screenshots/guide/validation/validation-tab.png  89 KiB
 docs-site/assets/screenshots/guide/sparql/questions-menu.png  83 KiB
 docs-site/assets/screenshots/guide/graph/graph-tab.png  112 KiB
 docs-site/assets/screenshots/guide/rdf-panel/rdf-panel.png  388 KiB
 docs-site/assets/screenshots/guide/metamodels/metamodels-menu.png  146 KiB
-8 screenshots, 1.32 MiB, at 1600×1000 × 2
+docs-site/assets/screenshots/guide/model-tree/filter-options.png  205 KiB
+9 screenshots, 1.52 MiB, at 1600×1000 × 2
 $ LA_GRAM_CHROME=/tmp/la-gram-docs-nowhere/chrome npm run docs:screenshots
 …
 Install Google Chrome, or set LA_GRAM_CHROME to the path of a Chrome or Chromium executable.
