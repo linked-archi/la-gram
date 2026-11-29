@@ -459,8 +459,8 @@ the element at the other end; both are links that select them. For a relationshi
 first. The count on the tab is the number of relationships.
 
 1. Select "Web shop", and open *Analysis*.
-2. It reads → **Realization** "Online ordering", ← **Association** "Shop team" and ← **Serving** "Card
-   payment".
+2. It reads → **Realization** "Online ordering", ← **Association** "Shop team", ← **Realization** "Shop
+   server", ← **Serving** "Hosting" and ← **Serving** "Card payment".
 3. Click "Online ordering": it is selected.
 
 ## Appears in views {#appears-in-views}

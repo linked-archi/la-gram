@@ -10,7 +10,7 @@ published on [meta.linked.archi](https://meta.linked.archi/), so a language la-g
 the same as ArchiMate. ArchiMate 4.0 is loaded when la-gram starts; the *Metamodels* menu changes that.
 
 <figure markdown="span">
-  ![The Metamodels menu open: under Loaded, a tick before ArchiMate 4.0 Metamodel with unload beside it; under it the catalogue's sections, Modelling languages with ArchiMate 3.2, ArchiMate 4.0 marked loaded, Basic, BPMN and C4 Model, then Frameworks.](../assets/screenshots/guide/metamodels/metamodels-menu.png)
+  ![The Metamodels menu open: under Loaded, a tick before ArchiMate 4.0 Metamodel with unload beside it; under it the catalogue's sections, Modelling languages from ArchiMate 3.2 and ArchiMate 4.0, marked loaded, to UML 2.5.1, each with switch to and add, then Frameworks from 4+1 View Model to TOGAF.](../assets/screenshots/guide/metamodels/metamodels-menu.png)
   <figcaption>The Metamodels menu: what is loaded, then the catalogue by section.</figcaption>
 </figure>
 

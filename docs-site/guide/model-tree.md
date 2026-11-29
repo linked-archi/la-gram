@@ -20,9 +20,9 @@ draws: its views, its elements and its relationships. ☰ *Model* in the toolbar
 The groups and the types fold; a folded group keeps its count.
 
 1. Open the example model. *Elements* lists **Application Component** (2), **Business Actor** (2),
-   **Process** (1) and **Service** (3).
-2. Unfold *Relationships*: **Serving** lists "Card payment → Web shop", "Gift wrapping → Customer" and
-   "Online ordering → Place order".
+   **Node** (1), **Process** (1) and **Service** (4).
+2. Unfold *Relationships*: **Serving** lists "Card payment → Web shop", "Gift wrapping → Customer",
+   "Hosting → Payments", "Hosting → Web shop" and "Online ordering → Place order".
 
 ## Folders or types {#folders-or-types}
 

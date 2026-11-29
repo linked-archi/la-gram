@@ -9,8 +9,8 @@ waits for it. The *Validation* tab, under the canvas, lists what it finds, and i
 violations. Violations are marked on the canvas too.
 
 <figure markdown="span">
-  ![The Validation tab for the example's diagram: 1 warning(s), 2 info(s); under Warnings, Gift wrapping, a Service, is not realized by anything, from ServiceWithoutRealizationShape; under Info, Card payment is realized by only one application component.](../assets/screenshots/guide/validation/validation-tab.png)
-  <figcaption>The example's findings: the planted warning on "Gift wrapping", and the first of two Info findings.</figcaption>
+  ![The Validation tab for the example's diagram: 1 warning(s), 2 info(s), and the button 1 more in the model; under Warnings, Gift wrapping, a Service, is not realized by anything, from ServiceWithoutRealizationShape; under Info, Payments, an Application Component, is deployed on only one node or device, Shop server.](../assets/screenshots/guide/validation/validation-tab.png)
+  <figcaption>The example's findings: the planted warning on "Gift wrapping", and the first of two Info findings in the view.</figcaption>
 </figure>
 
 ## Scope {#scope}
@@ -27,8 +27,9 @@ button after the summary says how many more there are (*… more in the model*),
 With no view open, *View* cannot be chosen.
 
 1. Open the example model, and the *Validation* tab.
-2. *Findings of* is **View**: the summary reads "✗ 1 warning(s), 2 info(s)".
-3. Choose **Model** in *Findings of* to see the whole model's.
+2. *Findings of* is **View**: the summary reads "✗ 1 warning(s), 2 info(s)", and the button after it
+   *1 more in the model*: the finding on "Hosting", which no view presents.
+3. Choose **Model** in *Findings of* to see the whole model's: "✗ 1 warning(s), 3 info(s)".
 
 ## Findings {#findings}
 
@@ -45,18 +46,20 @@ shows:
 Click a finding (or press ++enter++ on it) to **show the concept**: it is selected, on the canvas when
 the view shows it. Click the shape's name to open its documentation in a new tab.
 
-The example has one finding planted on purpose, and two that come with it:
+The example has one finding planted on purpose, and three that its "Shop server" brings: the one node
+both components run on, and the only provider of "Hosting". Neither is in a view; *Model* lists all four:
 
 | Severity | About | Message | Shape |
 |---|---|---|---|
 | Warning | Gift wrapping (Service) | *Service Gift wrapping is not realized by anything.* | [`ServiceWithoutRealizationShape`](https://meta.linked.archi/archimate4/principle-shapes#ServiceWithoutRealizationShape) |
-| Info | Card payment (Service) | *Service Card payment is realized by only one application component (Payments). Consider redundancy for critical services.* | [`SinglePointOfFailureShape`](https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape) |
-| Info | Online ordering (Service) | *Service Online ordering is realized by only one application component (Web shop). Consider redundancy for critical services.* | `SinglePointOfFailureShape` |
+| Info | Payments (Application Component) | *Application component Payments is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience.* | [`CriticalNodeSingleDeploymentShape`](https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape) |
+| Info | Web shop (Application Component) | *Application component Web shop is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience.* | `CriticalNodeSingleDeploymentShape` |
+| Info | Hosting (Service) | *Service Hosting is provided by only one technology element (Shop server). Consider redundancy for critical infrastructure services.* | [`SinglePointOfFailureShape`](https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape) |
 
 1. Click the "Gift wrapping" finding: "Gift wrapping" is selected on the diagram.
 2. In the palette, click **Realization**, then "Payments", then "Gift wrapping".
-3. The warning goes. An Info finding takes its place: "Gift wrapping" is now realized by only one
-   application component.
+3. The warning goes, and nothing takes its place: one application component realizing a service is no
+   single point of failure. One node, device or system software alone providing it is, as for "Hosting".
 
 ## Model checks {#model-checks}
 
@@ -108,10 +111,11 @@ and in CI, and reports the SPARQL-based rules' findings as advisory:
 ```text
 $ la-gram-git check docs-site/examples
 ✓ docs-site/examples/shop.ttl
-  · 3 from the shapes' SPARQL-based rules (advisory):
+  · 4 from the shapes' SPARQL-based rules (advisory):
   ·   warning: Gift wrapping (Service) · Service Gift wrapping is not realized by anything. (https://meta.linked.archi/archimate4/principle-shapes#ServiceWithoutRealizationShape)
-  ·   info: Online ordering (Service) · Service Online ordering is realized by only one application component (Web shop). Consider redundancy for critical services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
-  ·   info: Card payment (Service) · Service Card payment is realized by only one application component (Payments). Consider redundancy for critical services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
+  ·   info: Payments (Application Component) · Application component Payments is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience. (https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape)
+  ·   info: Web shop (Application Component) · Application component Web shop is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience. (https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape)
+  ·   info: Hosting (Service) · Service Hosting is provided by only one technology element (Shop server). Consider redundancy for critical infrastructure services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
   · IRI layout (DD-41), advisory:
   …
 

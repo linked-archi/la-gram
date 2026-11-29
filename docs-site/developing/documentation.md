@@ -159,15 +159,15 @@ leaves the committed ones as they were. The PNGs are committed: CI has no Chrome
 ```console
 $ npm run build:web && npm run docs:screenshots
 …
-docs-site/assets/screenshots/guide/index/workbench.png  463 KiB
+docs-site/assets/screenshots/guide/index/workbench.png  425 KiB
 docs-site/assets/screenshots/guide/canvas/context-pad.png  12 KiB
 docs-site/assets/screenshots/guide/appearance/appearance-tab.png  95 KiB
-docs-site/assets/screenshots/guide/validation/validation-tab.png  83 KiB
+docs-site/assets/screenshots/guide/validation/validation-tab.png  86 KiB
 docs-site/assets/screenshots/guide/sparql/questions-menu.png  83 KiB
-docs-site/assets/screenshots/guide/graph/graph-tab.png  90 KiB
-docs-site/assets/screenshots/guide/rdf-panel/rdf-panel.png  394 KiB
-docs-site/assets/screenshots/guide/metamodels/metamodels-menu.png  149 KiB
-8 screenshots, 1.34 MiB, at 1600×1000 × 2
+docs-site/assets/screenshots/guide/graph/graph-tab.png  112 KiB
+docs-site/assets/screenshots/guide/rdf-panel/rdf-panel.png  388 KiB
+docs-site/assets/screenshots/guide/metamodels/metamodels-menu.png  146 KiB
+8 screenshots, 1.32 MiB, at 1600×1000 × 2
 $ LA_GRAM_CHROME=/tmp/la-gram-docs-nowhere/chrome npm run docs:screenshots
 …
 Install Google Chrome, or set LA_GRAM_CHROME to the path of a Chrome or Chromium executable.
@@ -189,10 +189,16 @@ itself, in RDF:
 ```turtle
 @prefix skos: <http://www.w3.org/2004/02/skos/core#>.
 @prefix m: <https://example.org/acme/shop/>.
-m:model skos:editorialNote "Gift wrapping is realized by nothing on purpose: the documentation's Validation screenshot shows the ServiceWithoutRealizationShape warning it raises."@en.
+m:model skos:editorialNote "Gift wrapping is realized by nothing on purpose: the documentation's Validation screenshot shows the ServiceWithoutRealizationShape warning it raises. The Shop server, in no view, is the only host of both components and the only provider of Hosting, which gives the three informational findings beside it."@en.
 ```
 
 Do not "fix" it. The screenshot script waits for that warning, and stops if it is gone.
+
+**Its Info findings come from the Shop server.** A node in no view, it realizes both application
+components and is the only provider of the *Hosting* service, so the Validation page has a finding of each
+kind to show: the two components deployed on one node, and Hosting's single point of failure, which only
+*Model* lists. The kernel's interoperability fixture is this file too (`shop-seed.ttl`, byte for byte), and
+counts on those three findings: change them there and here together.
 
 **Editing it:**
 
@@ -211,13 +217,14 @@ Do not "fix" it. The screenshot script waits for that warning, and stops if it i
 ```console
 $ node packages/la-gram-git/dist/la-gram-git.js check docs-site/examples
 ✓ docs-site/examples/shop.ttl
-  · 3 from the shapes' SPARQL-based rules (advisory):
+  · 4 from the shapes' SPARQL-based rules (advisory):
   ·   warning: Gift wrapping (Service) · Service Gift wrapping is not realized by anything. (https://meta.linked.archi/archimate4/principle-shapes#ServiceWithoutRealizationShape)
-  ·   info: Online ordering (Service) · Service Online ordering is realized by only one application component (Web shop). Consider redundancy for critical services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
-  ·   info: Card payment (Service) · Service Card payment is realized by only one application component (Payments). Consider redundancy for critical services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
+  ·   info: Payments (Application Component) · Application component Payments is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience. (https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape)
+  ·   info: Web shop (Application Component) · Application component Web shop is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience. (https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape)
+  ·   info: Hosting (Service) · Service Hosting is provided by only one technology element (Shop server). Consider redundancy for critical infrastructure services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
   · IRI layout (DD-41), advisory:
   ·   the model does not state its namespace (vann:preferredNamespaceUri), read as https://example.org/acme/shop/
-  ·   16 outside it, not model, graph/… or {kind}/{id}: card-payment, card-payment-serves-web-shop, customer, … and 13 more
+  ·   23 outside it, not model, graph/… or {kind}/{id}: card-payment, card-payment-serves-web-shop, customer, … and 20 more
   ·   18 named before it (legacy): link-card-payment-serves-web-shop, link-customer-assigned-to-place-order, link-gift-wrapping-serves-customer, … and 15 more
 
 1 model file checked: all well.

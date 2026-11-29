@@ -13,9 +13,13 @@ The selected concepts' statements are highlighted, and the first is scrolled int
 statements to select its subject.
 
 <figure markdown="span">
-  ![The RDF panel beside the canvas: the format Turtle, geometry ticked, Copy, Download, maximize and close; the scope View, the view's name, 8 elements, 8 relationships and 199 triples; then the Turtle, its prefixes first.](../assets/screenshots/guide/rdf-panel/rdf-panel.png)
+  ![The RDF panel beside the canvas: on the header's first row the format Turtle, geometry and provenance ticked, search, maximize and close, and on its second Copy and Download; the scope View, the view's name, 8 elements, 8 relationships and 199 triples; then the Turtle, its prefixes first.](../assets/screenshots/guide/rdf-panel/rdf-panel.png)
   <figcaption>The RDF panel showing the example's diagram view as Turtle.</figcaption>
 </figure>
+
+The header keeps *RDF*, ⤢ and × on its first row, at its two ends. The controls between them take a
+second row, or a third, when the panel is narrower than they are: at its first width, 440 px, *Copy* and
+*Download* are on the second.
 
 ## Format {#format}
 

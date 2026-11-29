@@ -32,7 +32,7 @@ or ++enter++ opens it at its first entry and ++arrow-left++ or ++esc++ closes it
 
 *File › Open…* opens a model file: `.ttl`, `.trig`, `.jsonld`, `.nq`, `.nt` or `.rdf`. It replaces the
 open model, after asking ([Unsaved changes](#unsaved-changes)), and says what it did: *Opened
-shop.ttl: 192 triples.*, with how many elements it laid out when the file had no geometry, and whether an
+shop.ttl: 223 triples.*, with how many elements it laid out when the file had no geometry, and whether an
 older vocabulary was migrated. Metamodels the file declares that could not be loaded are named
 (*Could not load: …*). While a large file opens, a spinner says so (*Opening shop.trig…*); it shows only
 when opening takes more than a moment. Importing an ArchiMate exchange file shows it too.
@@ -120,7 +120,7 @@ Each opens again with *File › Open…*.
 `arch-vis:` nodes, links, bounds and routes: `Acme-online-shop.no-geometry.ttl`. The views stay, as views
 with their members (`arch:inView`); only the coordinates go. It is the file to hand to a pipeline that
 reasons over the architecture and has no use for layout. Opened again, its diagrams are laid out afresh:
-*Opened Acme-online-shop.no-geometry.ttl: 112 triples, 8 elements laid out.*
+*Opened Acme-online-shop.no-geometry.ttl: 153 triples, 8 elements laid out.*
 
 1. Choose *File › Save as › Turtle without diagram geometry*.
 2. Open the file in a text editor: no `arch-vis:ArchNode`.

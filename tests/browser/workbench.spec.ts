@@ -367,6 +367,47 @@ describe('the RDF panel', () => {
     findings.push('RDF panel: hidden by default, toggle, live refresh, block → selection: ok');
   });
 
+  it('keeps its header inside the panel, ⤢ and × beside the title, at its first width and its narrowest', async () => {
+    const panel = page.locator('rdf-panel');
+    await page.locator('app-toolbar button[data-command="toggle-rdf"]').click();
+    await panel.waitFor({ state: 'visible' });
+    const shell = page.locator('app-shell');
+    const first = await shell.evaluate((el) => (el as unknown as { rdfWidth: number }).rdfWidth);
+    for (const width of [440, 280]) {
+      await shell.evaluate((el, w) => { (el as unknown as { rdfWidth: number }).rdfWidth = w; }, width);
+      await until(async () => Math.abs((await panel.boundingBox())!.width - width) < 8, `the panel at ${width} px`);
+      const header = await panel.evaluate((el) => {
+        const root = el.shadowRoot!;
+        const bar = root.querySelector<HTMLElement>('.header')!;
+        const box = el.getBoundingClientRect();
+        const middle = (selector: string) => {
+          const r = root.querySelector(selector)!.getBoundingClientRect();
+          return r.top + r.height / 2;
+        };
+        return {
+          overflow: bar.scrollWidth - bar.clientWidth,
+          outside: [...bar.querySelectorAll('select, label, button')]
+            .map((c) => ({ name: c.textContent!.trim() || c.className, r: c.getBoundingClientRect() }))
+            .filter(({ r }) => r.left < box.left - 0.5 || r.right > box.right + 0.5)
+            .map(({ name }) => name),
+          title: middle('.title'),
+          maximize: middle('button.maximize'),
+          close: middle('button.close'),
+        };
+      });
+      // Before the controls wrapped, Download ran past the edge and ⤢ and × out of sight at 440 px.
+      expect(header.overflow, `${width} px`).toBeLessThanOrEqual(0);
+      expect(header.outside, `${width} px`).toEqual([]);
+      expect(Math.abs(header.maximize - header.title), `${width} px`).toBeLessThan(3);
+      expect(Math.abs(header.close - header.title), `${width} px`).toBeLessThan(3);
+    }
+    await session.screenshot('workbench-rdf-panel-narrow');
+    await shell.evaluate((el, w) => { (el as unknown as { rdfWidth: number }).rdfWidth = w; }, first);
+    await panel.locator('button.close').click();
+    await panel.waitFor({ state: 'hidden' });
+    findings.push('RDF panel: the header inside the panel at 440 and 280 px, ⤢ and × beside the title: ok');
+  });
+
   it('writes the model by its prefixes, one per kind (DD-41); Model settings moves it into another namespace', async () => {
     const panel = page.locator('rdf-panel');
     await page.locator('app-toolbar button[data-command="toggle-rdf"]').click();

@@ -159,6 +159,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Toolbar, palette, model tree, canvas with tool strip, property panel, validation + SPARQL
 - [x] Dialogs (prompt / confirm / choose / info) and toasts
 - [x] RDF panel hideable (hidden by default) and resizable, width remembered
+- [x] The RDF panel's header within the panel at any width: *RDF*, ⤢ and × on the first row, the controls between them wrapping onto more rows (Req 5.7; 2026-11-29) — *workbench.spec*
 - [x] Layout: model tree left (full height), hideable ("☰ Model") and resizable by its right edge; palette right, hideable ("▦ Palette") and resizable; bottom tabs Properties / Validation (violation count) / SPARQL Query / Graph, resizable by the top edge, folding to the tabs, maximizing over the workspace (⤢; Esc restores); sizes, tab and folding remembered — *app-shell.test, mount-ui.test, workbench.test, workbench.spec, smoke.spec*
 - [x] Hideable / resizable model tree
 - [x] Right-click canvas menu — see Phase 5 (Req 11.9)
@@ -566,6 +567,31 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — The RDF panel's header within the panel
+
+- **The header wraps, ⤢ and × stay** (Req 5.7). Since *provenance* and 🔍 joined it, the header was wider than the
+  panel at its first width, 440 px, by 75 px: *Download* was cut off, and ⤢ and × out of sight. *RDF*, ⤢ and × now
+  hold the first row, at its ends, and the controls between them wrap onto further rows, right-aligned — two at
+  440 px, three at the narrowest, 280 px. The guide's screenshot and its alt text show the two rows.
+  *workbench.spec*
+
+### 2026-11-29 — The principle findings, and the example's Shop server
+
+- **The ArchiMate principle findings** (linked-archi-meta's principle shapes, 4.0 and 3.2, in the kernel's `0.1.5`
+  archive, repacked). In both versions a single point of failure is now a service one node, device or system
+  software provides, not a service one application component realizes: a component may run on several nodes, which the single
+  deployment finding checks. A service two technology elements provide is no longer reported as redundant, and
+  two applications serving one function no longer as redundant support. A business object is reported when two
+  components write it, not when they read it; technology serving the business directly is reported for devices
+  and system software too, once per relationship; a component exposing a service through its function or its
+  interface, a component deployed on a device and a capability influencing a goal are no longer reported.
+- **The example model's Shop server** (`docs-site/examples/shop.ttl`). Under the new rule the example had no
+  Info finding left, so a node in no view now hosts both components and alone provides a Hosting service: the
+  Validation tab shows "1 warning(s), 2 info(s)" for the view and *1 more in the model*, Hosting's. The
+  Validation, Graph, Model tree, Properties and Files pages, la-gram-git's reference and *Writing the
+  documentation* quote the new findings and counts; the screenshots are regenerated. The kernel's
+  interoperability fixture is the same file, and its expected findings are these three. *kernel-interoperability.test*
 
 ### 2026-11-29 — Realization first from a component to a service
 

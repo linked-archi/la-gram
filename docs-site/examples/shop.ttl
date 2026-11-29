@@ -38,6 +38,18 @@ m:gift-wrapping-serves-customer a am4:Serving;
     arch:inView m:view-service-realization;
     arch:source m:gift-wrapping;
     arch:target m:customer.
+m:hosting a am4:Service;
+    skos:prefLabel "Hosting"@en;
+    am4:serves m:payments, m:web-shop;
+    arch:inModel m:model.
+m:hosting-serves-payments a am4:Serving;
+    arch:inModel m:model;
+    arch:source m:hosting;
+    arch:target m:payments.
+m:hosting-serves-web-shop a am4:Serving;
+    arch:inModel m:model;
+    arch:source m:hosting;
+    arch:target m:web-shop.
 m:link-card-payment-serves-web-shop a arch-vis:Link;
     arch-vis:archRelationship m:card-payment-serves-web-shop;
     arch-vis:source m:node-card-payment;
@@ -79,7 +91,7 @@ m:link-web-shop-realizes-online-ordering a arch-vis:Link;
     arch-vis:target m:node-online-ordering;
     arch-vis:view m:view-service-realization.
 m:model a arch:Model;
-    skos:editorialNote "Gift wrapping is realized by nothing on purpose: the documentation's Validation screenshot shows the ServiceWithoutRealizationShape warning it raises."@en;
+    skos:editorialNote "Gift wrapping is realized by nothing on purpose: the documentation's Validation screenshot shows the ServiceWithoutRealizationShape warning it raises. The Shop server, in no view, is the only host of both components and the only provider of Hosting, which gives the three informational findings beside it."@en;
     skos:prefLabel "Acme online shop"@en;
     arch:modelConformsToMetamodel am4mm:ArchiMate4.
 m:node-card-payment a arch-vis:ArchNode;
@@ -162,6 +174,22 @@ m:place-order a am4:Process;
     skos:prefLabel "Place order"@en;
     arch:inModel m:model;
     arch:inView m:view-service-realization.
+m:shop-server a am4:Node;
+    skos:prefLabel "Shop server"@en;
+    am4:realizes m:hosting, m:payments, m:web-shop;
+    arch:inModel m:model.
+m:shop-server-realizes-hosting a am4:Realization;
+    arch:inModel m:model;
+    arch:source m:shop-server;
+    arch:target m:hosting.
+m:shop-server-realizes-payments a am4:Realization;
+    arch:inModel m:model;
+    arch:source m:shop-server;
+    arch:target m:payments.
+m:shop-server-realizes-web-shop a am4:Realization;
+    arch:inModel m:model;
+    arch:source m:shop-server;
+    arch:target m:web-shop.
 m:shop-team a am4:BusinessActor;
     skos:prefLabel "Shop team"@en;
     am4:associatedWith m:payments, m:web-shop;
