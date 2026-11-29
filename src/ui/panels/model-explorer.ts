@@ -468,20 +468,31 @@ export function buildModelTree(
 }
 
 /**
- * Keep rows whose label or detail matches the query, with their ancestors.
- * Folders match by label too, keeping their whole subtree.
+ * Keep the rows that hold every word typed, with their ancestors (Req 10.9): each word in the row's name or detail,
+ * its IRI, or the name of a type or folder it is in — "service pay" finds the services whose name has "pay". A word
+ * is looked for in an IRI's last part, after its last `/` or `#` (`web-shop`), so that a word of the model's
+ * namespace does not find everything; a word with `/`, `#` or `:` in it, an IRI pasted, in the whole IRI. A folder —
+ * a type's or the model's own — that holds every word itself keeps its whole subtree.
  */
 export function filterTree(nodes: TreeNode[], query: string): TreeNode[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return nodes;
-  const visit = (node: TreeNode): TreeNode | null => {
-    const self = node.label.toLowerCase().includes(q) || (node.detail ?? '').toLowerCase().includes(q);
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return nodes;
+  const found = (word: string, node: TreeNode, above: string): boolean => {
+    if (above.includes(word) || node.label.toLowerCase().includes(word) || (node.detail ?? '').toLowerCase().includes(word)) return true;
+    if (!node.iri) return false;
+    const iri = node.iri.toLowerCase();
+    return /[/#:]/.test(word) ? iri.includes(word) : iriFragment(iri).includes(word);
+  };
+  const visit = (node: TreeNode, above: string): TreeNode | null => {
+    const self = words.every((word) => found(word, node, above));
     if (self && node.kind === 'folder') return node;
-    const children = node.children.map(visit).filter((c): c is TreeNode => c !== null);
+    // A folder's name counts for what is in it: "service pay" reaches into Service.
+    const within = node.kind === 'folder' ? `${above}\n${node.label.toLowerCase()}` : above;
+    const children = node.children.map((c) => visit(c, within)).filter((c): c is TreeNode => c !== null);
     if (self || children.length > 0) return { ...node, children };
     return null;
   };
-  return nodes.map(visit).filter((n): n is TreeNode => n !== null);
+  return nodes.map((n) => visit(n, '')).filter((n): n is TreeNode => n !== null);
 }
 
 /**
@@ -1288,7 +1299,7 @@ export class ModelExplorer extends LitElement {
       <input
         class="filter-input"
         type="search"
-        placeholder="Filter by name or type…"
+        placeholder="Filter by name, type or IRI…"
         .value=${this._filterQuery}
         @input=${(e: Event) => (this._filterQuery = (e.target as HTMLInputElement).value)}
       />

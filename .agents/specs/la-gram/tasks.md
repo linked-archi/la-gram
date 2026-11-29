@@ -196,6 +196,7 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 ### Task 16: Model tree — done
 - [x] Model → Views / Elements by type / Relationships by type / Unclassified; placed markers — *model-explorer.test*
 - [x] Context menus per kind; filter; reveal on canvas selection; drag to place — *workbench.spec*
+- [x] The filter by every word, in a row's name, the type or folder it is in, or its IRI — the IRI's last part, the whole IRI pasted (Req 10.9; 2026-11-29) — *model-explorer.test*
 - [x] A view deleted with everything it drew, its placements' and lines' own styles and label expressions included; its concepts stay (Req 10.8) — *view-manager.test, iri-layout.test*
 - [x] A model's own folders (`arch:Folder`, made here or brought over by the converters) in the three groups, each kind its own: a group's folders first — nested, folded, by name, with their counts — then what none holds, by type; a top *Elements*/*Relationships*/*Views* folder is its group, any other folder under the groups of what it holds (no tool's folder names known); a converter's folder for the model itself left out; filter and reveal reach into folded folders (Req 10.10, 10.12) — *model-explorer.test, converter-models.test*
 - [x] Folders kept in step by `ModelContentsIndex`, read again only after a change that touches one (Req 10.10) — *model-contents-index.test*
@@ -568,6 +569,15 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — The model tree's filter: every word, and IRIs
+
+- **Every word, and IRIs** (Req 10.9). *Filter by name, type or IRI…* keeps the rows that hold every word typed,
+  each in the row's name, the type or folder it is in, or its IRI: "service pay" finds the one service whose name has
+  "pay", "serving hosting" Hosting's two Serving relationships. It looked for the text as one string: "pay card"
+  found nothing. In an IRI a word is looked for in its last part (`web-shop`), so that a word of the model's namespace
+  does not find every concept, and an IRI pasted in the whole IRI. The Validation settings' filter and the choice
+  dialog's match every word too. *model-explorer.test*
 
 ### 2026-11-29 — Advice switched off in validation
 

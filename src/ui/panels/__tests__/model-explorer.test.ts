@@ -238,6 +238,53 @@ describe('filterTree', () => {
     const tree = buildModelTree(contents(), undefined);
     expect(filterTree(tree, '  ')).toBe(tree);
   });
+
+  it('keeps the rows holding every word, in their name or the type or folder they are in (Req 10.9)', () => {
+    const labels = (query: string, model = contents()) => {
+      const out: string[] = [];
+      const walk = (nodes: TreeNode[]) => {
+        for (const n of nodes) {
+          if (n.iri && n.kind !== 'model' && n.children.length === 0) out.push(n.label);
+          walk(n.children);
+        }
+      };
+      walk(filterTree(buildModelTree(model, undefined), query));
+      return out.sort();
+    };
+    // A word of the name and a word of the type, in any order.
+    expect(labels('web component')).toEqual(['Web']);
+    expect(labels('actor cust')).toEqual(['Customer']);
+    // Every word: none holds both.
+    expect(labels('web actor')).toEqual([]);
+    // And through the model's own folders: a word of the folder, a word of the name.
+    const inFolders = filterTree(buildModelTree(withFolders(), undefined, new Set(), 'folders'), 'applications api');
+    expect(find(inFolders, (n) => n.label === 'API')).toBeDefined();
+    expect(find(inFolders, (n) => n.label === 'Web')).toBeUndefined();
+  });
+
+  it("finds a concept by its IRI's last part, and by the whole IRI pasted; not everything by a word of the namespace (Req 10.9)", () => {
+    const NS = 'https://example.org/acme/shop/';
+    const shop: ModelContents = {
+      model: { iri: `${NS}model`, label: 'Acme' },
+      views: [],
+      elements: [
+        { iri: `${NS}web-shop`, typeIri: 'urn:t#AppComponent', typeLabel: 'Application Component', label: 'Online store' },
+        { iri: `${NS}payments`, typeIri: 'urn:t#AppComponent', typeLabel: 'Application Component', label: 'Card handling' },
+      ],
+      relationships: [],
+      unclassified: [],
+    };
+    const names = (query: string) => {
+      const tree = filterTree(buildModelTree(shop, undefined), query);
+      return ['Online store', 'Card handling'].filter((label) => find(tree, (n) => n.label === label));
+    };
+    expect(names('web-shop')).toEqual(['Online store']);
+    expect(names('payments')).toEqual(['Card handling']);
+    // "shop" is in web-shop's own last part, and only in Card handling's namespace.
+    expect(names('shop')).toEqual(['Online store']);
+    expect(names('https://example.org/acme/shop/payments')).toEqual(['Card handling']);
+    expect(names('acme/shop')).toEqual(['Online store', 'Card handling']);
+  });
 });
 
 describe('actionsFor', () => {

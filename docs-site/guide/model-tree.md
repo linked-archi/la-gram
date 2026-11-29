@@ -44,12 +44,20 @@ folders, opens in its folders. To keep an Archi model's folders, export it from 
 
 ## Filter {#filter}
 
-*Filter by name or type…*, under the header, keeps the rows whose name or type has what you type, in
-folded folders too. *Nothing matches.* says when nothing does. ++ctrl+f++ (++cmd+f++ on a Mac) in the tree
+*Filter by name, type or IRI…*, under the header, keeps the rows that hold every word you type, in folded
+folders too: each word in the row's name, in the type or folder it is in, or in its IRI. In an IRI a word is
+looked for in its last part, after the last `/` or `#` — `m:web-shop`'s is `web-shop` — so that a word of
+the model's namespace does not find every concept; a word with `/`, `#` or `:` in it, an IRI pasted, is
+looked for in the whole IRI. A type or a folder whose own name holds every word keeps all that is in it.
+*Nothing matches.* says when nothing does. ++ctrl+f++ (++cmd+f++ on a Mac) in the tree
 puts the cursor in it, and the diagram's [search](canvas.md#search) sets it with *N more in other views*.
 
-1. Type "pay" in *Filter by name or type…*.
-2. Under *Elements*, the tree shows "Payments" and "Card payment" only.
+1. Type "pay" in *Filter by name, type or IRI…*. Under *Elements*, the tree shows "Payments" and "Card
+   payment" only.
+2. Type "service pay": "Card payment" alone, the one service.
+3. Type "serving hosting": under *Relationships*, the two Serving relationships from "Hosting".
+4. Type "web-shop": "Web shop", and the five relationships whose IRI has it, such as
+   `m:card-payment-serves-web-shop`.
 
 ## Select and open {#select-and-open}
 
