@@ -1024,7 +1024,10 @@ pair lists one — ArchiMate's association to a meaning or a value. Within a gro
 each takes the place the most specific order that lists it gives it
 (`Proposal`: the ends an order names, then the closure sizes of the classes it
 matches them by, then the position): between two processes Triggering, Flow,
-Composition, Aggregation; from a process to a service Realization; elsewhere the
+Composition, Aggregation; from a process to a service Realization; from internal
+active structure to a service Realization, Serving, Assignment — all derived there,
+so the general order alone put Assignment first — while from an interface the
+Assignment the tables permit directly stays first; elsewhere the
 general order, strongest first. What no order lists — every candidate, in a
 language that publishes none — follows: one whose hints describe the pair first,
 then the score's nudges (Specialization, Composition and Aggregation down), then

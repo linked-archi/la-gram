@@ -112,6 +112,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] A right-angled line keeps its right angles when an element moves or is resized; routed again at right angles where a bend would fall inside an element (Req 4.6) — *connection-docking.test*
 - [x] A section's types in the order of the array under their group, where it has one (Req 2.23) — *palette-generator.test*
 - [x] The order of proposal is the metamodel's: the orders its manifest names (`arch:relationshipProposalOrder`), by the kinds of the two elements, in three groups — direct, derived, fallback; the figures said, not ranked by (Req 4.2; key design decision 22) — *relationship-ranking.test, rdf-replace-menu.test, connect-interaction.test*
+- [x] From internal active structure to a service Realization first, then Serving and Assignment; from an interface Assignment, which the tables permit directly (Req 4.2) — *relationship-ranking.test*
 - [x] A link a file states only as a triple, either way round where the vocabulary declares the inverse, opens as a relationship resource named as meta's rules name it (Req 4.22) — *model-session.test, short-hash.test, drawn-extensions.test*
 - [x] A language's relationship types between its own elements only, an abstract one never; between two languages the core's, in change type too (Req 4.2, 4.21; meta's DD-40) — *cross-language-relationships.test, relationship-manager.test, basic-metamodel.test*
 
@@ -565,6 +566,20 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — Realization first from a component to a service
+
+- **Realization first from internal active structure to a service** (Req 4.2; linked-archi-meta's DD-38). Connecting
+  an application component to a service drew an Assignment: every relationship the ArchiMate tables permit from
+  internal active structure to a service is derived, and the general order, strongest first, put Assignment before
+  Realization. Meta's taxonomies, 4.0 and 3.2, now give an order for those pairs — Realization, Serving, Assignment —
+  and the first proposal changes for 23 pairs (9 in 4.0, 14 in 3.2). From an interface, Assignment to the service it
+  exposes is drawn directly and stays first. *relationship-ranking.test*
+- **Which flows involve application interfaces?** — a question of meta's for 4.0 and 3.2, under *Analysis* in the
+  SPARQL tab's Questions menu, fitting the Application Cooperation viewpoint: the flows whose source or target is an
+  application interface. *questions.test, workbench.test*
+- **Bundled assets**: ArchiMate 4.0's and 3.2's taxonomies, manifests and questions, from linked-archi-meta, in the
+  kernel's `0.1.5` archive, repacked.
 
 ### 2026-11-29 — A relationship's multiplicity
 

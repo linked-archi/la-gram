@@ -97,12 +97,12 @@ Component. Permitted: Aggregation, …*
 | *Connect these two…* | two elements selected, or an element and a view reference |
 
 1. Select "Payments".
-2. Drag from *Connect* in its pad to "Online ordering". An Assignment is drawn — the type ArchiMate 4.0
+2. Drag from *Connect* in its pad to "Online ordering". A Realization is drawn — the type ArchiMate 4.0
    ranks first from an Application Component to a Service — and *Change relationship type* opens on it:
-   every type the two permit, best first.
-3. Choose **Realization** to make it one; **Escape** keeps the Assignment. The line and the type picked
+   every type the two permit, best first: Realization, Serving, Assignment, Triggering, Flow, Association, Directed Association.
+3. **Escape** keeps the Realization; choose **Serving** to make it one. The line and the type picked
    are one step: ++ctrl+z++ (++cmd+z++) takes the line away. Later, select the line and choose
-   *Change relationship type* in its pad. To draw a Realization at once, click **Realization** in the
+   *Change relationship type* in its pad. To draw a Serving at once, click **Serving** in the
    palette first: then no menu opens.
 
 ### The order of the types {#relationship-order}
@@ -148,6 +148,7 @@ kinds of element that come before it. ArchiMate 4.0's and 3.2's are the same:
 |---|---|---|
 | a behaviour element | a behaviour element | Triggering, Flow, then Composition, Aggregation |
 | a process, function or interaction | a service | Realization |
+| an actor, role, collaboration, component, node, device, system software, equipment or facility | a service | Realization, then Serving, Assignment |
 | a capability, value stream or course of action | one of those | Realization, then Serving |
 | a capability | a capability | Composition |
 | a collaboration | an actor, role, component, node… | Aggregation |
@@ -157,7 +158,9 @@ kinds of element that come before it. ArchiMate 4.0's and 3.2's are the same:
 | anything else | | the strongest first: Composition, Aggregation, Assignment, Realization, Serving, Access, Influence, Triggering, Flow, Specialization |
 
 *drawn in the metamodel* marks a type the specification's metamodel figures draw between the two
-elements; it does not change the order. In ArchiMate 3.2, across layers, the tables permit Triggering
+elements; it does not change the order. From an interface to a service the tables let you draw an
+Assignment directly, so it comes before what only a derivation gives: an Application Interface to a
+Service, **Assignment**. In ArchiMate 3.2, across layers, the tables permit Triggering
 and Flow between behaviour elements only as derived, so the Realization they permit directly comes
 first: an Application Process to a Business Process, **Realization**.
 

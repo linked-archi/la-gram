@@ -243,7 +243,7 @@ const ask = (iri: string, bindings: QuestionBindings = {}) => answer(plain, ques
 
 describe('the bundled question sets', () => {
   it('list every question — the question as its label, a stage, the prefixes, its SELECT without PREFIX or LIMIT', () => {
-    expect(questions.length).toBe(40);
+    expect(questions.length).toBe(41);
     expect(questions.filter((q) => q.iri.startsWith('https://meta.linked.archi/core-questions#'))).toHaveLength(18);
     for (const q of questions) {
       expect(q.label, q.iri).toMatch(/\?$/);
@@ -278,7 +278,7 @@ describe('the bundled question sets', () => {
     const coreOnly = offeredQuestions(questions, new Set());
     expect(coreOnly.every((q) => q.iri.startsWith('https://meta.linked.archi/core-questions#'))).toBe(true);
     const offered = offeredQuestions(questions, new Set([AM4]), AM4VP + 'CapabilityMapViewpoint');
-    expect(offered).toHaveLength(40);
+    expect(offered).toHaveLength(41);
     expect(offered[0]!.viewpoints).toContain(AM4VP + 'CapabilityMapViewpoint');
   });
 });
@@ -582,8 +582,8 @@ describe('the ArchiMate 3.2 questions, on meta’s 3.2 example model', () => {
   const ids32 = (rows: string[], column: string) => ids(rows, column, EX3);
 
   it('are listed beside the core ones, and run with all their parameters and with their required ones only', () => {
-    expect(questions32.filter((q) => q.iri.startsWith('https://meta.linked.archi/archimate3/questions#'))).toHaveLength(21);
-    expect(questions32).toHaveLength(39);
+    expect(questions32.filter((q) => q.iri.startsWith('https://meta.linked.archi/archimate3/questions#'))).toHaveLength(22);
+    expect(questions32).toHaveLength(40);
     for (const q of questions32) {
       expect(q.label, q.iri).toMatch(/\?$/);
       const required: QuestionBindings = {};
@@ -636,7 +636,7 @@ describe('the workbench loads them', () => {
     const am4 = app.loadedMetamodels().find((m) => m.metamodelIri.includes('archimate4'))!;
     expect(am4.graphsByRole.questions).toEqual(['https://meta.linked.archi/archimate4/questions#']);
     const loaded = listQuestions(app.components.store);
-    expect(loaded).toHaveLength(40);
+    expect(loaded).toHaveLength(41);
     // Never model data: nothing of them in the default graph.
     expect(app.components.store.query(`ASK { ?q a <${ARCH}ModelQuestion> }`)).toEqual({ type: 'boolean', value: false });
   }, 120_000);
