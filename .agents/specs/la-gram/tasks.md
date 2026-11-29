@@ -323,6 +323,7 @@ In parts, each reviewed before the next.
 - [x] Relationship graph, live force layout (Req 17.2, 17.7–17.12) (2026-11-10): Force the default, d3-force stepped by la-gram's own loop (`graph-force.ts`); animated up to 100 elements, laid out at once up to 800, rings above with a note on the stats line; seeding beside the parent, turned clear of what is drawn; the middle element pinned; drags live, held or alone, released on drop; the camera moved only at rest; paused while hidden; a refresh that changes nothing moves nothing; the limits measured and checked by `npm run bench -- --graph` — *graph-force.test, graph-force.property.test, graph-layout.test, graph-panel.test, workbench.test, workbench.spec, electron.spec*
 - [x] A loader while something large opens (Req 11.13; key design decision 47; 2026-11-26): models opened and imported, diagrams of 500 shapes and lines or more; painted before the work, turned by the compositor — *busy.test, workbench.test, workbench.spec*
 - [x] A relationship's type changed from the property panel, as an element's (Req 4.23; 2026-11-26): the types its ends permit, best first, by category; drawn or not, one undoable step. The type's IRI alone beside *Type*, and every IRI the panel shows a link to a new window (Req 3.4, 3.11) — *property-panel.test, view-canvas.test, workbench.test, workbench.spec*
+- [x] A relationship's multiplicity drawn by its line's ends (Req 4.24; 2026-11-29): read through the core's `arch:sourceMultiplicity` / `arch:targetMultiplicity` and the loaded languages' subproperties (the kernel's `multiplicityOf`), drawn whether names are shown or not, followed through a sync, taken into the export's crop; the language's own property offered for its relationships (the kernel's KD-19) — *rdf-renderer.test, view-canvas.test; the kernel's multiplicity.test*
 - [x] Two views at once (Req 24; key design decision 48; `.agents/tasks/split-view/`; 2026-11-26): *Split* side by side or one above the other, a divider dragged or moved with the keys, the pane in use and what follows it, *Open beside* from the tree and from a view reference, any view in either pane, kept up to date from the store, *Sync selection*, closed with another model — *split-view.test (both), view-canvas.test, model-explorer.test, mount-ui.test, workbench.spec*
 - [x] Git messages kept until closed (Req 18.31; 2026-11-26): sticky toasts with a ×, links in every toast; a step on the way transient — *dialogs.test, git-module.test*
 - [x] The Git tab's *Save to Git* (Req 18.25; 2026-11-26): the File menu's action, its commit message asked the same way, enabled while bound and no Git operation runs — *git-sync.test, git-module.test*
@@ -486,6 +487,8 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Known limitations
+- A relationship's multiplicity (Req 4.24) is drawn where it is computed to fall, not moved by hand, and is not
+  kept clear of a name anchored at the same end (Req 3.15) or of another line's text.
 - View references (Req 3.23): deleting a view is undone, with the references and the relationships that went with
   it, only while another diagram stays open. Deleting the open view opens another, whose undo history starts afresh
   (known limitation 3): the view and what went with it come back by restoring a checkpoint or a Git version (the
@@ -562,6 +565,22 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — A relationship's multiplicity
+
+- **Multiplicity by a line's ends** (Req 4.24, DD-58; the kernel's KReq 4.13, KD-18; linked-archi-meta's DD-46). How
+  many concepts may be at each end of a relationship — core 0.8.0's `arch:sourceMultiplicity` and
+  `arch:targetMultiplicity`, or a language's subproperties of them, ArchiMate 4.0's and UML's — is drawn by each end
+  that has one, as the model writes it, whether *Relationship names* is on or not, and follows a change made in the
+  property panel, by a collaborator or undone. ArchiMate 4.0 gives relationships multiplicity (its Section 5.6), and
+  a model could hold it with nothing showing it. *rdf-renderer.test, view-canvas.test; the kernel's multiplicity.test*
+- **The language's own property suggested** (Req 3.24; the kernel's KD-19). An attribute a language declares for a
+  type with `arch:domainIncludes` — ArchiMate 4.0's multiplicity — is suggested for that type (*Suggested for
+  ‹type›*, *For ‹type›* in *Add a property…*), and not for others: it was under *More* for every concept, as core's
+  `arch:templateResource` was, which is now offered for deliverable templates only. Of the core's multiplicity and a
+  language's that both apply, only the language's is. *the kernel's multiplicity.test*
+- **Bundled assets**: core 0.8.0 and core-shapes 0.5.0, ArchiMate 4.0's ontology, taxonomy and element shapes, from
+  linked-archi-meta, in the kernel's `0.1.5` archive, repacked.
 
 ### 2026-11-29 — Converting a property; findings on custom properties; a suggestion's language
 

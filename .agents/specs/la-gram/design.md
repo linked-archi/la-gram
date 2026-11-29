@@ -622,6 +622,19 @@ graph for a concept the model does not name: that read, for every line each
 time a view is drawn, is what Task 22 took out. The name is the model's; where
 it is drawn, once moved, is the view's: see key decisions 15 and 16.
 
+**A relationship's multiplicity on its line** (Req 4.24; `rdf-renderer.ts`,
+`connectionMultiplicityLayouts`). The canvas puts it on a line's business object
+(`multiplicity`, `{ source?, target? }`) when it draws the line and when it
+reconciles with the store, as it does the name, read through
+`ConceptDescription.multiplicity` — the kernel's `multiplicityOf`, under the
+core's properties and the loaded languages' subproperties of them, from the
+model graph. The renderer draws each end's text along the line from that end by
+as much as the text reaches along the end's segment and a gap — no further than
+the middle — and beside it, on the side whose normal points up, or right for an
+upright segment, so it is on the same side whichever way the line runs. Text
+with a white halo, no box: a box would hide the end's marker. The export's crop
+adds each text's box, as it does the name's. See key decision 58.
+
 **Help and About** (Req 15.4–15.7; `src/help-links.ts`, `src/ui/help.ts`,
 the toolbar's `_appMenu` under the name, `installMenu` in `electron-main.ts`).
 The pages the menu opens are one list, `HELP_LINKS`, with no DOM, so the toolbar and the
@@ -4291,6 +4304,15 @@ dialog; the modules' section).
     in a warning, rather than written as something validation rejects or lost. *Convert* waits for a property picked,
     so a pick from the list does not convert at once. Decision confirmed on 2026-11-29: a name typed is a property in the
     model's namespace here, as nowhere else in the panel, where it is a custom property (decision 55).
+
+58. **Multiplicity is drawn from the core's properties, whatever the language** (Req 4.24; the kernel's KReq 4.13,
+    KD-18, KD-19; linked-archi-meta's DD-46; 2026-11-29). A language whose specification defines multiplicity has its
+    own properties, subproperties of the core's `arch:sourceMultiplicity` and `arch:targetMultiplicity`. The canvas
+    reads them through the core's, from the loaded metamodels — not ArchiMate's names, nor a notation term for the
+    text at a line's ends — so a language added later is drawn with no change to la-gram (principle 2), and
+    `arch-vis:labelExpression` stays what a line's middle says. It is drawn whether *Relationship names* is on or not:
+    it is part of what the relationship says, as its ends' markers are, and a relationship has it only where the
+    modeller gave it. Decision confirmed on 2026-11-29.
 
 ## Running
 

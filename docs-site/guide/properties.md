@@ -359,7 +359,7 @@ to suggest, it is not shown.
 | Listed | When |
 |---|---|
 | marked \* | the metamodel's shape for the type asks for a value (`sh:minCount` 1 or more) — listed first |
-| the type's | the metamodel declares it for the type: its `rdfs:domain`, or a SHACL shape for the type — *Is abstract*, for one, applies to every element |
+| the type's | the metamodel declares it for the type: its `rdfs:domain`, the classes it is for (`arch:domainIncludes`), or a SHACL shape for the type — *Is abstract*, for one, applies to every element. Where a language's property narrows a core one and both apply, the language's alone: *Source Multiplicity* (`am4:sourceMultiplicity`) on an ArchiMate 4.0 relationship, not the core's ([Multiplicity](canvas.md#multiplicity)) |
 | *on 1 of 2* | others of the type in this model have it: how many of the type have it, of how many — the most used first. A type's subtypes count as the type, and a subtype's concept is counted among its parent type's when a concept can be of the parent: a Microservice, under Application Component, among the Application Components (the tooltip says *of type Application Component*). An abstract grouping such as *Application Domain Element* is not counted over |
 | *on other types* | it is from a vocabulary that is not loaded, and concepts of other types in this model have it — listed last, for every type, while *From vocabularies not loaded, used on other types* is on |
 

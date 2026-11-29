@@ -23,7 +23,7 @@ import {
   NOTATION_DEFAULTS,
   SHAPE_TYPES,
 } from '../notation-shapes.js';
-import { RENDER_CLASSES, connectionLabelLayout, drawnConnectionLabel, labelOffsetOf, midpointOf, type RdfBusinessObject } from '../rdf-renderer.js';
+import { RENDER_CLASSES, connectionLabelLayout, connectionMultiplicityLayouts, drawnConnectionLabel, labelOffsetOf, midpointOf, type RdfBusinessObject } from '../rdf-renderer.js';
 import { createRenderHarness, paletteWith, type RenderHarness } from './render-harness.js';
 import { archimateShape } from './notation-shape-fixtures.js';
 
@@ -699,5 +699,83 @@ describe('connection rendering', () => {
     expect(line.getAttribute('stroke-dasharray')).toBeNull();
     expect(line.getAttribute('data-line-style')).toBe('SolidLine');
     expect(line.getAttribute('marker-end')).toBeNull();
+  });
+});
+
+describe('a relationship’s multiplicity', () => {
+  const withMultiplicity = (multiplicity: RdfBusinessObject['multiplicity'], extra: Partial<RdfBusinessObject> = {}): RdfBusinessObject => ({
+    iri: 'https://example.org/model/r1',
+    typeIri: 'https://example.org/mm#TestRelation',
+    kind: 'relationship',
+    ...(multiplicity ? { multiplicity } : {}),
+    ...extra,
+  });
+  const textsOf = (line: SVGElement) =>
+    [...(line.parentElement?.querySelectorAll(`.${RENDER_CLASSES.connectionMultiplicity}`) ?? [])].map((t) => [
+      t.getAttribute('data-end'),
+      t.textContent,
+    ]);
+
+  it('is drawn by each end that has one, whether names are shown or not', () => {
+    harness = createRenderHarness(paletteWith([]));
+    const line = harness.drawConnection(withMultiplicity({ source: '*', target: '1' }));
+    expect(textsOf(line)).toEqual([
+      ['source', '*'],
+      ['target', '1'],
+    ]);
+    const text = line.parentElement!.querySelector(`.${RENDER_CLASSES.connectionMultiplicity}`)!;
+    expect(text.getAttribute('fill')).toBe(NOTATION_DEFAULTS.lineColor);
+    expect(text.getAttribute('stroke')).toBe('#ffffff');
+  });
+
+  it('is not drawn where the relationship has none, and only at the end that has one', () => {
+    harness = createRenderHarness(paletteWith([]));
+    expect(textsOf(harness.drawConnection(withMultiplicity(undefined)))).toEqual([]);
+    expect(textsOf(harness.drawConnection(withMultiplicity({ target: '0..1' })))).toEqual([['target', '0..1']]);
+  });
+
+  it('is faded with a derived relationship', () => {
+    harness = createRenderHarness(paletteWith([]));
+    const line = harness.drawConnection(withMultiplicity({ source: '1' }, { derivation: 'potential' }));
+    expect(line.parentElement!.querySelector(`.${RENDER_CLASSES.connectionMultiplicity}`)!.getAttribute('opacity')).toBe('0.4');
+  });
+
+  it('sits by its end, clear of its marker, above a level line whichever way it runs', () => {
+    const rightward = connectionMultiplicityLayouts({
+      waypoints: [{ x: 0, y: 100 }, { x: 300, y: 100 }],
+      businessObject: withMultiplicity({ source: '1', target: '*' }),
+    });
+    const [source, target] = rightward;
+    expect(source!.end).toBe('source');
+    expect(source!.box.x).toBeGreaterThan(0);
+    expect(source!.box.x + source!.box.width).toBeLessThan(150);
+    expect(target!.box.x + target!.box.width).toBeLessThan(300);
+    expect(target!.box.x).toBeGreaterThan(150);
+    // Above the line: the box ends over it.
+    for (const layout of rightward) expect(layout.box.y + layout.box.height).toBeLessThan(100);
+    const leftward = connectionMultiplicityLayouts({
+      waypoints: [{ x: 300, y: 100 }, { x: 0, y: 100 }],
+      businessObject: withMultiplicity({ source: '1' }),
+    });
+    expect(leftward[0]!.box.y + leftward[0]!.box.height).toBeLessThan(100);
+    expect(leftward[0]!.box.x).toBeGreaterThan(150);
+  });
+
+  it('sits to the right of an upright line, either way', () => {
+    for (const waypoints of [
+      [{ x: 100, y: 0 }, { x: 100, y: 300 }],
+      [{ x: 100, y: 300 }, { x: 100, y: 0 }],
+    ]) {
+      const [layout] = connectionMultiplicityLayouts({ waypoints, businessObject: withMultiplicity({ source: '1..*' }) });
+      expect(layout!.box.x).toBeGreaterThan(100);
+    }
+  });
+
+  it('keeps to its half of a short line', () => {
+    const [layout] = connectionMultiplicityLayouts({
+      waypoints: [{ x: 0, y: 0 }, { x: 10, y: 0 }],
+      businessObject: withMultiplicity({ source: '0..*' }),
+    });
+    expect(layout!.box.x + layout!.box.width / 2).toBeCloseTo(5, 5);
   });
 });

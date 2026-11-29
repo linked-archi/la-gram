@@ -81,7 +81,7 @@ Validation runs in a Web Worker, 300 ms after the last change, so that a burst o
 - **SHACL** against the loaded metamodels' shapes and the core shapes: types, cardinalities, values;
 - relationships against the metamodel's **relationship tables**: which types may join which;
 - the shapes' **SPARQL-based rules** (`sh:sparql`), run with Oxigraph: ArchiMate's self-loops and
-  principles, core's viewpoint rules;
+  principles, core's viewpoint rules, and how a relationship's [multiplicity](canvas.md#multiplicity) is written;
 - references to anything the model does not have: a relationship whose end is not in the model, say.
 
 The planted warning is one of the SPARQL-based rules. The same question, asked of the example in the

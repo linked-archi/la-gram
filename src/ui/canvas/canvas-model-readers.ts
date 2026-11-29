@@ -1,6 +1,7 @@
 import { contextNameOf } from '@linked-archi/kernel/model-manager/context-names.js';
 import { derivationStatus, ruleOf } from '@linked-archi/kernel/model-manager/derivations.js';
 import { pictureOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
+import { multiplicityOf } from '@linked-archi/kernel/model-manager/multiplicity.js';
 import type { LabelSource } from '@linked-archi/kernel/model-manager/label-expression.js';
 import { hasLabel, labelOf, modelNameOf, statementsOf, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
 import { IRI, localName, nn, T } from '@linked-archi/kernel/model-manager/vocabulary.js';
@@ -29,6 +30,11 @@ export function describeCanvasConcept(store: RdfStore, iri: string, closure: Typ
     get derivationRule() {
       const rule = ruleOf(store, iri);
       return rule ? localName(rule) : undefined;
+    },
+    // Under the core's properties and the loaded languages' subproperties of them (core 0.8.0, kernel KD-18).
+    get multiplicity() {
+      const multiplicity = multiplicityOf(store, iri);
+      return multiplicity.source || multiplicity.target ? multiplicity : undefined;
     },
   };
 }

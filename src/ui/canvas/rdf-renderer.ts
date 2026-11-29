@@ -65,6 +65,17 @@
  * offset from that middle, so it follows the line, wherever it is anchored. {@link connectionLabelLayout} is
  * the one place the geometry is worked out: the renaming text box and the
  * export's crop read it too.
+ *
+ * ## A relationship's multiplicity
+ *
+ * How many concepts may be at each end (core 0.8.0's `arch:sourceMultiplicity`
+ * and `arch:targetMultiplicity`, or a language's subproperties of them —
+ * `am4:sourceMultiplicity`), as the model writes it: `1`, `*`, `0..1`. Drawn by
+ * its end, just clear of the end's marker and beside the line — above it, or
+ * to its right where it runs straight up or down — whether names are shown or
+ * not: it is part of what the relationship says, as its line's ends are.
+ * {@link connectionMultiplicityLayouts} works out where; the export's crop
+ * reads it too.
  */
 
 // diagram-js ships JSDoc-generated declarations alongside its ESM source; the
@@ -131,6 +142,12 @@ const CONNECTION_LABEL_GAP = 2;
 
 /** How far a name anchored at an end of its line keeps from that end, beyond its own half. */
 const CONNECTION_LABEL_END_GAP = 8;
+
+/** How far along the line a multiplicity keeps from its end, beyond its own half: clear of the end's marker. */
+const MULTIPLICITY_ALONG = 12;
+
+/** How far beside the line a multiplicity keeps, beyond its own half. */
+const MULTIPLICITY_BESIDE = 3;
 
 /** What the renderer draws beyond the notation; the canvas changes it, then redraws. */
 export interface RenderOptions {
@@ -273,6 +290,67 @@ export function drawnConnectionLabel(
   return layout && layout.lines.length > 0 ? layout : undefined;
 }
 
+/** Where a relationship's multiplicity at one end is drawn. */
+export interface MultiplicityLayout {
+  end: 'source' | 'target';
+  /** As the model writes it. */
+  text: string;
+  /** Centre of the text (`text-anchor: middle`). */
+  x: number;
+  /** Its baseline. */
+  y: number;
+  fontSize: number;
+  /** What the text takes. */
+  box: Box;
+}
+
+/**
+ * Where a relationship's multiplicity at each end goes: by the end, along the
+ * line as far as the text reaches along its end's segment and a gap — no
+ * further than the middle — and beside it, above the line, or to its right
+ * where the segment is upright. None for an end without one, or a route of
+ * fewer than two points.
+ */
+export function connectionMultiplicityLayouts(
+  connection: Pick<RenderableElement, 'waypoints' | 'businessObject'>,
+  options: { fontSize?: number } = {},
+): MultiplicityLayout[] {
+  const multiplicity = connection.businessObject?.multiplicity;
+  const waypoints = connection.waypoints ?? [];
+  if (!multiplicity || waypoints.length < 2) return [];
+  const fontSize = options.fontSize ?? NOTATION_DEFAULTS.fontSize;
+  const height = Math.round(fontSize * 1.2);
+  const layouts: MultiplicityLayout[] = [];
+  for (const end of ['source', 'target'] as const) {
+    const text = multiplicity[end];
+    if (!text) continue;
+    const route = end === 'source' ? waypoints : [...waypoints].reverse();
+    const [a, b] = route as [{ x: number; y: number }, { x: number; y: number }];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const along = length === 0 ? { x: 1, y: 0 } : { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    // Beside the line, the same side whichever way it runs: above it, or to its right when upright.
+    let beside = { x: along.y, y: -along.x };
+    if (beside.y > 0 || (beside.y === 0 && beside.x < 0)) beside = { x: -beside.x, y: -beside.y };
+    const width = textWidth(text, fontSize) + 2 * CONNECTION_LABEL_GAP;
+    // Half of what the box takes in a direction.
+    const reach = (v: { x: number; y: number }) => (Math.abs(v.x) * width + Math.abs(v.y) * height) / 2;
+    const total = route.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - route[i]!.x, p.y - route[i]!.y), 0);
+    const at = pointAlong(route, Math.min(total / 2, MULTIPLICITY_ALONG + reach(along)))!;
+    const off = MULTIPLICITY_BESIDE + reach(beside);
+    const centreX = at.x + beside.x * off;
+    const centreY = at.y + beside.y * off;
+    layouts.push({
+      end,
+      text,
+      x: round2(centreX),
+      y: round2(centreY - height / 2 + fontSize * 0.85),
+      fontSize,
+      box: { x: round2(centreX - width / 2), y: round2(centreY - height / 2), width: round2(width), height },
+    });
+  }
+  return layouts;
+}
+
 /** The point halfway along a polyline, by length; `undefined` without two points. */
 export function midpointOf(waypoints: ReadonlyArray<{ x: number; y: number }>): { x: number; y: number } | undefined {
   if (waypoints.length < 2) return undefined;
@@ -372,6 +450,11 @@ export interface RdfBusinessObject {
   /** The rule that derived it, by local name (`DR3`), for the badge's tooltip. */
   derivationRule?: string;
   /**
+   * How many concepts may be at each end of a relationship, as the model writes
+   * it (core 0.8.0, through a language's subproperties): drawn by each end.
+   */
+  multiplicity?: { source?: string; target?: string };
+  /**
    * Where a relationship's name was moved to in this view: its centre's offset
    * from the middle of the route, so it follows the line. Absent, the name is at
    * the middle.
@@ -404,6 +487,8 @@ export const RENDER_CLASSES = {
   derivationBadge: 'la-derivation-badge',
   /** A relationship's name on its line. */
   connectionLabel: 'la-connection-label',
+  /** A relationship's multiplicity by one of its ends, with `data-end`. */
+  connectionMultiplicity: 'la-connection-multiplicity',
   /** A figure, with `la-figure-group`, `la-figure-shape` or `la-figure-note`. */
   figure: 'la-figure',
   /** A line standing for no relationship: a note's, to what it is about. */
@@ -1279,7 +1364,40 @@ export class RdfRenderer extends BaseRenderer {
     }
     const label = drawnConnectionLabel(connection, this.renderOptions, style);
     if (label) this.drawConnectionLabel(parentGfx, label, look.fontColor ?? lineColor, opacity, { ...fontOf(look), size: label.fontSize });
+    for (const multiplicity of connectionMultiplicityLayouts(connection, look.fontSize ? { fontSize: look.fontSize } : {})) {
+      this.drawMultiplicity(parentGfx, multiplicity, look.fontColor ?? lineColor, opacity, { ...fontOf(look), size: multiplicity.fontSize });
+    }
     return line;
+  }
+
+  /**
+   * A relationship's multiplicity by one end: its text in the line's colour, with
+   * a white halo so a line it crosses does not run through it; no box, which
+   * would hide the end's marker.
+   */
+  private drawMultiplicity(
+    parentGfx: SVGElement,
+    layout: MultiplicityLayout,
+    color: string,
+    opacity: string | undefined,
+    font: TextFont,
+  ): void {
+    const text = svgEl('text', {
+      x: layout.x,
+      y: layout.y,
+      'text-anchor': 'middle',
+      ...fontAttributes(font),
+      fill: color,
+      stroke: '#ffffff',
+      'stroke-width': 3,
+      'stroke-linejoin': 'round',
+      'paint-order': 'stroke',
+    });
+    text.setAttribute('class', RENDER_CLASSES.connectionMultiplicity);
+    text.setAttribute('data-end', layout.end);
+    if (opacity) text.setAttribute('opacity', opacity);
+    text.textContent = layout.text;
+    parentGfx.appendChild(text);
   }
 
   /**

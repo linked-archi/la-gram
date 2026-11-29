@@ -29,7 +29,8 @@ import { OxigraphElementManager } from '@linked-archi/kernel/model-manager/eleme
 import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked-archi/kernel/model-manager/view-manager.js';
 import { ModelSession } from '@linked-archi/kernel/model-manager/model-session.js';
-import { labelOf, modelNameOf, modelQuads } from '@linked-archi/kernel/model-manager/model-queries.js';
+import { labelOf, modelNameOf, modelQuads, typeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
+import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER } from '../diagram-canvas.js';
 import { MOVE_LINK_LABEL_COMMAND } from '../rdf-link-label.js';
@@ -602,6 +603,43 @@ describe('a relationship drawn onto a relationship', () => {
     expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving]);
     expect(f.canvas.placeExisting(clerk, { x: 260, y: 327 })).toBe(true);
     expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving, carried]);
+  });
+});
+
+describe('a relationship’s multiplicity on its line', () => {
+  it('is drawn by each end from the model, under ArchiMate’s properties or the core’s, and follows a change made elsewhere', () => {
+    // As la-gram describes a concept: its multiplicity read through the loaded languages' subproperties (kernel KD-18).
+    const closure = typeClosure(base);
+    const f = mount({ describeElement: (iri) => describeCanvasConcept(base, iri, closure) });
+    const claim = f.elements.createElement(`${AM4}BusinessObject`, f.modelIri, { label: 'Claim' }).value;
+    const policy = f.elements.createElement(`${AM4}BusinessObject`, f.modelIri, { label: 'Policy' }).value;
+    const association = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri: claim, targetIri: policy }).iri;
+    const value = (property: string, text: string) => DataFactory.quad(nn(association), nn(property), DataFactory.literal(text));
+    f.store.addQuads([value(`${AM4}sourceMultiplicity`, '*') as never, value(`${AM4}targetMultiplicity`, '1') as never]);
+    f.views.addElementToView(f.viewIri, claim, { x: 0, y: 0, width: 120, height: 55 });
+    f.views.addElementToView(f.viewIri, policy, { x: 400, y: 0, width: 120, height: 55 });
+    f.views.addRelationshipToView(f.viewIri, association);
+    f.canvas.showView(f.viewIri);
+    const drawn = () =>
+      [...(f.container.querySelector(`[data-element-id="${association}"]`)?.querySelectorAll('.la-connection-multiplicity') ?? [])].map(
+        (t) => `${t.getAttribute('data-end')} ${t.textContent}`,
+      );
+
+    // Drawn with names hidden: it is what the relationship says, as its ends are.
+    expect(f.canvas.relationshipNamesShown()).toBe(false);
+    expect(drawn()).toEqual(['source *', 'target 1']);
+    expect(f.canvas.toSvg()).toContain('la-connection-multiplicity');
+
+    // Changed elsewhere — the property panel, a collaborator — under the core's own property this time.
+    f.store.removeQuads([value(`${AM4}targetMultiplicity`, '1') as never]);
+    f.store.addQuads([value(`${NAMESPACES.arch}targetMultiplicity`, '0..1') as never]);
+    f.canvas.syncFromStore();
+    expect(drawn()).toEqual(['source *', 'target 0..1']);
+
+    // Taken away: gone from the line.
+    f.store.removeQuads([value(`${AM4}sourceMultiplicity`, '*') as never, value(`${NAMESPACES.arch}targetMultiplicity`, '0..1') as never]);
+    f.canvas.syncFromStore();
+    expect(drawn()).toEqual([]);
   });
 });
 

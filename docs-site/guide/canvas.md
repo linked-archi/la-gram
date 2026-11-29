@@ -263,6 +263,33 @@ the line moves. Right-click › *Move name back to its place* undoes that. All u
 2. Switch *Relationship names* on: the name is drawn at the line's middle.
 3. Drag the name up, out of the way.
 
+## Multiplicity {#multiplicity}
+
+A relationship's multiplicity — how many may be at each end — is drawn by each end of its line that has one,
+as the model writes it: `1`, `*` (any number), `0..1`, `1..*`. It sits along the line just clear of the end's
+marker, above the line, or to its right where the line runs straight up or down, in the line's colour. It is
+drawn whether *Relationship names* is on or not, and faded with a derived line.
+
+| Value | Means |
+|---|---|
+| `n` | exactly n |
+| `*` | any number, none included |
+| `n..m` | from n to m |
+| `n..*` | n or more |
+
+Give it in the property panel: on an ArchiMate 4.0 relationship, *Source Multiplicity* and *Target
+Multiplicity* (`am4:sourceMultiplicity`, `am4:targetMultiplicity`) are under *Suggested for ‹type›*
+([Properties](properties.md#suggested)); on a UML association, UML's; on a relationship of a language that defines
+none, the core's (`arch:sourceMultiplicity`, `arch:targetMultiplicity`). The source multiplicity is the one at the
+source end: on a line from A to B, how many A one B may be related to. Validation reports a value written
+otherwise, an `n..m` whose m is less than n, two values at one end, and, in ArchiMate 4.0, a `0`, an `n..n` and a
+multiplicity at an end connected to a junction ([Validation](validation.md)).
+
+1. Select the line from "Web shop" to "Online ordering".
+2. In the Properties tab, open *Suggested for Realization*, type `1` for *Source Multiplicity* and `1..*` for
+   *Target Multiplicity*, and press ++enter++ after each: `1` is drawn by "Web shop", `1..*` by "Online
+   ordering".
+
 ## Shapes {#shapes}
 
 The *Shapes* switch (a square, a circle and a triangle) opens a second row of figures, drawn with no model

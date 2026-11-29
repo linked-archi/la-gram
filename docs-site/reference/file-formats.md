@@ -183,6 +183,7 @@ from the metamodel (here ArchiMate 4.0, `am4:`):
 | `arch:viewConformsToViewpoint` | a view | its viewpoint |
 | `arch:inView` | a concept | a view that shows it |
 | `arch:source`, `arch:target` | a relationship | its two ends |
+| `arch:sourceMultiplicity`, `arch:targetMultiplicity`, or a language's subproperties of them (`am4:sourceMultiplicity`) | a relationship | how many may be at each end, as a plain string: `1`, `*`, `0..1`, `1..*` ([Multiplicity](../guide/canvas.md#multiplicity)) |
 | `rdf:reifies` | a relationship | the plain triple it stands for, as an RDF 1.2 triple term |
 | `arch-vis:ArchNode`, `arch-vis:Link` | geometry | a box in a diagram, a line in a diagram |
 | `arch-vis:archElement`, `arch-vis:archRelationship` | a node, a link | what it draws |

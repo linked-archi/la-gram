@@ -148,6 +148,7 @@ import {
   CONNECTOR_STYLE,
   RdfRenderer,
   connectionLabelLayout,
+  connectionMultiplicityLayouts,
   drawnConnectionLabel,
   labelOffsetOf,
   rdfRendererModule,
@@ -432,6 +433,8 @@ export interface ConceptDescription {
   derivation?: 'valid' | 'potential';
   /** The rule that derived it, by local name. */
   derivationRule?: string;
+  /** How many concepts may be at each end of a relationship, as the model writes it (core 0.8.0). */
+  multiplicity?: { source?: string; target?: string };
 }
 
 /** What {@link DiagramCanvasOptions.confirmDeleteFromModel} is asked about. */
@@ -1775,6 +1778,13 @@ export class DiagramCanvas {
           if (record) record.typeIri = typeIri;
           services.eventBus.fire('elements.changed', { elements: [existing] });
         }
+        // Its multiplicity given, changed or taken away — in the property panel, by a collaborator, or undone.
+        const multiplicity = this.multiplicityOf(link.relationshipIri).multiplicity;
+        if (existing.businessObject && !sameMultiplicity(existing.businessObject.multiplicity, multiplicity)) {
+          if (multiplicity) existing.businessObject.multiplicity = multiplicity;
+          else delete existing.businessObject.multiplicity;
+          services.eventBus.fire('element.changed', { element: existing });
+        }
         // Confirmed, or the confirmation undone: drawn as what it now is.
         const derived = this.derivationOf(link.relationshipIri);
         const drawn = existing.businessObject;
@@ -2179,6 +2189,7 @@ export class DiagramCanvas {
       kind: 'relationship',
       ...this.relationshipNameOf(relationshipIri),
       ...this.derivationOf(relationshipIri),
+      ...this.multiplicityOf(relationshipIri),
     };
     const line = services.modeling.createConnection(
       source,
@@ -2424,6 +2435,13 @@ export class DiagramCanvas {
   /** What a relationship's notation says of its name — its size, where it sits — under the line's own. */
   private nameNotationOf(line: DjsShape): { fontSize?: number; labelAnchor?: LabelAnchor } | undefined {
     return this.notationStyles.relationshipStyleFor(line.businessObject?.typeIri);
+  }
+
+  /** The size a line's multiplicity is drawn at, as the renderer takes it: its own font size, else its notation's. */
+  private multiplicityFontOf(line: DjsShape): { fontSize?: number } {
+    const own = this.renderOptions.notationOnly ? undefined : line.businessObject?.appearance?.fontSize;
+    const size = own ?? this.nameNotationOf(line)?.fontSize;
+    return size ? { fontSize: size } : {};
   }
 
   /** Draw a placement or a line with its look as the store now says, when that changed. */
@@ -3014,7 +3032,9 @@ export class DiagramCanvas {
       iri: relationshipIri ?? key,
       typeIri,
       kind: 'relationship',
-      ...(relationshipIri ? { ...this.relationshipNameOf(relationshipIri), ...this.derivationOf(relationshipIri) } : {}),
+      ...(relationshipIri
+        ? { ...this.relationshipNameOf(relationshipIri), ...this.derivationOf(relationshipIri), ...this.multiplicityOf(relationshipIri) }
+        : {}),
       ...(linkIri ? { linkIri } : {}),
       ...(linkIri && this.appearanceToDraw.get(linkIri) ? { appearance: this.appearanceToDraw.get(linkIri)! } : {}),
     };
@@ -3502,6 +3522,10 @@ export class DiagramCanvas {
         : undefined;
       if (label) {
         points.push({ x: label.x, y: label.y }, { x: label.x + label.width, y: label.y + label.height });
+      }
+      // And so does its multiplicity, by its ends.
+      for (const { box } of element.waypoints ? connectionMultiplicityLayouts(element as never, this.multiplicityFontOf(element)) : []) {
+        points.push({ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y + box.height });
       }
       for (const p of points) {
         minX = Math.min(minX, p.x);
@@ -4692,6 +4716,12 @@ export class DiagramCanvas {
   private relationshipNameOf(relationshipIri: string): Pick<RdfBusinessObject, 'label' | 'named'> {
     const name = this.describeElement?.(relationshipIri)?.modelName;
     return name ? { label: name, named: true } : {};
+  }
+
+  /** What a relationship's line carries of its multiplicity: nothing where the model gives none. */
+  private multiplicityOf(relationshipIri: string): Pick<RdfBusinessObject, 'multiplicity'> {
+    const multiplicity = this.describeElement?.(relationshipIri)?.multiplicity;
+    return multiplicity && (multiplicity.source || multiplicity.target) ? { multiplicity } : {};
   }
 
   private derivationOf(relationshipIri: string): Pick<RdfBusinessObject, 'derivation' | 'derivationRule'> {
@@ -6025,6 +6055,11 @@ function toCanvasElement(shape: DjsShape): CanvasElement | null {
 }
 
 /** Whether a drawn route matches a persisted one (to the pixel). */
+/** Whether two multiplicities say the same at both ends; none is none at either. */
+function sameMultiplicity(a: RdfBusinessObject['multiplicity'], b: RdfBusinessObject['multiplicity']): boolean {
+  return a?.source === b?.source && a?.target === b?.target;
+}
+
 function sameRoute(current: Array<{ x: number; y: number }> | undefined, persisted: Point[]): boolean {
   if (!current || current.length !== persisted.length) return false;
   return current.every(
