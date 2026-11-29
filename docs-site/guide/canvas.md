@@ -32,6 +32,25 @@ three switches, each a picture named in its tooltip. A switch that is on is show
 | *Notation only* | a box and a paint drop, struck through while it is on | draws the notation without the look set in the view ([Notation only](appearance.md#notation-only)) |
 | *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes and shapes, and shows ▾ while it is open ([Shapes](#shapes)) |
 
+### When it is narrow {#toolbar-narrow}
+
+The canvas toolbar keeps to one row. When its buttons do not fit — a narrow window, side panels open, two views
+side by side — it moves them into ▾ beside *Arrange view…*, under a heading each, after the dialogs, in this order:
+
+| As it narrows | Into ▾ |
+|---|---|
+| first | *Align* and *Distribute*: the six align buttons and the two distribute buttons |
+| then | *Size* — the match buttons, *Default size*, and *Fit to text* by its three ways — and *Grid and relationships*: *Align to grid* and *Arrange relationships* |
+| last | *Line shape* and *Order*, each with its choices |
+
+An entry in ▾ does what its button does, and is greyed out as the button is until enough is selected. The tools,
+the format painter, *Arrange view…*, 🔍 and the switches stay in the row; narrower still, the row wraps. Widening
+puts the buttons back.
+
+1. Make the window 1024 px wide, or open the RDF panel beside the model tree and the palette.
+2. Click ▾ beside *Arrange view…*: under the dialogs, *Align* and *Distribute* list their buttons.
+3. Select two elements, and choose *Align left* there: they line up, as the button does.
+
 1. Click ⬚ in the canvas toolbar.
 2. Drag a rectangle round "Customer" and "Place order": both are selected.
 

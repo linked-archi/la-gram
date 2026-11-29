@@ -1290,6 +1290,24 @@ notices window resizes only) and refits when it changes, at rest and unless the 
 scope (the open view or the model), since it is often not the open one. A `ResizeObserver` on the canvas host tells
 diagram-js (`canvas.resized()`) whenever a panel changes the canvas's size.
 
+**Narrow windows** (Req 15.7, 15.13–15.15; key design decision 61; `.agents/tasks/narrow-windows/`). The app toolbar
+has a step, 0 to 7 (`STEPS`: `compact`, then `presentation`, `viewpoint`, `panels`, `navigation`, `metamodels` into
+*More* — ⋯ — and `model-name`). `fit()` draws step 0, then the next while the bar's content is wider than the bar
+(`scrollWidth > clientWidth`), each step awaited in a microtask so nothing is painted between them; a call meanwhile
+awaits the run under way, which fits again once more. It runs when a `ResizeObserver` sees the bar resized — the bar
+is 40 px high and as wide as its grid row, so nothing `fit` draws changes what is observed — and after an update of
+anything but the step and the open menus. The view selector keeps its width while steps are taken (a selector that
+shrank would hide that the bar is too wide) and narrows once all are. The width steps of old are container queries
+on the bar (`container-type: inline-size`). ⋯'s sections open in place, under their entry, and use the menus' own
+entries (`_metamodelEntries`, `_newViewEntries`, `_splitEntries`); an open menu is moved inside the window
+(`_keepInView`). The canvas toolbar folds the same way (`FOLDS`: `align`, `sizes`, `lines`) while its last button
+is on a lower row than its first, its width observed on a zero-high `.ruler` — folding changes its height, and an
+observer that sees the size it reacts to change again reports a loop. The shell observes its own width and is
+`narrow` below `NARROW_SHELL` (1100 px), saying so with `shell-narrow`: its side columns are then 0 wide and each
+shown side panel is placed over rows 2–3, against its edge (`justify-self`), at its width (`--la-…-width`).
+`mount-ui` closes the panels when it becomes narrow, keeping which were shown, and shows them again when it is wide
+again. The tabs are in a `.tab-strip` of their own that scrolls sideways.
+
 ### Property panel tabs
 
 The panel (the bottom panel's Properties tab) has vertical tabs on the left,
@@ -4371,6 +4389,20 @@ dialog; the modules' section).
     types and properties; where the words are looked for is a way of reading, remembered in this browser as
     *Folders* | *Types* is. Why la-gram's and not the kernel's: what it reads, the kernel exports — the contents, the
     custom properties, the field names — and the workspace has a tree of its own. Decision confirmed on 2026-11-29.
+61. **A narrow window cuts nothing off: measured steps, ⋯, and the side panels over the canvas** (Req 15.7,
+    15.13–15.15; 2026-11-29). Below 1100 px the toolbar used to cut its last items off the window's edge — *Share*
+    first, at 1024 px — with no other way to them. Now it takes steps in a fixed order, measured, into ⋯; the
+    canvas toolbar folds into the ▾ beside *Arrange view…*; below 1100 px the side panels lie over the canvas,
+    closed as it narrows and shown again as it widens; the bottom tabs scroll. Why measured and not at set widths:
+    what the bar shows varies — presentations come with some metamodels only, a model's or a room's name is long or
+    short — so set widths either cut off or give up room for nothing. Why a fixed order: the bar keeps its shape,
+    and what goes last is what is used most; *Share* and the view selector stay, being how a session is shared and
+    what is open. Why ⋯'s sections open in place: at the right edge, and in a window of 400 px, a submenu beside
+    would leave the window. Why the panels over the canvas and closed on narrowing: at 900 px the tree and the
+    palette left the canvas 390 px, and a panel opened over the canvas does not move the diagram. Why no closing on
+    a click elsewhere: the tree and the RDF panel follow what is selected on the canvas, so a click there is how
+    they are used. Why the bar's own width for its first steps: a host may give la-gram part of a window. Decision
+    confirmed on 2026-11-29.
 
 ## Running
 

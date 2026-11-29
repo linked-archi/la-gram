@@ -4542,3 +4542,79 @@ describe("the model tree's Filter options (Req 10.18–10.21)", () => {
     findings.push('tree filter options: beside the tree, in no view, types, a property, findings, chips, Esc: ok');
   }, 120_000);
 });
+
+describe('narrow windows (Req 15.7, 15.13–15.15)', () => {
+  it('cuts nothing off the toolbar — what does not fit is in ⋯ — keeps the canvas toolbar on one row, and lays the side panels over the canvas', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    /** Each command the toolbar offers: where it is in the bar, and where in ⋯ when the bar has no room for it. */
+    const COMMANDS: Array<[string, string, string | null]> = [
+      ["la-gram's menu", 'button[data-menu="app"]', null],
+      ['File', 'button[data-menu="file"]', null],
+      ['Metamodels', 'button[data-menu="metamodels"]', '[data-more="metamodels"]'],
+      ['Undo', 'button[data-command="undo"]', null],
+      ['Redo', 'button[data-command="redo"]', null],
+      ['Back', 'button[data-command="view-back"]', '[data-command="view-back"]'],
+      ['Forward', 'button[data-command="view-forward"]', '[data-command="view-forward"]'],
+      ['View', 'select[aria-label="Open view"]', null],
+      ['New view', 'button[data-menu="new-view"]', '[data-more="new-view"]'],
+      ['Split', 'button[data-menu="split"]', '[data-more="split"]'],
+      ['Viewpoint', 'select[aria-label="Viewpoint of the open view"]', '[data-more="viewpoint"]'],
+      ['Presentation', 'select[aria-label="Presentation context"]', '[data-more="presentation"]'],
+      ['Model tree', 'button[data-command="toggle-explorer"]', '[data-command="toggle-explorer"]'],
+      ['Palette', 'button[data-command="toggle-palette"]', '[data-command="toggle-palette"]'],
+      ['RDF panel', 'button[data-command="toggle-rdf"]', '[data-command="toggle-rdf"]'],
+      ['Share', 'button[data-command="share"]', null],
+    ];
+    const bar = page.locator('app-toolbar');
+    /** The commands not in sight in the bar and not in ⋯ either. */
+    const unreachable = async (width: number): Promise<string[]> => {
+      const missing: string[] = [];
+      const more = bar.locator('button[data-menu="more"]');
+      const hasMore = (await more.count()) > 0;
+      if (hasMore) await more.click();
+      for (const [name, inBar, inMore] of COMMANDS) {
+        const shown = bar.locator(`${inBar}:not(.dropdown *)`);
+        const box = (await shown.count()) > 0 ? await shown.first().boundingBox() : null;
+        if (box && box.x >= 0 && box.x + box.width <= width + 0.5) continue;
+        if (hasMore && inMore && (await bar.locator(`.dropdown.more ${inMore}`).count()) > 0) continue;
+        missing.push(name);
+      }
+      if (hasMore) await page.keyboard.press('Escape');
+      return missing;
+    };
+    const rows = () =>
+      page.evaluate(() => {
+        const items = [...document.querySelector('canvas-toolbar')!.shadowRoot!.querySelector('.toolbar')!.children];
+        const firstBottom = items[0].getBoundingClientRect().bottom;
+        return items.some((item) => item.getBoundingClientRect().top >= firstBottom) ? 2 : 1;
+      });
+    for (const width of [1600, 1280, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await until(async () => (await page.evaluate(() => document.querySelector('app-toolbar')!.scrollWidth)) <= width, `the toolbar within ${width} px`);
+      expect(await unreachable(width), `at ${width} px`).toEqual([]);
+      if (width <= 1024) expect(await rows(), `the canvas toolbar's rows at ${width} px`).toBe(1);
+    }
+
+    // Narrow: the side panels were closed; one opened lies over the canvas, which keeps its width.
+    await page.setViewportSize({ width: 900, height: 900 });
+    const shell = () => page.evaluate(() => {
+      const s = document.querySelector('app-shell') as any;
+      const canvas = s.shadowRoot.querySelector('.panel-canvas').getBoundingClientRect();
+      return { narrow: s.narrow, tree: s.explorerOpen, palette: s.paletteOpen, canvas: Math.round(canvas.width) };
+    });
+    await until(async () => (await shell()).narrow === true, 'narrow at 900 px');
+    expect(await shell()).toEqual({ narrow: true, tree: false, palette: false, canvas: 900 });
+    await bar.locator('button[data-command="toggle-explorer"]').click();
+    await until(async () => (await shell()).tree === true, 'the tree shown');
+    expect((await shell()).canvas).toBe(900);
+    const tree = (await page.locator('model-explorer').boundingBox())!;
+    expect(tree.x).toBe(0);
+    await session.screenshot('workbench-narrow-tree-over-canvas');
+    // Wide again: the panels shown before are shown again, beside the canvas.
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await until(async () => (await shell()).narrow === false, 'wide at 1600 px');
+    expect(await shell()).toEqual({ narrow: false, tree: true, palette: true, canvas: 1090 });
+    findings.push('narrow windows: nothing cut off the toolbar, ⋯ holding the rest; one-row canvas toolbar; panels over the canvas: ok');
+  }, 120_000);
+});

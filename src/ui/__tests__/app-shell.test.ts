@@ -249,6 +249,41 @@ describe('AppShell', () => {
       expect(root.querySelector('.tab[data-tab="validation"] .badge')!.textContent).toBe('3');
       expect(root.querySelector('.tab[data-tab="properties"] .badge')).toBeNull();
     });
+
+    it('keeps the tabs in a strip of their own that scrolls, Maximize and Fold outside it (Req 15.14)', async () => {
+      const { root } = await mount();
+      const strip = root.querySelector<HTMLElement>('.tabs > .tab-strip')!;
+      expect(strip.getAttribute('role')).toBe('tablist');
+      expect([...strip.querySelectorAll('.tab')].map((t) => t.getAttribute('data-tab'))).toEqual(['properties', 'validation', 'sparql', 'graph', 'history']);
+      expect(strip.querySelector('.fold')).toBeNull();
+      expect(root.querySelectorAll('.tabs > .fold')).toHaveLength(2);
+    });
+
+    it('narrower than 1100 px, lays the side panels over the canvas: no columns beside it, each panel as wide as it is (Req 15.13)', async () => {
+      const { shell, grid } = await mount({ explorerWidth: 300, paletteWidth: 250, rdfWidth: 440, rdfOpen: true });
+      const seen: boolean[] = [];
+      shell.addEventListener('shell-narrow', (e) => seen.push((e as CustomEvent<{ narrow: boolean }>).detail.narrow));
+      const measure = (width: number) => (shell as unknown as { _measure(width: number): void })._measure(width);
+      measure(1400);
+      expect(seen).toEqual([]);
+      measure(1099);
+      await shell.updateComplete;
+      expect(shell.narrow).toBe(true);
+      expect(seen).toEqual([true]);
+      expect(grid().classList.contains('narrow')).toBe(true);
+      const style = grid().style;
+      expect(['--la-explorer-column', '--la-palette-column', '--la-rdf-column'].map((v) => style.getPropertyValue(v))).toEqual(['0px', '0px', '0px']);
+      expect(['--la-explorer-width', '--la-palette-width', '--la-rdf-width'].map((v) => style.getPropertyValue(v))).toEqual(['300px', '250px', '440px']);
+      // The palette in from the right by the RDF panel's width, as beside it when wide.
+      expect(style.getPropertyValue('--la-palette-offset')).toBe('440px');
+      // Said once for each change.
+      measure(900);
+      measure(1100);
+      await shell.updateComplete;
+      expect(seen).toEqual([true, false]);
+      expect(grid().classList.contains('narrow')).toBe(false);
+      expect(style.getPropertyValue('--la-explorer-column')).toBe('300px');
+    });
   });
 
   describe('event bus wiring logic', () => {

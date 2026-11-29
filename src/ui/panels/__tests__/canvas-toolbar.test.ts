@@ -354,6 +354,82 @@ describe('CanvasToolbar', () => {
     expect(title('match-width')).toContain('to the median');
     expect(title('align-to-grid')).toContain('40 px, down');
   });
+
+  describe('one row while it can (Req 15.15)', () => {
+    /** Fit the toolbar as though it kept to one row from fold `fits` on: jsdom lays nothing out. */
+    async function foldedTo(fits: number): Promise<void> {
+      await mount();
+      const bar = root().querySelector<HTMLElement>('.toolbar')!;
+      Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => 600 });
+      (toolbar as unknown as { _wraps: () => boolean })._wraps = () => toolbar.folds.length < fits;
+      await toolbar.fit();
+    }
+    const inRow = (selector: string) => root().querySelector(`.toolbar > ${selector}, .toolbar > .arrange > ${selector}`) !== null;
+    const openArrange = async () => {
+      root().querySelector<HTMLButtonElement>('button[data-action="arrange-menu"]')!.click();
+      await toolbar.updateComplete;
+      return root().querySelector<HTMLElement>('.menu.arrange-menu')!;
+    };
+
+    it('holds every button while it fits', async () => {
+      await foldedTo(0);
+      expect(toolbar.folds).toEqual([]);
+      expect(inRow('button[data-quick="align-left"]')).toBe(true);
+      const menu = await openArrange();
+      expect([...menu.querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual([
+        'Arrange view…',
+        'Arrange relationships…',
+        'Align to grid…',
+        'Sizes…',
+      ]);
+    });
+
+    it('folds align and distribute, then the sizes, the grid and relationships, into the ▾ beside Arrange view, each in a section', async () => {
+      await foldedTo(2);
+      expect(toolbar.folds).toEqual(['align', 'sizes']);
+      for (const action of ['align-left', 'distribute-vertical', 'match-width', 'fit-text', 'align-to-grid', 'arrange-relationships']) {
+        expect(inRow(`button[data-quick="${action}"]`)).toBe(false);
+      }
+      // Line shape and Order keep their buttons.
+      expect(root().querySelector('button[data-action="line-shape-menu"]')).not.toBeNull();
+      const menu = await openArrange();
+      expect([...menu.querySelectorAll('.menu-group')].map((g) => g.textContent)).toEqual(['Align', 'Distribute', 'Size', 'Grid and relationships']);
+      // Fit to text by its ways, as its own menu has them.
+      expect([...menu.querySelectorAll('button[data-fit]')].map((b) => b.getAttribute('data-fit'))).toEqual(['both', 'width', 'height']);
+      // Enabled as their buttons: two to align, three to distribute.
+      const entry = (action: string) => menu.querySelector<HTMLButtonElement>(`button[data-quick="${action}"]`)!;
+      expect([entry('align-left').disabled, entry('distribute-horizontal').disabled, entry('default-size').disabled]).toEqual([true, true, false]);
+      toolbar.arrangeSelected = 2;
+      await toolbar.updateComplete;
+      expect([entry('align-left').disabled, entry('distribute-horizontal').disabled]).toEqual([false, true]);
+      const picked: string[] = [];
+      toolbar.addEventListener('arrange-quick', (e) => picked.push((e as CustomEvent<{ action: string }>).detail.action));
+      entry('align-left').click();
+      await toolbar.updateComplete;
+      expect(picked).toEqual(['align-left']);
+      expect(root().querySelector('.menu.arrange-menu')).toBeNull();
+    });
+
+    it('folds Line shape and Order last, as sections enabled by what is selected', async () => {
+      await foldedTo(3);
+      expect(toolbar.folds).toEqual(['align', 'sizes', 'lines']);
+      expect(root().querySelector('button[data-action="line-shape-menu"]')).toBeNull();
+      expect(root().querySelector('button[data-action="order-menu"]')).toBeNull();
+      let menu = await openArrange();
+      expect([...menu.querySelectorAll('.menu-group')].map((g) => g.textContent).slice(-2)).toEqual(['Line shape', 'Order']);
+      expect(menu.querySelector<HTMLButtonElement>('button[data-line-shape="straight"]')!.disabled).toBe(true);
+      toolbar.linesSelected = 1;
+      await toolbar.updateComplete;
+      menu = root().querySelector<HTMLElement>('.menu.arrange-menu')!;
+      const shapes: string[] = [];
+      toolbar.addEventListener('line-shape', (e) => shapes.push((e as CustomEvent<{ shape: string }>).detail.shape));
+      menu.querySelector<HTMLButtonElement>('button[data-line-shape="straight"]')!.click();
+      expect(shapes).toEqual(['straight']);
+      // Search and the switches stay.
+      expect(root().querySelector('button[data-action="search"]')).not.toBeNull();
+      expect(root().querySelector('button[data-switch="figures"]')).not.toBeNull();
+    });
+  });
 });
 
 describe('toolFromManagerName', () => {

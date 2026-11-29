@@ -1595,6 +1595,27 @@ describe('the workbench', () => {
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('narrower than 1100 px, closes the side panels — the toolbar following — and shows them again when wide (Req 15.13)', async () => {
+    const shown = () => [ui.isExplorerOpen(), ui.isPaletteOpen(), ui.isRdfPanelOpen()];
+    const pressed = () => [ui.appToolbar.explorerOpen, ui.appToolbar.paletteOpen, ui.appToolbar.rdfOpen];
+    const narrow = (value: boolean) => ui.shell.dispatchEvent(new CustomEvent('shell-narrow', { detail: { narrow: value } }));
+    await ui.runCommand({ command: 'toggle-rdf' });
+    expect(shown()).toEqual([true, true, true]);
+    narrow(true);
+    expect(shown()).toEqual([false, false, false]);
+    expect(pressed()).toEqual([false, false, false]);
+    // One opened meanwhile — over the canvas — stays open; widening shows the others again.
+    await ui.runCommand({ command: 'toggle-explorer' });
+    expect(shown()).toEqual([true, false, false]);
+    narrow(false);
+    expect(shown()).toEqual([true, true, true]);
+    expect(pressed()).toEqual([true, true, true]);
+    // Wide again, nothing to show again: a second wide leaves the panels as they are.
+    await ui.runCommand({ command: 'toggle-rdf' });
+    narrow(false);
+    expect(shown()).toEqual([true, true, false]);
+  });
+
   it('changes an element\u2019s and a relationship\u2019s type from the property panel — in the view or not — and offers a right-click menu', async () => {
     const els = app.components.elementManager;
     const model = app.session.modelIri!;

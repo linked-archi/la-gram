@@ -143,7 +143,7 @@ import './panels/graph-panel.js';
 import './panels/history-panel.js';
 import './panels/type-guide-panel.js';
 
-import type { AppShell, BottomTab } from './app-shell.js';
+import type { AppShell, BottomTab, ShellNarrowDetail } from './app-shell.js';
 import type { AppToolbar, FileMenuItem, FileSubmenu, LabelledIri, ToolbarCommand, ToolbarCommandDetail } from './panels/app-toolbar.js';
 import type { ModuleSwitch } from '../modules.js';
 import type {
@@ -3310,6 +3310,31 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     rdfPanel.selectedIri = propertyPanel.selectedIri;
     rdfPanel.active = open;
   };
+
+  // ── Narrow windows: the side panels over the canvas (Req 15.13) ──────
+  /** The side panels shown when la-gram became narrow: shown again when it is wide again. */
+  let shownWhenWide: { explorer: boolean; palette: boolean; rdf: boolean } | undefined;
+  /**
+   * Narrower than 1100 px, the side panels lie over the canvas: becoming so closes them, so the canvas is in sight,
+   * and becoming wide again shows those that were shown. One opened meanwhile stays open until closed.
+   */
+  const onShellNarrow = (e: Event): void => {
+    const { narrow } = (e as CustomEvent<ShellNarrowDetail>).detail;
+    if (narrow) {
+      shownWhenWide = { explorer: shell.explorerOpen, palette: shell.paletteOpen, rdf: shell.rdfOpen };
+      setExplorerOpen(false);
+      setPaletteOpen(false);
+      setRdfPanelOpen(false);
+      return;
+    }
+    if (!shownWhenWide) return;
+    const shown = shownWhenWide;
+    shownWhenWide = undefined;
+    if (shown.explorer) setExplorerOpen(true);
+    if (shown.palette) setPaletteOpen(true);
+    if (shown.rdf) setRdfPanelOpen(true);
+  };
+  shell.addEventListener('shell-narrow', onShellNarrow);
   const onRdfDownload = (e: Event): void => {
     const request = (e as CustomEvent<RdfDownloadDetail>).detail;
     // The whole model downloads as Save writes it; a view or a concept as the panel shows it.
@@ -4410,6 +4435,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     graphPanel.removeEventListener('graph-new-view', onGraphNewView);
     shell.removeEventListener('guide-panel-changed', onGuidePanelChanged);
     shell.removeEventListener('rdf-panel-changed', onRdfPanelChanged);
+    shell.removeEventListener('shell-narrow', onShellNarrow);
     globalThis.removeEventListener?.('keydown', onHistoryKey);
     globalThis.removeEventListener?.('keydown', onFileKey);
     globalThis.removeEventListener?.('keydown', onFindKey);

@@ -161,6 +161,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Dialogs (prompt / confirm / choose / info) and toasts
 - [x] RDF panel hideable (hidden by default) and resizable, width remembered
 - [x] The RDF panel's header within the panel at any width: *RDF*, ⤢ and × on the first row, the controls between them wrapping onto more rows (Req 5.7; 2026-11-29) — *workbench.spec*
+- [x] Narrow windows cut nothing off (Req 15.7, 15.13–15.15; key design decision 61; 2026-11-29; `.agents/tasks/narrow-windows/`): the toolbar's measured steps into *More* (⋯), its sections opening in place, la-gram's menu and *Share* (a button) compact, menus inside the window, Esc closing them; the canvas toolbar folding into the ▾ beside *Arrange view…*; below 1100 px the side panels over the canvas, closed on narrowing and shown again on widening; the bottom tabs on one line, scrolling — *app-toolbar.test, canvas-toolbar.test, app-shell.test, workbench.test, workbench.spec*
 - [x] Layout: model tree left (full height), hideable ("☰ Model") and resizable by its right edge; palette right, hideable ("▦ Palette") and resizable; bottom tabs Properties / Validation (violation count) / SPARQL Query / Graph, resizable by the top edge, folding to the tabs, maximizing over the workspace (⤢; Esc restores); sizes, tab and folding remembered — *app-shell.test, mount-ui.test, workbench.test, workbench.spec, smoke.spec*
 - [x] Hideable / resizable model tree
 - [x] Right-click canvas menu — see Phase 5 (Req 11.9)
@@ -492,6 +493,9 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Known limitations
+- Narrow windows (Req 15.7, 15.13–15.15): in a window as narrow as a phone's, the panels' own content is not laid
+  out for the width — the Properties tab's fields are cut off on the right — though the toolbar, the canvas toolbar
+  and the tabs above them are (checked down to 320 px).
 - The model tree's *Filter options* (Req 10.18–10.21): a property condition, or definitions and property values
   looked in, reads every concept's properties again after each change to the model, in one pass; on a model of
   many thousands of concepts an edit then takes longer while one is in force. *Show only* lists the types the
@@ -574,6 +578,25 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — Narrow windows: nothing cut off
+
+- **The toolbar** (Req 15.7; key design decision 61). Below 1100 px it cut its last items off the window's edge —
+  *Share* at 1024 px, then the panel toggles, *Viewpoint*, *Presentation* and the view selector — and nothing else
+  offered them. Now, past its steps by width (now the bar's own width, container queries), it takes steps measured as
+  it is resized and as what it shows changes: la-gram's menu as its icon and *Share* as its dot, then *Presentation*,
+  *Viewpoint*, the panel toggles, back and forward with *New view* and *Split*, and *Metamodels* into *More* (⋯),
+  then the model's name, its unsaved-changes dot staying. la-gram's menu, *File*, undo and redo, the view selector,
+  ⋯ and *Share* — now a button, reached with the keyboard — always stay. ⋯'s sections open in place, the choice in
+  force ticked; menus near the right edge open leftwards; Esc closes a toolbar menu.
+- **The canvas toolbar** (Req 15.15) keeps to one row: align and distribute, then the sizes, the grid and
+  relationships, then *Line shape* and *Order* fold into the ▾ beside *Arrange view…*, each a section; at 900 px it
+  took three rows.
+- **The side panels** (Req 15.13): below 1100 px they lie over the canvas, which keeps the window's width; narrowing
+  closes them, widening shows them again. At 900 px the tree and the palette left the canvas 390 px.
+- **The bottom tabs** (Req 15.14) stay on one line, scrolling sideways; *SPARQL Query* broke onto two lines.
+- The guide's *Narrow windows* is rewritten, and the canvas page says how its toolbar folds. *app-toolbar.test,
+  canvas-toolbar.test, app-shell.test, workbench.test, workbench.spec*
 
 ### 2026-11-29 — The model tree's Filter options: types, properties, in no view, findings
 
