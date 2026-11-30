@@ -14,8 +14,8 @@ import { createApp, type App } from '../app.js';
 import { modelTitle, mountUi, VIOLATION_MARKER, type MountedUi } from '../ui/mount-ui.js';
 import type { DetailBlock, DetailsOptions, Dialogs, FormField, FormOptions, FormValues } from '../ui/dialogs.js';
 import type { NamedPicker } from '../ui/panels/named-picker.js';
-import { labelOf, modelQuads, readModelContents } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { labelOf, modelQuads, readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
@@ -1593,6 +1593,26 @@ describe('the workbench', () => {
     ui.setExplorerOpen(true);
     await ui.appToolbar.updateComplete;
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('marks the diagram with Linked.Archi, over it: hidden with the diagram for a catalog, never in an export (Req 15.16)', async () => {
+    const mark = () => ui.canvasHost.querySelector(':scope > linked-archi-mark');
+    expect(mark()).not.toBeNull();
+    expect(mark()!.shadowRoot!.querySelector('a')!.getAttribute('href')).toBe('https://linked.archi');
+    // Not in what the canvas exports, drawn from the diagram's SVG.
+    // (Its types' IRIs, on meta.linked.archi, are in it: the mark and its text are not.)
+    expect(ui.diagramCanvas.toSvg()).not.toContain('linked-archi-mark');
+    expect(ui.diagramCanvas.toSvg()).not.toContain('>linked.archi<');
+    const diagram = app.session.activeViewIri!;
+    const catalog = app.session.createView('Catalog', { label: 'Mark check', open: false });
+    await app.session.openView(catalog);
+    await ui.shell.updateComplete;
+    expect(ui.canvasHost.hidden).toBe(true);
+    await app.session.openView(diagram);
+    expect(ui.canvasHost.hidden).toBe(false);
+    expect(mark()).not.toBeNull();
+    app.components.viewManager.deleteView(catalog);
+    app.components.eventBus.emit('views-changed', {});
   });
 
   it('narrower than 1100 px, closes the side panels — the toolbar following — and shows them again when wide (Req 15.13)', async () => {

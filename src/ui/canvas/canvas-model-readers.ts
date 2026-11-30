@@ -1,11 +1,11 @@
-import { contextNameOf } from '@linked-archi/kernel/model-manager/context-names.js';
-import { derivationStatus, ruleOf } from '@linked-archi/kernel/model-manager/derivations.js';
-import { pictureOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
-import { multiplicityOf } from '@linked-archi/kernel/model-manager/multiplicity.js';
-import type { LabelSource } from '@linked-archi/kernel/model-manager/label-expression.js';
-import { hasLabel, labelOf, modelNameOf, statementsOf, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { IRI, localName, nn, T } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import type { PrefixMap, RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
+import { contextNameOf } from '@linked.archi/kernel/model-manager/context-names.js';
+import { derivationStatus, ruleOf } from '@linked.archi/kernel/model-manager/derivations.js';
+import { pictureOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
+import { multiplicityOf } from '@linked.archi/kernel/model-manager/multiplicity.js';
+import type { LabelSource } from '@linked.archi/kernel/model-manager/label-expression.js';
+import { hasLabel, labelOf, modelNameOf, statementsOf, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { IRI, localName, nn, T } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import type { PrefixMap, RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { ConceptDescription } from './diagram-canvas.js';
 
 /** The most specific type, preferring it to the generic relationship and concept classes. */

@@ -39,6 +39,7 @@ describe('the generated CLI package', () => {
     write(path.join(source, 'assets/current.ttl'), 'current semantic asset');
     write(path.join(source, 'ci/current.yml'), 'current CI template');
     write(path.join(source, 'LICENSE'), 'current licence');
+    write(path.join(source, 'NOTICE'), 'current notice');
     write(path.join(packaged, 'assets/arch-decision/arch-decision-relationships-onto.ttl'), 'retired semantic asset');
     write(path.join(packaged, 'ci/retired.yml'), 'retired CI template');
     write(path.join(packaged, 'dist/old.js'), 'retired bundle');
@@ -77,6 +78,7 @@ describe('the generated CLI package', () => {
       expect(readFileSync(path.join(packaged, 'assets/current.ttl'), 'utf8')).toBe('current semantic asset');
       expect(readFileSync(path.join(packaged, 'ci/current.yml'), 'utf8')).toBe('current CI template');
       expect(readFileSync(path.join(packaged, 'LICENSE'), 'utf8')).toBe('current licence');
+      expect(readFileSync(path.join(packaged, 'NOTICE'), 'utf8')).toBe('current notice');
       expect(existsSync(path.join(packaged, 'dist/la-gram-git.js'))).toBe(true);
       for (const obsolete of ['assets/arch-decision/arch-decision-relationships-onto.ttl', 'ci/retired.yml', 'dist/old.js']) {
         expect(existsSync(path.join(packaged, obsolete))).toBe(false);

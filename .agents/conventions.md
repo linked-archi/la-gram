@@ -47,17 +47,17 @@ reference is the `la-modeller-excalidraw` spec, adapted in `.agents/specs/la-gra
 - Model data lives in the store's **default graph**; each metamodel document in a
   named graph keyed by its ontology IRI. Never write model data to a named graph
   at runtime; never read "all quads" when you mean the model (`modelQuads`).
-- IRIs are minted with `@linked-archi/kernel/rdf-engine/iri.js` in the layout every Linked.Archi tool
+- IRIs are minted with `@linked.archi/kernel/rdf-engine/iri.js` in the layout every Linked.Archi tool
   shares (DD-41): `{ns}{kind}/{uuid}`, a node or a line in its view's IRI
   (`{view}#node-{uuid}`), a part under its owner (`partIri`: `{node}-style` after
   a `#`, `{element}/name/{hash}` elsewhere); never counters. Names minted before
   keep theirs (`{ns}element-{uuid}`, `{ns}node-{uuid}-style`) and are read either
   way (`isPartNamed`); never rename a part. Mint through the
-  managers, which look the namespace up (`@linked-archi/kernel/model-manager/model-namespace.js`);
+  managers, which look the namespace up (`@linked.archi/kernel/model-manager/model-namespace.js`);
   never hard-code a base.
 - Labels and other human text are language-tagged (`@en` by default) — the
   Linked.Archi shapes reject plain strings.
-- RDF terms for the model layer come from `@linked-archi/kernel/model-manager/vocabulary.js` (`IRI`,
+- RDF terms for the model layer come from `@linked.archi/kernel/model-manager/vocabulary.js` (`IRI`,
   `T`, `triple`, `langLiteral`…); do not re-declare predicate constants.
 - Every removal a user can undo has a `collect…` twin returning exactly the quads
   it removes.
@@ -84,7 +84,7 @@ src/
   platform/               web vs. Electron file access
 server/collab-server.mjs  Hocuspocus server with RDF persistence
 vendor/                   pinned kernel archive, installed by npm
-node_modules/@linked-archi/kernel/
+node_modules/@linked.archi/kernel/
   src/rdf-engine/          store, IRIs, serialization and validation
   src/metamodel-manager/   loaders, palette, notation, taxonomy and viewpoints
   src/model-manager/       model operations, diff, merge, session and provenance

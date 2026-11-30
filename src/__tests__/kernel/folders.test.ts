@@ -7,9 +7,9 @@ import { describe, it, expect } from 'vitest';
 import { DataFactory } from 'n3';
 import type { NamedNode, Quad } from '@rdfjs/types';
 import { createApp } from '../../app.js';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import { applyFolderChange, deleteFolder, moveToFolder, newFolder, renameFolder, type FolderChange } from '@linked-archi/kernel/model-manager/folders.js';
-import { modelQuads, readFolders } from '@linked-archi/kernel/model-manager/model-queries.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { applyFolderChange, deleteFolder, moveToFolder, newFolder, renameFolder, type FolderChange } from '@linked.archi/kernel/model-manager/folders.js';
+import { modelQuads, readFolders } from '@linked.archi/kernel/model-manager/model-queries.js';
 
 const { namedNode, literal, quad, blankNode } = DataFactory;
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';

@@ -25,8 +25,8 @@ import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import { DataFactory } from 'n3';
-import type { RdfStore, ValidationResult } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import type { ElementManager, FigureColours, FigureKind, ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js';
+import type { RdfStore, ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import type { ElementManager, FigureColours, FigureKind, ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
 import {
   colourAlpha,
   fontStyleOf,
@@ -39,16 +39,16 @@ import {
   type FigureMode,
   type ImagePosition,
   imageUri,
-} from '@linked-archi/kernel/model-manager/appearance.js';
+} from '@linked.archi/kernel/model-manager/appearance.js';
 import type { AppearanceSelection, FigureChoices, ImageChoices, ImageScope, LabelChoices } from '../appearance-selection.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { compareProperties, type PropertySuggestion, type ProposedValue, type ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
-import { localName } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { contextNamesOf } from '@linked-archi/kernel/model-manager/context-names.js';
-import { picturesOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
-import { fieldName, type NameOf } from '@linked-archi/kernel/model-manager/field-names.js';
-import { isQualifiedPredicate } from '@linked-archi/kernel/model-manager/cascade.js';
-import { provenanceOf, type ConceptProvenance } from '@linked-archi/kernel/model-manager/provenance.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { compareProperties, type PropertySuggestion, type ProposedValue, type ResolvedProperty } from '@linked.archi/kernel/model-manager/property-catalog.js';
+import { localName } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { contextNamesOf } from '@linked.archi/kernel/model-manager/context-names.js';
+import { picturesOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
+import { fieldName, type NameOf } from '@linked.archi/kernel/model-manager/field-names.js';
+import { isQualifiedPredicate } from '@linked.archi/kernel/model-manager/cascade.js';
+import { provenanceOf, type ConceptProvenance } from '@linked.archi/kernel/model-manager/provenance.js';
 import './named-picker.js';
 import './property-picker.js';
 import { NamedPicker, type NamedOption, type TypedOption } from './named-picker.js';
@@ -59,7 +59,7 @@ import {
   customPropertyOwners,
   propertyOwners,
   type ConversionTarget,
-} from '@linked-archi/kernel/model-manager/custom-properties.js';
+} from '@linked.archi/kernel/model-manager/custom-properties.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
 
@@ -615,7 +615,7 @@ export function extractShaclShapes(
   return shapes;
 }
 
-export type { NameOf } from '@linked-archi/kernel/model-manager/field-names.js';
+export type { NameOf } from '@linked.archi/kernel/model-manager/field-names.js';
 
 /**
  * An allowed value's label: its name in the loaded data — reference data names

@@ -18,8 +18,8 @@
  */
 
 import OrderingProvider from 'diagram-js/lib/features/ordering/OrderingProvider.js';
-import { compareDrawingOrder, reorder } from '@linked-archi/kernel/model-manager';
-import type { Bounds } from '@linked-archi/kernel/model-manager/interfaces.js';
+import { compareDrawingOrder, reorder } from '@linked.archi/kernel/model-manager';
+import type { Bounds } from '@linked.archi/kernel/model-manager/interfaces.js';
 
 /** A diagram element, as far as ordering reads it. */
 interface Ordered {

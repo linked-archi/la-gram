@@ -6,12 +6,12 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { DataFactory, termToId } from 'n3';
 import type { Quad } from '@rdfjs/types';
-import { decodeQuads, encodeQuads } from '@linked-archi/kernel/rdf-engine/term-codec.js';
-import { ValidationEngine, fromPlainReport } from '@linked-archi/kernel/rdf-engine/validation-engine.js';
-import { WorkerValidationService, type WorkerLike } from '@linked-archi/kernel/rdf-engine/validation-service.js';
-import { RdfShaclValidator } from '@linked-archi/kernel/rdf-engine/shacl-validator.js';
+import { decodeQuads, encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
+import { ValidationEngine, fromPlainReport } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
+import { WorkerValidationService, type WorkerLike } from '@linked.archi/kernel/rdf-engine/validation-service.js';
+import { RdfShaclValidator } from '@linked.archi/kernel/rdf-engine/shacl-validator.js';
 import { createApp, type App } from '../../app.js';
-import { checkRelationshipsByTables } from '@linked-archi/kernel/model-manager/relationship-validity.js';
+import { checkRelationshipsByTables } from '@linked.archi/kernel/model-manager/relationship-validity.js';
 
 const { namedNode, blankNode, literal, quad, defaultGraph } = DataFactory;
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';

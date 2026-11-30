@@ -4618,3 +4618,40 @@ describe('narrow windows (Req 15.7, 15.13–15.15)', () => {
     findings.push('narrow windows: nothing cut off the toolbar, ⋯ holding the rest; one-row canvas toolbar; panels over the canvas: ok');
   }, 120_000);
 });
+
+describe('the Linked.Archi mark (Req 15.16)', () => {
+  it('sits at the bottom right of each diagram, a link to linked.archi, and is in no export', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const marks = page.locator('.la-diagram-host > linked-archi-mark');
+    const link = marks.first().locator('a');
+    await link.waitFor({ state: 'visible' });
+    expect(await link.getAttribute('href')).toBe('https://linked.archi');
+    expect(await link.getAttribute('target')).toBe('_blank');
+    expect((await link.innerText()).trim()).toBe('linked.archi');
+    // In the diagram's bottom-right corner, inside it.
+    const host = (await page.locator('.la-diagram-host').first().boundingBox())!;
+    const box = (await link.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(host.x + host.width);
+    expect(box.x + box.width).toBeGreaterThan(host.x + host.width - 30);
+    expect(box.y + box.height).toBeLessThanOrEqual(host.y + host.height);
+    expect(box.y + box.height).toBeGreaterThan(host.y + host.height - 30);
+    // What is on top at its middle is the mark: nothing covers it.
+    const onTop = await page.evaluate(([x, y]) => {
+      const top = document.elementFromPoint(x, y);
+      return top?.tagName.toLowerCase();
+    }, [box.x + box.width / 2, box.y + box.height / 2]);
+    expect(onTop).toBe('linked-archi-mark');
+    // Not in the picture exported, drawn from the diagram's SVG.
+    const svg = await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.toSvg() as string);
+    expect(svg).not.toContain('linked-archi-mark');
+    expect(svg).not.toContain('>linked.archi<');
+    await session.screenshot('workbench-linked-archi-mark');
+    // Each pane its own, side by side.
+    await page.locator('app-toolbar button[data-menu="split"]').click();
+    await page.locator('app-toolbar .dropdown.split [data-value="side-by-side"]').click();
+    await until(async () => (await page.locator('.la-pane').count()) === 2, 'two panes');
+    await until(async () => (await marks.count()) === 2, 'a mark in each pane');
+    findings.push('Linked.Archi mark: at the bottom right of each diagram, a link to linked.archi, in no export: ok');
+  }, 120_000);
+});

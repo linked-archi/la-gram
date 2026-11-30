@@ -53,9 +53,9 @@ graph TB
 
 | Layer | Directory | Responsibility |
 |---|---|---|
-| RDF engine | `@linked-archi/kernel/rdf-engine` | Oxigraph store (native bulk load), observable wrapper (change feed, recording), IRI minting, parser/serializer, SHACL validator |
-| Metamodel manager | `@linked-archi/kernel/metamodel-manager` | Asset sources, manifest-driven loader, catalogue, palette generation (dual classification, axes, notation), viewpoints |
-| Model manager | `@linked-archi/kernel/model-manager` | Session, model namespace (minting, moving), element/relationship/view managers, cascade rules, queries, property catalog (what to offer when adding a property), legacy migration, shared vocabulary |
+| RDF engine | `@linked.archi/kernel/rdf-engine` | Oxigraph store (native bulk load), observable wrapper (change feed, recording), IRI minting, parser/serializer, SHACL validator |
+| Metamodel manager | `@linked.archi/kernel/metamodel-manager` | Asset sources, manifest-driven loader, catalogue, palette generation (dual classification, axes, notation), viewpoints |
+| Model manager | `@linked.archi/kernel/model-manager` | Session, model namespace (minting, moving), element/relationship/view managers, cascade rules, queries, property catalog (what to offer when adding a property), legacy migration, shared vocabulary |
 | Import/export | `src/import-export` | Model I/O (six formats, DD-15 partition, profiles), ArchiMate exchange import, SVG/PNG |
 | UI | `src/ui` | Shell (layout, side panels, bottom tabs), panels, canvas, dialogs, mounting |
 | Collaboration | `src/collab`, `server/` | Y.Doc binding, presence and locks, Hocuspocus server |
@@ -4402,6 +4402,22 @@ dialog; the modules' section).
     palette left the canvas 390 px, and a panel opened over the canvas does not move the diagram. Why no closing on
     a click elsewhere: the tree and the RDF panel follow what is selected on the canvas, so a click there is how
     they are used. Why the bar's own width for its first steps: a host may give la-gram part of a window. Decision
+    confirmed on 2026-11-29.
+62. **la-gram stays Apache-2.0; Linked.Archi's mark is on the canvas by default, its keeping asked, not required**
+    (Req 15.16–15.17; 2026-11-29). `linked-archi-mark` — the app icon's drawing (its test keeps the two the same) and
+    *linked.archi*, a link to https://linked.archi — is put in each pane's diagram host, positioned by the pane as
+    the find bar is, so it hides with the host for a catalog or a matrix and never enters an export, drawn from the
+    diagram's SVG (`DiagramCanvas.toSvg`). `NOTICE` ships beside `LICENSE` in the three packages, and *About
+    la-gram* shows it (`NOTICE` in `help-links.ts`, kept to the file's first line by a test). Weighed against
+    requiring the mark in the licence — the MIT text with a watermark condition, as some diagramming toolkits use,
+    or the CPAL, whose attribution is shown at start and whose copyleft reaches hosted use: a condition takes
+    la-gram out of the standard open-source licences, which licence scanners flag and some companies' policies
+    refuse, and asks for a legal review before every adoption; the toolkits that require their mark meet steady
+    requests from commercial users to remove it, and lose some of them to others. While Linked.Archi is gaining
+    users, the mark on by default — most run la-gram as it is — the `NOTICE` that Apache-2.0 already makes a
+    redistributor show (section 4(d)), the request to keep the mark, and the name and mark kept out of the licence
+    (section 6) give attribution without that cost. Released versions stay Apache-2.0 whatever a later one says,
+    and the copyright is held by la-gram's one author, so a later version may still require the mark. Decision
     confirmed on 2026-11-29.
 
 ## Running

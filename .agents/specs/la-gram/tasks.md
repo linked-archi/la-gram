@@ -162,6 +162,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] RDF panel hideable (hidden by default) and resizable, width remembered
 - [x] The RDF panel's header within the panel at any width: *RDF*, ⤢ and × on the first row, the controls between them wrapping onto more rows (Req 5.7; 2026-11-29) — *workbench.spec*
 - [x] Narrow windows cut nothing off (Req 15.7, 15.13–15.15; key design decision 61; 2026-11-29; `.agents/tasks/narrow-windows/`): the toolbar's measured steps into *More* (⋯), its sections opening in place, la-gram's menu and *Share* (a button) compact, menus inside the window, Esc closing them; the canvas toolbar folding into the ▾ beside *Arrange view…*; below 1100 px the side panels over the canvas, closed on narrowing and shown again on widening; the bottom tabs on one line, scrolling — *app-toolbar.test, canvas-toolbar.test, app-shell.test, workbench.test, workbench.spec*
+- [x] Linked.Archi's mark at the bottom right of each diagram, a link to linked.archi, in no export; la-gram stays Apache-2.0 with a `NOTICE` the packages ship and *About la-gram* shows; the README and the docs ask to keep the mark and keep the name and mark out of the licence (Req 15.16–15.17; key design decision 62; 2026-11-29) — *linked-archi-mark.test, help.test, package.test, cli-build-assets.test, workbench.test, workbench.spec*
 - [x] Layout: model tree left (full height), hideable ("☰ Model") and resizable by its right edge; palette right, hideable ("▦ Palette") and resizable; bottom tabs Properties / Validation (violation count) / SPARQL Query / Graph, resizable by the top edge, folding to the tabs, maximizing over the workspace (⤢; Esc restores); sizes, tab and folding remembered — *app-shell.test, mount-ui.test, workbench.test, workbench.spec, smoke.spec*
 - [x] Hideable / resizable model tree
 - [x] Right-click canvas menu — see Phase 5 (Req 11.9)
@@ -578,6 +579,24 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-29 — Public npm scope
+
+- The app and local workspace bundles consume `@linked.archi/kernel`. The CLI package is
+  `@linked.archi/la-gram-git`. Release jobs, bundled CI templates, the container build and installation
+  docs use the new scope and archive filename. See the [kernel migration checks](../../tasks/kernel-migration/tasks.md#public-npm-scope).
+
+### 2026-11-29 — Linked.Archi's mark on the canvas; the NOTICE
+
+- **The mark** (Req 15.16; key design decision 62). Each diagram shows Linked.Archi's mark with *linked.archi* at
+  its bottom right, a link to https://linked.archi. It lies over the diagram: exports never have it, a catalog or a
+  matrix shows none, and with two views at once each diagram has its own.
+- **The licence** (Req 15.17). la-gram stays Apache-2.0, now with a `NOTICE` — *la-gram, part of Linked.Archi* —
+  shipped beside `LICENSE` in `la-gram-canvas`, `la-gram-session` and `la-gram-git`, and shown in *About la-gram*
+  with a link to Linked.Archi. The README and the documentation's home ask whoever builds on la-gram to keep the
+  mark, and say that the Linked.Archi name and mark are not licensed with the code. A watermark required by the
+  licence was weighed and left for later. *linked-archi-mark.test, help.test, package.test, cli-build-assets.test,
+  workbench.test, workbench.spec*
 
 ### 2026-11-29 — Narrow windows: nothing cut off
 

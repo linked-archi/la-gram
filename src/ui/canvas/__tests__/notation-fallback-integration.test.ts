@@ -11,12 +11,12 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach } from 'vitest';
-import { N3TtlParser } from '@linked-archi/kernel/rdf-engine/ttl-parser.js';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { N3MetamodelLoader } from '@linked-archi/kernel/metamodel-manager/metamodel-loader.js';
-import { SparqlPaletteGenerator } from '@linked-archi/kernel/metamodel-manager/palette-generator.js';
-import type { PaletteDefinition } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
+import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
+import { SparqlPaletteGenerator } from '@linked.archi/kernel/metamodel-manager/palette-generator.js';
+import type { PaletteDefinition } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import {
   BASIC,
   BASIC_METAMODEL,

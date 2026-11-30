@@ -23,7 +23,7 @@ an address or a file.
 |---|---|---|
 | The web app | la-gram in the browser: nothing to install, models opened from and saved to files or Git | [app.linked.archi/la-gram](https://app.linked.archi/la-gram/) |
 | The desktop app | the same app for macOS, Windows and Linux, working offline with everything bundled | [Download](getting-started/desktop.md#download), or *Download the desktop app…* in la-gram's menu; every release on the project's [Releases page](https://github.com/linked-archi/la-gram/releases) |
-| la-gram-git | the command line for model files in Git: check, fix, diff and merge them, in CI too | once released, [`@linked-archi/la-gram-git` on npm](https://www.npmjs.com/package/@linked-archi/la-gram-git) and a [container image](operating/container-image.md#tags) |
+| la-gram-git | the command line for model files in Git: check, fix, diff and merge them, in CI too | once released, [`@linked.archi/la-gram-git` on npm](https://www.npmjs.com/package/@linked.archi/la-gram-git) and a [container image](operating/container-image.md#tags) |
 | The collaboration server | a small Node server for real-time rooms that share a model | `server/collab-server.mjs` in the [source](https://github.com/linked-archi/la-gram) |
 
 la-gram-git is built from la-gram's own engine, so it says of a model file what la-gram would. Its
@@ -42,6 +42,18 @@ request in [la-gram-git in CI](operating/ci.md).
 - [Developing](developing/index.md): building and testing la-gram, and writing these pages.
 - [Troubleshooting and FAQ](troubleshooting.md): when something does not do what you expect.
 
-la-gram is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). The
-metamodels it bundles are Linked.Archi's, each under the licence it states. The open-source packages built
-into it are each under their own licence: *About la-gram › Third-party licences* lists them, with their texts.
+## Licence {#licence}
+
+la-gram is licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0), with its
+[NOTICE](https://github.com/linked-archi/la-gram/blob/main/NOTICE): `la-gram, part of Linked.Archi
+(https://linked.archi)`. A work that redistributes la-gram, changed or not, carries that notice and shows it
+wherever it shows such notices, such as an About box (section 4(d) of the licence).
+
+Each diagram shows [Linked.Archi's mark](guide/canvas.md#linked-archi-mark) at its bottom right. If you build on
+la-gram, please keep it: it is how people find the project. That is a request; the licence does not require it.
+The Linked.Archi name and mark are not licensed with the code (section 6): say that your work is built on
+la-gram, but don't present a changed version as la-gram or as Linked.Archi.
+
+The metamodels la-gram bundles are Linked.Archi's, each under the licence it states. The open-source packages
+built into it are each under their own licence: *About la-gram › Third-party licences* lists them, with their
+texts.

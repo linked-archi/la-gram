@@ -22,8 +22,8 @@
  */
 
 import { customElement, property } from 'lit/decorators.js';
-import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
-import { CUSTOM_PROPERTY } from '@linked-archi/kernel/model-manager/custom-properties.js';
+import type { PropertySuggestion, ResolvedProperty } from '@linked.archi/kernel/model-manager/property-catalog.js';
+import { CUSTOM_PROPERTY } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NamedPicker, type NamedOption } from './named-picker.js';
 
 /**

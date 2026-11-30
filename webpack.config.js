@@ -12,7 +12,7 @@ import { VersionPagePlugin } from './scripts/version-page.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const require = createRequire(import.meta.url);
-const KERNEL_ASSETS = path.join(path.dirname(require.resolve('@linked-archi/kernel/package.json')), 'assets');
+const KERNEL_ASSETS = path.join(path.dirname(require.resolve('@linked.archi/kernel/package.json')), 'assets');
 
 /**
  * Shared settings used by all three build targets.
@@ -32,7 +32,7 @@ const sharedResolve = {
 };
 
 const sharedModuleRules = [
-  { test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked-archi[\\/]kernel[\\/])/ },
+  { test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ },
   { test: /\.wasm$/, type: 'asset/resource' },
 ];
 
@@ -205,12 +205,13 @@ export default (env, argv) => {
         clean: true,
       },
       externalsType: 'module',
-      externals: [/^@linked-archi\/kernel(?:\/|$)/, 'n3'],
+      externals: [/^@linked\.archi\/kernel(?:\/|$)/, 'n3'],
       plugins: [
         new CopyWebpackPlugin({ patterns: [
           { from: path.join(canvasPackage, 'package.json'), to: 'package.json' },
           { from: path.join(canvasPackage, 'index.d.ts'), to: 'index.d.ts' },
           { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+          { from: path.resolve(__dirname, 'NOTICE'), to: 'NOTICE', toType: 'file' },
         ] }),
         new ThirdPartyLicencesPlugin(),
       ],
@@ -278,6 +279,7 @@ export default (env, argv) => {
           { from: 'packages/la-gram-session/package.json', to: '../package.json' },
           { from: 'packages/la-gram-session/protocol.d.ts', to: '../protocol.d.ts' },
           { from: 'LICENSE', to: '../LICENSE', toType: 'file' },
+          { from: 'NOTICE', to: '../NOTICE', toType: 'file' },
         ] }),
       ],
     };
@@ -391,16 +393,16 @@ export default (env, argv) => {
       // The generated assets and CI templates are siblings of dist/, so they
       // must be inside webpack's clean boundary too. Keep the package's source
       // files (README, package.json, smoke models, etc.) outside that boundary.
-      clean: { keep: (asset) => !/^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$)/.test(asset) },
+      clean: { keep: (asset) => !/^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$|NOTICE$)/.test(asset) },
     },
     externalsType: 'module',
     externals: [
       ({ request }, callback) =>
-        request && !request.startsWith('@linked-archi/kernel') && !request.startsWith('.') && !path.isAbsolute(request) ? callback(null, request) : callback(),
+        request && !request.startsWith('@linked.archi/kernel') && !request.startsWith('.') && !path.isAbsolute(request) ? callback(null, request) : callback(),
     ],
     resolve: { ...sharedResolve },
     module: {
-      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked-archi[\\/]kernel[\\/])/ }],
+      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ }],
       // Left for Node: `new URL(…, import.meta.url)` finds files beside the bundle; no worker runs in Node.
       parser: { javascript: { importMeta: false, url: false, worker: false } },
     },
@@ -413,6 +415,7 @@ export default (env, argv) => {
           { from: path.resolve(__dirname, 'ci'), to: 'ci' },
           // A file: a destination without an extension is taken for a folder (LICENSE/LICENSE).
           { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+          { from: path.resolve(__dirname, 'NOTICE'), to: 'NOTICE', toType: 'file' },
         ],
       }),
     ],

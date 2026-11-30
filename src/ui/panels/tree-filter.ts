@@ -7,7 +7,7 @@
  * store.
  */
 
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import type { TreeNode } from './model-explorer.js';
 
 /** Where the words typed are looked for. */

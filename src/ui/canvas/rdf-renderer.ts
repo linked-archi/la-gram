@@ -89,8 +89,8 @@ import type {
   RenderingMode,
   ShapeType,
   VisualStyle,
-} from '@linked-archi/kernel/metamodel-manager/notation.js';
-import type { FigureInfo } from '@linked-archi/kernel/model-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/notation.js';
+import type { FigureInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import {
   hasFontStyle,
   imageUri,
@@ -101,7 +101,7 @@ import {
   type LabelAnchor,
   type TextAlignment,
   type TextPosition,
-} from '@linked-archi/kernel/model-manager/appearance.js';
+} from '@linked.archi/kernel/model-manager/appearance.js';
 import { figureColours } from '../figure-bar.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import {

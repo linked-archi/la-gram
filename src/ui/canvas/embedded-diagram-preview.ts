@@ -1,9 +1,9 @@
-import { ModelIO } from '@linked-archi/kernel/import-export/model-io.js';
-import { OxigraphElementManager } from '@linked-archi/kernel/model-manager/element-manager.js';
-import { typeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
-import { OxigraphViewManager } from '@linked-archi/kernel/model-manager/view-manager.js';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
+import { ModelIO } from '@linked.archi/kernel/import-export/model-io.js';
+import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
+import { typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
+import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { DiagramPreviewOptions, renderDiagramPreview as RenderDiagramPreview } from '../../../packages/la-gram-canvas/index.js';
 import { EventBus } from '../event-bus.js';
 import { canvasLabelSource, describeCanvasConcept } from './canvas-model-readers.js';

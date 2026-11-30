@@ -8,7 +8,7 @@
 #                             app as one file (la-gram-web-0.4.0.tar.gz) and their SHA-256 sums
 #   tag la-gram-v0.4.0-rc.1   the same, as a pre-release, which app.linked.archi never installs
 #   tag la-gram-git-v0.1.0    la-gram-git, from the one file `npm pack` made: npm
-#                             @linked-archi/la-gram-git@0.1.0 (dist-tag latest), and the image
+#                             @linked.archi/la-gram-git@0.1.0 (dist-tag latest), and the image
 #                             ghcr.io/linked-archi/la-gram-git:0.1.0, :0 and :latest, for linux/amd64 and
 #                             linux/arm64. Nothing of la-gram's
 #   tag la-gram-git-v0.2.0-rc.1  npm under the dist-tag next; the image :0.2.0-rc.1 only
@@ -150,7 +150,7 @@ jobs:
       - run: |
           PACKAGE_VERSION="$(node -p 'require("./packages/la-gram-git/package.json").version')"
           (cd packages/la-gram-git && npm pack)
-          npm install --global "./packages/la-gram-git/linked-archi-la-gram-git-$PACKAGE_VERSION.tgz"
+          npm install --global "./packages/la-gram-git/linked.archi-la-gram-git-$PACKAGE_VERSION.tgz"
           test "$(la-gram-git --version)" = "$PACKAGE_VERSION"
           la-gram-git check packages/la-gram-git/smoke
           # The model the documentation opens in la-gram (docs-site/examples/): still one la-gram-git checks
@@ -162,7 +162,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: la-gram-git
-          path: packages/la-gram-git/linked-archi-la-gram-git-*.tgz
+          path: packages/la-gram-git/linked.archi-la-gram-git-*.tgz
           retention-days: 7
           if-no-files-found: error
 
@@ -436,7 +436,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: la-gram-git
-      url: https://www.npmjs.com/package/@linked-archi/la-gram-git/v/${{ needs.version.outputs.cli-version }}
+      url: https://www.npmjs.com/package/@linked.archi/la-gram-git/v/${{ needs.version.outputs.cli-version }}
     concurrency:
       group: la-gram-git-release
       cancel-in-progress: false
@@ -458,7 +458,7 @@ jobs:
         run: |
           case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
           if [ -n "$NPM_TOKEN" ]; then echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' > "$HOME/.npmrc"; fi
-          npm publish "./linked-archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
+          npm publish "./linked.archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
 
   # la-gram-git's image, from the same packed file, into ghcr.io/linked-archi/la-gram-git: built and tried
   # on each platform's own runner (GitHub's arm64 runner, free for public repositories, with no emulation)

@@ -7,10 +7,10 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createApp, type App } from '../../app.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { loadCatalogue } from '@linked-archi/kernel/metamodel-manager/catalogue.js';
-import { BundledAssetSource } from '@linked-archi/kernel/metamodel-manager/asset-sources.js';
-import { getBundledMetamodel } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { loadCatalogue } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
+import { BundledAssetSource } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import { getBundledMetamodel } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
 import { isGenericRelationship, unambiguousRelationship } from '../../ui/canvas/rdf-append-menu-provider.js';
 
 const BASIC_MM = 'https://meta.linked.archi/basic/metamodel#Basic';

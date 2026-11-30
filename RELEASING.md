@@ -127,7 +127,7 @@ publish.
       - run: |
           PACKAGE_VERSION="$(node -p 'require("./packages/la-gram-git/package.json").version')"
           (cd packages/la-gram-git && npm pack)
-          npm install --global "./packages/la-gram-git/linked-archi-la-gram-git-$PACKAGE_VERSION.tgz"
+          npm install --global "./packages/la-gram-git/linked.archi-la-gram-git-$PACKAGE_VERSION.tgz"
           test "$(la-gram-git --version)" = "$PACKAGE_VERSION"
           la-gram-git check packages/la-gram-git/smoke
           # …
@@ -294,7 +294,7 @@ workflow built it, from a release tag or from `main`.
 ## npm
 
 **`npm`** (on `la-gram-git-v*` only, after `test` and `package`) publishes the packed file to npm, as
-`@linked-archi/la-gram-git`, `--access public`, with provenance. A pre-release version (`0.2.0-rc.1`) goes
+`@linked.archi/la-gram-git`, `--access public`, with provenance. A pre-release version (`0.2.0-rc.1`) goes
 under the dist-tag `next`, any other under `latest`. It runs in the environment `la-gram-git`, whose
 deployment rule admits `la-gram-git-v*` tags only and whose required reviewer approves it: what npm has
 published cannot be taken back.
@@ -319,7 +319,7 @@ published cannot be taken back.
         run: |
           case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
           if [ -n "$NPM_TOKEN" ]; then echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' > "$HOME/.npmrc"; fi
-          npm publish "./linked-archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
+          npm publish "./linked.archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
 ```
 
 ## Container image
@@ -368,8 +368,8 @@ For la-gram on app.linked.archi: install `la-gram-pull` on the server
 ([its README](ops/pull-deploy/README.md), *Install*), and
 serve its folders with the rules of [Hosting the web app](docs-site/operating/web-app.md).
 
-For la-gram-git on npm: create the npm organization `linked-archi`, and add `NPM_TOKEN` to the environment
-`la-gram-git`, an npm granular access token that can publish `@linked-archi` packages, with an expiry.
+For la-gram-git on npm: use the npm organization `linked.archi`, and add `NPM_TOKEN` to the environment
+`la-gram-git`, an npm granular access token that can publish `@linked.archi` packages, with an expiry.
 After the first release, set up trusted publishing on npmjs.com — the package's *Settings › Trusted
 publishing*: GitHub Actions, the organization `linked-archi`, the repository `la-gram`, the workflow
 `la-gram.yml`, the environment `la-gram-git` — just before the next release, since a new trusted publisher

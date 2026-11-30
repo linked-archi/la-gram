@@ -7,12 +7,12 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { DataFactory } from 'n3';
 import type { NamedNode, Quad } from '@rdfjs/types';
 import { createApp, type App } from '../../app.js';
-import type { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
-import { EditProvenance, LA_GRAM_HOME, modellerIri, provenanceOf, type Editor } from '@linked-archi/kernel/model-manager/provenance.js';
-import { settleEditProvenance } from '@linked-archi/kernel/model-manager/model-merge.js';
-import { snapshotOf } from '@linked-archi/kernel/model-manager/version-history.js';
-import { keyDigest } from '@linked-archi/kernel/model-manager/short-hash.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { EditProvenance, LA_GRAM_HOME, modellerIri, provenanceOf, type Editor } from '@linked.archi/kernel/model-manager/provenance.js';
+import { settleEditProvenance } from '@linked.archi/kernel/model-manager/model-merge.js';
+import { snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
+import { keyDigest } from '@linked.archi/kernel/model-manager/short-hash.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 
 const { namedNode, literal, quad, defaultGraph } = DataFactory;
 const nn = (iri: string) => namedNode(iri) as unknown as NamedNode;

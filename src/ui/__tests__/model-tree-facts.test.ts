@@ -2,9 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { Parser } from 'n3';
 import type { Quad } from '@rdfjs/types';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { hasLabel, labelOf } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { IRI } from '@linked-archi/kernel/model-manager/vocabulary.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { hasLabel, labelOf } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { conceptsInViews, readConceptProperties } from '../model-tree-facts.js';
 import { customPropertyKey } from '../panels/tree-filter.js';
 

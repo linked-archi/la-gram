@@ -33,8 +33,8 @@ import {
   BundledAssetSource,
   ChainedAssetSource,
   UploadedAssetSource,
-} from '@linked-archi/kernel/metamodel-manager/asset-sources.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+} from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 
 export const BASIC = 'https://meta.linked.archi/basic#';
 export const BASIC_METAMODEL = 'https://meta.linked.archi/basic/metamodel#Basic';

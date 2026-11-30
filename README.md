@@ -154,9 +154,9 @@ It is read once at startup, from the app's own address only. A file that fails t
 
 ### Bundled metamodels and the shared kernel
 
-la-gram and the workspace consume the same installed `@linked-archi/kernel` package for model operations,
+la-gram and the workspace consume the same installed `@linked.archi/kernel` package for model operations,
 validation and canonical RDF I/O. It contains ArchiMate 4.0 and 3.2, Basic, the core vocabularies, icons,
-markers and the catalogue. Builds copy `node_modules/@linked-archi/kernel/assets/` into their output `assets/`.
+markers and the catalogue. Builds copy `node_modules/@linked.archi/kernel/assets/` into their output `assets/`.
 
 ArchiMate 4.0 is the bundled default. A model's selected metamodel controls its palette, fields, relationships,
 notation and questions; other published or organisation-authored metamodels load by IRI. Their catalogue
@@ -188,14 +188,14 @@ draft when you finish. See [Building](docs-site/developing/building.md#npm-run-b
 
 ## la-gram-git — models in Git, on the command line and in CI
 
-`la-gram-git` is built from la-gram's own engine, so it says of a model file what la-gram would. It is released as the npm package `@linked-archi/la-gram-git` (Node 20 or later) and as a container image, from la-gram's GitHub workflow:
+`la-gram-git` is built from la-gram's own engine, so it says of a model file what la-gram would. It is released as the npm package `@linked.archi/la-gram-git` (Node 20 or later) and as a container image, from la-gram's GitHub workflow:
 
 ```sh
-npx @linked-archi/la-gram-git check --base origin/main    # every model file parses, is as la-gram writes it,
+npx @linked.archi/la-gram-git check --base origin/main    # every model file parses, is as la-gram writes it,
                                                            # refers to nothing missing, adds no violation
-npx @linked-archi/la-gram-git fix                          # rewrite model files as la-gram writes them
-npx @linked-archi/la-gram-git diff origin/main --comment   # the change by element, on the pull or merge request
-npx @linked-archi/la-gram-git init github                  # or gitlab: the CI file; or merge-driver
+npx @linked.archi/la-gram-git fix                          # rewrite model files as la-gram writes them
+npx @linked.archi/la-gram-git diff origin/main --comment   # the change by element, on the pull or merge request
+npx @linked.archi/la-gram-git init github                  # or gitlab: the CI file; or merge-driver
 ```
 
 `check` also lists, never failing, the IRIs outside the layout every Linked.Archi tool mints (DD-41), names given before it counted as legacy. The merge driver carries a move of the model to another namespace on one side over to the other before it merges.
@@ -329,7 +329,11 @@ server's Content-Security-Policy: *Developing › Writing the documentation*, in
 
 ## Licence
 
-la-gram is licensed under the [Apache License, Version 2.0](LICENSE).
+la-gram is licensed under the [Apache License, Version 2.0](LICENSE), with its [NOTICE](NOTICE). A work that redistributes la-gram, changed or not, carries the notice and shows it wherever it shows such notices, such as an About box (section 4(d) of the licence). la-gram's own *About la-gram* shows it.
+
+Each diagram shows Linked.Archi's mark at its bottom right, a link to https://linked.archi. If you build on la-gram, please keep it: it is how people find the project. That is a request; the licence does not require it.
+
+The Linked.Archi name and mark are not licensed with the code (section 6 of the licence). Say that your work is built on la-gram, but don't present a changed version as la-gram or as Linked.Archi.
 
 The open-source packages built into it are each under their own licence. Every build writes them, with the text of each licence and notice file the package ships, to `third-party-licences.txt` beside the web app's and the desktop renderer's `index.html`; *About la-gram* links to it.
 

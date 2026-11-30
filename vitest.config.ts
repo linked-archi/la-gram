@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   test: {
-    server: { deps: { inline: ['@linked-archi/kernel'] } },
+    server: { deps: { inline: ['@linked.archi/kernel'] } },
     globals: true,
     // Fills DOM gaps jsdom leaves that diagram-js depends on. See the file.
     setupFiles: ['tests/setup/jsdom-shims.ts'],

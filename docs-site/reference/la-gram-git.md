@@ -11,8 +11,8 @@ what la-gram would.
 
 It needs Node.js 20 or later, and Git for the commands that read history. It runs as:
 
-- **the npm package** `@linked-archi/la-gram-git`, once released: `npx @linked-archi/la-gram-git <command>`,
-  or `npm install --global @linked-archi/la-gram-git` and then `la-gram-git <command>`;
+- **the npm package** `@linked.archi/la-gram-git`, once released: `npx @linked.archi/la-gram-git <command>`,
+  or `npm install --global @linked.archi/la-gram-git` and then `la-gram-git <command>`;
 - **the container image**, with Node.js and Git inside ([Container image](../operating/container-image.md));
 - **from a la-gram checkout**, after `npm run build:cli`: `node packages/la-gram-git/dist/la-gram-git.js <command>`.
 
@@ -398,7 +398,7 @@ up by its administrator ([Merge driver on Gitaly](../operating/gitaly.md)).
 ```console
 $ la-gram-git init merge-driver
 Added 6 lines to .gitattributes: commit it.
-Defined the la-gram-git merge driver in this clone's Git configuration; each clone runs `la-gram-git init merge-driver` once (with la-gram-git installed: npm install --global @linked-archi/la-gram-git).
+Defined the la-gram-git merge driver in this clone's Git configuration; each clone runs `la-gram-git init merge-driver` once (with la-gram-git installed: npm install --global @linked.archi/la-gram-git).
 $ cat .gitattributes
 # Model files merged by element (la-gram-git)
 *.ttl merge=la-gram-git

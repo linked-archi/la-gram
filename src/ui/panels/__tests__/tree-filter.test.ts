@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import type { ModelContents } from '@linked-archi/kernel/model-manager/model-queries.js';
+import type { ModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { buildModelTree, typeSections, type TreeNode } from '../model-explorer.js';
 import {
   DEFAULT_LOOK_IN,

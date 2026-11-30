@@ -69,7 +69,7 @@ npm pack ./dist/canvas --pack-destination dist
 ```
 
 Import `renderDiagramPreview` in the consuming app's browser build and call it with a connected host element
-and the model options. The package resolves `@linked-archi/kernel` and `n3` through the consumer.
+and the model options. The package resolves `@linked.archi/kernel` and `n3` through the consumer.
 
 ```ts
 renderDiagramPreview(container, {
@@ -294,7 +294,7 @@ identical.
 
 ### `__LA_GRAM_ASSETS_VERSION__` {#assets-version}
 
-A digest of every file under `node_modules/@linked-archi/kernel/assets/` (names and contents), 12 hex digits, made at build time. la-gram
+A digest of every file under `node_modules/@linked.archi/kernel/assets/` (names and contents), 12 hex digits, made at build time. la-gram
 adds it to every bundled asset's address as `?v=`, so that a browser never draws a cached icon or
 metamodel after the bundle changed, and keeps them while it did not. *About la-gram* shows it as
 *Bundled metamodels snapshot …*, and *Copy version info* includes it.

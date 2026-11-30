@@ -1,6 +1,6 @@
-import { decodeQuads, encodeQuads } from '@linked-archi/kernel/rdf-engine/term-codec.js';
-import { quadKey } from '@linked-archi/kernel/rdf-engine/observable-store.js';
-import { modelQuads } from '@linked-archi/kernel/model-manager/model-queries.js';
+import { decodeQuads, encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
+import { quadKey } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import type { SessionOpen, SessionReply, SessionRequest } from '../packages/la-gram-session/protocol.js';
 import { createApp } from './app.js';
 import { mountUi } from './ui/mount-ui.js';

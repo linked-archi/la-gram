@@ -1,5 +1,5 @@
-import type { AssetDocument } from '@linked-archi/kernel/metamodel-manager/asset-sources.js';
-import type { EncodedQuad } from '@linked-archi/kernel/rdf-engine/term-codec.js';
+import type { AssetDocument } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import type { EncodedQuad } from '@linked.archi/kernel/rdf-engine/term-codec.js';
 
 export interface SessionOpen {
   type: 'la-gram:open-editing-session';

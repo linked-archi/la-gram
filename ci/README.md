@@ -5,8 +5,8 @@ its changes by element:
 
 | File | For | Set up with |
 |---|---|---|
-| [`github/la-gram-git.yml`](github/la-gram-git.yml) | GitHub Actions | `npx @linked-archi/la-gram-git init github` |
-| [`gitlab/la-gram-git.gitlab-ci.yml`](gitlab/la-gram-git.gitlab-ci.yml) | GitLab CI — gitlab.com and self-managed | `npx @linked-archi/la-gram-git init gitlab` |
+| [`github/la-gram-git.yml`](github/la-gram-git.yml) | GitHub Actions | `npx @linked.archi/la-gram-git init github` |
+| [`gitlab/la-gram-git.gitlab-ci.yml`](gitlab/la-gram-git.gitlab-ci.yml) | GitLab CI — gitlab.com and self-managed | `npx @linked.archi/la-gram-git init gitlab` |
 
 `init` copies the template into the repository you run it in and overwrites nothing: on GitLab, a
 repository that has a `.gitlab-ci.yml` gets `la-gram-git.gitlab-ci.yml` beside it, to include. You can copy
@@ -68,7 +68,7 @@ la-gram-git's own image (below).
 
 ## Variations
 
-- **Pin a version.** The templates run `@linked-archi/la-gram-git@0`, the newest 0.x release. Write
+- **Pin a version.** The templates run `@linked.archi/la-gram-git@0`, the newest 0.x release. Write
   `@0.1.0` to pin one, and update it when you choose.
 - **Your own shapes.** Add `--shapes <folder>` to the `check` line to validate against a folder of your
   repository's or organisation's shapes (`.ttl`) as well as the metamodels'. Each file names its graph

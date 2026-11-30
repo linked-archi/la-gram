@@ -2,9 +2,9 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DataFactory } from 'n3';
 import type { Quad } from '@rdfjs/types';
 import { createApp, type App } from '../../app.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { typeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { PropertyCatalog, curieOf } from '@linked-archi/kernel/model-manager/property-catalog.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { PropertyCatalog, curieOf } from '@linked.archi/kernel/model-manager/property-catalog.js';
 
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
 const ARCH = NAMESPACES.arch;

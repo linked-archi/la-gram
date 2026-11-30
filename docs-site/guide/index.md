@@ -8,7 +8,7 @@ The workbench, part by part. This page is the tour: the layout, the toolbar, la-
 messages. The pages after it each take one part.
 
 <figure markdown="span">
-  ![The la-gram workbench with the Acme online shop open: the toolbar at the top, the model tree on the left with the About panel under it, the diagram in the middle with the canvas toolbar above it, the palette on the right, and the Properties tab under the canvas.](../assets/screenshots/guide/index/workbench.png)
+  ![The la-gram workbench with the Acme online shop open: the toolbar at the top, the model tree on the left with the About panel under it, the diagram in the middle with the canvas toolbar above it and Linked.Archi's mark at its bottom right, the palette on the right, and the Properties tab under the canvas.](../assets/screenshots/guide/index/workbench.png)
   <figcaption>The workbench with the example model open.</figcaption>
 </figure>
 

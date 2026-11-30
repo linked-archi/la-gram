@@ -27,19 +27,19 @@ import { DataFactory } from 'n3';
 import type { NamedNode, Quad, Term } from '@rdfjs/types';
 
 import type { App } from '../app.js';
-import type { PaletteDefinition, ViewpointInfo } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import type { ValidationResult } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked-archi/kernel/rdf-engine/iri.js';
-import type { ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { MemoryVersionStore, VersionHistory, createVersionStore } from '@linked-archi/kernel/model-manager/version-history.js';
+import type { PaletteDefinition, ViewpointInfo } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
+import type { ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked.archi/kernel/rdf-engine/iri.js';
+import type { ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
+import { MemoryVersionStore, VersionHistory, createVersionStore } from '@linked.archi/kernel/model-manager/version-history.js';
 import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
-import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { contextNameChange } from '@linked-archi/kernel/model-manager/context-names.js';
-import { pictureChange, pictureOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
-import type { AppearanceChanges } from '@linked-archi/kernel/model-manager/appearance.js';
+import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { contextNameChange } from '@linked.archi/kernel/model-manager/context-names.js';
+import { pictureChange, pictureOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
+import type { AppearanceChanges } from '@linked.archi/kernel/model-manager/appearance.js';
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
@@ -58,10 +58,10 @@ import {
   renameFolder,
   type FolderChange,
   type FolderKind,
-} from '@linked-archi/kernel/model-manager/folders.js';
-import { confirmationQuads, derivationDetails } from '@linked-archi/kernel/model-manager/derivations.js';
-import { humanize, localName as localNameOf } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { accountText } from '@linked-archi/kernel/model-manager/provenance.js';
+} from '@linked.archi/kernel/model-manager/folders.js';
+import { confirmationQuads, derivationDetails } from '@linked.archi/kernel/model-manager/derivations.js';
+import { humanize, localName as localNameOf } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { accountText } from '@linked.archi/kernel/model-manager/provenance.js';
 import { fromTextField } from './canvas/canvas-clipboard.js';
 import {
   arrangeSettings,
@@ -82,20 +82,20 @@ import { applyViewLayout } from '../layout/view-layout.js';
 import { layout as layOut } from '../layout/layout-service.js';
 import { withRouterRoutes, withViewRouterRoutes } from '../layout/reroute.js';
 import type { LineShape } from '../layout/line-shapes.js';
-import type { DrawingOrderChange } from '@linked-archi/kernel/model-manager';
+import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 import { unchangedMessage } from './canvas/drawing-order-actions.js';
 import { withNeighbourBands } from '../layout/bands.js';
 import { workerEngine } from '../layout/elk-engine.js';
 import { DEFAULT_LAYOUT_OPTIONS, type LayoutDirection, type LayoutInput, type LayoutSpacing } from '../layout/layout-types.js';
-import { relationshipClassOf as relationshipClassIn } from '@linked-archi/kernel/model-manager/cascade.js';
+import { relationshipClassOf as relationshipClassIn } from '@linked.archi/kernel/model-manager/cascade.js';
 import {
   listQuestions,
   offeredQuestions,
   runModelChecks,
   type ModelQuestion,
   type QuestionBindings,
-} from '@linked-archi/kernel/model-manager/questions.js';
-import { PropertyCatalog, curieOf } from '@linked-archi/kernel/model-manager/property-catalog.js';
+} from '@linked.archi/kernel/model-manager/questions.js';
+import { PropertyCatalog, curieOf } from '@linked.archi/kernel/model-manager/property-catalog.js';
 import {
   collectCustomProperty,
   customPropertiesOf,
@@ -107,9 +107,9 @@ import {
   customPropertyRename,
   customPropertyRenameInModel,
   setCustomPropertyValue,
-} from '@linked-archi/kernel/model-manager/custom-properties.js';
-import { MODEL_FORMATS, formatInfo, partitionModel, type ModelFormat, type SerializationProfile } from '@linked-archi/kernel/import-export/model-io.js';
-import { conceptStatements, viewMembers, viewStatements } from '@linked-archi/kernel/model-manager/rdf-scope.js';
+} from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { MODEL_FORMATS, formatInfo, partitionModel, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
+import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/kernel/model-manager/rdf-scope.js';
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
@@ -120,7 +120,7 @@ import { BusyIndicator } from './busy.js';
 import { SplitLayout, rememberSyncSelection, rememberedOrientation, syncSelectionOn, type SplitOrientation } from './split-view.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
 import { PersonalSettings } from '../settings.js';
-import { CATALOGUE_KIND_LABELS } from '@linked-archi/kernel/metamodel-manager/catalogue.js';
+import { CATALOGUE_KIND_LABELS } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
 
 // Side-effect imports: register the custom elements.
 import './app-shell.js';
@@ -128,6 +128,7 @@ import './panels/app-toolbar.js';
 import './panels/palette-panel.js';
 import './panels/canvas-toolbar.js';
 import './panels/find-bar.js';
+import './linked-archi-mark.js';
 import type { FindQueryDetail, FindStepDetail } from './panels/find-bar.js';
 import { textsMatch, type CanvasSearchState } from './canvas/canvas-search.js';
 import './panels/property-panel.js';
@@ -185,9 +186,9 @@ import type { MatrixView } from './views/matrix-view.js';
 import type { RdfPanel, RdfDownloadDetail, RdfPanelContent, RdfPanelRequest, RdfSelectDetail } from './panels/rdf-panel.js';
 import type { GraphPanel, GraphDownloadDetail, GraphNewViewDetail, GraphOpenSparqlDetail, GraphTypeLook, GraphTypeOption } from './panels/graph-panel.js';
 import type { ResultsViewRequestDetail, SparqlSelectDetail } from './panels/sparql-editor.js';
-import { mostSpecificType, relationshipGraph } from '@linked-archi/kernel/model-manager/relationship-graph.js';
-import { planView, placeNodes, type ConceptKinds } from '@linked-archi/kernel/model-manager/view-from-results.js';
-import { readTypeGuide, type TypeGuide } from '@linked-archi/kernel/metamodel-manager/type-guide.js';
+import { mostSpecificType, relationshipGraph } from '@linked.archi/kernel/model-manager/relationship-graph.js';
+import { planView, placeNodes, type ConceptKinds } from '@linked.archi/kernel/model-manager/view-from-results.js';
+import { readTypeGuide, type TypeGuide } from '@linked.archi/kernel/metamodel-manager/type-guide.js';
 import { ASSETS_VERSION, assetUrl } from '../bundled-assets.js';
 import { iconHref, NOTATION_DEFAULTS, withElementIcons, withRelationshipIcons } from './canvas/notation-shapes.js';
 import { NotationStyleRegistry } from './canvas/notation-styles.js';
@@ -663,6 +664,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     matrix.addEventListener('view-members-change', onViewMembersChange);
 
     element.append(header, host, catalog, matrix);
+    // Linked.Archi's mark at the diagram's bottom right, over it, not in it (Req 15.16): hidden with the host while the
+    // pane shows a catalog or a matrix, and never in an export, drawn from the diagram's SVG.
+    host.append(document.createElement('linked-archi-mark'));
 
     const canvas: DiagramCanvas = new DiagramCanvas({
       container: host,

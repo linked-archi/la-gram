@@ -1,5 +1,32 @@
 # la-gram on @linked-archi/kernel — tasks
 
+## Public npm scope
+
+- [x] Install the same `@linked.archi/kernel` archive as the workspace. Update imports, build
+  matching, typings and dependency metadata so all la-gram entry points resolve it.
+- [x] Prepare `@linked.archi/la-gram-git` for the CLI release. Verify the npm-generated filename
+  through the workflow, container build inputs and bundled CI templates.
+- [ ] Verify the registry package and the protected CLI release after owner review.
+
+The kernel SHA-256 is `67b7f31e12cf31bd5e1ce076722686877ea76507c9873d36ecd4ff36e0f91158`.
+The source and test imports, Vitest, webpack and the API inventory resolve that package. The
+webpack expressions escape the literal dot. The canvas and session update their kernel peer
+dependency and type imports. Rebuilds from `b2a582b` pass 2,205 unit tests, 104 browser and Electron
+checks and the workspace's 56 interoperability cases.
+
+The CLI pack and install jobs, published templates and Dockerfile use the new scope and npm's
+`linked.archi-la-gram-git-0.1.0.tgz` filename. The archive's SHA-256 is
+`6abf62e721bc22b7fc9e33dcba77334e8d52e171e753c872699e4edb5e87fedd`. The installed CLI reports
+version `0.1.0` and checks the smoke and documentation models. The local Linux image builds from
+the archive and passes the version and model checks. The npm dry run and strict docs build pass.
+
+The active branch snapshot on `2c72930` passes typecheck, web, Electron and CLI builds and all
+107 browser and Electron tests. Its initial unit run had three workbench failures. Two also
+occurred in a test of the same snapshot with the previous scope. The focused model-question test
+passed on both scopes. The 46 workbench tests passed on rerun, then the full suite passed all
+2,244 tests with two workers.
+
+
 ## K02b local 0.1.5 release — 2026-11-27
 
 - [x] Install the workspace's byte-identical `vendor/linked-archi-kernel-0.1.5.tgz` and remove the

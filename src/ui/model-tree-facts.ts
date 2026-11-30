@@ -9,13 +9,13 @@
 
 import type { NamedNode, Quad } from '@rdfjs/types';
 import { DataFactory } from 'n3';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { modelQuads } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { IRI, T, nn } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { CUSTOM_PROPERTY, customPropertiesOf } from '@linked-archi/kernel/model-manager/custom-properties.js';
-import { isQualifiedPredicate } from '@linked-archi/kernel/model-manager/cascade.js';
-import { fieldName, type NameOf } from '@linked-archi/kernel/model-manager/field-names.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { IRI, T, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { CUSTOM_PROPERTY, customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { isQualifiedPredicate } from '@linked.archi/kernel/model-manager/cascade.js';
+import { fieldName, type NameOf } from '@linked.archi/kernel/model-manager/field-names.js';
 import { HIDDEN_FIELDS } from './panels/property-panel.js';
 import {
   MAX_VALUES_LISTED,

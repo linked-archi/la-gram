@@ -1,5 +1,5 @@
-import type { PaletteDefinition } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
+import type { PaletteDefinition } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 
 export interface DiagramPreviewOptions {
   store: Pick<RdfStore, 'getQuads' | 'query'>;

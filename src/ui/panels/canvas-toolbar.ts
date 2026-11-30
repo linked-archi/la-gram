@@ -8,7 +8,7 @@ import { GRID_DEFAULTS, type GridSettings } from '../arrange-settings.js';
 import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
 import { DRAWING_ORDER_ACTIONS } from '../canvas/drawing-order-actions.js';
 import { FIT_TO_TEXT_ACTIONS } from '../canvas/fit-to-text-actions.js';
-import type { DrawingOrderChange } from '@linked-archi/kernel/model-manager';
+import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
 /**
  * Emitted when a figure's button is pressed or clicked: the start of a gesture

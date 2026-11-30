@@ -15,7 +15,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { DataFactory } from 'n3';
 import type { Quad } from '@rdfjs/types';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { createApp } from '../../app.js';
 import {
   buildQuery,
@@ -30,9 +30,9 @@ import {
   MissingParameterError,
   type ModelQuestion,
   type QuestionBindings,
-} from '@linked-archi/kernel/model-manager/questions.js';
+} from '@linked.archi/kernel/model-manager/questions.js';
 
-const asset = (path: string) => readFileSync(new URL(`../../../node_modules/@linked-archi/kernel/assets/${path}`, import.meta.url), 'utf8');
+const asset = (path: string) => readFileSync(new URL(`../../../node_modules/@linked.archi/kernel/assets/${path}`, import.meta.url), 'utf8');
 
 const ARCH = 'https://meta.linked.archi/core#';
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';

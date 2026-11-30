@@ -18,7 +18,7 @@ import type {
   TtlSerializer,
   ValidationReport,
   ValidationResult,
-} from '@linked-archi/kernel/rdf-engine/interfaces.js';
+} from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type {
   LoadedMetamodel,
   MetamodelLoader,
@@ -26,23 +26,23 @@ import type {
   PaletteDefinition,
   PaletteGenerator,
   ViewpointManager,
-} from '@linked-archi/kernel/metamodel-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import type {
   Bounds,
   ElementManager,
   RelationshipManager,
   ViewInfo,
   ViewManager,
-} from '@linked-archi/kernel/model-manager/interfaces.js';
+} from '@linked.archi/kernel/model-manager/interfaces.js';
 import type { PlatformService } from '../../platform/interfaces.js';
-import { ModelOperations } from '@linked-archi/kernel/model-manager/model-operations.js';
+import { ModelOperations } from '@linked.archi/kernel/model-manager/model-operations.js';
 import { TtlFileIO } from '../../import-export/ttl-file-io.js';
 import { EventBus } from '../event-bus.js';
 import { App, type AppComponents } from '../../app.js';
 import { mountUi, modelTitle, DEFAULT_MODEL_IRI, type MountedUi } from '../mount-ui.js';
 import type { Dialogs } from '../dialogs.js';
 import { RELATIONSHIP_REPLACE_MENU_ID } from '../canvas/rdf-replace-menu-provider.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
   ARCH_ELEMENT,
   ARCH_QUALIFIED_RELATIONSHIP,

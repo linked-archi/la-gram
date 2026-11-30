@@ -94,7 +94,7 @@ import { lineOutlineIntersections } from './straight-docking.js';
 import { closestPointOnPolyline, pointAlong } from './connection-docking.js';
 import Diagram from 'diagram-js';
 import { DataFactory } from 'n3';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 
 // diagram-js feature modules. These are plain didi module declarations; the
 // package ships no type declarations for the index files, hence the assertions.
@@ -125,7 +125,7 @@ import type {
   ElementTypeInfo,
   PaletteDefinition,
   RelationshipTypeInfo,
-} from '@linked-archi/kernel/metamodel-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import type {
   ElementManager,
   FigureInfo,
@@ -138,8 +138,8 @@ import type {
   Point,
   ViewInfo,
   ViewManager,
-} from '@linked-archi/kernel/model-manager/interfaces.js';
-import type { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
+} from '@linked.archi/kernel/model-manager/interfaces.js';
+import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import type { EventBus } from '../event-bus.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import { NOTATION_DEFAULTS, labelFitsInside } from './notation-shapes.js';
@@ -158,9 +158,9 @@ import {
 } from './rdf-renderer.js';
 import { MOVE_LINK_LABEL_COMMAND, rdfLinkLabelModule, type LabelledLine, type LinkLabelWriter } from './rdf-link-label.js';
 import { RdfRuleProvider, rdfRulesModule, type RelationshipRefusal, type RdfConnectionAttrs } from './rdf-rule-provider.js';
-import { humanize } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { sameAppearance, type Appearance, type AppearanceKey, type LabelAnchor } from '@linked-archi/kernel/model-manager/appearance.js';
-import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked-archi/kernel/model-manager/label-expression.js';
+import { humanize } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { sameAppearance, type Appearance, type AppearanceKey, type LabelAnchor } from '@linked.archi/kernel/model-manager/appearance.js';
+import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked.archi/kernel/model-manager/label-expression.js';
 import { assetUrl } from '../../bundled-assets.js';
 import { iconHref, shapeGeometry, shapePath } from './notation-shapes.js';
 import {
@@ -224,7 +224,7 @@ import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasCl
 import { isMacPlatform, keyCombo } from '../help.js';
 import { inFront, isOrderedShape, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
-import { reorder, type DrawingOrderChange } from '@linked-archi/kernel/model-manager';
+import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
 /** `arch-vis:zOrder` (core-vis 0.10): a node's drawing order. */
 const Z_ORDER = NAMESPACES['arch-vis'] + 'zOrder';

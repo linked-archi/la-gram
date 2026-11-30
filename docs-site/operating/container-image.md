@@ -112,17 +112,17 @@ no tag, and a pull fails: build the image yourself, below.
 ## Build it yourself {#build-it-yourself}
 
 From a la-gram checkout, after `npm ci`: build the package, pack it, and build the image from the packed
-file. `packages/la-gram-git/.dockerignore` leaves out everything but `linked-archi-la-gram-git-*.tgz`, so
+file. `packages/la-gram-git/.dockerignore` leaves out everything but `linked.archi-la-gram-git-*.tgz`, so
 the build context is the packed package alone, exactly what npm would install.
 
 ```console
 $ npm run build:cli && (cd packages/la-gram-git && npm pack)
 …
-npm notice filename: linked-archi-la-gram-git-0.1.0.tgz
+npm notice filename: linked.archi-la-gram-git-0.1.0.tgz
 npm notice package size: 853.2 kB
 npm notice unpacked size: 7.0 MB
 npm notice total files: 273
-linked-archi-la-gram-git-0.1.0.tgz
+linked.archi-la-gram-git-0.1.0.tgz
 $ docker build --build-arg VERSION=0.1.0 -t la-gram-git:docs-example packages/la-gram-git
 …
 $ docker run --rm la-gram-git:docs-example la-gram-git --version
@@ -134,4 +134,4 @@ the multi-platform list with `docker buildx imagetools create --tag <your-regist
 ghcr.io/linked-archi/la-gram-git:0`.
 
 Remove what the build left behind with `docker image rm la-gram-git:docs-example` and
-`rm packages/la-gram-git/linked-archi-la-gram-git-*.tgz`.
+`rm packages/la-gram-git/linked.archi-la-gram-git-*.tgz`.

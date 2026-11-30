@@ -80,7 +80,7 @@
  * know nothing about metamodels.
  */
 
-import type { RelationshipTypeInfo } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
+import type { RelationshipTypeInfo } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import { assetUrl } from '../../bundled-assets.js';
 import { iconHref } from './notation-shapes.js';
 import type { AppendTarget } from './relationship-resolution.js';

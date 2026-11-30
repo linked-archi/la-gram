@@ -177,12 +177,12 @@ describe('la-gram-git released from the same workflow, on its own tag', () => {
   });
 
   it('publishes the one file the package job packed: to npm with provenance, a pre-release under next; as the image, for both platforms', () => {
-    expect(job('package')).toContain('path: packages/la-gram-git/linked-archi-la-gram-git-*.tgz');
+    expect(job('package')).toContain('path: packages/la-gram-git/linked.archi-la-gram-git-*.tgz');
     const npm = job('npm');
     expect(npm).toContain('needs: [version, test, package]');
     expect(npm).toContain('npm install --global npm@11');
     expect(npm).toContain('case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac');
-    expect(npm).toContain('npm publish "./linked-archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance');
+    expect(npm).toContain('npm publish "./linked.archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance');
     const image = job('image');
     // After npm's, whose approval releases both.
     expect(image).toContain('needs: [version, package, npm]');

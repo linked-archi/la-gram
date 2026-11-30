@@ -5,7 +5,7 @@ import {join,relative} from 'node:path';
 const root=process.cwd(),modules=new Map();
 const walk=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(join(dir,e.name)):[join(dir,e.name)]);
 function add(spec,names,file){
-  if(!spec.startsWith('@linked-archi/kernel'))return;
+  if(!spec.startsWith('@linked.archi/kernel'))return;
   const item=modules.get(spec)??{names:new Set(),files:new Set()};
   names.forEach(n=>item.names.add(n));item.files.add(relative(root,file));modules.set(spec,item);
 }

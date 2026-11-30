@@ -37,7 +37,7 @@ function packagesImported(entry: string): string[] {
     for (const m of text.matchAll(/^\s*(import|export)\s+(type\s+)?[^;]*?from\s+'([^']+)'|import\('([^']+)'\)/gm)) {
       if (m[2]) continue;
       const spec = (m[3] ?? m[4])!;
-      if (spec.startsWith('@linked-archi/kernel/')) visit(join(ROOT, 'node_modules/@linked-archi/kernel/src', spec.slice('@linked-archi/kernel/'.length).replace(/\.js$/, '.ts')));
+      if (spec.startsWith('@linked.archi/kernel/')) visit(join(ROOT, 'node_modules/@linked.archi/kernel/src', spec.slice('@linked.archi/kernel/'.length).replace(/\.js$/, '.ts')));
       else if (spec.startsWith('.')) visit(resolve(dirname(file), spec.replace(/\.js$/, '.ts')));
       else if (!spec.startsWith('node:') && !['fs', 'path', 'url', 'os', 'child_process', 'util', 'crypto'].includes(spec)) {
         packages.add(spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]!);
@@ -63,7 +63,7 @@ describe("la-gram-git's package", () => {
 
   it('ships the tool, the metamodels, the templates, the licence and the README', () => {
     expect(pkg.bin).toEqual({ 'la-gram-git': 'dist/la-gram-git.js' });
-    expect(pkg.files).toEqual(['dist/', 'assets/', 'ci/', 'LICENSE', 'README.md']);
+    expect(pkg.files).toEqual(['dist/', 'assets/', 'ci/', 'LICENSE', 'NOTICE', 'README.md']);
     expect(existsSync(join(ROOT, 'ci/README.md'))).toBe(true);
   });
 });

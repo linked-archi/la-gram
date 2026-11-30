@@ -51,6 +51,18 @@ puts the buttons back.
 2. Click ▾ beside *Arrange view…*: under the dialogs, *Align* and *Distribute* list their buttons.
 3. Select two elements, and choose *Align left* there: they line up, as the button does.
 
+## The Linked.Archi mark {#linked-archi-mark}
+
+At the bottom right of each diagram, Linked.Archi's mark with *linked.archi* beside it says that la-gram is part of
+Linked.Archi. Click it to open https://linked.archi in a new tab; from the desktop app, it opens in your browser.
+It lies over the diagram and is not part of it: *File › Export view* leaves it out of the SVG and the PNG, saved or
+copied. A catalog or a matrix has none, and with [two views at once](models-and-views.md#split-view) each diagram
+has its own. If you build on la-gram, please keep it ([Licence](../index.md#licence)).
+
+1. Point at *linked.archi* at the diagram's bottom right: it says *la-gram is part of Linked.Archi — linked.archi
+   opens in a new tab*.
+2. Choose *File › Export view › Save as SVG…*, and open the file: the diagram, without the mark.
+
 1. Click ⬚ in the canvas toolbar.
 2. Drag a rectangle round "Customer" and "Place order": both are selected.
 

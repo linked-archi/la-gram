@@ -10,9 +10,9 @@ import {
   loadCatalogue,
   readCatalogue,
   type CatalogueEntry,
-} from '@linked-archi/kernel/metamodel-manager/catalogue.js';
-import { BundledAssetSource, parseRdf, type AssetSource } from '@linked-archi/kernel/metamodel-manager/asset-sources.js';
-import { getBundledMetamodel } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+} from '@linked.archi/kernel/metamodel-manager/catalogue.js';
+import { BundledAssetSource, parseRdf, type AssetSource } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import { getBundledMetamodel } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
 import { createApp } from '../../app.js';
 
 const PREFIXES = `

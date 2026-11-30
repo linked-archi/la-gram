@@ -4,9 +4,9 @@ description: Use the kernel's pinned metamodel snapshot and render la-gram's app
 ---
 # Bundled metamodels and icons
 
-The installed `@linked-archi/kernel` package owns the bundled semantic assets: ArchiMate 4.0 and 3.2,
+The installed `@linked.archi/kernel` package owns the bundled semantic assets: ArchiMate 4.0 and 3.2,
 Basic, the core vocabularies, icons, markers and the catalogue. They are in
-`node_modules/@linked-archi/kernel/assets/`. The web app uses this snapshot first; the desktop app and
+`node_modules/@linked.archi/kernel/assets/`. The web app uses this snapshot first; the desktop app and
 la-gram-git use it alone ([asset modes](../reference/url-parameters.md#assets)). Every build copies the
 installed snapshot into its output `assets/` directory. la-gram supplies the build's asset digest to the
 kernel's asset source and bundled image URLs for cache versioning.
@@ -25,7 +25,7 @@ Until registry publication, put the kernel's packed archive in `vendor/` and ins
 package. For the current package:
 
 ```sh
-npm install ./vendor/linked-archi-kernel-0.1.5.tgz
+npm install ./vendor/linked.archi-kernel-0.1.5.tgz
 npm run typecheck
 npm test
 npm run build

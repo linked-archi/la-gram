@@ -498,6 +498,15 @@
       max-width: calc(100% - 16px);
     }
 
+    /* Linked.Archi's mark (Req 15.16): the diagram's bottom right, by its pane as the find bar is — over the
+       diagram, under the find bar. */
+    .la-diagram-host > linked-archi-mark {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      z-index: 10;
+    }
+
     app-toolbar {
       display: flex;
     }

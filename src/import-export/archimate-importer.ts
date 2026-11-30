@@ -47,13 +47,13 @@
 
 import { DataFactory } from 'n3';
 import type { Term } from '@rdfjs/types';
-import type { ElementManager, Point, RelationshipManager, ViewManager } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { ensureNamespace, pathSegment } from '@linked-archi/kernel/rdf-engine/iri.js';
-import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@linked-archi/kernel/model-manager/appearance.js';
-import { derivedNamespace } from '@linked-archi/kernel/model-manager/model-namespace.js';
-import { customPropertyQuads } from '@linked-archi/kernel/model-manager/custom-properties.js';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
+import type { ElementManager, Point, RelationshipManager, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { ensureNamespace, pathSegment } from '@linked.archi/kernel/rdf-engine/iri.js';
+import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
+import { derivedNamespace } from '@linked.archi/kernel/model-manager/model-namespace.js';
+import { customPropertyQuads } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 
 /** The ArchiMate 3.2 ontology namespace exchange types map into. */
 export const ARCHIMATE_NS = 'https://meta.linked.archi/archimate3/onto#';

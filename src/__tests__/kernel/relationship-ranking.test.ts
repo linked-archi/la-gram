@@ -7,13 +7,13 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DataFactory } from 'n3';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { N3TtlParser } from '@linked-archi/kernel/rdf-engine/ttl-parser.js';
-import { N3MetamodelLoader } from '@linked-archi/kernel/metamodel-manager/metamodel-loader.js';
-import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
-import { readDrawnPermissions } from '@linked-archi/kernel/model-manager/direct-permissions.js';
-import { readProposalOrders, RELATIONSHIP_PROPOSAL_ORDER } from '@linked-archi/kernel/model-manager/proposal-order.js';
-import { SparqlPaletteGenerator } from '@linked-archi/kernel/metamodel-manager/palette-generator.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
+import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
+import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
+import { readDrawnPermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
+import { readProposalOrders, RELATIONSHIP_PROPOSAL_ORDER } from '@linked.archi/kernel/model-manager/proposal-order.js';
+import { SparqlPaletteGenerator } from '@linked.archi/kernel/metamodel-manager/palette-generator.js';
 import { appendableTargetTypes, buildClassClosure } from '../../ui/canvas/relationship-resolution.js';
 
 const { namedNode, quad, defaultGraph } = DataFactory;

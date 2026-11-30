@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DataFactory, Parser } from 'n3';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { convertCustomProperty, renameCustomProperty } from '@linked-archi/kernel/model-manager/custom-properties.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { convertCustomProperty, renameCustomProperty } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { customKey } from '../property-picker.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import type { ElementManager } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import type { ElementManager } from '@linked.archi/kernel/model-manager/interfaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
   PropertyPanel,
   type PropertyEntry,

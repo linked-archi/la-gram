@@ -5,9 +5,9 @@
  */
 import { describe, it, expect } from 'vitest';
 import { createApp } from '../../app.js';
-import { conceptStatements, viewMembers, viewStatements } from '@linked-archi/kernel/model-manager/rdf-scope.js';
-import { T, nn } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/kernel/model-manager/rdf-scope.js';
+import { T, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
 const VIS = NAMESPACES['arch-vis'];

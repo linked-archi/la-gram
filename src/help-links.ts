@@ -97,6 +97,12 @@ export const DOWNLOAD_SUMS = `${DOWNLOADS}SHA256SUMS.txt`;
 /** la-gram's licence, as published by Apache. */
 export const LICENCE = { name: 'Apache License 2.0', href: 'https://www.apache.org/licenses/LICENSE-2.0' };
 
+/** Linked.Archi's site: where the mark on the canvas leads (Req 15.16). */
+export const LINKED_ARCHI_URL = 'https://linked.archi';
+
+/** la-gram's notice — the first line of `NOTICE`, which a work built on la-gram carries (Apache-2.0, section 4(d)). */
+export const NOTICE = 'la-gram, part of Linked.Archi (https://linked.archi)';
+
 /**
  * The licences of every package bundled with la-gram (Req 15.9): the file each build writes beside its
  * `index.html`. The build names it (`scripts/third-party-licences.mjs`, `LICENCES_FILE`).

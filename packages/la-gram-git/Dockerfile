@@ -31,9 +31,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && git config --system --add safe.directory '*'
 
-COPY linked-archi-la-gram-git-*.tgz /tmp/
-RUN npm install --global --no-audit --no-fund /tmp/linked-archi-la-gram-git-*.tgz \
- && rm /tmp/linked-archi-la-gram-git-*.tgz \
+COPY linked.archi-la-gram-git-*.tgz /tmp/
+RUN npm install --global --no-audit --no-fund /tmp/linked.archi-la-gram-git-*.tgz \
+ && rm /tmp/linked.archi-la-gram-git-*.tgz \
  && npm cache clean --force
 
 WORKDIR /repo
