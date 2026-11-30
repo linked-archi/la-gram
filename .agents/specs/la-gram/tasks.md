@@ -504,10 +504,25 @@ Agreed order; relationship visuals come first.
 - [ ] **core-vis: an end on the bounding box** — recorded (2026-11-30), not started, in meta: `arch-vis:points`
   says a route's ends lie on their nodes' outlines; one placed on the bounding box at a cut or rounded corner is
   not, strictly (Req 13.9 reads it as an end).
+- [x] **A large model: validation after an edit, and the Properties tab** — recorded (2026-11-30), done the same
+  day (Req 6.3, 6.4, 3.24; the kernel's KD-21, KD-22). See the change log.
+- [x] **A selection on a large model** — recorded (2026-11-30), done the same day (key design decisions 64, 65, 67):
+  16–24 ms a click with a model of 350 000 triples, from 120–160 ms. What remains is a few milliseconds: the
+  context pad asking what may be appended, and the Properties tab reading the concept.
+- [ ] **The core's viewpoint rules on a large model** — recorded (2026-11-30), not started, in meta:
+  `ViewElementConformanceShape` and `RelationshipEndpointConformanceShape` evaluate a `MINUS` over the whole model,
+  about 0.7 s each at 350 000 triples whatever the nodes validated (known limitation 1).
 
 ---
 
 ## Known limitations
+- Validation on a large model (Req 6.3, 6.4): opening a model of 350 000 triples validates it whole, in the worker,
+  in about 16 s. After an edit only what it can change is validated again, but the core's viewpoint rules take about
+  0.7 s each whenever a view is among those nodes — an edit in a diagram, a relationship drawn — whatever else
+  changed (queued, in meta).
+- Memory on a large model: with a model of 350 000 triples open, the browser's processes hold about 3 GB, 2.5 GB of
+  it the page's — the model is held in Oxigraph on the page and again in the validation worker for the SPARQL-based
+  rules, beside a copy in script on each (Task 22). It holds steady while editing.
 - An exchange file's line ends (Req 13.8): placed once, on import or conversion. Once an element moves, the line
   is edited by la-gram's rules — a right-angled route stays right-angled, another route's end moves with its
   element — and not placed by the rule again. A model converted before `--emit-line-ends` keeps routes of bends
@@ -597,6 +612,89 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-30 — A viewpoint chosen is validated at once
+
+- **Fixed** (Req 6.3): a view without a viewpoint kept its warning after a viewpoint was chosen for it in the
+  toolbar, until an element was added or moved. Validation was scheduled by the events that announce element and
+  relationship edits, and choosing a viewpoint announces none; now it follows every change to the model, as the
+  validation engine already did. *create-app.test* (fails without the fix)
+
+### 2026-11-30 — The Metamodels menu offers fourteen at first
+
+- **A default list** (Req 19.8; key design decision 68). The Metamodels menu offers at first ArchiMate 4.0 and
+  3.2, C4 Model, EDGY 23, UML 2.5.1, ADMIT, ATAM, DoDAF 2.02, EA on a Page, TOGAF, UAF 1.2 and the Architecture
+  Decisions, Architecture Processes and Reference Architecture extensions; the catalogue's 15 others wait in
+  *File › Settings… › Metamodels*, which now keeps a user's choices both ways. A deployment sets its own with
+  `metamodels.offered` in `la-gram.config.json` — a list, or `"all"`. *offered-metamodels.test, config.test,
+  workbench.test, workbench.spec*
+- **Docs**: *Metamodels*, *Settings*, *Configuration*; the Metamodels menu's screenshot taken again, and the
+  Validation tab's, whose two Info findings now come in the other order (validation after an edit, the kernel's
+  KD-21).
+
+### 2026-11-30 — Suggested properties off by default; the tree keeps its icons
+
+- **Suggested properties off by default** (Req 3.35; key design decision 65). A module may now be off of its own
+  (`defaultOn: false`): the user's choice wins, then the deployment's (`modules.suggestions`), then the module's.
+  With it off, la-gram was much faster on a large model. *modules.test, mount-ui.test, workbench.spec*
+- **The tree keeps each element's icon** (key design decision 67): read once an element and presentation until the
+  model is written to, not again for every row at every selection — about 50 ms a click with a model of 350 000
+  triples. *mount-ui.test*
+- On that model, in Chrome, with both: a click to the next frame takes 16–24 ms whichever tab is open, from 88 ms
+  (and 120–160 ms before the Properties tab's work earlier today); the first click on a type, up to 104 ms.
+
+### 2026-11-30 — Suggested properties, a module; a model opens with the metamodels it declares; unloading at once
+
+- **Suggested properties, a module** (Req 3.35; key design decision 65). *Suggested for ‹type›* can be switched off
+  in *File › Settings… › Modules*, or for a session with `?suggestions=off`, to see what it costs on a large model.
+  Off, nothing is suggested at a selection; *Add a property…* and a value's proposals still offer what they did. On
+  a model of 350 000 triples, in Chrome, a click to the next frame with the Properties tab open: 88–96 ms on, 88 ms
+  off — what remains is the same on every tab.
+- **A model opens with the metamodels it declares** (Req 9.17; key design decision 66). Opening a model unloads
+  the metamodels it does not declare and loads those it does: an ArchiMate 3.2 model opened after a 4.0 one had both
+  loaded, 4.0's palette, shapes and rules beside 3.2's. A file that declares none keeps what is loaded. Opening
+  that model from la-gram's start, with 4.0 loaded, now leaves 3.2 alone, its findings shown after 27 s, from 33 s.
+- **Unloading a metamodel at once** (the kernel's KD-23). Unloading ArchiMate 4.0 with a model of 347 000 triples
+  open held the page for 34 s — and seemed to stop la-gram: the store read the whole model back after dropping each
+  of the metamodel's documents. Now it reads nothing back: 0.7 s, then the model is validated again in the
+  worker, the page in use meanwhile. Kernel `0.1.5` repacked (SHA-256 `23db6fe2…`).
+  *create-app.test, property-panel.test, workbench.spec; in the kernel: rdf-store.test*
+
+### 2026-11-30 — The Properties tab: a selection reads again only what it does not have
+
+- **Suggestions, shapes and findings kept** (Req 3.24, 3.32; key design decision 64). With the property panel's own
+  Properties tab open, every click asked the catalog for the concept's suggestions — the same for every concept of
+  its types — only to count *Suggested for ‹type›*, folded; every selection, on any tab, read the type's shapes from
+  the whole shapes graph; and each row searched all of the model's findings for its own. Now the suggestions are kept
+  by the concept's types until the model is written to or the metamodels change, the shapes by type while the shapes
+  graph stays the same, and the findings by concept, indexed once from each report the Validation tab has. On a model
+  of 350 000 triples, in Chrome, a click to the next frame: 80–96 ms with the Properties tab open, from 160 ms; 80–88
+  ms with any other tab, from 120 ms. The first click on a type not shown since asks once (216 ms there).
+  *property-panel.test*
+
+### 2026-11-30 — A large model: validation after an edit, and the Properties tab
+
+- **Validation after an edit** (Req 6.3, 6.4; the kernel's KReq 6.5, KD-21). Every edit stamps the model
+  (Req 9.16), and every concept points to the model: the validation engine followed each edit back from the model
+  to every concept, so the whole model was validated after every edit. On a model of 350 000 triples that was
+  400 s each time, most of it one ArchiMate 3.2 principle, with the worker's memory high throughout. Now a triple
+  nothing reads — the stamps, the edit's activity — is validated on its own subject and object; the walk back from
+  a change follows only the predicates the shapes and checks read; and a SPARQL-based rule runs only for the nodes
+  among its targets. Measured in Node on that model: 130–150 ms after a definition, a rename, an element created or
+  deleted; 1.5–2 s after a relationship created or deleted; the whole model, on opening, 16 s. In Chrome, from the
+  production build: the findings shown 34.5 s after opening, from 397 s; after an element moved, 9 nodes in 1.8 s,
+  from the whole model in 402 s; after a definition typed or a property added, under 0.2 s.
+- **ArchiMate 3.2's `BusinessProcessOwnershipShape`** (linked-archi-meta): looks first for what is assigned to the
+  process, then at its type. The same findings, in 67 ms on that model instead of 421 s.
+- **The Properties tab** (Req 3.24; the kernel's KReq 4.14, KD-22). *Add a property…* and *Suggested for ‹type›*
+  read the concept's peers and what they have of the properties offered, from the store's copy of the model. What
+  they read of the model whole is kept until the model changes: 41–48 ms a selection on that model, measured in
+  Node, from 450–530 ms. In Chrome, adding a property holds the page for 228 ms, from 1 210 ms. The page and the
+  worker hold steady while editing: about 200 MB of script each, and 3 GB for the browser's processes together.
+- The console names a validation that took over a second by part, the SPARQL-based rules and the references
+  included (`slowValidationNote`). Kernel `0.1.5` repacked (SHA-256 `23db6fe2…`), the lockfile changing only its
+  integrity.
+  *create-app.test; in the kernel: validation-engine.test, sparql-constraints.test, property-catalog-reads.test*
 
 ### 2026-11-30 — An exchange file's lines leave their elements where the author drew them
 

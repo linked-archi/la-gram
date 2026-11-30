@@ -8,6 +8,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { DEFAULT_OFFERED_METAMODELS } from '../offered-metamodels.js';
 import { DataFactory } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
 import { createApp, type App } from '../app.js';
@@ -2125,44 +2126,56 @@ describe('the workbench', () => {
     }
   });
 
-  it('offers in the Metamodels menu the catalogue\u2019s entries Settings leaves there, and keeps the choice', async () => {
+  it('offers in the Metamodels menu la-gram\u2019s own choice, or the deployment\u2019s, and what Settings adds or takes away (Req 19.8)', async () => {
     {
       const AM3 = 'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2';
-      const TOGAF = 'https://example.org/togaf/metamodel#TOGAF';
+      const TOGAF = 'https://meta.linked.archi/togaf/metamodel#TOGAF10';
+      const ZACHMAN = 'https://meta.linked.archi/zachman/metamodel#ZachmanMetamodel';
       ui.appToolbar.catalogue = [
         { iri: AM3, label: 'ArchiMate 3.2', kind: 'language' },
         { iri: TOGAF, label: 'TOGAF', kind: 'framework' },
+        { iri: ZACHMAN, label: 'Zachman Framework', kind: 'framework' },
       ];
-      script.forms.push({ [`metamodels.${TOGAF}`]: false });
+      // A catalogue set directly: worked out again when Settings is applied, or another default given.
+      ui.setOfferedMetamodels(DEFAULT_OFFERED_METAMODELS);
+      // la-gram's own choice: ArchiMate 3.2 and TOGAF, not Zachman.
+      expect([...ui.appToolbar.hiddenCatalogue]).toEqual([ZACHMAN]);
+      script.forms.push({ [`metamodels.${AM3}`]: true, [`metamodels.${TOGAF}`]: false, [`metamodels.${ZACHMAN}`]: true });
       await ui.runCommand({ command: 'settings' });
       const fields = vi.mocked(script.dialogs.form).mock.calls.at(-1)![1];
-      // The section, the catalogue's groups, an entry each — offered, until unticked.
+      // The section, the catalogue's groups, an entry each — ticked as the default offers it.
       expect(fields.filter((f) => f.name.startsWith('metamodels.')).map((f) => [f.type, f.label, f.value])).toEqual([
         ['group', 'Modelling languages', undefined],
         ['checkbox', 'ArchiMate 3.2', true],
         ['group', 'Frameworks', undefined],
         ['checkbox', 'TOGAF', true],
+        ['checkbox', 'Zachman Framework', false],
       ]);
       expect([...ui.appToolbar.hiddenCatalogue]).toEqual([TOGAF]);
-      // Kept with the other personal settings (`la-gram:settings`): asked again, it is unticked.
+      // Kept with the other personal settings (`la-gram:settings`): asked again, as chosen.
       await ui.runCommand({ command: 'settings' });
       const again = vi.mocked(script.dialogs.form).mock.calls.at(-1)![1];
       expect(again.find((f) => f.name === `metamodels.${TOGAF}`)?.value).toBe(false);
+      expect(again.find((f) => f.name === `metamodels.${ZACHMAN}`)?.value).toBe(true);
 
-      // The menu: TOGAF and its group gone, a way back to the choice saying how many are hidden.
+      // The menu: TOGAF gone, Zachman there, a way back to the choice saying how many are hidden.
       ui.appToolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-menu="metamodels"]')!.click();
       await ui.appToolbar.updateComplete;
       const menu = ui.appToolbar.shadowRoot!.querySelector('.dropdown')!;
       const offered = [...menu.querySelectorAll('button[data-command="add-metamodel"]')].map((b) => b.getAttribute('data-value'));
-      expect(offered).toEqual([AM3]);
-      expect([...menu.querySelectorAll('.group')].map((g) => g.textContent!.trim())).not.toContain('Frameworks');
+      expect(offered).toEqual([AM3, ZACHMAN]);
       expect(menu.querySelector('button[data-command="settings"]')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Choose which to show… 1 hidden');
       ui.appToolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-menu="metamodels"]')!.click();
 
-      // Ticked again: offered again.
-      script.forms.push({ [`metamodels.${TOGAF}`]: true });
+      // Back as the default has them.
+      script.forms.push({ [`metamodels.${AM3}`]: true, [`metamodels.${TOGAF}`]: true, [`metamodels.${ZACHMAN}`]: false });
       await ui.runCommand({ command: 'settings' });
+      expect([...ui.appToolbar.hiddenCatalogue]).toEqual([ZACHMAN]);
+
+      // A deployment that offers every entry: Zachman too — no choice of the user's was kept that hides it.
+      ui.setOfferedMetamodels('all');
       expect(ui.appToolbar.hiddenCatalogue.size).toBe(0);
+      ui.setOfferedMetamodels(DEFAULT_OFFERED_METAMODELS);
     }
   });
 

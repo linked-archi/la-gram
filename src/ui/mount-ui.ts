@@ -120,6 +120,14 @@ import { BusyIndicator } from './busy.js';
 import { SplitLayout, rememberSyncSelection, rememberedOrientation, syncSelectionOn, type SplitOrientation } from './split-view.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
 import { PersonalSettings } from '../settings.js';
+import type { CatalogueEntry } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
+import {
+  DEFAULT_OFFERED_METAMODELS,
+  choicesAfter,
+  isOffered,
+  type MetamodelChoices,
+  type OfferedMetamodels,
+} from '../offered-metamodels.js';
 import { CATALOGUE_KIND_LABELS } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
 
 // Side-effect imports: register the custom elements.
@@ -327,6 +335,8 @@ export interface MountedUi {
   addFileMenu(moduleId: string, items: () => ModuleMenuItem[], run: (itemId: string) => Promise<void>): () => void;
   /** The modules File › Settings… switches, and what switches one. */
   setModuleSwitches(list: () => ModuleSwitch[], toggle: (id: string, on: boolean) => Promise<void>): void;
+  /** What the Metamodels menu offers where a user has not chosen (Req 19.8): the deployment's, else la-gram's own. */
+  setOfferedMetamodels(offered: OfferedMetamodels): void;
   /** A part's own section of File › Settings…. Returns what takes it away. */
   addSettingsSection(section: SettingsSection): () => void;
   /**
@@ -529,12 +539,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // licences file is the build's own, beside the web app; the desktop app has no site, so the published one.
   appToolbar.channel = BUILD.channel ?? '';
   const appBase = isElectronEnvironment() ? undefined : document.baseURI;
-  // The bundled catalogue, then the published one (App.loadCatalogue).
+  // The bundled catalogue, then the published one (App.loadCatalogue); what the menu offers of it is worked out again
+  // as each arrives (Req 19.8, below).
   appToolbar.catalogue = [];
+  let catalogueArrived = (entries: CatalogueEntry[]): void => {
+    appToolbar.catalogue = entries;
+  };
   if (!options.editingSession) {
-    void app.loadCatalogue((entries) => {
-      appToolbar.catalogue = entries;
-    });
+    void app.loadCatalogue((entries) => catalogueArrived(entries));
   }
 
   // ── Right: palette ───────────────────────────────────────────────────
@@ -551,6 +563,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // with its language — the one place that knows the shapes want it.
   const propertyPanel = document.createElement('property-panel');
   propertyPanel.slot = 'properties';
+  // *Suggested for ‹type›* is a module, off unless switched on (Req 3.35): the app's switchboard turns it on.
+  propertyPanel.suggestions = false;
   propertyPanel.rdfStore = store;
   propertyPanel.nameOf = (iri) => (hasLabel(store, iri) ? labelOf(store, iri) : undefined);
   propertyPanel.shapesGraph = app.shapesGraph();
@@ -882,8 +896,26 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   modelExplorer.contentsProvider = modelContents;
   modelExplorer.placedProvider = placedInView;
-  // An element's own picture for the presentation chosen, as its row's icon (core 0.5.0).
-  modelExplorer.pictureProvider = (iri) => pictureOf(store, iri, app.activePresentationContext());
+  // An element's own picture for the presentation chosen, as its row's icon (core 0.5.0) — read once per element and
+  // presentation while the model stays as it is (key design decision 67): the tree draws its rows again at every
+  // selection, and each read crossed into Oxigraph, about 50 ms a click with a model of 350 000 triples. Over a store
+  // that does not tell of every write, read each time.
+  const treePictures = new Map<string, string | undefined>();
+  let treePicturesFor: string | undefined;
+  const watchedStore = store as Partial<ObservableRdfStore>;
+  const stopPictureWatch = watchedStore.onEveryWrite?.(() => treePictures.clear());
+  modelExplorer.pictureProvider = (iri) => {
+    const context = app.activePresentationContext();
+    if (!stopPictureWatch) return pictureOf(store, iri, context);
+    if (context !== treePicturesFor) {
+      treePictures.clear();
+      treePicturesFor = context;
+    }
+    if (treePictures.has(iri)) return treePictures.get(iri);
+    const picture = pictureOf(store, iri, context);
+    treePictures.set(iri, picture);
+    return picture;
+  };
   modelExplorer.eventBus = eventBus;
   modelExplorer.activeViewIri = session.activeViewIri;
   // What the filter's conditions read of the model beyond the tree's rows (Req 10.19–10.20): a type ticked keeps its
@@ -3549,36 +3581,52 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     for (const section of sections) await section.apply(own(values, section.id));
   };
 
-  // ── File › Settings… › Metamodels: which ones the Metamodels menu offers ──
-  // Kept as the entries hidden, so a metamodel the catalogue gains later is offered.
+  // ── File › Settings… › Metamodels: which ones the Metamodels menu offers (Req 19.8) ──
+  // By default the deployment's list, else la-gram's own (key design decision 68); over it, each user's choices, kept
+  // as the entries shown and those hidden where they differ from the default.
   const personalSettings = new PersonalSettings();
-  const hiddenMetamodels = (): string[] => {
-    const hidden = personalSettings.get<{ hidden: unknown }>('metamodels').hidden;
-    return Array.isArray(hidden) ? hidden.filter((iri): iri is string => typeof iri === 'string') : [];
+  let offeredDefault: OfferedMetamodels = DEFAULT_OFFERED_METAMODELS;
+  const iris = (value: unknown): string[] => (Array.isArray(value) ? value.filter((iri): iri is string => typeof iri === 'string') : []);
+  const metamodelChoices = (): MetamodelChoices => {
+    const kept = personalSettings.get<{ shown: unknown; hidden: unknown }>('metamodels');
+    return { shown: iris(kept.shown), hidden: iris(kept.hidden) };
   };
-  appToolbar.hiddenCatalogue = new Set(hiddenMetamodels());
+  const refreshOffered = (): void => {
+    const choices = metamodelChoices();
+    appToolbar.hiddenCatalogue = new Set(appToolbar.catalogue.filter((e) => !isOffered(e.iri, offeredDefault, choices)).map((e) => e.iri));
+  };
+  catalogueArrived = (entries) => {
+    appToolbar.catalogue = entries;
+    refreshOffered();
+  };
+  refreshOffered();
+  const setOfferedMetamodels = (offered: OfferedMetamodels): void => {
+    offeredDefault = offered;
+    refreshOffered();
+  };
   addSettingsSection({
     id: 'metamodels',
     title: 'Metamodels',
     detail: 'Which metamodels the Metamodels menu offers. One that is loaded is listed there anyway, and Load by IRI… reaches any.',
     fields: () => {
-      const hidden = new Set(hiddenMetamodels());
+      const choices = metamodelChoices();
       const entries = appToolbar.catalogue;
       const kinds = (['core', 'language', 'framework', 'extension'] as const).filter((kind) => entries.some((e) => e.kind === kind));
       return kinds.flatMap((kind): FormField[] => [
         { name: `kind:${kind}`, label: CATALOGUE_KIND_LABELS[kind], type: 'group' },
         ...entries
           .filter((e) => e.kind === kind)
-          .map((e): FormField => ({ name: e.iri, label: e.label, type: 'checkbox', value: !hidden.has(e.iri) })),
+          .map((e): FormField => ({ name: e.iri, label: e.label, type: 'checkbox', value: isOffered(e.iri, offeredDefault, choices) })),
       ]);
     },
     apply: (values) => {
-      const entries = appToolbar.catalogue;
-      // Hidden from a catalogue not reached this time (offline) stays hidden.
-      const unseen = hiddenMetamodels().filter((iri) => !entries.some((e) => e.iri === iri));
-      const hidden = [...unseen, ...entries.filter((e) => values[e.iri] === false).map((e) => e.iri)];
-      personalSettings.set('metamodels', { hidden: hidden.length > 0 ? hidden : undefined });
-      appToolbar.hiddenCatalogue = new Set(hidden);
+      const entries = appToolbar.catalogue.map((e) => e.iri);
+      const { shown, hidden } = choicesAfter(entries, (iri) => values[iri] === true, offeredDefault, metamodelChoices());
+      personalSettings.set('metamodels', {
+        shown: shown.length > 0 ? shown : undefined,
+        hidden: hidden.length > 0 ? hidden : undefined,
+      });
+      refreshOffered();
     },
   });
 
@@ -4414,6 +4462,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (iconRepair) clearTimeout(iconRepair);
     stopIndexing?.();
     stopPanelWatch?.();
+    stopPictureWatch?.();
     eventBus.off('validation-updated', onValidationUpdated);
     eventBus.off('metamodel-loaded', onMetamodelLoaded);
     eventBus.off('model-loaded', onModelLoaded);
@@ -4573,6 +4622,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     busy: (message, work) => busy.while(message, work),
     addFileMenu,
     setModuleSwitches,
+    setOfferedMetamodels,
     addSettingsSection,
     addNamespaceCheck,
     addModelSettingsInfo,

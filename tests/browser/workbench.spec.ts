@@ -459,6 +459,9 @@ describe('the layout and the property panel', () => {
 
   beforeAll(async () => {
     ({ page, session } = await openPage());
+    // *Suggested for ‹type›* is off unless switched on (Req 3.35): on here, as the property panel's tests use it.
+    await page.waitForFunction(() => Boolean((window as any).__LA_GRAM_MODULES__));
+    await page.evaluate(() => (window as any).__LA_GRAM_MODULES__.set('suggestions', true));
   }, 120_000);
 
   const boxOf = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
@@ -2939,6 +2942,19 @@ describe('Basic, the generic language', () => {
   it('adds Basic from the Metamodels menu — bundled, offline — and places a Node', async () => {
     const { page, session } = await openPage();
     await page.locator('palette-panel .palette-item').first().waitFor({ state: 'attached', timeout: 30_000 });
+    // By default the menu offers la-gram's own choice of languages (Req 19.8): Basic is not among them.
+    await page.locator('app-toolbar button[data-menu="metamodels"]').click();
+    await page.locator('app-toolbar button[data-command="add-metamodel"][data-value="https://meta.linked.archi/c4/metamodel#C4Model"]').waitFor({ state: 'attached', timeout: 30_000 });
+    const languages = await page.evaluate(() =>
+      (window as any).__LA_GRAM_UI__.appToolbar.catalogue
+        .filter((e: any) => e.kind === 'language' && !(window as any).__LA_GRAM_UI__.appToolbar.hiddenCatalogue.has(e.iri))
+        .map((e: any) => e.label),
+    );
+    expect([...languages].sort()).toEqual(['ArchiMate 3.2', 'ArchiMate 4.0', 'C4 Model', 'EDGY 23', 'UML 2.5.1']);
+    expect(await page.locator('app-toolbar button[data-command="add-metamodel"][data-value="https://meta.linked.archi/basic/metamodel#Basic"]').count()).toBe(0);
+    await page.locator('app-toolbar button[data-menu="metamodels"]').click();
+    // Every entry offered, as a deployment can have it (`metamodels.offered: "all"`).
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.setOfferedMetamodels('all'));
     await page.locator('app-toolbar button[data-menu="metamodels"]').click();
     const entry = page.locator(
       'app-toolbar button[data-command="add-metamodel"][data-value="https://meta.linked.archi/basic/metamodel#Basic"]',
@@ -3426,11 +3442,14 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     await page.locator('app-toolbar button[data-command="save"]').waitFor({ state: 'visible' });
     expect(await page.locator('app-toolbar button[data-submenu="module-git"]').count()).toBe(0);
     expect(await page.locator('app-toolbar button[data-command="module"]').count()).toBe(0);
-    // Settings has la-gram's own (Metamodels, Validation, You), but no Git section and no switch to turn Git on.
+    // Settings has la-gram's own (Metamodels, Validation, You) and the other modules', but no Git section and no
+    // switch to turn Git on.
     await page.locator('app-toolbar button[data-command="settings"]').click();
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
-    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You']);
+    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Modules']);
+    expect(await dialog.locator('input[name="modules.git"]').count()).toBe(0);
+    expect(await dialog.locator('input[name="modules.suggestions"]').count()).toBe(1);
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'detached' });
     findings.push('config: git unavailable → no entries, no switch: ok');
@@ -3511,6 +3530,45 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     );
     expect(fetched).toEqual([]);
     findings.push('git: ?git=off → no entries, no chunk fetched: ok');
+  });
+
+  it('Suggested properties is off at first: no Suggested for ‹type›; switched on in Settings › Modules, it shows (Req 3.35)', async () => {
+    const { page } = await openPage();
+    const M = 'https://example.org/suggest/';
+    await page.evaluate(
+      (t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'suggest.ttl'),
+      `@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am4: <https://meta.linked.archi/archimate4/onto#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+<${M}model> a arch:Model ; skos:prefLabel "Suggest"@en ; arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4> .
+<${M}ada> a am4:BusinessActor ; skos:prefLabel "Ada"@en ; arch:inModel <${M}model> ; <${M}owner> "Team A" .
+<${M}bob> a am4:BusinessActor ; skos:prefLabel "Bob"@en ; arch:inModel <${M}model> .
+`,
+    );
+    await page.evaluate((iri) => {
+      const ui = (window as any).__LA_GRAM_UI__;
+      ui.selectConcept(iri);
+      ui.shell.showTab('properties');
+      ui.propertyPanel.selectTab('properties');
+    }, `${M}bob`);
+    const panel = page.locator('property-panel');
+    await panel.locator('button.add-property').waitFor({ state: 'visible' });
+    expect(await panel.locator('details[data-fold="suggested"]').count()).toBe(0);
+    // Switched on: Bob is offered what Ada has.
+    await page.locator('app-toolbar button[data-menu="file"]').click();
+    await page.locator('app-toolbar button[data-command="settings"]').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.locator('.la-form-tab', { hasText: 'Modules' }).click();
+    const box = dialog.locator('input[name="modules.suggestions"]');
+    expect(await box.isChecked()).toBe(false);
+    expect(await dialog.innerText()).toContain('Suggested properties');
+    await box.check();
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    const fold = panel.locator('details[data-fold="suggested"]');
+    await fold.waitFor();
+    expect(await fold.locator('summary .fold-title').innerText()).toBe('Suggested for Business Actor');
+    findings.push('suggestions: off at first → no fold; switched on → Suggested for Business Actor: ok');
   });
 });
 

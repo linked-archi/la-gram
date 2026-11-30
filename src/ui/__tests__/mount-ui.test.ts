@@ -285,6 +285,41 @@ describe('mountUi', () => {
       expect(ui.catalogView.elementManager).toBe(app.components.elementManager);
     });
 
+    it('Suggested for ‹type› is off at first: the app’s switchboard turns it on (Req 3.35)', () => {
+      expect(ui.propertyPanel.suggestions).toBe(false);
+    });
+
+    it('the tree’s pictures: read once an element and presentation, until the model is written to (key design decision 67)', async () => {
+      const { ObservableRdfStore } = await import('@linked.archi/kernel/rdf-engine/observable-store.js');
+      const { OxigraphRdfStore } = await import('@linked.archi/kernel/rdf-engine/rdf-store.js');
+      const store = new ObservableRdfStore(await OxigraphRdfStore.create());
+      const scopedRoot = document.createElement('div');
+      document.body.appendChild(scopedRoot);
+      const scopedApp = new App(buildComponents({ store }));
+      const scopedUi = mountUi(scopedApp, scopedRoot);
+      try {
+        const E = 'https://example.org/m/element/e1';
+        const pref = (url: string) =>
+          DataFactory.quad(DataFactory.namedNode(E), DataFactory.namedNode(NAMESPACES.arch + 'prefVisNotation'), DataFactory.literal(url, DataFactory.namedNode(NAMESPACES.xsd + 'anyURI'))) as unknown as Quad;
+        store.addQuads([pref('https://example.org/pictures/one.svg')]);
+        const picture = scopedUi.modelExplorer.pictureProvider!;
+        const reads = vi.spyOn(store, 'getQuads');
+        expect(picture(E)).toContain('one.svg');
+        const once = reads.mock.calls.length;
+        expect(once).toBeGreaterThan(0);
+        expect(picture(E)).toContain('one.svg');
+        expect(reads.mock.calls.length).toBe(once);
+        // Another picture written: read again.
+        store.removeQuads([pref('https://example.org/pictures/one.svg')]);
+        store.addQuads([pref('https://example.org/pictures/two.svg')]);
+        expect(picture(E)).toContain('two.svg');
+        reads.mockRestore();
+      } finally {
+        scopedUi.dispose();
+        scopedRoot.remove();
+      }
+    });
+
     it('gives the validator to the validation panel', () => {
       expect(ui.validationPanel.validator).toBe(app.components.validator);
     });

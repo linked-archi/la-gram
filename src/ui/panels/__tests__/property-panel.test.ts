@@ -98,7 +98,7 @@ function editor(ctx: any): (entry: unknown, value: string) => void {
 
 /** `_loadProperties` on a bare context: what it calls bound to it, as a panel has it. */
 function loader(ctx: any): () => void {
-  for (const m of ['_readEntries', '_multiple', '_curieOf']) ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
+  for (const m of ['_readEntries', '_multiple', '_curieOf', '_shapesFor']) ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
   ctx._others ??= [];
   ctx.selectedIris ??= [];
   return (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
@@ -438,6 +438,9 @@ describe('PropertyPanel', () => {
         '_suggestedLanguage',
         '_addSuggestedOnLeave',
         '_addSuggestedFrom',
+        '_findingsByFocus',
+        '_shapesFor',
+        'storeChanged',
       ]) {
         if (typeof (PropertyPanel.prototype as any)[m] === 'function') {
           ctx[m] = (PropertyPanel.prototype as any)[m].bind(ctx);
@@ -1027,6 +1030,109 @@ describe('PropertyPanel', () => {
       expect(add(SEE_ALSO)).toContain('<named-picker');
       expect(add(SEE_ALSO)).toContain('link-value');
       expect(add('https://example.org/owner')).not.toContain('link-value');
+    });
+
+    describe('what a selection reads again, and what it does not (Req 3.24, 3.32)', () => {
+      const L = 'https://example.org/lang#';
+      const M = 'https://example.org/m/';
+      const TTL = `
+        <${M}web> a <${L}Component> ; <${M}cost> "10" .
+        <${M}shop> a <${L}Component> ; <${M}cost> "20" .
+        <${M}clerk> a <${L}Actor> .`;
+      const SHAPES = `
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <${L}ComponentShape> sh:targetClass <${L}Component> ; sh:property [ sh:path <${M}cost> ; sh:maxCount 1 ] .`;
+      const select = (ctx: any, iri: string) => {
+        ctx.selectedIri = iri;
+        ctx._loadProperties();
+        return flat((PropertyPanel.prototype as any).render.call(ctx));
+      };
+
+      it('the suggestions are asked once for a type, until the model is written to or the shapes change', async () => {
+        vi.useFakeTimers();
+        try {
+          const store = await OxigraphRdfStore.create();
+          store.addQuads(new Parser().parse(TTL) as unknown as Quad[]);
+          const owner = { iri: `${M}owner`, label: 'Owner', curie: 'm:owner', group: 'model', groupLabel: 'Used in this model', usage: { count: 1, of: 2 } };
+          const catalog = { suggest: vi.fn(() => [owner]), resolve: () => undefined };
+          const ctx = makeCtx({ rdfStore: store, _tab: 'properties', catalog, shapesGraph: [] });
+          ctx.reload = () => ctx._loadProperties();
+          expect(select(ctx, `${M}web`)).toContain('Suggested for');
+          expect(catalog.suggest).toHaveBeenCalledTimes(1);
+          // Another Component: the same suggestions, not asked again; an Actor: asked for once.
+          expect(select(ctx, `${M}shop`)).toContain('Suggested for');
+          expect(catalog.suggest).toHaveBeenCalledTimes(1);
+          select(ctx, `${M}clerk`);
+          select(ctx, `${M}web`);
+          expect(catalog.suggest).toHaveBeenCalledTimes(2);
+          // A write to the model: asked again once the writes pause.
+          ctx.storeChanged();
+          vi.runAllTimers();
+          (PropertyPanel.prototype as any).render.call(ctx);
+          select(ctx, `${M}shop`);
+          expect(catalog.suggest).toHaveBeenCalledTimes(3);
+          // Other shapes — a metamodel loaded: asked again.
+          ctx.shapesGraph = [];
+          select(ctx, `${M}web`);
+          expect(catalog.suggest).toHaveBeenCalledTimes(4);
+          store.dispose();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('Suggested properties switched off: nothing asked at a selection; adding a property still asks (Req 3.35)', async () => {
+        const store = await OxigraphRdfStore.create();
+        store.addQuads(new Parser().parse(TTL) as unknown as Quad[]);
+        const owner = { iri: `${M}owner`, label: 'Owner', curie: 'm:owner', group: 'model', groupLabel: 'Used in this model', usage: { count: 1, of: 2 } };
+        const catalog = { suggest: vi.fn(() => [owner]), resolve: () => undefined };
+        const ctx = makeCtx({ rdfStore: store, _tab: 'properties', catalog, shapesGraph: [], suggestions: false });
+        const out = select(ctx, `${M}web`);
+        expect(out).not.toContain('Suggested for');
+        expect(catalog.suggest).not.toHaveBeenCalled();
+        // The add row's list is asked for when it opens.
+        expect(ctx._allSuggestions()).toEqual([owner]);
+        expect(catalog.suggest).toHaveBeenCalledTimes(1);
+        // Switched on again: shown.
+        ctx.suggestions = true;
+        expect(flat((PropertyPanel.prototype as any).render.call(ctx))).toContain('Suggested for');
+        store.dispose();
+      });
+
+      it('a type’s shapes are read from the shapes graph once while it stays the same', async () => {
+        const store = await OxigraphRdfStore.create();
+        store.addQuads(new Parser().parse(TTL) as unknown as Quad[]);
+        const shapesGraph = new Parser().parse(SHAPES) as unknown as Quad[];
+        const scans = vi.spyOn(shapesGraph, 'filter');
+        const ctx = makeCtx({ rdfStore: store, _tab: 'properties', shapesGraph });
+        select(ctx, `${M}web`);
+        expect(scans).toHaveBeenCalled();
+        expect(ctx._shapes.get(`${M}cost`)).toMatchObject({ maxCount: 1 });
+        const once = scans.mock.calls.length;
+        select(ctx, `${M}shop`);
+        expect(scans).toHaveBeenCalledTimes(once);
+        expect(ctx._shapes.get(`${M}cost`)).toMatchObject({ maxCount: 1 });
+        store.dispose();
+      });
+
+      it('the findings are read from each report once, by concept: a later report, its own', () => {
+        const nn = (value: string) => ({ termType: 'NamedNode', value });
+        const finding = (focus: string, message: string) => ({
+          focusNode: nn(focus),
+          resultPath: nn(`${M}cost`),
+          sourceShape: nn(`${L}ComponentShape`),
+          severity: 'Violation',
+          message,
+        });
+        const ctx = makeCtx({ selectedIri: `${M}web`, findings: [finding(`${M}web`, 'Web’s.'), finding(`${M}shop`, 'Shop’s.')] });
+        expect(ctx._ownFindings().map((r: { message: string }) => r.message)).toEqual(['Web’s.']);
+        ctx.selectedIri = `${M}shop`;
+        expect(ctx._ownFindings().map((r: { message: string }) => r.message)).toEqual(['Shop’s.']);
+        ctx.findings = [finding(`${M}shop`, 'Shop’s, again.')];
+        expect(ctx._ownFindings().map((r: { message: string }) => r.message)).toEqual(['Shop’s, again.']);
+        ctx.selectedIri = `${M}web`;
+        expect(ctx._ownFindings()).toEqual([]);
+      });
     });
 
     describe('custom properties (Req 3.28)', () => {

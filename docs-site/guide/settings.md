@@ -34,12 +34,17 @@ this browser's `localStorage` (in the desktop app, on the computer), not in the 
 
 *Which metamodels the Metamodels menu offers.* The tab has a checkbox for each catalogue entry, grouped
 as the menu groups them, *Core*, *Modelling languages*, *Frameworks* and *Extensions*, each group with
-*All* and *None*. Every one is **ticked** at first. Unticked, an entry is left out of the menu: a
-metamodel that is loaded is listed there anyway, and *Load by IRI…* reaches any. What is kept is the
-entries hidden, so a metamodel the catalogue gains later is offered.
+*All* and *None*. At first, ticked are the fourteen la-gram offers — ArchiMate 4.0 and 3.2, C4 Model, EDGY 23,
+UML 2.5.1, ADMIT, ATAM, DoDAF 2.02, EA on a Page, TOGAF, UAF 1.2, Architecture Decisions, Architecture Processes
+and Reference Architecture — or those the installation offers
+([configuration](../reference/configuration.md#metamodels)). Ticked, an entry is in the menu; unticked, it is left
+out: a metamodel that is loaded is listed there anyway, and *Load by IRI…* reaches any. What is kept is what you
+changed — the entries you added and those you took away — so an entry you left as it was follows the
+installation's choice, and one the catalogue gains later is hidden until you tick it.
 
 1. Choose *Metamodels › Choose which to show…*.
-2. Under *Extensions*, choose *None*, and *Apply*. The menu has no *Extensions* section, and
+2. Under *Modelling languages*, tick **BPMN 2.0.2**, and *Apply*. The menu offers BPMN.
+3. Under *Extensions*, choose *None*, and *Apply*. The menu has no *Extensions* section, and
    *Choose which to show…* says how many are hidden.
 
 ## Validation tab {#validation-tab}
@@ -97,14 +102,16 @@ refused: *The email address is not one.*
 ## Modules tab {#modules-tab}
 
 *Parts of la-gram that can be switched off. Off, a module shows nothing, loads nothing and talks to no
-one.* There is one module, Git storage, with its checkbox:
+one.* Each module has its checkbox:
 
 | Checkbox | Default | Does |
 |---|---|---|
 | *Git storage — open a model from a GitHub or GitLab repository, and save it there as a commit* | **on**, or what the deployment says | switches Git storage on or off, at once and at the next start |
+| *Suggested properties — “Suggested for ‹type›” under the Properties tab: what the type declares and what others of its type have, not filled in yet* | **off**, or what the deployment says | shows or hides [*Suggested for ‹type›*](properties.md#suggested); off, nothing is suggested when a concept is selected |
 
-A deployment can set the module `off` (until you switch it on here) or `unavailable` (not offered).
-`?git=off` in the address switches it off for that session only, and a build can leave it out.
+A deployment can set a module `on` or `off` (until you switch it here) or `unavailable` (not offered).
+`?git=off` or `?suggestions=off` in the address switches that module off for the session only, and a build can
+leave Git storage out.
 
 1. Choose *File › Settings…*, and *Modules*.
 2. Untick the Git storage box, and choose *Apply*. la-gram says "Git storage is off.", and the *File*

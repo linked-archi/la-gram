@@ -354,7 +354,9 @@ m:web-shop m:costCenter "4711" .
 *Suggested for ‹type›*, between the list and *+ Add property*, holds what the concept has no value of yet that
 its type would take, with how many: *Suggested for Application Component*, *2 properties*. It is folded,
 **closed** at first; opened, it stays open from one concept to the next until la-gram is reloaded. With nothing
-to suggest, it is not shown.
+to suggest, it is not shown. It is a module, *Suggested properties*, **off** at first: switch it on in
+[*File › Settings… › Modules*](settings.md#modules-tab). Off, the fold is not shown, nothing is suggested when a
+concept is selected, and *Add a property…* offers what it does.
 
 | Listed | When |
 |---|---|

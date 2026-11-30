@@ -2303,6 +2303,14 @@ export class PropertyPanel extends LitElement {
   @property({ attribute: false })
   findings?: readonly ValidationResult[];
 
+  /**
+   * Whether *Suggested for ‹type›* is shown (Req 3.24): a module that may be switched off (*Suggested properties*,
+   * Req 3.35). Off, nothing is suggested when a concept is selected; *Add a property…* and a value's proposals still
+   * ask the catalog, when they open.
+   */
+  @property({ type: Boolean })
+  suggestions = true;
+
   /** The model's concepts, by name, for the value of a link added; supplied by the host. */
   @property({ attribute: false })
   concepts?: () => NamedOption[];
@@ -2455,6 +2463,8 @@ export class PropertyPanel extends LitElement {
    */
   storeChanged(): void {
     this._writes++;
+    // What others of its type have may have changed: asked again at the next read.
+    this._suggestionsByType = undefined;
     clearTimeout(this._staleTimer);
     this._staleTimer = setTimeout(() => {
       if (this._writes !== this._readAt && this.selectedIri) this.reload();
@@ -2463,6 +2473,23 @@ export class PropertyPanel extends LitElement {
 
   /** The catalog's suggestions for the selected concept: asked once each time it is read ({@link _suggested}). */
   private _suggestions?: PropertySuggestion[];
+
+  /**
+   * The catalog's suggestions by the concept's types, kept until the model is written to or the catalog, the store or
+   * the shapes are replaced: they are the same for every concept of those types (the kernel's KD-22), so selecting
+   * another concept asks again only for types not asked about since (Req 3.24). Read at every selection, they held each
+   * click on a large model for tens of milliseconds, only to count *Suggested for ‹type›*.
+   */
+  private _suggestionsByType?: { catalog: unknown; store: unknown; shapes: unknown; byType: Map<string, PropertySuggestion[]> };
+
+  /**
+   * The findings by focus node, indexed once from each report the Validation tab has (Req 3.32), with each one's place
+   * in the report: a row's findings are its concept's few, not all of the model's searched again for every row.
+   */
+  private _findingsIndex?: { from: readonly ValidationResult[] | undefined; byFocus: Map<string, ValidationResult[]>; order: Map<ValidationResult, number> };
+
+  /** Each type's property shapes, read from the shapes graph once while it stays the same. */
+  private _shapesByType?: { from: Quad[]; byType: Map<string, ShaclPropertyShape[]> };
 
   /** Query the RDF store for the selected element's properties. */
   private _loadProperties(): void {
@@ -2523,9 +2550,7 @@ export class PropertyPanel extends LitElement {
     const typeIri = typeQuad?.object.value ?? '';
 
     // Extract SHACL shapes if a shapes graph is provided
-    const shaclShapes = this.shapesGraph && typeIri
-      ? extractShaclShapes(this.shapesGraph, typeIri)
-      : [];
+    const shaclShapes = this.shapesGraph && typeIri ? this._shapesFor(this.shapesGraph, typeIri) : [];
     if (main) this._shapes = new Map(shaclShapes.map((s) => [s.path, s]));
 
     // A relationship's direct statement: its predicate is a relationship type's unqualified form.
@@ -2818,7 +2843,7 @@ export class PropertyPanel extends LitElement {
         }}
       >
         <property-picker
-          .suggest=${() => (this.selectedIri && this.catalog ? this.catalog.suggest(this.selectedIri) : [])}
+          .suggest=${() => this._allSuggestions()}
           .resolve=${(text: string) => this.catalog?.resolve(text)}
           .typeLabel=${this.heading?.typeLabel ?? ''}
           @property-picked=${(e: CustomEvent<{ iri: string }>) => {
@@ -3275,7 +3300,7 @@ export class PropertyPanel extends LitElement {
         .placeholder=${'A property…'}
         .label=${`Property to convert ${entry.label} to`}
         .hint=${'Type a prefixed name such as dcterms:creator, an IRI, or a name for a new property in this model.'}
-        .suggest=${() => (this.selectedIri && this.catalog ? this.catalog.suggest(this.selectedIri).filter((s) => s.customName === undefined) : [])}
+        .suggest=${() => this._allSuggestions().filter((s) => s.customName === undefined)}
         .resolve=${(text: string) => this.catalog?.resolveProperty?.(text)}
         .typeLabel=${this.heading?.typeLabel ?? ''}
         @property-picked=${(e: CustomEvent<PropertyPickedDetail>) => {
@@ -3428,12 +3453,29 @@ export class PropertyPanel extends LitElement {
     this._loadProperties();
   }
 
+  /** The findings by focus node ({@link _findingsIndex}), indexed again when the Validation tab has another report. */
+  private _findingsByFocus(): NonNullable<PropertyPanel['_findingsIndex']> {
+    const findings = this.findings;
+    if (!this._findingsIndex || this._findingsIndex.from !== findings) {
+      const byFocus = new Map<string, ValidationResult[]>();
+      const order = new Map<ValidationResult, number>();
+      (findings ?? []).forEach((r, i) => {
+        order.set(r, i);
+        const list = byFocus.get(r.focusNode.value);
+        if (list) list.push(r);
+        else byFocus.set(r.focusNode.value, [r]);
+      });
+      this._findingsIndex = { from: findings, byFocus, order };
+    }
+    return this._findingsIndex;
+  }
+
   /** The selected concept's findings ({@link findings}). */
   private _ownFindings(): ValidationResult[] {
     // Several selected: each one's findings are its own, shown when it is selected alone (Req 3.34).
     if (this._multiple()) return [];
     const iri = this.selectedIri;
-    return iri ? (this.findings ?? []).filter((r) => r.focusNode.value === iri) : [];
+    return iri ? (this._findingsByFocus().byFocus.get(iri) ?? []) : [];
   }
 
   /** The selected concept's findings about `predicate`. */
@@ -3448,10 +3490,11 @@ export class PropertyPanel extends LitElement {
    */
   private _pairFindings(pair: string): ValidationResult[] {
     if (this._multiple() || !this.selectedIri) return [];
-    const iri = this.selectedIri;
-    return (this.findings ?? []).filter(
-      (r) => r.focusNode.value === pair || (r.focusNode.value === iri && findingPath(r) === CUSTOM_PROPERTY && r.value?.value === pair),
-    );
+    const { byFocus, order } = this._findingsByFocus();
+    const own = (byFocus.get(this.selectedIri) ?? []).filter((r) => findingPath(r) === CUSTOM_PROPERTY && r.value?.value === pair);
+    const its = byFocus.get(pair) ?? [];
+    // In the report's order, as they come.
+    return own.length === 0 ? its : its.length === 0 ? own : [...its, ...own].sort((a, b) => order.get(a)! - order.get(b)!);
   }
 
   /**
@@ -5011,10 +5054,38 @@ export class PropertyPanel extends LitElement {
     return [...this.renderRoot.querySelectorAll<HTMLElement>('.add-value-row')].find((row) => row.dataset.key === predicate);
   }
 
-  /** The catalog's suggestions for the selected concept, all of them: asked once each time it is read. */
+  /**
+   * The catalog's suggestions for the selected concept, all of them: those kept for its types, else asked for and kept
+   * ({@link _suggestionsByType}).
+   */
   private _allSuggestions(): PropertySuggestion[] {
     if (!this.selectedIri || !this.catalog) return [];
-    return (this._suggestions ??= this.catalog.suggest(this.selectedIri));
+    if (this._suggestions) return this._suggestions;
+    const kept = this._suggestionsByType;
+    const byType =
+      kept && kept.catalog === this.catalog && kept.store === this.rdfStore && kept.shapes === this.shapesGraph
+        ? kept.byType
+        : (this._suggestionsByType = { catalog: this.catalog, store: this.rdfStore, shapes: this.shapesGraph, byType: new Map() }).byType;
+    // By its types as read, in order — the first names the group (*For ‹type›*); without one, by the concept.
+    const types = (this._entries ?? []).filter((e) => e.predicate === RDF_TYPE && !e.subject).map((e) => e.value);
+    const key = types.length > 0 ? types.join(' ') : `\u0000${this.selectedIri}`;
+    let found = byType.get(key);
+    if (!found) {
+      found = this.catalog.suggest(this.selectedIri);
+      byType.set(key, found);
+    }
+    return (this._suggestions = found);
+  }
+
+  /** A type's property shapes ({@link _shapesByType}). */
+  private _shapesFor(shapesGraph: Quad[], typeIri: string): ShaclPropertyShape[] {
+    if (!this._shapesByType || this._shapesByType.from !== shapesGraph) this._shapesByType = { from: shapesGraph, byType: new Map() };
+    let shapes = this._shapesByType.byType.get(typeIri);
+    if (!shapes) {
+      shapes = extractShaclShapes(shapesGraph, typeIri);
+      this._shapesByType.byType.set(typeIri, shapes);
+    }
+    return shapes;
   }
 
   /**
@@ -5184,6 +5255,8 @@ export class PropertyPanel extends LitElement {
    * type's, then the most used.
    */
   private _suggested(): PropertySuggestion[] {
+    // Switched off (Req 3.35): nothing to count, so nothing is asked of the catalog at a selection.
+    if (this.suggestions === false) return [];
     const rank = (s: PropertySuggestion) => (s.required ? 0 : s.group === 'type' ? 1 : 2);
     return this._notPresent()
       .filter((s) => s.group === 'type' || s.usage !== undefined || (this._suggestOutside && s.outside))
@@ -5221,8 +5294,8 @@ export class PropertyPanel extends LitElement {
    * up into the list.
    */
   private _renderSuggested() {
-    // Several selected: what to suggest is each one's (Req 3.34).
-    if (this._multiple()) return nothing;
+    // Several selected: what to suggest is each one's (Req 3.34). Switched off (Req 3.35): nothing.
+    if (this._multiple() || this.suggestions === false) return nothing;
     const suggested = this._suggested().filter((s) => this._suggestionMatches(s));
     const elsewhere = this._outsideElsewhere().length;
     // Shown while the switch has something to list, so that it can be turned on again here.

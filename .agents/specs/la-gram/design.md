@@ -2004,7 +2004,9 @@ referenced resources — only their types, so what a shape finds of such a
 resource itself is left out of the report (a catalogue's viewpoint, a view's
 viewpoint, would be found to include no concept: `ValidationEngine.outsideOnly`),
 unless the model says something of it. `sh:sparql` is taken out of what the SHACL library is
-given, and run with Oxigraph instead (below). Debounced 300 ms. Results go to
+given, and run with Oxigraph instead (below). Debounced 300 ms, after every change the store tells of — whatever
+made it: a viewpoint chosen or a view renamed announces no element event, and once left its view's findings as
+they were until the next element edit (`App.followModelForValidation`). Results go to
 the Validation tab; the tab carries the number of Violations (Warnings and
 Infos are listed, not counted), and violating concepts are marked on the canvas.
 
@@ -2022,8 +2024,13 @@ One query per constraint: the shape's targets joined into its outer `WHERE`,
 binding `$this` (a sub-query; `VALUES` inside it when only some nodes are
 validated), `$PATH` a property shape's path; `{$this}`/`{?var}` in a message
 take the node's name where it has one. After an edit, the nodes within one hop
-of what changed, both ways, are validated again — the shapes' reach does not
-bound a query's; more than the engine's limit, all of them. Results report
+of the changed triples whose predicates the queries name, both ways, are
+validated again — the shapes' reach does not bound a query's; more than the
+engine's limit, all of them — and the ends of the other changed triples, which a
+query reads only through a variable next to `$this` (the kernel's KD-21). Each
+rule is run only for those of them among its targets: the core's viewpoint
+rules evaluate a `MINUS` over the whole model, 0.7 s each at 350 000 triples
+whatever the nodes, and an edit to an element leaves them out. Results report
 `sh:SPARQLConstraintComponent`. Memory: about 0.7 KB a triple in the copy
 (78 MB at 100 000). Time — whole model, Node: the 46 fast rules 0.16 s at
 25 000 triples, 1.0 s at 100 000; for 20 nodes after an edit, 8–14 ms
@@ -2140,14 +2147,21 @@ and the data graph; with the compiled validator kept between runs, that was
 
 **After an edit, only what it can change** (Task 22, `rdf-engine/shape-reach.ts`).
 The engine keeps the last findings by focus node, and notes what each change
-touches: the subjects of the triples added and removed, and their objects when
-nodes. Validating a focus node reads its own triples, those along each
+touches by what reads its predicate (the kernel's KD-21): of a triple the shapes,
+the tables or the reference check read, the subject, and the object when a node;
+of one the SPARQL-based rules name, its ends and what is around them; of one
+nothing reads — an edit's stamps on the model and on its activity (Req 9.16) —
+its ends alone, unless it is its subject's first or last triple. Every edit stamps
+the model, and every concept points to it: followed back from the model, each
+edit reached every concept, and a model of 350 000 triples was validated whole
+after each one (16 s). Validating a focus node reads its own triples, those along each
 `sh:path` — L hops for a path of length L, whose value nodes' types `sh:class`
 reads — and what a shape nested on the values reads from there; `shapesReach`
 computes the most hops of the shapes SHACL keeps (1 for ArchiMate and the core
 shapes). The nodes an edit can change the findings of are then the changed
-subjects and the nodes up to that many hops before them (incoming triples; both
-ways when a path is inverse), at least one hop — the table check reads a
+subjects and the nodes up to that many hops before them (incoming triples along
+the predicates the shapes, the tables and the reference check read — a path is
+made of them; both ways when a path is inverse), at least one hop — the table check reads a
 relationship's ends — and the changed objects (a `sh:targetObjectsOf` target).
 They are validated again, each against the shapes that target it, chosen as a
 whole validation chooses them (`RdfShaclValidator.validateNodes`: class targets
@@ -4449,6 +4463,43 @@ dialog; the modules' section).
     (Req 4.6); another route's end moves with its element, not placed by the rule again. A re-conversion writes
     two more points per line, and the point names (`{link}-point-{i}`) shift by one. Decision confirmed on
     2026-11-30.
+64. **A selection reads again only what it does not have** (Req 3.24, 3.32; 2026-11-30). The property panel keeps
+    the catalog's suggestions by the concept's types, until the model is written to (`storeChanged`) or the catalog,
+    the store or the shapes graph is replaced — a metamodel loaded hands it another; each type's property shapes
+    while the shapes graph stays the same; and the findings by concept, indexed once from each report the Validation
+    tab has, with each one's place in it. Suggestions depend on the concept only through its types (the kernel's
+    KD-22), and a shape on the type alone. On a model of 350 000 triples, asking at every click — only to count
+    *Suggested for ‹type›*, folded — held a click to the next frame at 160 ms with the panel's Properties tab open,
+    against 120 ms with any other; reading the shapes graph at every selection cost every tab about 20 ms. Now 80–90
+    ms whatever is open; the first click on a type not shown since asks once. Decision confirmed on 2026-11-30.
+65. **Suggested properties is a module** (Req 3.35; 2026-11-30). Registered as Git storage is (`index.ts`, id
+    `suggestions`), so that it is switched in *File › Settings… › Modules* and by `?suggestions=off`, and the cost of
+    *Suggested for ‹type›* on a large model can be seen with it off. Unlike Git storage it has no code of its own to
+    leave unloaded: its start and stop set the property panel's `suggestions`. Off, the panel asks the catalog nothing
+    at a selection — the fold, its count and the *From vocabularies not loaded* switch are not rendered — but the add
+    row and a value's proposals still ask when they open: what is offered when adding is no suggestion of its own.
+    **Off by default** (`defaultOn: false`, a module's own default, after the user's choice and the deployment's): on
+    a large model la-gram was much faster with it off, as tried by hand on 2026-11-30. Decision confirmed on
+    2026-11-30.
+66. **A model opens with the metamodels it declares, and no others** (Req 9.17; 2026-11-30). `App.openModel` unloads
+    every loaded metamodel the file does not declare and loads the declared ones, then announces once — by what it
+    loaded, or by what remains — so the palette is made once. A model of ArchiMate 3.2 opened after one of 4.0 kept
+    4.0's palette, shapes, rules and validation beside 3.2's. A file that declares none says nothing of what it needs,
+    and keeps what is loaded. Unloading reads nothing of the model back (the kernel's KD-23): ArchiMate 4.0 unloaded
+    with a model of 347 000 triples open held the page for 34 s before. Decision confirmed on 2026-11-30.
+67. **The tree keeps each element's icon** (Req 10.1; 2026-11-30). `mount-ui`'s `pictureProvider` keeps the picture
+    it read for each element — its own picture for the presentation chosen (core 0.5.0) — until the model is written
+    to (`onEveryWrite`) or another presentation is chosen. The tree draws its rows again at every selection, and each
+    read crossed into Oxigraph for every row: about 50 ms a click with a model of 350 000 triples. Over a store that
+    does not tell of every write it reads each time. Decision confirmed on 2026-11-30.
+68. **The Metamodels menu offers fourteen at first** (Req 19.8; 2026-11-30). `offered-metamodels.ts`: la-gram's own
+    list, by `arch:Metamodel` IRI as the catalogue names them, chosen by the user on 2026-11-30 — the languages,
+    frameworks and extensions architecture work most often starts from; the catalogue's 29 were too many to choose
+    among. A deployment replaces it (`metamodels.offered`, a list or `"all"`). A user's choices are kept as they
+    differ from it, both ways (`shown`, `hidden` in `la-gram:settings`), so one left alone follows a changed list;
+    choices kept before, entries hidden, read as they were. An allow-list, not a list of what to hide: an entry the
+    catalogue gains later is not offered until asked for. A test checks each IRI against the bundled catalogue, so a
+    renamed entry fails there rather than quietly leaving the menu. Decision confirmed on 2026-11-30.
 
 ## Running
 

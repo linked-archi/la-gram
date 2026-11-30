@@ -68,7 +68,7 @@ import { labelOf, modelQuads, typeClosure, type TypeClosure } from '@linked.arch
 import { readPermittedPermissions, type TablePermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
 import { splitTableShapes, type TableShapes } from '@linked.archi/kernel/model-manager/relationship-validity.js';
 import { createValidationService, type ValidationService } from '@linked.archi/kernel/rdf-engine/validation-service.js';
-import type { EngineSetup } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
+import type { EngineSetup, PlainReport } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
 import { encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
 import { predicatesNamedBy, sparqlConstraintsOf } from '@linked.archi/kernel/rdf-engine/sparql-constraints.js';
 import { isValidPrefix } from '@linked.archi/kernel/model-manager/model-namespace.js';
@@ -267,6 +267,11 @@ export class App {
     store.subscribe((change) => {
       if (change.added.length + change.removed.length > 0) {
         this.validation.apply(encodeQuads(change.added), encodeQuads(change.removed));
+        // Whatever changed the model is validated (Req 6.3) — a viewpoint chosen, a view renamed — not only what an
+        // event announces: a viewpoint chosen once left its view's warning until the next element edit. Outside the
+        // store's telling of the change, even when validating at once.
+        if (this.validationDelayMs > 0) this.scheduleValidation();
+        else queueMicrotask(() => this.scheduleValidation());
       }
     });
     this.validationFollowsStore = true;
@@ -382,6 +387,39 @@ export class App {
     return loaded;
   }
 
+  /**
+   * The metamodels a model declares, and no other (Req 9.17): the others unloaded, those not loaded yet loaded — a model
+   * of ArchiMate 3.2 opened after one of 4.0 is not shown with 4.0's palette, shapes and rules too. Announced once:
+   * by what is loaded, or, nothing being loaded, as {@link unloadMetamodel} announces what remains. The declared ones
+   * that could not be loaded.
+   */
+  private async useMetamodels(declared: ReadonlySet<string>): Promise<string[]> {
+    const isDeclared = (m: LoadedMetamodel) => declared.has(m.metamodelIri) || declared.has(m.manifestGraphIri);
+    const unneeded = this.metamodels.filter((m) => !isDeclared(m));
+    if (unneeded.length > 0) {
+      const keep = this.metamodels.filter(isDeclared);
+      for (const m of unneeded) this.components.metamodelLoader.unloadMetamodel(m, keep);
+      this.metamodels = keep;
+      this.afterMetamodelsChanged();
+    }
+    const missing: string[] = [];
+    let loadedAny = false;
+    for (const iri of declared) {
+      if (this.metamodels.some((m) => m.metamodelIri === iri || m.manifestGraphIri === iri)) continue;
+      try {
+        await this.loadMetamodel(iri);
+        loadedAny = true;
+      } catch {
+        missing.push(iri);
+      }
+    }
+    if (unneeded.length > 0 && !loadedAny) {
+      if (this.metamodels.length > 0) this.emitMetamodelLoaded(this.metamodels[0]);
+      else this.components.eventBus.emit('metamodel-loaded', { metamodelIri: undefined, empty: true });
+    }
+    return missing;
+  }
+
   /** Drop a metamodel. The model data is untouched; its concepts may become unclassified. */
   unloadMetamodel(iri: string): void {
     const target = this.metamodels.find((m) => m.metamodelIri === iri);
@@ -493,9 +531,10 @@ export class App {
   /**
    * Open a model file (Turtle, TriG, JSON-LD, N-Quads, N-Triples, RDF/XML).
    *
-   * The current model is replaced. Metamodels the file declares conformance to
-   * are loaded first when they are not already, so its concepts are classified
-   * and drawn with the right notation.
+   * The current model is replaced. The metamodels the file declares conformance
+   * to are the ones loaded (Req 9.17): those not loaded yet are loaded, so its
+   * concepts are classified and drawn with the right notation, and the others
+   * are unloaded. A file that declares none keeps the metamodels loaded.
    */
   async openModel(text: string, fileName: string): Promise<OpenedModel> {
     // Opening is no edit: what the file says, and what the repairs on opening add, are not stamped.
@@ -505,15 +544,7 @@ export class App {
         .filter((q) => q.predicate.value === NAMESPACES.arch + 'modelConformsToMetamodel' || q.predicate.value === NAMESPACES.arch + 'conformsToMetamodel')
         .map((q) => q.object.value),
     );
-    const missingMetamodels: string[] = [];
-    for (const iri of declared) {
-      if (this.metamodels.some((m) => m.metamodelIri === iri)) continue;
-      try {
-        await this.loadMetamodel(iri);
-      } catch {
-        missingMetamodels.push(iri);
-      }
-    }
+    const missingMetamodels = declared.size > 0 ? await this.useMetamodels(declared) : [];
     const adopted = this.withoutStamps(() =>
       this.session.adopt({
         fallbackLabel: fileName.replace(/\.[^.]+$/, ''),
@@ -948,6 +979,19 @@ export class App {
   }
 }
 
+/**
+ * What the console is told of a validation in the worker that took more than a second, by part — the SPARQL-based
+ * rules and the references too, which can take the longest on a large model — or `undefined` for a quick one.
+ */
+export function slowValidationNote(t: PlainReport['timing']): string | undefined {
+  const sparql = t.sparql ?? 0;
+  const references = t.references ?? 0;
+  const total = t.shacl + t.tables + sparql + references;
+  if (total <= 1000) return undefined;
+  const what = t.nodes === 'all' ? 'the whole model' : `${t.nodes} nodes`;
+  return `[app] Validated ${what} in the worker in ${total} ms: SHACL ${t.shacl} ms, tables ${t.tables} ms, SPARQL-based rules ${sparql} ms, references ${references} ms`;
+}
+
 /** Options for {@link createApp}. */
 export interface CreateAppOptions {
   /**
@@ -1063,7 +1107,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       validation: createValidationService({
         inline: options.validation === 'inline',
         onTiming: (t) => {
-          if (t.shacl + t.tables > 1000) console.info(`[app] Validated ${t.nodes === 'all' ? 'the whole model' : `${t.nodes} nodes`} in the worker: SHACL ${t.shacl} ms, tables ${t.tables} ms`);
+          const note = slowValidationNote(t);
+          if (note) console.info(note);
         },
       }),
       additionalMetamodels: loaded.slice(1),

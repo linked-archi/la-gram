@@ -45,6 +45,16 @@ describe('the check', () => {
     expect(checkConfig({})).toEqual({ config: defaultConfig(), present: true, failed: false, problems: [] });
   });
 
+  it('what the Metamodels menu offers: every entry, or a list of metamodel IRIs (Req 19.8)', () => {
+    expect(checkConfig({ metamodels: { offered: 'all' } }).config.metamodels).toEqual({ offered: 'all' });
+    const listed = checkConfig({ metamodels: { offered: ['https://meta.linked.archi/c4/metamodel#C4Model'], colour: 'red' } });
+    expect(listed.failed).toBe(false);
+    expect(listed.config.metamodels).toEqual({ offered: ['https://meta.linked.archi/c4/metamodel#C4Model'] });
+    expect(listed.problems[0]).toMatch(/ignored what la-gram does not know: metamodels\.colour/);
+    // Not said: la-gram's own choice.
+    expect(checkConfig({}).config.metamodels).toBeUndefined();
+  });
+
   it('unknown keys are said, and ignored', () => {
     const loaded = checkConfig({ theme: 'dark', git: { colour: 'red', defaults: { author: 'x' } } });
     expect(loaded.failed).toBe(false);
@@ -54,6 +64,8 @@ describe('the check', () => {
   it.each([
     ['not an object', [], /must be a JSON object/],
     ['a module value', { modules: { git: 'maybe' } }, /modules\.git must be "on", "off" or "unavailable"/],
+    ['metamodels not an object', { metamodels: ['https://meta.linked.archi/c4/metamodel#C4Model'] }, /“metamodels” must be an object/],
+    ['what the menu offers', { metamodels: { offered: ['C4'] } }, /metamodels\.offered must be "all" or a list of metamodel IRIs/],
     ['a token policy', { git: { rememberTokens: 'always' } }, /rememberTokens must be "ask" or "never"/],
     ['hosts not a list', { git: { hosts: 'github.com' } }, /git\.hosts must be a list/],
     ['a host’s kind', { git: { hosts: [{ host: 'git.acme.example', kind: 'gitea' }] } }, /kind must be "github" or "gitlab"/],

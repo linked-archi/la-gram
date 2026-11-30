@@ -33,8 +33,10 @@ or ++enter++ opens it at its first entry and ++arrow-left++ or ++esc++ closes it
 *File › Open…* opens a model file: `.ttl`, `.trig`, `.jsonld`, `.nq`, `.nt` or `.rdf`. It replaces the
 open model, after asking ([Unsaved changes](#unsaved-changes)), and says what it did: *Opened
 shop.ttl: 223 triples.*, with how many elements it laid out when the file had no geometry, and whether an
-older vocabulary was migrated. Metamodels the file declares that could not be loaded are named
-(*Could not load: …*). While a large file opens, a spinner says so (*Opening shop.trig…*); it shows only
+older vocabulary was migrated. The metamodels loaded are those the file declares
+(`arch:modelConformsToMetamodel`): the others are unloaded, and those not loaded yet are loaded — an ArchiMate 3.2
+model opened after an ArchiMate 4.0 one has 3.2's palette alone. Metamodels the file declares that could not be
+loaded are named (*Could not load: …*). A file that declares none keeps the metamodels loaded. While a large file opens, a spinner says so (*Opening shop.trig…*); it shows only
 when opening takes more than a moment. Importing an ArchiMate exchange file shows it too.
 
 A file of RDF that is not a la-gram model is opened too: la-gram adopts its model resource, its

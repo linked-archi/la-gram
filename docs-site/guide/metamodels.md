@@ -10,7 +10,7 @@ published on [meta.linked.archi](https://meta.linked.archi/), so a language la-g
 the same as ArchiMate. ArchiMate 4.0 is loaded when la-gram starts; the *Metamodels* menu changes that.
 
 <figure markdown="span">
-  ![The Metamodels menu open: under Loaded, a tick before ArchiMate 4.0 Metamodel with unload beside it; under it the catalogue's sections, Modelling languages from ArchiMate 3.2 and ArchiMate 4.0, marked loaded, to UML 2.5.1, each with switch to and add, then Frameworks from 4+1 View Model to TOGAF.](../assets/screenshots/guide/metamodels/metamodels-menu.png)
+  ![The Metamodels menu open: under Loaded, a tick before ArchiMate 4.0 Metamodel with unload beside it; under it the catalogue's sections — Modelling languages ArchiMate 3.2, ArchiMate 4.0 marked loaded, C4 Model, EDGY 23 and UML 2.5.1, each with switch to and add; Frameworks from ADMIT to UAF 1.2; Extensions, Architecture Decisions, Architecture Processes and Reference Architecture — and at the bottom Choose which to show… with 15 hidden.](../assets/screenshots/guide/metamodels/metamodels-menu.png)
   <figcaption>The Metamodels menu: what is loaded, then the catalogue by section.</figcaption>
 </figure>
 
@@ -24,6 +24,9 @@ until a metamodel that knows them is loaded again.
 
 1. Open *Metamodels*.
 2. Click ✓ **ArchiMate 4.0 Metamodel** under *Loaded*. It is unloaded, and the palette empties.
+
+Opening a model does this for you: the metamodels it declares are loaded, and the others unloaded
+([Open](files.md#open)).
 
 ## Add or switch {#add-or-switch}
 
@@ -39,7 +42,8 @@ A loaded entry says *loaded* and cannot be chosen again. Loading says what it lo
 could not be loaded (see [Loaded assets](#loaded-assets)).
 
 1. Open *Metamodels*.
-2. Click **Basic**: Basic is loaded beside ArchiMate 4.0, and its Connection relates any two of its elements.
+2. Click **Architecture Decisions**: it is loaded beside ArchiMate 4.0, and the palette has its *Decision Record*
+   and *Forces*.
 3. To model in C4 alone instead, click *switch to* on **C4 Model**.
 
 A metamodel can also be loaded as la-gram starts, with
@@ -115,13 +119,17 @@ Uploaded documents are listed last, under *Uploaded*.
 
 ## Choose which to show {#choose-which-to-show}
 
+The menu offers, at first, ArchiMate 4.0 and 3.2, C4 Model, EDGY 23 and UML 2.5.1; ADMIT, ATAM, DoDAF 2.02, EA on a Page, TOGAF and UAF 1.2; and the Architecture Decisions, Architecture Processes and Reference Architecture extensions. The catalogue's others — Basic, BPMN, Zachman and the rest — are hidden until you ask for
+them, and so is one the catalogue gains later; *Choose which to show…* says how many are hidden (*15 hidden*).
+An installation can offer others ([configuration](../reference/configuration.md#metamodels)).
+
 *Choose which to show…* opens [*File › Settings… › Metamodels*](settings.md#metamodels-tab), where each
-catalogue entry has a checkbox, all **ticked** at first. What is unticked is left out of the menu, and
-*Choose which to show…* then says how many are hidden. A loaded metamodel is listed anyway, and *Load by
-IRI…* still reaches any.
+catalogue entry has a checkbox, ticked when the menu offers it. Tick one to add it to the menu, untick one
+to leave it out. A loaded metamodel is listed anyway, and *Load by IRI…* still reaches any.
 
 1. Choose *Metamodels › Choose which to show…*.
-2. Under *Frameworks*, choose *None*, then *Apply*. The menu lists no frameworks.
+2. Under *Modelling languages*, tick **Basic**, then *Apply*. The menu offers Basic.
+3. Under *Frameworks*, choose *None*, then *Apply*. The menu lists no frameworks.
 
 ## Sources {#sources}
 
