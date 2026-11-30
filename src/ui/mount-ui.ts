@@ -185,6 +185,7 @@ import type {
   ExplorerActionDetail,
   ExplorerDragDetail,
   ExplorerMoveDetail,
+  TreeTypeIcon,
 } from './panels/model-explorer.js';
 import type { ValidationPanel, ValidationNavigateDetail, ValidationSwitchesDetail, FocusDescription } from './panels/validation-panel.js';
 import type { SparqlEditor } from './panels/sparql-editor.js';
@@ -198,7 +199,14 @@ import { mostSpecificType, relationshipGraph } from '@linked.archi/kernel/model-
 import { planView, placeNodes, type ConceptKinds } from '@linked.archi/kernel/model-manager/view-from-results.js';
 import { readTypeGuide, type TypeGuide } from '@linked.archi/kernel/metamodel-manager/type-guide.js';
 import { ASSETS_VERSION, assetUrl } from '../bundled-assets.js';
-import { iconHref, NOTATION_DEFAULTS, withElementIcons, withRelationshipIcons } from './canvas/notation-shapes.js';
+import {
+  elementIconDataUri,
+  iconHref,
+  NOTATION_DEFAULTS,
+  relationshipIconDataUri,
+  withElementIcons,
+  withRelationshipIcons,
+} from './canvas/notation-shapes.js';
 import { NotationStyleRegistry } from './canvas/notation-styles.js';
 
 // The diagram canvas is a plain class, not a custom element: it takes a host
@@ -1146,7 +1154,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       } else if (!iri && !guideFromPalette) {
         typeGuidePanel.guideIri = '';
       }
-      if (iri && !options.theView) modelExplorer.revealIri(iri);
+      // Revealed in the tree while it follows the selection; else marked where its row shows (Req 10.22).
+      if (iri && !options.theView) modelExplorer.showSelected(iri);
       else modelExplorer.selectedIri = iri ?? '';
       catalogView.selectedIri = iri ?? '';
       rdfPanel.selectedIri = iri ?? '';
@@ -1692,9 +1701,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const { iri, kind, sourceEvent } = (e as CustomEvent<ExplorerDragDetail>).detail;
     // Only a diagram takes what is dragged from the tree: a catalog or a matrix, nothing (VR-1).
     if (activeKind !== 'diagram') return;
-    // A view's row makes a reference to that view where it is let go (Req 3.23); an element's places it.
-    if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent);
-    else diagramCanvas.startPlaceExisting(iri, sourceEvent);
+    // A view's row makes a reference to that view where it is let go (Req 3.23); an element's places it. The canvas
+    // keeps its selection meanwhile: let go in the tree, nothing is selected again on the canvas, so the tree, which
+    // follows the selection, stays where the drop was (Req 10.23).
+    if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent, { keepSelection: true });
+    else diagramCanvas.startPlaceExisting(iri, sourceEvent, { keepSelection: true });
   };
   const onExplorerActivate = (e: Event): void => {
     const { iri, kind } = (e as CustomEvent<ExplorerSelectDetail>).detail;
@@ -1935,10 +1946,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * Move concepts of a group — or one folder — into a folder of the group, or
-   * out of their folders (a folder: to the top of its group). One step.
+   * Move concepts of a group — or one folder — into a folder of the group, or out of their folders (a folder: to the
+   * top of its group), as one step (Req 10.14). The tree stays as it is: the folder flashes — dropped in the tree
+   * (`dropped`), the tree flashes it itself — and nothing is revealed, whether or not the tree follows the selection
+   * (Req 10.23).
    */
-  const moveInto = (iris: string[], kind: FolderKind, folderIri?: string): void => {
+  const moveInto = (iris: string[], kind: FolderKind, folderIri?: string, dropped = false): void => {
     const modelIri = session.modelIri;
     if (!modelIri || iris.length === 0) return;
     const layout = layoutNow();
@@ -1947,7 +1960,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     try {
       const change = combine(...(group ? [group.change] : []), ...iris.map((iri) => moveToFolder(store, iri, folderIri ?? group?.iri, modelIri)));
       usedFolder(folderIri);
-      changeFolders(change, iris[0]);
+      changeFolders(change);
+      if (!dropped) modelExplorer.showMoved(kind, folderIri);
     } catch (error) {
       dialogs.toast((error as Error).message, 'warning');
     }
@@ -2018,7 +2032,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const onExplorerMove = (e: Event): void => {
     const { iris, kind, folderIri } = (e as CustomEvent<ExplorerMoveDetail>).detail;
-    moveInto(iris, kind, folderIri);
+    moveInto(iris, kind, folderIri, true);
   };
   modelExplorer.addEventListener('explorer-move', onExplorerMove);
 
@@ -2279,6 +2293,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const triedIcons = new Set<string>();
   let iconRepair: ReturnType<typeof setTimeout> | undefined;
   const isBroken = (url: string): boolean => brokenIcons.has(url);
+  /** The model tree's type icons as read, for the notation's version they were read for (Req 10.24). */
+  const treeTypeIcons = new Map<string, TreeTypeIcon | undefined>();
+  let treeTypeIconsFor = -1;
   /**
    * Try each icon the palette names (once); one that does not load — the
    * ArchiMate 3.2 ontology names relationship images never published, and a
@@ -2295,6 +2312,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         currentPalette = withElementIcons(withRelationshipIcons(currentPalette, isBroken), isBroken);
         palettePanel.palette = currentPalette;
         eachCanvas((canvas) => canvas.updatePaletteDefinition(currentPalette, { iconsOnly: true }));
+        // The tree's relationship icons, drawn in place of the ones that do not load.
+        treeTypeIcons.clear();
+        modelExplorer.requestUpdate();
       }, 50);
     };
     const named = [
@@ -2710,6 +2730,34 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       };
     }
     return { label: labelOf(store, typeIri) };
+  };
+  /**
+   * A type's icon in the model tree, as its notation draws it (Req 10.24), looked up as the canvas and the Graph tab
+   * look it up: an element type's fill colour with its glyph, else its figure; a relationship type's published icon,
+   * else its line and ends drawn.
+   */
+  const treeTypeIcon = (typeIri: string): TreeTypeIcon | undefined => {
+    const element = lookStyles.elementType(typeIri);
+    const relationship = element ? undefined : lookStyles.relationshipType(typeIri);
+    const style = relationship ? undefined : lookStyles.styleFor(typeIri);
+    if (element || style) {
+      const glyph = iconHref(style?.iconSymbol ?? element?.iconSymbol?.url, assetUrl);
+      return { ...(style?.fillColor ? { color: style.fillColor } : {}), ...(glyph ? { glyph } : { picture: elementIconDataUri(style) }) };
+    }
+    const line = lookStyles.relationshipStyleFor(typeIri);
+    if (!relationship && !line) return undefined;
+    const published = relationship?.iconUrl && !isBroken(relationship.iconUrl) ? iconHref(relationship.iconUrl, assetUrl) : null;
+    return { picture: published ?? relationshipIconDataUri(line) };
+  };
+  // Read once for each type while the notation stays as it is (`lookStyles.version`), or until an icon is found not to
+  // load: the tree draws every row again at each selection.
+  modelExplorer.typeIconProvider = (typeIri) => {
+    if (treeTypeIconsFor !== lookStyles.version) {
+      treeTypeIcons.clear();
+      treeTypeIconsFor = lookStyles.version;
+    }
+    if (!treeTypeIcons.has(typeIri)) treeTypeIcons.set(typeIri, treeTypeIcon(typeIri));
+    return treeTypeIcons.get(typeIri);
   };
   const countTypes = (concepts: Array<{ typeIri: string; typeLabel: string }>): GraphTypeOption[] => {
     const byType = new Map<string, GraphTypeOption>();

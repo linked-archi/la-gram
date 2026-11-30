@@ -3365,6 +3365,103 @@ describe('the model tree makes elements and views in a folder (Req 10.16)', () =
     findings.push('tree: New element… on a folder → type, name → in the folder, in no view: ok');
   });
 
+  it('a row dragged onto a folder, a diagram open, goes into it — the ghost says where, the folder stays folded, the tree stays where it was (Req 10.23)', async () => {
+    const folderRow = (label: string) => page.locator('model-explorer .row[data-kind="folder"][data-id^="folder-iri:element:"]', { hasText: label });
+    for (const label of ['Partners', 'Vendors']) {
+      await treeMenu(page.locator('model-explorer .row[data-id="folder:elements"]'), 'new-folder');
+      await answerPrompt(page, label);
+      await folderRow(label).waitFor({ state: 'visible' });
+    }
+    const partners = folderRow('Partners');
+    const vendors = folderRow('Vendors');
+    const partnersIri = (await partners.getAttribute('data-iri'))!;
+    const customer = (await model(page)).actors[0];
+    const row = page.locator(`model-explorer .row[data-iri="${customer}"]`);
+    expect(await row.getAttribute('class')).toContain('can-drag');
+
+    // On the canvas, a supplier filed in Vendors is selected — the tree unfolds to it — and Vendors folded again.
+    const supplier = await page.evaluate(
+      ([type, folder]) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const c = app.components;
+        const iri = c.elementManager.createElement(type, app.session.modelIri, { label: 'Supplier' }).value as string;
+        c.viewManager.addElementToView(app.session.activeViewIri, iri, { x: 300, y: 200, width: 120, height: 55 });
+        c.eventBus.emit('model-changed', { origin: 'test' });
+        document.querySelector('model-explorer')!.dispatchEvent(
+          new CustomEvent('explorer-move', { detail: { iris: [iri], kind: 'element', folderIri: folder } }),
+        );
+        return iri;
+      },
+      [BUSINESS_ACTOR, (await vendors.getAttribute('data-iri'))!],
+    );
+    const supplierRow = page.locator(`model-explorer .row[data-iri="${supplier}"]`);
+    await page.locator(`.la-diagram-host .djs-shape[data-element-id="${supplier}"]`).click();
+    await supplierRow.waitFor({ state: 'visible' });
+    await vendors.click();
+    await supplierRow.waitFor({ state: 'detached' });
+
+    // Dragged, the canvas's drag starts too (an element can be placed there), and ends first when let go: the tree
+    // still takes the drop.
+    const from = (await row.boundingBox())!;
+    const to = (await partners.boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 8 });
+    const ghost = page.locator('model-explorer .drag-ghost');
+    await ghost.waitFor({ state: 'visible' });
+    expect(await ghost.innerText()).toContain('Move into Partners');
+    expect(await partners.getAttribute('class')).toContain('drop-target');
+    await session.screenshot('workbench-tree-drag');
+    await page.mouse.up();
+    await until(async () => JSON.stringify(await filedIn(customer)) === JSON.stringify([partnersIri]), 'the move into Partners');
+    await ghost.waitFor({ state: 'detached' });
+    // Partners stays folded, its row flashing: the customer is not in sight.
+    expect(await partners.getAttribute('class')).toContain('flash');
+    expect(await row.count()).toBe(0);
+    // The canvas kept its selection all along, so nothing took the tree back to the supplier: Vendors stays folded.
+    await page.waitForTimeout(300);
+    expect(await supplierRow.count()).toBe(0);
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.selectedIris())).toEqual([supplier]);
+    findings.push('tree: an element dragged onto a folder with a diagram open → filed, the folder folded, the tree kept: ok');
+  });
+
+  it('keeps the header and the filter at the top of the tree while its rows scroll (Req 10.25)', async () => {
+    await page.evaluate((type) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      for (let i = 0; i < 80; i++) c.elementManager.createElement(type, app.session.modelIri, { label: `Clerk ${i}` });
+      c.eventBus.emit('model-changed', { origin: 'test' });
+    }, BUSINESS_ACTOR);
+    const rows = page.locator('model-explorer .tree-scroll');
+    await until(async () => rows.evaluate((el) => el.scrollHeight > el.clientHeight + 300), 'rows taller than the column');
+    const header = page.locator('model-explorer .explorer-header');
+    const filter = page.locator('model-explorer .filter-input');
+    const [headerBefore, filterBefore] = [(await header.boundingBox())!, (await filter.boundingBox())!];
+    const box = (await rows.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 3000);
+    await until(async () => (await rows.evaluate((el) => el.scrollTop)) > 300, 'the rows scrolled');
+    expect((await header.boundingBox())!.y).toBe(headerBefore.y);
+    expect((await filter.boundingBox())!.y).toBe(filterBefore.y);
+
+    // A row dragged to the bottom edge scrolls the rows on (Req 10.23); Escape ends the drag.
+    await rows.evaluate((el) => (el.scrollTop = 0));
+    // The first of them by name, in sight at the top.
+    const clerk = page.locator('model-explorer .row.element .label', { hasText: /^Clerk 0$/ });
+    await clerk.scrollIntoViewIfNeeded();
+    const from = (await clerk.boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height - 6, { steps: 8 });
+    await until(async () => (await rows.evaluate((el) => el.scrollTop)) > 100, 'the rows scrolled by the drag');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.locator('model-explorer .drag-ghost').waitFor({ state: 'detached' });
+    findings.push('tree: header and filter stay at the top while the rows scroll; a drag scrolls them at the edge: ok');
+  });
+
   it('New catalog view on a folder of views: named, filed there and opened', async () => {
     await treeMenu(page.locator('model-explorer .row[data-id="folder:views"]'), 'new-folder');
     await answerPrompt(page, 'Overviews');

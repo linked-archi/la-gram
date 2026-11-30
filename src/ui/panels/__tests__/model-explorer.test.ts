@@ -691,10 +691,103 @@ describe('<model-explorer>', () => {
       expect(folderRow(el, 'Actors')).toBeDefined();
       await drop();
       expect(moves[2]).toEqual({ iris: [`${M}/folder/apps`], kind: 'element', folderIri: `${M}/folder/business` });
+      // The drag over, the folder rested on is folded again, and flashes (Req 10.23).
+      expect(folderRow(el, 'Actors')).toBeUndefined();
+      expect(folderRow(el, 'Business').classList.contains('flash')).toBe(true);
+      folderRow(el, 'Business').click();
+      await el.updateComplete;
       await drag(folderRow(el, 'Business'), [folderRow(el, 'Actors')]);
       expect(el.shadowRoot!.querySelector('.drop-target')).toBeNull();
       await drop();
       expect(moves).toHaveLength(3);
+    });
+
+    it('shows where a drag can go: the grab cursor, a ghost saying where letting go puts it, the folders that take it (Req 10.23)', async () => {
+      const el = await mount(withFolders);
+      folderRow(el, 'Applications').click();
+      await el.updateComplete;
+      const groupRow = (id: string) => el.shadowRoot!.querySelector<HTMLElement>(`.row[data-id="${id}"]`)!;
+      const ghost = () => el.shadowRoot!.querySelector<HTMLElement>('.drag-ghost');
+      const hint = () => ghost()?.querySelector('.ghost-hint')?.textContent?.trim();
+      const over = async (target: HTMLElement) => {
+        target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 30 }));
+        await el.updateComplete;
+      };
+      // What can go somewhere shows the grab cursor: a concept, a folder of the model's — not a group.
+      expect(row(el, `${M}/element/a`).classList.contains('can-drag')).toBe(true);
+      expect(folderRow(el, 'Business').classList.contains('can-drag')).toBe(true);
+      expect(groupRow('folder:elements').classList.contains('can-drag')).toBe(false);
+
+      // Two selected, one dragged: both go, and the ghost says so.
+      row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      row(el, `${M}/element/b`).dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+      await el.updateComplete;
+      row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+      expect(ghost()).toBeNull();
+      await over(row(el, `${M}/element/a`));
+      expect(el.hasAttribute('dragging')).toBe(true);
+      expect(ghost()!.querySelector('.ghost-label')!.textContent).toBe('Web');
+      expect(ghost()!.querySelector('.ghost-more')!.textContent).toBe('+1');
+      expect(hint()).toBe('Drop on a folder of Elements, or on the diagram');
+      expect(ghost()!.style.visibility).toBe('visible');
+      // The rows dragged fade; the folders of their group are outlined, and the group — not another group.
+      expect(row(el, `${M}/element/b`).classList.contains('dragged')).toBe(true);
+      expect(folderRow(el, 'Business').classList.contains('can-drop')).toBe(true);
+      expect(groupRow('folder:elements').classList.contains('can-drop')).toBe(true);
+      expect(groupRow('folder:relationships').classList.contains('can-drop')).toBe(false);
+
+      // Over a folder, over the group: where they go.
+      await over(folderRow(el, 'Business'));
+      expect(folderRow(el, 'Business').classList.contains('drop-target')).toBe(true);
+      expect(hint()).toBe('Move into Business');
+      await over(groupRow('folder:elements'));
+      expect(hint()).toBe('Move out of their folders');
+
+      // Off the tree the ghost is hidden — the canvas shows its own; Escape ends it all.
+      document.body.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 600, clientY: 30 }));
+      expect(ghost()!.style.visibility).toBe('hidden');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await el.updateComplete;
+      expect(ghost()).toBeNull();
+      expect(el.hasAttribute('dragging')).toBe(false);
+      expect(el.shadowRoot!.querySelector('.can-drop, .dragged, .drop-target')).toBeNull();
+    });
+
+    it('takes a drop that the canvas’s own drag stops from going further, as diagram-js ends its drag (Req 10.23)', async () => {
+      const el = await mount(withFolders);
+      const moves: ExplorerMoveDetail[] = [];
+      el.addEventListener('explorer-move', (e) => moves.push((e as CustomEvent<ExplorerMoveDetail>).detail));
+      folderRow(el, 'Applications').click();
+      await el.updateComplete;
+      // diagram-js's `Dragging` ends on the document's capture phase, and stops the release there.
+      const swallow = (e: Event) => e.stopPropagation();
+      document.addEventListener('mouseup', swallow, true);
+      try {
+        row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+        row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 10 }));
+        folderRow(el, 'Business').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 30 }));
+        await el.updateComplete;
+        folderRow(el, 'Business').dispatchEvent(new MouseEvent('mouseup', { bubbles: true, composed: true }));
+        await el.updateComplete;
+        expect(moves).toEqual([{ iris: [`${M}/element/a`], kind: 'element', folderIri: `${M}/folder/business` }]);
+        expect(el.shadowRoot!.querySelector('.drag-ghost')).toBeNull();
+      } finally {
+        document.removeEventListener('mouseup', swallow, true);
+      }
+    });
+
+    it('flashes the folder a move went into, or the row shown around it, unfolding nothing (Req 10.23)', async () => {
+      const el = await mount(withFolders);
+      // Actors is inside Business, folded: Business flashes.
+      el.showMoved('element', `${M}/folder/actors`);
+      await el.updateComplete;
+      expect(folderRow(el, 'Business').classList.contains('flash')).toBe(true);
+      expect(folderRow(el, 'Actors')).toBeUndefined();
+      // To the top of the group: the group.
+      el.showMoved('element');
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector('.row[data-id="folder:elements"]')!.classList.contains('flash')).toBe(true);
+      expect(el.shadowRoot!.querySelectorAll('.row.flash')).toHaveLength(1);
     });
 
     it('reveals a folder — in the folders, switching to them', async () => {
@@ -734,6 +827,125 @@ describe('<model-explorer>', () => {
         delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       }
     });
+  });
+
+  it('drags onto the diagram alone where the tree shows no folders — and nothing where no diagram is open (Req 10.23)', async () => {
+    const el = await mount();
+    const drags: ExplorerDragDetail[] = [];
+    el.addEventListener('explorer-drag-start', (e) => drags.push((e as CustomEvent<ExplorerDragDetail>).detail));
+    const hint = () => el.shadowRoot!.querySelector('.drag-ghost .ghost-hint')?.textContent?.trim();
+    const drag = async (iri: string) => {
+      row(el, iri).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+      row(el, iri).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 10 }));
+      await el.updateComplete;
+    };
+    const drop = async () => {
+      document.dispatchEvent(new MouseEvent('mouseup', {}));
+      await el.updateComplete;
+    };
+    await drag(`${M}/element/c`);
+    expect(hint()).toBe('Drop on the diagram to place it');
+    expect(el.shadowRoot!.querySelector('.can-drop')).toBeNull();
+    await drop();
+    await drag(`${M}/view/2`);
+    expect(hint()).toBe('Drop on the diagram to reference it');
+    await drop();
+    expect(drags.map((d) => d.iri)).toEqual([`${M}/element/c`, `${M}/view/2`]);
+
+    // A catalog open: nothing takes a row — no grab cursor, no drag.
+    el.activeViewIri = `${M}/view/2`;
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.can-drag')).toBeNull();
+    await drag(`${M}/element/c`);
+    expect(el.shadowRoot!.querySelector('.drag-ghost')).toBeNull();
+    expect(drags).toHaveLength(2);
+  });
+
+  describe('Follow the selection (Req 10.22)', () => {
+    beforeEach(() => {
+      // jsdom does not scroll.
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value() {} });
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+    const folderRow = (el: ModelExplorer, label: string) =>
+      [...el.shadowRoot!.querySelectorAll<HTMLElement>('.row.folder')].find((r) => r.querySelector('.label')?.textContent === label);
+
+    it('reveals what is selected elsewhere while on; off, keeps the tree as it is and marks the row where it shows', async () => {
+      const el = await mount(withFolders);
+      const follow = el.shadowRoot!.querySelector<HTMLButtonElement>('.follow')!;
+      expect(follow.getAttribute('aria-pressed')).toBe('true');
+      expect(follow.getAttribute('aria-label')).toBe('Follow the selection');
+      el.showSelected(`${M}/element/c`);
+      await el.updateComplete;
+      expect(row(el, `${M}/element/c`).classList.contains('selected')).toBe(true);
+
+      // Off: nothing unfolds, and it is remembered.
+      folderRow(el, 'Business')!.click();
+      follow.click();
+      await el.updateComplete;
+      expect(follow.getAttribute('aria-pressed')).toBe('false');
+      expect(el.followsSelection).toBe(false);
+      expect(remembered.get('la-gram:explorer-follow-selection')).toBe('off');
+      el.showSelected(`${M}/element/a`);
+      await el.updateComplete;
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      expect(el.selectedIri).toBe(`${M}/element/a`);
+      expect(folderRow(el, 'Actors')).toBeUndefined();
+      // A row in sight is marked.
+      el.showSelected(`${M}/view/2`);
+      await el.updateComplete;
+      expect(row(el, `${M}/view/2`).classList.contains('selected')).toBe(true);
+
+      // On again: what is selected is revealed at once.
+      el.showSelected(`${M}/element/a`);
+      follow.click();
+      await el.updateComplete;
+      expect(row(el, `${M}/element/a`).classList.contains('selected')).toBe(true);
+      expect(remembered.get('la-gram:explorer-follow-selection')).toBe('on');
+    });
+
+    it('starts as last switched in this browser', async () => {
+      remembered.set('la-gram:explorer-follow-selection', 'off');
+      const el = await mount();
+      expect(el.followsSelection).toBe(false);
+      expect(el.shadowRoot!.querySelector('.follow')!.getAttribute('aria-pressed')).toBe('false');
+    });
+  });
+
+  it('marks each row by its type as the notation draws it; the model’s folders and the views by marks of their own (Req 10.24)', async () => {
+    const el = await mount();
+    el.typeIconProvider = (typeIri) =>
+      typeIri === 'urn:t#AppComponent'
+        ? { color: '#b5ffff', glyph: 'icons/glyphs/application-component.svg' }
+        : typeIri === 'urn:t#Serving'
+          ? { picture: 'data:image/svg+xml,serving' }
+          : undefined;
+    el.shadowRoot!.querySelector<HTMLElement>('.row[data-id="folder:relationships"]')!.click();
+    await el.updateComplete;
+    const icon = (selector: string) => el.shadowRoot!.querySelector<HTMLElement>(`${selector} > .icon`)!;
+    // An element: its type's colour, its glyph on it; its type's row the same.
+    const tile = icon(`.row[data-iri="${M}/element/a"]`).querySelector<HTMLElement>('.type-tile')!;
+    expect(tile.style.backgroundColor).toBe('rgb(181, 255, 255)');
+    expect(tile.querySelector('img')!.getAttribute('src')).toBe('icons/glyphs/application-component.svg');
+    expect(icon('.row[data-id="elements:urn:t#AppComponent"]').querySelector('.type-tile')).not.toBeNull();
+    // A relationship: its type's picture. A type the notation does not draw: its kind's mark.
+    expect(icon(`.row[data-iri="${M}/rel/1"]`).querySelector('img')!.getAttribute('src')).toBe('data:image/svg+xml,serving');
+    expect(icon(`.row[data-iri="${M}/element/c"]`).textContent!.trim()).toBe('■');
+    // A view, its kind; a group, nothing.
+    expect(icon(`.row[data-iri="${M}/view/1"]`).querySelector('svg.mark')).not.toBeNull();
+    expect(icon('.row[data-id="folder:elements"]').children).toHaveLength(0);
+
+    document.body.innerHTML = '';
+    const filed = await mount(withFolders);
+    const business = [...filed.shadowRoot!.querySelectorAll<HTMLElement>('.row.folder')].find((r) => r.querySelector('.label')?.textContent === 'Business')!;
+    const paths = () => business.querySelectorAll('.icon svg.mark path').length;
+    // Folded, a closed folder; unfolded, an open one.
+    expect(paths()).toBe(1);
+    business.click();
+    await filed.updateComplete;
+    expect(paths()).toBe(2);
   });
 
   it('marks another active view without reading the model again', async () => {

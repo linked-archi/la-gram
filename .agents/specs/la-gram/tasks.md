@@ -209,6 +209,10 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] Folders made from the right-click menu, on a model without any too: *New folder…* on a group (in the folder standing for it, made with it) and in a folder, *Rename…*, *Delete folder (keeps its contents)*; a concept, a view or a folder filed with *Move to folder…* (a filterable list); each one undoable step, saved with the model (Req 10.13–10.15) — *folders.test, model-explorer.test, workbench.test, dialogs.test*
 - [x] Filing made easier (Req 10.14): only the group's folders offered, each with its path, filtered by every word typed, the last moved into first; dragging rows onto a folder in the tree (onto the group: out of their folders), a folded folder rested on unfolding; several at once — Ctrl/Cmd- and Shift-click in the tree, a selection on the canvas — from the menu or by a drop — *model-explorer.test, workbench.test, dialogs.test*
 - [x] Views and elements made in the tree, where they are filed: *New diagram view*, *New catalog view*, *New matrix view* on the Views group and a folder of views (named, a viewpoint chosen, filed, opened); *New element…* on the Elements group and a folder of elements (a type from the palette's, a name — the type's offered — filed, in no view, selected; one undoable step); *New ‹type›…* on an element type's row (Req 10.16) — *model-explorer.test, workbench.test, workbench.spec*
+- [x] *Follow the selection* in the tree's header, on by default, remembered per browser; off, a selection elsewhere leaves the folds and the scroll as they are (Req 10.6, 10.22; 2026-11-30) — *model-explorer.test, workbench.test*
+- [x] Drags shown: the grab cursor on a row something takes; a ghost saying where letting go puts it; the rows that take it outlined; the tree scrolling at its edges; the folds put back after the drag, the folder dropped on flashing, nothing unfolded — nor by *Move to folder…*, which flashes the folder too; a drop taken while the canvas's drag of the element goes on, that drag keeping the canvas's selection so the tree does not go to it after the drop (Req 10.23; 2026-11-30) — *model-explorer.test, view-canvas.test, workbench.test, workbench.spec*
+- [x] The header and the filter at the top of the tree while its rows scroll (Req 10.25; 2026-11-30) — *workbench.spec*
+- [x] Rows by their type, from the notation for the presentation chosen: an element type's colour and glyph, a relationship type's line and ends; the model's folders and the views by marks of their own (Req 10.24; 2026-11-30) — *model-explorer.test, workbench.test*
 
 ### Task 17: View switching — done
 - [x] Toolbar selector and tree; canvas rebuilt from the store; undo history reset per view
@@ -621,6 +625,39 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-30 — The model tree: following the selection, drags shown, rows by their type, the header in sight
+
+- **Fixed** (Req 10.14, 10.23): with a diagram open, an element dragged onto a folder in the tree was not moved when
+  let go. Its drag also starts the canvas's, whose end stops the release on the document's capture phase, and the
+  tree listened on the bubble phase: it stayed in its drag until the next click anywhere, which then moved the rows
+  into the last folder under the pointer and unfolded it. The tree now hears the release in the capture phase.
+  *model-explorer.test* (fails without the fix), *workbench.spec*.
+- **Fixed** (Req 10.23): after a drop in the tree, the tree went to whatever was selected on the canvas, which could be
+  anywhere in it. The canvas's drag cleared its selection as it started and, let go off the canvas, selected it
+  again, which the tree followed. A drag from the tree now keeps the canvas's selection. *view-canvas.test*,
+  *workbench.spec* (both fail without the fix).
+- **Fixed** (Req 10.25): the tree's header and filter scrolled away with its rows. The page's stylesheet made the tree
+  a block that scrolled whole; it is now a column whose rows scroll under the header and the filter. The tree's
+  scrolling at its edges during a drag (below) needs it too. *workbench.spec* (fails without the fix).
+- **Follow the selection** (Req 10.6, 10.22; key design decision 70). A switch in the tree's header, a crosshair, on
+  by default and remembered in this browser. Off, a concept selected on the canvas — or in a catalog, from the Graph
+  or the Validation tab — is marked where its row is in sight, and nothing unfolds or scrolls. *Show in model tree*
+  reveals either way.
+- **Drags shown, moves in place** (Req 10.23; key design decision 70). A row something takes shows the grab cursor.
+  While it is dragged, a ghost by the pointer names it (*+1* for another selected) and says where letting go puts it —
+  *Move into Applications*, *Drop on a folder of Elements, or on the diagram* — the rows dragged fade, the rows that
+  take them are outlined, and the tree scrolls near its edges. A move unfolds nothing, dropped or from *Move to
+  folder…*, the switch on or off: the folder flashes, or the row in sight around it; a folder unfolded by resting on
+  it during the drag folds again.
+- **Rows by their type** (Req 10.24; key design decision 71). An element's row, and its type's, show the type's fill
+  colour as a tile with its glyph, as the notation draws it for the presentation chosen; a relationship's, its type's
+  line and ends. The model's folders show a folder, open while unfolded, and views their kind.
+- *model-explorer.test* (the switch; the ghost, the outlines and the grab cursor; the folds put back and the flash; a
+  drop under the canvas's drag; the icons), *view-canvas.test* (a drag from the tree keeping the selection),
+  *workbench.test* (a canvas selection with the switch on and off, a drop and a move leaving the folds, ArchiMate
+  4.0's icons), *workbench.spec* (a real drag onto a folder with a diagram open and another element selected there;
+  the header in sight while the rows scroll, and scrolled by a drag at the edge). Docs: *Model tree and folders*.
 
 ### 2026-11-30 — Changes made together, validated once
 

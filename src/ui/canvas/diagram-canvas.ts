@@ -2153,14 +2153,15 @@ export class DiagramCanvas {
    * Start dragging an element that exists in the model onto the open view — the
    * model tree's gesture. Dropping creates a placement (a node), not a new
    * element, and draws the element's relationships to anything already placed.
-   * An element already in the view is selected instead.
+   * An element already in the view is selected instead. `keepSelection`: see
+   * {@link startCreateKeeping}.
    */
-  startPlaceExisting(iri: string, event: unknown): void {
+  startPlaceExisting(iri: string, event: unknown, options: { keepSelection?: boolean } = {}): void {
     const services = this.services();
     if (!services || !event || !this.viewIri) return;
     // Dragged in again, an element already here is placed once more.
     const shape = this.buildExistingShape(iri);
-    if (shape) services.create.start(event, shape);
+    if (shape) this.startCreateKeeping(services, event, shape, options.keepSelection === true);
   }
 
   /**
@@ -2789,13 +2790,30 @@ export class DiagramCanvas {
    * the model tree's drag of a view's row (Req 3.23, VR-DD-1). Made as any figure
    * is, in the figure-create command: one undoable step, selected once made. The
    * open view's own row makes nothing on its own diagram: refused as it is
-   * dragged over it, and said why when let go there.
+   * dragged over it, and said why when let go there. `keepSelection`: see
+   * {@link startCreateKeeping}.
    */
-  startCreateReference(viewIri: string, event: unknown): void {
+  startCreateReference(viewIri: string, event: unknown, options: { keepSelection?: boolean } = {}): void {
     const services = this.services();
     const shape = this.referenceShape(viewIri);
     if (!services || !shape || !event) return;
-    services.create.start(event, shape);
+    this.startCreateKeeping(services, event, shape, options.keepSelection === true);
+  }
+
+  /**
+   * Start diagram-js's `create` with `shape`; with `keepSelection`, the canvas's selection stays as it is while the
+   * drag goes (Req 10.23). Without it, diagram-js clears the selection as the drag starts and selects it again when
+   * the drag ends anywhere but on the canvas — the model tree, where the drop is a move — and that selection, said as
+   * any other, moved the tree to whatever was selected on the canvas. `create` takes no such option: it is set on the
+   * drag's context as the drag begins (`create.init`, before it is active).
+   */
+  private startCreateKeeping(services: DjsServices, event: unknown, shape: DjsShape, keepSelection: boolean): void {
+    this.keepSelectionInDrag = keepSelection;
+    try {
+      services.create.start(event, shape);
+    } finally {
+      this.keepSelectionInDrag = false;
+    }
   }
 
   /**
@@ -5556,6 +5574,15 @@ export class DiagramCanvas {
     // The pad's `replace` entry, present exactly when there is a choice, is the
     // way in.
 
+    // A drag from the model tree keeps the selection (`startCreateKeeping`): told as the drag's context is made.
+    djs.on('create.init', 2000, () => {
+      if (!this.keepSelectionInDrag) return;
+      const context = (this.diagram as unknown as { get(n: string): { context(): { keepSelection?: boolean } | null } })
+        .get('dragging')
+        .context();
+      if (context) context.keepSelection = true;
+    });
+
     djs.on('selection.changed', (event: { newSelection?: DjsShape[] }) => {
       // The other pane's selection is its own, not what the panels show (Req 24).
       if (!this.inUse) return;
@@ -5596,6 +5623,8 @@ export class DiagramCanvas {
    * — a look picked — giving it to what is clicked.
    */
   private painter: { look?: { own: Appearance } } | undefined;
+  /** The drag being started keeps the canvas's selection ({@link startCreateKeeping}). */
+  private keepSelectionInDrag = false;
 
   /** Start the format painter — or, started, stop it (the toolbar's button). */
   toggleFormatPainter(): void {

@@ -2799,6 +2799,82 @@ describe('the workbench', () => {
     }
   }, 60_000);
 
+  it('the tree follows the canvas selection while switched on; a drop and a move leave its folds as they are (Req 10.22–10.24)', async () => {
+    const modelIri = app.session.modelIri!;
+    const view = app.session.activeViewIri!;
+    const tree = ui.modelExplorer;
+    const act = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-action', { detail }));
+    const drop = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-move', { detail }));
+    const folder = (label: string) => (contents().folders ?? []).find((f) => f.label === label);
+    const rowOf = (iri: string) => tree.shadowRoot!.querySelector<HTMLElement>(`.row[data-iri="${iri}"]`);
+    const clerk = app.components.elementManager.createElement(`${AM4}BusinessActor`, modelIri, { label: 'Clerk' }).value;
+    app.components.viewManager.addElementToView(view, clerk, { x: 600, y: 300, width: 120, height: 55 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    for (const name of ['Staff', 'Partners']) {
+      script.answers.push(name);
+      act({ action: 'new-folder', iri: '', kind: 'folder', folderKind: 'element' });
+      await vi.waitFor(() => expect(folder(name)).toBeDefined());
+    }
+    const staff = folder('Staff')!.iri;
+    const partners = folder('Partners')!.iri;
+    try {
+      // Its row: the type's colour and glyph, as the loaded notation draws Business Actor (Req 10.24).
+      const icon = tree.typeIconProvider!(`${AM4}BusinessActor`);
+      expect(icon?.color).toMatch(/^#/);
+      expect(icon?.glyph).toMatch(/archimate4\/icons\/glyphs\/[a-z-]+\.svg$/);
+      const relationship = contents().relationships.find((r) => !r.derivation);
+      if (relationship) expect(tree.typeIconProvider!(relationship.typeIri)?.picture).toBeTruthy();
+
+      // Dropped on a folded folder: it stays folded (Req 10.23).
+      drop({ iris: [clerk], kind: 'element', folderIri: staff });
+      await tree.updateComplete;
+      expect(folder('Staff')!.members).toEqual([clerk]);
+      expect(rowOf(clerk)).toBeNull();
+
+      // Selected on the canvas: the tree unfolds to it, following the selection by default (Req 10.6, 10.22).
+      expect(tree.followsSelection).toBe(true);
+      ui.diagramCanvas.selectIris([clerk]);
+      await tree.updateComplete;
+      expect(rowOf(clerk)).not.toBeNull();
+      expect(rowOf(clerk)!.querySelector('.type-tile img')).not.toBeNull();
+
+      // Off: folded again, a selection on the canvas leaves it so.
+      rowOf(staff)!.click();
+      await tree.updateComplete;
+      expect(rowOf(clerk)).toBeNull();
+      tree.followsSelection = false;
+      ui.diagramCanvas.selectIris([]);
+      ui.diagramCanvas.selectIris([clerk]);
+      await tree.updateComplete;
+      expect(rowOf(clerk)).toBeNull();
+      expect(tree.selectedIri).toBe(clerk);
+
+      // On again: shown at once.
+      tree.followsSelection = true;
+      await tree.updateComplete;
+      expect(rowOf(clerk)!.classList.contains('selected')).toBe(true);
+
+      // Moved from the menu, following the selection or not, it is not revealed: the folder it went into flashes.
+      script.answers.push(partners);
+      act({ action: 'move-to-folder', iri: clerk, kind: 'element', folderKind: 'element' });
+      await vi.waitFor(() => expect(folder('Partners')!.members).toEqual([clerk]));
+      await tree.updateComplete;
+      expect(rowOf(clerk)).toBeNull();
+      expect(rowOf(partners)!.classList.contains('flash')).toBe(true);
+    } finally {
+      tree.followsSelection = true;
+      ui.diagramCanvas.selectIris([]);
+      for (const name of ['Staff', 'Partners', 'Elements']) {
+        const f = folder(name);
+        if (!f) continue;
+        act({ action: 'delete-folder', iri: f.iri, kind: 'folder', folderKind: 'element' });
+        await vi.waitFor(() => expect(folder(name)).toBeUndefined());
+      }
+      act({ action: 'delete-from-model', iri: clerk, kind: 'element' });
+      await vi.waitFor(() => expect(app.components.store.getQuads(nn(clerk))).toHaveLength(0));
+    }
+  }, 60_000);
+
   it('imports an ArchiMate exchange file as an ArchiMate 3.2 model with its diagram', async () => {
     files.push({
       name: 'shop.xml',

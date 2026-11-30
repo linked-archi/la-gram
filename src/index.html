@@ -64,9 +64,14 @@
       overflow: auto;
     }
 
-    /* The model tree fills the left column and scrolls inside; the palette
-       fills the right one (its column scrolls, see app-shell). */
+    /* The model tree fills the left column; its rows scroll inside, under its
+       header and filter, which stay in sight (Req 10.25) — a column of its own,
+       not the block that scrolls above, which took them up with the rows. The
+       palette fills the right one (its column scrolls, see app-shell). */
     model-explorer {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       height: 100%;
     }
     palette-panel {

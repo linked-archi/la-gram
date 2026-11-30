@@ -1232,13 +1232,64 @@ not inside a folder dragged, or the group itself (out of their folders); it is
 marked, and one folded unfolds after 600 ms. Letting go there fires
 `explorer-move`; anywhere else, or Escape, nothing. An element's drag still
 starts diagram-js's `create` too, which places it if it is let go on the
-canvas. Several are selected in the tree with Ctrl/Cmd-click (one added or
+canvas; how the drag shows, and why the tree hears the release in the capture
+phase, is *Dragging, shown* below. Several are selected in the tree with Ctrl/Cmd-click (one added or
 taken) and Shift-click (the concept rows shown between the last clicked and
 this, in the order shown); a selection from outside — the canvas, a reveal —
 replaces it. The canvas keeps its selection when right-clicked on one of
 several of a kind (elements, or relationships) and the model has folders
 (`canMoveToFolder`), and its menu is then *Move N elements to folder…* alone,
 handed to the host (`move-to-folder`), which moves the selected of that kind.
+
+**Following the selection** (Req 10.6, 10.22; key design decision 70). `selectConcept` hands a concept selected
+elsewhere to the explorer's `showSelected`, which calls `revealIri` while *Follow the selection* is on, and otherwise
+only sets `selectedIri`: the row is marked where it is rendered, and nothing unfolds or scrolls. The switch is the
+explorer's state, kept in `localStorage` (`la-gram:explorer-follow-selection`, `on` or `off`) inside `try`/`catch`, as
+the grouping is; switched on, it reveals `selectedIri`. The host's `moveInto` reveals nothing, the switch on or off:
+from *Move to folder…* — the tree's menu or the canvas's — it calls `showMoved(kind, folderIri)`, which flashes the
+folder's row (`folder-iri:{kind}:{iri}`, or the group's) or, when it is inside a folded one, the first folded row on the
+way down to it (`rowPath`); a drop the tree flashes itself. *Show in model tree* and what the tree makes still call
+`revealIri`.
+
+**The header in sight** (Req 10.25). The explorer is a column: its header and filter, then `.tree-scroll`, the one part
+that scrolls. The page's stylesheet (`index.html`) makes the slotted panels blocks that scroll; `model-explorer` is
+made a flex column that does not, as tall as the shell's left column leaves it, so the rows scroll under the header and
+the filter. As a block it scrolled whole, header and filter with the rows, and `.tree-scroll` never overflowed, so a
+drag could not scroll it at its edges either.
+
+**Dragging, shown** (Req 10.23; key design decision 70). `_dragTargets(node)` says where a row can go: folders while
+`_showsFolders()`, the canvas while the open view is a diagram and the row is an element or a view. It is read once
+per rendering (`_places()`), so a row is `can-drag` (the grab cursor) only when something takes it, and a press on one
+that nothing takes starts no drag. A drag (`TreeDrag`: the IRIs, the group, the row pressed, `folders`, `canvas`) keeps
+the folds as they were (`_collapsed` and `_expanded` are replaced, never changed in place, so the two sets are the
+snapshot) and puts them back when it ends, by a drop, Escape or a release elsewhere: a folder unfolded by resting on it
+folds again. While it goes, the rows dragged are `dragged`, the rows `_accepts` takes `can-drop`, the target
+`drop-target`, and the host has a `dragging` attribute (the grabbing cursor). The ghost is rendered once at the start
+and again when the target changes, its text from `dragHint`; the mousemove handler moves it itself (`transform`, and
+`visibility` off the tree), so a move of the pointer renders nothing. Within 28 px of the scroll area's top or bottom
+edge, a `requestAnimationFrame` loop scrolls by a step that grows toward the edge, and takes the row then under the
+still pointer (`ShadowRoot.elementFromPoint`) as the one it is over. A drop fires `explorer-move`, then flashes the
+folder (`_flashRow`); the host's `moveInto(…, dropped)` reveals nothing. The tree listens for the release on the
+document's capture phase. An element's drag also starts diagram-js's `create`, whose `Dragging` ends on the document's
+capture phase and stops the release there, so a listener on the bubble phase never heard the drop: the tree stayed in
+its drag until the next click anywhere, which then dropped the rows on the last folder under the pointer and revealed
+them there. That drag keeps the canvas's selection: `mount-ui` starts it with `startPlaceExisting(…, { keepSelection:
+true })` (a view's, `startCreateReference`), and the canvas sets diagram-js's `keepSelection` on the drag's context
+as it is made (`create.init`; `create.start` takes no such option). diagram-js otherwise clears the selection as a drag
+starts and, the drag let go off the canvas, selects it again; that selection is said as any other, and the tree,
+following the selection, went to whatever was selected on the canvas after each drop. Placed on the canvas, the new
+shape is selected as before (diagram-js's `SelectionBehavior`).
+
+**Rows by their type** (Req 10.24; key design decision 71). The explorer asks its host for a type's icon
+(`typeIconProvider`, a `TreeTypeIcon`: a `color` and a `glyph`, or a `picture`) and draws a tile (`.type-tile`, its
+background the colour through `styleMap`, so a colour is a value and nothing more) with the glyph on it, or the
+picture. `mount-ui`'s `treeTypeIcon` looks a type up as the canvas and the Graph tab do, the palette entry, else the
+notation index (`lookStyles`): an element type's `fillColor` and `iconSymbol` (through `iconHref`: the bundled copy),
+its figure (`elementIconDataUri`) when it has no glyph; a relationship type's published icon unless it is known not to
+load, else `relationshipIconDataUri`, from its line style and decorations. It keeps each type's icon until the
+notation's version changes (another presentation, a metamodel loaded), or until the palette finds an icon that does
+not load, which also draws the tree again. Folders, views and the follow switch are marks drawn in the explorer
+(`MARKS`), not icons a notation gives.
 
 **Made in the tree** (Req 10.16). `actionsFor` puts what can be made in a group first,
 before *New folder…* (`NEW_IN_GROUP`): on the Views group and a folder of views
@@ -4522,6 +4573,22 @@ dialog; the modules' section).
     server would drift from the kernel's, and a build of the server would change how it is run. Each snapshot
     loads the room into an Oxigraph store kept for its set of metamodels, which are loaded once. Decision
     confirmed on 2026-11-30.
+70. **The tree unfolds only when asked** (Req 10.22–10.23; 2026-11-30). Revealing a concept selected on the canvas
+    unfolded its folders and scrolled the tree at every click, and a drop revealed what was dropped, unfolding the
+    folder; in a model of many folders, the tree as arranged was lost each time. *Follow the selection* keeps the
+    reveal as the default and lets it be switched off. A drop never unfolds: the folder dropped on is in sight, so it
+    flashes instead. The folds go back after a drag, so that resting on a folder to go deeper does not leave it
+    unfolded. *Move to folder…* never reveals either, the switch on or off: the folder flashes, as for a drop. A move
+    is done where the tree is, and the tree stays there; a drag from the tree leaves the canvas's selection as it is,
+    so that the tree does not follow it to another place once the move is done. *Follow the selection* is on by
+    default. Decision confirmed on 2026-11-30.
+71. **A row's icon is its type's, from the notation the canvas draws with** (Req 10.24; 2026-11-30). Every element
+    had the same mark (■) and every relationship the same (→), and folders and type rows had none, so in the folders
+    a folder and a type could not be told apart. A tile in the type's colour with its glyph reads at 16 px, where the
+    published element pictures (the whole figure, 130 × 60) do not, and it follows the presentation chosen as the
+    canvas does. The icons are read through the canvas's and the Graph tab's lookup, so a type the palette does not
+    list keeps its notation's look, and kept per type and per version of the notation: the tree draws every row again
+    at each selection (key decision 67). Decision confirmed on 2026-11-30.
 
 ## Running
 

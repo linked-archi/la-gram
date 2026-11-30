@@ -63,15 +63,29 @@
  *   canvas, and a view making a reference to it there (`explorer-drag-start`,
  *   carrying the row's kind and the pointer event for diagram-js's `create`
  *   gesture), which takes it if let go there. The threshold is what keeps a
- *   click a click.
+ *   click a click. A row that can go somewhere shows the grab cursor; while it
+ *   is dragged, a ghost by the pointer names it and says where letting go puts
+ *   it, the folders that take it are outlined, and the tree scrolls at its
+ *   edges. When the drag ends the folds are as they were before it — a folder
+ *   rested on folds again — and the folder dropped on flashes (Req 10.23);
+ * - a concept selected elsewhere — the canvas, a catalog, the graph — comes in
+ *   through {@link ModelExplorer.showSelected}: revealed while *Follow the
+ *   selection* (the header's crosshair, remembered per browser) is on, else
+ *   marked only where its row shows, the tree left as it is (Req 10.22).
+ *
+ * Rows show their type as its notation draws it, from the host's
+ * `typeIconProvider`: an element type's colour as a tile with its glyph on it,
+ * a relationship type's line and ends; folders a folder, views their kind
+ * (Req 10.24).
  *
  * The tree is rebuilt from a {@link ModelContents} snapshot the host supplies
  * (`contentsProvider`), once after the events that can change it; another
  * active view rebuilds it from the snapshot it has.
  */
 
-import { LitElement, html, css, nothing } from 'lit';
+import { LitElement, html, css, nothing, svg } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
+import { styleMap } from 'lit/directives/style-map.js';
 import type { ModelContents, ConceptSummary, FolderSummary, RelationshipSummary } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { FOLDER_KINDS, folderLayout, folderWithin, type FolderKind } from '@linked.archi/kernel/model-manager/folders.js';
 import type { ViewInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
@@ -155,6 +169,40 @@ function rememberGrouping(grouping: TreeGrouping): void {
   } catch {
     /* not remembered: fine */
   }
+}
+
+/** localStorage key of whether the tree follows the selection made elsewhere (Req 10.22). */
+const FOLLOW_KEY = 'la-gram:explorer-follow-selection';
+
+/** Whether the tree follows the selection, as last switched in this browser; on by default. */
+export function storedFollow(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(FOLLOW_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function rememberFollow(on: boolean): void {
+  try {
+    globalThis.localStorage?.setItem(FOLLOW_KEY, on ? 'on' : 'off');
+  } catch {
+    /* not remembered: fine */
+  }
+}
+
+/**
+ * How a type's rows are marked (Req 10.24), as its notation draws it — the host reads it from the loaded notation: an
+ * element type's fill colour as a tile with its glyph on it; or a picture drawn whole, an element type's figure when
+ * it has no glyph, a relationship type's line and ends.
+ */
+export interface TreeTypeIcon {
+  /** The tile's colour: the type's fill. */
+  color?: string;
+  /** The glyph on the tile. */
+  glyph?: string;
+  /** A picture in place of the tile. */
+  picture?: string;
 }
 
 /** localStorage key of where the filter's words are looked for (Req 10.18). */
@@ -377,6 +425,74 @@ const DRAG_THRESHOLD = 5;
 /** How long a drag rests on a folded folder before it unfolds. */
 const HOVER_UNFOLD_MS = 600;
 
+/** How near the tree's top or bottom edge a drag scrolls it, in pixels (Req 10.23). */
+const SCROLL_EDGE = 28;
+
+/** How long the folder a move went into flashes (Req 10.23). */
+const FLASH_MS = 1400;
+
+/** Each group's row: what a move to the top of the group flashes. */
+const GROUP_IDS: Record<FolderKind, string> = { view: 'folder:views', element: 'folder:elements', relationship: 'folder:relationships' };
+
+/** Each group's name, as its row shows it. */
+const GROUP_LABELS: Record<FolderKind, string> = { view: 'Views', element: 'Elements', relationship: 'Relationships' };
+
+/** A drag from the tree (Req 10.14, 10.23). */
+interface TreeDrag {
+  /** The rows dragged, of one group — a folder's own IRI when it is one. */
+  iris: string[];
+  kind: FolderKind;
+  /** The folder dragged, when it is one: it goes into no folder inside it. */
+  folderIri?: string;
+  /** The row pressed: what the ghost shows. */
+  node: TreeNode;
+  /** Onto a folder of the group, or the group: the tree shows the model's folders. */
+  folders: boolean;
+  /** Onto the open diagram: an element placed, a view referenced. */
+  canvas: boolean;
+}
+
+/** The rows from the top down to the one with `id`, it last; none when no row has it. */
+function rowPath(nodes: readonly TreeNode[], id: string): TreeNode[] | undefined {
+  for (const node of nodes) {
+    if (node.id === id) return [node];
+    const inner = rowPath(node.children, id);
+    if (inner) return [node, ...inner];
+  }
+  return undefined;
+}
+
+/** A row's drawn mark on a 16 × 16 grid: a folder closed and open, the kinds of view, the follow switch's crosshair. */
+const MARKS = {
+  folder: svg`<path d="M1.5 4.5a1 1 0 0 1 1-1H6l1.5 1.5h6a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z" fill="#f6cd5c" stroke="#b7862a"/>`,
+  'folder-open': svg`<path d="M1.5 12.5v-8a1 1 0 0 1 1-1H6l1.5 1.5h5a1 1 0 0 1 1 1v1.5" fill="#f6cd5c" stroke="#b7862a"/><path d="M1.5 12.5l2-5.5h11.5l-2 5.5z" fill="#fadf8f" stroke="#b7862a" stroke-linejoin="round"/>`,
+  diagram: svg`<rect x="1.5" y="2.5" width="6" height="4.5" rx="0.8" fill="#e3ecfa" stroke="#5b6b82"/><rect x="8.5" y="9" width="6" height="4.5" rx="0.8" fill="#e3ecfa" stroke="#5b6b82"/><path d="M4.5 7v4.25h4" fill="none" stroke="#5b6b82"/>`,
+  catalog: svg`<rect x="1.5" y="2.5" width="13" height="11" rx="1" fill="#e3ecfa" stroke="#5b6b82"/><path d="M1.5 6h13M1.5 9.75h13M5.5 2.5v11" fill="none" stroke="#5b6b82"/>`,
+  matrix: svg`<rect x="1.5" y="1.5" width="13" height="13" rx="1" fill="#e3ecfa" stroke="#5b6b82"/><path d="M1.5 6h13M1.5 10.25h13M6 1.5v13M10.25 1.5v13" fill="none" stroke="#5b6b82"/><rect x="6" y="6" width="4.25" height="4.25" fill="#5b6b82"/>`,
+  follow: svg`<circle cx="8" cy="8" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>`,
+};
+
+/** *Follow the selection*'s tooltip, on and off (Req 10.22). */
+const FOLLOW_ON = 'Follow the selection: on — the tree unfolds to what you select on the canvas. Click to keep the tree as it is.';
+const FOLLOW_OFF = 'Follow the selection: off — the tree stays as it is. Click to unfold it to what you select.';
+
+/** What letting go of a drag does, as the ghost says it (Req 10.23). */
+function dragHint(drag: TreeDrag, target: TreeNode | undefined): string {
+  if (target) {
+    if (target.folderIri) return `Move into ${target.label}`;
+    if (drag.folderIri) return `Move to the top of ${target.label}`;
+    return drag.iris.length > 1 ? 'Move out of their folders' : 'Move out of its folders';
+  }
+  const diagram = drag.kind === 'view' ? 'the diagram to reference it' : 'the diagram to place it';
+  if (drag.folders && drag.canvas) return `Drop on a folder of ${GROUP_LABELS[drag.kind]}, or on the diagram`;
+  if (drag.folders) return `Drop on a folder of ${GROUP_LABELS[drag.kind]}`;
+  return `Drop on ${diagram}`;
+}
+
+function mark(name: keyof typeof MARKS) {
+  return html`<svg class="mark" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">${MARKS[name]}</svg>`;
+}
+
 /** The actions that take the folder's group along. */
 const FOLDER_ACTIONS: ReadonlySet<ExplorerAction> = new Set(['new-folder', 'rename-folder', 'move-to-folder', 'delete-folder']);
 
@@ -472,7 +588,7 @@ function typeGroups(
   folders?: { nodes: Record<FolderKind, TreeNode[]>; counts: Record<FolderKind, number> },
 ): TreeNode[] {
   const group = (folderKind: FolderKind, label: string, own: TreeNode[], count: number): TreeNode => ({
-    id: `folder:${folderKind === 'view' ? 'views' : folderKind === 'element' ? 'elements' : 'relationships'}`,
+    id: GROUP_IDS[folderKind],
     kind: 'folder',
     folderKind,
     label,
@@ -762,8 +878,35 @@ export class ModelExplorer extends LitElement {
       align-items: center;
       gap: 6px;
     }
-    .grouping {
+    /* Follow the selection (Req 10.22): pressed while the tree unfolds to what is selected elsewhere. */
+    .follow {
       margin-left: auto;
+      flex: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 20px;
+      padding: 0;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      background: #fff;
+      color: #80868b;
+      cursor: pointer;
+    }
+    .follow:hover {
+      background: #f1f3f4;
+    }
+    .follow[aria-pressed='true'] {
+      border-color: #aecbfa;
+      background: #e8f0fe;
+      color: #1a73e8;
+    }
+    .follow .mark {
+      width: 14px;
+      height: 14px;
+    }
+    .grouping {
       display: inline-flex;
       border: 1px solid #dadce0;
       border-radius: 4px;
@@ -1060,9 +1203,39 @@ export class ModelExplorer extends LitElement {
     .row.selected {
       background: #d2e3fc;
     }
+    /* Dragging (Req 10.23): a row that can go somewhere shows the grab cursor; while it goes, the rows dragged fade,
+       the folders that take them are outlined, the one under the pointer filled. */
+    .row.can-drag {
+      cursor: grab;
+    }
+    :host([dragging]),
+    :host([dragging]) .row {
+      cursor: grabbing;
+    }
+    .row.dragged {
+      opacity: 0.45;
+    }
+    .row.can-drop {
+      outline: 1px dashed #8ab4f8;
+      outline-offset: -2px;
+    }
     .row.drop-target {
       background: #e8f0fe;
       box-shadow: inset 0 0 0 2px #1a73e8;
+      outline: none;
+    }
+    /* The folder a move went into, the tree left as it was. */
+    .row.flash {
+      animation: moved-into ${FLASH_MS}ms ease-out;
+    }
+    @keyframes moved-into {
+      0%,
+      35% {
+        background: #fde7a4;
+      }
+      100% {
+        background: transparent;
+      }
     }
     .toggle {
       width: 12px;
@@ -1071,19 +1244,88 @@ export class ModelExplorer extends LitElement {
       font-size: 9px;
       color: #666;
     }
+    /* A row's icon (Req 10.24): its type's tile or picture, a folder, a view's kind. */
     .icon {
-      width: 14px;
+      width: 16px;
+      height: 16px;
       flex: none;
-      text-align: center;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       font-size: 11px;
       color: #5f6368;
     }
-
+    .icon .mark {
+      width: 15px;
+      height: 15px;
+    }
+    .type-tile {
+      box-sizing: border-box;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 13px;
+      border: 1px solid rgba(0, 0, 0, 0.3);
+      border-radius: 3px;
+      background-color: #f1f3f4;
+    }
+    .type-tile img {
+      width: 10px;
+      height: 10px;
+    }
     .icon-picture {
-      width: 14px;
-      height: 14px;
+      width: 16px;
+      height: 16px;
       object-fit: contain;
       vertical-align: middle;
+    }
+    .row.derived .icon {
+      opacity: 0.6;
+    }
+    /* What is dragged, by the pointer, and where letting go puts it (Req 10.23). */
+    .drag-ghost {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 1001;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      max-width: 240px;
+      padding: 4px 8px;
+      background: #fff;
+      border: 1px solid #dadce0;
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+      font-size: 12px;
+    }
+    .ghost-what {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .ghost-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ghost-more {
+      flex: none;
+      padding: 0 5px;
+      border-radius: 8px;
+      background: #1a73e8;
+      color: #fff;
+      font-size: 10px;
+      line-height: 15px;
+    }
+    .ghost-hint {
+      color: #5f6368;
+      font-size: 11px;
+    }
+    .drag-ghost.over .ghost-hint {
+      color: #1a73e8;
     }
     .label {
       overflow: hidden;
@@ -1168,6 +1410,13 @@ export class ModelExplorer extends LitElement {
   @property({ attribute: false })
   pictureProvider?: (iri: string) => string | undefined;
 
+  /**
+   * How a type's rows are marked, as its notation draws it (Req 10.24): the host's, which keeps what it read. The host
+   * asks for an update when the notation changes — another presentation, a metamodel loaded.
+   */
+  @property({ attribute: false })
+  typeIconProvider?: (typeIri: string) => TreeTypeIcon | undefined;
+
   /** The view on the canvas. */
   @property({ attribute: false })
   activeViewIri?: string;
@@ -1219,10 +1468,24 @@ export class ModelExplorer extends LitElement {
   @state() private _menu: { x: number; y: number; node: TreeNode; iris?: string[] } | null = null;
   /** Concepts selected together — Ctrl/Cmd-click adds or takes one, Shift-click a range. */
   @state() private _selection: Set<string> = new Set();
-  /** Rows being dragged to a folder, of one group; a folder's own IRI when it is one. */
-  @state() private _drag: { iris: string[]; kind: FolderKind; folderIri?: string } | null = null;
+  /** Rows being dragged: to a folder of their group, to the diagram, or both. */
+  @state() private _drag: TreeDrag | null = null;
   /** The row a drag would drop on: a folder of the group, or the group. */
   @state() private _dropTarget: string | null = null;
+  /** Whether the tree follows the selection made elsewhere, remembered in this browser (Req 10.22). */
+  @state() private _follow = storedFollow();
+  /** The row the last move went into — or the nearest row shown around it — flashing a moment (Req 10.23). */
+  @state() private _flash: string | null = null;
+  private _flashTimer?: ReturnType<typeof setTimeout>;
+  /** The folds before a drag, put back when it ends (Req 10.23). */
+  private _foldsBefore?: { collapsed: Set<string>; expanded: Set<string> };
+  /** Where the pointer is in a drag, and whether over the tree: what the ghost follows and the tree scrolls by. */
+  private _pointer = { x: 0, y: 0, inside: false };
+  /** The tree scrolling at an edge in a drag: its frame, and by how many pixels a frame. */
+  private _scrollFrame?: number;
+  private _scrollStep = 0;
+  /** What a row can be dragged onto, the same for every row of one rendering. */
+  private _dragPlaces?: { folders: boolean; diagram?: string };
   /** Where a Shift-click's range starts. */
   private _anchor?: string;
   private _hoverTimer?: ReturnType<typeof setTimeout>;
@@ -1255,7 +1518,10 @@ export class ModelExplorer extends LitElement {
     this._subscribe();
     this.refresh();
     document.addEventListener('mousemove', this._onDocumentMove);
-    document.addEventListener('mouseup', this._onDocumentUp);
+    // In the capture phase: an element dragged also starts the canvas's drag, whose end stops the release going further
+    // (diagram-js's `Dragging`, itself on the document's capture phase) — a drop in the tree went unseen until the next
+    // click anywhere (Req 10.23).
+    document.addEventListener('mouseup', this._onDocumentUp, true);
     document.addEventListener('mousedown', this._onDocumentDown, true);
     document.addEventListener('keydown', this._onDocumentKey);
   }
@@ -1264,10 +1530,12 @@ export class ModelExplorer extends LitElement {
     super.disconnectedCallback();
     this._unsubscribe();
     document.removeEventListener('mousemove', this._onDocumentMove);
-    document.removeEventListener('mouseup', this._onDocumentUp);
+    document.removeEventListener('mouseup', this._onDocumentUp, true);
     document.removeEventListener('mousedown', this._onDocumentDown, true);
     document.removeEventListener('keydown', this._onDocumentKey);
     clearTimeout(this._hoverTimer);
+    clearTimeout(this._flashTimer);
+    this._stopScrolling();
   }
 
   override willUpdate(changed: Map<string, unknown>): void {
@@ -1285,6 +1553,12 @@ export class ModelExplorer extends LitElement {
     if (changed.has('selectedIri') && !this._selection.has(this.selectedIri)) {
       this._selection = new Set(this.selectedIri ? [this.selectedIri] : []);
     }
+  }
+
+  override updated(changed: Map<string, unknown>): void {
+    // While a drag goes, the cursor grabs over the whole tree, and the ghost is where the pointer is.
+    if (changed.has('_drag')) this.toggleAttribute('dragging', this._drag !== null);
+    if (this._drag) this._placeGhost();
   }
 
   /** Re-read the model and rebuild the tree. */
@@ -1354,6 +1628,46 @@ export class ModelExplorer extends LitElement {
     void this.updateComplete.then(() => {
       this.renderRoot.querySelector<HTMLElement>(`[data-iri="${CSS.escape(iri)}"]`)?.scrollIntoView({ block: 'nearest' });
     });
+  }
+
+  /** Whether the tree follows the selection made elsewhere (Req 10.22). */
+  get followsSelection(): boolean {
+    return this._follow;
+  }
+
+  /** Follow the selection, or keep the tree as it is — remembered in this browser; switched on, it shows what is selected. */
+  set followsSelection(on: boolean) {
+    if (on === this._follow) return;
+    this._follow = on;
+    rememberFollow(on);
+    if (on && this.selectedIri) this.revealIri(this.selectedIri);
+  }
+
+  /**
+   * A concept selected elsewhere — on the canvas, in a catalog, in the graph (Req 10.6, 10.22): revealed while the
+   * tree follows the selection; otherwise marked where its row shows, the folds and the scroll left as they are.
+   */
+  showSelected(iri: string): void {
+    if (this._follow) this.revealIri(iri);
+    else this.selectedIri = iri;
+  }
+
+  /**
+   * Rows moved into a folder — or to the top of their group — shown without unfolding the tree (Req 10.23): the
+   * folder flashes, or the nearest row shown around it when it is inside a folded one.
+   */
+  showMoved(kind: FolderKind, folderIri?: string): void {
+    this._flashRow(folderIri ? `folder-iri:${kind}:${folderIri}` : GROUP_IDS[kind]);
+  }
+
+  private _flashRow(id: string): void {
+    const path = rowPath(this._tree, id);
+    if (!path) return;
+    // The first folded row on the way down is the one in sight.
+    const shown = path.find((node, i) => i < path.length - 1 && this._isFolded(node)) ?? path[path.length - 1];
+    clearTimeout(this._flashTimer);
+    this._flash = shown.id;
+    this._flashTimer = setTimeout(() => (this._flash = null), FLASH_MS);
   }
 
   private _subscribe(): void {
@@ -1592,15 +1906,32 @@ export class ModelExplorer extends LitElement {
     return this._grouping === 'folders' && hasFolders(this._contents);
   }
 
+  /** What rows can be dragged onto now: the folders, while the tree shows them; the diagram open, when one is. */
+  private _places(): { folders: boolean; diagram?: string } {
+    const diagram = this._openDiagram();
+    return { folders: this._showsFolders(), ...(diagram ? { diagram } : {}) };
+  }
+
+  /**
+   * Where a row can be dragged (Req 10.14, 10.23): onto a folder of its group, or the group, while the tree shows the
+   * model's folders; onto the open diagram, an element to place it and a view to reference it there — the open view's
+   * own row too, which the canvas refuses and says why.
+   */
+  private _dragTargets(node: TreeNode, places = this._places()): { folders: boolean; canvas: boolean } {
+    const folders = places.folders && folderKindOf(node) !== undefined;
+    const canvas = !!node.iri && !!places.diagram && (node.kind === 'element' || node.kind === 'unclassified' || node.kind === 'view');
+    return { folders, canvas };
+  }
+
   private _onRowDown(e: MouseEvent, node: TreeNode): void {
     if (e.button !== 0) return;
-    if (folderKindOf(node) || (node.iri && (node.kind === 'element' || node.kind === 'unclassified'))) {
-      this._press = { node, x: e.clientX, y: e.clientY };
-    }
+    const targets = this._dragTargets(node);
+    if (targets.folders || targets.canvas) this._press = { node, x: e.clientX, y: e.clientY };
   }
 
   private _onDocumentMove = (e: MouseEvent): void => {
     if (this._drag) {
+      this._pointerAt(e);
       this._dragOver(e);
       return;
     }
@@ -1610,36 +1941,45 @@ export class ModelExplorer extends LitElement {
     this._press = null;
     const { node } = press;
     const kind = folderKindOf(node);
-    // Into a folder of the tree: what is selected with it, of its group.
-    if (kind && this._showsFolders()) {
-      this._drag = node.folderIri
-        ? { iris: [node.folderIri], kind, folderIri: node.folderIri }
-        : { iris: this._selectedWith(node), kind };
-    }
-    // An element onto the canvas, as before, and a view — a reference to it: the canvas takes it if it is let go there.
-    if (node.iri && (node.kind === 'element' || node.kind === 'unclassified' || node.kind === 'view')) {
-      this._emit<ExplorerDragDetail>('explorer-drag-start', { iri: node.iri, kind: node.kind, sourceEvent: e });
-    }
+    const { folders, canvas } = this._dragTargets(node);
+    if (!kind || !(folders || canvas)) return;
+    // Into a folder of the tree: what is selected with it, of its group; onto the diagram, the row's alone.
+    this._foldsBefore = { collapsed: this._collapsed, expanded: this._expanded };
+    this._drag = {
+      iris: node.folderIri ? [node.folderIri] : folders ? this._selectedWith(node) : [node.iri!],
+      kind,
+      ...(node.folderIri ? { folderIri: node.folderIri } : {}),
+      node,
+      folders,
+      canvas,
+    };
+    this._pointerAt(e);
+    // An element onto the canvas, and a view — a reference to it: the canvas takes it if it is let go there.
+    if (canvas) this._emit<ExplorerDragDetail>('explorer-drag-start', { iri: node.iri!, kind: node.kind, sourceEvent: e });
   };
 
   /** Whether the dragged rows go in a row: a folder of their group — not one inside a folder dragged — or the group, out of their folders. */
   private _accepts(target: TreeNode): boolean {
     const drag = this._drag;
-    if (!drag || target.kind !== 'folder' || target.folderKind !== drag.kind) return false;
+    if (!drag?.folders || target.kind !== 'folder' || target.folderKind !== drag.kind) return false;
     if (!target.folderIri) return true;
     return !(drag.folderIri && this._layout && folderWithin(this._layout, target.folderIri, drag.folderIri));
   }
 
   private _dragOver(e: MouseEvent): void {
-    const row = e
-      .composedPath()
-      .find((t): t is HTMLElement => t instanceof HTMLElement && t.classList.contains('row'));
+    this._overRow(
+      e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.classList.contains('row')),
+    );
+  }
+
+  /** The row under the pointer in a drag: the drop target when it takes the rows dragged. */
+  private _overRow(row: HTMLElement | undefined): void {
     const target = row?.dataset.id ? this._rowNodes.get(row.dataset.id) : undefined;
     const id = target && this._accepts(target) ? target.id : null;
     if (id === this._dropTarget) return;
     this._dropTarget = id;
     clearTimeout(this._hoverTimer);
-    // Resting on a folded folder unfolds it, to go further in.
+    // Resting on a folded folder unfolds it, to go further in — folded again when the drag ends.
     if (target && id && target.folderIri && this._isFolded(target)) {
       this._hoverTimer = setTimeout(() => {
         if (this._dropTarget === id && this._isFolded(target)) this._toggle(target);
@@ -1647,10 +1987,70 @@ export class ModelExplorer extends LitElement {
     }
   }
 
+  /** Where the pointer is in a drag: the ghost follows it, over the tree, and the tree scrolls at its edges. */
+  private _pointerAt(e: MouseEvent): void {
+    this._pointer = { x: e.clientX, y: e.clientY, inside: e.composedPath().includes(this) };
+    this._placeGhost();
+    this._scrollAtEdge();
+  }
+
+  /** The ghost beside the pointer — set here, not rendered, so that a move draws no row again; off the tree, hidden. */
+  private _placeGhost(): void {
+    const ghost = this.renderRoot.querySelector<HTMLElement>('.drag-ghost');
+    if (!ghost) return;
+    ghost.style.transform = `translate(${this._pointer.x + 14}px, ${this._pointer.y + 12}px)`;
+    ghost.style.visibility = this._pointer.inside ? 'visible' : 'hidden';
+  }
+
+  /**
+   * While a drag rests near the tree's top or bottom edge, scroll it — the nearer, the faster — and take the row then
+   * under the still pointer as the one it is over, to reach a folder out of sight.
+   */
+  private _scrollAtEdge(): void {
+    const scroller = this.renderRoot.querySelector<HTMLElement>('.tree-scroll');
+    const box = scroller?.getBoundingClientRect();
+    const { x, y } = this._pointer;
+    let step = 0;
+    if (scroller && box && box.height > 0 && x >= box.left && x <= box.right) {
+      if (y < box.top + SCROLL_EDGE && y > box.top - SCROLL_EDGE) step = -Math.ceil((box.top + SCROLL_EDGE - y) / 4);
+      else if (y > box.bottom - SCROLL_EDGE && y < box.bottom + SCROLL_EDGE) step = Math.ceil((y - box.bottom + SCROLL_EDGE) / 4);
+    }
+    this._scrollStep = step;
+    if (step === 0) {
+      this._stopScrolling();
+      return;
+    }
+    if (this._scrollFrame !== undefined || !scroller) return;
+    const tick = (): void => {
+      if (!this._drag || this._scrollStep === 0) {
+        this._scrollFrame = undefined;
+        return;
+      }
+      scroller.scrollTop += this._scrollStep;
+      const hit = (this.renderRoot as ShadowRoot).elementFromPoint?.(this._pointer.x, this._pointer.y);
+      this._overRow(hit?.closest<HTMLElement>('.row') ?? undefined);
+      this._scrollFrame = requestAnimationFrame(tick);
+    };
+    this._scrollFrame = requestAnimationFrame(tick);
+  }
+
+  private _stopScrolling(): void {
+    if (this._scrollFrame !== undefined) cancelAnimationFrame(this._scrollFrame);
+    this._scrollFrame = undefined;
+    this._scrollStep = 0;
+  }
+
+  /** The drag over: nothing marked, and the folds as they were before it — a folder rested on folds again. */
   private _endDrag(): void {
     this._drag = null;
     this._dropTarget = null;
     clearTimeout(this._hoverTimer);
+    this._stopScrolling();
+    if (this._foldsBefore) {
+      this._collapsed = this._foldsBefore.collapsed;
+      this._expanded = this._foldsBefore.expanded;
+      this._foldsBefore = undefined;
+    }
   }
 
   private _onDocumentUp = (): void => {
@@ -1665,6 +2065,8 @@ export class ModelExplorer extends LitElement {
       kind: drag.kind,
       ...(target.folderIri ? { folderIri: target.folderIri } : {}),
     });
+    // The tree stays as it was: the folder dropped on flashes — or the row shown around it — and nothing unfolds.
+    this._flashRow(target.id);
   };
 
   private _onDocumentKey = (e: KeyboardEvent): void => {
@@ -1994,28 +2396,65 @@ export class ModelExplorer extends LitElement {
     `;
   }
 
-  /** A row's icon: an element's own picture when it has one, else its kind's mark. */
-  private _renderIcon(node: TreeNode) {
+  /**
+   * A row's icon (Req 10.24): an element's own picture when it has one; else its type's, as the notation draws it; a
+   * folder of the model's, closed or open; a view's kind; else its kind's mark.
+   */
+  private _renderIcon(node: TreeNode, folded: boolean) {
     const picture = node.kind === 'element' && node.iri ? this.pictureProvider?.(node.iri) : undefined;
     if (picture) return html`<span class="icon"><img class="icon-picture" src=${picture} alt="" /></span>`;
-    return html`<span class="icon">${this._icon(node)}</span>`;
+    return html`<span class="icon">${this._icon(node, folded)}</span>`;
   }
 
-  private _icon(node: TreeNode): string {
+  private _icon(node: TreeNode, folded: boolean): unknown {
     switch (node.kind) {
       case 'model':
         return '◆';
       case 'view':
-        return node.detail === 'diagram' ? '▦' : node.detail === 'catalog' ? '☰' : '▤';
+        return mark(node.detail === 'diagram' ? 'diagram' : node.detail === 'catalog' ? 'catalog' : 'matrix');
+      case 'folder':
+        // A type's row is marked as its concepts are; a group, Derived relationships and its parts, not at all.
+        if (node.folderIri) return mark(folded ? 'folder' : 'folder-open');
+        return node.typeIri ? (this._typeIcon(node.typeIri) ?? nothing) : nothing;
       case 'element':
-        return '■';
+        return this._typeIcon(node.typeIri) ?? '■';
       case 'relationship':
-        return node.derivation ? '⇢' : '→';
+        return this._typeIcon(node.typeIri) ?? (node.derivation ? '⇢' : '→');
       case 'unclassified':
-        return '?';
+        return this._typeIcon(node.typeIri) ?? '?';
       default:
-        return '';
+        return nothing;
     }
+  }
+
+  /** A type's icon as the host reads it from the notation: its colour as a tile with its glyph, or its picture. */
+  private _typeIcon(typeIri: string | undefined): unknown {
+    const icon = typeIri ? this.typeIconProvider?.(typeIri) : undefined;
+    if (!icon) return undefined;
+    if (icon.glyph || (icon.color && !icon.picture)) {
+      // A glyph that does not load leaves the tile its colour.
+      const hide = (e: Event) => ((e.target as HTMLElement).style.visibility = 'hidden');
+      return html`<span class="type-tile" style=${styleMap(icon.color ? { backgroundColor: icon.color } : {})}
+        >${icon.glyph ? html`<img src=${icon.glyph} alt="" @error=${hide} />` : nothing}</span
+      >`;
+    }
+    return icon.picture ? html`<img class="icon-picture" src=${icon.picture} alt="" />` : undefined;
+  }
+
+  /** The ghost by the pointer while rows are dragged (Req 10.23): what is dragged, and where letting go puts it. */
+  private _renderGhost() {
+    const drag = this._drag;
+    if (!drag) return nothing;
+    const target = this._dropTarget ? this._rowNodes.get(this._dropTarget) : undefined;
+    const more = drag.iris.length - 1;
+    return html`<div class="drag-ghost ${target ? 'over' : ''}" aria-hidden="true">
+      <div class="ghost-what">
+        ${this._renderIcon(drag.node, true)}<span class="ghost-label">${drag.node.label}</span>${more > 0
+          ? html`<span class="ghost-more">+${more}</span>`
+          : nothing}
+      </div>
+      <div class="ghost-hint">${dragHint(drag, target)}</div>
+    </div>`;
   }
 
   private _renderNode(node: TreeNode): unknown {
@@ -2024,10 +2463,17 @@ export class ModelExplorer extends LitElement {
     const shown = node.iri ?? (node.kind === 'folder' ? node.folderIri : undefined);
     const selected = shown !== undefined && (this._selection.size > 0 ? this._selection.has(shown) : shown === this.selectedIri);
     this._rowNodes.set(node.id, node);
+    const drag = this._drag;
+    const targets = drag ? undefined : this._dragTargets(node, this._dragPlaces);
+    const dragClasses = drag
+      ? `${shown !== undefined && drag.iris.includes(shown) ? 'dragged' : ''} ${this._accepts(node) ? (this._dropTarget === node.id ? 'drop-target' : 'can-drop') : ''}`
+      : targets!.folders || targets!.canvas
+        ? 'can-drag'
+        : '';
     return html`
       <li>
         <div
-          class="row ${node.kind} ${selected ? 'selected' : ''} ${node.active ? 'active' : ''} ${node.derivation ? `derived ${node.derivation}` : ''} ${this._dropTarget === node.id ? 'drop-target' : ''}"
+          class="row ${node.kind} ${selected ? 'selected' : ''} ${node.active ? 'active' : ''} ${node.derivation ? `derived ${node.derivation}` : ''} ${dragClasses} ${this._flash === node.id ? 'flash' : ''}"
           data-id=${node.id}
           data-iri=${node.iri ?? node.folderIri ?? nothing}
           data-kind=${node.kind}
@@ -2047,7 +2493,7 @@ export class ModelExplorer extends LitElement {
             }}
             >${hasChildren ? (collapsed ? '▶' : '▼') : ''}</span
           >
-          ${this._renderIcon(node)}
+          ${this._renderIcon(node, collapsed)}
           <span class="label">${node.label}</span>
           ${node.placed ? html`<span class="placed" title="In the open view"></span>` : nothing}
           ${node.detail ? html`<span class="detail">${node.detail}</span>` : nothing}
@@ -2060,6 +2506,8 @@ export class ModelExplorer extends LitElement {
   override render() {
     const tree = this._filtered();
     this._rowNodes.clear();
+    // Read once for every row: whether rows can go into folders, and onto which diagram.
+    this._dragPlaces = this._places();
     // What the tree shows: by type when the model has no folders, whatever was picked.
     const folders = hasFolders(this._contents);
     const shown: TreeGrouping = folders ? this._grouping : 'types';
@@ -2076,6 +2524,16 @@ export class ModelExplorer extends LitElement {
     return html`
       <div class="explorer-header">
         <span>Model</span>
+        <button
+          type="button"
+          class="follow"
+          aria-label="Follow the selection"
+          aria-pressed=${this._follow ? 'true' : 'false'}
+          title=${this._follow ? FOLLOW_ON : FOLLOW_OFF}
+          @click=${() => (this.followsSelection = !this._follow)}
+        >
+          ${mark('follow')}
+        </button>
         <span class="grouping" role="group" aria-label="Group the model">
           ${folders
             ? grouping('folders', 'Folders', "In the model's own folders")
@@ -2088,7 +2546,7 @@ export class ModelExplorer extends LitElement {
           ? html`<div class="empty">${this._filtering() ? 'Nothing matches.' : 'No model loaded.'}</div>`
           : html`<ul class="tree">${tree.map((n) => this._renderNode(n))}</ul>`}
       </div>
-      ${this._renderOptions()}
+      ${this._renderGhost()} ${this._renderOptions()}
       ${this._menu
         ? html`<div class="menu" style="left:${this._menu.x}px;top:${this._menu.y}px" role="menu">
             ${actionsFor(this._menu.node, {

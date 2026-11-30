@@ -1,11 +1,13 @@
 ---
 title: Model tree and folders
-description: The model tree in la-gram, its groups, filter and filter options, menus, the model's own folders, making views and elements in them, and moving concepts into them.
+description: The model tree in la-gram, its groups and icons, filter and filter options, menus, the model's own folders, making views and elements in them, and moving concepts into them.
 ---
 # Model tree and folders
 
 The model tree, on the left, shows the whole model the way the store holds it, whatever the open view
-draws: its views, its elements and its relationships. ☰ *Model* in the toolbar hides and shows it.
+draws: its views, its elements and its relationships. ☰ *Model* in the toolbar hides and shows it. Its
+header — *Model*, [*Follow the selection*](#follow-the-selection) and [*Folders* | *Types*](#folders-or-types)
+— and the [filter](#filter) under it stay at the top while the rows scroll.
 
 ## Groups {#groups}
 
@@ -24,6 +26,43 @@ start folded, and unfold while the [filter](#filter) keeps any of what they hold
    **Node** (1), **Process** (1) and **Service** (4).
 2. Unfold *Relationships*: **Serving** lists "Card payment → Web shop", "Gift wrapping → Customer",
    "Hosting → Payments", "Hosting → Web shop" and "Online ordering → Place order".
+
+## Row icons {#row-icons}
+
+Each row shows what it is, as the canvas draws it for the *Presentation* chosen in the toolbar:
+
+| Row | Icon |
+|---|---|
+| an element, an element type | its type's colour, with its glyph on it; a type without a glyph, its figure in its colours |
+| an element with a picture of its own | its [picture](appearance.md#element-picture) for the presentation chosen |
+| a relationship, a relationship type | its type's line and ends: dotted, dashed, an arrowhead, a diamond |
+| a folder | a folder, open while unfolded |
+| a view | a diagram, a catalog or a matrix |
+| a concept of a type no loaded notation draws | ■ for an element, → for a relationship, ? for an unclassified concept |
+
+1. Open the example model: "Payments" and "Web shop" are light blue, with the application component's
+   glyph; "Customer" and "Shop team" yellow, with the actor's.
+2. Unfold *Relationships*: **Serving** has an arrow, **Realization** a dotted line with a hollow
+   triangle, **Assignment** a dot and an arrow.
+
+## Follow the selection {#follow-the-selection}
+
+*Follow the selection*, the crosshair in the tree's header, says whether the tree shows what you select
+elsewhere:
+
+| Value | Selecting on the canvas, in a catalog, or from the Graph or Validation tab |
+|---|---|
+| **On** (pressed) | unfolds the folders around the concept, and scrolls to its row |
+| *Off* | marks its row when it is in sight; nothing unfolds or scrolls |
+
+**On** is the default; the choice is remembered in this browser. Switched on, the tree shows at once what
+is selected. Either way, *Show in model tree* on the canvas's right-click menu shows the concept in the
+tree, and a folder, a view or an element made in the tree is shown there. A move never takes the tree
+elsewhere: see [Move to folder](#move-to-folder).
+
+1. Click the crosshair in the tree's header: it is no longer pressed.
+2. Fold *Elements*, and click "Payments" on the diagram: the tree stays as it is.
+3. Click the crosshair again: *Elements* unfolds, with "Payments" selected.
 
 ## Folders or types {#folders-or-types}
 
@@ -208,13 +247,40 @@ A list of more than ten entries has *Filter…* over it, which keeps the entries
 every word you type.
 
 Several at once: select them in the tree (++ctrl++-, ++cmd++- or ++shift++-click), or on the canvas, and
-right-click one: the menu has *Move 3 elements to folder…* alone. Rows dragged onto a folder move into
-it, the selection with them; dragged onto a group, out of their folders. ++esc++ cancels a drag.
+right-click one: the menu has *Move 3 elements to folder…* alone. The tree stays where it is: the folder
+they went into flashes, with its new count, and nothing unfolds, whether the tree follows the selection or
+not. Unfold the folder to see them there.
 
 1. Click "Payments", and ++shift++-click "Web shop", under *Elements*.
 2. Right-click one of them, and choose *Move 2 elements to folder…*.
 3. Choose "Payments platform", and *OK*.
-4. Drag "Card payment" onto "Applications": it moves there.
+
+### Dragging {#dragging}
+
+Rows dragged onto a folder move into it, the selection with them; dragged onto a group, out of their
+folders. A row you can drag shows the grab cursor: a view, an element, a relationship or a folder while
+the tree shows *Folders*; an element or a view while a diagram is open, to [place it
+there](#placed-marker). While you drag, a label by the pointer shows the row — *+2* for two more selected
+that go with it — and what letting go does:
+
+| Over | The label says | Letting go |
+|---|---|---|
+| a folder of the group | *Move into Applications* | moves the rows into the folder |
+| the group | *Move out of its folders*; for a folder, *Move to the top of Elements* | moves them out of their folders |
+| anything else in the tree | *Drop on a folder of Elements, or on the diagram* | does nothing |
+| the diagram | (the diagram shows the element where it would go) | places the element, or a reference to the view |
+
+The rows that take them are outlined, and the one under the pointer is filled. Resting on a folded
+folder unfolds it, to go further in; near the top or the bottom of the tree, the tree scrolls. ++esc++
+cancels a drag.
+
+A drop leaves the tree as it was: the folder you dropped on stays folded and flashes, with its new count,
+and a folder unfolded by resting on it folds again. Unfold the folder to see what moved. What is selected
+on the diagram stays selected, and the tree does not go to it after the drop.
+
+1. Drag "Card payment" onto "Applications": the label says *Move into Applications*.
+2. Let go: "Applications" flashes, its count one more, and "Card payment" is in it.
+3. Fold "Applications", and drag "Gift wrapping" onto it: it stays folded, and flashes.
 
 ## Derived relationships {#derived-relationships}
 

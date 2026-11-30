@@ -1483,6 +1483,33 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     expect(references(f).map((n) => n.nodeIri)).toEqual([made!.nodeIri]);
   });
 
+  it('dragged from the tree keeping the selection, let go off the canvas: nothing is selected again — without it, the selection is cleared and put back (Req 10.23)', () => {
+    const { f, payments, shop } = scene();
+    const dragging = f.service<{ setOptions(o: unknown): void; move(e: unknown): void; end(): void }>('dragging');
+    dragging.setOptions({ manual: true });
+    const said: string[][] = [];
+    f.service<{ on(e: string, cb: (event: { newSelection?: Array<{ id: string }> }) => void): void }>('eventBus').on(
+      'selection.changed',
+      (event) => said.push((event.newSelection ?? []).map((element) => element.id)),
+    );
+    const dragOff = (options?: { keepSelection: boolean }) => {
+      f.canvas.startCreateReference(payments, pointer(f, 5, 5, 'mousedown'), options);
+      dragging.move(pointer(f, 190, 440));
+      dragging.move(pointer(f, 200, 450));
+      // Let go over nothing the canvas takes: the model tree, where the drop is a move.
+      dragging.end();
+    };
+    f.canvas.selectIris([shop]);
+    said.length = 0;
+    dragOff({ keepSelection: true });
+    expect(said).toEqual([]);
+    expect(f.canvas.selectedIris()).toEqual([shop]);
+    expect(references(f)).toEqual([]);
+    // diagram-js's own way: cleared as the drag starts, selected again as it ends — which the tree followed.
+    dragOff();
+    expect(said).toEqual([[], [shop]]);
+  });
+
   it('let go in an element’s box, a group or a shape, is drawn and kept inside it, moves with it and comes out when dragged out; nothing goes in it (VR-5)', async () => {
     const { f, payments, shop } = scene();
     dragView(f, payments, registryOf(f).get(shop), { x: 550, y: 220 });
