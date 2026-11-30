@@ -131,7 +131,7 @@ Where a saved file goes is up to Electron's handling of downloads, which normall
 This was not tested in a packaged app. If a save seems to do nothing, look in your *Downloads* folder.
 
 1. In the desktop app, choose *File › Save*.
-2. Choose where to save the file if asked; otherwise look for `<model name>.ttl` in *Downloads*.
+2. Choose where to save the file if asked; otherwise look for `<model name>.trig` in *Downloads*.
 
 ## Reporting a problem {#reporting-a-problem}
 

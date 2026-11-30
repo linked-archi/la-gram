@@ -3392,7 +3392,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
     expect(await dialog.locator('select[name="provider"]').count()).toBe(1);
-    expect(await dialog.locator('input[name="path"]').inputValue()).toMatch(/^models\/.+\.ttl$/);
+    expect(await dialog.locator('input[name="path"]').inputValue()).toMatch(/^models\/.+\.trig$/);
     await dialog.locator('input[name="repository"]').fill('https://github.com/acme/arch');
     await dialog.locator('.la-button.primary').click();
 
@@ -3477,7 +3477,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
     expect(await dialog.innerText()).toContain('This installation allows git.acme.example');
-    expect(await dialog.locator('input[name="path"]').inputValue()).toMatch(/^architecture\/.+\.ttl$/);
+    expect(await dialog.locator('input[name="path"]').inputValue()).toMatch(/^architecture\/.+\.trig$/);
     await dialog.locator('input[name="repository"]').fill('https://github.com/acme/arch');
     await dialog.locator('.la-button.primary').click();
     const error = dialog.locator('.la-dialog-error');

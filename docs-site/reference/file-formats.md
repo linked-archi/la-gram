@@ -22,8 +22,9 @@ file is opened, and by you when it is saved ([Files, import and export](../guide
 | N-Triples | `.nt` | `application/n-triples` | no |
 | RDF/XML | `.rdf` | `application/rdf+xml` | no |
 
-- **Default:** TriG. *File › Save* (++ctrl+s++) writes TriG, the model in its [graphs](#graphs); *File ›
-  Save as ▸* writes it in any of the six, Turtle among them.
+- **Default:** TriG. *File › Save* (++ctrl+s++) writes TriG, the model in its [graphs](#graphs), and
+  [*Save to Git…*](../guide/git.md#save-to-git) proposes a `.trig` file; *File › Save as ▸* writes it in any of
+  the six, Turtle among them.
 - **The file name** is the model's name with every run of characters other than letters, digits, `.`,
   `_` and `-` turned into `-`: "Acme online shop" is saved as `Acme-online-shop.trig`.
 - **Turtle as la-gram writes it** has the same order, prefixes and layout every time, on any machine,

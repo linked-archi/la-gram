@@ -3951,7 +3951,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           save('trig');
           return;
         case 'save-as':
-          save((value as ModelFormat) ?? 'turtle');
+          save((value as ModelFormat) ?? 'trig');
           return;
         case 'save-no-geometry':
           save('turtle', 'no-geometry');

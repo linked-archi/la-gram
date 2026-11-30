@@ -4085,7 +4085,10 @@ dialog; the modules' section).
     menu, which therefore does not scroll. A submenu replaced on the pointer waits 250 ms, so a diagonal move
     to an open one does not close it on the way. Ctrl/⌘+O and +S are taken on `window`, not by the canvas's
     keyboard, so they work from a panel too; they leave the focused field first, through the shadow roots, so
-    a name being typed is committed before it is saved.
+    a name being typed is committed before it is saved. Wherever no format is named, it is TriG too
+    (2026-11-30): *Save to Git…* proposes `models/<model name>.trig` — it proposed `.ttl`, so a model kept in
+    Git lost its graphs unless the path was changed — and *Save as* or `App.saveModel` given none write TriG.
+    The path's extension still decides, so a file kept as Turtle stays Turtle.
 38. **A picture goes to the clipboard as the click's own** (Req 14.4; 2026-11-20). Safari writes to the
     clipboard only within the user's gesture, and drawing a PNG takes longer than that may last, so the
     `ClipboardItem` is made in the click's handler with a promise per type (`import-export/image-clipboard.ts`),

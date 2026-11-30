@@ -34,7 +34,7 @@ const host = fakeHost([
   { method: 'PUT', url: /\/contents\/models\//, status: 201, body: { content: { sha: 'blob1' }, commit: { sha: 'abc1234def', html_url: 'https://github.com/acme/arch/commit/abc1234def' } } },
   {
     method: 'GET',
-    url: `${GH}/commits?sha=main&path=models%2Fshop-floor.ttl&per_page=100&page=1`,
+    url: `${GH}/commits?sha=main&path=models%2Fshop-floor.trig&per_page=100&page=1`,
     body: [
       {
         sha: 'abc1234def',
@@ -53,7 +53,7 @@ const fetchFn: typeof host.fetch = async (url, init) => {
     await beforeHeadRead?.();
     return new Response(JSON.stringify({ commit: { sha: 'abc1234def' } }), { status: 200 });
   }
-  if (url === `${GH}/contents/models/shop-floor.ttl?ref=abc1234def`) {
+  if (url === `${GH}/contents/models/shop-floor.trig?ref=abc1234def`) {
     const put = host.calls.filter((c) => c.method === 'PUT').at(-1);
     return new Response(JSON.stringify({ type: 'file', sha: 'blob1', size: 1, encoding: 'base64', content: put?.body?.['content'] }), { status: 200 });
   }
@@ -110,7 +110,7 @@ describe('the Git module in the File menu', () => {
     await ui.runCommand({ command: 'module', value: 'git:save' });
 
     const put = host.calls.find((c) => c.method === 'PUT')!;
-    expect(put.url).toBe(`${GH}/contents/models/shop-floor.ttl`);
+    expect(put.url).toBe(`${GH}/contents/models/shop-floor.trig`);
     expect(put.headers['Authorization']).toBe(`Bearer ${TOKEN}`);
     const text = fromBase64(String(put.body?.['content']));
     expect(text).toContain('Shop Floor');
@@ -143,16 +143,16 @@ describe('the Git module in the File menu', () => {
     const git = fields.slice(fields.findIndex((f) => f.name === 'git'));
     expect(git.map((f) => [f.label, f.value ?? null, f.readOnly ?? false])).toEqual([
       ['Git', null, false],
-      ['Address', 'https://github.com/acme/arch/blob/main/models/shop-floor.ttl', true],
+      ['Address', 'https://github.com/acme/arch/blob/main/models/shop-floor.trig', true],
       ['Your Git account', 'ada · https://github.com/ada', true],
     ]);
     expect(git.map((f) => f.hint)).toEqual([
       'Kept in acme/arch, on branch main.',
-      'The file models/shop-floor.ttl, last read or written at commit abc1234d. File › Open from Git… opens it from this address.',
+      'The file models/shop-floor.trig, last read or written at commit abc1234d. File › Open from Git… opens it from this address.',
       'Recorded with your edits, beside your name from File › Settings… › You.',
     ]);
     // The address is what Open from Git… reads back as the same file.
-    expect(parseRepositoryLink(String(git[1].value))).toMatchObject({ repository: 'acme/arch', branch: 'main', path: 'models/shop-floor.ttl' });
+    expect(parseRepositoryLink(String(git[1].value))).toMatchObject({ repository: 'acme/arch', branch: 'main', path: 'models/shop-floor.trig' });
   });
 
   it('bound now: Save to Git names where, and Save to Git as…, Update from main… and Open merge request… are offered', () => {
@@ -170,7 +170,7 @@ describe('the Git module in the File menu', () => {
   it('Open from Git… opens the file it committed, and the model is bound at that commit', async () => {
     app.newModel('Something else');
     expect(app.session.modelLabel()).toBe('Something else');
-    forms.push({ repository: 'https://github.com/acme/arch/blob/main/models/shop-floor.ttl' });
+    forms.push({ repository: 'https://github.com/acme/arch/blob/main/models/shop-floor.trig' });
     await ui.runCommand({ command: 'module', value: 'git:open' });
     expect(app.session.modelLabel()).toBe('Shop Floor');
     expect(app.isDirty()).toBe(false);
@@ -181,7 +181,7 @@ describe('the Git module in the File menu', () => {
     ui.shell.showTab('history');
     const history = ui.historyPanel;
     await vi.waitFor(() => expect(history.shadowRoot!.querySelector('li[data-git="abc1234def"]')).not.toBeNull());
-    expect(history.git?.where).toBe('acme/arch · main · models/shop-floor.ttl');
+    expect(history.git?.where).toBe('acme/arch · main · models/shop-floor.trig');
     expect(history.shadowRoot!.querySelector('li[data-git="abc1234def"] .message')!.textContent).toContain('Add Shop Floor');
     ui.shell.showTab('properties');
   });
@@ -213,7 +213,7 @@ describe('the Git module in the File menu', () => {
     await panel.updateComplete;
     const button = panel.shadowRoot!.querySelector<HTMLButtonElement>('button[data-action="save"]')!;
     expect([button.textContent?.trim(), button.disabled]).toEqual(['Save to Git', false]);
-    expect(button.title).toBe('Commit the model to acme/arch · main · models/shop-floor.ttl, as File › Save to Git does');
+    expect(button.title).toBe('Commit the model to acme/arch · main · models/shop-floor.trig, as File › Save to Git does');
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     expect(app.isDirty()).toBe(true);
     const puts = host.calls.filter((c) => c.method === 'PUT').length;
@@ -222,9 +222,9 @@ describe('the Git module in the File menu', () => {
     prompts.push('From the Git tab');
     button.click();
     await vi.waitFor(() => expect(host.calls.filter((c) => c.method === 'PUT')).toHaveLength(puts + 1));
-    expect(prompt.mock.calls.at(-1)!.slice(0, 2)).toEqual(['Save to Git', 'Commit message — acme/arch · main · models/shop-floor.ttl']);
+    expect(prompt.mock.calls.at(-1)!.slice(0, 2)).toEqual(['Save to Git', 'Commit message — acme/arch · main · models/shop-floor.trig']);
     const put = host.calls.filter((c) => c.method === 'PUT').at(-1)!;
-    expect(put.url).toBe(`${GH}/contents/models/shop-floor.ttl`);
+    expect(put.url).toBe(`${GH}/contents/models/shop-floor.trig`);
     expect((put.body as { message?: string }).message).toBe('From the Git tab');
     // Said, and kept until closed.
     await vi.waitFor(() => expect(vi.mocked(ui.dialogs.toast).mock.calls.at(-1)).toEqual([expect.stringMatching(/^Committed /), 'info', { sticky: true }]));
@@ -241,7 +241,7 @@ describe('the Git module in the File menu', () => {
     const panel = ui.shell.querySelector('git-sync-status')!;
     await panel.updateComplete;
     expect(panel.shadowRoot?.textContent).toContain('No local or incoming model changes.');
-    expect(panel.shadowRoot?.textContent).toContain('acme/arch · main · models/shop-floor.ttl');
+    expect(panel.shadowRoot?.textContent).toContain('acme/arch · main · models/shop-floor.trig');
     expect(git.context.serialize('turtle')).toBe(before);
     expect(git.context.bindings.get(app.session.modelIri!)).toEqual(binding);
     expect(host.calls.filter((call) => call.url.includes('/commits?'))).toHaveLength(historyReads);
@@ -262,7 +262,7 @@ describe('the Git module in the File menu', () => {
     await ui.runCommand({ command: 'model-settings' });
     const [title, message, options] = confirm.mock.calls.at(-1)!;
     expect([title, options]).toEqual(['Model saved to Git', { confirmLabel: 'Move' }]);
-    expect(message).toContain('This model is saved to Git: acme/arch · main · models/shop-floor.ttl. Moving it to https://acme.com/ea/shop-floor/ renames every IRI in it');
+    expect(message).toContain('This model is saved to Git: acme/arch · main · models/shop-floor.trig. Moving it to https://acme.com/ea/shop-floor/ renames every IRI in it');
     expect(app.session.modelIri).toBe(model);
 
     // Moved: bound to the same file, which still has the model under its old IRI.
@@ -295,7 +295,7 @@ describe('the Git module in the File menu', () => {
       const promptsBefore = vi.mocked(ui.dialogs.prompt).mock.calls.length;
       await ui.runCommand({ command: 'module', value: 'git:save' });
       expect(ui.dialogs.prompt).toHaveBeenCalledTimes(promptsBefore);
-      await ui.openModelText(snapshot, 'shop-floor.ttl');
+      await ui.openModelText(snapshot, 'shop-floor.trig');
       expect(app.session.modelIri).toBe(model);
     } finally {
       beforeHeadRead = undefined;
@@ -393,7 +393,7 @@ describe('the Git module in the File menu', () => {
 
   it('stopped: its entries and History source are gone, and an in-flight pull cannot mark the model saved', async () => {
     const put = host.calls.filter((c) => c.method === 'PUT').at(-1)!;
-    await ui.openModelText(fromBase64(String(put.body?.['content'])), 'shop-floor.ttl');
+    await ui.openModelText(fromBase64(String(put.body?.['content'])), 'shop-floor.trig');
     let release!: () => void;
     let started!: () => void;
     const waiting = new Promise<void>((resolve) => { release = resolve; });

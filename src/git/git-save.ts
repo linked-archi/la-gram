@@ -146,8 +146,8 @@ export { formatOfPath };
 
 /** The problem with a path in a repository, or `null`. */
 export function pathProblem(path: string): string | null {
-  if (!path) return 'Give the path of the file in the repository, e.g. models/shop.ttl';
-  if (path.startsWith('/') || path.endsWith('/')) return 'The path is relative to the repository: models/shop.ttl, not /models/shop.ttl';
+  if (!path) return 'Give the path of the file in the repository, e.g. models/shop.trig';
+  if (path.startsWith('/') || path.endsWith('/')) return 'The path is relative to the repository: models/shop.trig, not /models/shop.trig';
   if (path.split('/').some((s) => s === '' || s === '.' || s === '..')) return 'The path may not have empty, . or .. segments';
   if (!formatOfPath(path)) {
     return `The file’s extension decides the format: ${MODEL_FORMATS.map((f) => `.${f.extension}`).join(', ')}`;
@@ -334,7 +334,7 @@ export function bindingLink(ctx: Pick<GitSaveContext, 'config'>, binding: GitBin
 
 /** A bound save: only the message is asked. */
 async function boundTarget(ctx: GitSaveContext, binding: GitBinding): Promise<Target | undefined> {
-  const format = formatOfPath(binding.path) ?? 'turtle';
+  const format = formatOfPath(binding.path) ?? 'trig';
   const suggested = binding.update
     ? `Merge ${binding.update.branch} into ${binding.branch}`
     : commitMessage(gitDefaults(ctx.config, ctx.personal?.()).message, {
@@ -360,7 +360,8 @@ async function askTarget(ctx: GitSaveContext, binding: GitBinding | undefined): 
   const personal = ctx.personal?.() ?? {};
   const defaults = gitDefaults(ctx.config, personal);
   const hosts = ctx.config?.hosts;
-  const defaultPath = binding?.path ?? `${defaults.folder ? `${defaults.folder}/` : ''}${slug(label)}.ttl`;
+  // TriG, as File › Save writes: the model in its graphs (DD-15), which a Turtle file flattens.
+  const defaultPath = binding?.path ?? `${defaults.folder ? `${defaults.folder}/` : ''}${slug(label)}.trig`;
   const defaultBranch = binding?.branch ?? defaults.branch ?? '';
   const suggested = commitMessage(defaults.message, {
     action: binding ? 'Update' : 'Add',
@@ -443,7 +444,7 @@ async function askTarget(ctx: GitSaveContext, binding: GitBinding | undefined): 
     branch,
     ...(newBranch ? { newBranch } : {}),
     path,
-    format: formatOfPath(path) ?? 'turtle',
+    format: formatOfPath(path) ?? 'trig',
     message: String(values['message']) || suggested,
   };
 }

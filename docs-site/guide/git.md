@@ -112,7 +112,7 @@ git@github.com:acme/architecture.git
 | *Host* | **Decided by the address** | as for *Open from Git…* |
 | *Branch* | your default branch, else **empty**: the repository's default | the branch to commit to, or to start the new one from |
 | *New branch* | **empty**: commit to the branch | a branch to make, started from *Branch* |
-| *Path* | **`models/<model>.ttl`**: the folder for new files, then the model's name in lower case, `models/acme-online-shop.ttl` | the file, made when it is not there; its extension picks the format: `.ttl`, `.trig`, `.jsonld`, `.nq`, `.nt`, `.rdf` |
+| *Path* | **`models/<model>.trig`**: the folder for new files, then the model's name in lower case, `models/acme-online-shop.trig` — TriG, as *File › Save* writes | the file, made when it is not there; its extension picks the format: `.ttl`, `.trig`, `.jsonld`, `.nq`, `.nt`, `.rdf` |
 | *Commit message* | **`{action} {model}`** filled in: `Add Acme online shop` | the commit's message |
 
 The message template knows `{action}` (*Add* for a new file, *Update* for one there), `{model}`,

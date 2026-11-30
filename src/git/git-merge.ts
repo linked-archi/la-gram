@@ -331,7 +331,7 @@ export async function updateFromBranch(ctx: GitSaveContext): Promise<CommitResul
   if (token === null) return undefined;
   const provider = ctx.provider(link, token);
   const { branch, path } = bound;
-  const format = formatOfPath(path) ?? 'turtle';
+  const format = formatOfPath(path) ?? 'trig';
   const read = async (ref: string) => {
     const file = await provider.readFile(ref, path);
     return file ? { file, snapshot: snapshotOfText(file.text, path) } : undefined;

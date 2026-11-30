@@ -2585,6 +2585,17 @@ describe('the workbench', () => {
     expect(document.title).toBe(`${name} — la-gram`);
   });
 
+  it('writes TriG where no format is named: Save as, and the App alike (Req 5.9, 9.8)', async () => {
+    const before = saved.length;
+    await ui.runCommand({ command: 'save-as' });
+    expect(saved).toHaveLength(before + 1);
+    // Taken back out: the next test opens the file File › Save wrote.
+    const file = saved.pop()!;
+    expect(file.mediaType).toBe('application/trig');
+    expect(file.fileName).toMatch(/\.trig$/);
+    expect(app.saveModel()).toMatchObject({ mediaType: 'application/trig', fileName: expect.stringMatching(/\.trig$/) });
+  });
+
   it('opens a saved model again: same elements, views and geometry', async () => {
     const trig = saved.at(-1)!.content as string;
     const before = modelQuads(app.components.store).length;

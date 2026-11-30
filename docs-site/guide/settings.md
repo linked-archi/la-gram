@@ -153,7 +153,7 @@ host the deployment does not allow), a branch name Git would refuse, a folder th
 1. Choose *File › Settings…*, and *Git storage*.
 2. In *Default branch*, type `main`; in *Folder for new files*, `architecture/models`; and in
    *Commit message*, `{action} {model} on {branch}`.
-3. Choose *Apply*. The next *Save to Git…* proposes `architecture/models/acme-online-shop.ttl`, and the
+3. Choose *Apply*. The next *Save to Git…* proposes `architecture/models/acme-online-shop.trig`, and the
    message "Add Acme online shop on main".
 
 The synchronization options apply to the open bound model, outside shared rooms. Checks and automatic

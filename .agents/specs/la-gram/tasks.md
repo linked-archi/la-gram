@@ -393,6 +393,15 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
+- [ ] **The DD-15 graphs as the converters write them** — recorded (2026-11-30), not started; a kernel change
+  (`partitionModel`), waiting for a decision. Saved as TriG, a model's folder tree — its folders, their list
+  entries, and each concept's `dcterms:isPartOf` its folder — goes into `{ns}graph/semantic`; DD-15 and the
+  converters put it in `{ns}graph/model`, with the model resource, as the model's curation. A converter's
+  identity alias — `dcterms:replaces` from the model, `owl:sameAs` and `dcterms:isReplacedBy` from its former
+  IRI — goes into `graph/model` and `graph/semantic`; the converters put it in `graph/provenance`. On a converted
+  model of 527 724 triples: 50 933 triples of folders in another graph, and 3 of the alias. A TriG file la-gram
+  saved before such a change would then differ from how la-gram writes it, for `la-gram-git check` (`fix`
+  rewrites it).
 - [x] **la-gram consumes `@linked-archi/kernel` (L01 implementation)** — 2026-11-24: shared modules/assets come from the installed archive, with app-specific tests retained. Web/Electron/CLI builds and browser conformance pass. Full closure criteria and remaining packaging/history checks are recorded in `.agents/tasks/kernel-migration/tasks.md`; no independent model copies are maintained here.
 - [x] **The Linked.Archi IRI layout, part 4** (DD-41) — done (2026-11-18): a merge follows a namespace move, la-gram asks before moving a model saved to Git and keeps it bound, `la-gram-git check` reports the layout. Parts 1–4 done 2026-11-18, see the change log. `.agents/tasks/iri-layout/`.
 - [x] **la-gram follows a namespace move made on the other side of a merge** — recorded (2026-11-18), done (2026-11-19): *Pull from Git*, *Merge with the newer version*, *Update from main…* and *Open this version* (after a second question) move the open model to the IRI the other version has it under, its session, binding and History tab with it; automatic checks and auto-commit stop and say that Pull follows (Req 18.28; key design decision 34). See the change log.
@@ -457,6 +466,9 @@ Agreed order; relationship visuals come first.
 - [ ] *Possible improvement:* **Catalog and matrix settings in the model** — a matrix's row and column types are kept per view in the browser (`localStorage`), so they are neither shared with collaborators nor saved with the model. Keeping them in the model would need vocabulary meta's core does not have (a view's settings, for a catalog its columns too); left as it is (2026-10-17).
 - [ ] **Pin a dropped element in the Graph tab** — recorded (2026-11-10), not started: with a modifier key, a dropped element would stay where it is dropped, with a way to see and clear the pins (key design decision 17 releases every element but the middle one).
 - [ ] **The Graph tab's force layout in a worker** — recorded (2026-11-10), not started: off the main thread a step's length no longer bounds a frame, so Force could lay out graphs above 800 elements instead of drawing rings, and drags above 100 elements could be live (`worker-src 'self' blob:` allows it).
+- [ ] **Explicit Force motion and playback controls** — recorded (2026-11-30). Add Static and Live choices for Force, with Pause / Resume and Reheat from the displayed positions. Reuse the current scheduler and keep manual pause across tab switches. Show the effective layout and explain the reduced-motion and size fallbacks. Verify both modes, paused dragging, camera behaviour and the positions used by New view. Keep the current 100-element animation and 800-element Force limits while qualifying the controls.
+- [ ] **Graph controls and scopes from rdf2docs** — recorded (2026-11-30). Add node and relationship label toggles, then evaluate advanced link strength, centre pull and damping with defaults matching the current layout. Design Whole model and Saved view scopes, view membership and model filters using the live RDF and Model Explorer navigation. Evaluate degree sizing with collision geometry, Grid and direct PNG or SVG as follow-ups.
+- [ ] **Pilot a shared force layout with rdf2docs** — recorded (2026-11-30). Agree on inputs for node geometry, seed positions, focus and frame budgets. Qualify a layout-only entry point with both existing renderers before choosing a package boundary. Coordinate the graph-to-SPARQL check with [rdf2docs's tasks](../../../../../generators/rdf2docs/.agents/tasks/graph-reuse/tasks.md).
 - [x] **Every bundled package's licence notice shipped with the app** — done (2026-11-12): `third-party-licences.txt` beside the web app and in the desktop renderer, linked from *About la-gram* (Req 15.5, 15.9; key design decision 18). See the change log.
 - [ ] **The Chrome specs under the web policy** — recorded (2026-11-10), not started: `tests/browser/static-server.ts` sending the web deployment's `Content-Security-Policy` and `harness.ts` failing on CSP console errors, so every Chrome spec runs under it; today only the Electron spec checks the policy at run time.
 - [x] **The camera sentence of *Keyboard and mouse › Graph tab*** — done (2026-11-15): `docs-site/reference/keyboard.md` names the *Forces* among what frames the graph again (Req 17.11).
@@ -612,6 +624,27 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-30 — TriG wherever no format is named; the packages' npm scope
+
+- **TriG by default** (Req 5.9, 9.8, 18.6; key design decision 37). *File › Save* wrote TriG, but *Save to Git…*
+  proposed `models/<model name>.ttl`, and a path's extension decides its format, so a model kept in Git was
+  Turtle, its graphs flattened, unless the path was changed. It now proposes `models/<model name>.trig`, and
+  *Save as* or `App.saveModel` given no format write TriG. A file kept as Turtle stays Turtle: its path decides.
+  The collaboration server still keeps a room as N-Triples with a Turtle snapshot (Req 9.9). *git-save.test
+  (fails without the change), git-config.test, git-module.test, workbench.test; workbench.spec, git-merge.spec
+  (its two clients now keep the model in Git as TriG: saves, merges, conflicts, pulls, auto-commit)*
+- **The npm scope.** `la-gram-canvas` and `la-gram-session` are `@linked.archi/la-gram-canvas` and
+  `@linked.archi/la-gram-session`, under the scope of the kernel and `la-gram-git` (2026-11-29). Packed, they are
+  `linked.archi-la-gram-canvas-0.1.0.tgz` and `linked.archi-la-gram-session-0.1.0.tgz`; a host imports them by
+  the new names. README, *Building*.
+- **Compared with a converter's TriG.** A model of 527 724 triples written by the ArchiMate converter, opened and
+  saved: the same four graphs (`{ns}graph/model`, `semantic`, `views`, `provenance`), nothing in the default
+  graph, every triple kept; elements, relationships and views in `semantic`, the geometry in `views`, the run and
+  its agents in `provenance`, on both sides. The model graph differs: see *Queued next*, *The DD-15 graphs as the
+  converters write them*. A converter's numbers are written back as Oxigraph keeps them, the same values: a
+  double without its `.0`, and the folders' list positions, which the converters write as `xsd:int`, as
+  `xsd:integer`.
 
 ### 2026-11-30 — A viewpoint chosen is validated at once
 

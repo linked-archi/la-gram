@@ -604,7 +604,7 @@ export class App {
   }
 
   /** Serialize the model for saving. */
-  saveModel(format: ModelFormat = 'turtle', profile: SerializationProfile = 'full', options: { provenance?: boolean } = {}): SavedModel {
+  saveModel(format: ModelFormat = 'trig', profile: SerializationProfile = 'full', options: { provenance?: boolean } = {}): SavedModel {
     const info = formatInfo(format);
     const text = this.modelIO.serialize(this.session.modelIri, {
       format,

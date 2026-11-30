@@ -59,7 +59,7 @@ shapes (1.24 MiB); the other the entry point (2.12 MiB). Expected, and harmless.
 
 ### `npm run build:canvas` {#npm-run-build-canvas}
 
-Builds the read-only `@linked-archi/la-gram-canvas` package into `dist/canvas/`. Use the host application's
+Builds the read-only `@linked.archi/la-gram-canvas` package into `dist/canvas/`. Use the host application's
 existing kernel store and palette to draw a saved diagram. Pass the host's asset resolver when bundled assets
 are served under a custom base. The browser host can style the SVG through the component's `canvas` part.
 
@@ -85,7 +85,7 @@ renderDiagramPreview(container, {
 
 ### `npm run build:session` {#npm-run-build-session}
 
-Builds the `@linked-archi/la-gram-session` package into `dist/session/`.
+Builds the `@linked.archi/la-gram-session` package into `dist/session/`.
 
 ```sh
 npm run build:session

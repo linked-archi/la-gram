@@ -1,5 +1,5 @@
 {
-  "name": "@linked-archi/la-gram-session",
+  "name": "@linked.archi/la-gram-session",
   "version": "0.1.0",
   "description": "La-gram's browser workbench for staging edits to a host's RDF draft.",
   "type": "module",
