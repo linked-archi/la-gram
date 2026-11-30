@@ -26,6 +26,11 @@ occurred in a test of the same snapshot with the previous scope. The focused mod
 passed on both scopes. The 46 workbench tests passed on rerun, then the full suite passed all
 2,244 tests with two workers.
 
+On 2026-11-30 the README and [release guide](../../../RELEASING.md#before-the-first-release)
+documented the CLI artifact shared by npm and Docker and the token permissions for the current
+workflow. The live GitHub environment admits the CLI release tags and has one required reviewer
+with self-review enabled. The release-tag ruleset is active. The strict docs build and the
+11 release workflow checks in *pull-deploy.test.ts* pass.
 
 ## K02b local 0.1.5 release — 2026-11-27
 

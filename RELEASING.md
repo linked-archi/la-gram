@@ -368,13 +368,19 @@ For la-gram on app.linked.archi: install `la-gram-pull` on the server
 ([its README](ops/pull-deploy/README.md), *Install*), and
 serve its folders with the rules of [Hosting the web app](docs-site/operating/web-app.md).
 
-For la-gram-git on npm: use the npm organization `linked.archi`, and add `NPM_TOKEN` to the environment
-`la-gram-git`, an npm granular access token that can publish `@linked.archi` packages, with an expiry.
-After the first release, set up trusted publishing on npmjs.com — the package's *Settings › Trusted
-publishing*: GitHub Actions, the organization `linked-archi`, the repository `la-gram`, the workflow
-`la-gram.yml`, the environment `la-gram-git` — just before the next release, since a new trusted publisher
-must be used within two days; then delete `NPM_TOKEN` and revoke the token. After the first image, check
-in the organization's *Packages* that `la-gram-git`'s visibility is *Public*.
+For the first CLI release, create a short-lived npm granular token. Grant it publishing access
+to `@linked.archi` in *Packages and scopes* and enable *Bypass 2FA* for the automated upload.
+Store it as `NPM_TOKEN` in the `la-gram-git` GitHub environment. After that release, delete the
+secret and revoke the token. [npm access tokens](https://docs.npmjs.com/creating-and-viewing-access-tokens/)
+
+Before the next release, open the published package's *Settings › Trusted publishing* on npm.
+Select GitHub Actions and enter the GitHub organization `linked-archi`, repository `la-gram`,
+workflow `la-gram.yml` and environment `la-gram-git`. Enable `npm publish` under *Allowed actions*
+for this workflow. Use the new configuration within two days.
+[npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+
+After the first image, check in the GitHub organization's *Packages* that `la-gram-git`'s
+visibility is *Public*.
 
 ## Each release
 

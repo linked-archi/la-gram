@@ -90,7 +90,7 @@
  * it would have nothing to act on.
  */
 
-import { lineOutlineIntersections } from './straight-docking.js';
+import { lineOutlineIntersections, outlineCrossings } from './straight-docking.js';
 import { closestPointOnPolyline, pointAlong } from './connection-docking.js';
 import Diagram from 'diagram-js';
 import { DataFactory } from 'n3';
@@ -1490,19 +1490,28 @@ export class DiagramCanvas {
   /**
    * A stored route as the line to draw. Its first and last points are its ends
    * when they lie on their shapes' outlines — as la-gram writes a route, and a
-   * BPMN diagram has it; otherwise they are bends — as the ArchiMate converter
-   * writes Archi's bend points — and the line runs from the shape through them,
-   * docked to the outline as a line drawn here is. One point is one bend.
+   * BPMN diagram has it — or on their bounding boxes, as an ArchiMate exchange
+   * file's ends are placed (AX-7): such an end at a cut or rounded corner is
+   * carried on along its segment to the outline. Otherwise they are bends — as
+   * an older conversion of an exchange file has them — and the line runs from
+   * the shape through them, docked to the outline as a line drawn here is. One
+   * point is one bend.
    *
    * An end on a relationship — a relationship whose source or target is a
    * relationship — is on that relationship's line rather than an outline.
    */
-  private drawnRoute(points: readonly Point[], source: DjsShape, target: DjsShape): Array<{ x: number; y: number }> {
+  private drawnRoute(stored: readonly Point[], source: DjsShape, target: DjsShape): Array<{ x: number; y: number }> {
+    const points = stored.map((p) => ({ x: p.x, y: p.y }));
+    if (points.length >= 2) {
+      const n = points.length - 1;
+      points[0] = this.ontoOutline(points[0], points[1], source) ?? points[0];
+      points[n] = this.ontoOutline(points[n], points[n - 1], target) ?? points[n];
+    }
     const first = points[0];
     const last = points[points.length - 1];
     const fromSource = points.length >= 2 && this.atEnd(first, source);
     const toTarget = points.length >= 2 && this.atEnd(last, target);
-    if (fromSource && toTarget) return points.map((p) => ({ x: p.x, y: p.y }));
+    if (fromSource && toTarget) return points;
     const centre = (shape: DjsShape) =>
       shape.waypoints ? pointAlong(shape.waypoints, 0.5) : { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
     const bends = points.slice(fromSource ? 1 : 0, toTarget ? points.length - 1 : points.length).map((p) => ({ x: p.x, y: p.y }));
@@ -1511,6 +1520,26 @@ export class DiagramCanvas {
       | { getCroppedWaypoints(connection: unknown, source?: unknown, target?: unknown): Array<{ x: number; y: number }> }
       | undefined;
     return docking ? docking.getCroppedWaypoints({ waypoints: route, source, target }, source, target) : route;
+  }
+
+  /**
+   * A stored route's end on `shape`'s bounding box but off its outline — at a
+   * cut or rounded corner, on an ellipse or a junction — carried on from its
+   * neighbour `from`, through it and into the shape, to where it meets the
+   * outline (AX-7): the line keeps its direction. `undefined` for a point on the
+   * outline already, off the bounding box (a bend), on a line, or where the
+   * outline cannot be read or is missed.
+   */
+  private ontoOutline(point: Point, from: Point, shape: DjsShape): Point | undefined {
+    if (shape.waypoints || !onBoundsEdge(point, shape) || this.onOutline(point, shape)) return undefined;
+    const graphics = this.diagram?.get('graphicsFactory') as { getShapePath(shape: DjsShape): string } | undefined;
+    const outline = graphics?.getShapePath(shape);
+    const length = Math.hypot(point.x - from.x, point.y - from.y);
+    if (!outline || length === 0) return undefined;
+    const reach = Math.hypot(shape.width, shape.height) / length;
+    const beyond = { x: point.x + (point.x - from.x) * reach, y: point.y + (point.y - from.y) * reach };
+    const hit = outlineCrossings(outline, point, beyond)[0];
+    return hit ? { x: Math.round(hit.x), y: Math.round(hit.y) } : undefined;
   }
 
   /** Whether a stored route's end point is where it meets `end`: its outline, or its line. */
@@ -1541,14 +1570,7 @@ export class DiagramCanvas {
       }
       if (readable) return false;
     }
-    const within = (v: number, from: number, to: number) => v >= from - near && v <= to + near;
-    const x0 = shape.x;
-    const y0 = shape.y;
-    const x1 = shape.x + shape.width;
-    const y1 = shape.y + shape.height;
-    const onVertical = (Math.abs(point.x - x0) <= near || Math.abs(point.x - x1) <= near) && within(point.y, y0, y1);
-    const onHorizontal = (Math.abs(point.y - y0) <= near || Math.abs(point.y - y1) <= near) && within(point.x, x0, x1);
-    return onVertical || onHorizontal;
+    return onBoundsEdge(point, shape);
   }
 
   /** The view {@link showView} drew in the current task, if any. */
@@ -6065,6 +6087,19 @@ function sameRoute(current: Array<{ x: number; y: number }> | undefined, persist
   return current.every(
     (p, i) => Math.round(p.x) === persisted[i].x && Math.round(p.y) === persisted[i].y,
   );
+}
+
+/** Whether a point lies on the edge of a shape's bounds, within 3 pixels: on one of its sides, within its length. */
+function onBoundsEdge(point: Point, shape: { x: number; y: number; width: number; height: number }): boolean {
+  const near = 3;
+  const within = (v: number, from: number, to: number) => v >= from - near && v <= to + near;
+  const x0 = shape.x;
+  const y0 = shape.y;
+  const x1 = shape.x + shape.width;
+  const y1 = shape.y + shape.height;
+  const onVertical = (Math.abs(point.x - x0) <= near || Math.abs(point.x - x1) <= near) && within(point.y, y0, y1);
+  const onHorizontal = (Math.abs(point.y - y0) <= near || Math.abs(point.y - y1) <= near) && within(point.x, x0, x1);
+  return onVertical || onHorizontal;
 }
 
 /** Last fragment or path segment of an IRI. */

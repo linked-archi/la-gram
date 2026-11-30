@@ -138,7 +138,7 @@ ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x forma
 | properties of elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values |
 | diagrams, their viewpoints | diagram views, with their viewpoint when it resolves |
 | nodes, nested ones | placements, nested |
-| connections and their bendpoints | lines, with their routes |
+| connections and their bendpoints | lines, through their bends, each end where the file's tool drew it ([line ends](#line-ends)) |
 | styles | each placement's look: fill and line colours, line width, font |
 | groups and notes, and the lines from them | groups, notes and lines from figures |
 | a reference to another view (a `Label` with a `viewRef`) | a [view reference](canvas.md#view-references) to that view; a note when the file has no such view |
@@ -147,6 +147,28 @@ ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x forma
 It says what it imported (*Imported … elements, … relationships, … views.*), and names the types it
 skipped (*Skipped unknown types: …*): types the ArchiMate 3.2 ontology does not define are reported, not
 invented.
+
+### Line ends {#line-ends}
+
+An exchange file gives a line's bends, not where it meets its elements: the tool that wrote the file works that
+out when it draws. The import places each end by where the line's next point is, and keeps it with the line:
+
+| Where the line's next point is | Where the line meets the element |
+|---|---|
+| beside the element, within its height | its facing side, level with the point: the line leaves straight across |
+| above or below it, within its width | its facing side, in line with the point: the line leaves straight up or down |
+| off a corner | that corner |
+
+The next point is the bend next to that end. For a line with no bends, it is the middle of what the two elements
+share: two elements side by side are joined by one straight line through the middle of the height they share.
+A line between an element and another inside it has no ends placed, and runs from centre to centre.
+
+For example, a line from *Payments* to *Ledger* with one bend below *Payments* and level with *Ledger* leaves
+*Payments* straight down to the bend, then runs straight across into *Ledger*'s side.
+
+A model converted with `archimate2linkedarchi` has its ends placed the same way, so the file opened either way
+draws the same lines. At a cut or rounded corner, or on a round shape, the end is drawn where the line, kept in its
+direction, meets the shape.
 
 1. Export the model from Archi in the Open Exchange format, as an `.xml` file.
 2. In la-gram, choose *File › Import ArchiMate exchange…*, and choose the `.xml` file.

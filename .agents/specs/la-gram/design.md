@@ -1093,15 +1093,30 @@ selection, lock) are kept per concept and re-applied to shapes drawn later.
 
 A stored route (`arch-vis:points`) is drawn as core-vis reads it: its first and
 last points are its ends when they lie on their shapes' outlines — as la-gram
-writes a route and a BPMN diagram has it — and otherwise bends, the line run
-from each shape to them and docked to its outline as a line drawn here is (the
-ArchiMate exchange format, and so the ArchiMate converter, keeps the bends
-alone); one point is one bend. Whether a point is on the outline: a 3-pixel
-probe across it meets the outline docking crops against (the bounds' edge for
-an outline with curves) — inside the shape is not enough, a bend may be there,
-on a line to a nested node. An end on a relationship is on that relationship's
-line, within the same 3 pixels; otherwise it is a bend, and the line runs on to
-the nearest point of the other.
+writes a route and a BPMN diagram has it — or on their bounding boxes, as the
+ArchiMate exchange import and the ArchiMate converter place them (Req 13.8):
+such an end at a cut or rounded corner, on an ellipse or a junction, is
+carried on along its segment, by the box's diagonal, and drawn where it first
+meets the outline (`ontoOutline`, Req 13.9). Any other first or last point is a
+bend — as a conversion made before the converter placed ends has them — the
+line run from each shape to it and docked to its outline as a line drawn here
+is; one point is one bend. Whether a point is on the outline: a 3-pixel probe
+across it meets the outline docking crops against (the bounds' edge for an
+outline with curves); on the bounding box, within 3 pixels of a side — inside
+the shape is neither, a bend may be there, on a line to a nested node. An end
+on a relationship is on that relationship's line, within the same 3 pixels;
+otherwise it is a bend, and the line runs on to the nearest point of the other.
+
+**An exchange file's line ends** (`src/import-export/line-ends.ts`, Req 13.8). An
+exchange file gives a connection's bends, never its ends: the tool that wrote it
+places them when it draws — Archi, which writes most of the files read here, by
+default straight across or straight up or down wherever the neighbouring point
+allows, a setting neither its own file nor the exchange file records. The import
+places them so once (`routeWithEnds`: `endOnBounds` from the neighbouring bend,
+or from `overlapReference` for a connection with no bends) and writes them as the
+route's first and last points; the converters' `LineEnds.kt` is the same rule
+(their `--emit-line-ends`), checked by one file both read
+(`fixtures/converters/archimate-line-ends.xml` and its conversion).
 
 The model tree reads the model once after the events of one task (opening a
 model fires several), in one pass for each concept's types, names and ends;
@@ -4419,6 +4434,21 @@ dialog; the modules' section).
     (section 6) give attribution without that cost. Released versions stay Apache-2.0 whatever a later one says,
     and the copyright is held by la-gram's one author, so a later version may still require the mark. Decision
     confirmed on 2026-11-29.
+63. **An exchange file's line ends are placed once, on import, and stored** (Req 13.8–13.9; `.agents/tasks/archimate-exchange/`,
+    AX-DD-1–AX-DD-3; 2026-11-30). The import, and the ArchiMate converter, write a connection's ends as its route's
+    first and last points, placed as the file's author saw them; every reader of the route then draws the same line
+    — the canvas, its SVG and PNG exports, rdf2docs — and a view drawn in la-gram, whose routes hold their ends
+    already, is drawn as before. Weighed against a core-vis term marking a view whose ends are to be placed so when
+    drawn: that needs a term through meta and the kernel, the rule in every reader, and la-gram keeping ends on the
+    rule through every gesture in a marked view — and la-gram's own views hold routes with no ends too (*Arrange
+    view* writes empty ones; a relationship drawn when an element is added has none), so without a marker the
+    canvas cannot tell which views the rule is for. The ends lie on the nodes' bounds, as the file's coordinates
+    do: the converter does not know the outline la-gram draws, so the canvas carries an end on the bounding box,
+    in its direction, to the outline — taken for a bend, it would be docked from the centre, a spur at the corner.
+    Once stored, a line is edited by la-gram's rules: a right-angled route stays right-angled when an element moves
+    (Req 4.6); another route's end moves with its element, not placed by the rule again. A re-conversion writes
+    two more points per line, and the point names (`{link}-point-{i}`) shift by one. Decision confirmed on
+    2026-11-30.
 
 ## Running
 

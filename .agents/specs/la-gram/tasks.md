@@ -70,6 +70,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] The row + and *+ Add a value* open is the add row for the property: its value, *Add* and ×; *Add* or Enter adds (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
 - [x] A property's datatype from its shape, else its range: *Is abstract* true or false, saved as a boolean, a checkbox once listed; a value's own datatype kept when edited (Req 3.27, DD-53; the kernel's KReq 4.9, KD-11) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
 - [x] The ArchiMate exchange import's properties as custom properties, the converter's pairs for the same file — an element's, a relationship's, a view's (Req 13.7, DD-55) — *archimate-importer.test*
+- [x] An exchange file's line ends, placed where the file's author drew them and stored with the route, the converter's routes for the same file; an end on the bounding box drawn on the outline (Req 13.8–13.9, DD-63; `.agents/tasks/archimate-exchange/`, part 1) — *line-ends.test, archimate-importer.test, connection-docking.test, workbench.spec*
 - [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property across the model, as a choice beside its name shown when others have it: *Only here* or *Across the model (n)* (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
@@ -491,9 +492,26 @@ Agreed order; relationship visuals come first.
 - [x] **Embedded editing session** (Req 26, DD-56, L02). The browser package opens the workspace's
   live draft and loaded assets in the existing workbench. See the
   [editing session task](../../tasks/embedded-editing-session/tasks.md) for checks and file changes.
+- [x] **An exchange file's line ends** — recorded (2026-11-30), done the same day (Req 13.8–13.9, DD-63;
+  `.agents/tasks/archimate-exchange/`, part 1).
+- [ ] **Folders from an exchange file, and the exchange export** — recorded (2026-11-30), not started: the import
+  writes the file's `<organizations>` as the converter does (known limitation 6), then *File › Export ArchiMate
+  exchange…*, everything the import reads, tested by reading it back. `.agents/tasks/archimate-exchange/`, parts 2–3.
+- [ ] **Rounded bends and line jumps** — recorded (2026-11-30), not started: display options for lines.
+  `.agents/tasks/line-curves-and-jumps/`.
+- [ ] **rdf2docs reads a route's stored ends as ends** — recorded (2026-11-30), not started, in rdf2docs: it docks
+  every route from the nodes' centres, so an end placed on a cut corner gets a spur of a few pixels there.
+- [ ] **core-vis: an end on the bounding box** — recorded (2026-11-30), not started, in meta: `arch-vis:points`
+  says a route's ends lie on their nodes' outlines; one placed on the bounding box at a cut or rounded corner is
+  not, strictly (Req 13.9 reads it as an end).
+
 ---
 
 ## Known limitations
+- An exchange file's line ends (Req 13.8): placed once, on import or conversion. Once an element moves, the line
+  is edited by la-gram's rules — a right-angled route stays right-angled, another route's end moves with its
+  element — and not placed by the rule again. A model converted before `--emit-line-ends` keeps routes of bends
+  alone, drawn from the elements' centres as before, until converted again.
 - Narrow windows (Req 15.7, 15.13–15.15): in a window as narrow as a phone's, the panels' own content is not laid
   out for the width — the Properties tab's fields are cut off on the right — though the toolbar, the canvas toolbar
   and the tabs above them are (checked down to 320 px).
@@ -579,6 +597,25 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-11-30 — An exchange file's lines leave their elements where the author drew them
+
+- **The ends placed** (Req 13.8; key design decision 63; `.agents/tasks/archimate-exchange/`, part 1). An exchange
+  file gives a line's bends, never its ends; the import aimed each end at its element's centre, so most lines left
+  their elements slanted where the author saw them leave straight across or straight up or down (Archi places them
+  so by default, and records that nowhere). Now the import places each end from the bend next to it — or, for a
+  line with no bends, from the middle of what its two elements share — on the facing side, level with it or in line
+  with it, at the nearest corner where neither, and writes it as the route's first or last point. A line with no
+  bends between elements that share a height or a width is one straight line now. The ArchiMate converter writes the
+  same, with its new `--emit-line-ends` (on by default): one file imported and converted holds the same routes,
+  checked on a file of one case of each (`fixtures/converters/archimate-line-ends.xml` and its conversion). Checked
+  on a real diagram, kept outside the repository: all 33 of its lines on the ones its author's tool draws.
+- **An end on the bounding box** (Req 13.9). A route's first or last point on its element's bounding box but off
+  its outline — an octagon's cut, a rounded corner, an ellipse, a junction — is drawn where its segment, carried on
+  into the element, meets the outline. It was taken for a bend, and a spur drawn to it from the centre.
+- Views drawn in la-gram are drawn as before: their routes hold their ends on the outline.
+- **Docs**: *Files* (*Import ArchiMate exchange*). *line-ends.test, archimate-importer.test,
+  connection-docking.test, workbench.spec*
 
 ### 2026-11-29 — Public npm scope
 

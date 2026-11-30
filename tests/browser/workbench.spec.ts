@@ -4401,6 +4401,45 @@ describe('drawing order', () => {
   }, 120_000);
 });
 
+describe('lines from an ArchiMate exchange file (AX-5, AX-7)', () => {
+  it('leave their elements where the file’s author drew them: straight across or straight up or down, or at a corner', async () => {
+    const { page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    // The ArchiMate converter's output of a file laying out one case of each.
+    const text = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/converters/archimate-line-ends.trig'), 'utf8');
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'line-ends.trig'), text);
+    const dialog = page.locator('.la-dialog .la-button.primary');
+    if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.click();
+    await opening;
+    /** Each line drawn, by its connection's id: its points, whole. */
+    const drawn = () =>
+      page.evaluate(() => {
+        const registry = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry');
+        const lines: Record<string, string[]> = {};
+        for (const e of registry.getAll()) {
+          const link = e.businessObject?.linkIri ?? e.businessObject?.iri;
+          if (!e.waypoints || typeof link !== 'string' || !link.includes('#link-')) continue;
+          lines[link.split('#link-')[1]] = e.waypoints.map((p: { x: number; y: number }) => `${Math.round(p.x)},${Math.round(p.y)}`);
+        }
+        return lines;
+      });
+    const cases = ['c-bend', 'c-corner', 'c-vertical', 'c-horizontal', 'c-two-bends', 'c-note', 'c-on-line'];
+    await until(async () => {
+      const now = await drawn();
+      return cases.every((c) => c in now);
+    }, 'the lines drawn');
+    const lines = await drawn();
+    expect(lines['c-bend']).toEqual(['816,494', '468,494', '468,475']);
+    expect(lines['c-corner']).toEqual(['960,521', '960,578', '504,575']);
+    expect(lines['c-vertical']).toEqual(['936,324', '936,241']);
+    expect(lines['c-horizontal']).toEqual(['876,105', '504,105']);
+    expect(lines['c-two-bends']).toEqual(['912,241', '912,276', '480,276', '480,247']);
+    expect(lines['c-note']).toEqual(['250,360', '384,420']);
+    expect(lines['c-on-line'].slice(0, 2)).toEqual(['690,600', '690,560']);
+    findings.push('lines from an exchange file: drawn from the ends the converter placed: ok');
+  }, 120_000);
+});
+
 describe('search', () => {
   it('Ctrl+F searches the diagram — outlined, stepped, what is elsewhere — and, after a click in it, the RDF panel’s text, highlighted', async () => {
     const { page, session } = await openPage();

@@ -212,6 +212,43 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       imported.dispose();
     }
   });
+
+  it('gives each connection the route the converter gives it — its ends placed alike (AX-5)', () => {
+    const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
+    const VIS = NAMESPACES['arch-vis'];
+    const RDF = NAMESPACES.rdf;
+    // Each line's route by its connection's id: its points in order.
+    const routesIn = (quads: readonly Quad[]) => {
+      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      const routes = new Map<string, string[]>();
+      for (const link of quads.filter((q) => q.predicate.value === RDF + 'type' && q.object.value === VIS + 'Link').map((q) => q.subject.value)) {
+        const points: string[] = [];
+        for (let cell = objectOf(link, VIS + 'points'); cell && cell !== RDF + 'nil'; cell = objectOf(cell, RDF + 'rest')) {
+          const point = objectOf(cell, RDF + 'first')!;
+          points.push(`${Number(objectOf(point, VIS + 'point-x'))},${Number(objectOf(point, VIS + 'point-y'))}`);
+        }
+        routes.set(link.slice(link.indexOf('#link-') + '#link-'.length), points);
+      }
+      return Object.fromEntries([...routes].sort(([a], [b]) => a.localeCompare(b)));
+    };
+    const converted = routesIn(new Parser({ format: 'application/trig' }).parse(fixture('archimate-line-ends.trig')) as unknown as Quad[]);
+    expect(converted['c-bend']).toEqual(['816,494', '468,494', '468,475']);
+
+    const imported = new OxigraphRdfStore();
+    try {
+      applyExchangeModel(parseArchiMateExchange(fixture('archimate-line-ends.xml')), {
+        store: imported,
+        elements: new OxigraphElementManager(imported),
+        relationships: new OxigraphRelationshipManager(imported),
+        views: new OxigraphViewManager(imported),
+        modelIri: 'https://example.org/la/model/line-ends/model',
+        modelNamespace: 'https://example.org/la/model/line-ends/',
+      });
+      expect(routesIn(imported.getQuads(null, null, null))).toEqual(converted);
+    } finally {
+      imported.dispose();
+    }
+  });
 });
 
 describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () => {
@@ -294,8 +331,17 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const apiNodes = views.getNodes(viewIri).filter((n) => n.elementIri === `${ns}element/id-api`);
     expect(apiNodes.map((n) => n.bounds.y).sort((a, b) => a - b)).toEqual([40, 200]);
     expect(apiNodes.find((n) => n.nodeIri === link.sourceNodeIri)?.bounds.y).toBe(40);
-    expect(link.waypoints).toHaveLength(3);
-    expect(link.waypoints[1]).toEqual({ x: 230, y: 150 });
+    // Its ends where its bend puts them (AX-3): the bend is below and beside both, so each end is a corner.
+    expect(link.waypoints).toEqual([
+      { x: 300, y: 95 },
+      { x: 230, y: 150 },
+      { x: 160, y: 95 },
+    ]);
+    // The note's line has no bends: straight across, through the middle of the heights the two share (AX-2).
+    expect(line.waypoints).toEqual([
+      { x: 500, y: 65 },
+      { x: 420, y: 65 },
+    ]);
 
     // Named as the ArchiMate converter names them (DD-41): every node and line in its view's IRI, by its id.
     expect(views.getNodes(viewIri).map((n) => n.nodeIri).sort()).toEqual(
@@ -581,9 +627,75 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
       targetElementIri: `${ns}relationship/id-flow`,
       targetNodeIri: flow.linkIri,
     });
-    // Clipped at the node it starts at; at the line, the route stops at its bend.
-    expect(carried.waypoints).toHaveLength(2);
-    expect(carried.waypoints[1]).toEqual({ x: 260, y: 120 });
+    // Its end at the node it starts at, straight up to its bend; at the line, the route stops at its bend.
+    expect(carried.waypoints).toEqual([
+      { x: 260, y: 200 },
+      { x: 260, y: 120 },
+    ]);
+    // The line it ends on has no bends: straight across between its two nodes.
+    expect(flow.waypoints).toEqual([
+      { x: 120, y: 27 },
+      { x: 400, y: 27 },
+    ]);
+  });
+
+  it('gives a line with no bends the ends its two nodes put it: straight where they share a range, corner to corner where not, none where they overlap', () => {
+    const STRAIGHT = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-m">
+  <name xml:lang="en">Straight</name>
+  <elements>
+    <element identifier="id-a" xsi:type="ApplicationComponent"><name xml:lang="en">A</name></element>
+    <element identifier="id-b" xsi:type="ApplicationComponent"><name xml:lang="en">B</name></element>
+    <element identifier="id-c" xsi:type="ApplicationComponent"><name xml:lang="en">C</name></element>
+    <element identifier="id-d" xsi:type="ApplicationComponent"><name xml:lang="en">D</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-ab" xsi:type="Serving" source="id-a" target="id-b"/>
+    <relationship identifier="id-ac" xsi:type="Serving" source="id-a" target="id-c"/>
+    <relationship identifier="id-ad" xsi:type="Serving" source="id-a" target="id-d"/>
+  </relationships>
+  <views><diagrams>
+    <view identifier="id-v" xsi:type="Diagram"><name xml:lang="en">Straight lines</name>
+      <node identifier="n-a" elementRef="id-a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+      <node identifier="n-b" elementRef="id-b" xsi:type="Element" x="0" y="200" w="120" h="55"/>
+      <node identifier="n-c" elementRef="id-c" xsi:type="Element" x="300" y="300" w="120" h="55"/>
+      <node identifier="n-g" xsi:type="Container" x="500" y="0" w="300" h="300">
+        <label xml:lang="en">Group</label>
+        <node identifier="n-d" elementRef="id-d" xsi:type="Element" x="550" y="50" w="120" h="55"/>
+      </node>
+      <connection identifier="c-ab" relationshipRef="id-ab" xsi:type="Relationship" source="n-a" target="n-b"/>
+      <connection identifier="c-ac" relationshipRef="id-ac" xsi:type="Relationship" source="n-a" target="n-c"/>
+      <connection identifier="c-ad" relationshipRef="id-ad" xsi:type="Relationship" source="n-a" target="n-d"/>
+      <connection identifier="c-gd" xsi:type="Line" source="n-g" target="n-d"/>
+    </view>
+  </diagrams></views>
+</model>`;
+    const views = new OxigraphViewManager(store);
+    const ns = 'https://example.org/archimate/straight/';
+    applyExchangeModel(parseArchiMateExchange(STRAIGHT), {
+      store,
+      elements: new OxigraphElementManager(store),
+      relationships: new OxigraphRelationshipManager(store),
+      views,
+      modelIri: `${ns}model`,
+      knownClass: () => true,
+    });
+    const viewIri = views.getViews().find((v) => v.label === 'Straight lines')!.iri;
+    const route = (id: string) => views.getLinks(viewIri).find((l) => l.linkIri.endsWith(`#link-${id}`))?.waypoints;
+    expect(route('c-ab')).toEqual([
+      { x: 60, y: 55 },
+      { x: 60, y: 200 },
+    ]);
+    expect(route('c-ac')).toEqual([
+      { x: 120, y: 55 },
+      { x: 300, y: 300 },
+    ]);
+    expect(route('c-ad')).toEqual([
+      { x: 120, y: 52 },
+      { x: 550, y: 52 },
+    ]);
+    // The group holds the element: no ends, and no route, as before.
+    expect(route('c-gd')).toEqual([]);
   });
 
   it('writes each kind of access and association as its class, with the shared predicate', () => {

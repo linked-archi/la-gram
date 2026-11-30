@@ -35,7 +35,7 @@
  * | `<node xsi:type="Label">`             | a note: `arch-vis:LabelNode`, its `<label>` its text |
  * | `<node xsi:type="Label">` with a `<viewRef>` naming a view of the file | a reference to that view: `arch-vis:ViewReferenceNode`, `arch-vis:referencesView` the view, which is `arch:inView` this one |
  * | a `<node>` inside another             | `arch-vis:inNode` to it                         |
- * | `<connection relationshipRef>`        | `arch-vis:Link`, bendpoints as its route        |
+ * | `<connection relationshipRef>`        | `arch-vis:Link`; its route the bendpoints, with the ends placed where its neighbouring points put them (`line-ends.ts`) |
  * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
  *
@@ -54,6 +54,7 @@ import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@link
 import { derivedNamespace } from '@linked.archi/kernel/model-manager/model-namespace.js';
 import { customPropertyQuads } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { routeWithEnds } from './line-ends.js';
 
 /** The ArchiMate 3.2 ontology namespace exchange types map into. */
 export const ARCHIMATE_NS = 'https://meta.linked.archi/archimate3/onto#';
@@ -455,23 +456,6 @@ function safeId(id: string): string {
 const SHAPE_PART = /^(.*)-(?:(?:style|label-expression)(?:-[0-9a-f]{8})?|label|points-\d+|point-\d+)$/;
 
 /**
- * Where a line from a rectangle's centre towards `toward` leaves the
- * rectangle — so an imported route docks on the shape's edge rather than
- * starting inside it.
- */
-function clipToRect(rect: { x: number; y: number; w: number; h: number }, toward: Point): Point {
-  const cx = rect.x + rect.w / 2;
-  const cy = rect.y + rect.h / 2;
-  const dx = toward.x - cx;
-  const dy = toward.y - cy;
-  if (dx === 0 && dy === 0) return { x: cx, y: cy };
-  const sx = dx === 0 ? Infinity : rect.w / 2 / Math.abs(dx);
-  const sy = dy === 0 ? Infinity : rect.h / 2 / Math.abs(dy);
-  const s = Math.min(sx, sy);
-  return { x: Math.round(cx + dx * s), y: Math.round(cy + dy * s) };
-}
-
-/**
  * Write a parsed exchange model into the store as a Linked.Archi model.
  *
  * The caller owns the model resource (`deps.modelIri`) and clears whatever was
@@ -676,12 +660,8 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         if (!conn.relationshipRef) {
           const sourceNodeIri = nodeElement.get(conn.source);
           const targetNodeIri = nodeElement.get(conn.target);
-          const src = byId.get(conn.source);
-          const tgt = byId.get(conn.target);
-          if (!sourceNodeIri || !targetNodeIri || !src || !tgt || !deps.views.addConnector) return false;
-          const first = conn.bendpoints[0];
-          const last = conn.bendpoints[conn.bendpoints.length - 1];
-          const route = first && last ? [clipToRect(src, first), ...conn.bendpoints, clipToRect(tgt, last)] : undefined;
+          if (!sourceNodeIri || !targetNodeIri || !byId.has(conn.source) || !byId.has(conn.target) || !deps.views.addConnector) return false;
+          const route = routeWithEnds(box(conn.source), box(conn.target), conn.bendpoints);
           const line = deps.views.addConnector(viewIri, { sourceNodeIri, targetNodeIri }, route, shapeIri(viewIri, 'link', conn.id, linkIds));
           if (line) {
             report.connectionCount += 1;
@@ -695,12 +675,9 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         const srcReady = src || drawnConnections.has(conn.source);
         const tgtReady = tgt || drawnConnections.has(conn.target);
         if (!relIri || !srcReady || !tgtReady) return true;
-        const first = conn.bendpoints[0];
-        const last = conn.bendpoints[conn.bendpoints.length - 1];
-        const route =
-          first && last
-            ? [...(src ? [clipToRect(src, first)] : []), ...conn.bendpoints, ...(tgt ? [clipToRect(tgt, last)] : [])]
-            : undefined;
+        // Its ends where the tool that wrote the file drew them (AX-1–AX-5): an end on a connection has no box,
+        // and is docked on that line when drawn.
+        const route = routeWithEnds(src ? box(conn.source) : undefined, tgt ? box(conn.target) : undefined, conn.bendpoints);
         // Between the placements the connection joins.
         const ends = {
           ...(nodeElement.get(conn.source) ? { sourceNodeIri: nodeElement.get(conn.source) } : {}),
