@@ -108,7 +108,7 @@ import {
   customPropertyRenameInModel,
   setCustomPropertyValue,
 } from '@linked.archi/kernel/model-manager/custom-properties.js';
-import { MODEL_FORMATS, formatInfo, partitionModel, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
+import { MODEL_FORMATS, formatInfo, partitionModel, storePartitionContext, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
 import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/kernel/model-manager/rdf-scope.js';
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
@@ -853,7 +853,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const all = scope === 'view' ? viewStatements(store, iris[0]!) : conceptStatements(store, iris, viewIri);
     // Without geometry, what Save would leave out is left out here too — and from the count; without
     // provenance, the provenance.
-    const parts = partitionModel(all, session.modelIri);
+    // Partitioned as the whole model would be: which resources are folders and former names is the store's to say.
+    const parts = partitionModel(all, session.modelIri, storePartitionContext(store));
     const left = new Set([...(profile === 'no-geometry' ? parts.views : []), ...(request.provenance === false ? parts.provenance : [])]);
     const quads = left.size > 0 ? all.filter((q) => !left.has(q)) : all;
     const contents = modelContents();

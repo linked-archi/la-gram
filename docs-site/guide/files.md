@@ -53,8 +53,9 @@ why.
 *File › Save*, or ++ctrl+s++ (++cmd+s++ on a Mac), saves the model as **TriG**, named after the model:
 `Acme-online-shop.trig`. In the browser it is a download, where the browser saves them. Saved, the ● after
 the model's name goes, and the title's •. TriG keeps the model in its [graphs](../reference/file-formats.md#graphs):
-the model resource, its semantics — elements, relationships, views — the diagram geometry, which a
-pipeline can drop on its own, and who changed what and when ([Last changed](properties.md#last-changed)).
+the model resource and its folders, its semantics — elements, relationships, views — the diagram geometry,
+which a pipeline can drop on its own, and who changed what and when ([Last changed](properties.md#last-changed)),
+as the Linked.Archi converters write them.
 The example model, abridged:
 
 ```trig

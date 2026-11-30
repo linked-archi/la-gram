@@ -393,15 +393,12 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
-- [ ] **The DD-15 graphs as the converters write them** — recorded (2026-11-30), not started; a kernel change
-  (`partitionModel`), waiting for a decision. Saved as TriG, a model's folder tree — its folders, their list
-  entries, and each concept's `dcterms:isPartOf` its folder — goes into `{ns}graph/semantic`; DD-15 and the
-  converters put it in `{ns}graph/model`, with the model resource, as the model's curation. A converter's
-  identity alias — `dcterms:replaces` from the model, `owl:sameAs` and `dcterms:isReplacedBy` from its former
-  IRI — goes into `graph/model` and `graph/semantic`; the converters put it in `graph/provenance`. On a converted
-  model of 527 724 triples: 50 933 triples of folders in another graph, and 3 of the alias. A TriG file la-gram
-  saved before such a change would then differ from how la-gram writes it, for `la-gram-git check` (`fix`
-  rewrites it).
+- [x] **The DD-15 graphs as the converters write them** — recorded (2026-11-30), done (2026-11-30): see the change
+  log.
+- [ ] **A slow workbench test** — recorded (2026-11-30): *opens a large diagram under the loader* (*workbench.test*)
+  makes 500 elements, each validated at once by its event (`validationDelayMs: 0`) — 15–19 s alone, and past its
+  20 s limit beside the other test files. Given 60 s (2026-11-30). Not started: an event's validation once per
+  turn, as a change to the store's is now.
 - [x] **la-gram consumes `@linked-archi/kernel` (L01 implementation)** — 2026-11-24: shared modules/assets come from the installed archive, with app-specific tests retained. Web/Electron/CLI builds and browser conformance pass. Full closure criteria and remaining packaging/history checks are recorded in `.agents/tasks/kernel-migration/tasks.md`; no independent model copies are maintained here.
 - [x] **The Linked.Archi IRI layout, part 4** (DD-41) — done (2026-11-18): a merge follows a namespace move, la-gram asks before moving a model saved to Git and keeps it bound, `la-gram-git check` reports the layout. Parts 1–4 done 2026-11-18, see the change log. `.agents/tasks/iri-layout/`.
 - [x] **la-gram follows a namespace move made on the other side of a merge** — recorded (2026-11-18), done (2026-11-19): *Pull from Git*, *Merge with the newer version*, *Update from main…* and *Open this version* (after a second question) move the open model to the IRI the other version has it under, its session, binding and History tab with it; automatic checks and auto-commit stop and say that Pull follows (Req 18.28; key design decision 34). See the change log.
@@ -625,6 +622,47 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-11-30 — Changes made together, validated once
+
+- **Fixed** (Req 6.3): validating at once (`validationDelayMs: 0`), every change to the store asked for a validation
+  of its own since validation follows every change to the model (earlier today) — nine for five viewpoints chosen
+  in a row, a thousand for 500 elements made. The changes made together are now validated once, right after them.
+  *create-app.test* (fails without the fix). *opens a large diagram under the loader* is given 60 s: see *Queued
+  next*.
+
+### 2026-11-30 — The collaboration server's snapshot in TriG
+
+- **A room's snapshot is TriG, as la-gram writes the model** (Req 9.9; key design decision 69). Beside a room's
+  N-Triples, the server wrote a Turtle copy, with prefixes of its own. It now writes `<room>.trig` with the kernel's
+  `ModelIO`: the model's graphs, the prefixes of the metamodels it declares — what *File › Save* writes once the
+  model is opened, byte for byte, so a snapshot kept in Git passes `la-gram-git check`. Over HTTP,
+  `/rooms/<room>.trig` too; `/rooms/<room>.ttl` stays, as la-gram writes Turtle; a room that does not exist is an
+  empty text. A `<room>.ttl` an earlier server wrote is no longer written.
+- **The server runs the kernel's TypeScript**, with nothing built first: `server/typescript-hooks.mjs` transpiles a
+  `.ts` module with la-gram's TypeScript and compiler options (`module.registerHooks`, else `module.register`).
+  It needs la-gram's development dependencies, as `npm ci` installs them. Its own Turtle writer and prefix table
+  are gone.
+- *room-snapshot.test* (TriG and Turtle as `la-gram-git` writes them; a converted model's folders and former IRI in
+  their graphs; an empty room), *workbench.spec* (the server's files, `.trig` and `.ttl` over HTTP). Docs:
+  *Collaboration server*.
+
+### 2026-11-30 — The DD-15 graphs as the converters fill them
+
+- **The model graph is the curated model** (Req 5.10; the kernel's KReq 7.2, KD-24). Saved as TriG, N-Quads or
+  JSON-LD, a model's folders, their list entries and the folder each concept is in go into `{ns}graph/model` with the
+  model resource, as meta's DD-15 says and the converters write them; they went into `{ns}graph/semantic`. What
+  replaced what — `dcterms:replaces`, `dcterms:isReplacedBy`, a former IRI's `owl:sameAs` — goes into
+  `{ns}graph/provenance`. A model's own `owl:sameAs`, and a `dcterms:isPartOf` something not a folder, stay in the
+  semantic graph. A converted model opened and saved keeps every statement in its graph: of a converted model of
+  527 724 triples, 50 933 statements of folders and 3 of an alias were written elsewhere before.
+- The RDF panel partitions a view's or a selection's statements as the whole model would be partitioned
+  (`storePartitionContext`).
+- A TriG file saved before with folders in it differs from how la-gram writes it now: `la-gram-git check` says so,
+  and `la-gram-git fix` rewrites it. The graph names and the statements are the same.
+- Kernel `0.1.5` repacked, still unpublished: SHA-256 `efdcd00e…`, with the kernel's fix for loading a large batch
+  at once (KD-25) beside this change. *converter-models.test* (on the converter's
+  fixture: each statement in its graph; 59 were elsewhere with the kernel before); the kernel's *model-io.test*
+
 ### 2026-11-30 — TriG wherever no format is named; the packages' npm scope
 
 - **TriG by default** (Req 5.9, 9.8, 18.6; key design decision 37). *File › Save* wrote TriG, but *Save to Git…*
@@ -641,8 +679,8 @@ Agreed order; relationship visuals come first.
 - **Compared with a converter's TriG.** A model of 527 724 triples written by the ArchiMate converter, opened and
   saved: the same four graphs (`{ns}graph/model`, `semantic`, `views`, `provenance`), nothing in the default
   graph, every triple kept; elements, relationships and views in `semantic`, the geometry in `views`, the run and
-  its agents in `provenance`, on both sides. The model graph differs: see *Queued next*, *The DD-15 graphs as the
-  converters write them*. A converter's numbers are written back as Oxigraph keeps them, the same values: a
+  its agents in `provenance`, on both sides. The model graph differed: see the entry above, *The DD-15 graphs as
+  the converters fill them*. A converter's numbers are written back as Oxigraph keeps them, the same values: a
   double without its `.0`, and the folders' list positions, which the converters write as `xsd:int`, as
   `xsd:integer`.
 

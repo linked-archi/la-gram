@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Dialog, Page } from 'playwright';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startStaticServer, type StaticServer } from './static-server.js';
@@ -3229,20 +3229,28 @@ describe('collaboration: two pages, one room', () => {
     );
   });
 
-  it('the server persists the room as N-Triples and Turtle', async () => {
+  it('the server persists the room as N-Triples and TriG, in the model\'s graphs (Req 9.9)', async () => {
     await until(async () => {
       try {
-        return (await readFile(path.join(dataDir, 'e2e.ttl'), 'utf8')).includes('Customer');
+        return (await readFile(path.join(dataDir, 'e2e.trig'), 'utf8')).includes('Customer');
       } catch {
         return false;
       }
     }, 'the persisted room', 20_000);
     const nt = await readFile(path.join(dataDir, 'e2e.nt'), 'utf8');
     expect(nt).toContain('<https://meta.linked.archi/core#inModel>');
-    const response = await fetch(`http://localhost:${port}/rooms/e2e.ttl`);
+    const trig = await readFile(path.join(dataDir, 'e2e.trig'), 'utf8');
+    expect(trig).toMatch(/^\S*:semantic \{$/m);
+    expect((await readdir(dataDir)).sort()).toEqual(['e2e.nt', 'e2e.trig']);
+    const response = await fetch(`http://localhost:${port}/rooms/e2e.trig`);
+    expect(response.headers.get('content-type')).toContain('application/trig');
     expect(await response.text()).toContain('Customer');
+    // Turtle still, on request.
+    const turtle = await fetch(`http://localhost:${port}/rooms/e2e.ttl`);
+    expect(turtle.headers.get('content-type')).toContain('text/turtle');
+    expect(await turtle.text()).toContain('Customer');
     await sessions.at(-1)!.screenshot('workbench-collab-B');
-    findings.push('collab server persistence + HTTP /rooms/e2e.ttl: ok');
+    findings.push('collab server persistence + HTTP /rooms/e2e.trig: ok');
   });
 });
 

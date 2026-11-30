@@ -39,7 +39,7 @@ graph TB
         Store["ObservableRdfStore, the model graph also in n3 → Oxigraph (WASM)<br/>default graph = model · named graphs = metamodels"]
         Collab["collab/ — RdfYjsBinding + awareness"]
     end
-    Server["server/collab-server.mjs<br/>Hocuspocus · rooms as .nt/.ttl · HTTP /rooms"]
+    Server["server/collab-server.mjs<br/>Hocuspocus · rooms as .nt/.trig · HTTP /rooms"]
     Meta["meta.linked.archi<br/>(and bundled copies under assets/)"]
 
     UI --> Mount --> Core --> Store
@@ -157,10 +157,15 @@ swapped without touching the model and lets files contain only the model. At
 rest, formats that carry graphs use DD-15:
 
 ```
-{ns}graph/model       the arch:Model resource
+{ns}graph/model       the curated model: the arch:Model resource, the folders, their list entries,
+                      each concept's place in a folder
 {ns}graph/semantic    elements, relationships, views, membership
 {ns}graph/views       arch-vis geometry only
+{ns}graph/provenance  PROV-O: editing activities, a converter's run; what replaced what
 ```
+
+Each graph holds what the converters put in it (the kernel's KD-24): a
+converted model opened and saved keeps every statement in its graph.
 
 With `{ns}` = `{base}{notation}/{modelId}/`, these are exactly DD-15's graph
 IRIs. (The model resource itself is `{ns}model` rather than DD-15's
@@ -4503,6 +4508,20 @@ dialog; the modules' section).
     choices kept before, entries hidden, read as they were. An allow-list, not a list of what to hide: an entry the
     catalogue gains later is not offered until asked for. A test checks each IRI against the bundled catalogue, so a
     renamed entry fails there rather than quietly leaving the menu. Decision confirmed on 2026-11-30.
+69. **The collaboration server writes a room as la-gram writes a model** (Req 9.9; 2026-11-30). Beside a room's
+    N-Triples, which stay the room, its snapshot is TriG written by the kernel's `ModelIO`
+    (`src/collab/room-snapshot.ts`, `RoomWriter`): the model's graphs as the converters fill them (the kernel's
+    KD-24), with the prefixes of the core documents and the metamodels the model declares, loaded from the bundled
+    assets. It is what *File › Save* writes once the model is opened, so `la-gram-git check` finds a snapshot kept
+    in Git as la-gram writes it. It was Turtle, written by the server with a prefix table of its own, and could not
+    have the graphs without the kernel's partition. The kernel is TypeScript, as its package ships it, and Node
+    strips no types inside `node_modules`: the server registers module hooks (`server/typescript-hooks.mjs`) that
+    transpile a `.ts` module with la-gram's TypeScript and compiler options, and find `./x.ts` for an import of
+    `./x.js` — `module.registerHooks` where Node has it (22.15 and later), else `module.register`. So nothing is
+    built first and the server is run as before, from a checkout after `npm ci`; a copy of the partition in the
+    server would drift from the kernel's, and a build of the server would change how it is run. Each snapshot
+    loads the room into an Oxigraph store kept for its set of metamodels, which are loaded once. Decision
+    confirmed on 2026-11-30.
 
 ## Running
 

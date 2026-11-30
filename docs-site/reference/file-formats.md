@@ -118,15 +118,16 @@ the model's namespace `{ns}`:
 
 | Graph | Holds |
 |---|---|
-| `{ns}graph/model` | the `arch:Model` resource: its name, namespace and the metamodels it conforms to |
+| `{ns}graph/model` | the curated model: the `arch:Model` resource — its name, namespace and the metamodels it conforms to — the folders, their list entries and the folder each concept is in |
 | `{ns}graph/semantic` | the elements, the relationships, the views and what each view shows |
 | `{ns}graph/views` | the geometry: nodes, links and their bounds, which can be dropped on its own |
-| `{ns}graph/provenance` | how the model came to be: every `prov:` statement, and what a PROV class types — la-gram's editing activities, la-gram itself and the people ([Last changed](../guide/properties.md#last-changed)), a converter's run and source, a derivation's activity |
+| `{ns}graph/provenance` | how the model came to be: every `prov:` statement, and what a PROV class types — la-gram's editing activities, la-gram itself and the people ([Last changed](../guide/properties.md#last-changed)), a converter's run and source, a derivation's activity — and what replaced what: `dcterms:replaces`, `dcterms:isReplacedBy`, and a former IRI's `owl:sameAs` |
 
 - Turtle, N-Triples and RDF/XML cannot name graphs, so they hold the four together. `arch:inModel` on
   every concept keeps membership clear there.
 - **On opening**, every statement goes into one graph, whichever graph it came in; the graphs are made
-  again on saving.
+  again on saving. Each statement is put where the Linked.Archi converters put it, so a converted model
+  opened and saved keeps every statement in its graph.
 
 The example model in TriG, abridged to one resource in each graph:
 

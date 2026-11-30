@@ -2666,7 +2666,8 @@ describe('the workbench', () => {
       for (const iri of made) els.deleteElement(iri);
       app.components.eventBus.emit('model-changed', { origin: 'test' });
     }
-  });
+    // Making 500 elements, each validated, takes 15–19 s alone and more beside the other test files.
+  }, 60_000);
 
   it('deletes an element from the model through the tree, after confirming', async () => {
     const el = contents().elements.find((e) => e.label === 'Web Shop')!;

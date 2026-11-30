@@ -205,6 +205,8 @@ export class App {
   /** The shapes split for validation: what SHACL checks, what the relationship tables check. */
   private relationshipCheckCache: { shapes: Quad[]; split: TableShapes; tables: TablePermissions; closure: TypeClosure } | null = null;
   private validationTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Whether a validation of the changes made in this turn is queued (validating at once). */
+  private validationQueued = false;
   private readonly validationDelayMs: number;
   private presentationContext: string | undefined;
   /** Whether the model changed since it was last opened or saved. */
@@ -269,9 +271,16 @@ export class App {
         this.validation.apply(encodeQuads(change.added), encodeQuads(change.removed));
         // Whatever changed the model is validated (Req 6.3) — a viewpoint chosen, a view renamed — not only what an
         // event announces: a viewpoint chosen once left its view's warning until the next element edit. Outside the
-        // store's telling of the change, even when validating at once.
+        // store's telling of the change, even when validating at once — and then once for the changes made together:
+        // making 500 elements in one go asked for a thousand validations.
         if (this.validationDelayMs > 0) this.scheduleValidation();
-        else queueMicrotask(() => this.scheduleValidation());
+        else if (!this.validationQueued) {
+          this.validationQueued = true;
+          queueMicrotask(() => {
+            this.validationQueued = false;
+            this.scheduleValidation();
+          });
+        }
       }
     });
     this.validationFollowsStore = true;

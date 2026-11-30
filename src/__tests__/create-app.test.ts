@@ -129,6 +129,20 @@ describe('createApp', () => {
     expect(noViewpoint()).toEqual([]);
   }, 60_000);
 
+  it('changes made together are validated once, at once (Req 6.3)', async () => {
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 0, validation: 'inline' });
+    const { viewIri } = app.newModel('Together');
+    await Promise.resolve();
+    let validations = 0;
+    app.components.eventBus.on('validation-updated', () => validations++);
+    // Changes that announce no event: only the store tells of them.
+    const viewpoints = app.components.viewpointManager.getViewpoints();
+    for (const viewpoint of viewpoints.slice(0, 5)) app.session.setViewpoint(viewIri, viewpoint.iri);
+    expect(validations).toBe(0);
+    await Promise.resolve();
+    expect(validations).toBe(1);
+  }, 60_000);
+
   it('emits metamodel-loaded once the UI has had a chance to subscribe', async () => {
     const app = await createApp();
 

@@ -80,9 +80,10 @@ src/
   import-export/          ArchiMate exchange import, SVG/PNG, legacy TTL adapter
   ui/                     shell, mount-ui, dialogs, panels/, canvas/, views/
   __tests__/kernel/        retained app-dependent kernel integration tests
-  collab/                 Y.Doc binding, collaboration start-up
+  collab/                 Y.Doc binding, collaboration start-up, a room's snapshot (the server's)
   platform/               web vs. Electron file access
 server/collab-server.mjs  Hocuspocus server with RDF persistence
+server/typescript-hooks.mjs  lets the server run the kernel's TypeScript (key design decision 69)
 vendor/                   pinned kernel archive, installed by npm
 node_modules/@linked.archi/kernel/
   src/rdf-engine/          store, IRIs, serialization and validation
