@@ -8,13 +8,16 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { customPropertiesOf, customPropertyIri } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
   ARCHIMATE_NS,
   applyExchangeModel,
   exchangeRelationshipTypeIri,
   exchangeTypeIri,
+  folderSlug,
   parseArchiMateExchange,
+  type ExchangeFolder,
 } from '../archimate-importer.js';
 import { DataFactory, Parser } from 'n3';
 import { readFileSync } from 'node:fs';
@@ -182,6 +185,177 @@ describe('parseArchiMateExchange', () => {
   });
 });
 
+const converterFixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
+
+/** The namespace `archimate-folders.trig` was converted into (`--base https://example.org/la/ --model-id folders`). */
+const FOLDERS_NS = 'https://example.org/la/model/folders/';
+
+/** `archimate-folders.xml` imported into a store of its own, as the converter's model: the proprietary type unknown. */
+function importFolders(): { store: OxigraphRdfStore; report: ReturnType<typeof applyExchangeModel> } {
+  const store = new OxigraphRdfStore();
+  const report = applyExchangeModel(parseArchiMateExchange(converterFixture('archimate-folders.xml')), {
+    store,
+    elements: new OxigraphElementManager(store),
+    relationships: new OxigraphRelationshipManager(store),
+    views: new OxigraphViewManager(store),
+    modelIri: `${FOLDERS_NS}model`,
+    modelNamespace: FOLDERS_NS,
+    knownClass: (iri) => !iri.endsWith('SomethingProprietary'),
+  });
+  return { store, report };
+}
+
+describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
+  /** Each folder as `[id, name, members, folders]`. */
+  const outline = (folders: readonly ExchangeFolder[] = []): unknown[] =>
+    folders.map((f) => [f.id, f.name, f.members, outline(f.folders)]);
+
+  it('reads each item with a label as a folder, nested, named by its first label, with what its items name in order', () => {
+    expect(outline(parseArchiMateExchange(converterFixture('archimate-folders.xml')).folders)).toEqual([
+      [
+        'business',
+        'Business',
+        ['id-service'],
+        [
+          ['business--actors-roles', 'Actors & Roles', ['id-actor', 'id-role', 'id-actor'], []],
+          ['business--processes', 'Processes', [], [['business--processes--checkout-2026', 'Checkout (2026)', ['id-process'], []]]],
+          ['business--empty', 'Empty', [], []],
+        ],
+      ],
+      ['application', 'Application', ['id-app', 'id-x', 'id-data'], []],
+      ['technology-physical', 'Technology & Physical', ['id-node'], []],
+      ['motivation', 'Motivation', ['id-goal'], []],
+      // Two folders of one name side by side: two here, one id.
+      ['other', 'Other', [], [['other--misc', 'Misc', ['id-data'], []], ['other--misc', 'Misc', ['id-goal'], []]]],
+      ['relations', 'Relations', ['id-r1', 'id-r2', 'id-r3'], [['relations--access', 'Access', ['id-r4'], []]]],
+      ['views', 'Views', ['id-v1'], [['views--detail-views', 'Detail views', ['id-v2'], []]]],
+      // The item with an empty label is no folder, nor is anything in it; the member at the top is in none.
+    ]);
+  });
+
+  it('reads ArchiMate 2.1’s `organization` and `identifierref`, and ignores what is inside an item that names something', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate" identifier="m">
+  <elements><element identifier="e1" xsi:type="BusinessActor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><label>A</label></element></elements>
+  <organization>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item identifierref=" e1 "><item><label>Not a folder</label></item></item>
+    </item>
+    <item><item><label>Inside an item with no label</label><item identifierref="e1"/></item></item>
+  </organization>
+</model>`;
+    expect(outline(parseArchiMateExchange(xml).folders)).toEqual([['business', 'Business', ['e1'], []]]);
+  });
+
+  it('has no folders for a file without them', () => {
+    expect(parseArchiMateExchange(EXCHANGE).folders).toBeUndefined();
+  });
+
+  it('names a folder as the converter does: in lower case, each run of anything but a–z and 0–9 a dash, none at an end', () => {
+    expect(folderSlug('Technology & Physical')).toBe('technology-physical');
+    expect(folderSlug('  Checkout (2026) ')).toBe('checkout-2026');
+    expect(folderSlug('Geschäft')).toBe('gesch-ft');
+    expect(folderSlug('--Views--')).toBe('views');
+    expect(folderSlug('Бизнес')).toBe('');
+  });
+});
+
+describe('applyExchangeModel and the file’s folders (AX-10)', () => {
+  const SCHEMA = NAMESPACES.schema;
+  const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+  /** A folder's entries as `position member`, the member after the namespace. */
+  const entriesOf = (store: OxigraphRdfStore, folder: string) =>
+    store
+      .getQuads(nn(FOLDERS_NS + folder), nn(SCHEMA + 'itemListElement'), null)
+      .map((q) => {
+        const entry = q.object as NamedNode;
+        const at = store.getQuads(entry, nn(SCHEMA + 'position'), null)[0]!.object;
+        const item = store.getQuads(entry, nn(SCHEMA + 'item'), null)[0]!.object.value;
+        expect(entry.value).toBe(folderEntryIri(FOLDERS_NS + folder, item));
+        expect((at as { datatype: { value: string } }).datatype.value).toBe(NAMESPACES.xsd + 'integer');
+        return `${at.value} ${item.slice(FOLDERS_NS.length)}`;
+      })
+      .sort();
+  const folderOf = (store: OxigraphRdfStore, member: string) =>
+    store.getQuads(nn(FOLDERS_NS + member), nn(IS_PART_OF), null).map((q) => q.object.value.slice(FOLDERS_NS.length));
+
+  it('writes each folder with its name and its path as plain text, in the folder it is in or the model', () => {
+    const { store, report } = importFolders();
+    try {
+      expect(report.folderCount).toBe(14);
+      const folder = nn(`${FOLDERS_NS}folder/business--processes--checkout-2026`);
+      const said = Object.fromEntries(
+        store.getQuads(folder, null, null).filter((q) => q.predicate.value !== SCHEMA + 'itemListElement').map((q) => [q.predicate.value, q.object]),
+      );
+      expect(Object.keys(said).sort()).toEqual(
+        [NAMESPACES.rdf + 'type', SCHEMA + 'name', NAMESPACES.skos + 'notation', IS_PART_OF].sort(),
+      );
+      expect(said[NAMESPACES.rdf + 'type']!.value).toBe(NAMESPACES.arch + 'Folder');
+      expect(said[SCHEMA + 'name']).toMatchObject({ termType: 'Literal', value: 'Checkout (2026)', language: '' });
+      expect(said[NAMESPACES.skos + 'notation']).toMatchObject({ value: 'business--processes--checkout-2026', language: '' });
+      expect(said[IS_PART_OF]!.value).toBe(`${FOLDERS_NS}folder/business--processes`);
+      expect(folderOf(store, 'folder/business')).toEqual(['model']);
+      // In the store's default graph, as all model data: the graph it is saved in is the model's (KD-24).
+      expect(store.getQuads(folder, null, null).every((q) => q.graph.termType === 'DefaultGraph')).toBe(true);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('lists what a folder holds from 1, its folders first, each once at its first place; nothing in an empty folder', () => {
+    const { store } = importFolders();
+    try {
+      expect(entriesOf(store, 'folder/business')).toEqual([
+        '1 folder/business--actors-roles',
+        '2 folder/business--processes',
+        '3 folder/business--empty',
+        '4 element/id-service',
+      ]);
+      expect(entriesOf(store, 'folder/business--actors-roles')).toEqual(['1 element/id-actor', '2 element/id-role']);
+      expect(entriesOf(store, 'folder/relations')).toEqual([
+        '1 folder/relations--access',
+        '2 relationship/id-r1',
+        '3 relationship/id-r2',
+        '4 relationship/id-r3',
+      ]);
+      expect(entriesOf(store, 'folder/views')).toEqual(['1 folder/views--detail-views', '2 view/id-v1']);
+      expect(entriesOf(store, 'folder/business--empty')).toEqual([]);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('puts each concept and view in the last folder that names it, listed in each; two folders named alike are one', () => {
+    const { store } = importFolders();
+    try {
+      expect(entriesOf(store, 'folder/application')).toContain('3 element/id-data');
+      expect(entriesOf(store, 'folder/other--misc')).toEqual(['1 element/id-data', '1 element/id-goal']);
+      expect(folderOf(store, 'element/id-data')).toEqual(['folder/other--misc']);
+      expect(folderOf(store, 'element/id-goal')).toEqual(['folder/other--misc']);
+      expect(store.getQuads(nn(`${FOLDERS_NS}folder/other--misc`), nn(SCHEMA + 'name'), null).map((q) => q.object.value)).toEqual(['Misc']);
+      expect(folderOf(store, 'relationship/id-r4')).toEqual(['folder/relations--access']);
+      expect(folderOf(store, 'view/id-v2')).toEqual(['folder/views--detail-views']);
+      // The member at the top of the file's folders is in the folder that names it, not at the top.
+      expect(folderOf(store, 'element/id-node')).toEqual(['folder/technology-physical']);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('lists nothing it did not import, and keeps the place of what it left out', () => {
+    const { store, report } = importFolders();
+    try {
+      expect(report.unrecognizedTypes).toEqual(['SomethingProprietary']);
+      expect(entriesOf(store, 'folder/application')).toEqual(['1 element/id-app', '3 element/id-data']);
+      expect(store.getQuads(nn(`${FOLDERS_NS}element/id-x`), null, null)).toEqual([]);
+      expect(store.getQuads(null, null, nn(`${FOLDERS_NS}element/id-x`))).toEqual([]);
+    } finally {
+      store.dispose();
+    }
+  });
+});
+
 describe('applyExchangeModel and the ArchiMate converter', () => {
   it('gives an exchange file’s properties the pairs the converter gives them — the same IRIs, saying the same', async () => {
     const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
@@ -210,6 +384,44 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       expect(pairsIn(imported.getQuads(null, null, null))).toEqual(converted);
     } finally {
       imported.dispose();
+    }
+  });
+
+  it('writes an exchange file’s folders as the converter writes them — the same IRIs, saying the same (AX-10)', () => {
+    const RDF_TYPE = NAMESPACES.rdf + 'type';
+    const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+    // Every statement about a folder or one of its entries, and every concept's and view's place in a folder. The
+    // converter writes a position as an `xsd:int`, which la-gram's store, Oxigraph, reads as the `xsd:integer` it is,
+    // and which la-gram writes.
+    const foldersIn = (quads: readonly Quad[]) => {
+      const folders = new Set(quads.filter((q) => q.predicate.value === RDF_TYPE && q.object.value === NAMESPACES.arch + 'Folder').map((q) => q.subject.value));
+      const entries = new Set(
+        quads.filter((q) => folders.has(q.subject.value) && q.predicate.value === NAMESPACES.schema + 'itemListElement').map((q) => q.object.value),
+      );
+      const term = (t: Quad['object']) => {
+        if (t.termType !== 'Literal') return `<${t.value}>`;
+        const datatype = t.datatype.value === NAMESPACES.xsd + 'int' ? NAMESPACES.xsd + 'integer' : t.datatype.value;
+        return t.language ? `"${t.value}"@${t.language}` : `"${t.value}"^^<${datatype}>`;
+      };
+      return quads
+        .filter((q) => folders.has(q.subject.value) || entries.has(q.subject.value) || (q.predicate.value === IS_PART_OF && folders.has(q.object.value)))
+        .map((q) => `<${q.subject.value}> <${q.predicate.value}> ${term(q.object)}`)
+        .sort();
+    };
+    const converted = foldersIn(new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-folders.trig')) as unknown as Quad[]);
+    // 14 folders of 4 statements, 24 entries of 4, and 15 concepts and views in a folder.
+    expect(converted).toHaveLength(167);
+    // What la-gram leaves out: the element of a type the ontology lacks, which it does not import, and its entry.
+    const proprietary = `${FOLDERS_NS}element/id-x`;
+    const left = [`<${proprietary}>`, `<${folderEntryIri(`${FOLDERS_NS}folder/application`, proprietary)}>`];
+    const expected = converted.filter((line) => !left.some((iri) => line.includes(iri)));
+    expect(converted.length - expected.length).toBe(5);
+
+    const { store } = importFolders();
+    try {
+      expect(foldersIn(store.getQuads(null, null, null))).toEqual(expected);
+    } finally {
+      store.dispose();
     }
   });
 

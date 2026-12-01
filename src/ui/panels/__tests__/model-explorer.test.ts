@@ -906,6 +906,42 @@ describe('<model-explorer>', () => {
       expect(remembered.get('la-gram:explorer-follow-selection')).toBe('on');
     });
 
+    it('marks every concept selected together, unfolding around each while it follows the selection; off, where in sight (Req 10.6)', async () => {
+      const el = await mount(withFolders);
+      const [a, b, c, view] = [`${M}/element/a`, `${M}/element/b`, `${M}/element/c`, `${M}/view/2`];
+      const selected = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>('.row.selected')].map((r) => r.dataset.iri).sort();
+      // a in Applications, c in Business ▸ Actors, both folded; the view at the top of Views.
+      el.showSelected(a, [a, c, view]);
+      await el.updateComplete;
+      expect(selected()).toEqual([a, c, view].sort());
+      expect(el.selectedIri).toBe(a);
+      // As several selected in the tree: right-clicked among them, the menu is for those of its group.
+      row(el, c).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }));
+      await el.updateComplete;
+      expect([...el.shadowRoot!.querySelectorAll('.menu button')].map((button) => button.textContent?.trim())).toEqual([
+        'Copy 2 elements',
+        'Move 2 elements to folder…',
+      ]);
+      expect(el.selectedConcepts().sort()).toEqual([a, c].sort());
+
+      // Off: folded, they stay folded; a row in sight is marked when unfolded by hand.
+      const follow = el.shadowRoot!.querySelector<HTMLButtonElement>('.follow')!;
+      folderRow(el, 'Applications')!.click();
+      folderRow(el, 'Business')!.click();
+      follow.click();
+      await el.updateComplete;
+      el.showSelected(b, [b, c]);
+      await el.updateComplete;
+      expect(selected()).toEqual([]);
+      folderRow(el, 'Applications')!.click();
+      await el.updateComplete;
+      expect(selected()).toEqual([b]);
+      // On again: every one of them in sight.
+      follow.click();
+      await el.updateComplete;
+      expect(selected()).toEqual([b, c].sort());
+    });
+
     it('starts as last switched in this browser', async () => {
       remembered.set('la-gram:explorer-follow-selection', 'off');
       const el = await mount();

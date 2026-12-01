@@ -52,8 +52,8 @@ elsewhere:
 
 | Value | Selecting on the canvas, in a catalog, or from the Graph or Validation tab |
 |---|---|
-| **On** (pressed) | unfolds the folders around the concept, and scrolls to its row |
-| *Off* | marks its row when it is in sight; nothing unfolds or scrolls |
+| **On** (pressed) | marks the concept — each of them, when several are selected on the canvas — unfolds the folders around it, and scrolls to the first |
+| *Off* | marks each row when it is in sight; nothing unfolds or scrolls |
 
 **On** is the default; the choice is remembered in this browser. Switched on, the tree shows at once what
 is selected. Either way, *Show in model tree* on the canvas's right-click menu shows the concept in the
@@ -63,6 +63,8 @@ elsewhere: see [Move to folder](#move-to-folder).
 1. Click the crosshair in the tree's header: it is no longer pressed.
 2. Fold *Elements*, and click "Payments" on the diagram: the tree stays as it is.
 3. Click the crosshair again: *Elements* unfolds, with "Payments" selected.
+4. ++shift++-click "Customer" on the diagram: "Payments" and "Customer" are both selected in the tree, and
+   right-clicking either there offers *Copy 2 elements*.
 
 ## Folders or types {#folders-or-types}
 
@@ -74,9 +76,10 @@ elsewhere: see [Move to folder](#move-to-folder).
 | *Types* | by type only, the folders left out |
 
 **Folders** is the default, remembered in this browser. A model without folders is shown by type, and
-*Folders* is greyed out until it has one. A model converted from Archi, or another tool that keeps
-folders, opens in its folders. To keep an Archi model's folders, export it from Archi with
-`--xmlexchange.exportFolders` before converting it: without that option, Archi's exchange file has none.
+*Folders* is greyed out until it has one. A model imported from an ArchiMate exchange file
+([its folders](files.md#folders)), or converted from Archi or another tool that keeps folders, opens in
+its folders. To keep an Archi model's folders, export it from Archi with `--xmlexchange.exportFolders`
+before importing or converting it: without that option, Archi's exchange file has none.
 
 1. Open a model with folders.
 2. Click *Types* in the tree's header: the same concepts, by type.
@@ -181,7 +184,7 @@ Right-click a row for its menu.
 | a view | *Open*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Select on canvas* (when the open diagram references it), *Reference in the open view* (while another view, a diagram, is open), *Rename…*, *Set viewpoint…*, *Duplicate*, *Move to folder…*, *Delete view (keeps its elements)* |
 | an element | *Select on canvas* (when the open view shows it) or *Add to current view*, *Rename…*, *Copy*, *Move to folder…*, *Delete from model…* |
 | a relationship | *Select on canvas* or *Add to current view*, *Confirm — state it in the model* (a potential derivation), *Show source*, *Show target*, *Rename…*, *Copy*, *Move to folder…*, *Delete from model…* |
-| one of several selected | *Copy 2 elements* (or relationships), and *Move 2 elements to folder…* when the model has folders |
+| one of several selected, in the tree or on the canvas | *Copy 2 elements* (or relationships), and *Move 2 elements to folder…* when the model has folders |
 
 *Copy* copies elements and relationships to paste into a diagram — with, from several elements, the
 relationships between them — and la-gram says *Copied 2 elements: paste into a diagram to place them.*;

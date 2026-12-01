@@ -1123,6 +1123,19 @@ route's first and last points; the converters' `LineEnds.kt` is the same rule
 (their `--emit-line-ends`), checked by one file both read
 (`fixtures/converters/archimate-line-ends.xml` and its conversion).
 
+**An exchange file's folders** (`archimate-importer.ts`, Req 13.10; key design decision 72). `parseArchiMateExchange`
+reads `<organizations>` into `ExchangeFolder`s as the converter's `ExchangeParser.parseFolders` does: an item with an
+`identifierRef` is a member of the folder it is in, an item with a label a folder, its id its labels from the top
+folder down (`folderSlug`) joined with `--`. `applyExchangeModel` writes them last, once every concept and view has
+its IRI (`writeFolders`), as the converter's `LinkedArchiEmitter` does: the folder's four statements; its entries,
+subfolders first, then its members, each once, a position counted for every member the converter resolves —
+`element/`, `relationship/` or `view/` by which the file has, else `element/` — and an entry written for those the
+import wrote, named by the kernel's `folderEntryIri`; each imported member's `dcterms:isPartOf` its last folder, in
+the file's order. All of it is model data, in the default graph, and saved in the model graph (the kernel's KD-24).
+*archimate-importer.test* imports `fixtures/converters/archimate-folders.xml` — one case of each — and compares its
+167 folder statements with the converter's output for it, less the five about the element of a type the ontology
+lacks; *exchange-folders.test* opens both in the app and compares the model trees.
+
 The model tree reads the model once after the events of one task (opening a
 model fires several), in one pass for each concept's types, names and ends;
 another active view only re-marks the tree it has (Task 22). What it reads is
@@ -1241,9 +1254,13 @@ several of a kind (elements, or relationships) and the model has folders
 (`canMoveToFolder`), and its menu is then *Move N elements to folder…* alone,
 handed to the host (`move-to-folder`), which moves the selected of that kind.
 
-**Following the selection** (Req 10.6, 10.22; key design decision 70). `selectConcept` hands a concept selected
-elsewhere to the explorer's `showSelected`, which calls `revealIri` while *Follow the selection* is on, and otherwise
-only sets `selectedIri`: the row is marked where it is rendered, and nothing unfolds or scrolls. The switch is the
+**Following the selection** (Req 10.6, 10.22; key design decision 70). `selectConcept` hands what is selected
+elsewhere to the explorer's `showSelected(iri, together)`: on the canvas, the first concept and the others selected
+with it (`onCanvasSelection`'s concepts, the same the Properties tab is given, a reference as its view). It makes
+them the tree's own selection (`_selection`, the first `selectedIri`), as Ctrl/Cmd-click does, so the right-click
+menu and Ctrl/⌘+C are for them too. While *Follow the selection* is on, `_unfoldTo` unfolds the rows around each —
+in one pass over the tree, stopping once each is found — and the first is scrolled to; otherwise nothing unfolds or
+scrolls, and each row is marked where it is rendered. The switch is the
 explorer's state, kept in `localStorage` (`la-gram:explorer-follow-selection`, `on` or `off`) inside `try`/`catch`, as
 the grouping is; switched on, it reveals `selectedIri`. The host's `moveInto` reveals nothing, the switch on or off:
 from *Move to folder…* — the tree's menu or the canvas's — it calls `showMoved(kind, folderIri)`, which flashes the
@@ -3661,7 +3678,7 @@ dialog; the modules' section).
     keeps a tool's own organisation. la-gram shows it, and makes and changes
     it as the converters write it — but states a membership from the member's
     end only, `dcterms:isPartOf`: the folder's end, `schema:itemListElement`,
-    takes a list entry, a blank node, which la-gram writes into no model, and
+    takes a list entry, named as the converters name it (`folderEntryIri`), and
     a position, which nothing it shows uses.
     The converters also give each folder entry a `schema:position`, but that is
     the order the source file lists them in — for an Archi model, the order the
@@ -4589,6 +4606,15 @@ dialog; the modules' section).
     canvas does. The icons are read through the canvas's and the Graph tab's lookup, so a type the palette does not
     list keeps its notation's look, and kept per type and per version of the notation: the tree draws every row again
     at each selection (key decision 67). Decision confirmed on 2026-11-30.
+72. **An exchange file's folders are written as the converter writes them** (Req 13.10; `.agents/tasks/archimate-exchange/`,
+    AX-DD-4; 2026-12-01). The same file imported and converted gives the same folder statements, so a model can come
+    in either way, and the two be compared and merged with no difference but what one of them changed. That holds
+    to the converter's choices, odd ones too: a folder's IRI is its path of labels in lower case, so two folders of
+    one name side by side are one (each listing its members from position 1) and a label with no letter a–z or digit
+    adds nothing to the path (*Бизнес* at the top is `{ns}folder/`); positions are counted for members la-gram does
+    not import, so that the entries both write are the same. Changing those is the converter's change first, then
+    this one. The folder's name and path are plain text, as the converter writes them, where la-gram's own folders
+    have a language. Decision confirmed on 2026-12-01.
 
 ## Running
 

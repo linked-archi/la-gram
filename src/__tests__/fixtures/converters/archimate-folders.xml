@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Folders, one case of each, for la-gram's import and the ArchiMate converter (archimate-folders.trig is its
+  conversion): folders three deep; a member listed twice in one folder; a member in two folders; a folder holding
+  folders and members, the members listed before a folder in the file; an empty folder; two folders of one name side
+  by side; labels with punctuation, and a second label in another language; relationships and views in folders; an
+  element of a type no ontology defines; an item with an empty label and what is in it; a member at the top.
+-->
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       identifier="id-folders">
+  <name xml:lang="en">Folders</name>
+  <elements>
+    <element identifier="id-actor" xsi:type="BusinessActor"><name xml:lang="en">Customer</name></element>
+    <element identifier="id-role" xsi:type="BusinessRole"><name xml:lang="en">Buyer</name></element>
+    <element identifier="id-process" xsi:type="BusinessProcess"><name xml:lang="en">Checkout</name></element>
+    <element identifier="id-service" xsi:type="BusinessService"><name xml:lang="en">Payment</name></element>
+    <element identifier="id-app" xsi:type="ApplicationComponent"><name xml:lang="en">Payment Gateway</name></element>
+    <element identifier="id-x" xsi:type="SomethingProprietary"><name xml:lang="en">Proprietary</name></element>
+    <element identifier="id-data" xsi:type="DataObject"><name xml:lang="en">Order</name></element>
+    <element identifier="id-node" xsi:type="Node"><name xml:lang="en">Cluster</name></element>
+    <element identifier="id-goal" xsi:type="Goal"><name xml:lang="en">Grow sales</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-r1" xsi:type="Assignment" source="id-actor" target="id-role"/>
+    <relationship identifier="id-r2" xsi:type="Serving" source="id-service" target="id-actor"/>
+    <relationship identifier="id-r3" xsi:type="Realization" source="id-process" target="id-service"/>
+    <relationship identifier="id-r4" xsi:type="Access" source="id-app" target="id-data" accessType="Read"/>
+  </relationships>
+  <organizations>
+    <item>
+      <label xml:lang="en">Business</label>
+      <label xml:lang="de">Geschäft</label>
+      <item>
+        <label xml:lang="en">Actors &amp; Roles</label>
+        <item identifierRef="id-actor"/>
+        <item identifierRef="id-role"/>
+        <item identifierRef="id-actor"/>
+      </item>
+      <item>
+        <label xml:lang="en">Processes</label>
+        <item>
+          <label xml:lang="en">Checkout (2026)</label>
+          <item identifierRef="id-process"/>
+        </item>
+      </item>
+      <item identifierRef="id-service"/>
+      <item>
+        <label xml:lang="en">Empty</label>
+      </item>
+    </item>
+    <item>
+      <label xml:lang="en">Application</label>
+      <item identifierRef="id-app"/>
+      <item identifierRef="id-x"/>
+      <item identifierRef="id-data"/>
+    </item>
+    <item>
+      <label xml:lang="en">Technology &amp; Physical</label>
+      <item identifierRef="id-node"/>
+    </item>
+    <item>
+      <label xml:lang="en">Motivation</label>
+      <item identifierRef="id-goal"/>
+    </item>
+    <item>
+      <label xml:lang="en">Other</label>
+      <item>
+        <label xml:lang="en">Misc</label>
+        <item identifierRef="id-data"/>
+      </item>
+      <item>
+        <label xml:lang="en">Misc</label>
+        <item identifierRef="id-goal"/>
+      </item>
+    </item>
+    <item>
+      <label xml:lang="en">Relations</label>
+      <item identifierRef="id-r1"/>
+      <item identifierRef="id-r2"/>
+      <item>
+        <label xml:lang="en">Access</label>
+        <item identifierRef="id-r4"/>
+      </item>
+      <item identifierRef="id-r3"/>
+    </item>
+    <item>
+      <label xml:lang="en">Views</label>
+      <item identifierRef="id-v1"/>
+      <item>
+        <label xml:lang="en">Detail views</label>
+        <item identifierRef="id-v2"/>
+      </item>
+    </item>
+    <item>
+      <label xml:lang="en">   </label>
+      <item identifierRef="id-actor"/>
+      <item>
+        <label xml:lang="en">Inside an unnamed item</label>
+        <item identifierRef="id-role"/>
+      </item>
+    </item>
+    <item identifierRef="id-node"/>
+  </organizations>
+  <views>
+    <diagrams>
+      <view identifier="id-v1" xsi:type="Diagram">
+        <name xml:lang="en">Overview</name>
+        <node identifier="n-actor" elementRef="id-actor" xsi:type="Element" x="40" y="40" w="120" h="55"/>
+        <node identifier="n-role" elementRef="id-role" xsi:type="Element" x="240" y="40" w="120" h="55"/>
+        <connection identifier="c-r1" relationshipRef="id-r1" xsi:type="Relationship" source="n-actor" target="n-role"/>
+      </view>
+      <view identifier="id-v2" xsi:type="Diagram">
+        <name xml:lang="en">Payments</name>
+        <node identifier="n-app" elementRef="id-app" xsi:type="Element" x="40" y="40" w="120" h="55"/>
+        <node identifier="n-data" elementRef="id-data" xsi:type="Element" x="240" y="40" w="120" h="55"/>
+        <connection identifier="c-r4" relationshipRef="id-r4" xsi:type="Relationship" source="n-app" target="n-data"/>
+      </view>
+    </diagrams>
+  </views>
+</model>

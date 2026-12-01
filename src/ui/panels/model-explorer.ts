@@ -1599,32 +1599,55 @@ export class ModelExplorer extends LitElement {
    * switches to them for one.
    */
   revealIri(iri: string): void {
-    const path: string[] = [];
-    const find = (nodes: TreeNode[], trail: string[]): boolean => {
-      for (const n of nodes) {
-        if (n.iri === iri || (n.kind === 'folder' && n.folderIri === iri)) {
-          path.push(...trail);
-          return true;
-        }
-        if (find(n.children, [...trail, n.id])) return true;
-      }
-      return false;
-    };
-    let found = find(this._tree, []);
-    if (!found && this._grouping === 'types' && this._contents?.folders?.some((f) => f.iri === iri)) {
-      this._setGrouping('folders');
-      found = find(this._tree, []);
-    }
-    if (!found) return;
-    const collapsed = new Set(this._collapsed);
-    const expanded = new Set(this._expanded);
-    for (const id of path) {
-      collapsed.delete(id);
-      expanded.add(id);
-    }
-    this._collapsed = collapsed;
-    this._expanded = expanded;
+    if (!this._unfoldTo([iri])) return;
     this.selectedIri = iri;
+    this._scrollTo(iri);
+  }
+
+  /**
+   * Unfold the rows around each of `iris` — a concept or one of the model's folders, the first row it has, as a
+   * concept may be in two folders — in one pass over the tree, and say whether the first is in it. A folder is shown
+   * only in the folders: the tree switches to them for one.
+   */
+  private _unfoldTo(iris: readonly string[]): boolean {
+    const find = (): { around: Set<string>; first: boolean } => {
+      const wanted = new Set(iris);
+      const around = new Set<string>();
+      let first = false;
+      const walk = (nodes: readonly TreeNode[], trail: readonly string[]): void => {
+        for (const n of nodes) {
+          if (wanted.size === 0) return;
+          const key = n.iri ?? (n.kind === 'folder' ? n.folderIri : undefined);
+          if (key !== undefined && wanted.delete(key)) {
+            for (const id of trail) around.add(id);
+            if (key === iris[0]) first = true;
+          }
+          if (n.children.length > 0) walk(n.children, [...trail, n.id]);
+        }
+      };
+      walk(this._tree, []);
+      return { around, first };
+    };
+    let found = find();
+    if (!found.first && this._grouping === 'types' && this._contents?.folders?.some((f) => f.iri === iris[0])) {
+      this._setGrouping('folders');
+      found = find();
+    }
+    if (found.around.size > 0) {
+      const collapsed = new Set(this._collapsed);
+      const expanded = new Set(this._expanded);
+      for (const id of found.around) {
+        collapsed.delete(id);
+        expanded.add(id);
+      }
+      this._collapsed = collapsed;
+      this._expanded = expanded;
+    }
+    return found.first;
+  }
+
+  /** Scroll a row into sight, once the tree is drawn. */
+  private _scrollTo(iri: string): void {
     void this.updateComplete.then(() => {
       this.renderRoot.querySelector<HTMLElement>(`[data-iri="${CSS.escape(iri)}"]`)?.scrollIntoView({ block: 'nearest' });
     });
@@ -1640,16 +1663,24 @@ export class ModelExplorer extends LitElement {
     if (on === this._follow) return;
     this._follow = on;
     rememberFollow(on);
-    if (on && this.selectedIri) this.revealIri(this.selectedIri);
+    if (!on || !this.selectedIri) return;
+    // All that is selected, the first scrolled to.
+    const iris = [this.selectedIri, ...[...this._selection].filter((iri) => iri !== this.selectedIri)];
+    if (this._unfoldTo(iris)) this._scrollTo(this.selectedIri);
   }
 
   /**
-   * A concept selected elsewhere — on the canvas, in a catalog, in the graph (Req 10.6, 10.22): revealed while the
-   * tree follows the selection; otherwise marked where its row shows, the folds and the scroll left as they are.
+   * What is selected elsewhere — one concept or several on the canvas, one in a catalog or the graph (Req 10.6,
+   * 10.22): each marked, `iri` first, as several selected in the tree are. While the tree follows the selection, the
+   * folders around each are unfolded and the first scrolled to; otherwise each is marked where its row shows, the
+   * folds and the scroll left as they are.
    */
-  showSelected(iri: string): void {
-    if (this._follow) this.revealIri(iri);
-    else this.selectedIri = iri;
+  showSelected(iri: string, together: readonly string[] = []): void {
+    const iris = [iri, ...together.filter((other) => other !== iri)];
+    this._selection = new Set(iris);
+    this._anchor = iri;
+    this.selectedIri = iri;
+    if (this._follow && this._unfoldTo(iris)) this._scrollTo(iri);
   }
 
   /**

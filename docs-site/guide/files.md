@@ -145,11 +145,34 @@ ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x forma
 | styles | each placement's look: fill and line colours, line width, font |
 | groups and notes, and the lines from them | groups, notes and lines from figures |
 | a reference to another view (a `Label` with a `viewRef`) | a [view reference](canvas.md#view-references) to that view; a note when the file has no such view |
-| folders | not imported: convert the file with `archimate2linkedarchi` to keep them |
+| folders (`<organizations>`) | the [model's folders](model-tree.md#folders), nested, each element, relationship and view in its folder, as the ArchiMate converter writes them ([folders](#folders)) |
 
-It says what it imported (*Imported … elements, … relationships, … views.*), and names the types it
-skipped (*Skipped unknown types: …*): types the ArchiMate 3.2 ontology does not define are reported, not
-invented.
+It says what it imported (*Imported … elements, … relationships, … views, … folders.*, the folders when the
+file has them), and names the types it skipped (*Skipped unknown types: …*): types the ArchiMate 3.2
+ontology does not define are reported, not invented.
+
+### Folders {#folders}
+
+Each folder of the file is a folder of the model, named by its label (the first, when it has several), in
+the folder it is in. The model tree shows them under *Views*, *Elements* and *Relationships*, by what each
+holds. They are written as `archimate2linkedarchi` writes them, so the same file imported and converted
+holds the same folders, under the same names:
+
+| In the exchange file | In la-gram |
+|---|---|
+| a folder *Actors & Roles* in *Business* | the folder `folder/business--actors-roles` in the model's namespace: its labels from the top folder down, in lower case, each run of anything but a–z and 0–9 a `-`, joined with `--` |
+| an element listed twice in one folder | listed once |
+| an element listed in two folders | in both |
+| two folders of one name side by side | one folder, holding what both hold |
+| an item with no label | no folder: what is inside it is in none |
+| an element of a type the ontology does not define | not imported, so in no folder |
+
+For example, an Archi model exported with its folders imports with *Business*, *Application*, *Relations*
+and *Views*, each holding what it held in Archi. A label written only in another script, such as Cyrillic,
+adds nothing to the folder's IRI, so two such folders side by side are one folder.
+
+1. Choose *File › Import ArchiMate exchange…* and pick a file exported with its folders.
+2. In the model tree, click *Folders*: the file's folders are in *Elements*, *Relationships* and *Views*.
 
 ### Line ends {#line-ends}
 

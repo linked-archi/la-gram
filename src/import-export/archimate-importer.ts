@@ -38,6 +38,7 @@
  * | `<connection relationshipRef>`        | `arch-vis:Link`; its route the bendpoints, with the ends placed where its neighbouring points put them (`line-ends.ts`) |
  * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
+ * | `<organizations>`: an `<item>` with a `<label>`, and the items in it naming elements, relationships and views | an `arch:Folder` in its folder, each concept and view in it, written as the ArchiMate converter writes them (AX-9, AX-10) |
  *
  * Types the loaded ontology does not define are reported, not invented. An
  * element placed more than once in a view is placed so in the editor too, each
@@ -46,13 +47,15 @@
  */
 
 import { DataFactory } from 'n3';
-import type { Term } from '@rdfjs/types';
+import type { Quad, Term } from '@rdfjs/types';
 import type { ElementManager, Point, RelationshipManager, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { ensureNamespace, pathSegment } from '@linked.archi/kernel/rdf-engine/iri.js';
 import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import { derivedNamespace } from '@linked.archi/kernel/model-manager/model-namespace.js';
 import { customPropertyQuads } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
+import { dedupe, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { routeWithEnds } from './line-ends.js';
 
@@ -156,6 +159,21 @@ export interface ExchangeView {
   connections: ExchangeConnection[];
 }
 
+/**
+ * A folder of the file's `<organizations>` (AX-9): an `<item>` with a `<label>`, read as the ArchiMate converter reads
+ * one (`ExchangeParser.parseFolders`).
+ */
+export interface ExchangeFolder {
+  /** Its path as the converter names it: the labels from the top folder down, each {@link folderSlug}, joined with `--`. */
+  id: string;
+  /** Its first `<label>`, trimmed. */
+  name: string;
+  /** The folders in it, in the file's order. */
+  folders: ExchangeFolder[];
+  /** The identifiers its items name — elements, relationships, views — in the file's order. */
+  members: string[];
+}
+
 /** Everything read from one exchange file. */
 export interface ExchangeModel {
   name?: string;
@@ -164,6 +182,8 @@ export interface ExchangeModel {
   elements: ExchangeConcept[];
   relationships: ExchangeRelationship[];
   views: ExchangeView[];
+  /** The folders at the top of its `<organizations>`, when it has any. */
+  folders?: ExchangeFolder[];
 }
 
 // ── XML helpers ───────────────────────────────────────────────────────────
@@ -235,6 +255,46 @@ function langOf(el: Element | undefined): string | undefined {
 function num(el: Element, attribute: string): number {
   const n = Number(el.getAttribute(attribute));
   return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * A folder's label as the ArchiMate converter puts it in the folder's IRI: in lower case, each run of anything but
+ * `a`–`z` and `0`–`9` a `-`, none at either end. *Technology & Physical* is `technology-physical`.
+ */
+export function folderSlug(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * The folders of `<organizations>` (`<organization>` in ArchiMate 2.1), read as the converter reads them (AX-9). An
+ * item naming something (`identifierRef`, `identifierref` in 2.1) puts it in the folder the item is in — none, at the
+ * top — and holds nothing itself. An item with a label is a folder named by its first label; one with neither is
+ * none, and nor is anything in it.
+ */
+function readFolders(root: Element): ExchangeFolder[] {
+  const top: ExchangeFolder[] = [];
+  const read = (parent: Element, path: string[], folder?: ExchangeFolder): void => {
+    for (const item of getChildElements(parent, 'item')) {
+      const ref = (item.getAttribute('identifierRef') ?? item.getAttribute('identifierref'))?.trim();
+      if (ref) {
+        folder?.members.push(ref);
+        continue;
+      }
+      const name = getChildText(item, 'label');
+      if (!name) continue;
+      const inner: ExchangeFolder = { id: [...path, name].map(folderSlug).join('--'), name, folders: [], members: [] };
+      read(item, [...path, name], inner);
+      (folder ? folder.folders : top).push(inner);
+    }
+  };
+  for (const organizations of [...root.children].filter((child) => child.localName === 'organizations' || child.localName === 'organization')) {
+    read(organizations, []);
+  }
+  return top;
 }
 
 // ── Parse ─────────────────────────────────────────────────────────────────
@@ -380,6 +440,9 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
       }
     }
   }
+
+  const folders = readFolders(root);
+  if (folders.length > 0) model.folders = folders;
   return model;
 }
 
@@ -445,6 +508,8 @@ export interface ImportReport {
   skippedNodes: number;
   /** Visual groups and notes, drawn as figures. */
   figureCount: number;
+  /** The folders written: one for two of the file's that the converter names alike. */
+  folderCount: number;
 }
 
 /** An exchange identifier as one path segment, encoded as the converters encode it (`pathSegment`). */
@@ -473,6 +538,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     unrecognizedTypes: [],
     skippedNodes: 0,
     figureCount: 0,
+    folderCount: 0,
   };
   const unrecognized = new Set<string>();
   const iriOf = new Map<string, string>();
@@ -560,12 +626,15 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
 
   /** The views a diagram model reference may open: those of the file. */
   const viewIds = new Set(model.views.map((view) => view.id));
+  /** The views written, by IRI: what a folder may list. */
+  const writtenViews: string[] = [];
   for (const view of model.views) {
     const viewIri = deps.views.createView('Diagram', view.viewpoint ? deps.viewpointFor?.(view.viewpoint) : undefined, {
       iri: `${base}view/${safeId(view.id)}`,
       label: view.name ?? 'View',
       modelIri: deps.modelIri,
     }).value;
+    writtenViews.push(viewIri);
     report.viewCount += 1;
     writeProperties(viewIri, view.properties ?? []);
 
@@ -701,6 +770,86 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     }
   }
 
+  // The folders, now that every concept and view has its IRI.
+  report.folderCount = writeFolders(model, deps.store, deps.modelIri, base, new Set([...iriOf.values(), ...writtenViews]));
   report.unrecognizedTypes = [...unrecognized].sort();
   return report;
+}
+
+const RDF_TYPE = NAMESPACES.rdf + 'type';
+const ARCH_FOLDER = NAMESPACES.arch + 'Folder';
+const SCHEMA_NAME = NAMESPACES.schema + 'name';
+const SCHEMA_ITEM_LIST_ELEMENT = NAMESPACES.schema + 'itemListElement';
+const SCHEMA_LIST_ITEM = NAMESPACES.schema + 'ListItem';
+const SCHEMA_POSITION = NAMESPACES.schema + 'position';
+const SCHEMA_ITEM = NAMESPACES.schema + 'item';
+const SKOS_NOTATION = NAMESPACES.skos + 'notation';
+const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+const XSD_INTEGER = NAMESPACES.xsd + 'integer';
+
+/**
+ * Write the file's folders as the ArchiMate converter writes them (AX-10), so that a file imported and the same file
+ * converted hold the same folders — the same IRIs, the same statements (key design decision 72):
+ *
+ * - each folder `{ns}folder/{id}`, an `arch:Folder` with its name and its id (`skos:notation`) as plain text, in the
+ *   folder it is in or, at the top, in the model;
+ * - one list entry for each thing it holds, named by the kernel's `folderEntryIri`, with its position from 1: the
+ *   folders in it first, then what its items name, in the file's order, each once, at its first place;
+ * - each concept and view in the folder whose item names it — the last, in the file's order, when several do.
+ *
+ * An item names its member as the converter resolves it: an element, a relationship or a view of the file, else an
+ * element. What la-gram did not write — an element of a type the ontology lacks — is listed nowhere, its place kept,
+ * so that the positions are the converter's. Two folders the converter names alike, side by side, are one, as there.
+ *
+ * @returns how many folders were written
+ */
+function writeFolders(model: ExchangeModel, store: RdfStore, modelIri: string, base: string, written: ReadonlySet<string>): number {
+  if (!model.folders?.length) return 0;
+  const inFile = new Map<string, string>();
+  for (const el of model.elements) inFile.set(el.id.trim(), `${base}element/${safeId(el.id)}`);
+  for (const rel of model.relationships) inFile.set(rel.id.trim(), `${base}relationship/${safeId(rel.id)}`);
+  for (const view of model.views) inFile.set(view.id.trim(), `${base}view/${safeId(view.id)}`);
+  const memberIri = (ref: string) => inFile.get(ref) ?? `${base}element/${safeId(ref)}`;
+  const folderIri = (folder: ExchangeFolder) => `${base}folder/${folder.id}`;
+
+  const quads: Quad[] = [];
+  const add = (subject: string, predicate: string, object: Term) => quads.push(triple(nn(subject), nn(predicate), object));
+  const folders = new Set<string>();
+  /** Each member's folder: the last, in the file's order, that names it. */
+  const placed = new Map<string, string>();
+  const place = (folder: ExchangeFolder): void => {
+    for (const ref of folder.members) placed.set(memberIri(ref), folderIri(folder));
+    folder.folders.forEach(place);
+  };
+  model.folders.forEach(place);
+
+  const write = (folder: ExchangeFolder, parentIri: string): void => {
+    const iri = folderIri(folder);
+    folders.add(iri);
+    add(iri, RDF_TYPE, nn(ARCH_FOLDER));
+    add(iri, SCHEMA_NAME, DataFactory.literal(folder.name) as unknown as Term);
+    add(iri, SKOS_NOTATION, DataFactory.literal(folder.id) as unknown as Term);
+    add(iri, IS_PART_OF, nn(parentIri));
+    let position = 1;
+    const listed = new Set<string>();
+    /** The member listed at the next position, the first time it is named; written when la-gram has it. */
+    const list = (member: string, has: boolean): void => {
+      if (listed.has(member)) return;
+      listed.add(member);
+      const at = position++;
+      if (!has) return;
+      const entry = folderEntryIri(iri, member);
+      add(iri, SCHEMA_ITEM_LIST_ELEMENT, nn(entry));
+      add(entry, RDF_TYPE, nn(SCHEMA_LIST_ITEM));
+      add(entry, SCHEMA_POSITION, DataFactory.literal(String(at), nn(XSD_INTEGER)) as unknown as Term);
+      add(entry, SCHEMA_ITEM, nn(member));
+    };
+    for (const inner of folder.folders) list(folderIri(inner), true);
+    for (const ref of folder.members) list(memberIri(ref), written.has(memberIri(ref)));
+    for (const inner of folder.folders) write(inner, iri);
+  };
+  for (const folder of model.folders) write(folder, modelIri);
+  for (const [member, folder] of placed) if (written.has(member)) add(member, IS_PART_OF, nn(folder));
+  store.addQuads(dedupe(quads));
+  return folders.size;
 }

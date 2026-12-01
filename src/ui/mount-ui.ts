@@ -1132,7 +1132,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** The look of what is selected on the canvas, in that scope. */
   const selectedLook = () => diagramCanvas.selectedAppearance(lookScope);
 
-  const selectConcept = (iri: string | undefined, options: { fromCanvas?: boolean; fromGraph?: boolean; theView?: boolean } = {}): void => {
+  /** @param options.together The other concepts selected with `iri` on the canvas: the tree marks them too (Req 10.6). */
+  const selectConcept = (
+    iri: string | undefined,
+    options: { fromCanvas?: boolean; fromGraph?: boolean; theView?: boolean; together?: readonly string[] } = {},
+  ): void => {
     if (selecting) return;
     selecting = true;
     try {
@@ -1154,8 +1158,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       } else if (!iri && !guideFromPalette) {
         typeGuidePanel.guideIri = '';
       }
-      // Revealed in the tree while it follows the selection; else marked where its row shows (Req 10.22).
-      if (iri && !options.theView) modelExplorer.showSelected(iri);
+      // Marked in the tree with those selected together, and revealed while it follows the selection; else marked
+      // where their rows show (Req 10.6, 10.22).
+      if (iri && !options.theView) modelExplorer.showSelected(iri, options.together);
       else modelExplorer.selectedIri = iri ?? '';
       catalogView.selectedIri = iri ?? '';
       rdfPanel.selectedIri = iri ?? '';
@@ -1193,18 +1198,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return;
     }
     // A reference is its view's placement: selected, the view is — with the reference's look and own text (VC-1).
-    selectConcept(referencedViewOf(iri) ?? iri, { fromCanvas: true });
-    // The rest of the panels follow the first; the RDF panel shows them all, and the Properties tab the concepts among
-    // them — not a figure or a line from one (Req 3.34).
     const iris = (event.detail?.iris as string[] | undefined) ?? [iri];
-    rdfPanel.selectedIris = [...new Set(iris.map((selected) => referencedViewOf(selected) ?? selected))];
-    const first = propertyPanel.selectedIri;
-    const concepts = [...new Set(iris.map((selected) => referencedViewOf(selected) ?? selected))].filter(
-      (selected) =>
-        !figureOf(selected) &&
-        !connectorOf(selected) &&
-        store.getQuads(namedNode(selected) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).some((q) => q.graph.termType === 'DefaultGraph'),
+    const selected = [...new Set(iris.map((one) => referencedViewOf(one) ?? one))];
+    // The concepts among them — not a figure or a line from one (Req 3.34).
+    const concepts = selected.filter(
+      (one) =>
+        !figureOf(one) &&
+        !connectorOf(one) &&
+        store.getQuads(namedNode(one) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).some((q) => q.graph.termType === 'DefaultGraph'),
     );
+    // The rest of the panels follow the first; the tree marks every concept (Req 10.6), the RDF panel shows them all,
+    // and the Properties tab the concepts among them (Req 3.34).
+    selectConcept(referencedViewOf(iri) ?? iri, { fromCanvas: true, together: concepts });
+    rdfPanel.selectedIris = selected;
+    const first = propertyPanel.selectedIri;
     propertyPanel.selectedIris = concepts.length > 1 && concepts.includes(first) ? [first, ...concepts.filter((c) => c !== first)] : first ? [first] : [];
   };
 
@@ -3987,8 +3994,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
             return imported;
           });
+          // The folders too, when the file has them (AX-9).
+          const folders = result.folderCount > 0 ? `, ${result.folderCount} folders` : '';
           report(
-            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views.`,
+            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}.`,
           );
           if (result.unrecognizedTypes.length > 0) {
             report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');

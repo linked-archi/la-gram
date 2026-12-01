@@ -2799,6 +2799,53 @@ describe('the workbench', () => {
     }
   }, 60_000);
 
+  it('marks every concept selected together on the canvas in the tree, unfolding the folders around each (Req 10.6)', async () => {
+    const modelIri = app.session.modelIri!;
+    const view = app.session.activeViewIri!;
+    const tree = ui.modelExplorer;
+    const act = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-action', { detail }));
+    const drop = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-move', { detail }));
+    const folder = (label: string) => (contents().folders ?? []).find((f) => f.label === label);
+    const rowOf = (iri: string) => tree.shadowRoot!.querySelector<HTMLElement>(`.row[data-iri="${iri}"]`);
+    const [anna, ben] = ['Anna', 'Ben'].map((label, i) => {
+      const iri = app.components.elementManager.createElement(`${AM4}BusinessActor`, modelIri, { label }).value;
+      app.components.viewManager.addElementToView(view, iri, { x: 600 + i * 200, y: 500, width: 120, height: 55 });
+      return iri;
+    });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    for (const name of ['Team A', 'Team B']) {
+      script.answers.push(name);
+      act({ action: 'new-folder', iri: '', kind: 'folder', folderKind: 'element' });
+      await vi.waitFor(() => expect(folder(name)).toBeDefined());
+    }
+    try {
+      drop({ iris: [anna], kind: 'element', folderIri: folder('Team A')!.iri });
+      drop({ iris: [ben], kind: 'element', folderIri: folder('Team B')!.iri });
+      await tree.updateComplete;
+      expect([rowOf(anna), rowOf(ben)]).toEqual([null, null]);
+      await vi.waitFor(() => expect(ui.diagramCanvas.getElement(ben)).toBeDefined());
+
+      ui.diagramCanvas.selectIris([anna, ben]);
+      await tree.updateComplete;
+      expect(rowOf(anna)?.classList.contains('selected')).toBe(true);
+      expect(rowOf(ben)?.classList.contains('selected')).toBe(true);
+      expect(tree.selectedIri).toBe(anna);
+      expect(tree.selectedConcepts().sort()).toEqual([anna, ben].sort());
+    } finally {
+      ui.diagramCanvas.selectIris([]);
+      for (const name of ['Team A', 'Team B', 'Elements']) {
+        const f = folder(name);
+        if (!f) continue;
+        act({ action: 'delete-folder', iri: f.iri, kind: 'folder', folderKind: 'element' });
+        await vi.waitFor(() => expect(folder(name)).toBeUndefined());
+      }
+      for (const iri of [anna, ben]) {
+        act({ action: 'delete-from-model', iri, kind: 'element' });
+        await vi.waitFor(() => expect(app.components.store.getQuads(nn(iri))).toHaveLength(0));
+      }
+    }
+  }, 60_000);
+
   it('the tree follows the canvas selection while switched on; a drop and a move leave its folds as they are (Req 10.22–10.24)', async () => {
     const modelIri = app.session.modelIri!;
     const view = app.session.activeViewIri!;

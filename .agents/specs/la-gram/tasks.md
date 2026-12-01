@@ -70,6 +70,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] The row + and *+ Add a value* open is the add row for the property: its value, *Add* and ×; *Add* or Enter adds (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
 - [x] A property's datatype from its shape, else its range: *Is abstract* true or false, saved as a boolean, a checkbox once listed; a value's own datatype kept when edited (Req 3.27, DD-53; the kernel's KReq 4.9, KD-11) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
 - [x] The ArchiMate exchange import's properties as custom properties, the converter's pairs for the same file — an element's, a relationship's, a view's (Req 13.7, DD-55) — *archimate-importer.test*
+- [x] An exchange file's folders, written as the converter writes them — the same IRIs, entries and positions — and shown in the tree as a converted model's (Req 13.10, key design decision 72; the kernel's KReq 4.15, KD-26; `.agents/tasks/archimate-exchange/`, part 2; 2026-12-01) — *archimate-importer.test, exchange-folders.test*
 - [x] An exchange file's line ends, placed where the file's author drew them and stored with the route, the converter's routes for the same file; an end on the bounding box drawn on the outline (Req 13.8–13.9, DD-63; `.agents/tasks/archimate-exchange/`, part 1) — *line-ends.test, archimate-importer.test, connection-docking.test, workbench.spec*
 - [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
@@ -210,6 +211,7 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] Filing made easier (Req 10.14): only the group's folders offered, each with its path, filtered by every word typed, the last moved into first; dragging rows onto a folder in the tree (onto the group: out of their folders), a folded folder rested on unfolding; several at once — Ctrl/Cmd- and Shift-click in the tree, a selection on the canvas — from the menu or by a drop — *model-explorer.test, workbench.test, dialogs.test*
 - [x] Views and elements made in the tree, where they are filed: *New diagram view*, *New catalog view*, *New matrix view* on the Views group and a folder of views (named, a viewpoint chosen, filed, opened); *New element…* on the Elements group and a folder of elements (a type from the palette's, a name — the type's offered — filed, in no view, selected; one undoable step); *New ‹type›…* on an element type's row (Req 10.16) — *model-explorer.test, workbench.test, workbench.spec*
 - [x] *Follow the selection* in the tree's header, on by default, remembered per browser; off, a selection elsewhere leaves the folds and the scroll as they are (Req 10.6, 10.22; 2026-11-30) — *model-explorer.test, workbench.test*
+- [x] Several selected on the canvas, each marked in the tree — the right-click menu and Ctrl/⌘+C for them too — and, while it follows the selection, the folders around each unfolded (Req 10.6; 2026-12-01) — *model-explorer.test, workbench.test*
 - [x] Drags shown: the grab cursor on a row something takes; a ghost saying where letting go puts it; the rows that take it outlined; the tree scrolling at its edges; the folds put back after the drag, the folder dropped on flashing, nothing unfolded — nor by *Move to folder…*, which flashes the folder too; a drop taken while the canvas's drag of the element goes on, that drag keeping the canvas's selection so the tree does not go to it after the drop (Req 10.23; 2026-11-30) — *model-explorer.test, view-canvas.test, workbench.test, workbench.spec*
 - [x] The header and the filter at the top of the tree while its rows scroll (Req 10.25; 2026-11-30) — *workbench.spec*
 - [x] Rows by their type, from the notation for the presentation chosen: an element type's colour and glyph, a relationship type's line and ends; the model's folders and the views by marks of their own (Req 10.24; 2026-11-30) — *model-explorer.test, workbench.test*
@@ -368,7 +370,7 @@ Decision confirmed on 2026-11-16: the order below. Each is a group of features t
 when it starts; what is already recorded elsewhere is named, not repeated.
 
 1. **Interchange.** A model comes in from, and goes out to, other tools whole.
-   - [ ] ArchiMate Exchange import checked end to end — elements, relationships, views with their geometry, styles and nesting, properties, and the file's folders (known limitation 6: skipped today) — against files written by several tools.
+   - [ ] ArchiMate Exchange import checked end to end — elements, relationships, views with their geometry, styles and nesting, properties, and the file's folders (imported since 2026-12-01, as the converter writes them) — against files written by several tools.
    - [ ] ArchiMate Exchange export.
    - [ ] XMI import and export. To decide when it starts: which XMI (UML 2.5.1 with diagram interchange; the dialects tools write), and which metamodels it maps to.
    - [ ] Catalogues in and out as CSV or a spreadsheet.
@@ -507,9 +509,20 @@ Agreed order; relationship visuals come first.
   [editing session task](../../tasks/embedded-editing-session/tasks.md) for checks and file changes.
 - [x] **An exchange file's line ends** — recorded (2026-11-30), done the same day (Req 13.8–13.9, DD-63;
   `.agents/tasks/archimate-exchange/`, part 1).
-- [ ] **Folders from an exchange file, and the exchange export** — recorded (2026-11-30), not started: the import
-  writes the file's `<organizations>` as the converter does (known limitation 6), then *File › Export ArchiMate
-  exchange…*, everything the import reads, tested by reading it back. `.agents/tasks/archimate-exchange/`, parts 2–3.
+- [ ] **Folders from an exchange file, and the exchange export** — recorded (2026-11-30); the folders done
+  (2026-12-01, Req 13.10, key design decision 72; see the change log); not started: *File › Export ArchiMate
+  exchange…*, everything the import reads, tested by reading it back. `.agents/tasks/archimate-exchange/`, part 3.
+- [ ] **Folders named in other scripts** — recorded (2026-12-01), not started, in the converters first: a folder's IRI
+  is its labels in lower case, a–z and digits only, so a label in Cyrillic, Greek or CJK adds nothing to it — the
+  top folders *Бизнес* and *Приложения* are both `{ns}folder/`, one folder with two names. The converters and the
+  import name folders alike (key design decision 72): a fix (letters kept, or a digest where nothing is left) goes
+  into the converter, then here.
+- [ ] **The converter's folders after an item with no label** — recorded (2026-12-01), not started, in the
+  converters: an `<organizations>` item with no `<label>` at all (the format allows one; Archi writes none) makes
+  `ExchangeParser.parseFolders` read past the next `<item>` start, so the folders after it leave their parent — a
+  folder *Inner* after such an item in *Business* comes out at the top, `{ns}folder/inner`. The import keeps it in
+  *Business* (`business--inner`), so for such a file the two differ until the converter reads the label without
+  consuming what follows it.
 - [ ] **Rounded bends and line jumps** — recorded (2026-11-30), not started: display options for lines.
   `.agents/tasks/line-curves-and-jumps/`.
 - [ ] **rdf2docs reads a route's stored ends as ends** — recorded (2026-11-30), not started, in rdf2docs: it docks
@@ -573,7 +586,7 @@ Agreed order; relationship visuals come first.
 3. **Store-led changes are not undoable** from the canvas (a collaborator's edit, an import, a model-level delete started from the tree for a concept not on the canvas). Property-panel edits are, while a view is open: the undo history belongs to the open view and is reset when another opens.
 4. ~~**SPARQL constraints** only on a server (Phase 3).~~ They run in la-gram itself since 2026-11-06, with Oxigraph (Req 6.4), and in `la-gram-git check` (advisory there for now).
 5. ~~**Published shape issue:** `ViewMustDeclareViewpointShape` in the ArchiMate viewpoint shapes puts `sh:severity sh:Warning` on the node shape; SHACL does not propagate it to the property shape, so a view without a viewpoint reports a Violation rather than a Warning. Fix belongs in `linked-archi-meta`.~~ Fixed upstream — the property shapes now declare their own `sh:severity` in both languages (`ViewMustDeclareViewpointShape` / `ViewpointCompletenessShape` in 3.2, `ViewDeclaresViewpointShape` / `ViewpointCompletenessShape` in 4.0), and both bundled copies are re-synced from `linked-archi-meta` (`assets/archimate3/archimate3.2-viewpoint-shapes.ttl`; `assets/archimate4/archimate4-viewpoint-shapes.ttl` on 2026-09-26). A view without a viewpoint reports a Warning. Every other bundled asset matches `linked-archi-meta`.
-6. **Folders from an Exchange file** (Req 10.10). la-gram's own ArchiMate Exchange import (`archimate-importer.ts`) skips the file's folders (`<organizations>`), so an Exchange file opened directly is shown by type; converted with `archimate2linkedarchi` first, it keeps them. A concept made here starts in no folder. *Recent* folders (Req 10.14) are remembered for the session only.
+6. **Folders from an Exchange file** (Req 10.10, 13.10). The import writes a file's folders as the ArchiMate converter does, its odd choices too (key design decision 72): two folders of one name side by side are one, and a label with no letter a–z or digit adds nothing to the folder's IRI, so folders named in Cyrillic, Greek or CJK at one level are one (Queued next). An element the import leaves out — of a type the ontology does not define — is in no folder, where the converter lists it. After an item with no label at all, the converter moves the folders that follow out of their parent and the import does not (Queued next). A concept made here starts in no folder. *Recent* folders (Req 10.14) are remembered for the session only.
 7. **A relationship's name on its line** (Req 4.17–4.18). Its box is fitted to the name as drawn, measured with the browser's text metrics since 2026-11-06 (in jsdom, the wrapping estimate). A moved name's kept bounds are the box when it was last placed: renamed, the name stays centred where it was, its width and height in the view not written again until it or its line moves. A tool that moves the line without writing the label node again leaves the name at its bounds. Emptying a name removes it in the language shown; a name in another language, or an `rdfs:label`, stays, and is drawn once the view is next reconciled with the store.
 8. **Appearance** (Req 3.15–3.18): a placement in a font of its own is wrapped by that font's measured widths in a browser; in jsdom, and for la-gram's own font everywhere, by the 0.55em-a-character estimate. A relationship's name is laid out in its size but la-gram's font. The Figure tab offers what a notation declares — its own figure and its `arch-vis:alternativeStyle`s — and the generic icon and shape-only figures; ArchiMate's other figures for which meta declares no shape (a process's arrow, a node's 3D box beside its box) are not among them. The exchange format carries no gradient, icon colour or text placement (Archi keeps them in its own files), so an imported or converted diagram has none. A model converted before the converter's 1.3.0 has its colours as `rgba(r,g,b,100)` (`255` when the file gave no alpha); la-gram reads them as meant, and reconverting writes them as CSS colours. A picture linked by its address is not in a PNG export: the browser draws the exported SVG without fetching what it links to; one kept in the model as a `data:` URI is. The desktop app draws https and `data:` pictures only (its content security policy). A label expression is an element's placement's only: a relationship's line shows its name (for the presentation chosen) and a figure its text, as before, and the exchange format carries none, so an imported or converted model has none. A label shows as many lines as its box holds (an element's name, three at least, Req 22.14).
 9. **The Graph tab's force layout** (Req 17.9–17.12). Collisions are circles round the boxes, so boxes side by side keep more room than they need. Laid out at once, a layout gets at most 1.5 s of steps, and a step runs whole: under the benchmark's 4× throttling a step outgrows a 12 ms slice from about 550 elements, and at the force limit the budget ends the layout early, with boxes that may touch — at 800 elements 129 steps, alpha 0.012; the longest task after the call 765 ms, one task (the frames' p95 was 17 ms; a slice is at most 12 ms plus a step). Above 800 elements Force draws rings, and depth 5 on a large model can get there: on the benchmark's largest model (500 000 triples) depth 5 is 239 elements, laid out at once, its longest task 112 ms; the graph model's largest tree, 3 000 elements, is drawn in rings, its longest task 5.1 s (the walk, `cy.add` and the rings layout in one task). Animation stops at 100 elements on that CPU, with little margin: the 100-element tree came to rest 2.7–3.5 s after its call, against the 3 s the limit allows. Where elements are dragged is not kept: a reload, or another middle element, lays the graph out again. The forces (Req 17.13) are a circle's: below a *Collision radius* of 1.0× boxes may come closer than at the default, and overlap (at 0.5× the circle, 33 px, is narrower than half a box, 60 px); and a *Link distance* below the collision diameter (133 px at 1.0×) brings linked boxes no closer than that (at 40 px, the example model's lines round "Web shop" are 133 px). The panel's shape is read when the graph changes; a drawing made in the same moment as the tab is shown (*Show relationship graph* from the right-click menu) is laid out for an even shape, before the pane has its size. Cytoscape.js's render loop keeps one frame callback a frame while the drawing exists, hidden tab included, as before.
@@ -625,6 +638,30 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-01 — An exchange file's folders, imported as the converter writes them
+
+- *File › Import ArchiMate exchange…* brings the file's folders (`<organizations>`) into the model, so the tree shows
+  them as it shows a converted model's — before, only a file converted with `archimate2linkedarchi` kept them (known
+  limitation 6). They are written as the converter writes them: the same folder IRIs (`{ns}folder/business--actors-roles`,
+  the labels from the top down), the same list entries — named by the kernel's new `folderEntryIri`, its
+  `PartIri.listItem` — at the same positions, and each concept and view in the same folder. A file imported and the
+  same file converted hold the same folders, checked on a file of one case of each converted by the converter
+  (`fixtures/converters/archimate-folders.xml` and its conversion): folders three deep, a member listed twice, one
+  in two folders, an empty folder, two of one name side by side, relationships and views in folders, an element of
+  an unknown type (the import leaves it out, and keeps its place), an item with an empty label. The import says how
+  many folders it wrote (Req 13.10, key design decision 72; `.agents/tasks/archimate-exchange/`, part 2).
+- Kernel `0.1.5` repacked with `folderEntryIri` (its KReq 4.15, KD-26) and installed with the lockfile.
+- *archimate-importer.test* (the folders read, written, and against the converter's output), *exchange-folders.test*
+  (the model trees of the file imported and converted).
+
+### 2026-12-01 — Several selected on the canvas, all marked in the tree
+
+- **Fixed** (Req 10.6): with several elements or relationships selected on the canvas, the tree marked only the first.
+  It marks each now, as several selected in the tree are — on one of them, the right-click menu is for those of its
+  group (*Move 2 elements to folder…*, *Copy 2 elements*), and Ctrl/⌘+C copies them. While the tree follows the
+  selection, the folders around each are unfolded and the first is scrolled to; off, each is marked where its row is
+  in sight. *model-explorer.test*, *workbench.test* (fails without the fix).
 
 ### 2026-11-30 — The model tree: following the selection, drags shown, rows by their type, the header in sight
 
