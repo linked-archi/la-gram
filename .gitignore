@@ -76,6 +76,7 @@ data/
 !.agents/tasks/github-move/
 !.agents/tasks/kernel-migration/
 !.agents/tasks/line-shape/
+!.agents/tasks/local-asset-upload/
 !.agents/tasks/pull-deploy/
 !.agents/tasks/search/
 !.agents/tasks/view-references/

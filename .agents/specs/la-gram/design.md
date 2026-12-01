@@ -259,6 +259,15 @@ bundled for ArchiMate 4.0 and 3.2), the core set with the core files (`coreQuest
 model questions (`model-manager/questions.ts`; see the la-queries spec), in their
 own named graphs, never model data.
 
+An **upload** (*Metamodels › Upload metamodel or asset files…*, or a drop on the
+window) is several files or a folder: `src/upload/upload-files.ts` reads it (a
+folder's subfolders too, hidden ones left out), the kernel's
+`UploadedAssetSource.addFiles` indexes it, and `App.loadAssetFiles` loads each
+metamodel it declares, or adds its documents to the first loaded metamodel when it
+declares none. `src/upload/uploads.ts` keeps the images as `data:` URLs for the
+icons and the upload in IndexedDB (`upload-store.ts`), taken again at start (key
+design decision 74).
+
 **Relationship ends** (Req 2.17). The palette carries each decoration's
 published symbol (`decorationSymbols`: `arch-vis:decorSymbol` on the core-vis
 `arch-vis:Decoration` individuals, resolved to the bundled
@@ -4652,6 +4661,27 @@ dialog; the modules' section).
     gives the same file whatever IRIs la-gram minted. What the format has no place for is left out and counted
     rather than written as something near it: a shape is not written as a group, a catalog not as an empty diagram.
     A view drawn above or left of its origin is moved, whole, since the schema's coordinates are not negative.
+74. **An upload is indexed by every IRI each file can be referred to by, kept in the browser, and its icons drawn
+    from it** (Req 1.15–1.18; `.agents/tasks/local-asset-upload/`, LU-DD-1–LU-DD-8; the kernel's KD-27; 2026-12-01).
+    A metamodel of one's own is a folder whose IRIs resolve nowhere, and its manifest names its parts by document
+    (`<…/onto#>`) or by an individual in one (`arch:notationSet acme:Standard`), spelled as its author wrote them.
+    So the kernel's `UploadedAssetSource.addFiles` reads every file of an upload before anything is looked up, and
+    finds a file by what it says it is (`owl:Ontology`, `owl:versionIRI`, `skos:ConceptScheme`, `arch:Metamodel`,
+    with or without a trailing `#` or `/`), then by what it types and that IRI's namespace — those two only under the
+    upload's own bases, so a file that declares `skos:prefLabel` an annotation property does not stand for SKOS. The
+    source answers with the file's own name, which names the graph: two spellings of one file load it once. A
+    manifest that came with another of its documents claims its base: the network is not asked for an IRI under it
+    (an unresolvable host costs the fetch's 10 s each), the bundle still is, and nothing under the published site is
+    claimed, so a local copy of a published file still has its other parts. A manifest uploaded alone claims nothing,
+    and its parts are fetched as they always were. Icons: each file's name and path, matched from the end segment by
+    segment, pair an IRI base with a folder; la-gram keeps the images as `data:` URLs — no URL to revoke, kept as
+    strings, inlined as they stand by an export — and `iconHref`, through which every icon is drawn, asks the upload
+    first (`setUploadedIcons`). An upload is kept in IndexedDB, one record per upload, by channel, and taken again in
+    `createApp` before the startup metamodels, so a model that conforms to an uploaded metamodel opens with it; an
+    earlier upload whose documents a later one all stands for is no longer kept. A host's editing session keeps
+    none: its documents are the host's. With a manifest, the upload's files no manifest reaches are not loaded — the
+    manifest says what the metamodel is, and a folder may hold an example model or a draft; without one, each file is
+    added to the first loaded metamodel, as a single file always was, except a file that declares an `arch:Model`.
 
 ## Running
 

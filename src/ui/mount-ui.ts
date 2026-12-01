@@ -205,9 +205,12 @@ import {
   iconHref,
   NOTATION_DEFAULTS,
   relationshipIconDataUri,
+  setUploadedIcons,
   withElementIcons,
   withRelationshipIcons,
 } from './canvas/notation-shapes.js';
+import { carriesFiles, entriesFromDrop, pickUploadEntries, readUploadFiles, type UploadEntry } from '../upload/upload-files.js';
+import { describeUpload } from '../upload/describe-upload.js';
 import { NotationStyleRegistry } from './canvas/notation-styles.js';
 
 // The diagram canvas is a plain class, not a custom element: it takes a host
@@ -451,7 +454,7 @@ export interface MountOptions {
 
 const sessionFileCommands = new Set<ToolbarCommand>([
   'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
-  'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'share',
+  'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'forget-uploads', 'share',
 ]);
 
 /** Let the user pick a file with a hidden input. */
@@ -514,6 +517,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   } = app.components;
   const dialogs = options.dialogs ?? domDialogs;
   const pickFile = options.pickFile ?? defaultPickFile;
+  // Icons of an uploaded notation are drawn from the uploaded images (Req 1.17).
+  setUploadedIcons((iri) => app.uploads.iconFor(iri));
   const saveFile = options.saveFile ?? defaultSaveFile;
   const session = app.session;
 
@@ -3492,6 +3497,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       iri: m.metamodelIri,
       label: m.info.name || labelOf(store, m.metamodelIri),
     }));
+    // The uploaded metamodels, to add or switch to as the catalogue's are (Req 1.18).
+    appToolbar.uploadedMetamodels = app.uploads.metamodels().map((m) => ({ iri: m.iri, label: m.label }));
+    appToolbar.hasUploads = !app.uploads.isEmpty;
     // *Export ArchiMate exchange…* for an ArchiMate 3.2 model only, greyed out with why for another (AX-12).
     appToolbar.archimateExportProblem = app.archimateExportProblem() ?? '';
     appToolbar.presentationContexts = presentationContexts();
@@ -3857,6 +3865,54 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     eventBus.emit('notify', { level, message });
   };
 
+  /**
+   * Take an upload — several files or a folder, chosen or dropped (Req 1.15–1.17) — under the loader, and say what it
+   * did in one message. The entries may still be being read from a dropped folder.
+   */
+  const uploadEntries = async (pending: Promise<UploadEntry[]> | UploadEntry[]): Promise<void> => {
+    try {
+      const outcome = await busy.while('Uploading…', async () => {
+        const entries = await pending;
+        if (entries.length === 0) return null;
+        return app.loadAssetFiles(await readUploadFiles(entries));
+      });
+      if (!outcome) {
+        report('Nothing to upload: no file in it.', 'warning');
+        return;
+      }
+      const { message, level } = describeUpload(outcome);
+      report(message, level);
+    } catch (err: unknown) {
+      report(`Could not upload: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      refreshToolbar();
+    }
+  };
+
+  // Files or a folder dropped on the window are uploaded as the menu's dialog takes them (Req 1.15). Only a drag that
+  // carries files: the palette's drag onto the canvas carries none.
+  const onFilesOver = (e: DragEvent): void => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    root.classList.add('la-drop-target');
+  };
+  const onFilesLeave = (e: DragEvent): void => {
+    if (!root.contains(e.relatedTarget as Node | null)) root.classList.remove('la-drop-target');
+  };
+  const onFilesDrop = (e: DragEvent): void => {
+    root.classList.remove('la-drop-target');
+    if (!carriesFiles(e) || !e.dataTransfer) return;
+    e.preventDefault();
+    // Taken from the drop now: the browser empties it once this handler returns.
+    void uploadEntries(entriesFromDrop(e.dataTransfer));
+  };
+  if (!options.editingSession) {
+    root.addEventListener('dragover', onFilesOver);
+    root.addEventListener('dragleave', onFilesLeave);
+    root.addEventListener('drop', onFilesDrop);
+  }
+
   /** Open a model file's text as File › Open does, and say what it did — under the loader (Req 11.13). */
   const openModelText = async (text: string, fileName: string): Promise<void> => {
     let gridOnly = '';
@@ -4112,10 +4168,25 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           return runCommand({ command: 'add-metamodel', value: iri });
         }
         case 'upload-asset': {
-          const file = await pickFile('.ttl,.trig,.jsonld,.json,.rdf,.owl,.nt,.nq');
-          if (!file) return;
-          const result = await app.loadAssetFile(file.text, file.name);
-          report(result.kind === 'metamodel' ? `Loaded metamodel ${result.iri}` : `Added ${result.iri}`);
+          // One dialog for files and a folder, chosen or dropped (Req 1.15).
+          const entries = dialogs.upload
+            ? await dialogs.upload('Upload metamodel or asset files')
+            : await pickUploadEntries(false);
+          if (!entries) return;
+          await uploadEntries(entries);
+          return;
+        }
+        case 'forget-uploads': {
+          const count = app.uploads.files().length;
+          const confirmed = await dialogs.confirm(
+            'Forget uploaded files',
+            `Remove the ${count === 1 ? 'uploaded file' : `${count} uploaded files`} from this browser? What is loaded stays loaded until it is unloaded or la-gram is reloaded.`,
+            { confirmLabel: 'Forget', danger: true },
+          );
+          if (!confirmed) return;
+          await app.forgetUploads();
+          refreshToolbar();
+          report('The uploaded files are forgotten.');
           return;
         }
         case 'show-assets': {
@@ -4127,10 +4198,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
               lines.push(`   ⚠ Incomplete: ${finding.message}${finding.types?.length ? `: ${finding.types.join(', ')}` : ''}.`);
             }
             for (const a of m.assets) {
-              lines.push(`   ${a.outcome.padEnd(14)} ${a.role ?? ''} ${a.documentIri}${a.origin ? ` (${a.origin})` : ''}${a.quadCount ? ` · ${a.quadCount} triples` : ''}`);
+              // An uploaded document with its file (Req 1.16).
+              const origin = a.origin ? ` (${a.origin}${a.location ? `: ${a.location}` : ''})` : '';
+              lines.push(`   ${a.outcome.padEnd(14)} ${a.role ?? ''} ${a.documentIri}${origin}${a.quadCount ? ` · ${a.quadCount} triples` : ''}`);
             }
           }
-          if (app.uploaded.list().length > 0) lines.push('■ Uploaded', ...app.uploaded.list().map((d) => `   ${d}`));
+          const uploadedFiles = app.uploads.files();
+          const named = new Set(uploadedFiles.map((f) => f.documentIri));
+          const uploadedLines = [
+            ...uploadedFiles.map((f) => `   ${f.path} → ${f.documentIri ?? '(names nothing)'}`),
+            ...app.uploaded.list().filter((iri) => !named.has(iri)).map((iri) => `   ${iri}`),
+          ];
+          if (uploadedLines.length > 0) lines.push('■ Uploaded', ...uploadedLines);
           await dialogs.info('Loaded semantic assets', lines.length > 0 ? lines : ['Nothing loaded.']);
           return;
         }
@@ -4533,6 +4612,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const dispose = (): void => {
     if (globalThis.document) document.title = pageTitle;
+    setUploadedIcons(null);
+    root.removeEventListener('dragover', onFilesOver);
+    root.removeEventListener('dragleave', onFilesLeave);
+    root.removeEventListener('drop', onFilesDrop);
+    root.classList.remove('la-drop-target');
     if (iconRepair) clearTimeout(iconRepair);
     stopIndexing?.();
     stopPanelWatch?.();

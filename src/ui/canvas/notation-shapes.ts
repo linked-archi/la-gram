@@ -973,6 +973,19 @@ export function labelLayout(
 /** Values that can be used directly as an `<image href>`. */
 const DIRECT_HREF_PREFIXES = ['https://', 'http://', 'data:', '/', './', '../'];
 
+/** The uploaded image an icon IRI stands for, as a `data:` URL (Req 1.17); set by `mountUi`. */
+let uploadedIcon: ((iri: string) => string | null) | null = null;
+
+/**
+ * Draw icons from uploaded images first (Req 1.17, `.agents/tasks/local-asset-upload/` LU-DD-5): an icon IRI of an
+ * uploaded notation resolves nowhere, and its image came with the upload. Every icon is drawn through
+ * {@link iconHref} — canvas, palette, menus, tree — so this one hook reaches them all, and an export inlines the
+ * `data:` URL as it stands.
+ */
+export function setUploadedIcons(resolve: ((iri: string) => string | null) | null): void {
+  uploadedIcon = resolve;
+}
+
 /**
  * Turn an `arch-vis:iconSymbol` value into an `<image href>`, or `null` when it
  * cannot be drawn.
@@ -993,6 +1006,9 @@ export function iconHref(
 ): string | null {
   const value = iconSymbol?.trim();
   if (!value) return null;
+
+  const uploaded = uploadedIcon?.(value);
+  if (uploaded) return uploaded;
 
   if (DIRECT_HREF_PREFIXES.some((prefix) => value.startsWith(prefix))) return value;
 

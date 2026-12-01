@@ -69,6 +69,7 @@ export type ToolbarCommand =
   | 'unload-metamodel'
   | 'load-metamodel-iri'
   | 'upload-asset'
+  | 'forget-uploads'
   | 'show-assets'
   | 'set-context'
   | 'share'
@@ -608,6 +609,10 @@ export class AppToolbar extends LitElement {
   @property({ attribute: false }) catalogue: readonly CatalogueEntry[] = [];
   /** Catalogue entries not offered in the Metamodels menu (File › Settings… › Metamodels); a loaded one is listed anyway. */
   @property({ attribute: false }) hiddenCatalogue: ReadonlySet<string> = new Set();
+  /** The metamodels uploaded files declare, offered under *Uploaded* (Req 1.18). */
+  @property({ attribute: false }) uploadedMetamodels: LabelledIri[] = [];
+  /** Whether anything is uploaded: *Forget uploaded files…* is offered then. */
+  @property({ type: Boolean }) hasUploads = false;
   @property({ attribute: false }) presentationContexts: LabelledIri[] = [];
   @property({ type: String }) activeContextIri = '';
   @property({ attribute: false }) collab: CollabIndicator = { status: 'off', peers: [] };
@@ -978,37 +983,26 @@ export class AppToolbar extends LitElement {
           )}
       ${kinds.map(
         (kind) => html`<div class="group">${CATALOGUE_KIND_LABELS[kind]}</div>
-          ${offered
-            .filter((e) => e.kind === kind)
-            .map(
-              (e) => html`<button
-                data-command="add-metamodel"
-                data-value=${e.iri}
-                ?disabled=${loaded.has(e.iri)}
-                title=${e.iri}
-                @click=${() => this._cmd('add-metamodel', e.iri)}
-              >
-                ${e.label}
-                <span class="hint"
-                  >${loaded.has(e.iri)
-                    ? 'loaded'
-                    : html`<span
-                        @click=${(ev: Event) => {
-                          ev.stopPropagation();
-                          this._cmd('switch-metamodel', e.iri);
-                        }}
-                        title="Replace the loaded metamodels with this one"
-                        >switch to</span
-                      > · add`}</span
-                >
-              </button>`,
-            )}`,
+          ${offered.filter((e) => e.kind === kind).map((e) => this._metamodelEntry(e, loaded.has(e.iri)))}`,
       )}
+      ${this.uploadedMetamodels.length > 0
+        ? html`<div class="group">Uploaded</div>
+            ${this.uploadedMetamodels.map((m) => this._metamodelEntry(m, loaded.has(m.iri)))}`
+        : nothing}
       <hr />
       <button data-command="load-metamodel-iri" @click=${() => this._cmd('load-metamodel-iri')}>Load by IRI…</button>
       <button data-command="upload-asset" @click=${() => this._cmd('upload-asset')}>
-        Upload metamodel or asset file…
+        Upload metamodel or asset files…
       </button>
+      ${this.hasUploads
+        ? html`<button
+            data-command="forget-uploads"
+            title="Remove the uploaded files from this browser; what is loaded stays loaded"
+            @click=${() => this._cmd('forget-uploads')}
+          >
+            Forget uploaded files…
+          </button>`
+        : nothing}
       <button data-command="show-assets" @click=${() => this._cmd('show-assets')}>Show loaded assets…</button>
       <button
         data-command="settings"
@@ -1019,6 +1013,31 @@ export class AppToolbar extends LitElement {
         Choose which to show…${hidden > 0 ? html` <span class="hint">${hidden} hidden</span>` : nothing}
       </button>
     `;
+  }
+
+  /** A metamodel the menu offers — the catalogue's or an uploaded one: itself adds it; *switch to* replaces the loaded. */
+  private _metamodelEntry(e: LabelledIri, isLoaded: boolean) {
+    return html`<button
+      data-command="add-metamodel"
+      data-value=${e.iri}
+      ?disabled=${isLoaded}
+      title=${e.iri}
+      @click=${() => this._cmd('add-metamodel', e.iri)}
+    >
+      ${e.label}
+      <span class="hint"
+        >${isLoaded
+          ? 'loaded'
+          : html`<span
+              @click=${(ev: Event) => {
+                ev.stopPropagation();
+                this._cmd('switch-metamodel', e.iri);
+              }}
+              title="Replace the loaded metamodels with this one"
+              >switch to</span
+            > · add`}</span
+      >
+    </button>`;
   }
 
   private _newViewMenu() {

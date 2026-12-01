@@ -56,6 +56,11 @@ import {
   type AssetSource,
 } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
 import { loadCatalogue, type CatalogueEntry } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
+import type { UploadReport } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import { Uploads } from './upload/uploads.js';
+import type { UploadFile } from './upload/upload-files.js';
+import { createUploadStore, MemoryUploadStore, type UploadStore } from './upload/upload-store.js';
+import { scopedName } from './storage-scope.js';
 
 // Model Manager
 import type { ElementManager, RelationshipManager, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
@@ -134,6 +139,8 @@ export interface AppExtras {
   coreGraphs?: Partial<Record<BundledAssetRole, string[]>>;
   /** User-supplied metamodel documents, consulted before any other source. */
   uploaded?: UploadedAssetSource;
+  /** The uploads of this session and those kept from earlier ones, over {@link uploaded} (Req 1.15–1.18). */
+  uploads?: Uploads;
   /** Validation debounce; 0 runs synchronously (tests). */
   validationDelayMs?: number;
   /** Where the model is validated: a worker in the browser, this thread elsewhere (`createValidationService`). */
@@ -149,6 +156,20 @@ export interface AppExtras {
    * copy (`loadCatalogue`); none offline.
    */
   catalogueSource?: AssetSource;
+}
+
+/** What an upload of several files or a folder did (Req 1.16–1.17). */
+export interface UploadOutcome {
+  /** The kernel's report of the files: read, kept, left out, unreadable, models, conflicts. */
+  report: UploadReport;
+  /** The metamodels it declared, loaded. */
+  loaded: LoadedMetamodel[];
+  /** With no manifest, the documents added to the first loaded metamodel. */
+  added: string[];
+  /** What could not be loaded: a metamodel, or a document added alone. */
+  failed: Array<{ path: string; message: string }>;
+  /** Its documents no manifest reached, by path. */
+  unused: string[];
 }
 
 /** A model file ready to hand to the platform's save dialog. */
@@ -179,6 +200,8 @@ export class App {
   readonly modelIO: ModelIO;
   /** User-uploaded metamodel documents. */
   readonly uploaded: UploadedAssetSource;
+  /** Uploads of several files or a folder: their index, icons and the browser's copy (Req 1.15–1.18). */
+  readonly uploads: Uploads;
   /**
    * The collaboration room the model is shared in, if any. Replacing the model
    * (New, Open, Import) then replaces it for everyone, so the UI asks first.
@@ -227,6 +250,7 @@ export class App {
     this.metamodels.push(...(extras.additionalMetamodels ?? []));
     this.coreGraphs = extras.coreGraphs ?? {};
     this.uploaded = extras.uploaded ?? new UploadedAssetSource();
+    this.uploads = extras.uploads ?? new Uploads(this.uploaded);
     this.catalogueSource = extras.catalogueSource;
     this.validationDelayMs = extras.validationDelayMs ?? 0;
     this.session = new ModelSession(
@@ -478,6 +502,97 @@ export class App {
     this.afterMetamodelsChanged();
     if (primary) this.emitMetamodelLoaded(primary);
     return { kind: 'asset', iri: status.documentIri };
+  }
+
+  /**
+   * Take an upload of several files or a folder (Req 1.15–1.17; `.agents/tasks/local-asset-upload/`, LU-DD-6): every
+   * file is indexed before anything loads, so the order does not matter. Each `arch:Metamodel` it declares is loaded —
+   * again from these files when it is loaded already; with none, each document is added to the first loaded
+   * metamodel, as a single file is. The upload is kept for the next session.
+   */
+  async loadAssetFiles(files: readonly UploadFile[]): Promise<UploadOutcome> {
+    const report = await this.uploads.add(files);
+    const outcome: UploadOutcome = { report, loaded: [], failed: [], added: [], unused: [] };
+    if (report.metamodels.length > 0) {
+      for (const { iri } of report.metamodels) {
+        try {
+          outcome.loaded.push(await this.reloadMetamodel(iri));
+        } catch (err: unknown) {
+          outcome.failed.push({ path: report.metamodels.find((m) => m.iri === iri)?.path ?? iri, message: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      // A file of the upload that no manifest reached is not loaded: the manifest says what the metamodel is.
+      const reached = new Set(
+        outcome.loaded.flatMap((m) =>
+          m.assets.filter((a) => a.outcome === 'loaded' || a.outcome === 'already-loaded').map((a) => a.location),
+        ),
+      );
+      outcome.unused = report.documents.map((d) => d.path).filter((path) => !reached.has(path));
+      return outcome;
+    }
+
+    const loader = this.components.metamodelLoader;
+    const loadedDocuments = () => (loader instanceof N3MetamodelLoader ? loader.loadedDocuments() : []);
+    const before = new Set(loadedDocuments());
+    const texts = new Map(files.map((f) => [f.path, f.text]));
+    const primary = this.metamodels[0];
+    for (const doc of report.documents) {
+      const text = texts.get(doc.path) ?? '';
+      try {
+        // Loaded by now through another file's owl:imports: used, and not loaded twice.
+        if (doc.documentIri && !before.has(doc.documentIri) && loadedDocuments().includes(doc.documentIri)) {
+          outcome.added.push(doc.documentIri);
+          continue;
+        }
+        // Uploaded before: its graph is replaced, not added to.
+        if (doc.documentIri && before.has(doc.documentIri) && /^[^\s<>"{}|^`\\]+$/.test(doc.documentIri)) {
+          this.components.store.update(`DROP SILENT GRAPH <${doc.documentIri}>`);
+        }
+        const status = await loader.loadDocument(text, {
+          format: doc.format,
+          ...(doc.documentIri ? { documentIri: doc.documentIri } : {}),
+          location: doc.path,
+        });
+        // Attached to the primary metamodel's graphs, so validation and unloading see it.
+        if (primary && status.role) {
+          const list = primary.graphsByRole[status.role] ?? [];
+          if (!list.includes(status.documentIri)) primary.graphsByRole[status.role] = [...list, status.documentIri];
+        }
+        outcome.added.push(status.documentIri);
+      } catch (err: unknown) {
+        outcome.failed.push({ path: doc.path, message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    if (outcome.added.length > 0) {
+      this.afterMetamodelsChanged();
+      if (primary) this.emitMetamodelLoaded(primary);
+    }
+    return outcome;
+  }
+
+  /** Load a metamodel, or load it again where it stands among the loaded when it is loaded already. */
+  private async reloadMetamodel(iri: string): Promise<LoadedMetamodel> {
+    const old = this.metamodels.find((m) => m.metamodelIri === iri || m.manifestGraphIri === iri);
+    if (!old) return this.loadMetamodel(iri);
+    const loader = this.components.metamodelLoader;
+    loader.unloadMetamodel(old, this.metamodels.filter((m) => m !== old));
+    let fresh: LoadedMetamodel;
+    try {
+      fresh = await loader.loadMetamodelByIri(iri);
+    } catch (err: unknown) {
+      this.metamodels = this.metamodels.filter((m) => m !== old);
+      this.afterMetamodelsChanged();
+      throw err;
+    }
+    this.metamodels = this.metamodels.map((m) => (m === old ? fresh : m));
+    this.afterMetamodelsChanged();
+    this.emitMetamodelLoaded(fresh);
+    return fresh;
+  }
+
+  /** Forget every uploaded file, kept ones too (Req 1.18). What is loaded stays loaded. */
+  async forgetUploads(): Promise<void> {
+    await this.uploads.forget();
   }
 
   /** Switch presentation context: the palette and canvas take its notation set. */
@@ -1051,6 +1166,11 @@ export interface CreateAppOptions {
    * which can be changed afterwards.
    */
   base?: string;
+  /**
+   * Where uploaded files are kept between sessions (Req 1.18): the browser's IndexedDB, by channel, by default; memory
+   * where there is none, and for a host's editing snapshot, whose documents are the host's.
+   */
+  uploadStore?: UploadStore;
 }
 
 /**
@@ -1076,6 +1196,17 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const assetMode: AssetMode =
     options.assetMode ?? (typeof window !== 'undefined' && typeof document !== 'undefined' ? 'bundled-first' : 'offline');
   const uploaded = new UploadedAssetSource();
+  // The uploads kept from earlier sessions, taken before anything loads: a startup metamodel, or the metamodel a model
+  // conforms to, may be one of them (Req 1.18).
+  const uploads = new Uploads(
+    uploaded,
+    options.uploadStore ?? (options.assetSource ? new MemoryUploadStore() : createUploadStore(scopedName('la-gram-uploads'))),
+  );
+  try {
+    await uploads.restore();
+  } catch (err: unknown) {
+    console.warn('[app] The uploaded files kept in the browser could not be read', err);
+  }
   const metamodelLoader = new N3MetamodelLoader(
     parser,
     store,
@@ -1126,6 +1257,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     {
       coreGraphs,
       uploaded,
+      uploads,
       validationDelayMs: options.validationDelayMs ?? 0,
       ...(options.recordEdits ? { recordEdits: true } : {}),
       validation: createValidationService({

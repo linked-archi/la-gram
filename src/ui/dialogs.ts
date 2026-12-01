@@ -8,6 +8,8 @@
  * embedded webviews.
  */
 
+import { carriesFiles, entriesFromDrop, pickUploadEntries, type UploadEntry } from '../upload/upload-files.js';
+
 /** One option of {@link Dialogs.choose}. */
 export interface ChoiceOption {
   value: string;
@@ -136,6 +138,11 @@ export interface Dialogs {
   /** Show information (rows of text). */
   info(title: string, lines: string[]): Promise<void>;
   /**
+   * Ask for the files of an upload: several files or a folder, chosen or dropped (Req 1.15); `null` when cancelled.
+   * Optional: without it, the file chooser is shown for files.
+   */
+  upload?(title: string): Promise<UploadEntry[] | null>;
+  /**
    * Show information in parts — a header, headings, text, links, two columns —
    * as About and the keyboard shortcuts do. Optional: without it, {@link info}
    * shows the same as text ({@link detailLines}).
@@ -198,6 +205,7 @@ function modal<T>(
   cancelValue: T,
   focus?: HTMLElement,
   className = '',
+  onOpen?: (close: (value: T) => void, backdrop: HTMLElement) => void,
 ): Promise<T> {
   return new Promise<T>((resolve) => {
     const backdrop = el('div', { class: 'la-dialog-backdrop' });
@@ -245,6 +253,7 @@ function modal<T>(
     document.body.append(backdrop);
     document.addEventListener('keydown', onKey, true);
     (focus ?? footer.querySelector<HTMLButtonElement>('.primary'))?.focus();
+    onOpen?.(close, backdrop);
   });
 }
 
@@ -618,6 +627,55 @@ export const domDialogs: Dialogs = {
       [{ label: 'Close', value: () => undefined, primary: true }],
       undefined,
     );
+  },
+
+  async upload(title) {
+    const files = el('button', { class: 'la-button', type: 'button', text: 'Choose files…' });
+    const folder = el('button', { class: 'la-button', type: 'button', text: 'Choose folder…' });
+    const zone = el(
+      'div',
+      { class: 'la-drop-zone' },
+      el('div', { class: 'la-drop-zone-text', text: 'Drop files or a folder here' }),
+      el('div', { class: 'la-upload-choose' }, files, folder),
+    );
+    const hint = el('p', {
+      class: 'la-dialog-hint',
+      text: 'A metamodel: its manifest with its ontology, taxonomy, notation, shapes and icons. Or an asset to add to the loaded metamodel: an ontology, a shapes file.',
+    });
+    // Closed with the entries still to be read: a dropped folder is walked after the drop event.
+    const chosen = await modal<Promise<UploadEntry[]> | null>(
+      title,
+      [zone, hint],
+      [{ label: 'Cancel', value: () => null }],
+      null,
+      files,
+      'la-dialog-upload',
+      (close, backdrop) => {
+        const pick = (asFolder: boolean) => async () => {
+          const entries = await pickUploadEntries(asFolder);
+          if (entries) close(Promise.resolve(entries));
+        };
+        files.addEventListener('click', pick(false));
+        folder.addEventListener('click', pick(true));
+        // The whole backdrop takes the drop: a file dropped beside the zone would otherwise be opened by the browser.
+        backdrop.addEventListener('dragover', (e) => {
+          if (!carriesFiles(e)) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+          zone.classList.add('over');
+        });
+        backdrop.addEventListener('dragleave', (e) => {
+          if (e.target === backdrop || !backdrop.contains(e.relatedTarget as Node | null)) zone.classList.remove('over');
+        });
+        backdrop.addEventListener('drop', (e) => {
+          if (!carriesFiles(e) || !e.dataTransfer) return;
+          e.preventDefault();
+          e.stopPropagation();
+          close(entriesFromDrop(e.dataTransfer));
+        });
+      },
+    );
+    return chosen ? chosen : null;
   },
 
   details(title, blocks, options = {}) {

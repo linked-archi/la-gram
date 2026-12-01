@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Dialog, Page } from 'playwright';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startStaticServer, type StaticServer } from './static-server.js';
@@ -2936,6 +2936,88 @@ describe('advice switched off (Req 6.13)', () => {
     await until(async () => (await off.count()) === 0 && /1 warning/.test(await summary.innerText()), 'everything on again');
     findings.push('advice switched off: a shape, a document whole, said in the Validation tab, opened from it: ok');
   });
+});
+
+describe('a metamodel uploaded as a folder', () => {
+  it('uploads a folder from the Metamodels menu, draws its icons, keeps it across a reload, and forgets it', async () => {
+    // Acme's metamodel: IRIs that resolve nowhere, the manifest naming its ontology with a `#` the ontology does not
+    // write, the type's icon beside them (Req 1.15–1.18).
+    const dir = await mkdtemp(path.join(tmpdir(), 'la-gram-upload-'));
+    const acme = path.join(dir, 'acme');
+    await mkdir(path.join(acme, 'icons'), { recursive: true });
+    const prefixes = `@prefix arch: <https://meta.linked.archi/core#> . @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . @prefix skos: <http://www.w3.org/2004/02/skos/core#> .`;
+    await writeFile(path.join(acme, 'metamodel.ttl'), `${prefixes}
+      <https://acme.example/ea/metamodel#> a owl:Ontology .
+      <https://acme.example/ea/metamodel#Acme> a arch:Metamodel ; skos:prefLabel "Acme Metamodel"@en ;
+        arch:modelConcepts <https://acme.example/ea/onto#> .`);
+    await writeFile(path.join(acme, 'onto.ttl'), `${prefixes}
+      <https://acme.example/ea/onto> a owl:Ontology .
+      <https://acme.example/ea/onto#Actor> a owl:Class ; rdfs:subClassOf arch:Element ; rdfs:label "Actor"@en ;
+        arch:prefVisNotation <https://acme.example/ea/icons/actor.svg> .`);
+    await writeFile(path.join(acme, 'icons', 'actor.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>');
+
+    try {
+      const { page } = await openPage();
+      const bar = page.locator('app-toolbar');
+      const menu = () => bar.locator('button[data-menu="metamodels"]').click();
+      const actor = page.locator('palette-panel .palette-item[data-iri="https://acme.example/ea/onto#Actor"]');
+      const toast = page.locator('.la-toasts .la-toast-text').last();
+      await page.locator('palette-panel .palette-item').first().waitFor({ state: 'attached', timeout: 30_000 });
+
+      // One menu item, one dialog: files or a folder, chosen or dropped.
+      await menu();
+      await bar.locator('button[data-command="upload-asset"]').click();
+      const dialog = page.locator('.la-dialog-upload');
+      expect(await dialog.locator('.la-drop-zone-text').innerText()).toBe('Drop files or a folder here');
+      const chooser = page.waitForEvent('filechooser');
+      await dialog.locator('button', { hasText: 'Choose folder…' }).click();
+      await (await chooser).setFiles(acme);
+
+      await actor.waitFor({ state: 'visible', timeout: 30_000 });
+      expect(await toast.innerText()).toBe('Loaded Acme Metamodel from 2 files.');
+      // Its icon from the folder, not from its address, which resolves nowhere.
+      expect(await actor.locator('img.palette-icon').getAttribute('src')).toMatch(/^data:image\/svg\+xml;base64,/);
+      expect(
+        await page.evaluate(() =>
+          (window as any).__LA_GRAM_APP__.loadedMetamodels().flatMap((m: any) => m.assets.map((a: any) => `${a.outcome}:${a.origin ?? ''}:${a.location ?? ''}`)).filter((s: string) => s.includes('acme')),
+        ),
+      ).toEqual(['loaded:uploaded:acme/metamodel.ttl', 'loaded:uploaded:acme/onto.ttl']);
+
+      // Kept: after a reload, under Uploaded, loaded from the browser's copy.
+      await page.reload({ waitUntil: 'load' });
+      await waitForAppReady(page);
+      await menu();
+      const uploaded = bar.locator('button[data-command="add-metamodel"][data-value="https://acme.example/ea/metamodel#Acme"]');
+      await uploaded.waitFor({ state: 'visible', timeout: 30_000 });
+      expect((await bar.locator('.dropdown .group').allInnerTexts()).map((t) => t.trim().toLowerCase())).toContain('uploaded');
+      await uploaded.click();
+      await actor.waitFor({ state: 'visible', timeout: 30_000 });
+      expect(await actor.locator('img.palette-icon').getAttribute('src')).toMatch(/^data:image\/svg\+xml;base64,/);
+
+      // Forgotten, after asking; what is loaded stays loaded.
+      await menu();
+      await bar.locator('button[data-command="forget-uploads"]').click();
+      await page.locator('.la-dialog .la-button.primary', { hasText: 'Forget' }).click();
+      await until(async () => (await toast.innerText()) === 'The uploaded files are forgotten.', 'forgotten');
+      expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.uploads.metamodels().length)).toBe(0);
+      expect(await actor.isVisible()).toBe(true);
+
+      // A file dropped on the window is uploaded too.
+      const transfer = await page.evaluateHandle(() => {
+        const data = new DataTransfer();
+        data.items.add(new File([`@prefix owl: <http://www.w3.org/2002/07/owl#> . @prefix sh: <http://www.w3.org/ns/shacl#> .
+          <https://acme.example/shapes#> a owl:Ontology . <https://acme.example/shapes#S> a sh:NodeShape .`], 'acme-shapes.ttl'));
+        return data;
+      });
+      await page.dispatchEvent('#app', 'dragover', { dataTransfer: transfer });
+      await page.dispatchEvent('#app', 'drop', { dataTransfer: transfer });
+      await until(async () => (await toast.innerText()) === 'Added 1 document.', 'the dropped file added');
+      findings.push('a metamodel uploaded as a folder: loaded, its icon drawn, kept across a reload, forgotten, a drop added: ok');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 180_000);
 });
 
 describe('Basic, the generic language', () => {

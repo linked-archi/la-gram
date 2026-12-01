@@ -20,6 +20,14 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Built-in catalogue of the 25 published metamodels (no endpoint exists) — `catalogue.ts`
 - [x] Add a metamodel; switch to one (replace); unload one — *workbench.test*
 - [x] Load by IRI; upload a manifest or an individual asset (role inferred) — *asset-sources.test*
+- [x] Upload several files or a folder, chosen or dropped, as one metamodel whose IRIs resolve nowhere: every file
+  found by every IRI it can be referred to by, the graph its own name, no fetch under an uploaded manifest's base
+  (Req 1.15, 1.16; the kernel's KReq 3.6–3.7) — *uploaded-files.test* (kernel), *uploads.test, upload-ui.test,
+  workbench.spec*
+- [x] Icons of an uploaded notation from the uploaded images (Req 1.17) — *uploaded-files.test* (kernel),
+  *uploads.test, workbench.spec*
+- [x] Uploads kept in the browser, offered under *Uploaded*, restored before the startup metamodels; *Forget uploaded
+  files…* (Req 1.18) — *uploads.test, upload-ui.test, workbench.spec*
 - [x] Several metamodels at once; palette, rules and validation use the union
 - [x] Bundle ArchiMate 4.0 and 3.2 with core, core-vis and their shapes; icons for both offline
 - [x] Bundle the Architecture Processes extension beside Architecture Decisions (Req 1.14) — *bundled-assets.test*
@@ -547,6 +555,9 @@ Agreed order; relationship visuals come first.
 - [x] **A selection on a large model** — recorded (2026-11-30), done the same day (key design decisions 64, 65, 67):
   16–24 ms a click with a model of 350 000 triples, from 120–160 ms. What remains is a few milliseconds: the
   context pad asking what may be appended, and the Properties tab reading the concept.
+- [ ] **Uploaded files in a collaboration room** — recorded (2026-12-01), not started: a room's members do not have
+  the files one of them uploaded, so a shared model that conforms to an uploaded metamodel opens without it for the
+  others (known limitation 23).
 - [ ] **The core's viewpoint rules on a large model** — recorded (2026-11-30), not started, in meta:
   `ViewElementConformanceShape` and `RelationshipEndpointConformanceShape` evaluate a `MINUS` over the whole model,
   about 0.7 s each at 350 000 triples whatever the nodes validated (known limitation 1).
@@ -654,10 +665,39 @@ Agreed order; relationship visuals come first.
     reference to a catalog or a matrix is written as a note with its text. Names and definitions in several
     languages are each written; a tool that keeps one name per concept takes one of them — la-gram writes English
     first. No export has been opened in Archi yet (Queued next).
+23. **Uploaded files** (Req 1.15–1.18). They are kept in this browser only: a collaboration room's other members do
+    not have them, so a model shared there that conforms to an uploaded metamodel opens without it for them (Queued
+    next). A file is found by what it types only under the upload's own bases; a file that names nothing and types
+    nothing under them is found by no IRI, and is used only in an upload without a manifest. A manifest's claim
+    covers its whole base: a part published elsewhere on the same base is not fetched. An earlier upload stays in
+    memory until reload after a later one stands for it, though it is no longer kept. Re-uploading files added
+    without a manifest replaces each document's graph, but an ontology dropped from the new upload stays loaded
+    until reload.
 
 ---
 
 ## Change log
+
+### 2026-12-01 — A metamodel uploaded as several files or a folder
+
+- *Metamodels › Upload metamodel or asset files…* opens one dialog that takes several files or a folder, chosen
+  (*Choose files…*, *Choose folder…*) or dropped on it; files or a folder dropped on la-gram's window are taken the
+  same way. A metamodel of one's own whose IRIs resolve nowhere loads from its files alone: every file is registered
+  before anything loads, so the order does not matter, and each is found by every IRI it can be referred to by — its
+  ontology with or without the `#`, a notation set it declares — and loaded into the graph its own IRI names. A part
+  the folder lacks is reported as *Not among the uploaded files* instead of being fetched for 10 s. Before, one file
+  at a time: a manifest uploaded first had its parts fetched and reported unavailable, the parts uploaded after it
+  were attached to the first loaded metamodel, `<…/onto>` asked for as `<…/onto#>` was not found, and a notation file
+  naming no ontology was refused (Req 1.15, 1.16; key design decision 74; `.agents/tasks/local-asset-upload/`).
+- The notation's icons are drawn from the images in the upload, on the canvas, in the palette, the menus and the
+  tree, and in an exported SVG or PNG (Req 1.17).
+- Uploads are kept in the browser and taken again before the startup metamodels, so a model that conforms to an
+  uploaded metamodel opens with it after a reload; the Metamodels menu offers them under *Uploaded*, and *Forget
+  uploaded files…* removes them (Req 1.18). One message says what an upload loaded, from how many files, and what was
+  not used, unavailable, unreadable or left out; *Show loaded assets…* names each uploaded document's file.
+- Kernel `0.1.5` repacked with `UploadedAssetSource.addFiles`, `claims` and `resourcePathFor` (its KReq 3.6–3.8,
+  KD-27) and installed with the lockfile.
+- *uploaded-files.test* (kernel), *uploads.test, upload-ui.test, workbench.spec*.
 
 ### 2026-12-01 — The ArchiMate exchange export
 

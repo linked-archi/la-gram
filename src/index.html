@@ -854,6 +854,35 @@
       background: #f8f9fa;
       color: #202124;
     }
+    /* Metamodels › Upload metamodel or asset files…: a drop zone with its two choosers. */
+    .la-drop-zone {
+      border: 2px dashed #dadce0;
+      border-radius: 8px;
+      padding: 24px 16px;
+      text-align: center;
+      color: #5f6368;
+      margin-bottom: 8px;
+    }
+    .la-drop-zone.over {
+      border-color: #1a73e8;
+      background: #e8f0fe;
+      color: #1a73e8;
+    }
+    .la-drop-zone-text {
+      font-size: 15px;
+      margin-bottom: 12px;
+    }
+    .la-upload-choose {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    /* Files dragged over the window: dropping them uploads them. */
+    .la-drop-target {
+      outline: 3px dashed #1a73e8;
+      outline-offset: -6px;
+    }
     .la-dialog-footer {
       display: flex;
       justify-content: flex-end;

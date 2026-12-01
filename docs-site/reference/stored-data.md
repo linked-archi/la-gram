@@ -13,16 +13,19 @@ own: a Git token goes only to its Git host, when you use Git storage.
 |---|---|
 | `localStorage`, keys starting `la-gram:` | settings, module switches, panel sizes and choices, Git bindings, and, if you ask, Git tokens in the web app |
 | IndexedDB `la-gram-history` | History checkpoints |
+| IndexedDB `la-gram-uploads` | the files uploaded with *Metamodels › Upload metamodel or asset files…*, one record per upload: its RDF files' text and its images ([Kept](../guide/metamodels.md#upload-kept)) |
 | the desktop app's `secrets.json` | Git tokens, encrypted |
 
 The alpha, at app.linked.archi/la-gram-alpha/, keeps its own on the same site: the same keys, each
-starting `alpha:` (`alpha:la-gram:settings`), and its checkpoints in `la-gram-history-alpha`. What you
+starting `alpha:` (`alpha:la-gram:settings`), its checkpoints in `la-gram-history-alpha` and its uploads in
+`la-gram-uploads-alpha`. What you
 set, remember or save in the alpha is not in the release, and the release's is not in the alpha: a token
 remembered in one is asked for again in the other.
 
 To see them in a Chromium-based browser: open the developer tools, then *Application* › *Storage*. To
 clear them all, clear the site's data for app.linked.archi in the browser's settings. That also forgets
-remembered tokens and History checkpoints, and cannot be undone.
+remembered tokens, History checkpoints and uploaded files, and cannot be undone. *Metamodels › Forget
+uploaded files…* removes the uploaded files alone.
 
 What the storage held after opening the example model, choosing *Default branch* `main` in
 *File › Settings…* › *Git storage* and switching Git storage off under *Modules*:

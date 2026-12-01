@@ -63,7 +63,7 @@ https://app.linked.archi/la-gram/?metamodel=https://meta.linked.archi/archimate3
 ## `assets` {#assets}
 
 Where metamodel documents come from, and in which order la-gram tries the sources. A file you uploaded
-with *Metamodels › Upload metamodel or asset file…* is always tried first.
+with *Metamodels › Upload metamodel or asset files…* is always tried first.
 
 | Value | Order | When to use it |
 |---|---|---|

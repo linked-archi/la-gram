@@ -1,6 +1,6 @@
 ---
 title: Metamodels
-description: Which metamodels la-gram loads, from where, and how to add, switch, unload, load by IRI or upload one, and see what was loaded.
+description: Which metamodels la-gram loads, from where, and how to add, switch, unload, load by IRI or upload one as files or a folder, and see what was loaded.
 ---
 # Metamodels
 
@@ -70,15 +70,88 @@ In a URL parameter the `#` is written `%23`; in the dialog, as it is.
 
 ## Upload {#upload}
 
-*Upload metamodel or asset file…* adds a file from your computer: `.ttl`, `.trig`, `.jsonld`, `.json`,
-`.rdf`, `.owl`, `.nt` or `.nq`. An uploaded document is consulted before any other source, so it stands in
-for the published one of the same IRI until the page is reloaded. A file that declares an
-`arch:Metamodel` is loaded as a metamodel (*Loaded metamodel …*); any other, such as a notation or
-shapes file of your own, is added (*Added …*) for the metamodels that name it.
+*Upload metamodel or asset files…* opens *Upload metamodel or asset files*, which takes files from your
+computer, or a folder: drop them on it, or choose them with *Choose files…* or *Choose folder…*. Files or a
+folder dropped anywhere on la-gram's window are uploaded the same way, without the dialog. A folder is read
+with its subfolders.
 
-1. Choose *Metamodels › Upload metamodel or asset file…*.
-2. Choose your metamodel's manifest, `acme-metamodel.ttl`, say. It is loaded, and its types are in the
-   palette.
+| File | What la-gram does with it |
+|---|---|
+| `.ttl`, `.trig`, `.jsonld`, `.json`, `.rdf`, `.owl`, `.nt`, `.nq` | reads it as RDF |
+| `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` | keeps it, for the [icons](#upload-icons) |
+| any other, and a hidden file or folder (`.git`, `.DS_Store`) | leaves it out |
+
+Your metamodel's IRIs need not resolve anywhere. Every file of an upload is registered before anything is
+loaded, so the order of the files does not matter, and each is found by every IRI it can be referred to by:
+
+1. what it says it is: its `owl:Ontology`, `owl:versionIRI`, `skos:ConceptScheme` and `arch:Metamodel`
+   IRIs, each with or without a trailing `#` or `/` — a manifest's `<https://acme.example/ea/onto#>` finds
+   the file that says `<https://acme.example/ea/onto> a owl:Ontology`;
+2. failing that, an IRI it gives a type — a notation set it declares;
+3. failing that, the namespace of such an IRI.
+
+The last two count only under the upload's own namespaces, never under `https://meta.linked.archi/`. A
+document is loaded into the graph its file's own IRI names. Uploaded files are asked before any other
+[source](#sources), so a file stands in for the published one of the same IRI. Two files of one upload that
+say they are the same IRI are reported, and the first by path is used; a later upload stands in for an
+earlier one.
+
+### What is loaded {#upload-loaded}
+
+| The upload | la-gram |
+|---|---|
+| declares an `arch:Metamodel` | loads each it declares beside those loaded; one already loaded is loaded again from the new files, where it stands among them. The files no manifest reaches are not loaded |
+| declares none | adds each file for the metamodels that name it, such as a notation or shapes file of your own — except a model, which it leaves to [*File › Open…*](files.md#open) |
+
+A part a manifest names that is under the manifest's namespace — its IRI up to the last `/`,
+`https://acme.example/ea/` for `https://acme.example/ea/metamodel#Acme` — and that the upload does not
+have is not fetched: it is *unavailable*, *Not among the uploaded files*, at once. The bundle is still
+asked. This holds when the upload brings another of the manifest's documents; a manifest uploaded alone
+has its parts from the usual sources, and so does one under `https://meta.linked.archi/`.
+
+One message says what the upload did: the metamodels loaded and from how many files, then what was not
+used, unavailable, could not be read, is a model, or was left out.
+
+1. Put your metamodel in a folder, `acme`:
+
+    ```text
+    acme/
+    ├── metamodel.ttl   <https://acme.example/ea/metamodel#Acme>, which names the ontology <https://acme.example/ea/onto#>
+    ├── onto.ttl        <https://acme.example/ea/onto>, the type Actor, its icon <https://acme.example/ea/icons/actor.svg>
+    └── icons/
+        └── actor.svg
+    ```
+
+2. Choose *Metamodels › Upload metamodel or asset files…*, then *Choose folder…*, and choose `acme`.
+3. la-gram says *Loaded Acme Metamodel from 2 files.*, and the palette offers Actor with its icon.
+
+### Icons {#upload-icons}
+
+An icon whose IRI is under an uploaded file's namespace is drawn from the uploaded image at the matching
+path: the file's IRI and its path in the upload are matched from the end, and what is left of each stands
+for the other. `<https://acme.example/ea/onto>` in `acme/onto.ttl` makes `https://acme.example/ea/` the
+folder `acme/`, so the icon `https://acme.example/ea/icons/actor.svg` is `acme/icons/actor.svg`. Failing
+that, the one uploaded image of the icon's file name is drawn. The icon is drawn so on the canvas, in the
+palette, the menus and the model tree, and an exported [SVG or PNG](files.md#export-svg-png) carries it.
+
+### Kept {#upload-kept}
+
+Uploaded files are kept in this browser, and taken again when la-gram starts, before any metamodel is
+loaded: [`?metamodel=`](../reference/url-parameters.md) may name an uploaded metamodel, and a model that
+conforms to one opens with it. The *Metamodels* menu lists the uploaded metamodels under *Uploaded*, each
+with *switch to* and add, as the catalogue's are.
+
+*Forget uploaded files…*, offered while anything is uploaded, asks first (*Forget uploaded files*), then
+removes them all from this browser. What is loaded stays loaded until it is unloaded or la-gram is
+reloaded.
+
+1. Choose *Metamodels › Forget uploaded files…*.
+2. Choose *Forget*. la-gram says *The uploaded files are forgotten.*
+
+!!! note "Kept in this browser only"
+
+    Another browser, and the other members of a [collaboration room](collaboration.md), do not have the
+    files you uploaded.
 
 ## Loaded assets {#loaded-assets}
 
@@ -102,7 +175,18 @@ with the types concerned by name:
 | `skipped` | not read on purpose: a role la-gram does not use (see [Manifest](#manifest)) |
 | `error` | fetched, but could not be read |
 
-Uploaded documents are listed last, under *Uploaded*.
+A document read from an uploaded file says so, with the file. Every uploaded file is listed last, under
+*Uploaded*, with the IRI it stands for:
+
+```text
+■ Acme Metamodel
+   loaded         manifest https://acme.example/ea/metamodel# (uploaded: acme/metamodel.ttl) · 4 triples
+   loaded         ontology https://acme.example/ea/onto (uploaded: acme/onto.ttl) · 4 triples
+…
+■ Uploaded
+   acme/metamodel.ttl → https://acme.example/ea/metamodel#
+   acme/onto.ttl → https://acme.example/ea/onto
+```
 
 1. Choose *Metamodels › Show loaded assets…*.
 2. Read the list, as it is for ArchiMate 4.0 started with `?assets=offline`:
@@ -134,7 +218,9 @@ to leave it out. A loaded metamodel is listed anyway, and *Load by IRI…* still
 ## Sources {#sources}
 
 Every document a metamodel needs is looked for in up to three places, in an order the `assets` URL
-parameter sets. A file uploaded with *Upload metamodel or asset file…* always comes first.
+parameter sets. A file uploaded with *Upload metamodel or asset files…* always comes first, and the
+network is not asked for a part of an uploaded metamodel that the upload lacks ([What is
+loaded](#upload-loaded)).
 
 | `assets` | Order | When |
 |---|---|---|
