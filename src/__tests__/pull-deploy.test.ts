@@ -176,15 +176,17 @@ describe('la-gram-git released from the same workflow, on its own tag', () => {
     for (const name of ['web', 'docs']) expect(job(name)).toContain("if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}");
   });
 
-  it('publishes the one file the package job packed: to npm with provenance, a pre-release under next; as the image, for both platforms', () => {
+  it('stages the one file the package job packed on npm, with provenance, a pre-release under next; publishes it as the image, for both platforms', () => {
     expect(job('package')).toContain('path: packages/la-gram-git/linked.archi-la-gram-git-*.tgz');
     const npm = job('npm');
     expect(npm).toContain('needs: [version, test, package]');
     expect(npm).toContain('npm install --global npm@11');
     expect(npm).toContain('case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac');
-    expect(npm).toContain('npm publish "./linked.archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance');
+    // Staged: the trusted publisher may not publish, and the version is public once a maintainer approves it on npm.
+    expect(npm).toContain('npm stage publish "./linked.archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance');
+    expect(npm).not.toMatch(/^\s*npm publish /m);
     const image = job('image');
-    // After npm's, whose approval releases both.
+    // After npm's staging: the one approval in GitHub releases the image and stages the package.
     expect(image).toContain('needs: [version, package, npm]');
     expect(image).toContain('- { arch: amd64, runner: ubuntu-24.04 }');
     expect(image).toContain('- { arch: arm64, runner: ubuntu-24.04-arm }');
