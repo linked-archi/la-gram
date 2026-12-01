@@ -1,4 +1,22 @@
-# la-gram on @linked-archi/kernel — tasks
+# la-gram on @linked.archi/kernel — tasks
+
+## Release candidate on 2026-12-01
+
+- [x] Build web, canvas, editing session, Electron and CLI from `9aa9386` on kernel `0.1.5`,
+  SHA-256 `a2b0665e307687426cd2aa19a88562321ddb659e0383b2bcdef48c885fc93314`.
+  Typecheck, 2,358 unit tests, 113 browser and Electron tests and the strict docs build pass.
+- [x] Qualify `@linked.archi/la-gram-canvas@0.1.0` and `@linked.archi/la-gram-session@0.1.0`
+  in the workspace on that kernel. All 57 interoperability checks pass, and cancel, apply and undo
+  pass in a 527,724-quad converter model.
+- [x] Pack `@linked.archi/la-gram-git@0.1.0`, SHA-256
+  `87fd1cacc7c643952a33d042c54af8c051627737a4a8a6668a1f1fbba9d06990`.
+  The installed CLI checks the smoke, documentation and canonical TriG models. An arm64 Linux
+  image built from that archive passes its version and TriG checks. Publication dry run passes.
+- [ ] Review the CI archive from the CLI release tag and qualify the registry release.
+
+The workspace qualification uses la-gram's existing committed source and packages. This task's
+README updates the installed scope and migration status. This checklist records the tests on
+the actual consumer pins.
 
 ## Public npm scope
 

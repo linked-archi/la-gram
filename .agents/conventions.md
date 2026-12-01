@@ -120,7 +120,9 @@ A change is finished when each of these says what la-gram does now:
 1. **Tests.** `npm run typecheck` and `npm test`; for anything drawn on the canvas
    or clicked in a panel, the browser suite too (`npm run test:browser:build`). A
    fixed bug gets a test that fails without the fix.
-2. **`README.md`**: the feature's bullet.
+2. **`README.md`**, kept lean: a line in *What it does* for a new area of la-gram, linking its documentation
+   page — the detail goes to the documentation site. What is for whoever builds, releases or hosts la-gram
+   goes to `DEVELOPING.md`, `RELEASING.md` or `HOSTING.md`, never to the site.
 3. **`.agents/specs/la-gram/requirements.md`**: its acceptance criteria, numbered
    (Req n.m), as requirements: what la-gram does, never "as another tool does".
 4. **`.agents/specs/la-gram/design.md`**: how it works; a choice made for a reason
@@ -131,11 +133,11 @@ A change is finished when each of these says what la-gram does now:
    started as `- [ ]` "recorded (date), not started" under *Queued next*.
 6. **The documentation site, `docs-site/`**: the pages that describe the feature,
    written as it works now — no comparison with what it did before — and as
-   *Writing the documentation* says (`docs-site/developing/documentation.md`): UI
+   *Writing the documentation* says (`DEVELOPING.md`): UI
    labels exactly as la-gram shows them, each option with its values, its default
    in bold and an example. A new page goes into `mkdocs.yml`'s `nav`.
 7. **Bundled assets**, when meta changes: qualify an updated kernel package and install it with the lockfile
-   and vendored archive together (`docs-site/developing/assets.md`).
+   and vendored archive together (`DEVELOPING.md` › *Bundled metamodels and icons*).
 8. **Build.** `npm run build`, then `npm run docs:build` — strict, a warning fails
    it — after the app's build, which empties `dist/web/`, where the site is built.
 
@@ -144,5 +146,5 @@ A change is finished when each of these says what la-gram does now:
 - Requirements & behaviour: `#[[file:.agents/specs/la-gram/requirements.md]]`
 - Design: `#[[file:.agents/specs/la-gram/design.md]]`
 - Tasks and change log: `.agents/specs/la-gram/tasks.md` (read when finishing a change)
-- Writing the documentation: `docs-site/developing/documentation.md` (read when writing a page)
+- Writing the documentation: `DEVELOPING.md` › *Writing the documentation* (read when writing a page)
 - Broader tool spec (reference, not all applicable): `#[[file:docs/linked-archi-tool-spec.md]]`

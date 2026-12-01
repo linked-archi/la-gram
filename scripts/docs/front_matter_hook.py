@@ -7,7 +7,7 @@ not a string, empty, more than one line or longer than 200 characters gets a
 warning, which fails ``mkdocs build --strict``. Every other key is accepted as
 it is: ``title`` (the navigation and the H1 give one anyway), and ``date``,
 ``date_modified`` and ``tags``, which the site does not ask for yet
-(docs-site/developing/documentation.md).
+(DEVELOPING.md, Writing the documentation).
 """
 
 from __future__ import annotations

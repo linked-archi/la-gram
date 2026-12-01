@@ -7,7 +7,7 @@ description: How several people edit one la-gram model at the same time in a roo
 Several people can edit one model at the same time, in a room: every change to the model's triples
 reaches everyone in it at once (Yjs, over a Hocuspocus server). Each sees the others, what they have
 open, and what they have selected. A room needs a collaboration server, `ws://localhost:1234` unless
-`?ws=` says otherwise; [Collaboration server](../operating/collaboration-server.md) says how to run one.
+`?ws=` says otherwise; [Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) says how to run one.
 
 !!! warning "Rooms have no authentication"
 

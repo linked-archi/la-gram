@@ -719,7 +719,7 @@ assets resolve against `document.baseURI`. The host's site for app.linked.archi
 `/la-gram/` (its exact name taking the host over from the `*.linked.archi`
 catch-all), the page and the metamodels revalidated, the content-named scripts
 and WebAssembly kept, and the desktop app's Content-Security-Policy with
-`https:` and `wss:` connections; *Hosting the web app* says what la-gram needs of it.
+`https:` and `wss:` connections; `HOSTING.md` › *Hosting the web app* says what la-gram needs of it.
 The version's page names la-gram's repository as the menu does (`REPOSITORY` in
 `help-links.ts`, `webpack.config.js`), and the commit from GitHub's `GITHUB_SHA`,
 none when `GITHUB_REF_TYPE` is `tag`.

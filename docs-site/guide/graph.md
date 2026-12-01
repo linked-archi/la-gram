@@ -52,7 +52,7 @@ change, a large graph after a moment, and a dragged element moves alone.
 | more than 800 | draws the graph in rings, as Rings does, and nothing moves; the line that counts the elements and relationships adds *· drawn in rings: Force lays out up to 800 elements* |
 
 The three numbers are measured with la-gram's benchmark, on a processor slowed to a laptop's
-([Testing › `npm run bench`](../developing/testing.md#npm-run-bench)).
+([Testing › `npm run bench`](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-bench)).
 
 1. In *Layout*, choose **Tree**.
 2. Choose **Force**: the graph moves out of its tree into a shape of its own, comes to rest and is framed.

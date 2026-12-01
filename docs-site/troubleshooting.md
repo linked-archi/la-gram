@@ -55,11 +55,11 @@ storage stays on.
 `npm run dev`, `npm start` and `npm run serve` serve `dist/web` with `python3 -m http.server`: without
 Python 3 they build the app and then stop, with `python3: command not found` or the like. Install Python 3,
 or serve `dist/web` with any static server that sends `.wasm` as `application/wasm`
-([Building](developing/building.md#requirements)).
+([Building](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#requirements)).
 
 Google Chrome is needed too, for `npm run test:browser`, `npm run bench`, `npm run icons` and
 `npm run docs:screenshots`; `LA_GRAM_CHROME` names another
-([Testing](developing/testing.md#chrome)).
+([Testing](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#chrome)).
 
 ```sh
 python3 --version

@@ -231,12 +231,13 @@ describe('a private repository', () => {
     expect(await ctx.tokens.get('gitlab.com')).toBe(TOKEN);
   });
 
-  it('the token prompt names read access', async () => {
+  it('the token prompt names read access: read_api, which reads the project, its branches and commits', async () => {
     repo.private = true;
     forms.push(null);
     await openFromGit(ctx, 'https://gitlab.com/acme/arch/-/blob/main/models/shop.ttl');
     const hint = vi.mocked(ctx.dialogs.form).mock.calls[0][1][0].hint;
-    expect(hint).toMatch(/read_repository/);
+    expect(hint).toMatch(/read_api/);
+    expect(hint).not.toMatch(/read_repository/);
     expect(opened).toEqual([]);
   });
 

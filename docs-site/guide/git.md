@@ -17,6 +17,123 @@ off for a session, and an installation can leave it out
 https://app.linked.archi/la-gram/?git=off
 ```
 
+## Set up {#set-up}
+
+What Git storage needs:
+
+| | Needed for |
+|---|---|
+| a repository on github.com, a GitHub Enterprise Server, gitlab.com or a self-managed GitLab | everything |
+| an access token for the host | a private repository, and every save, pull request and merge request |
+| your name and address in [*File › Settings… › You*](settings.md#you-tab) | commits in your name rather than the token owner's ([Who commits](#who-commits)) |
+| the host in the deployment's list, where it has one | a deployment that names its Git hosts ([For whoever deploys la-gram](#deployment)) |
+
+A public repository opens, pulls and shows its history with no token. la-gram asks for a token the first time an
+action needs one, in *Access token for github.com* (or the host's name), and keeps it as
+[Access tokens](#access-tokens) says. Make the token on the host beforehand, as below, with what la-gram needs
+and nothing more.
+
+### A token for GitHub {#github-token}
+
+A **fine-grained personal access token**, for github.com and a GitHub Enterprise Server alike:
+
+1. On GitHub, open your picture's menu › *Settings* › *Developer settings* › *Personal access tokens* ›
+   *Fine-grained tokens*, and choose *Generate new token*.
+2. *Token name*: what it is for, `la-gram`. *Expiration*: a date — 90 days, say.
+3. *Resource owner*: you, for your own repositories, or the organization that owns the model repository. An
+   organization may have its owners approve each token: until one does, the token reads public repositories
+   only, and saving fails ([When something fails](#errors)).
+4. *Repository access*: *Only select repositories*, and choose the model repositories.
+5. *Permissions* › *Repository permissions*:
+
+    | Permission | Access | For |
+    |---|---|---|
+    | *Contents* | **Read and write** | opening, pulling, checking and the history (Read-only is enough for those), and saving, *Save to Git as…* and *Update from main…* |
+    | *Pull requests* | **Read and write** | *Open merge request…*: finding the request already open, and opening one |
+    | *Metadata* | Read-only | reading the repository's default branch; GitHub adds it to every token, and it cannot be left out |
+
+    No other repository permission, and no account permission: la-gram reads only the token's own public
+    profile, which needs none.
+
+6. Choose *Generate token*, and copy it: GitHub shows it once.
+
+A **classic** token works too, with the `repo` scope (`public_repo` for public repositories only), but it reaches
+every repository you can, and cannot be limited to one: prefer the fine-grained token. On a GitHub Enterprise
+Server, make the token on that server; where it offers no fine-grained tokens, use a classic one with `repo`.
+
+### A token for GitLab {#gitlab-token}
+
+A **personal**, **project** or **group access token**, on gitlab.com and a self-managed GitLab alike:
+
+1. On GitLab, for a personal token: your avatar › *Edit profile* › *Personal access tokens* (*Access tokens* on
+   older versions) › *Add new token*. For a
+   project or group token, which acts as a bot user of its own: the project's or group's *Settings* › *Access
+   tokens* › *Add new token*, where your GitLab offers them.
+2. *Token name*: `la-gram`. *Expiration date*: a date; GitLab asks for one.
+3. *Select scopes*:
+
+    | Scope | For |
+    |---|---|
+    | `api` | **everything**: opening, pulling, checking, the history, saving, *Save to Git as…*, *Update from main…* and *Open merge request…* |
+    | `read_api` | opening, pulling, checking and the history only, without saving |
+
+    One of the two, nothing else. `read_repository` and `write_repository` are not enough on their own:
+    `read_repository` reaches Git over HTTPS and the Repository Files API, `write_repository` Git over HTTPS
+    alone, but la-gram also reads the project, its branches and its commits, and commits through the Commits
+    API, which only `api` writes to. `read_user` is not needed
+    either: `api` and `read_api` let la-gram read the token's account.
+
+4. For a project or group token, *Select a role*: **Developer** saves to branches that are not protected;
+   saving to a protected branch — the default branch, as GitLab sets projects up — needs the role its
+   protection allows, **Maintainer** unless the project changed it.
+5. Choose *Create token*, and copy it: GitLab shows it once.
+
+### A self-hosted GitHub or GitLab {#self-hosted}
+
+github.com and gitlab.com are known by their names. For another host, la-gram takes the kind from the address
+([Links](#links)) or asks you to choose *GitHub (also GitHub Enterprise Server)* or *GitLab (also self-managed)*
+the first time, and remembers it on this machine; a deployment can name its hosts instead
+([`git.hosts`](../reference/configuration.md#git-hosts)). The REST API is at `https://<host>/api/v3` on a
+GitHub Enterprise Server and `https://<host>/api/v4` on GitLab, unless the deployment names another.
+
+In the web app, the browser calls the host's API from la-gram's page, so the host must answer requests from
+another site (cross-origin requests). github.com, gitlab.com, and a GitHub Enterprise Server or a GitLab as
+installed do; a proxy in front of a
+self-hosted server that removes those answers leaves la-gram with *git.example.com could not be reached, or it
+refused a request from this page (a cross-origin refusal).* The desktop app is not restricted that way.
+
+### For whoever deploys la-gram {#deployment}
+
+A deployment can set Git storage up for everyone who uses it, in `la-gram.config.json`
+([Deployment configuration file](../reference/configuration.md)):
+
+| Key | Does | Default |
+|---|---|---|
+| [`modules.git`](../reference/configuration.md#modules) | `on`, `off` until each user switches it on, or `unavailable` | **`on`** |
+| [`git.hosts`](../reference/configuration.md#git-hosts) | the hosts la-gram may talk to, each with its kind and, optionally, its API's address | **any host** |
+| [`git.rememberTokens`](../reference/configuration.md#git-remembertokens) | `ask`, or `never` to keep every token for the session only | **`ask`** |
+| [`git.defaults`](../reference/configuration.md#git-defaults) | the repository, branch, folder, commit message and branch prefix the dialogs start from | **none** for the repository and the branch; **`models`**, **`{action} {model}`**, **`la-gram/`** |
+
+For example, a company GitLab and github.com, tokens never remembered:
+
+```json title="la-gram.config.json"
+{
+  "git": {
+    "hosts": [
+      { "host": "git.example.com", "kind": "gitlab" },
+      { "host": "github.com", "kind": "github" }
+    ],
+    "rememberTokens": "never",
+    "defaults": { "repository": "https://git.example.com/architecture/models" }
+  }
+}
+```
+
+1. Make a token as above, for the host and the repository.
+2. Choose *File › Git › Open from Git…*, paste the repository's address, and choose *Open*: la-gram asks for the
+   token, and lists the repository's model files.
+3. Open one, change it, and choose *File › Git › Save to Git*: *Committed …* says the token can save.
+
 ## File menu {#file-menu}
 
 Git storage adds its entries to the *File* menu, together in one submenu, *File › Git ▸*, after *Save
@@ -420,8 +537,8 @@ a *Token*, and sends it to that host only, never into the model or a file.
 
 | Host | Token |
 |---|---|
-| GitHub | a fine-grained personal access token with *Contents: read and write* on the repository (read to open or pull), and *Pull requests: read and write* to open pull requests |
-| GitLab | a personal, project or group access token with the `api` scope (`read_repository` to open or pull) |
+| GitHub | a fine-grained personal access token with *Contents: Read and write* on the repository (Read-only to open, pull and read its history), and *Pull requests: Read and write* to open pull requests ([how to make it](#github-token)) |
+| GitLab | a personal, project or group access token with the `api` scope (`read_api` to open, pull and read its history) ([how to make it](#gitlab-token)) |
 
 A token is kept for each host. By default it is kept **in memory** for the session: a reload, or closing
 the tab, forgets it. Ticked, the dialog's *Remember* box keeps it:
@@ -446,6 +563,22 @@ for the session only, and there is no *Remember*.
 1. Open a private repository with *Open from Git…*.
 2. In *Token*, paste a token with the scopes above, leave *Remember* unticked, and choose
    *Use this token*.
+
+## When something fails {#errors}
+
+What the host answered, as la-gram says it, and what to do:
+
+| la-gram says | Because | Do |
+|---|---|---|
+| *The token was refused: it is wrong, or it has expired.* | the host does not know the token: mistyped, revoked or past its date. la-gram forgets it | make a new token, and give it when la-gram asks |
+| *The token may not do this with the repository acme/architecture. On GitHub it needs Contents: read and write on the repository; on GitLab, the api scope.* | the token lacks the permission or scope; on GitHub, an organization may not have approved it yet; on GitLab, a project token's role may not push to that branch | give the token what [GitHub](#github-token) or [GitLab](#gitlab-token) needs, or have the organization approve it |
+| *The repository acme/architecture was not found — or the token cannot see it.* | a mistyped address, a private repository opened without a token, or a token not given that repository | check the address; on GitHub, add the repository to the token's *Repository access* |
+| *git.example.com could not be reached, or it refused a request from this page (a cross-origin refusal). The desktop app is not restricted that way.* | the host is down or off the network, or, from the web app, it does not answer requests from another site | see [A self-hosted GitHub or GitLab](#self-hosted) |
+| *The host’s rate limit is reached. Try again later.* | too many requests in a while — likelier without a token | wait, or give a token: hosts allow more to one |
+| *models/shop.ttl changed in the repository since it was opened or last saved.* | someone committed to the file | see [When the file changed](#when-the-file-changed) |
+
+1. Open a private repository without a token, and choose *Cancel* when la-gram asks for one: nothing opens.
+2. Open it again, and give a token with *Contents: Read-only* on it: the repository's model files are listed.
 
 ## History {#history}
 

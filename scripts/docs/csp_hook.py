@@ -19,7 +19,7 @@ JavaScript starts. So this hook:
 ``externalise``, ``audit_html`` and ``audit_css`` are pure functions over a
 string, so a post-build pass over the output folder can use them as they are
 (Zensical runs no hooks). How the site is written and built:
-docs-site/developing/documentation.md.
+DEVELOPING.md, Writing the documentation.
 """
 
 from __future__ import annotations

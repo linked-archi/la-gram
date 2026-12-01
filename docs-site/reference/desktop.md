@@ -8,7 +8,7 @@ The desktop app is the web app in an Electron window, with the browser's limits 
 without Node, isolated from the desktop, and reaches the system only through a narrow bridge. What it
 looks like to use is in [Desktop app](../getting-started/desktop.md); this page says how it is built.
 The browser suite's `tests/browser/electron.spec.ts` checks the window's page, its isolation, its
-Content-Security-Policy and its file access ([Testing](../developing/testing.md#npm-run-test-browser)).
+Content-Security-Policy and its file access ([Testing](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-testbrowser)).
 
 ## The window {#window}
 
@@ -57,7 +57,7 @@ default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsa
 | `object-src 'none'`, `form-action 'none'`, `frame-ancestors 'none'`, `base-uri 'self'` | nothing | no plug-ins, no form posts, no framing |
 
 The web app's policy on app.linked.archi is the same but for `connect-src 'self' https: wss:`,
-`frame-ancestors 'self'` and no `form-action` ([Hosting the web app](../operating/web-app.md#content-security-policy)).
+`frame-ancestors 'self'` and no `form-action` ([Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#content-security-policy)).
 
 ## Links {#links}
 

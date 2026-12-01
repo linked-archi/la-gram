@@ -52,7 +52,7 @@ on:
 The run's token, `GITHUB_TOKEN`, may only read; the jobs that publish ask for more, each for itself. A
 newer push to the same pull request cancels what is still running; `main` and tags run to the end. No job
 runs Electron: the desktop jobs' packager downloads each target's own
-([Building](docs-site/developing/building.md#env-electron-skip-binary-download)). Every action is pinned to a commit, its
+([Building](DEVELOPING.md#electron_skip_binary_download)). Every action is pinned to a commit, its
 version beside it, and Dependabot proposes their updates (`.github/dependabot.yml`). No job leaves the
 token in the checkout for the steps after it (`persist-credentials: false`).
 
@@ -108,7 +108,7 @@ Its outputs: `kind`, la-gram's (`release`, `prerelease`, `alpha` or `none`), and
 ```
 
 **`test`**: the type check and Vitest, without the benchmarks, which time the machine they run on. The
-browser suite and the Electron test are not run in CI ([Testing](docs-site/developing/testing.md#npm-run-test-browser)).
+browser suite and the Electron test are not run in CI ([Testing](DEVELOPING.md#npm-run-testbrowser)).
 
 ```yaml
       - run: npm ci --prefer-offline
@@ -136,7 +136,7 @@ publish.
 
 The example model's check runs on la-gram-git's release tags too, on purpose: a la-gram-git whose writer
 or findings change fails there until the example is brought up to date
-([the example model](docs-site/developing/documentation.md#the-example-model)).
+([the example model](DEVELOPING.md#the-example-model)).
 
 **`web`** (never on `la-gram-git-v*`): the web app, `npm run build:web`. It checks that the build has its
 page, its icon, its WebAssembly and its version's page, and keeps `dist/web/` a week as its artifact. On a
@@ -177,7 +177,7 @@ folder.
       - run: /tmp/venv/bin/mkdocs build --strict
 ```
 
-`npm run docs:build` runs the same build locally ([Writing the documentation](docs-site/developing/documentation.md#commands)).
+`npm run docs:build` runs the same build locally ([Writing the documentation](DEVELOPING.md#commands)).
 
 ## Desktop apps
 
@@ -209,7 +209,7 @@ Each job:
 ```
 
 The apps are not signed by a developer: the first open of a downloaded copy asks to be allowed
-([Desktop app](docs-site/getting-started/desktop.md)).
+([Desktop app](https://app.linked.archi/la-gram/docs/getting-started/desktop/)).
 
 ## The Release
 
@@ -331,7 +331,7 @@ smoke model, then pushes `ghcr.io/linked-archi/la-gram-git:<version>-<arch>` wit
 
 **`image-tags`**, after both, makes each published tag name both platforms with
 `docker buildx imagetools create`: the version, and for a release also its major version and `latest`
-([Container image](docs-site/operating/container-image.md#tags)).
+([Container image](https://app.linked.archi/la-gram/docs/reference/container-image/#tags)).
 
 ```yaml
     strategy:
@@ -366,7 +366,7 @@ Once, on GitHub, in the repository's *Settings*, by a maintainer:
 
 For la-gram on app.linked.archi: install `la-gram-pull` on the server
 ([its README](ops/pull-deploy/README.md), *Install*), and
-serve its folders with the rules of [Hosting the web app](docs-site/operating/web-app.md).
+serve its folders with the rules of [Hosting the web app](HOSTING.md#hosting-the-web-app).
 
 For the first CLI release, create a short-lived npm granular token. Grant it publishing access
 to `@linked.archi` in *Packages and scopes* and enable *Bypass 2FA* for the automated upload.
@@ -410,6 +410,48 @@ $ node -p 'require("./package.json").version'
 0.5.0-alpha
 $ node -p 'require("./packages/la-gram-git/package.json").version'
 0.1.0
+```
+
+To copy, **la-gram 0.5.0**, the version in `package.json`:
+
+```bash
+git switch main && git pull && git switch -c release-0.5.0
+npm version 0.5.0 --no-git-tag-version
+npm run typecheck && npm test
+git commit -am "la-gram 0.5.0"
+git push -u origin release-0.5.0
+gh pr create --base main --title "la-gram 0.5.0" --body "la-gram 0.5.0"
+
+# Merge the pull request when its checks pass, then:
+git switch main && git pull
+node -p 'require("./package.json").version'   # 0.5.0
+git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0"
+git push origin la-gram-v0.5.0
+# Then approve the release job in Actions (Review deployments); app.linked.archi installs it within five minutes.
+
+# Then the next release's alpha, by a pull request:
+git switch main && git pull && git switch -c next-alpha-0.6.0
+npm version 0.6.0-alpha --no-git-tag-version
+git commit -am "la-gram 0.6.0-alpha"
+git push -u origin next-alpha-0.6.0
+gh pr create --base main --title "la-gram 0.6.0-alpha" --body "la-gram 0.6.0-alpha"
+```
+
+**la-gram-git 0.2.0**, whose version is its own, in `packages/la-gram-git/package.json`:
+
+```bash
+git switch main && git pull && git switch -c release-la-gram-git-0.2.0
+(cd packages/la-gram-git && npm version 0.2.0 --no-git-tag-version)
+npm run typecheck && npm test
+git commit -am "la-gram-git 0.2.0"
+git push -u origin release-la-gram-git-0.2.0
+gh pr create --base main --title "la-gram-git 0.2.0" --body "la-gram-git 0.2.0"
+
+# Merge the pull request when its checks pass, then:
+git switch main && git pull
+git tag -a la-gram-git-v0.2.0 -m "la-gram-git 0.2.0"
+git push origin la-gram-git-v0.2.0
+# Then approve the npm job in Actions: its approval releases the image too.
 ```
 
 When something goes wrong:

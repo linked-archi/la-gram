@@ -4,18 +4,18 @@ description: The CI templates that check the la-gram models a pull or merge requ
 ---
 # la-gram-git in CI
 
-Two templates, in la-gram's `ci/` folder, run [la-gram-git](../reference/la-gram-git.md) in a model
+Two templates, in la-gram's `ci/` folder, run [la-gram-git](la-gram-git.md) in a model
 repository's CI. On each pull or merge request they:
 
 1. **check** every model file, and fail the job when the change breaks one: a file that does not parse,
    is not as la-gram writes it, refers to what it lacks, or gains a SHACL violation
-   ([`check --base`](../reference/la-gram-git.md#check-base));
+   ([`check --base`](la-gram-git.md#check-base));
 2. **comment** on the request with its model changes by element, and update that comment on each later
-   push ([`diff --comment`](../reference/la-gram-git.md#diff-comment)). This runs whether the check
+   push ([`diff --comment`](la-gram-git.md#diff-comment)). This runs whether the check
    passed or not, and a comment that cannot be made never fails the job.
 
 Set a repository up with `la-gram-git init github` or `la-gram-git init gitlab`
-([init](../reference/la-gram-git.md#init-github)), which copy the template and overwrite nothing, or copy
+([init](la-gram-git.md#init-github)), which copy the template and overwrite nothing, or copy
 the file by hand. Commit it, and open a request.
 
 ## GitHub Actions {#github-actions}
@@ -36,7 +36,7 @@ the file by hand. Commit it, and open a request.
 | `diff "origin/${{ github.base_ref }}" --comment`, `if: always()` | the comment, even when the check failed, with `GITHUB_TOKEN` passed to the step |
 
 The check's failures are also annotations on the files, in the pull request's *Files changed* tab
-(`GITHUB_ACTIONS=true`, [environment](../reference/la-gram-git.md#environment)).
+(`GITHUB_ACTIONS=true`, [environment](la-gram-git.md#environment)).
 
 ## GitLab CI {#gitlab-ci}
 
@@ -83,7 +83,7 @@ with `@0.1.0`, and update it when you choose:
 
 **Your own shapes.** Add `--shapes <folder>` to the `check` line to validate against a folder of your
 repository's or organization's shapes (`.ttl`) as well as the metamodels'
-([`check --shapes`](../reference/la-gram-git.md#check-shapes)):
+([`check --shapes`](la-gram-git.md#check-shapes)):
 
 ```yaml
 - npx --yes @linked.archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --shapes shapes/
@@ -142,6 +142,6 @@ CI checks a merge; it does not make one. The host merges a request as text, and 
 file can conflict as text even when they changed different elements. la-gram merges by element when it
 saves to Git, so most teams need nothing more. For people who merge with `git` on the command line,
 `la-gram-git init merge-driver` sets up la-gram's merge in their clone
-([init merge-driver](../reference/la-gram-git.md#init-merge-driver)). GitHub and gitlab.com cannot run a
+([init merge-driver](la-gram-git.md#init-merge-driver)). GitHub and gitlab.com cannot run a
 merge driver when they merge a request; a self-managed GitLab can, set up by its administrator:
-[Merge driver on Gitaly](gitaly.md).
+[Merge driver on Gitaly](https://github.com/linked-archi/la-gram/blob/main/packages/la-gram-git/docs/gitaly.md).

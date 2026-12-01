@@ -16,6 +16,12 @@ an address or a file.
 
 [Open la-gram](https://app.linked.archi/la-gram/){ .md-button .md-button--primary }
 [Open the example model](https://app.linked.archi/la-gram/?model=docs/examples/shop.ttl){ .md-button }
+[Open the example in the alpha](https://app.linked.archi/la-gram-alpha/?model=docs/examples/shop.ttl){ .md-button }
+
+The alpha, at [app.linked.archi/la-gram-alpha](https://app.linked.archi/la-gram-alpha/), is the next release as
+it is being made, published from each change to la-gram's `main` branch, with
+[its own documentation](https://app.linked.archi/la-gram-alpha/docs/). What you set, remember or save in it
+stays apart from the release's ([Data kept on your machine](reference/stored-data.md)).
 
 ## What there is
 
@@ -23,12 +29,12 @@ an address or a file.
 |---|---|---|
 | The web app | la-gram in the browser: nothing to install, models opened from and saved to files or Git | [app.linked.archi/la-gram](https://app.linked.archi/la-gram/) |
 | The desktop app | the same app for macOS, Windows and Linux, working offline with everything bundled | [Download](getting-started/desktop.md#download), or *Download the desktop app…* in la-gram's menu; every release on the project's [Releases page](https://github.com/linked-archi/la-gram/releases) |
-| la-gram-git | the command line for model files in Git: check, fix, diff and merge them, in CI too | once released, [`@linked.archi/la-gram-git` on npm](https://www.npmjs.com/package/@linked.archi/la-gram-git) and a [container image](operating/container-image.md#tags) |
+| la-gram-git | the command line for model files in Git: check, fix, diff and merge them, in CI too | once released, [`@linked.archi/la-gram-git` on npm](https://www.npmjs.com/package/@linked.archi/la-gram-git) and a [container image](reference/container-image.md#tags) |
 | The collaboration server | a small Node server for real-time rooms that share a model | `server/collab-server.mjs` in the [source](https://github.com/linked-archi/la-gram) |
 
 la-gram-git is built from la-gram's own engine, so it says of a model file what la-gram would. Its
 commands are in the [la-gram-git reference](reference/la-gram-git.md), and how to run it on every merge
-request in [la-gram-git in CI](operating/ci.md).
+request in [la-gram-git in CI](reference/la-gram-git-ci.md).
 
 ## Where to go next
 
@@ -36,11 +42,13 @@ request in [la-gram-git in CI](operating/ci.md).
   [your first model](getting-started/first-model.md).
 - [User guide](guide/index.md): the workbench part by part, from the canvas to Git storage.
 - [Reference](reference/index.md): URL parameters, the deployment configuration file, keys, file formats
-  and the la-gram-git commands, each option on its own.
-- [Operating](operating/index.md): hosting the web app, running the collaboration server, la-gram-git in
-  CI.
-- [Developing](developing/index.md): building and testing la-gram, and writing these pages.
+  and the la-gram-git commands, each option on its own, with la-gram-git in CI and its container image.
 - [Troubleshooting and FAQ](troubleshooting.md): when something does not do what you expect.
+
+Hosting la-gram — its web app and its collaboration server —, building and testing it, and releasing it are
+in its repository, for whoever does them: [HOSTING.md](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md),
+[DEVELOPING.md](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md) and
+[RELEASING.md](https://github.com/linked-archi/la-gram/blob/main/RELEASING.md).
 
 ## Licence {#licence}
 

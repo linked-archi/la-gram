@@ -1,7 +1,8 @@
 /**
  * GitLab's REST API (v4): gitlab.com and self-managed GitLab, both at
  * `https://HOST/api/v4`. A token is a personal, project or group access token
- * with the `api` scope (`read_repository` to open only), sent as
+ * with the `api` scope (`read_api` to open only — `read_repository` reaches the
+ * Repository Files API alone, not the project, its branches or commits), sent as
  * `Authorization: Bearer`. The project is addressed by its URL-encoded path
  * (`group%2Fsub%2Frepo`).
  *
