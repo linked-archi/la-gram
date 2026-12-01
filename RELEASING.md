@@ -293,14 +293,18 @@ workflow built it, from a release tag or from `main`.
 
 ## npm
 
-**`npm`** (on `la-gram-git-v*` only, after `test` and `package`) publishes the packed file to npm, as
+**`npm`** (on `la-gram-git-v*` only, after `test` and `package`) stages the packed file on npm, as
 `@linked.archi/la-gram-git`, `--access public`, with provenance. A pre-release version (`0.2.0-rc.1`) goes
 under the dist-tag `next`, any other under `latest`. It runs in the environment `la-gram-git`, whose
-deployment rule admits `la-gram-git-v*` tags only and whose required reviewer approves it: what npm has
+deployment rule admits `la-gram-git-v*` tags only and whose required reviewer approves it. The staged
+version is public once a maintainer approves it on npm too, with two-factor authentication: what npm has
 published cannot be taken back.
 
 - **By trusted publishing:** npm takes the run's OIDC token for this repository, this workflow and the
-  environment `la-gram-git`, and needs no secret. It needs npm 11.5.1 or later, which the job installs.
+  environment `la-gram-git`, and needs no secret. The trusted publisher may only stage
+  (`npm stage publish`), not publish nor change dist-tags, so neither a changed workflow nor a GitHub
+  account alone can publish a version. The dist-tag goes with the staged version. It needs npm 11.15.0 or
+  later, which the job installs.
 - **The first release**, before the package exists on npm to set trusted publishing up on, takes
   `NPM_TOKEN`, a secret of the environment `la-gram-git`, written to `.npmrc` as a reference that npm
   resolves, never as its value. It is deleted after ([Before the first release](#before-the-first-release)).
@@ -316,18 +320,20 @@ published cannot be taken back.
       contents: read
       id-token: write # the OIDC token npm takes, and signs the provenance with
     # …
-      - run: npm install --global npm@11 # trusted publishing needs npm 11.5.1 or later
+      - run: npm install --global npm@11 # staging needs npm 11.15.0 or later
       - env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
           if [ -n "$NPM_TOKEN" ]; then echo '//registry.npmjs.org/:_authToken=${NPM_TOKEN}' > "$HOME/.npmrc"; fi
-          npm publish "./linked.archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
+          npm stage publish "./linked.archi-la-gram-git-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
 ```
 
 ## Container image
 
-**`image`** (on `la-gram-git-v*`, after `npm`, so that the one approval releases both) builds the image from
+**`image`** (on `la-gram-git-v*`, after `npm`, so that the one approval in GitHub stages the package and
+releases the image; a staged version rejected on npm leaves its image tags to delete by hand, in the
+organization's *Packages*) builds the image from
 the same packed file, a job per platform, each natively on its own runner: GitHub's amd64 runner, and its
 arm64 runner, free for public repositories, so nothing is emulated. Each runs `--version` and checks the
 smoke model, then pushes `ghcr.io/linked-archi/la-gram-git:<version>-<arch>` with the run's token.
@@ -379,9 +385,12 @@ secret and revoke the token. [npm access tokens](https://docs.npmjs.com/creating
 
 Before the next release, open the published package's *Settings › Trusted publishing* on npm.
 Select GitHub Actions and enter the GitHub organization `linked-archi`, repository `la-gram`,
-workflow `la-gram.yml` and environment `la-gram-git`. Enable `npm publish` under *Allowed actions*
-for this workflow. Use the new configuration within two days.
-[npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+workflow `la-gram.yml` and environment `la-gram-git`. Under *Allowed actions*, leave
+*Allow npm publish* and *Allow npm dist-tag* unchecked: `npm stage publish`, always allowed, is all
+the workflow runs. A configuration no release has used expires 48 hours after it is made: add it just
+before the release, or delete it and add it again.
+[npm trusted publishing](https://docs.npmjs.com/trusted-publishers/),
+[staged publishing](https://docs.npmjs.com/staged-publishing)
 
 After the first image, check in the GitHub organization's *Packages* that `la-gram-git`'s
 visibility is *Public*.
@@ -407,7 +416,10 @@ tagged, a pull request sets the next alpha's, `npm version 0.6.0-alpha --no-git-
 
 For la-gram-git, the same with its own version: `npm version 0.2.0 --no-git-tag-version` in
 `packages/la-gram-git/`, the tag `la-gram-git-v0.2.0`, and the approval of `npm` in the environment
-`la-gram-git`.
+`la-gram-git`, which stages the package and releases the image. Then approve the staged version on npm,
+with two-factor authentication: the package's *Staged Packages* tab on npmjs.com, *Approve*; or
+`npm stage list @linked.archi/la-gram-git` for its id, then `npm stage approve <stage-id>`. Until then
+`npm install @linked.archi/la-gram-git@0.2.0` finds nothing.
 
 ```console
 $ node -p 'require("./package.json").version'
@@ -455,7 +467,10 @@ gh pr create --base main --title "la-gram-git 0.2.0" --body "la-gram-git 0.2.0"
 git switch main && git pull
 git tag -a la-gram-git-v0.2.0 -m "la-gram-git 0.2.0"
 git push origin la-gram-git-v0.2.0
-# Then approve the npm job in Actions: its approval releases the image too.
+# Then approve the npm job in Actions (Review deployments): it stages the package and releases the image.
+# Then approve the staged version on npm, with 2FA:
+npm stage list @linked.archi/la-gram-git      # its stage id
+npm stage approve <stage-id>                  # or npmjs.com › the package › Staged Packages › Approve
 ```
 
 When something goes wrong:

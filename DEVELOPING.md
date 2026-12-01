@@ -603,6 +603,12 @@ files, which run side by side — so they time the code and not the other tests;
 `--exclude`. `npm test -- --project unit` runs the rest alone, `npm test -- --project timing` only the
 benchmarks.
 
+A test has 20 s, and so has a hook (`beforeAll`, `beforeEach`): the mounted app loads whole metamodels in
+2–3 s. With `CI` set, as on GitHub's runners, they have 60 s: a runner is four to six times slower than a
+developer's machine, and slower still for a test that makes much garbage on Node 22, the version CI tests on.
+A heavier test names its own limit — one that switches presentation many times has 60 s, 180 s on CI, since
+each switch generates the palette again over a copy of the metamodels. A test or a hook that hangs still fails.
+
 ```console
 $ npm test -- src/__tests__/config.test.ts
 

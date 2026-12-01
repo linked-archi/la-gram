@@ -3395,10 +3395,13 @@ runner); `package` — `build:cli`, `npm pack`, the packed file installed global
 and run: `--version`, and `check` on `packages/la-gram-git/smoke/` (a model as
 la-gram writes it); its artifact, the packed file, is what is published. `web`
 and `docs` do not run on la-gram-git's tag, nor `package` on la-gram's. `npm`
-publishes with `--access public` and `--provenance`, a pre-release under `next`,
-in the environment `la-gram-git` (tags `la-gram-git-v*` only, a required
-reviewer): by npm's trusted publishing, which takes the run's OIDC token
-(`id-token: write`) for this repository, workflow and environment, and writes
+stages the package (`npm stage publish`) with `--access public` and
+`--provenance`, a pre-release under `next`, in the environment `la-gram-git`
+(tags `la-gram-git-v*` only, a required reviewer); a maintainer approves the
+staged version on npm, with two-factor authentication, and it is public. By
+npm's trusted publishing, which takes the run's OIDC token
+(`id-token: write`) for this repository, workflow and environment, allowed to
+stage only — not to publish, nor to change dist-tags — and writes
 `NPM_TOKEN` to `.npmrc` as a reference npm resolves, only when the secret is set
 — the first publish, before the package exists to configure trusted publishing
 on. The image waits for `npm`, so the one approval releases both, and is built on
@@ -4347,8 +4350,12 @@ dialog; the modules' section).
     use; with the pull, the worst they can do is publish a release, and the server takes only a file whose
     attestation says this workflow built it from a release tag or `main`. Publishing is therefore deploying,
     and the approval moves to the environment that publishes (`production`; `la-gram-git` for npm, whose
-    versions cannot be taken back). The workflow's one secret is `NPM_TOKEN`, in `la-gram-git` only, for the
-    first npm publish, which trusted publishing cannot make; it is deleted after. The image is built on each
+    versions cannot be taken back). On npm a second approval follows, npm's own: the trusted publisher may
+    only stage a version, which is public once a maintainer approves it there with two-factor
+    authentication, so a changed workflow or a GitHub account alone cannot publish one (2026-12-01; npm
+    marks a trusted publisher's direct publishing *Not recommended*). The workflow's one secret is
+    `NPM_TOKEN`, in `la-gram-git` only, for the first npm publish, which trusted publishing cannot make; it
+    is deleted after. The image is built on each
     platform's own runner, as before, rather than with QEMU: no emulation, and no action to pin beyond
     checkout, setup-node and the artifact pair. Rejected: GitHub Pages (it cannot send the headers
     app.linked.archi sends), and an SSH push with a restricted key (still a key).

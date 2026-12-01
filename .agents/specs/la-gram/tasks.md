@@ -366,7 +366,7 @@ In parts, each reviewed before the next.
 - [x] The alpha at app.linked.archi/la-gram-alpha/, deployed from each merge to the default branch while `package.json` says a pre-release; its browser storage its own; its version's page naming the commit (Req 15.10; key design decision 40; 2026-11-20) — *release-pipeline.test, storage-scope.test, version-page.test*
 - [x] Line shape (Req 22.9, 22.10, 22.2; key design decision 44; 2026-11-26): the selected lines given a shape, set once as their route — *Straight*, *Right angles*, *Horizontal first*, *Vertical first* — from the toolbar's *Line shape* menu and a line's right-click menu; *Right angles* and *Arrange relationships* on a selection route among the view's other lines, kept where they are (`routeOrthogonal`'s kept lines); the elbows `layout/line-shapes.ts` — *orthogonal-router.test, line-shapes.test, canvas-arrange.test, canvas-toolbar.test, workbench.test, workbench.spec*
 - [x] Fit to text (Req 22.13, 22.14; key design decision 49; 2026-11-27): the selected placements, or the view's, made the size that shows all of their text — width and height in the default's proportions, width, or height — never below the default size, about the centre, one step to undo; from the right-click menu (*Fit to text*, *Fit width to text*, *Fit height to text*), *Sizes…* (*Each fit to its text*) and the toolbar's *Fit to text* with ▾ for the three (the last picked, there or in *Sizes…*); a name inside its shape on the lines its height holds, three at least, and "…" where text is left out (`labelLinesHeld`, `wrapLines`, `RdfRenderer.textFitsAt`, `fittedSize`) — *notation-shapes.test, arrange-geometry.test, canvas-arrange.test, canvas-toolbar.test, rdf-label-editing.test, workbench.test, workbench.spec*
-- [x] la-gram on GitHub, released from there only (Req 15.8, 15.10–15.12, 20.9; key design decision 43; 2026-11-25): one workflow releases la-gram (the GitHub Release, approved in `production`) and la-gram-git (npm by trusted publishing and the image on ghcr.io, approved in `la-gram-git`); `.gitlab-ci.yml` gone; app.linked.archi installs releases itself (`ops/pull-deploy/`); la-gram's menu, version pages, documentation and la-gram-git's package name the GitHub repository — *pull-deploy.test, package.test, version-page.test, help.test*
+- [x] la-gram on GitHub, released from there only (Req 15.8, 15.10–15.12, 20.9; key design decision 43; 2026-11-25): one workflow releases la-gram (the GitHub Release, approved in `production`) and la-gram-git (staged on npm by trusted publishing, public once approved on npm with 2FA, and the image on ghcr.io, approved in `la-gram-git`); `.gitlab-ci.yml` gone; app.linked.archi installs releases itself (`ops/pull-deploy/`); la-gram's menu, version pages, documentation and la-gram-git's package name the GitHub repository — *pull-deploy.test, package.test, version-page.test, help.test*
 
 ## Beyond the reference spec (tool spec phases 3–4)
 - [ ] Freehand sketch layer and progressive typing (tool spec §5.8–5.9)
@@ -413,6 +413,13 @@ Agreed order; relationship visuals come first.
   log.
 - [x] **A slow workbench test** — recorded (2026-11-30), done (2026-12-01): the loader test draws 500 placements
   of one concept to exercise the threshold with few validation findings (Req 11.13, *workbench.test*).
+- [ ] **A presentation switch without a copy of the metamodels** — recorded (2026-12-01), not started. A switch
+  generates the palette again, and the kernel's palette generator reads every metamodel graph into a new store
+  for it (`snapshot()`, not kept between palettes for its 100 MB): about 0.2 s on a developer's machine, and most
+  of the CI time of the workbench tests that switch presentation, Node 22 collecting the copy slowly (see the
+  change log, *Time limits for CI's runners*). The copy kept while the metamodel graphs are unchanged, or read
+  without a wrapper object per term, would cost a fraction: a kernel change and release, then its version pinned
+  here.
 - [x] **la-gram consumes `@linked-archi/kernel` (L01 implementation)** — 2026-11-24: shared modules/assets come from the installed archive, with app-specific tests retained. Web/Electron/CLI builds and browser conformance pass. Full closure criteria and remaining packaging/history checks are recorded in `.agents/tasks/kernel-migration/tasks.md`; no independent model copies are maintained here.
 - [x] **The Linked.Archi IRI layout, part 4** (DD-41) — done (2026-11-18): a merge follows a namespace move, la-gram asks before moving a model saved to Git and keeps it bound, `la-gram-git check` reports the layout. Parts 1–4 done 2026-11-18, see the change log. `.agents/tasks/iri-layout/`.
 - [x] **la-gram follows a namespace move made on the other side of a merge** — recorded (2026-11-18), done (2026-11-19): *Pull from Git*, *Merge with the newer version*, *Update from main…* and *Open this version* (after a second question) move the open model to the IRI the other version has it under, its session, binding and History tab with it; automatic checks and auto-commit stop and say that Pull follows (Req 18.28; key design decision 34). See the change log.
@@ -686,6 +693,36 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-01 — la-gram-git staged on npm, approved there
+
+- The workflow's `npm` job stages la-gram-git (`npm stage publish`, the same packed file, `--access public`,
+  the dist-tag, `--provenance`) instead of publishing it: the version is public once a maintainer approves it
+  on npm, with two-factor authentication — the package's *Staged Packages* tab, or `npm stage approve`. npm's
+  trusted publishing now always allows staging and lets a package allow direct publishing and dist-tag changes
+  too, which it marks *Not recommended*; with both left off, neither a changed workflow nor a GitHub account
+  alone can publish a version. The dist-tag goes with the staged version (npm's publish request carries it),
+  so no dist-tag permission is needed; provenance is signed before the version is staged. Staging needs npm
+  11.15.0 or later, which the job installs (`npm@11`). The image is still pushed after the job, on the one
+  approval in GitHub; a staged version rejected on npm leaves its image tags to delete by hand.
+- `RELEASING.md`: the trusted publisher with both boxes unchecked, a configuration no release has used expiring
+  after 48 hours, and the approval on npm in each release's steps. Req 20.9; key design decision 43.
+- *pull-deploy.test* (the job stages, and runs no `npm publish`).
+
+### 2026-12-01 — Time limits for CI's runners
+
+- Two workbench tests timed out on CI once la-gram 0.5.0 was merged, the same tree having passed in its pull
+  request and in the tag's run: *sets every look…* at 72.6 s of its 60 s, *leaves out the advice…* at 21.5 s of
+  the 20 s default. That runner was slow (the suite 336 s, about 235 s on others), and the two take 34–45 s and
+  13–18 s on the others, as they did before 0.5. Nothing had made them slower.
+- A CI runner is four to six times slower than a developer's machine; the tests that switch presentation are
+  about 13 times slower. Each switch generates the palette again over a new copy of every metamodel graph,
+  and Node 22, the version CI tests on, takes about four times as long as Node 26 to collect it: in a profile of
+  the two picture tests, garbage collection took 6.8 s of 13.3 s on Node 22, 1.0 s of 6.1 s on Node 26. Making
+  the switch cheaper is queued (*A presentation switch without a copy of the metamodels*).
+- With `CI` set, a test and a hook have 60 s (20 s otherwise; a hook had Vitest's 10 s); the two tests that
+  switch presentation many times have 180 s (60 s otherwise). `DEVELOPING.md` › *npm test* says so.
+- *workbench.test*; `vitest.config.ts`.
 
 ### 2026-12-01 — The kernel from the public npm registry
 
