@@ -235,8 +235,8 @@ A property no prefix covers, shown by its whole IRI, comes after those that have
 
 A custom property is a name and a value that no vocabulary declares: what an Archi or Structurizr property
 becomes when it is converted, what an ArchiMate exchange file's property becomes when it is
-[imported](files.md#import-archimate-exchange), and what *Add a property…* makes of a name typed that is no
-prefixed name and no IRI. It is offered last, *＋ Custom property: Cost center (EUR)*, and keeps the name as typed. Its value is plain
+[imported](files.md#import-archimate-exchange) — and becomes again when [exported](files.md#export-archimate-exchange)
+— and what *Add a property…* makes of a name typed that is no prefixed name and no IRI. It is offered last, *＋ Custom property: Cost center (EUR)*, and keeps the name as typed. Its value is plain
 text, also when it reads as an address.
 
 It is kept as the Linked.Archi converters keep one: a `schema:PropertyValue` the concept has through

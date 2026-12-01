@@ -112,6 +112,7 @@ import { MODEL_FORMATS, formatInfo, partitionModel, storePartitionContext, type 
 import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/kernel/model-manager/rdf-scope.js';
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
+import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
@@ -449,7 +450,7 @@ export interface MountOptions {
 }
 
 const sessionFileCommands = new Set<ToolbarCommand>([
-  'new-model', 'open-model', 'import-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
+  'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
   'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'share',
 ]);
 
@@ -3491,6 +3492,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       iri: m.metamodelIri,
       label: m.info.name || labelOf(store, m.metamodelIri),
     }));
+    // *Export ArchiMate exchange…* for an ArchiMate 3.2 model only, greyed out with why for another (AX-12).
+    appToolbar.archimateExportProblem = app.archimateExportProblem() ?? '';
     appToolbar.presentationContexts = presentationContexts();
     appToolbar.activeContextIri = app.activePresentationContext() ?? '';
     // Names by presentation: the same audiences, the chosen one marked.
@@ -4002,6 +4005,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           if (result.unrecognizedTypes.length > 0) {
             report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
           }
+          return;
+        }
+        case 'export-archimate': {
+          // Greyed out for another metamodel's model; said, should it be asked for anyway (AX-12).
+          const problem = app.archimateExportProblem();
+          if (problem) {
+            report(problem, 'warning');
+            return;
+          }
+          const exported = await busy.while(`Exporting ${session.modelLabel()}…`, async () => app.exportArchiMate());
+          await Promise.resolve(saveFile(exported.text, exported.fileName, exported.mediaType));
+          // What was written, and what the format could not hold (AX-17).
+          report(exportMessage(exported.report, exported.fileName), leftOutAnything(exported.report.leftOut) ? 'warning' : 'info');
           return;
         }
         case 'save':

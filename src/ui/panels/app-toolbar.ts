@@ -50,6 +50,8 @@ export type ToolbarCommand =
   | 'save-as'
   | 'save-no-geometry'
   | 'import-archimate'
+  /** The model as an ArchiMate exchange file (AX-12). */
+  | 'export-archimate'
   | 'export-svg'
   | 'export-png'
   /** The open view on the clipboard, as an SVG or a PNG (Req 14.4). */
@@ -621,6 +623,8 @@ export class AppToolbar extends LitElement {
   @property({ type: Boolean }) settingsMenu = false;
   /** The workspace owns the active draft and its file lifecycle. */
   @property({ type: Boolean }) editingSession = false;
+  /** Why *Export ArchiMate exchange…* is greyed out — the model is not an ArchiMate 3.2 model — or empty (AX-12). */
+  @property({ type: String }) archimateExportProblem = '';
   /** The channel la-gram is built for (`alpha`), whose documentation its menu opens; empty for a release. */
   @property({ type: String }) channel = '';
 
@@ -783,13 +787,15 @@ export class AppToolbar extends LitElement {
     command: ToolbarCommand,
     icon: MenuIconName | undefined,
     label: string,
-    options: { value?: string; hint?: string; keys?: string } = {},
+    options: { value?: string; hint?: string; keys?: string; disabled?: string } = {},
   ) {
     return html`<button
       class="item"
       role="menuitem"
       data-command=${command}
       data-value=${options.value ?? nothing}
+      title=${options.disabled ?? nothing}
+      ?disabled=${Boolean(options.disabled)}
       @click=${() => this._cmd(command, options.value)}
     >
       <span class="icon">${icon ? menuIcon(icon) : nothing}</span><span class="label">${label}</span>${options.hint
@@ -907,6 +913,10 @@ export class AppToolbar extends LitElement {
         : html`${this._item('new-model', 'new', 'New model')}
       ${this._item('open-model', 'open', 'Open…', { keys: keys('Mod+O') })}
       ${this._item('import-archimate', 'import', 'Import ArchiMate exchange…', { hint: '.xml' })}
+      ${this._item('export-archimate', 'save-as', 'Export ArchiMate exchange…', {
+        hint: '.xml',
+        ...(this.archimateExportProblem ? { disabled: this.archimateExportProblem } : {}),
+      })}
       ${loose('open')}
       <hr />
       ${this._item('save', 'save', 'Save', { hint: 'TriG', keys: keys('Mod+S') })}

@@ -1,12 +1,12 @@
 ---
 title: Files, import and export
-description: How la-gram opens and saves model files in six RDF formats, saves without diagram geometry, imports ArchiMate Exchange files, and exports a view as SVG or PNG or copies it to the clipboard.
+description: How la-gram opens and saves model files in six RDF formats, saves without diagram geometry, imports and exports ArchiMate Exchange files, and exports or copies a view as SVG or PNG.
 ---
 # Files, import and export
 
 A model is a file of RDF: TriG by default, or any of five other formats. la-gram does not save on its
-own; the *File* menu opens and saves, imports an ArchiMate Exchange file, and exports the open diagram
-as a picture, to a file or to the clipboard. In the browser, a file opens from your computer and saves as
+own; the *File* menu opens and saves, imports and exports an ArchiMate Exchange file, and exports the open
+diagram as a picture, to a file or to the clipboard. In the browser, a file opens from your computer and saves as
 a download. What is in the file, its graphs and its vocabulary, is in
 [File formats and vocabulary](../reference/file-formats.md).
 
@@ -16,7 +16,7 @@ The *File* menu is in sections, each entry with its icon:
 
 | Section | Entries |
 |---|---|
-| opening | *New model*, *Open…* (++ctrl+o++), *Import ArchiMate exchange…* |
+| opening | *New model*, *Open…* (++ctrl+o++), *Import ArchiMate exchange…*, *Export ArchiMate exchange…* ([below](#export-archimate-exchange)) |
 | saving | *Save* (++ctrl+s++, TriG), *Save as ▸* with each format, *Git ▸* with Git storage's entries ([Git](git.md#file-menu)) |
 | the open view | *Export view ▸*: *Save as SVG…*, *Save as PNG…*, *Copy as PNG*, *Copy as SVG* |
 | settings | *Model settings…*, *Settings…* |
@@ -136,14 +136,14 @@ ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x forma
 
 | In the exchange file | In la-gram |
 |---|---|
-| elements and relationships | ArchiMate 3.2 elements and relationships (an access's read or write kind, a directed association) |
-| names, documentation | names, definitions |
-| properties of elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values |
-| diagrams, their viewpoints | diagram views, with their viewpoint when it resolves |
+| elements and relationships | ArchiMate 3.2 elements and relationships (an access's read or write kind, a directed association); a relationship type spelt with *Relationship* after it, `ServingRelationship`, as the type |
+| names, documentation | names, definitions, each in its language: the first in each |
+| properties of the model, its elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values |
+| diagrams, their viewpoints | diagram views, with ArchiMate 3.2's viewpoint of the name the file gives (*Application Cooperation*); none for a name 3.2 does not have |
 | nodes, nested ones | placements, nested |
 | connections and their bendpoints | lines, through their bends, each end where the file's tool drew it ([line ends](#line-ends)) |
 | styles | each placement's look: fill and line colours, line width, font |
-| groups and notes, and the lines from them | groups, notes and lines from figures |
+| groups and notes, and the lines from them | groups, notes and lines from figures, a line's label what it says |
 | a reference to another view (a `Label` with a `viewRef`) | a [view reference](canvas.md#view-references) to that view; a note when the file has no such view |
 | folders (`<organizations>`) | the [model's folders](model-tree.md#folders), nested, each element, relationship and view in its folder, as the ArchiMate converter writes them ([folders](#folders)) |
 
@@ -199,6 +199,54 @@ direction, meets the shape.
 1. Export the model from Archi in the Open Exchange format, as an `.xml` file.
 2. In la-gram, choose *File › Import ArchiMate exchange…*, and choose the `.xml` file.
 3. The model opens in ArchiMate 3.2, its diagrams as they were drawn, with their colours.
+
+## Export ArchiMate exchange {#export-archimate-exchange}
+
+*File › Export ArchiMate exchange…* saves the model as an ArchiMate Model Exchange File, named after the model:
+`Acme-online-shop.xml`. It is there for an **ArchiMate 3.2** model, the version the format is written for; for
+another model it is greyed out, and pointing at it says why: *Only an ArchiMate 3.2 model can be exported in the
+exchange format.* In the browser the file is a download.
+
+The file holds everything the import reads, so the import reads it back as the same model:
+
+| In la-gram | In the exchange file |
+|---|---|
+| the model's names, definitions and custom properties | its `<name>`s, `<documentation>` and `<properties>` |
+| elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, junctions as `AndJunction` and `OrJunction` |
+| names and definitions | a `<name>` and a `<documentation>` for each language |
+| custom properties | `<property>` values, each naming a property definition: one for each property identifier, or for each name where a property has none |
+| the model's folders | `<organizations>`, nested, each listing its folders, then what it holds in its order |
+| diagram views, their viewpoints | `<view>`s, with the viewpoint's name in the format (*Application Cooperation*) |
+| placements, groups, notes, view references | `<node>`s, nested as drawn, those that overlap in drawing order, in whole units |
+| lines, a line from a note with what it says | `<connection>`s with their bends, not their ends |
+| each placement's, figure's and line's look | its `<style>`: line and fill colours, opacity as a percentage, line width, font |
+
+Each element, relationship, view, placement and line keeps its identifier, so a file imported and exported has
+its own. One la-gram made is the end of its IRI, with `id-` first where that does not start as an XML identifier
+must: `id-3f2a9c…`. What the format cannot hold is left out:
+
+| Left out | Why |
+|---|---|
+| elements and relationships of types ArchiMate 3.2 does not have, and the relationships, placements and lines that need them | the format has no type for them |
+| shapes, figures drawn as a core-vis shape | the format draws none |
+| catalog and matrix views | the format has diagrams only |
+| a viewpoint ArchiMate 3.2 does not have | the format names its own |
+
+Other parts of a look — a gradient, text alignment, a picture, a relationship's name moved along its line, a
+look for one presentation — are not written. A view reference to a catalog or a matrix is written as a note with
+its text. A diagram drawn left of or above its origin is moved right and down, whole: the format's coordinates are
+not negative.
+
+While a large model is written, a spinner says so (*Exporting Shop…*). It says what it exported, *Exported 120
+elements, 340 relationships and 12 views to shop.xml.*, and, when something was left out, what: *Left out: 3
+elements of types the exchange format does not have.*
+
+For example, a model imported from an Archi exchange file and exported again holds the same elements,
+relationships, folders and diagrams, under the identifiers Archi gave them.
+
+1. Open an ArchiMate 3.2 model, or import one with *File › Import ArchiMate exchange…*.
+2. Choose *File › Export ArchiMate exchange…*: `Shop.xml` is saved, and la-gram says what it holds.
+3. Choose *File › Import ArchiMate exchange…* and that file: the same model opens.
 
 ## Export view as SVG or PNG {#export-svg-png}
 

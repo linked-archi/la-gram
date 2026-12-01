@@ -87,6 +87,7 @@ import {
   parseArchiMateExchange,
   type ImportReport,
 } from './import-export/archimate-importer.js';
+import { exportArchiMateExchange, type ExportReport } from './import-export/archimate-exporter.js';
 
 // UI
 import { EventBus } from './ui/event-bus.js';
@@ -156,6 +157,9 @@ export interface SavedModel {
   fileName: string;
   mediaType: string;
 }
+
+/** Why *File › Export ArchiMate exchange…* is greyed out for a model of another metamodel (AX-12). */
+export const ARCHIMATE_EXPORT_ONLY = 'Only an ArchiMate 3.2 model can be exported in the exchange format.';
 
 /** What opening a model did. */
 export interface OpenedModel extends AdoptResult {
@@ -620,12 +624,34 @@ export class App {
       profile,
       ...(options.provenance === false ? { provenance: false } : {}),
     });
-    const base = (this.session.modelLabel() || 'model').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
     return {
       text,
-      fileName: `${base}${profile === 'no-geometry' ? '.no-geometry' : ''}.${info.extension}`,
+      fileName: `${this.fileBase()}${profile === 'no-geometry' ? '.no-geometry' : ''}.${info.extension}`,
       mediaType: info.mediaType,
     };
+  }
+
+  /** The model's name as a file's: each run of what a file name should not hold a `-`. */
+  private fileBase(): string {
+    return (this.session.modelLabel() || 'model').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
+  }
+
+  /** Why the model cannot be exported as an ArchiMate exchange file — it does not conform to ArchiMate 3.2 — or none (AX-12). */
+  archimateExportProblem(): string | undefined {
+    return this.session.modelIri && this.session.metamodelIris().includes(ARCHIMATE3_METAMODEL) ? undefined : ARCHIMATE_EXPORT_ONLY;
+  }
+
+  /**
+   * The model as an ArchiMate Model Exchange File (AX-12–AX-16), named after it (`{model}.xml`), with what was written
+   * and what was left out.
+   *
+   * @throws when it does not conform to ArchiMate 3.2 ({@link archimateExportProblem})
+   */
+  exportArchiMate(): SavedModel & { report: ExportReport } {
+    const problem = this.archimateExportProblem();
+    if (problem) throw new Error(problem);
+    const { xml, report } = exportArchiMateExchange(this.components.store, this.session.modelIri!, { views: this.components.viewManager });
+    return { text: xml, fileName: `${this.fileBase()}.xml`, mediaType: 'application/xml', report };
   }
 
   /**
@@ -654,7 +680,7 @@ export class App {
         modelIri,
         ...(this.session.namespace() ? { modelNamespace: this.session.namespace()!.namespace } : {}),
         knownClass: (iri) => store.getQuads(namedNode(iri) as unknown as NamedNode, RDF_TYPE, OWL_CLASS).length > 0,
-        viewpointFor: (name) => this.findViewpointByName(name),
+        // A view's viewpoint: ArchiMate 3.2's of the name the file gives, as the converter resolves it.
       });
       if (report.viewCount > 0 && emptyDefault) this.components.viewManager.deleteView(emptyDefault);
       const adopted = this.session.adopt({ metamodelIris: [ARCHIMATE3_METAMODEL] });
@@ -974,17 +1000,6 @@ export class App {
       notationSetIri,
       manifestGraphIri,
     });
-  }
-
-  /** A viewpoint IRI by its label (`Application Cooperation`), across loaded viewpoints. */
-  private findViewpointByName(name: string): string | undefined {
-    const wanted = name.replace(/[\s_-]+/g, '').toLowerCase();
-    for (const vp of this.components.viewpointManager.getViewpoints()) {
-      if (vp.label.replace(/[\s_-]+/g, '').toLowerCase() === wanted) return vp.iri;
-      const local = vp.iri.slice(vp.iri.lastIndexOf('#') + 1).toLowerCase();
-      if (local === wanted) return vp.iri;
-    }
-    return undefined;
   }
 }
 

@@ -170,8 +170,8 @@ that takes more than **10 seconds** is given up, and the document is *unavailabl
 la-gram ships, in `assets/`, a snapshot of what meta.linked.archi serves for:
 
 - **ArchiMate 4.0**, the default language;
-- **ArchiMate 3.2**, which [ArchiMate Exchange import](files.md#import-archimate-exchange) needs, the
-  exchange format being a 3.x one;
+- **ArchiMate 3.2**, which the ArchiMate Exchange [import](files.md#import-archimate-exchange) and
+  [export](files.md#export-archimate-exchange) need, the exchange format being a 3.x one;
 - **Basic**, the generic language, whose Connection relates any two of its elements;
 - **Architecture Decisions**, the extension for decision records — issues, decisions, options and the
   forces on them — to add beside a language;

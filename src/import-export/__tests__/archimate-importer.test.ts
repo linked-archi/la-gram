@@ -15,6 +15,8 @@ import {
   applyExchangeModel,
   exchangeRelationshipTypeIri,
   exchangeTypeIri,
+  exchangeViewpointIri,
+  exchangeViewpointName,
   folderSlug,
   parseArchiMateExchange,
   type ExchangeFolder,
@@ -933,5 +935,107 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     // The unqualified triples are the type's: am:accesses and am:associatedWith.
     expect(store.getQuads(nn(`${ns}element/id-p`), nn(AM3 + 'accesses'), nn(`${ns}element/id-o`))).toHaveLength(1);
     expect(store.getQuads(nn(`${ns}element/id-p`), nn(AM3 + 'associatedWith'), nn(`${ns}element/id-o`))).toHaveLength(1);
+  });
+});
+
+describe('applyExchangeModel: what the export writes is read back (AX-13)', () => {
+  let store: OxigraphRdfStore;
+  const ns = 'https://example.org/archimate/texts/';
+  beforeAll(async () => {
+    store = new OxigraphRdfStore();
+    await new N3MetamodelLoader(new N3TtlParser(), store).loadBundledMetamodel('archimate3');
+  }, 30_000);
+  afterAll(() => store.dispose());
+
+  /** `body` imported into a model of its own, its statements gone after. */
+  const imported = (body: string, head = '<name xml:lang="en">Shop</name>') => {
+    store.removeQuads(store.getQuads(null, null, null, DataFactory.defaultGraph() as unknown as NamedNode));
+    const views = new OxigraphViewManager(store);
+    applyExchangeModel(
+      parseArchiMateExchange(`<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          ${head}${body}</model>`),
+      {
+        store,
+        elements: new OxigraphElementManager(store),
+        relationships: new OxigraphRelationshipManager(store),
+        views,
+        modelIri: `${ns}model`,
+        modelNamespace: ns,
+      },
+    );
+    return views;
+  };
+  /** A subject's texts of a predicate, as `value@lang`, sorted. */
+  const texts = (iri: string, predicate: string) =>
+    store
+      .getQuads(nn(iri), nn(predicate), null, DataFactory.defaultGraph() as unknown as NamedNode)
+      .map((q) => `${q.object.value}@${(q.object as { language?: string }).language ?? ''}`)
+      .sort();
+  const LABEL = NAMESPACES.skos + 'prefLabel';
+  const DEFINITION = NAMESPACES.skos + 'definition';
+
+  it('writes each name and each documentation in its own language — the first of each — on a concept, a relationship, a view and the model', () => {
+    imported(
+      `<elements><element identifier="a" xsi:type="BusinessActor">
+          <name xml:lang="en">Customer</name><name xml:lang="de">Kunde</name><name xml:lang="de">Käufer</name><name>Client</name>
+          <documentation xml:lang="de">Wer kauft.</documentation><documentation xml:lang="en">Who buys.</documentation>
+        </element>
+        <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Buyer</name></element></elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="Assignment">
+        <name xml:lang="fr">assigné</name><documentation xml:lang="fr">Toujours.</documentation></relationship></relationships>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name xml:lang="en">Main</name><name xml:lang="de">Haupt</name>
+        <documentation xml:lang="en">At a glance.</documentation></view></diagrams></views>`,
+      '<name xml:lang="en">Shop</name><name xml:lang="de">Laden</name><documentation xml:lang="en">A web shop.</documentation>',
+    );
+    // A name with no language is in the model's name's, English here: one is there already.
+    expect(texts(`${ns}element/a`, LABEL)).toEqual(['Customer@en', 'Kunde@de']);
+    expect(texts(`${ns}element/a`, DEFINITION)).toEqual(['Wer kauft.@de', 'Who buys.@en']);
+    expect([texts(`${ns}relationship/r`, LABEL), texts(`${ns}relationship/r`, DEFINITION)]).toEqual([['assigné@fr'], ['Toujours.@fr']]);
+    expect([texts(`${ns}view/v`, LABEL), texts(`${ns}view/v`, DEFINITION)]).toEqual([['Haupt@de', 'Main@en'], ['At a glance.@en']]);
+    expect([texts(`${ns}model`, LABEL), texts(`${ns}model`, DEFINITION)]).toEqual([['Laden@de', 'Shop@en'], ['A web shop.@en']]);
+  });
+
+  it('writes the model’s own properties as its custom properties', () => {
+    imported(
+      `<properties><property propertyDefinitionRef="pd-o"><value>Architecture</value></property></properties>
+       <propertyDefinitions><propertyDefinition identifier="pd-o" type="string"><name>Owner</name></propertyDefinition></propertyDefinitions>`,
+    );
+    expect(customPropertiesOf(store, `${ns}model`).map((p) => [p.propertyId, p.name, p.value])).toEqual([['pd-o', 'Owner', 'Architecture']]);
+  });
+
+  it('gives a line standing for no relationship its <label> as what it says', () => {
+    const views = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+        <node identifier="na" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+        <node identifier="note" xsi:type="Label" x="300" y="0" w="120" h="55"><label>Why</label></node>
+        <connection identifier="c" xsi:type="Line" source="note" target="na"><label xml:lang="en"> see this </label></connection>
+      </view></diagrams></views>`);
+    expect(views.getLinks(`${ns}view/v`).map((l) => [l.connector, l.text])).toEqual([[true, 'see this']]);
+  });
+
+  it('reads a relationship type spelt with Relationship after it, as ArchiMate 2.1’s files and the converter do', () => {
+    const rel = (type: string, accessType?: string) => ({ id: 'r', type, source: 'a', target: 'b', properties: [], ...(accessType ? { accessType } : {}) });
+    expect(exchangeRelationshipTypeIri(rel('ServingRelationship'))).toBe(AM3 + 'Serving');
+    expect(exchangeRelationshipTypeIri(rel('AccessRelationship', 'Read'))).toBe(AM3 + 'ReadAccess');
+    expect(exchangeRelationshipTypeIri(rel('Serving'))).toBe(AM3 + 'Serving');
+    imported(`<elements><element identifier="a" xsi:type="ApplicationComponent"><name>A</name></element>
+        <element identifier="b" xsi:type="ApplicationComponent"><name>B</name></element></elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="FlowRelationship"/></relationships>`);
+    expect(store.getQuads(nn(`${ns}relationship/r`), nn(NAMESPACES.rdf + 'type')).map((q) => q.object.value)).toEqual([AM3 + 'Flow']);
+  });
+
+  it('resolves the format’s viewpoint names as the converter does: ArchiMate 3.2’s viewpoint of that name, or none', () => {
+    const VP = 'https://meta.linked.archi/archimate3/viewpoints#';
+    expect(exchangeViewpointIri('Application Cooperation')).toBe(`${VP}ApplicationCooperationViewpoint`);
+    expect(exchangeViewpointIri('Implementation and Deployment')).toBe(`${VP}ImplementationAndDeploymentViewpoint`);
+    expect(exchangeViewpointIri('layered viewpoint')).toBe(`${VP}LayeredViewpoint`);
+    // ArchiMate 2.1's, and 3.0's that 3.2 has no longer.
+    expect([exchangeViewpointIri('Introductory'), exchangeViewpointIri('Principles'), exchangeViewpointIri('')]).toEqual([undefined, undefined, undefined]);
+    // And back, for the export: the format's name of each, none for another catalogue's.
+    expect(exchangeViewpointName(`${VP}ImplementationAndDeploymentViewpoint`)).toBe('Implementation and Deployment');
+    expect(exchangeViewpointName('https://meta.linked.archi/archimate4/viewpoints#LayeredViewpoint')).toBeUndefined();
+    const views = imported(`<views><diagrams><view identifier="v" xsi:type="Diagram" viewpoint="Layered"><name>V</name></view></diagrams></views>`);
+    expect(views.getView(`${ns}view/v`)!.viewpointIri).toBe(`${VP}LayeredViewpoint`);
   });
 });

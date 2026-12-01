@@ -24,19 +24,19 @@
  * | Exchange                              | RDF                                            |
  * |---------------------------------------|------------------------------------------------|
  * | `<element xsi:type="BusinessActor">`  | `am3:BusinessActor` (`AndJunction` → `am3:Junction_And`) |
- * | `<relationship xsi:type="Serving">`   | `am3:Serving` + `source am3:serves target`     |
+ * | `<relationship xsi:type="Serving">`   | `am3:Serving` + `source am3:serves target` (`ServingRelationship` too: the suffix dropped, as the converter drops it) |
  * | `<relationship xsi:type="Access" accessType="Read">` | `am3:ReadAccess` (`Write`, the default → `am3:WriteAccess`; `ReadWrite` → `am3:ReadWriteAccess`; `Access` → `am3:Access`) |
  * | `<relationship xsi:type="Association" isDirected="true">` | `am3:DirectedAssociation` |
- * | `<name>` / `<documentation>`          | `skos:prefLabel` / `skos:definition`, language-tagged |
- * | `<property propertyDefinitionRef>` on an element, a relationship or a view | a custom property: a `schema:PropertyValue`, its `schema:propertyID` the definition's id, `schema:name` its name, `schema:value` the value, named `{concept}/property/{digest}` as the ArchiMate converter names it (Req 13.7) |
- * | `<view xsi:type="Diagram">`           | `arch:Diagram` (+ viewpoint when it resolves)   |
+ * | each `<name>` / `<documentation>` of the model, a concept or a view | a `skos:prefLabel` / `skos:definition` in its own language (`xml:lang`; else the model's name's, else English): the first in each language |
+ * | `<property propertyDefinitionRef>` on the model, an element, a relationship or a view | a custom property: a `schema:PropertyValue`, its `schema:propertyID` the definition's id, `schema:name` its name, `schema:value` the value, named `{concept}/property/{digest}` as the ArchiMate converter names it (Req 13.7) |
+ * | `<view xsi:type="Diagram" viewpoint="Layered">` | `arch:Diagram`, conforming to ArchiMate 3.2's viewpoint of that name, as the converter resolves it ({@link exchangeViewpointIri}) |
  * | `<node elementRef x y w h>`           | `arch-vis:ArchNode` with bounds                 |
  * | `<node xsi:type="Container">`         | a group: `arch-vis:ContainerNode`, its `<label>` its text |
  * | `<node xsi:type="Label">`             | a note: `arch-vis:LabelNode`, its `<label>` its text |
  * | `<node xsi:type="Label">` with a `<viewRef>` naming a view of the file | a reference to that view: `arch-vis:ViewReferenceNode`, `arch-vis:referencesView` the view, which is `arch:inView` this one |
  * | a `<node>` inside another             | `arch-vis:inNode` to it                         |
  * | `<connection relationshipRef>`        | `arch-vis:Link`; its route the bendpoints, with the ends placed where its neighbouring points put them (`line-ends.ts`) |
- * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about |
+ * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about —, its first `<label>` its text |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
  * | `<organizations>`: an `<item>` with a `<label>`, and the items in it naming elements, relationships and views | an `arch:Folder` in its folder, each concept and view in it, written as the ArchiMate converter writes them (AX-9, AX-10) |
  *
@@ -47,7 +47,7 @@
  */
 
 import { DataFactory } from 'n3';
-import type { Quad, Term } from '@rdfjs/types';
+import type { NamedNode, Quad, Term } from '@rdfjs/types';
 import type { ElementManager, Point, RelationshipManager, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { ensureNamespace, pathSegment } from '@linked.archi/kernel/rdf-engine/iri.js';
@@ -97,13 +97,26 @@ export interface ExchangeProperty {
   value?: string;
 }
 
+/** A text and its language (`xml:lang`), as a `<name>` or a `<documentation>` holds it. */
+export interface LangText {
+  value: string;
+  lang?: string;
+}
+
 /** An element or relationship from the exchange file. */
 export interface ExchangeConcept {
   id: string;
   type: string;
+  /** Its first name's text. */
   name?: string;
+  /** Its first documentation's text. */
   documentation?: string;
+  /** Its first name's language. */
   lang?: string;
+  /** Each of its names, in its language: the first in each language, in the file's order (AX-13). */
+  names?: LangText[];
+  /** Each of its documentation's texts, likewise. */
+  documentations?: LangText[];
   properties: ExchangeProperty[];
 }
 
@@ -147,12 +160,17 @@ export interface ExchangeConnection {
   bendpoints: Point[];
   /** Its `<style>`, as its look. */
   style?: Appearance;
+  /** A line standing for no relationship: its first `<label>`, its text. */
+  label?: string;
 }
 
 /** A diagram. */
 export interface ExchangeView {
   id: string;
   name?: string;
+  /** Each of its names and its documentation's texts, in their languages ({@link ExchangeConcept.names}). */
+  names?: LangText[];
+  documentations?: LangText[];
   viewpoint?: string;
   properties?: ExchangeProperty[];
   nodes: ExchangeNode[];
@@ -174,16 +192,34 @@ export interface ExchangeFolder {
   members: string[];
 }
 
+/** A `<propertyDefinition>`: what a property's `propertyDefinitionRef` names. */
+export interface ExchangePropertyDefinition {
+  id: string;
+  /** Its name; none written empty. */
+  name?: string;
+  /** The format's data type: `string`, `boolean`, `currency`, `date`, `time`, `number`. */
+  type: string;
+}
+
 /** Everything read from one exchange file. */
 export interface ExchangeModel {
+  /** The model's `identifier`: written by the export, not read. */
+  identifier?: string;
   name?: string;
   documentation?: string;
   lang?: string;
+  /** Each of its names and its documentation's texts, in their languages ({@link ExchangeConcept.names}). */
+  names?: LangText[];
+  documentations?: LangText[];
+  /** Its own properties. */
+  properties?: ExchangeProperty[];
   elements: ExchangeConcept[];
   relationships: ExchangeRelationship[];
   views: ExchangeView[];
   /** The folders at the top of its `<organizations>`, when it has any. */
   folders?: ExchangeFolder[];
+  /** The property definitions its properties name, as the export writes them: by them, each property's `propertyId`. */
+  propertyDefinitions?: ExchangePropertyDefinition[];
 }
 
 // ── XML helpers ───────────────────────────────────────────────────────────
@@ -250,6 +286,28 @@ export function getXsiType(el: Element): string | null {
 function langOf(el: Element | undefined): string | undefined {
   if (!el) return undefined;
   return el.getAttributeNS(XML_NS, 'lang') || el.getAttribute('xml:lang') || undefined;
+}
+
+/**
+ * The texts of `parent`'s `localName` children, each trimmed with its language: the first with text in each language
+ * (none being one), in the file's order (AX-13).
+ */
+export function langTexts(parent: Element, localName: string): LangText[] {
+  const seen = new Set<string>();
+  const texts: LangText[] = [];
+  for (const child of getChildElements(parent, localName)) {
+    const value = child.textContent?.trim();
+    const lang = langOf(child);
+    if (!value || seen.has(lang?.toLowerCase() ?? '')) continue;
+    seen.add(lang?.toLowerCase() ?? '');
+    texts.push({ value, ...(lang ? { lang } : {}) });
+  }
+  return texts;
+}
+
+/** `{ [key]: texts }`, or nothing when there are none. */
+function textsOf<K extends string>(key: K, texts: LangText[]): { [P in K]?: LangText[] } {
+  return (texts.length > 0 ? { [key]: texts } : {}) as { [P in K]?: LangText[] };
 }
 
 function num(el: Element, attribute: string): number {
@@ -358,6 +416,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
       ...(getChildText(el, 'name') ? { name: getChildText(el, 'name') as string } : {}),
       ...(getChildText(el, 'documentation') ? { documentation: getChildText(el, 'documentation') as string } : {}),
       ...(lang ? { lang } : {}),
+      ...textsOf('names', langTexts(el, 'name')),
+      ...textsOf('documentations', langTexts(el, 'documentation')),
       properties: propertiesOf(el),
     };
   };
@@ -369,6 +429,10 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   if (modelDoc) model.documentation = modelDoc;
   const modelLang = langOf(getChildElements(root, 'name')[0]);
   if (modelLang) model.lang = modelLang;
+  Object.assign(model, textsOf('names', langTexts(root, 'name')), textsOf('documentations', langTexts(root, 'documentation')));
+  // Its own properties: in its <properties> block alone — a <property> straight in it would be no one's.
+  const modelProperties = getChildElements(root, 'properties').length > 0 ? propertiesOf(root) : [];
+  if (modelProperties.length > 0) model.properties = modelProperties;
 
   for (const block of getChildElements(root, 'elements')) {
     for (const el of getChildElements(block, 'element')) model.elements.push(concept(el));
@@ -396,6 +460,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
         };
         const name = getChildText(viewEl, 'name');
         if (name) view.name = name;
+        Object.assign(view, textsOf('names', langTexts(viewEl, 'name')), textsOf('documentations', langTexts(viewEl, 'documentation')));
         const viewpoint = viewEl.getAttribute('viewpoint');
         if (viewpoint) view.viewpoint = viewpoint;
         const properties = propertiesOf(viewEl);
@@ -434,6 +499,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
             target: connEl.getAttribute('target') ?? '',
             bendpoints: getChildElements(connEl, 'bendpoint').map((bp) => ({ x: num(bp, 'x'), y: num(bp, 'y') })),
             ...styleOf(connEl),
+            ...(getChildText(connEl, 'label') ? { label: getChildText(connEl, 'label') as string } : {}),
           });
         }
         model.views.push(view);
@@ -464,14 +530,79 @@ export function exchangeRelationshipTypeIri(
   namespace = ARCHIMATE_NS,
   known: (iri: string) => boolean = () => true,
 ): string {
+  // `ServingRelationship`, as ArchiMate 2.1's files and some tools spell it, is `Serving`: the converter drops the
+  // suffix too.
+  const type = rel.type.replace(/(.)Relationship$/, '$1');
   const kind =
-    rel.type === 'Access'
+    type === 'Access'
       ? ACCESS_KINDS[rel.accessType ?? 'Write']
-      : rel.type === 'Association' && rel.isDirected
+      : type === 'Association' && rel.isDirected
         ? 'DirectedAssociation'
         : undefined;
   const specific = kind ? namespace + kind : undefined;
-  return specific && known(specific) ? specific : exchangeTypeIri(rel.type, namespace);
+  return specific && known(specific) ? specific : exchangeTypeIri(type, namespace);
+}
+
+/** ArchiMate 3.2's viewpoint catalogue, the namespace the converter resolves the format's viewpoint names into. */
+export const ARCHIMATE3_VIEWPOINTS_NS = 'https://meta.linked.archi/archimate3/viewpoints#';
+
+/**
+ * The format's viewpoint names (its `ViewpointsEnum`) that ArchiMate 3.2 has, each with its viewpoint's local name in
+ * {@link ARCHIMATE3_VIEWPOINTS_NS} — the converter's table (`ARCHIMATE_VIEWPOINTS`). The format's *Application
+ * Platform*, *Goal Contribution* and *Principles* are ArchiMate 3.0's, which 3.2 does not have.
+ */
+const EXCHANGE_VIEWPOINTS: ReadonlyArray<readonly [name: string, local: string]> = [
+  ['Organization', 'OrganizationViewpoint'],
+  ['Application Structure', 'ApplicationStructureViewpoint'],
+  ['Information Structure', 'InformationStructureViewpoint'],
+  ['Technology', 'TechnologyViewpoint'],
+  ['Layered', 'LayeredViewpoint'],
+  ['Physical', 'PhysicalViewpoint'],
+  ['Product', 'ProductViewpoint'],
+  ['Application Usage', 'ApplicationUsageViewpoint'],
+  ['Technology Usage', 'TechnologyUsageViewpoint'],
+  ['Business Process Cooperation', 'BusinessProcessCooperationViewpoint'],
+  ['Application Cooperation', 'ApplicationCooperationViewpoint'],
+  ['Service Realization', 'ServiceRealizationViewpoint'],
+  ['Implementation and Deployment', 'ImplementationAndDeploymentViewpoint'],
+  ['Stakeholder', 'StakeholderViewpoint'],
+  ['Goal Realization', 'GoalRealizationViewpoint'],
+  ['Requirements Realization', 'RequirementsRealizationViewpoint'],
+  ['Motivation', 'MotivationViewpoint'],
+  ['Strategy', 'StrategyViewpoint'],
+  ['Capability Map', 'CapabilityMapViewpoint'],
+  ['Value Stream', 'ValueStreamViewpoint'],
+  ['Outcome Realization', 'OutcomeRealizationViewpoint'],
+  ['Resource Map', 'ResourceMapViewpoint'],
+  ['Project', 'ProjectViewpoint'],
+  ['Migration', 'MigrationViewpoint'],
+  ['Implementation and Migration', 'ImplementationAndMigrationViewpoint'],
+];
+
+/** A viewpoint name as the converter keys it: its letters and digits in lower case, without a closing `viewpoint`. */
+const viewpointKey = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .replace(/viewpoint$/, '');
+
+/**
+ * The ArchiMate 3.2 viewpoint an exchange file's `viewpoint` names, as the converter resolves it: by its letters and
+ * digits, in any case, *Viewpoint* after them or not (`Application Cooperation` is
+ * `archimate3/viewpoints#ApplicationCooperationViewpoint`); `undefined` for a name ArchiMate 3.2 has no viewpoint of
+ * (ArchiMate 2.1's *Introductory*).
+ */
+export function exchangeViewpointIri(name: string): string | undefined {
+  const key = viewpointKey(name);
+  const found = key ? EXCHANGE_VIEWPOINTS.find(([n]) => viewpointKey(n) === key) : undefined;
+  return found ? ARCHIMATE3_VIEWPOINTS_NS + found[1] : undefined;
+}
+
+/** The format's name of an ArchiMate 3.2 viewpoint ({@link exchangeViewpointIri} reversed); `undefined` for any other. */
+export function exchangeViewpointName(viewpointIri: string): string | undefined {
+  if (!viewpointIri.startsWith(ARCHIMATE3_VIEWPOINTS_NS)) return undefined;
+  const local = viewpointIri.slice(ARCHIMATE3_VIEWPOINTS_NS.length);
+  return EXCHANGE_VIEWPOINTS.find(([, l]) => l === local)?.[0];
 }
 
 /** Dependencies of {@link applyExchangeModel}: the editor's own managers. */
@@ -484,7 +615,7 @@ export interface ApplyExchangeDeps {
   modelIri: string;
   /** Whether the loaded ontology defines a class; unknown types are reported. */
   knownClass?: (iri: string) => boolean;
-  /** Resolve an exchange viewpoint name (`Layered`) to a viewpoint IRI. */
+  /** Resolve an exchange viewpoint name (`Layered`) to a viewpoint IRI; {@link exchangeViewpointIri} when absent. */
   viewpointFor?: (name: string) => string | undefined;
   /** Namespace of the ArchiMate vocabulary the exchange types map into. */
   namespace?: string;
@@ -563,12 +694,40 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   const writeProperties = (iri: string, properties: readonly ExchangeProperty[]) => {
     for (const prop of properties) deps.store.addQuads(customPropertyQuads(deps.store, iri, prop.name, prop.value, prop.propertyId));
   };
-  const writeExtras = (iri: string, concept: ExchangeConcept) => {
-    if (concept.documentation) {
-      deps.elements.updateProperty(iri, NAMESPACES.skos + 'definition', literal(concept.documentation, concept.lang));
+  /**
+   * `iri`'s values of `predicate` made the file's texts, each in its own language — the managers write a name in
+   * English — one a language, the first (AX-13). None leaves what is there.
+   */
+  const writeTexts = (iri: string, predicate: string, texts: readonly LangText[] | undefined) => {
+    if (!texts?.length) return;
+    const subject = nn(iri);
+    const p = nn(predicate);
+    deps.store.removeQuads(deps.store.getQuads(subject, p, null, DataFactory.defaultGraph() as unknown as NamedNode));
+    const languages = new Set<string>();
+    const quads: Quad[] = [];
+    for (const text of texts) {
+      const value = literal(text.value, text.lang);
+      const language = (value as unknown as { language: string }).language.toLowerCase();
+      if (languages.has(language)) continue;
+      languages.add(language);
+      quads.push(triple(subject, p, value));
     }
+    deps.store.addQuads(quads);
+  };
+  /** Its names and its documentation, each in its language: `concept.documentation` in its name's when no texts say. */
+  const writeNamesAndDocumentation = (iri: string, concept: Pick<ExchangeConcept, 'names' | 'documentations' | 'documentation' | 'lang'>) => {
+    writeTexts(iri, NAMESPACES.skos + 'prefLabel', concept.names);
+    const documentation = concept.documentations ?? (concept.documentation ? [{ value: concept.documentation, ...(concept.lang ? { lang: concept.lang } : {}) }] : []);
+    writeTexts(iri, NAMESPACES.skos + 'definition', documentation);
+  };
+  const writeExtras = (iri: string, concept: ExchangeConcept) => {
+    writeNamesAndDocumentation(iri, concept);
     writeProperties(iri, concept.properties);
   };
+
+  // The model's own names, documentation and properties (AX-13), on the model the caller made.
+  writeNamesAndDocumentation(deps.modelIri, model);
+  writeProperties(deps.modelIri, model.properties ?? []);
 
   for (const el of model.elements) {
     const typeIri = exchangeTypeIri(el.type, ns);
@@ -628,14 +787,16 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   const viewIds = new Set(model.views.map((view) => view.id));
   /** The views written, by IRI: what a folder may list. */
   const writtenViews: string[] = [];
+  const viewpointFor = deps.viewpointFor ?? exchangeViewpointIri;
   for (const view of model.views) {
-    const viewIri = deps.views.createView('Diagram', view.viewpoint ? deps.viewpointFor?.(view.viewpoint) : undefined, {
+    const viewIri = deps.views.createView('Diagram', view.viewpoint ? viewpointFor(view.viewpoint) : undefined, {
       iri: `${base}view/${safeId(view.id)}`,
       label: view.name ?? 'View',
       modelIri: deps.modelIri,
     }).value;
     writtenViews.push(viewIri);
     report.viewCount += 1;
+    writeNamesAndDocumentation(viewIri, view);
     writeProperties(viewIri, view.properties ?? []);
 
     const nodeRect = new Map<string, ExchangeNode>();
@@ -735,6 +896,8 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
           if (line) {
             report.connectionCount += 1;
             if (conn.style) deps.views.setAppearance?.(viewIri, line, conn.style);
+            // What it says (AX-13).
+            if (conn.label) deps.views.setConnectorText?.(viewIri, line, conn.label);
           }
           return false;
         }

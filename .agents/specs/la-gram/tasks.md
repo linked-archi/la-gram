@@ -71,6 +71,8 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] A property's datatype from its shape, else its range: *Is abstract* true or false, saved as a boolean, a checkbox once listed; a value's own datatype kept when edited (Req 3.27, DD-53; the kernel's KReq 4.9, KD-11) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
 - [x] The ArchiMate exchange import's properties as custom properties, the converter's pairs for the same file — an element's, a relationship's, a view's (Req 13.7, DD-55) — *archimate-importer.test*
 - [x] An exchange file's folders, written as the converter writes them — the same IRIs, entries and positions — and shown in the tree as a converted model's (Req 13.10, key design decision 72; the kernel's KReq 4.15, KD-26; `.agents/tasks/archimate-exchange/`, part 2; 2026-12-01) — *archimate-importer.test, exchange-folders.test*
+- [x] The ArchiMate exchange export: *File › Export ArchiMate exchange…*, greyed out with why for a model of another metamodel; everything the import reads, under the identifiers it keeps; read back as the same model, exported again as the same file; what the format cannot hold left out and counted (Req 13.12–13.17, key design decision 73; `.agents/tasks/archimate-exchange/`, part 3; 2026-12-01) — *archimate-exporter.test, archimate-exchange-roundtrip.test, workbench.test, workbench.spec*
+- [x] The import reads what the export writes — names and definitions in each language, the model's documentation and properties, a view's documentation, a line's label, a type spelt `…Relationship` — and a view's viewpoint by the format's name (Req 13.11; 2026-12-01) — *archimate-importer.test, workbench.test*
 - [x] An exchange file's line ends, placed where the file's author drew them and stored with the route, the converter's routes for the same file; an end on the bounding box drawn on the outline (Req 13.8–13.9, DD-63; `.agents/tasks/archimate-exchange/`, part 1) — *line-ends.test, archimate-importer.test, connection-docking.test, workbench.spec*
 - [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
@@ -371,7 +373,7 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 1. **Interchange.** A model comes in from, and goes out to, other tools whole.
    - [ ] ArchiMate Exchange import checked end to end — elements, relationships, views with their geometry, styles and nesting, properties, and the file's folders (imported since 2026-12-01, as the converter writes them) — against files written by several tools.
-   - [ ] ArchiMate Exchange export.
+   - [x] ArchiMate Exchange export — done (2026-12-01), see the change log; opening an export in Archi, by hand, is queued.
    - [ ] XMI import and export. To decide when it starts: which XMI (UML 2.5.1 with diagram interchange; the dialects tools write), and which metamodels it maps to.
    - [ ] Catalogues in and out as CSV or a spreadsheet.
    - [ ] *A file with several models* (Queued next).
@@ -509,9 +511,19 @@ Agreed order; relationship visuals come first.
   [editing session task](../../tasks/embedded-editing-session/tasks.md) for checks and file changes.
 - [x] **An exchange file's line ends** — recorded (2026-11-30), done the same day (Req 13.8–13.9, DD-63;
   `.agents/tasks/archimate-exchange/`, part 1).
-- [ ] **Folders from an exchange file, and the exchange export** — recorded (2026-11-30); the folders done
-  (2026-12-01, Req 13.10, key design decision 72; see the change log); not started: *File › Export ArchiMate
-  exchange…*, everything the import reads, tested by reading it back. `.agents/tasks/archimate-exchange/`, part 3.
+- [x] **Folders from an exchange file, and the exchange export** — recorded (2026-11-30); the folders done
+  (2026-12-01, Req 13.10, key design decision 72), the export done the same day (Req 13.11–13.17, key design
+  decision 73): see the change log. `.agents/tasks/archimate-exchange/`, parts 2 and 3.
+- [ ] **An export opened in Archi** — recorded (2026-12-01), not started, by hand: a real Archi model, kept outside
+  the repository, exported from Archi, imported, exported here and opened in Archi — its elements, relationships,
+  folders and diagrams as they were (`.agents/tasks/archimate-exchange/`, *Acceptance, by hand*). The tests read every
+  export back with la-gram's import, and the files validate against the Open Group's schema; no tool but la-gram has
+  read one yet.
+- [ ] **The converter reads what the import now reads** — recorded (2026-12-01), not started, in the converters:
+  `archimate2linkedarchi` keeps a concept's last `<name>` (the import: the first in each language, each in its
+  language) and does not read the model's `<documentation>` and properties or a `Line`'s `<label>`. A file with
+  those, imported and converted, differs there until it does — the import's choices follow what the export writes,
+  so that a file exported here reads back whole.
 - [ ] **Folders named in other scripts** — recorded (2026-12-01), not started, in the converters first: a folder's IRI
   is its labels in lower case, a–z and digits only, so a label in Cyrillic, Greek or CJK adds nothing to it — the
   top folders *Бизнес* and *Приложения* are both `{ns}folder/`, one folder with two names. The converters and the
@@ -586,7 +598,7 @@ Agreed order; relationship visuals come first.
 3. **Store-led changes are not undoable** from the canvas (a collaborator's edit, an import, a model-level delete started from the tree for a concept not on the canvas). Property-panel edits are, while a view is open: the undo history belongs to the open view and is reset when another opens.
 4. ~~**SPARQL constraints** only on a server (Phase 3).~~ They run in la-gram itself since 2026-11-06, with Oxigraph (Req 6.4), and in `la-gram-git check` (advisory there for now).
 5. ~~**Published shape issue:** `ViewMustDeclareViewpointShape` in the ArchiMate viewpoint shapes puts `sh:severity sh:Warning` on the node shape; SHACL does not propagate it to the property shape, so a view without a viewpoint reports a Violation rather than a Warning. Fix belongs in `linked-archi-meta`.~~ Fixed upstream — the property shapes now declare their own `sh:severity` in both languages (`ViewMustDeclareViewpointShape` / `ViewpointCompletenessShape` in 3.2, `ViewDeclaresViewpointShape` / `ViewpointCompletenessShape` in 4.0), and both bundled copies are re-synced from `linked-archi-meta` (`assets/archimate3/archimate3.2-viewpoint-shapes.ttl`; `assets/archimate4/archimate4-viewpoint-shapes.ttl` on 2026-09-26). A view without a viewpoint reports a Warning. Every other bundled asset matches `linked-archi-meta`.
-6. **Folders from an Exchange file** (Req 10.10, 13.10). The import writes a file's folders as the ArchiMate converter does, its odd choices too (key design decision 72): two folders of one name side by side are one, and a label with no letter a–z or digit adds nothing to the folder's IRI, so folders named in Cyrillic, Greek or CJK at one level are one (Queued next). An element the import leaves out — of a type the ontology does not define — is in no folder, where the converter lists it. After an item with no label at all, the converter moves the folders that follow out of their parent and the import does not (Queued next). A concept made here starts in no folder. *Recent* folders (Req 10.14) are remembered for the session only.
+6. **Folders from an Exchange file** (Req 10.10, 13.10). The import writes a file's folders as the ArchiMate converter does, its odd choices too (key design decision 72): two folders of one name side by side are one, and a label with no letter a–z or digit adds nothing to the folder's IRI, so folders named in Cyrillic, Greek or CJK at one level are one (Queued next). An element the import leaves out — of a type the ontology does not define — is in no folder, where the converter lists it. After an item with no label at all, the converter moves the folders that follow out of their parent and the import does not (Queued next). A concept made here starts in no folder. *Recent* folders (Req 10.14) are remembered for the session only. Exported (Req 13.13), a folder lists only what is written, so imported again its positions close up where the element left out was, and two folders of one name are one list.
 7. **A relationship's name on its line** (Req 4.17–4.18). Its box is fitted to the name as drawn, measured with the browser's text metrics since 2026-11-06 (in jsdom, the wrapping estimate). A moved name's kept bounds are the box when it was last placed: renamed, the name stays centred where it was, its width and height in the view not written again until it or its line moves. A tool that moves the line without writing the label node again leaves the name at its bounds. Emptying a name removes it in the language shown; a name in another language, or an `rdfs:label`, stays, and is drawn once the view is next reconciled with the store.
 8. **Appearance** (Req 3.15–3.18): a placement in a font of its own is wrapped by that font's measured widths in a browser; in jsdom, and for la-gram's own font everywhere, by the 0.55em-a-character estimate. A relationship's name is laid out in its size but la-gram's font. The Figure tab offers what a notation declares — its own figure and its `arch-vis:alternativeStyle`s — and the generic icon and shape-only figures; ArchiMate's other figures for which meta declares no shape (a process's arrow, a node's 3D box beside its box) are not among them. The exchange format carries no gradient, icon colour or text placement (Archi keeps them in its own files), so an imported or converted diagram has none. A model converted before the converter's 1.3.0 has its colours as `rgba(r,g,b,100)` (`255` when the file gave no alpha); la-gram reads them as meant, and reconverting writes them as CSS colours. A picture linked by its address is not in a PNG export: the browser draws the exported SVG without fetching what it links to; one kept in the model as a `data:` URI is. The desktop app draws https and `data:` pictures only (its content security policy). A label expression is an element's placement's only: a relationship's line shows its name (for the presentation chosen) and a figure its text, as before, and the exchange format carries none, so an imported or converted model has none. A label shows as many lines as its box holds (an element's name, three at least, Req 22.14).
 9. **The Graph tab's force layout** (Req 17.9–17.12). Collisions are circles round the boxes, so boxes side by side keep more room than they need. Laid out at once, a layout gets at most 1.5 s of steps, and a step runs whole: under the benchmark's 4× throttling a step outgrows a 12 ms slice from about 550 elements, and at the force limit the budget ends the layout early, with boxes that may touch — at 800 elements 129 steps, alpha 0.012; the longest task after the call 765 ms, one task (the frames' p95 was 17 ms; a slice is at most 12 ms plus a step). Above 800 elements Force draws rings, and depth 5 on a large model can get there: on the benchmark's largest model (500 000 triples) depth 5 is 239 elements, laid out at once, its longest task 112 ms; the graph model's largest tree, 3 000 elements, is drawn in rings, its longest task 5.1 s (the walk, `cy.add` and the rings layout in one task). Animation stops at 100 elements on that CPU, with little margin: the 100-element tree came to rest 2.7–3.5 s after its call, against the 3 s the limit allows. Where elements are dragged is not kept: a reload, or another middle element, lays the graph out again. The forces (Req 17.13) are a circle's: below a *Collision radius* of 1.0× boxes may come closer than at the default, and overlap (at 0.5× the circle, 33 px, is narrower than half a box, 60 px); and a *Link distance* below the collision diameter (133 px at 1.0×) brings linked boxes no closer than that (at 40 px, the example model's lines round "Web shop" are 133 px). The panel's shape is read when the graph changes; a drawing made in the same moment as the tab is shown (*Show relationship graph* from the right-click menu) is laid out for an even shape, before the pane has its size. Cytoscape.js's render loop keeps one frame callback a frame while the drawing exists, hidden tab included, as before.
@@ -634,10 +646,46 @@ Agreed order; relationship visuals come first.
 20. **The Properties tab's findings** (Req 3.32) are the last validation run's: a value edited shows its finding gone
     once validation has run again, a second or so later on a large model. A finding about one of a property's several
     values shows under the first of them; only a custom property's are placed by their value (`sh:value`).
+22. **The ArchiMate exchange export** (Req 13.12–13.16). What the format has no place for is left out and counted —
+    elements and relationships of types ArchiMate 3.2 does not have and what draws or ends on them, shapes, catalogs
+    and matrices, a viewpoint 3.2 does not have — or not written: a gradient, text alignment and position, a
+    picture, a line's dash and its ends' symbols, a relationship's name moved along its line, a look for one
+    presentation, a label expression, a concept's statements but its names, definitions and custom properties. A
+    reference to a catalog or a matrix is written as a note with its text. Names and definitions in several
+    languages are each written; a tool that keeps one name per concept takes one of them — la-gram writes English
+    first. No export has been opened in Archi yet (Queued next).
 
 ---
 
 ## Change log
+
+### 2026-12-01 — The ArchiMate exchange export
+
+- *File › Export ArchiMate exchange…*, after *Import ArchiMate exchange…*, saves an ArchiMate 3.2 model as an
+  ArchiMate Model Exchange File named after it (`Shop.xml`); for a model of another metamodel the entry is greyed
+  out, its title saying why. The file holds everything the import reads — the model's, the concepts' and the views'
+  names in each language, documentation and properties, one property definition per identifier and name; an
+  access's kind (*Write* written too, which the schemas default differently), a directed association, junctions, a
+  relationship to a relationship; the folders; the diagrams with their viewpoints, nested nodes, those that overlap
+  in drawing order, groups, notes, view references, lines with their bends and what a line from a note says, each
+  node's and line's style — under the identifiers the import kept, so a file imported and exported has its own.
+  What the format cannot hold is left out and counted in the message (Req 13.12–13.17, key design decision 73;
+  `.agents/tasks/archimate-exchange/`, part 3). Checked by reading back: a file imported, exported and imported
+  again holds the same statements (`fixtures/archimate-roundtrip.xml`, one of each: 503), the exported file holds
+  the original's model, and a model made in la-gram or converted is exported again as the same file. The files
+  written validate against the Open Group's 3.1 schema.
+- The import reads what the export writes (Req 13.11): each name and definition in its own language — before, a
+  concept's first name only, and a relationship's and a view's in English whatever the file said; the model's
+  documentation and properties, a view's documentation, a `Line`'s label.
+- **Fixed** (Req 13.11): an imported view lost its viewpoint. *Application Cooperation* was looked for among the
+  loaded viewpoints' names (*Application Cooperation Viewpoint*) and never found; it is resolved now as the
+  converter resolves it. *workbench.test* (fails without the fix).
+- **Fixed** (Req 13.11): a relationship type spelt with *Relationship* after it (`ServingRelationship`), as
+  ArchiMate 2.1's files and some tools write it, was skipped as unknown — the payment platform fixture's ten
+  relationships among them. It is that type now, as the converter reads it. *archimate-importer.test* (fails
+  without the fix).
+- *archimate-exporter.test*, *archimate-exchange-roundtrip.test*, *archimate-importer.test*, *workbench.test*,
+  *workbench.spec*.
 
 ### 2026-12-01 — An exchange file's folders, imported as the converter writes them
 

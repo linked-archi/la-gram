@@ -4603,6 +4603,69 @@ describe('lines from an ArchiMate exchange file (AX-5, AX-7)', () => {
   }, 120_000);
 });
 
+describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
+  it('exports an imported file from the File menu, and that file imported draws the same views', async () => {
+    const { page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const bar = page.locator('app-toolbar');
+    const file = () => bar.locator('button[data-menu="file"]').click();
+
+    // The ArchiMate 4.0 model it starts with: greyed out, saying why.
+    await file();
+    const entry = bar.locator('button[data-command="export-archimate"]');
+    expect([await entry.isDisabled(), await entry.getAttribute('title')]).toEqual([
+      true,
+      'Only an ArchiMate 3.2 model can be exported in the exchange format.',
+    ]);
+    await page.keyboard.press('Escape');
+
+    /** *File › Import ArchiMate exchange…* of `text`, named `name`. */
+    const importFile = async (name: string, text: string) => {
+      await file();
+      const chooser = page.waitForEvent('filechooser');
+      await bar.locator('button[data-command="import-archimate"]').click();
+      const anyway = page.locator('.la-dialog .la-button.primary');
+      if (await anyway.isVisible({ timeout: 1_000 }).catch(() => false)) await anyway.click();
+      await (await chooser).setFiles({ name, mimeType: 'application/xml', buffer: Buffer.from(text) });
+    };
+    /** Each view, by name: its nodes' bounds and its lines' routes, by the identifier after `#`. */
+    const drawn = () =>
+      page.evaluate(() => {
+        const views = (window as any).__LA_GRAM_APP__.components.viewManager;
+        const local = (iri: string) => iri.slice(iri.indexOf('#') + 1);
+        const sorted = (entries: Array<[string, unknown]>) => Object.fromEntries(entries.sort(([a], [b]) => (a < b ? -1 : 1)));
+        return sorted(
+          views.getViews().map((v: { iri: string; label: string }) => [
+            v.label,
+            {
+              nodes: sorted(views.getNodes(v.iri).map((n: { nodeIri: string; bounds: unknown }) => [local(n.nodeIri), n.bounds])),
+              lines: sorted(views.getLinks(v.iri).map((l: { linkIri: string; waypoints: unknown }) => [local(l.linkIri), l.waypoints])),
+            },
+          ]),
+        );
+      });
+
+    const original = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/archimate-roundtrip.xml'), 'utf8');
+    await importFile('archimate-roundtrip.xml', original);
+    await until(async () => Object.keys(await drawn()).length === 2, 'the file imported');
+    const first = await drawn();
+
+    // Now an ArchiMate 3.2 model: exported as a download, named after it.
+    await file();
+    expect(await entry.isDisabled()).toBe(false);
+    const [download] = await Promise.all([page.waitForEvent('download'), entry.click()]);
+    expect(download.suggestedFilename()).toBe('Shop.xml');
+    const exported = await readFile((await download.path())!, 'utf8');
+    expect(exported).toContain('<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"');
+
+    // The download imported: the same views, each node where it was, each line on its route.
+    await importFile('Shop.xml', exported);
+    await until(async () => JSON.stringify(await drawn()) === JSON.stringify(first), 'the exported file imported');
+    expect(await drawn()).toEqual(first);
+    findings.push('ArchiMate exchange export: exported, imported again, drawn alike: ok');
+  }, 120_000);
+});
+
 describe('search', () => {
   it('Ctrl+F searches the diagram — outlined, stepped, what is elsewhere — and, after a click in it, the RDF panel’s text, highlighted', async () => {
     const { page, session } = await openPage();

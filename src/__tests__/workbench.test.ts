@@ -20,6 +20,7 @@ import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
+import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
 
 installJsdomSvgSupport();
 
@@ -2352,8 +2353,15 @@ describe('the workbench', () => {
       await update();
       const top = [...bar.querySelectorAll('.dropdown.file > button.item, .dropdown.file > .sub-wrap > button.item')];
       expect(top.map(name)).toEqual([
-        'new-model', 'open-model', 'import-archimate', 'save', 'save-as ▸', 'module-git ▸', 'export ▸', 'model-settings',
+        'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-as ▸', 'module-git ▸', 'export ▸', 'model-settings',
         ...(ui.appToolbar.settingsMenu ? ['settings'] : []),
+      ]);
+      // An ArchiMate 4.0 model: *Export ArchiMate exchange…* greyed out, saying why (AX-12).
+      const exchange = bar.querySelector<HTMLButtonElement>('.dropdown.file [data-command="export-archimate"]')!;
+      expect([exchange.disabled, exchange.title, exchange.querySelector('.hint')!.textContent]).toEqual([
+        true,
+        'Only an ArchiMate 3.2 model can be exported in the exchange format.',
+        '.xml',
       ]);
       // Each with its icon; Open and Save with their keys; Save says what it saves as.
       expect(top.every((b) => b.querySelector('.icon svg'))).toBe(true);
@@ -2933,7 +2941,7 @@ describe('the workbench', () => {
             <element identifier="b" xsi:type="ApplicationComponent"><name xml:lang="en">API</name></element>
           </elements>
           <relationships><relationship identifier="r" xsi:type="Serving" source="b" target="a"/></relationships>
-          <views><diagrams><view identifier="v" xsi:type="Diagram"><name xml:lang="en">Main</name>
+          <views><diagrams><view identifier="v" xsi:type="Diagram" viewpoint="Application Cooperation"><name xml:lang="en">Main</name>
             <node identifier="na" elementRef="a" xsi:type="Element" x="10" y="10" w="120" h="55"/>
             <node identifier="nb" elementRef="b" xsi:type="Element" x="300" y="10" w="120" h="55"/>
             <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="nb" target="na"/>
@@ -2943,6 +2951,10 @@ describe('the workbench', () => {
     await ui.runCommand({ command: 'import-archimate' });
 
     expect(app.session.modelLabel()).toBe('Imported shop');
+    // Its viewpoint, by the format's name: ArchiMate 3.2's of that name.
+    expect(ui.appToolbar.views.map((v) => v.viewpointIri)).toEqual([
+      'https://meta.linked.archi/archimate3/viewpoints#ApplicationCooperationViewpoint',
+    ]);
     expect(app.loadedMetamodels().map((m) => m.metamodelIri)).toContain(
       'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2',
     );
@@ -2967,6 +2979,28 @@ describe('the workbench', () => {
     // "What realises each capability?" — ArchiMate 3.2's — asks the imported model.
     const capabilities = offered.find((q) => q.iri === 'https://meta.linked.archi/archimate3/questions#capability-realisation')!;
     expect(ui.sparqlEditor.ask(capabilities)).toMatchObject({ type: 'bindings' });
+  });
+
+  it('exports the ArchiMate 3.2 model as an exchange file named after it, saying what it wrote (AX-12, AX-17)', async () => {
+    // The model imported above: an ArchiMate 3.2 model, so the entry is there to use.
+    expect(ui.appToolbar.archimateExportProblem).toBe('');
+    const before = saved.length;
+    vi.mocked(script.dialogs.toast).mockClear();
+    await ui.runCommand({ command: 'export-archimate' });
+    expect(saved).toHaveLength(before + 1);
+    const file = saved.at(-1)!;
+    expect([file.fileName, file.mediaType]).toEqual(['Imported-shop.xml', 'application/xml']);
+    // The file the import reads: the same model, its own identifiers — the elements of a type by name — its viewpoint.
+    const back = parseArchiMateExchange(file.content as string);
+    expect([back.name, back.elements.map((e) => [e.id, e.name]), back.relationships.map((r) => [r.id, r.source, r.target])]).toEqual([
+      'Imported shop',
+      [['b', 'API'], ['a', 'Web']],
+      [['r', 'b', 'a']],
+    ]);
+    expect(back.views.map((v) => [v.id, v.viewpoint, v.nodes.map((n) => n.id), v.connections.map((c) => c.id)])).toEqual([
+      ['v', 'Application Cooperation', ['na', 'nb'], ['c']],
+    ]);
+    expect(script.dialogs.toast).toHaveBeenCalledWith('Exported 2 elements, 1 relationship and 1 view to Imported-shop.xml.', 'info', undefined);
   });
 
   it('moves the model into a team namespace from Model settings, keeping the open view', async () => {

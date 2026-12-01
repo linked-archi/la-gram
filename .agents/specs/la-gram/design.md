@@ -1136,6 +1136,31 @@ the file's order. All of it is model data, in the default graph, and saved in th
 167 folder statements with the converter's output for it, less the five about the element of a type the ontology
 lacks; *exchange-folders.test* opens both in the app and compares the model trees.
 
+**The ArchiMate exchange export** (`src/import-export/archimate-exporter.ts`, Req 13.12–13.17; key design decision
+73; `.agents/tasks/archimate-exchange/`, part 3). The import's mirror, in the same two steps, through the same
+`ExchangeModel`: `readExchangeModel(store, model, { views })` reads the model, `writeArchiMateExchange(model)` writes
+the text, with no DOM, so it runs alike in the browser, the desktop app and Vitest. The concepts are what is
+`arch:inModel` the model, each by the ArchiMate 3.2 class it has — the format's type, its kinds of access and the
+directed association by attributes — and its names, definitions and custom properties (`customPropertiesOf`); a
+relationship is written once both its ends are, in passes, for those that end on relationships. The diagrams come
+from the view manager — `getNodes` and `getLinks`, as the canvas reads them — each node nested in the nearest node
+written around it; a line's bendpoints are its route less the points on or within 3 units of its ends' bounds, or on
+the route of the line it ends on. The folders are `readFolders`', each listing what it holds by `schema:position`.
+The identifiers are taken in one pass, concepts and views first, so that a file imported keeps its own however
+they would clash with a node's or a definition's; the property definitions are made last, one per property
+identifier and name. *App* has `exportArchiMate()` and `archimateExportProblem()`, which `mount-ui` puts on the
+toolbar (`archimateExportProblem`, the greyed entry's title) and reads before saving through `saveFile`, as *Save as*
+does. The import reads what the export writes that it did not read before (Req 13.11): every name and documentation
+in its own language (`langTexts`; `writeTexts` replaces what a manager wrote in English), the model's documentation
+and properties, a view's documentation, a `Line`'s label, a relationship type spelt with *Relationship* after it;
+and it resolves a view's viewpoint by the converter's table (`exchangeViewpointIri`), where the app's lookup by
+label never matched (*Application Cooperation* against *Application Cooperation Viewpoint*) and every viewpoint was
+lost. *archimate-exporter.test* writes each thing into a store and reads the file back with the import's parser;
+*archimate-exchange-roundtrip.test* imports `fixtures/archimate-roundtrip.xml` — one of each — and the converter
+fixtures, exports and imports them, and compares the triples, the structures and a second export; the files written
+validate against the Open Group's 3.1 schema, checked by hand (`xmllint --schema`), the schema not being in the
+repository.
+
 The model tree reads the model once after the events of one task (opening a
 model fires several), in one pass for each concept's types, names and ends;
 another active view only re-marks the tree it has (Task 22). What it reads is
@@ -4615,6 +4640,18 @@ dialog; the modules' section).
     not import, so that the entries both write are the same. Changing those is the converter's change first, then
     this one. The folder's name and path are plain text, as the converter writes them, where la-gram's own folders
     have a language. Decision confirmed on 2026-12-01.
+73. **The exchange export writes what the import reads, and a model exported again is the same file** (Req
+    13.12–13.17; `.agents/tasks/archimate-exchange/`, AX-DD-6, AX-DD-10–AX-DD-14; 2026-12-01). The test of the
+    export is the import: a file imported, exported and imported again holds the same statements, so the export
+    writes exactly what the import reads, and the import was taught what the export writes that it did not read
+    (names in each language, the model's and a view's documentation, a line's label). Where the format leaves a
+    choice to the writer, the choice is the one the import reads back alike: identifiers from the IRIs the import
+    keeps them in; an access's kind written also when it is *Write*, which the 3.0 and 3.1 schemas default
+    differently; nodes that overlap in drawing order — which the import keeps as their zOrders — and the rest, and
+    the lines, elements and views, by the identifier written, so that a model exported, imported and exported again
+    gives the same file whatever IRIs la-gram minted. What the format has no place for is left out and counted
+    rather than written as something near it: a shape is not written as a group, a catalog not as an empty diagram.
+    A view drawn above or left of its origin is moved, whole, since the schema's coordinates are not negative.
 
 ## Running
 
