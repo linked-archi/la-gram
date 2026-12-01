@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import type { ModelContents } from '@linked-archi/kernel/model-manager/model-queries.js';
+import type { ModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
 import {
   ModelExplorer,
   actionsFor,
@@ -14,7 +14,8 @@ import {
   type TreeNode,
 } from '../model-explorer.js';
 import { EventBus } from '../../event-bus.js';
-import { modelFolderOf } from '@linked-archi/kernel/model-manager/folders.js';
+import { modelFolderOf } from '@linked.archi/kernel/model-manager/folders.js';
+import { customPropertyKey } from '../tree-filter.js';
 
 const M = 'urn:m';
 const contents = (): ModelContents => ({
@@ -237,6 +238,53 @@ describe('filterTree', () => {
   it('returns everything for an empty query', () => {
     const tree = buildModelTree(contents(), undefined);
     expect(filterTree(tree, '  ')).toBe(tree);
+  });
+
+  it('keeps the rows holding every word, in their name or the type or folder they are in (Req 10.9)', () => {
+    const labels = (query: string, model = contents()) => {
+      const out: string[] = [];
+      const walk = (nodes: TreeNode[]) => {
+        for (const n of nodes) {
+          if (n.iri && n.kind !== 'model' && n.children.length === 0) out.push(n.label);
+          walk(n.children);
+        }
+      };
+      walk(filterTree(buildModelTree(model, undefined), query));
+      return out.sort();
+    };
+    // A word of the name and a word of the type, in any order.
+    expect(labels('web component')).toEqual(['Web']);
+    expect(labels('actor cust')).toEqual(['Customer']);
+    // Every word: none holds both.
+    expect(labels('web actor')).toEqual([]);
+    // And through the model's own folders: a word of the folder, a word of the name.
+    const inFolders = filterTree(buildModelTree(withFolders(), undefined, new Set(), 'folders'), 'applications api');
+    expect(find(inFolders, (n) => n.label === 'API')).toBeDefined();
+    expect(find(inFolders, (n) => n.label === 'Web')).toBeUndefined();
+  });
+
+  it("finds a concept by its IRI's last part, and by the whole IRI pasted; not everything by a word of the namespace (Req 10.9)", () => {
+    const NS = 'https://example.org/acme/shop/';
+    const shop: ModelContents = {
+      model: { iri: `${NS}model`, label: 'Acme' },
+      views: [],
+      elements: [
+        { iri: `${NS}web-shop`, typeIri: 'urn:t#AppComponent', typeLabel: 'Application Component', label: 'Online store' },
+        { iri: `${NS}payments`, typeIri: 'urn:t#AppComponent', typeLabel: 'Application Component', label: 'Card handling' },
+      ],
+      relationships: [],
+      unclassified: [],
+    };
+    const names = (query: string) => {
+      const tree = filterTree(buildModelTree(shop, undefined), query);
+      return ['Online store', 'Card handling'].filter((label) => find(tree, (n) => n.label === label));
+    };
+    expect(names('web-shop')).toEqual(['Online store']);
+    expect(names('payments')).toEqual(['Card handling']);
+    // "shop" is in web-shop's own last part, and only in Card handling's namespace.
+    expect(names('shop')).toEqual(['Online store']);
+    expect(names('https://example.org/acme/shop/payments')).toEqual(['Card handling']);
+    expect(names('acme/shop')).toEqual(['Online store', 'Card handling']);
   });
 });
 
@@ -643,10 +691,103 @@ describe('<model-explorer>', () => {
       expect(folderRow(el, 'Actors')).toBeDefined();
       await drop();
       expect(moves[2]).toEqual({ iris: [`${M}/folder/apps`], kind: 'element', folderIri: `${M}/folder/business` });
+      // The drag over, the folder rested on is folded again, and flashes (Req 10.23).
+      expect(folderRow(el, 'Actors')).toBeUndefined();
+      expect(folderRow(el, 'Business').classList.contains('flash')).toBe(true);
+      folderRow(el, 'Business').click();
+      await el.updateComplete;
       await drag(folderRow(el, 'Business'), [folderRow(el, 'Actors')]);
       expect(el.shadowRoot!.querySelector('.drop-target')).toBeNull();
       await drop();
       expect(moves).toHaveLength(3);
+    });
+
+    it('shows where a drag can go: the grab cursor, a ghost saying where letting go puts it, the folders that take it (Req 10.23)', async () => {
+      const el = await mount(withFolders);
+      folderRow(el, 'Applications').click();
+      await el.updateComplete;
+      const groupRow = (id: string) => el.shadowRoot!.querySelector<HTMLElement>(`.row[data-id="${id}"]`)!;
+      const ghost = () => el.shadowRoot!.querySelector<HTMLElement>('.drag-ghost');
+      const hint = () => ghost()?.querySelector('.ghost-hint')?.textContent?.trim();
+      const over = async (target: HTMLElement) => {
+        target.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 30 }));
+        await el.updateComplete;
+      };
+      // What can go somewhere shows the grab cursor: a concept, a folder of the model's — not a group.
+      expect(row(el, `${M}/element/a`).classList.contains('can-drag')).toBe(true);
+      expect(folderRow(el, 'Business').classList.contains('can-drag')).toBe(true);
+      expect(groupRow('folder:elements').classList.contains('can-drag')).toBe(false);
+
+      // Two selected, one dragged: both go, and the ghost says so.
+      row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      row(el, `${M}/element/b`).dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true }));
+      await el.updateComplete;
+      row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+      expect(ghost()).toBeNull();
+      await over(row(el, `${M}/element/a`));
+      expect(el.hasAttribute('dragging')).toBe(true);
+      expect(ghost()!.querySelector('.ghost-label')!.textContent).toBe('Web');
+      expect(ghost()!.querySelector('.ghost-more')!.textContent).toBe('+1');
+      expect(hint()).toBe('Drop on a folder of Elements, or on the diagram');
+      expect(ghost()!.style.visibility).toBe('visible');
+      // The rows dragged fade; the folders of their group are outlined, and the group — not another group.
+      expect(row(el, `${M}/element/b`).classList.contains('dragged')).toBe(true);
+      expect(folderRow(el, 'Business').classList.contains('can-drop')).toBe(true);
+      expect(groupRow('folder:elements').classList.contains('can-drop')).toBe(true);
+      expect(groupRow('folder:relationships').classList.contains('can-drop')).toBe(false);
+
+      // Over a folder, over the group: where they go.
+      await over(folderRow(el, 'Business'));
+      expect(folderRow(el, 'Business').classList.contains('drop-target')).toBe(true);
+      expect(hint()).toBe('Move into Business');
+      await over(groupRow('folder:elements'));
+      expect(hint()).toBe('Move out of their folders');
+
+      // Off the tree the ghost is hidden — the canvas shows its own; Escape ends it all.
+      document.body.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 600, clientY: 30 }));
+      expect(ghost()!.style.visibility).toBe('hidden');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await el.updateComplete;
+      expect(ghost()).toBeNull();
+      expect(el.hasAttribute('dragging')).toBe(false);
+      expect(el.shadowRoot!.querySelector('.can-drop, .dragged, .drop-target')).toBeNull();
+    });
+
+    it('takes a drop that the canvas’s own drag stops from going further, as diagram-js ends its drag (Req 10.23)', async () => {
+      const el = await mount(withFolders);
+      const moves: ExplorerMoveDetail[] = [];
+      el.addEventListener('explorer-move', (e) => moves.push((e as CustomEvent<ExplorerMoveDetail>).detail));
+      folderRow(el, 'Applications').click();
+      await el.updateComplete;
+      // diagram-js's `Dragging` ends on the document's capture phase, and stops the release there.
+      const swallow = (e: Event) => e.stopPropagation();
+      document.addEventListener('mouseup', swallow, true);
+      try {
+        row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+        row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 10 }));
+        folderRow(el, 'Business').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 30 }));
+        await el.updateComplete;
+        folderRow(el, 'Business').dispatchEvent(new MouseEvent('mouseup', { bubbles: true, composed: true }));
+        await el.updateComplete;
+        expect(moves).toEqual([{ iris: [`${M}/element/a`], kind: 'element', folderIri: `${M}/folder/business` }]);
+        expect(el.shadowRoot!.querySelector('.drag-ghost')).toBeNull();
+      } finally {
+        document.removeEventListener('mouseup', swallow, true);
+      }
+    });
+
+    it('flashes the folder a move went into, or the row shown around it, unfolding nothing (Req 10.23)', async () => {
+      const el = await mount(withFolders);
+      // Actors is inside Business, folded: Business flashes.
+      el.showMoved('element', `${M}/folder/actors`);
+      await el.updateComplete;
+      expect(folderRow(el, 'Business').classList.contains('flash')).toBe(true);
+      expect(folderRow(el, 'Actors')).toBeUndefined();
+      // To the top of the group: the group.
+      el.showMoved('element');
+      await el.updateComplete;
+      expect(el.shadowRoot!.querySelector('.row[data-id="folder:elements"]')!.classList.contains('flash')).toBe(true);
+      expect(el.shadowRoot!.querySelectorAll('.row.flash')).toHaveLength(1);
     });
 
     it('reveals a folder — in the folders, switching to them', async () => {
@@ -688,6 +829,161 @@ describe('<model-explorer>', () => {
     });
   });
 
+  it('drags onto the diagram alone where the tree shows no folders — and nothing where no diagram is open (Req 10.23)', async () => {
+    const el = await mount();
+    const drags: ExplorerDragDetail[] = [];
+    el.addEventListener('explorer-drag-start', (e) => drags.push((e as CustomEvent<ExplorerDragDetail>).detail));
+    const hint = () => el.shadowRoot!.querySelector('.drag-ghost .ghost-hint')?.textContent?.trim();
+    const drag = async (iri: string) => {
+      row(el, iri).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+      row(el, iri).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: 40, clientY: 10 }));
+      await el.updateComplete;
+    };
+    const drop = async () => {
+      document.dispatchEvent(new MouseEvent('mouseup', {}));
+      await el.updateComplete;
+    };
+    await drag(`${M}/element/c`);
+    expect(hint()).toBe('Drop on the diagram to place it');
+    expect(el.shadowRoot!.querySelector('.can-drop')).toBeNull();
+    await drop();
+    await drag(`${M}/view/2`);
+    expect(hint()).toBe('Drop on the diagram to reference it');
+    await drop();
+    expect(drags.map((d) => d.iri)).toEqual([`${M}/element/c`, `${M}/view/2`]);
+
+    // A catalog open: nothing takes a row — no grab cursor, no drag.
+    el.activeViewIri = `${M}/view/2`;
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector('.can-drag')).toBeNull();
+    await drag(`${M}/element/c`);
+    expect(el.shadowRoot!.querySelector('.drag-ghost')).toBeNull();
+    expect(drags).toHaveLength(2);
+  });
+
+  describe('Follow the selection (Req 10.22)', () => {
+    beforeEach(() => {
+      // jsdom does not scroll.
+      Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value() {} });
+    });
+    afterEach(() => {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+    const folderRow = (el: ModelExplorer, label: string) =>
+      [...el.shadowRoot!.querySelectorAll<HTMLElement>('.row.folder')].find((r) => r.querySelector('.label')?.textContent === label);
+
+    it('reveals what is selected elsewhere while on; off, keeps the tree as it is and marks the row where it shows', async () => {
+      const el = await mount(withFolders);
+      const follow = el.shadowRoot!.querySelector<HTMLButtonElement>('.follow')!;
+      expect(follow.getAttribute('aria-pressed')).toBe('true');
+      expect(follow.getAttribute('aria-label')).toBe('Follow the selection');
+      el.showSelected(`${M}/element/c`);
+      await el.updateComplete;
+      expect(row(el, `${M}/element/c`).classList.contains('selected')).toBe(true);
+
+      // Off: nothing unfolds, and it is remembered.
+      folderRow(el, 'Business')!.click();
+      follow.click();
+      await el.updateComplete;
+      expect(follow.getAttribute('aria-pressed')).toBe('false');
+      expect(el.followsSelection).toBe(false);
+      expect(remembered.get('la-gram:explorer-follow-selection')).toBe('off');
+      el.showSelected(`${M}/element/a`);
+      await el.updateComplete;
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      expect(el.selectedIri).toBe(`${M}/element/a`);
+      expect(folderRow(el, 'Actors')).toBeUndefined();
+      // A row in sight is marked.
+      el.showSelected(`${M}/view/2`);
+      await el.updateComplete;
+      expect(row(el, `${M}/view/2`).classList.contains('selected')).toBe(true);
+
+      // On again: what is selected is revealed at once.
+      el.showSelected(`${M}/element/a`);
+      follow.click();
+      await el.updateComplete;
+      expect(row(el, `${M}/element/a`).classList.contains('selected')).toBe(true);
+      expect(remembered.get('la-gram:explorer-follow-selection')).toBe('on');
+    });
+
+    it('marks every concept selected together, unfolding around each while it follows the selection; off, where in sight (Req 10.6)', async () => {
+      const el = await mount(withFolders);
+      const [a, b, c, view] = [`${M}/element/a`, `${M}/element/b`, `${M}/element/c`, `${M}/view/2`];
+      const selected = () => [...el.shadowRoot!.querySelectorAll<HTMLElement>('.row.selected')].map((r) => r.dataset.iri).sort();
+      // a in Applications, c in Business ▸ Actors, both folded; the view at the top of Views.
+      el.showSelected(a, [a, c, view]);
+      await el.updateComplete;
+      expect(selected()).toEqual([a, c, view].sort());
+      expect(el.selectedIri).toBe(a);
+      // As several selected in the tree: right-clicked among them, the menu is for those of its group.
+      row(el, c).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 5, clientY: 5 }));
+      await el.updateComplete;
+      expect([...el.shadowRoot!.querySelectorAll('.menu button')].map((button) => button.textContent?.trim())).toEqual([
+        'Copy 2 elements',
+        'Move 2 elements to folder…',
+      ]);
+      expect(el.selectedConcepts().sort()).toEqual([a, c].sort());
+
+      // Off: folded, they stay folded; a row in sight is marked when unfolded by hand.
+      const follow = el.shadowRoot!.querySelector<HTMLButtonElement>('.follow')!;
+      folderRow(el, 'Applications')!.click();
+      folderRow(el, 'Business')!.click();
+      follow.click();
+      await el.updateComplete;
+      el.showSelected(b, [b, c]);
+      await el.updateComplete;
+      expect(selected()).toEqual([]);
+      folderRow(el, 'Applications')!.click();
+      await el.updateComplete;
+      expect(selected()).toEqual([b]);
+      // On again: every one of them in sight.
+      follow.click();
+      await el.updateComplete;
+      expect(selected()).toEqual([b, c].sort());
+    });
+
+    it('starts as last switched in this browser', async () => {
+      remembered.set('la-gram:explorer-follow-selection', 'off');
+      const el = await mount();
+      expect(el.followsSelection).toBe(false);
+      expect(el.shadowRoot!.querySelector('.follow')!.getAttribute('aria-pressed')).toBe('false');
+    });
+  });
+
+  it('marks each row by its type as the notation draws it; the model’s folders and the views by marks of their own (Req 10.24)', async () => {
+    const el = await mount();
+    el.typeIconProvider = (typeIri) =>
+      typeIri === 'urn:t#AppComponent'
+        ? { color: '#b5ffff', glyph: 'icons/glyphs/application-component.svg' }
+        : typeIri === 'urn:t#Serving'
+          ? { picture: 'data:image/svg+xml,serving' }
+          : undefined;
+    el.shadowRoot!.querySelector<HTMLElement>('.row[data-id="folder:relationships"]')!.click();
+    await el.updateComplete;
+    const icon = (selector: string) => el.shadowRoot!.querySelector<HTMLElement>(`${selector} > .icon`)!;
+    // An element: its type's colour, its glyph on it; its type's row the same.
+    const tile = icon(`.row[data-iri="${M}/element/a"]`).querySelector<HTMLElement>('.type-tile')!;
+    expect(tile.style.backgroundColor).toBe('rgb(181, 255, 255)');
+    expect(tile.querySelector('img')!.getAttribute('src')).toBe('icons/glyphs/application-component.svg');
+    expect(icon('.row[data-id="elements:urn:t#AppComponent"]').querySelector('.type-tile')).not.toBeNull();
+    // A relationship: its type's picture. A type the notation does not draw: its kind's mark.
+    expect(icon(`.row[data-iri="${M}/rel/1"]`).querySelector('img')!.getAttribute('src')).toBe('data:image/svg+xml,serving');
+    expect(icon(`.row[data-iri="${M}/element/c"]`).textContent!.trim()).toBe('■');
+    // A view, its kind; a group, nothing.
+    expect(icon(`.row[data-iri="${M}/view/1"]`).querySelector('svg.mark')).not.toBeNull();
+    expect(icon('.row[data-id="folder:elements"]').children).toHaveLength(0);
+
+    document.body.innerHTML = '';
+    const filed = await mount(withFolders);
+    const business = [...filed.shadowRoot!.querySelectorAll<HTMLElement>('.row.folder')].find((r) => r.querySelector('.label')?.textContent === 'Business')!;
+    const paths = () => business.querySelectorAll('.icon svg.mark path').length;
+    // Folded, a closed folder; unfolded, an open one.
+    expect(paths()).toBe(1);
+    business.click();
+    await filed.updateComplete;
+    expect(paths()).toBe(2);
+  });
+
   it('marks another active view without reading the model again', async () => {
     const el = await mount();
     const provider = vi.fn(contents);
@@ -697,5 +993,227 @@ describe('<model-explorer>', () => {
     el.activeViewIri = 'urn:another-view';
     await el.updateComplete;
     expect(provider).not.toHaveBeenCalled();
+  });
+
+  describe('Filter options (Req 10.18–10.21)', () => {
+    const OWNER = customPropertyKey('Owner');
+    const $ = <T extends Element = HTMLElement>(el: ModelExplorer, selector: string) => el.shadowRoot!.querySelector<T>(selector);
+    const options = async (el: ModelExplorer) => {
+      $<HTMLButtonElement>(el, '.filter-options-btn')!.click();
+      await el.updateComplete;
+      return $(el, '.filter-options')!;
+    };
+    const tick = async (el: ModelExplorer, selector: string) => {
+      $<HTMLInputElement>(el, `.filter-options ${selector} input`)!.click();
+      await el.updateComplete;
+    };
+    const chips = (el: ModelExplorer) => [...el.shadowRoot!.querySelectorAll('.chip .chip-text')].map((c) => c.textContent!.trim());
+    const choose = async (el: ModelExplorer, select: HTMLSelectElement, value: string) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      await el.updateComplete;
+    };
+
+    it('opens under the funnel as a dialog; Done, Esc and a press outside close it, the first two focusing the funnel', async () => {
+      const el = await mount();
+      const funnel = $<HTMLButtonElement>(el, '.filter-options-btn')!;
+      expect(funnel.getAttribute('aria-expanded')).toBe('false');
+      const panel = await options(el);
+      expect(panel.getAttribute('role')).toBe('dialog');
+      expect(funnel.getAttribute('aria-expanded')).toBe('true');
+      // The first choice has the focus.
+      expect(el.shadowRoot!.activeElement).toBe(panel.querySelector('input'));
+      $<HTMLButtonElement>(el, '.filter-options .done')!.click();
+      await el.updateComplete;
+      await el.updateComplete;
+      expect($(el, '.filter-options')).toBeNull();
+      expect(el.shadowRoot!.activeElement).toBe(funnel);
+
+      (await options(el)).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect($(el, '.filter-options')).toBeNull();
+
+      // It stays open while the tree is used — a row pressed, a chip taken away — and closes on a press elsewhere.
+      await options(el);
+      row(el, `${M}/element/a`).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
+      await el.updateComplete;
+      expect($(el, '.filter-options')).not.toBeNull();
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await el.updateComplete;
+      expect($(el, '.filter-options')).toBeNull();
+    });
+
+    it('looks for the words where ticked, says so in the placeholder, remembers it, and never nowhere (Req 10.18)', async () => {
+      const el = await mount();
+      const input = $<HTMLInputElement>(el, '.filter-input')!;
+      expect(input.placeholder).toBe('Filter by name, type or IRI…');
+      await options(el);
+      await tick(el, '[data-look-in="types"]');
+      expect(input.placeholder).toBe('Filter by name or IRI…');
+      expect(remembered.get('la-gram:explorer-filter-in')).toBe('names,iris');
+      // "component" is only in a type's name.
+      input.value = 'component';
+      input.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      await tick(el, '[data-look-in="names"]');
+      expect($<HTMLInputElement>(el, '[data-look-in="iris"] input')!.disabled).toBe(true);
+      // Reset: where they are looked for by default.
+      $<HTMLButtonElement>(el, '.filter-options .reset')!.click();
+      await el.updateComplete;
+      expect(input.placeholder).toBe('Filter by name, type or IRI…');
+      expect(row(el, `${M}/element/a`)).not.toBeNull();
+      // Opened again, as last chosen.
+      remembered.set('la-gram:explorer-filter-in', 'names,definitions');
+      const again = await mount();
+      expect($<HTMLInputElement>(again, '.filter-input')!.placeholder).toBe('Filter by name or definition…');
+    });
+
+    it('shows only the types ticked, says so with a chip and a count, and takes one away with × or all with Clear (Req 10.19, 10.21)', async () => {
+      const el = await mount();
+      el.filterFacts = { typeGroups: () => [{ category: 'Business', elements: [{ iri: 'urn:t#Actor' }] }] };
+      await options(el);
+      // The model's types, under the palette's groups, each with its count.
+      expect($(el, '[data-type="urn:t#Actor"]')!.textContent).toContain('Business Actor');
+      expect($(el, '[data-type="urn:t#Actor"] .count')!.textContent).toBe('1');
+      expect($(el, '[data-type="urn:t#AppComponent"] .count')!.textContent).toBe('2');
+      await tick(el, '[data-type="urn:t#Actor"]');
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      expect(row(el, `${M}/view/1`)).toBeNull();
+      await tick(el, '[data-type="view:catalog"]');
+      expect(row(el, `${M}/view/2`)).not.toBeNull();
+      expect(chips(el)).toEqual(['Business Actor', 'Catalog views']);
+      expect($(el, '.filter-options-btn .badge')!.textContent).toBe('2');
+      expect($(el, '.filter-options-btn')!.getAttribute('aria-label')).toBe('Filter options: 2 in force');
+      // Elements, ticked: all its types; half ticked while some are.
+      const elements = $<HTMLInputElement>(el, '[data-group="elements"] input')!;
+      expect(elements.indeterminate).toBe(true);
+      await tick(el, '[data-group="elements"]');
+      expect(row(el, `${M}/element/a`)).not.toBeNull();
+      expect(elements.checked).toBe(true);
+      $<HTMLButtonElement>(el, '[data-chip="type:view:catalog"] .chip-remove')!.click();
+      await el.updateComplete;
+      expect(row(el, `${M}/view/2`)).toBeNull();
+      $<HTMLButtonElement>(el, '.chips-clear')!.click();
+      await el.updateComplete;
+      expect(chips(el)).toEqual([]);
+      expect(row(el, `${M}/view/2`)).not.toBeNull();
+    });
+
+    it('unfolds the Relationships group, folded at first, while the filter keeps any', async () => {
+      const el = await mount();
+      expect(row(el, `${M}/rel/1`)).toBeNull();
+      el.filterConditions = { types: ['urn:t#Serving'] };
+      await el.updateComplete;
+      expect(row(el, `${M}/rel/1`)).not.toBeNull();
+      el.filterConditions = {};
+      await el.updateComplete;
+      expect(row(el, `${M}/rel/1`)).toBeNull();
+    });
+
+    it('In no view and With findings, as the host reads them (Req 10.19)', async () => {
+      const el = await mount();
+      const inViews = vi.fn(() => new Set([`${M}/element/a`, `${M}/rel/1`]));
+      el.filterFacts = { inViews };
+      el.findings = new Set([`${M}/element/b`, `${M}/view/2`]);
+      await options(el);
+      expect(inViews).not.toHaveBeenCalled();
+      await tick(el, '[data-condition="in-no-view"]');
+      expect(row(el, `${M}/element/b`)).not.toBeNull();
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      // Views are not what it is about.
+      expect(row(el, `${M}/view/1`)).toBeNull();
+      await tick(el, '[data-condition="with-findings"]');
+      expect(row(el, `${M}/element/b`)).not.toBeNull();
+      expect(row(el, `${M}/element/c`)).toBeNull();
+      // Read once for each time the model is.
+      expect(inViews).toHaveBeenCalledTimes(1);
+      // New findings show at once.
+      el.findings = new Set([`${M}/element/c`]);
+      await el.updateComplete;
+      expect(row(el, `${M}/element/b`)).toBeNull();
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(chips(el)).toEqual(['In no view', 'With findings']);
+    });
+
+    it('a property condition: its property, its test, its value, said in a chip (Req 10.20)', async () => {
+      const el = await mount();
+      const values = new Map([
+        [`${M}/element/a`, new Map([[OWNER, [{ value: 'Shop team', label: 'Shop team' }]]])],
+        [`${M}/element/b`, new Map([[OWNER, [{ value: 'Platform team', label: 'Platform team' }]]])],
+      ]);
+      const read = vi.fn(() => ({
+        properties: [
+          {
+            key: OWNER,
+            label: 'Owner',
+            iri: 'https://schema.org/additionalProperty',
+            customName: 'Owner',
+            count: 2,
+            values: [
+              { value: 'Platform team', label: 'Platform team', count: 1 },
+              { value: 'Shop team', label: 'Shop team', count: 1 },
+            ],
+          },
+        ],
+        valuesOf: (iri: string) => values.get(iri),
+      }));
+      el.filterFacts = { properties: read };
+      await options(el);
+      $<HTMLButtonElement>(el, '.filter-options .add-condition')!.click();
+      await el.updateComplete;
+      // Said in part, it narrows nothing.
+      expect(chips(el)).toEqual([]);
+      const property = $<HTMLSelectElement>(el, '.condition-property')!;
+      expect([...property.options].map((o) => o.textContent!.trim())).toEqual(['Choose a property…', 'Owner (2)']);
+      await choose(el, property, OWNER);
+      expect(chips(el)).toEqual(['Owner has a value']);
+      expect(row(el, `${M}/element/c`)).toBeNull();
+      await choose(el, $<HTMLSelectElement>(el, '.condition-test')!, 'none');
+      expect(chips(el)).toEqual(['Owner has no value']);
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      await choose(el, $<HTMLSelectElement>(el, '.condition-test')!, 'is');
+      const value = $<HTMLSelectElement>(el, '.condition-value')!;
+      expect([...value.options].map((o) => o.textContent!.trim())).toEqual(['Choose a value…', 'Platform team (1)', 'Shop team (1)']);
+      await choose(el, value, 'Shop team');
+      expect(chips(el)).toEqual(['Owner is Shop team']);
+      expect(row(el, `${M}/element/a`)).not.toBeNull();
+      expect(row(el, `${M}/element/b`)).toBeNull();
+      await choose(el, $<HTMLSelectElement>(el, '.condition-test')!, 'contains');
+      const text = $<HTMLInputElement>(el, '.condition-text')!;
+      text.value = 'team';
+      text.dispatchEvent(new Event('input'));
+      await el.updateComplete;
+      expect(chips(el)).toEqual(['Owner contains “team”']);
+      expect(row(el, `${M}/element/b`)).not.toBeNull();
+      // The properties are read once for each time the model is.
+      expect(read).toHaveBeenCalledTimes(1);
+      $<HTMLButtonElement>(el, '.condition-remove')!.click();
+      await el.updateComplete;
+      expect(chips(el)).toEqual([]);
+      expect($(el, '.condition')).toBeNull();
+    });
+
+    it("keeps the conditions until another model is opened — or the diagram's search hands over its words (Req 10.21)", async () => {
+      let model = contents();
+      const el = await mount(() => model);
+      el.filterConditions = { types: ['urn:t#Actor'] };
+      el.refresh();
+      await el.updateComplete;
+      expect(chips(el)).toEqual(['Business Actor']);
+      model = { ...contents(), model: { iri: 'urn:another', label: 'Another' } };
+      el.refresh();
+      await el.updateComplete;
+      expect(chips(el)).toEqual([]);
+      el.filterConditions = { types: ['urn:t#Actor'] };
+      await el.focusFilter();
+      expect(el.filterConditions.types).toEqual(['urn:t#Actor']);
+      await el.focusFilter('web');
+      expect(el.filterConditions).toEqual({});
+      expect(el.filterQuery).toBe('web');
+    });
   });
 });

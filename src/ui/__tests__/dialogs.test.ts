@@ -122,6 +122,96 @@ describe('a form of several parts, as tabs', () => {
     expect(await answer).toMatchObject({ 'metamodels.am3': true, 'metamodels.am4': true, 'metamodels.togaf': false });
   });
 
+  it('lays a list group out one to a row, each with its notes and its page; opens at a field, marked and focused (Req 6.13)', async () => {
+    const SHAPE = 'https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape';
+    const listed = [
+      ...parts,
+      { name: 'validation', label: 'Validation', type: 'section' as const },
+      { name: 'validation.document', label: 'Principle Shapes', type: 'group' as const, layout: 'list' as const },
+      { name: 'validation.other', label: 'Orphaned Element (Info)', type: 'checkbox' as const, value: true },
+      {
+        name: `validation.${SHAPE}`,
+        label: 'Single Point of Failure (Info)',
+        type: 'checkbox' as const,
+        value: true,
+        hint: 'A service provided by exactly one technology element.',
+        notes: ['“Service … is provided by only one technology element (…).”'],
+        link: SHAPE,
+      },
+    ];
+    const answer = domDialogs.form('Settings', listed, { tabs: true, openSection: 'metamodels', focusField: `validation.${SHAPE}` });
+    expect(shown()).toEqual(['validation']);
+    const body = dialog().querySelector('.la-form-pane[data-section="validation"] .la-form-group-body')!;
+    expect(body.classList.contains('list')).toBe(true);
+    const row = dialog().querySelector<HTMLInputElement>(`input[name="validation.${SHAPE}"]`)!.closest('.la-form-row')!;
+    expect(row.querySelector('.la-dialog-hint')!.textContent).toBe('A service provided by exactly one technology element.');
+    expect(row.querySelector('.la-form-note')!.textContent).toBe('“Service … is provided by only one technology element (…).”');
+    const link = row.querySelector<HTMLAnchorElement>('a.la-form-link')!;
+    expect(link.href).toBe(SHAPE);
+    expect(link.target).toBe('_blank');
+    // Marked, and focused once shown; the other row is not.
+    expect(row.classList.contains('focused')).toBe(true);
+    expect(dialog().querySelector('input[name="validation.other"]')!.closest('.la-form-row')!.classList.contains('focused')).toBe(false);
+    await Promise.resolve();
+    expect(document.activeElement).toBe(row.querySelector('input'));
+    ok();
+    expect(await answer).toMatchObject({ [`validation.${SHAPE}`]: true });
+  });
+
+  it('filters a tab that asks for it: every word, in label, hint, notes or link; a group left empty hidden; All and None on what is shown', async () => {
+    const filtered = [
+      { name: 'validation', label: 'Validation', type: 'section' as const, filter: 'Filter by name, message or IRI' },
+      { name: 'validation.core', label: 'Core Shapes', type: 'group' as const, layout: 'list' as const },
+      { name: 'validation.view', label: 'View Declares Viewpoint (Warning)', type: 'checkbox' as const, value: true, notes: ['“Every View must declare a viewpoint.”'] },
+      { name: 'validation.principles', label: 'Principle Shapes', type: 'group' as const, layout: 'list' as const },
+      { name: 'validation.spof', label: 'Single Point of Failure (Info)', type: 'checkbox' as const, value: true, link: 'https://example.org/p#SinglePointOfFailureShape' },
+      { name: 'validation.redundant', label: 'Redundant Application Realizing Service (Warning)', type: 'checkbox' as const, value: true, hint: 'Services realized by more than one component.' },
+    ];
+    const answer = domDialogs.form('Settings', filtered, { tabs: true });
+    const box = dialog().querySelector<HTMLInputElement>('input.la-form-filter')!;
+    expect(box.placeholder).toBe('Filter by name, message or IRI');
+    await Promise.resolve();
+    // Nothing else to type in: the filter has the focus.
+    expect(document.activeElement).toBe(box);
+    const type = (text: string) => {
+      box.value = text;
+      box.dispatchEvent(new Event('input'));
+    };
+    const rowOf = (name: string) => dialog().querySelector(`input[name="${name}"]`)!.closest<HTMLElement>('.la-form-row')!;
+    const groups = () => [...dialog().querySelectorAll<HTMLElement>('.la-form-group')].filter((g) => !g.hidden).map((g) => g.querySelector('span')!.textContent);
+    const none = dialog().querySelector<HTMLElement>('.la-form-filter-none')!;
+
+    type('viewpoint');
+    expect(rowOf('validation.view').hidden).toBe(false);
+    expect(rowOf('validation.spof').hidden).toBe(true);
+    expect(groups()).toEqual(['Core Shapes']);
+    // By the link, by the hint, every word.
+    type('SinglePointOfFailure');
+    expect(rowOf('validation.spof').hidden).toBe(false);
+    type('more than one');
+    expect(rowOf('validation.redundant').hidden).toBe(false);
+    expect(rowOf('validation.spof').hidden).toBe(true);
+    type('info point');
+    expect(rowOf('validation.spof').hidden).toBe(false);
+    expect(none.hidden).toBe(true);
+    type('nothing like this');
+    expect(none.hidden).toBe(false);
+    expect(groups()).toEqual([]);
+
+    // None in a group unticks only what is shown; Enter in the filter does not apply.
+    type('redundant');
+    [...dialog().querySelectorAll<HTMLElement>('.la-form-group')[1]!.querySelectorAll<HTMLButtonElement>('.la-form-group-all')]
+      .find((b) => b.textContent === 'None')!
+      .click();
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(dialog()).not.toBeNull();
+    type('');
+    expect(groups()).toEqual(['Core Shapes', 'Principle Shapes']);
+    ok();
+    // The filter is no value.
+    expect(await answer).toEqual({ 'validation.view': true, 'validation.spof': true, 'validation.redundant': false });
+  });
+
   it('opens and marks the part a problem is in', async () => {
     let tries = 0;
     void domDialogs.form('Settings', parts, {

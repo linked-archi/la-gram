@@ -8,13 +8,18 @@
  * and tool-friendly:
  *
  *   data/rooms/<room>.nt    the working state, one triple per line (authoritative)
- *   data/rooms/<room>.ttl   the same, pretty-printed Turtle, for people and Git
+ *   data/rooms/<room>.trig  the same as la-gram's File › Save writes it — TriG, in the model's graphs — for people
+ *                           and Git (`src/collab/room-snapshot.ts`)
  *
  * and lets the server answer plain HTTP with the live model:
  *
- *   GET /rooms/<room>.ttl   the room's model as Turtle
+ *   GET /rooms/<room>.trig  the room's model as TriG
+ *   GET /rooms/<room>.ttl   as Turtle
  *   GET /rooms/<room>.nt    as N-Triples
  *   GET /rooms              the rooms on disk, as JSON
+ *
+ * The snapshot is written by the kernel's own code, which is TypeScript: `typescript-hooks.mjs` lets Node run it
+ * (key design decision 69), so the server needs la-gram's development dependencies — a checkout after `npm ci`.
  *
  * Usage:
  *   node server/collab-server.mjs            # port 1234, ./data/rooms
@@ -24,29 +29,22 @@
  */
 
 import { Server } from '@hocuspocus/server';
-import { Parser, Writer } from 'n3';
+import module from 'node:module';
 import { mkdir, readFile, readdir, writeFile, rename } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+// Before any TypeScript is imported: the hooks that load it.
+if (module.registerHooks) module.registerHooks(await import('./typescript-hooks.mjs'));
+else module.register('./typescript-hooks.mjs', import.meta.url);
+const { RoomWriter } = await import('../src/collab/room-snapshot.ts');
+/** Writes each room's model as la-gram writes it. */
+const rooms = new RoomWriter();
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? process.env.HOCUSPOCUS_PORT ?? 1234);
 const DATA_DIR = path.resolve(process.env.DATA_DIR ?? path.join(here, '..', 'data', 'rooms'));
 const TRIPLES_MAP = 'triples';
-
-/** Prefixes for the Turtle snapshot. The model's own (`m:`) is added per model. */
-const PREFIXES = {
-  rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
-  rdfs: 'http://www.w3.org/2000/01/rdf-schema#',
-  xsd: 'http://www.w3.org/2001/XMLSchema#',
-  skos: 'http://www.w3.org/2004/02/skos/core#',
-  dcterms: 'http://purl.org/dc/terms/',
-  vann: 'http://purl.org/vocab/vann/',
-  arch: 'https://meta.linked.archi/core#',
-  'arch-vis': 'https://meta.linked.archi/core-vis#',
-  am4: 'https://meta.linked.archi/archimate4/onto#',
-  am3: 'https://meta.linked.archi/archimate3/onto#',
-};
 
 /** A room name safe to use as a file name. */
 function fileBase(room) {
@@ -64,42 +62,6 @@ async function writeAtomic(file, content) {
 /** N-Triples lines of a room's document, sorted so the file diffs cleanly. */
 function linesOf(document) {
   return [...document.getMap(TRIPLES_MAP).keys()].sort();
-}
-
-/**
- * The model's namespace and prefix, as the editor reads them
- * (`src/model-manager/model-namespace.ts`): the model's VANN statements, else
- * derived from the model IRI.
- */
-function modelNamespace(quads, model) {
-  const value = (local) =>
-    quads.find((q) => q.subject.value === model && q.predicate.value === PREFIXES.vann + local)?.object.value.trim();
-  const uri = value('preferredNamespaceUri');
-  const prefix = value('preferredNamespacePrefix');
-  let namespace;
-  if (uri) namespace = /[/#:]$/.test(uri) ? uri : `${uri}/`;
-  else if (/[/#]$/.test(model)) namespace = model;
-  else if (/[/#]model$/.test(model)) namespace = model.slice(0, -'model'.length);
-  else namespace = `${model}/`;
-  return { namespace, prefix: prefix && /^[A-Za-z]([\w.-]*[\w-])?$/.test(prefix) ? prefix : 'm' };
-}
-
-/** Turtle for a set of N-Triples lines. */
-function toTurtle(lines) {
-  const quads = new Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(lines.map((l) => `${l} .`).join('\n'));
-  const model = quads.find(
-    (q) => q.predicate.value === PREFIXES.rdf + 'type' && q.object.value === PREFIXES.arch + 'Model',
-  )?.subject.value;
-  const prefixes = { ...PREFIXES };
-  if (model) {
-    const own = modelNamespace(quads, model);
-    prefixes[own.prefix] = own.namespace;
-  }
-  return new Promise((resolve, reject) => {
-    const writer = new Writer({ prefixes });
-    for (const q of quads) writer.addQuad(q);
-    writer.end((err, result) => (err ? reject(err) : resolve(result)));
-  });
 }
 
 async function readLines(room) {
@@ -146,7 +108,12 @@ const server = new Server({
     const lines = linesOf(document);
     const base = fileBase(documentName);
     await writeAtomic(`${base}.nt`, lines.map((l) => `${l} .`).join('\n') + (lines.length ? '\n' : ''));
-    await writeAtomic(`${base}.ttl`, await toTurtle(lines));
+    // The N-Triples are the room; the snapshot failing leaves them saved.
+    try {
+      await writeAtomic(`${base}.trig`, await rooms.write(lines));
+    } catch (err) {
+      console.error(`[la-gram collab] the TriG of "${documentName}" was not written:`, err);
+    }
   },
 
   /** Plain HTTP: the live model, for tools that do not speak Yjs. */
@@ -161,7 +128,7 @@ const server = new Server({
       response.end(JSON.stringify({ rooms: [...new Set([...onDisk, ...live])].sort() }));
       throw null; // handled: stop Hocuspocus's default response
     }
-    const match = /^\/rooms\/(.+)\.(ttl|nt)$/.exec(url.pathname);
+    const match = /^\/rooms\/(.+)\.(trig|ttl|nt)$/.exec(url.pathname);
     if (!match) return;
     const room = decodeURIComponent(match[1]);
     const doc = instance.documents.get(room);
@@ -170,8 +137,10 @@ const server = new Server({
       response.writeHead(200, { 'Content-Type': 'application/n-triples; charset=utf-8', ...cors });
       response.end(lines.map((l) => `${l} .`).join('\n'));
     } else {
-      response.writeHead(200, { 'Content-Type': 'text/turtle; charset=utf-8', ...cors });
-      response.end(await toTurtle(lines));
+      const trig = match[2] === 'trig';
+      const text = await rooms.write(lines, trig ? 'trig' : 'turtle');
+      response.writeHead(200, { 'Content-Type': `${trig ? 'application/trig' : 'text/turtle'}; charset=utf-8`, ...cors });
+      response.end(text);
     }
     throw null;
   },

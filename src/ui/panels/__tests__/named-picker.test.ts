@@ -54,6 +54,22 @@ afterEach(() => {
 });
 
 describe('<named-picker>', () => {
+  it('takes focus quietly, its list closed until typed in or ↓ — focused otherwise, it opens', async () => {
+    const { picker, root, input, key, settle } = await mount();
+    const listed = () => root.querySelectorAll('.option').length;
+    picker.focusQuietly();
+    await settle();
+    expect(root.activeElement).toBe(input);
+    expect(listed()).toBe(0);
+    await key('ArrowDown');
+    expect(listed()).toBe(3);
+    await key('Escape');
+    input.blur();
+    picker.focus();
+    await settle();
+    expect(listed()).toBe(3);
+  });
+
   it('shows names only — but the IRIs of entries that share a name — and every IRI behind its switch, remembered', async () => {
     const { root, open, iris, settle } = await mount();
     await open();

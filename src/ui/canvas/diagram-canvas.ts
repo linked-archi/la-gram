@@ -90,11 +90,11 @@
  * it would have nothing to act on.
  */
 
-import { lineOutlineIntersections } from './straight-docking.js';
+import { lineOutlineIntersections, outlineCrossings } from './straight-docking.js';
 import { closestPointOnPolyline, pointAlong } from './connection-docking.js';
 import Diagram from 'diagram-js';
 import { DataFactory } from 'n3';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 
 // diagram-js feature modules. These are plain didi module declarations; the
 // package ships no type declarations for the index files, hence the assertions.
@@ -125,7 +125,7 @@ import type {
   ElementTypeInfo,
   PaletteDefinition,
   RelationshipTypeInfo,
-} from '@linked-archi/kernel/metamodel-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import type {
   ElementManager,
   FigureInfo,
@@ -138,8 +138,8 @@ import type {
   Point,
   ViewInfo,
   ViewManager,
-} from '@linked-archi/kernel/model-manager/interfaces.js';
-import type { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
+} from '@linked.archi/kernel/model-manager/interfaces.js';
+import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import type { EventBus } from '../event-bus.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import { NOTATION_DEFAULTS, labelFitsInside } from './notation-shapes.js';
@@ -148,6 +148,7 @@ import {
   CONNECTOR_STYLE,
   RdfRenderer,
   connectionLabelLayout,
+  connectionMultiplicityLayouts,
   drawnConnectionLabel,
   labelOffsetOf,
   rdfRendererModule,
@@ -157,10 +158,10 @@ import {
 } from './rdf-renderer.js';
 import { MOVE_LINK_LABEL_COMMAND, rdfLinkLabelModule, type LabelledLine, type LinkLabelWriter } from './rdf-link-label.js';
 import { RdfRuleProvider, rdfRulesModule, type RelationshipRefusal, type RdfConnectionAttrs } from './rdf-rule-provider.js';
-import { humanize } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { sameAppearance, type Appearance, type AppearanceKey, type LabelAnchor } from '@linked-archi/kernel/model-manager/appearance.js';
-import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked-archi/kernel/model-manager/label-expression.js';
-import { assetUrl } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { humanize } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { sameAppearance, type Appearance, type AppearanceKey, type LabelAnchor } from '@linked.archi/kernel/model-manager/appearance.js';
+import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked.archi/kernel/model-manager/label-expression.js';
+import { assetUrl } from '../../bundled-assets.js';
 import { iconHref, shapeGeometry, shapePath } from './notation-shapes.js';
 import {
   APPEARANCE_FIELDS,
@@ -223,12 +224,13 @@ import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasCl
 import { isMacPlatform, keyCombo } from '../help.js';
 import { inFront, isOrderedShape, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
-import { reorder, type DrawingOrderChange } from '@linked-archi/kernel/model-manager';
+import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
 /** `arch-vis:zOrder` (core-vis 0.10): a node's drawing order. */
 const Z_ORDER = NAMESPACES['arch-vis'] + 'zOrder';
 import { joinLastStep, lastStepId } from './undo-steps.js';
-import { CanvasArrange, type ArrangeAvailability, type ArrangeShape, type ShapedLines } from './canvas-arrange.js';
+import { CanvasArrange, type ArrangeAvailability, type ArrangeShape, type FittedToText, type ShapedLines } from './canvas-arrange.js';
+import { FIT_TO_TEXT_ACTIONS, type FitToTextAction } from './fit-to-text-actions.js';
 import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
 import { CanvasSearch, type CanvasSearchState, type SearchShape } from './canvas-search.js';
 import type { Alignment, DistributeAxis, GridAxis, SizeDimension, SizeReference } from '../../layout/arrange-geometry.js';
@@ -272,6 +274,8 @@ export interface DiagramCanvasOptions {
   relationshipManager: RelationshipManager;
   paletteDefinition: PaletteDefinition;
   modelIri: string;
+  /** Resolve bundled notation symbols for a canvas embedded in another app. */
+  resolveAsset?: (path: string) => string;
   /**
    * `rdfs:subClassOf*` closure resolver, used to match domain/range constraints
    * that metamodels declare against abstract superclasses. Defaults to treating
@@ -390,7 +394,9 @@ export type CanvasContextAction =
   | 'export-svg'
   | 'export-png'
   | 'copy-svg'
-  | 'copy-png';
+  | 'copy-png'
+  // Fit to text (Req 22.13), from an element's or a figure's right-click menu (`fit-to-text-actions.ts`).
+  | FitToTextAction;
 
 /** What {@link DiagramCanvasOptions.confirmRetypeElement} is asked about. */
 export interface RetypeElementRequest {
@@ -427,6 +433,8 @@ export interface ConceptDescription {
   derivation?: 'valid' | 'potential';
   /** The rule that derived it, by local name. */
   derivationRule?: string;
+  /** How many concepts may be at each end of a relationship, as the model writes it (core 0.8.0). */
+  multiplicity?: { source?: string; target?: string };
 }
 
 /** What {@link DiagramCanvasOptions.confirmDeleteFromModel} is asked about. */
@@ -822,6 +830,7 @@ export class DiagramCanvas {
     this.rdfStore = options.rdfStore;
     this.onToolChanged = options.onToolChanged;
     this.onNotice = options.onNotice;
+    this.renderOptions.resolveAsset = options.resolveAsset;
     this.viewManager = options.viewManager;
     this.changeStore = options.changeStore;
     this.describeElement = options.describeElement;
@@ -1086,6 +1095,8 @@ export class DiagramCanvas {
         const style = object?.typeIri ? this.notationStyles.styleFor(object.typeIri) : undefined;
         return { width: style?.defaultWidth ?? NOTATION_DEFAULTS.width, height: style?.defaultHeight ?? NOTATION_DEFAULTS.height };
       },
+      // As the renderer would draw it at that size, so the fit is what is drawn (Req 22.13).
+      textFitsAt: (shape, width, height) => this.renderer?.textFitsAt(shape as never, width, height),
       // No route given: the layouter draws it as a new line, centre to centre, cropped at the outlines (Req 4.6).
       straightRoute: (line) => this.services()?.layouter.layoutConnection(line, { source: line.source, target: line.target, waypoints: [] }),
       execute: (command, context) => {
@@ -1125,6 +1136,18 @@ export class DiagramCanvas {
   /** The selected placements, or the view's, each at its default size. */
   defaultSizes(wholeView = false): number {
     return this.arranger().defaultSize(wholeView);
+  }
+
+  /** *Fit to text* (Req 22.13): the selected placements, or the view's, each its width, height or both fitted to its text. */
+  fitToText(dimension: SizeDimension, wholeView = false): FittedToText {
+    return this.arranger().fitToText(dimension, wholeView);
+  }
+
+  /** Whether an element or a figure has text its size decides: what *Fit to text* fits, on its right-click menu. */
+  private hasFittableText(shape: DjsShape): boolean {
+    const kind = shape.businessObject?.kind;
+    if ((kind !== 'element' && kind !== 'figure') || shape.waypoints) return false;
+    return this.renderer?.textFitsAt(shape as never, shape.width ?? 0, shape.height ?? 0) !== undefined;
   }
 
   /** The selected lines and the lines of the selected placements, or the view's, routed again around the placements, which stay. */
@@ -1467,19 +1490,28 @@ export class DiagramCanvas {
   /**
    * A stored route as the line to draw. Its first and last points are its ends
    * when they lie on their shapes' outlines — as la-gram writes a route, and a
-   * BPMN diagram has it; otherwise they are bends — as the ArchiMate converter
-   * writes Archi's bend points — and the line runs from the shape through them,
-   * docked to the outline as a line drawn here is. One point is one bend.
+   * BPMN diagram has it — or on their bounding boxes, as an ArchiMate exchange
+   * file's ends are placed (AX-7): such an end at a cut or rounded corner is
+   * carried on along its segment to the outline. Otherwise they are bends — as
+   * an older conversion of an exchange file has them — and the line runs from
+   * the shape through them, docked to the outline as a line drawn here is. One
+   * point is one bend.
    *
    * An end on a relationship — a relationship whose source or target is a
    * relationship — is on that relationship's line rather than an outline.
    */
-  private drawnRoute(points: readonly Point[], source: DjsShape, target: DjsShape): Array<{ x: number; y: number }> {
+  private drawnRoute(stored: readonly Point[], source: DjsShape, target: DjsShape): Array<{ x: number; y: number }> {
+    const points = stored.map((p) => ({ x: p.x, y: p.y }));
+    if (points.length >= 2) {
+      const n = points.length - 1;
+      points[0] = this.ontoOutline(points[0], points[1], source) ?? points[0];
+      points[n] = this.ontoOutline(points[n], points[n - 1], target) ?? points[n];
+    }
     const first = points[0];
     const last = points[points.length - 1];
     const fromSource = points.length >= 2 && this.atEnd(first, source);
     const toTarget = points.length >= 2 && this.atEnd(last, target);
-    if (fromSource && toTarget) return points.map((p) => ({ x: p.x, y: p.y }));
+    if (fromSource && toTarget) return points;
     const centre = (shape: DjsShape) =>
       shape.waypoints ? pointAlong(shape.waypoints, 0.5) : { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
     const bends = points.slice(fromSource ? 1 : 0, toTarget ? points.length - 1 : points.length).map((p) => ({ x: p.x, y: p.y }));
@@ -1488,6 +1520,26 @@ export class DiagramCanvas {
       | { getCroppedWaypoints(connection: unknown, source?: unknown, target?: unknown): Array<{ x: number; y: number }> }
       | undefined;
     return docking ? docking.getCroppedWaypoints({ waypoints: route, source, target }, source, target) : route;
+  }
+
+  /**
+   * A stored route's end on `shape`'s bounding box but off its outline — at a
+   * cut or rounded corner, on an ellipse or a junction — carried on from its
+   * neighbour `from`, through it and into the shape, to where it meets the
+   * outline (AX-7): the line keeps its direction. `undefined` for a point on the
+   * outline already, off the bounding box (a bend), on a line, or where the
+   * outline cannot be read or is missed.
+   */
+  private ontoOutline(point: Point, from: Point, shape: DjsShape): Point | undefined {
+    if (shape.waypoints || !onBoundsEdge(point, shape) || this.onOutline(point, shape)) return undefined;
+    const graphics = this.diagram?.get('graphicsFactory') as { getShapePath(shape: DjsShape): string } | undefined;
+    const outline = graphics?.getShapePath(shape);
+    const length = Math.hypot(point.x - from.x, point.y - from.y);
+    if (!outline || length === 0) return undefined;
+    const reach = Math.hypot(shape.width, shape.height) / length;
+    const beyond = { x: point.x + (point.x - from.x) * reach, y: point.y + (point.y - from.y) * reach };
+    const hit = outlineCrossings(outline, point, beyond)[0];
+    return hit ? { x: Math.round(hit.x), y: Math.round(hit.y) } : undefined;
   }
 
   /** Whether a stored route's end point is where it meets `end`: its outline, or its line. */
@@ -1518,14 +1570,7 @@ export class DiagramCanvas {
       }
       if (readable) return false;
     }
-    const within = (v: number, from: number, to: number) => v >= from - near && v <= to + near;
-    const x0 = shape.x;
-    const y0 = shape.y;
-    const x1 = shape.x + shape.width;
-    const y1 = shape.y + shape.height;
-    const onVertical = (Math.abs(point.x - x0) <= near || Math.abs(point.x - x1) <= near) && within(point.y, y0, y1);
-    const onHorizontal = (Math.abs(point.y - y0) <= near || Math.abs(point.y - y1) <= near) && within(point.x, x0, x1);
-    return onVertical || onHorizontal;
+    return onBoundsEdge(point, shape);
   }
 
   /** The view {@link showView} drew in the current task, if any. */
@@ -1754,6 +1799,13 @@ export class DiagramCanvas {
           const record = this.relationships.get(existing.id);
           if (record) record.typeIri = typeIri;
           services.eventBus.fire('elements.changed', { elements: [existing] });
+        }
+        // Its multiplicity given, changed or taken away — in the property panel, by a collaborator, or undone.
+        const multiplicity = this.multiplicityOf(link.relationshipIri).multiplicity;
+        if (existing.businessObject && !sameMultiplicity(existing.businessObject.multiplicity, multiplicity)) {
+          if (multiplicity) existing.businessObject.multiplicity = multiplicity;
+          else delete existing.businessObject.multiplicity;
+          services.eventBus.fire('element.changed', { element: existing });
         }
         // Confirmed, or the confirmation undone: drawn as what it now is.
         const derived = this.derivationOf(link.relationshipIri);
@@ -2101,14 +2153,15 @@ export class DiagramCanvas {
    * Start dragging an element that exists in the model onto the open view — the
    * model tree's gesture. Dropping creates a placement (a node), not a new
    * element, and draws the element's relationships to anything already placed.
-   * An element already in the view is selected instead.
+   * An element already in the view is selected instead. `keepSelection`: see
+   * {@link startCreateKeeping}.
    */
-  startPlaceExisting(iri: string, event: unknown): void {
+  startPlaceExisting(iri: string, event: unknown, options: { keepSelection?: boolean } = {}): void {
     const services = this.services();
     if (!services || !event || !this.viewIri) return;
     // Dragged in again, an element already here is placed once more.
     const shape = this.buildExistingShape(iri);
-    if (shape) services.create.start(event, shape);
+    if (shape) this.startCreateKeeping(services, event, shape, options.keepSelection === true);
   }
 
   /**
@@ -2159,6 +2212,7 @@ export class DiagramCanvas {
       kind: 'relationship',
       ...this.relationshipNameOf(relationshipIri),
       ...this.derivationOf(relationshipIri),
+      ...this.multiplicityOf(relationshipIri),
     };
     const line = services.modeling.createConnection(
       source,
@@ -2406,6 +2460,13 @@ export class DiagramCanvas {
     return this.notationStyles.relationshipStyleFor(line.businessObject?.typeIri);
   }
 
+  /** The size a line's multiplicity is drawn at, as the renderer takes it: its own font size, else its notation's. */
+  private multiplicityFontOf(line: DjsShape): { fontSize?: number } {
+    const own = this.renderOptions.notationOnly ? undefined : line.businessObject?.appearance?.fontSize;
+    const size = own ?? this.nameNotationOf(line)?.fontSize;
+    return size ? { fontSize: size } : {};
+  }
+
   /** Draw a placement or a line with its look as the store now says, when that changed. */
   private restyle(drawn: DjsShape, appearance: Appearance | undefined): void {
     const businessObject = drawn.businessObject;
@@ -2535,7 +2596,10 @@ export class DiagramCanvas {
    */
   private figureChoices(selected: DjsShape[], own: Appearance, defaults: Appearance, everyLook?: Appearance): FigureChoices | undefined {
     if (selected.length === 0 || selected.some((element) => element.businessObject?.kind !== 'element')) return undefined;
-    const hrefs = selected.map((element) => iconHref(this.notationStyles.styleFor(element.businessObject?.typeIri)?.iconSymbol, assetUrl));
+    const hrefs = selected.map((element) => iconHref(
+      this.notationStyles.styleFor(element.businessObject?.typeIri)?.iconSymbol,
+      this.renderOptions.resolveAsset ?? assetUrl,
+    ));
     const [iconHrefOfFirst] = hrefs;
     if (!iconHrefOfFirst || hrefs.some((href) => !href)) return undefined;
     const typeIri = selected[0]!.businessObject?.typeIri;
@@ -2726,13 +2790,30 @@ export class DiagramCanvas {
    * the model tree's drag of a view's row (Req 3.23, VR-DD-1). Made as any figure
    * is, in the figure-create command: one undoable step, selected once made. The
    * open view's own row makes nothing on its own diagram: refused as it is
-   * dragged over it, and said why when let go there.
+   * dragged over it, and said why when let go there. `keepSelection`: see
+   * {@link startCreateKeeping}.
    */
-  startCreateReference(viewIri: string, event: unknown): void {
+  startCreateReference(viewIri: string, event: unknown, options: { keepSelection?: boolean } = {}): void {
     const services = this.services();
     const shape = this.referenceShape(viewIri);
     if (!services || !shape || !event) return;
-    services.create.start(event, shape);
+    this.startCreateKeeping(services, event, shape, options.keepSelection === true);
+  }
+
+  /**
+   * Start diagram-js's `create` with `shape`; with `keepSelection`, the canvas's selection stays as it is while the
+   * drag goes (Req 10.23). Without it, diagram-js clears the selection as the drag starts and selects it again when
+   * the drag ends anywhere but on the canvas — the model tree, where the drop is a move — and that selection, said as
+   * any other, moved the tree to whatever was selected on the canvas. `create` takes no such option: it is set on the
+   * drag's context as the drag begins (`create.init`, before it is active).
+   */
+  private startCreateKeeping(services: DjsServices, event: unknown, shape: DjsShape, keepSelection: boolean): void {
+    this.keepSelectionInDrag = keepSelection;
+    try {
+      services.create.start(event, shape);
+    } finally {
+      this.keepSelectionInDrag = false;
+    }
   }
 
   /**
@@ -2991,7 +3072,9 @@ export class DiagramCanvas {
       iri: relationshipIri ?? key,
       typeIri,
       kind: 'relationship',
-      ...(relationshipIri ? { ...this.relationshipNameOf(relationshipIri), ...this.derivationOf(relationshipIri) } : {}),
+      ...(relationshipIri
+        ? { ...this.relationshipNameOf(relationshipIri), ...this.derivationOf(relationshipIri), ...this.multiplicityOf(relationshipIri) }
+        : {}),
       ...(linkIri ? { linkIri } : {}),
       ...(linkIri && this.appearanceToDraw.get(linkIri) ? { appearance: this.appearanceToDraw.get(linkIri)! } : {}),
     };
@@ -3287,6 +3370,39 @@ export class DiagramCanvas {
   }
 
   /**
+   * The types a relationship may have between its two ends, as the metamodel permits them, best-ranked first —
+   * what its *Type* in the Properties tab offers (Req 4.23). None for a relationship without an IRI of its own (a
+   * bare triple) or with an end of no known type.
+   */
+  relationshipTypeChoices(relationshipIri: string): RelationshipTypeInfo[] {
+    const relationship = this.relationshipManager.getRelationship?.(relationshipIri);
+    if (!relationship || !this.relationshipManager.retypeRelationship) return [];
+    const sourceType = this.describeElement?.(relationship.sourceIri)?.typeIri;
+    const targetType = this.describeElement?.(relationship.targetIri)?.typeIri;
+    return sourceType && targetType ? this.relationshipManager.getValidRelationships(sourceType, targetType) : [];
+  }
+
+  /**
+   * Change a relationship's type to another its ends permit, as one undoable step (Req 4.23): where it is drawn in
+   * the open view, as the line's *Change type* does (`rdf.relationship.retype`); else — a relationship picked in the
+   * model tree — in the store, recorded on the open view's undo stack. Its IRI, ends, name and properties stay.
+   *
+   * @returns Whether the type was changed.
+   */
+  retypeRelationship(relationshipIri: string, typeIri: string): boolean {
+    const line = this.linesOf(relationshipIri)[0];
+    if (line && this.relationships.has(line.id)) return this.changeRelationshipType(line.id, typeIri);
+    const current = this.relationshipManager.getRelationship?.(relationshipIri);
+    const retype = this.relationshipManager.retypeRelationship?.bind(this.relationshipManager);
+    if (!current || !retype || current.classIri === typeIri) return false;
+    if (!this.relationshipTypeChoices(relationshipIri).some((candidate) => candidate.iri === typeIri)) return false;
+    if (!this.recordChange(() => retype(relationshipIri, typeIri))) {
+      this.eventBus.emit('model-changed', { origin: 'properties', iri: relationshipIri });
+    }
+    return true;
+  }
+
+  /**
    * Replace an existing connection's relationship type, undoably.
    *
    * Delegates to the `rdf.relationship.retype` command, so retracting the old
@@ -3417,9 +3533,15 @@ export class DiagramCanvas {
    * in their own. Its pictures are still linked: `inlineImages` puts them in.
    */
   toSvg(padding = 20): string {
+    const svg = this.toSvgElement(padding);
+    return svg ? new XMLSerializer().serializeToString(svg) : '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  }
+
+  /** A copy of the rendered scene for hosts that can attach SVG DOM directly. */
+  toSvgElement(padding = 20): SVGSVGElement | undefined {
     const services = this.services();
     const svg = this.container.querySelector('svg');
-    if (!services || !svg) return '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    if (!services || !svg) return undefined;
 
     let minX = Infinity;
     let minY = Infinity;
@@ -3440,6 +3562,10 @@ export class DiagramCanvas {
         : undefined;
       if (label) {
         points.push({ x: label.x, y: label.y }, { x: label.x + label.width, y: label.y + label.height });
+      }
+      // And so does its multiplicity, by its ends.
+      for (const { box } of element.waypoints ? connectionMultiplicityLayouts(element as never, this.multiplicityFontOf(element)) : []) {
+        points.push({ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y + box.height });
       }
       for (const p of points) {
         minX = Math.min(minX, p.x);
@@ -3482,7 +3608,7 @@ export class DiagramCanvas {
     background.setAttribute('fill', '#ffffff');
     out.appendChild(background);
     for (const child of Array.from(layer?.childNodes ?? [])) out.appendChild(child);
-    return new XMLSerializer().serializeToString(out);
+    return out;
   }
 
   /** Tear the diagram down and leave the host container empty. */
@@ -3686,6 +3812,8 @@ export class DiagramCanvas {
           : []),
         // Every selected line given the shape.
         ...(lines ? this.lineShapeMenuActions(element, iri) : []),
+        // Every selected element or figure fitted to its text.
+        ...(lines ? [] : this.fitMenuActions(element, iri)),
         // Every selected element or figure brought forward or sent back.
         ...(lines ? [] : this.orderMenuActions(element, iri)),
       ];
@@ -3713,6 +3841,7 @@ export class DiagramCanvas {
       if (this.canAppend(pad)) {
         actions.push({ id: 'append', label: 'Append…', section: 'relate', run: then(() => this.openAppendMenu(pad, { clientX: at.x, clientY: at.y })) });
       }
+      actions.push(...this.fitMenuActions(element, iri));
       actions.push(...this.orderMenuActions(element, iri));
     } else if (shown.kind === 'relationship') {
       // Named on its line, as an element in its box; a derivation the model does not state is not (as in the model tree).
@@ -3765,6 +3894,7 @@ export class DiagramCanvas {
       }
       // A group, a note, a shape or a reference: cut, copied and duplicated as an element is.
       actions.push(...this.clipboardMenuActions(true));
+      actions.push(...this.fitMenuActions(element, iri));
       actions.push(...this.orderMenuActions(element, iri));
     }
     // Refined by a view — `V arch:refines` it — an element or a relationship zooms into each (VC-6).
@@ -3812,6 +3942,21 @@ export class DiagramCanvas {
       actions.push({ id: 'delete-model', label: 'Delete view from model…', section: 'delete', run: () => this.deleteReferencedView(element) });
     }
     return actions;
+  }
+
+  /**
+   * *Fit to text* on the right-click menu of an element or a figure with text inside it (Req 22.13): its width and
+   * height, its width, or its height, in a group of their own, for the selected — this one, or the several selected
+   * with it.
+   */
+  private fitMenuActions(shape: DjsShape, iri: string): ContextMenuAction[] {
+    if (!this.onContextAction || !this.hasFittableText(shape)) return [];
+    return FIT_TO_TEXT_ACTIONS.map(({ action, label }) => ({
+      id: action,
+      label,
+      section: 'size' as const,
+      run: () => this.onContextAction?.(action, iri),
+    }));
   }
 
   /**
@@ -4611,6 +4756,12 @@ export class DiagramCanvas {
   private relationshipNameOf(relationshipIri: string): Pick<RdfBusinessObject, 'label' | 'named'> {
     const name = this.describeElement?.(relationshipIri)?.modelName;
     return name ? { label: name, named: true } : {};
+  }
+
+  /** What a relationship's line carries of its multiplicity: nothing where the model gives none. */
+  private multiplicityOf(relationshipIri: string): Pick<RdfBusinessObject, 'multiplicity'> {
+    const multiplicity = this.describeElement?.(relationshipIri)?.multiplicity;
+    return multiplicity && (multiplicity.source || multiplicity.target) ? { multiplicity } : {};
   }
 
   private derivationOf(relationshipIri: string): Pick<RdfBusinessObject, 'derivation' | 'derivationRule'> {
@@ -5423,6 +5574,15 @@ export class DiagramCanvas {
     // The pad's `replace` entry, present exactly when there is a choice, is the
     // way in.
 
+    // A drag from the model tree keeps the selection (`startCreateKeeping`): told as the drag's context is made.
+    djs.on('create.init', 2000, () => {
+      if (!this.keepSelectionInDrag) return;
+      const context = (this.diagram as unknown as { get(n: string): { context(): { keepSelection?: boolean } | null } })
+        .get('dragging')
+        .context();
+      if (context) context.keepSelection = true;
+    });
+
     djs.on('selection.changed', (event: { newSelection?: DjsShape[] }) => {
       // The other pane's selection is its own, not what the panels show (Req 24).
       if (!this.inUse) return;
@@ -5463,6 +5623,8 @@ export class DiagramCanvas {
    * — a look picked — giving it to what is clicked.
    */
   private painter: { look?: { own: Appearance } } | undefined;
+  /** The drag being started keeps the canvas's selection ({@link startCreateKeeping}). */
+  private keepSelectionInDrag = false;
 
   /** Start the format painter — or, started, stop it (the toolbar's button). */
   toggleFormatPainter(): void {
@@ -5944,11 +6106,29 @@ function toCanvasElement(shape: DjsShape): CanvasElement | null {
 }
 
 /** Whether a drawn route matches a persisted one (to the pixel). */
+/** Whether two multiplicities say the same at both ends; none is none at either. */
+function sameMultiplicity(a: RdfBusinessObject['multiplicity'], b: RdfBusinessObject['multiplicity']): boolean {
+  return a?.source === b?.source && a?.target === b?.target;
+}
+
 function sameRoute(current: Array<{ x: number; y: number }> | undefined, persisted: Point[]): boolean {
   if (!current || current.length !== persisted.length) return false;
   return current.every(
     (p, i) => Math.round(p.x) === persisted[i].x && Math.round(p.y) === persisted[i].y,
   );
+}
+
+/** Whether a point lies on the edge of a shape's bounds, within 3 pixels: on one of its sides, within its length. */
+function onBoundsEdge(point: Point, shape: { x: number; y: number; width: number; height: number }): boolean {
+  const near = 3;
+  const within = (v: number, from: number, to: number) => v >= from - near && v <= to + near;
+  const x0 = shape.x;
+  const y0 = shape.y;
+  const x1 = shape.x + shape.width;
+  const y1 = shape.y + shape.height;
+  const onVertical = (Math.abs(point.x - x0) <= near || Math.abs(point.x - x1) <= near) && within(point.y, y0, y1);
+  const onHorizontal = (Math.abs(point.y - y0) <= near || Math.abs(point.y - y1) <= near) && within(point.x, x0, x1);
+  return onVertical || onHorizontal;
 }
 
 /** Last fragment or path segment of an IRI. */

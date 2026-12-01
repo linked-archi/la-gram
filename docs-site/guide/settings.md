@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: la-gram's personal settings, under File › Settings…, with which metamodels the menu offers, the name recorded with your edits, which modules are on, and Git storage's defaults and tokens.
+description: la-gram's personal settings, under File › Settings… — the metamodels the menu offers, the advice validation leaves out, the name recorded with your edits, the modules, and Git storage.
 ---
 # Settings
 
@@ -16,13 +16,15 @@ What the deployment sets is shown, not offered for change.* It has a tab for eac
 | Tab | Shown |
 |---|---|
 | *Metamodels* | always |
+| *Validation* | always |
 | *You* | always |
 | *Git storage* | while Git storage is on |
 | *Modules* | when there is a module to switch |
 
 *Apply* applies every tab at once; *Cancel*, or ++esc++, changes nothing. ++up++ and ++down++ move
 through the tabs. A field with a problem opens its tab, marked, and *Apply* waits until it is put right.
-*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab. The settings are kept in
+*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab, and the Validation tab's
+*Advice…* and *… shapes switched off* at its *Validation* tab. The settings are kept in
 this browser's `localStorage` (in the desktop app, on the computer), not in the model.
 
 1. Choose *File › Settings…*.
@@ -32,13 +34,49 @@ this browser's `localStorage` (in the desktop app, on the computer), not in the 
 
 *Which metamodels the Metamodels menu offers.* The tab has a checkbox for each catalogue entry, grouped
 as the menu groups them, *Core*, *Modelling languages*, *Frameworks* and *Extensions*, each group with
-*All* and *None*. Every one is **ticked** at first. Unticked, an entry is left out of the menu: a
-metamodel that is loaded is listed there anyway, and *Load by IRI…* reaches any. What is kept is the
-entries hidden, so a metamodel the catalogue gains later is offered.
+*All* and *None*. At first, ticked are the fourteen la-gram offers — ArchiMate 4.0 and 3.2, C4 Model, EDGY 23,
+UML 2.5.1, ADMIT, ATAM, DoDAF 2.02, EA on a Page, TOGAF, UAF 1.2, Architecture Decisions, Architecture Processes
+and Reference Architecture — or those the installation offers
+([configuration](../reference/configuration.md#metamodels)). Ticked, an entry is in the menu; unticked, it is left
+out: a metamodel that is loaded is listed there anyway, and *Load by IRI…* reaches any. What is kept is what you
+changed — the entries you added and those you took away — so an entry you left as it was follows the
+installation's choice, and one the catalogue gains later is hidden until you tick it.
 
 1. Choose *Metamodels › Choose which to show…*.
-2. Under *Extensions*, choose *None*, and *Apply*. The menu has no *Extensions* section, and
+2. Under *Modelling languages*, tick **BPMN 2.0.2**, and *Apply*. The menu offers BPMN.
+3. Under *Extensions*, choose *None*, and *Apply*. The menu has no *Extensions* section, and
    *Choose which to show…* says how many are hidden.
+
+## Validation tab {#validation-tab}
+
+*The advice validation gives — the shapes that report Warnings or Infos — by document.* The tab lists each
+loaded shapes document that gives advice, by its title, with *All* and *None*, and under it its shapes, one
+to a row:
+
+| In a row | Shows |
+|---|---|
+| the checkbox | the shape's name and severity: *Single Point of Failure (Info)* |
+| under it | what it checks, its definition, when it has one |
+| in quotes | what its findings say, their values left as …: *“Service … is provided by only one technology element (…).”* |
+| the link | its IRI, which opens its page in the metamodel's documentation |
+
+Every one is **ticked** at first. Unticked, a shape is left out of validation, and the [Validation
+tab](validation.md#switching-advice-off) says how many are: *1 shape switched off*. *None* leaves out its
+document whole, and so the advice it gains later. A finding's *Switch off…* opens the tab at its shape's
+row, scrolled to and marked.
+
+*Filter by name, message or IRI*, over the list, keeps the shapes that hold every word typed — in their
+name, what they check, what their findings say or their IRI — and the documents they are in: *single
+point* leaves *Single Point of Failure (Info)*. *All* and *None* then act on the shapes shown. Enter in it
+filters, and does not apply.
+
+A shape that reports Violations is a rule, such as a relationship the tables forbid, and is not listed:
+rules always run. What is left out is kept in this browser: [la-gram-git](../reference/la-gram-git.md),
+another browser and other tools check everything.
+
+1. Choose *File › Settings…*, then *Validation*, or *Advice…* in the Validation tab.
+2. Type *single point* in the filter: *Single Point of Failure (Info)*, and what its findings say. Untick
+   it, and *Apply*.
 
 ## You tab {#you-tab}
 
@@ -64,14 +102,16 @@ refused: *The email address is not one.*
 ## Modules tab {#modules-tab}
 
 *Parts of la-gram that can be switched off. Off, a module shows nothing, loads nothing and talks to no
-one.* There is one module, Git storage, with its checkbox:
+one.* Each module has its checkbox:
 
 | Checkbox | Default | Does |
 |---|---|---|
 | *Git storage — open a model from a GitHub or GitLab repository, and save it there as a commit* | **on**, or what the deployment says | switches Git storage on or off, at once and at the next start |
+| *Suggested properties — “Suggested for ‹type›” under the Properties tab: what the type declares and what others of its type have, not filled in yet* | **off**, or what the deployment says | shows or hides [*Suggested for ‹type›*](properties.md#suggested); off, nothing is suggested when a concept is selected |
 
-A deployment can set the module `off` (until you switch it on here) or `unavailable` (not offered).
-`?git=off` in the address switches it off for that session only, and a build can leave it out.
+A deployment can set a module `on` or `off` (until you switch it here) or `unavailable` (not offered).
+`?git=off` or `?suggestions=off` in the address switches that module off for the session only, and a build can
+leave Git storage out.
 
 1. Choose *File › Settings…*, and *Modules*.
 2. Untick the Git storage box, and choose *Apply*. la-gram says "Git storage is off.", and the *File*
@@ -113,7 +153,7 @@ host the deployment does not allow), a branch name Git would refuse, a folder th
 1. Choose *File › Settings…*, and *Git storage*.
 2. In *Default branch*, type `main`; in *Folder for new files*, `architecture/models`; and in
    *Commit message*, `{action} {model} on {branch}`.
-3. Choose *Apply*. The next *Save to Git…* proposes `architecture/models/acme-online-shop.ttl`, and the
+3. Choose *Apply*. The next *Save to Git…* proposes `architecture/models/acme-online-shop.trig`, and the
    message "Add Acme online shop on main".
 
 The synchronization options apply to the open bound model, outside shared rooms. Checks and automatic

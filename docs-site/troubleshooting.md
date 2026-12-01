@@ -131,7 +131,7 @@ Where a saved file goes is up to Electron's handling of downloads, which normall
 This was not tested in a packaged app. If a save seems to do nothing, look in your *Downloads* folder.
 
 1. In the desktop app, choose *File › Save*.
-2. Choose where to save the file if asked; otherwise look for `<model name>.ttl` in *Downloads*.
+2. Choose where to save the file if asked; otherwise look for `<model name>.trig` in *Downloads*.
 
 ## Reporting a problem {#reporting-a-problem}
 
@@ -158,6 +158,8 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **Working offline across reloads** in a collaboration room: changes made while disconnected are kept
   only while the page stays open.
 - **Shared checkpoints.** History checkpoints are on your machine only.
+- **Shared uploads.** Files uploaded with *Metamodels › Upload metamodel or asset files…* are kept in your
+  browser only, not shared with a collaboration room ([Kept](guide/metamodels.md#upload-kept)).
 - **A file with several models.** A file holds one model.
 - **A collaboration room bound to a Git branch.**
 - **Automatic Git commits.** Regular checks and optional automatic pull are available; use

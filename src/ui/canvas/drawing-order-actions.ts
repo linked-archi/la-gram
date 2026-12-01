@@ -3,7 +3,7 @@
  * the canvas toolbar's *Order* menu and the keys name them.
  */
 
-import type { DrawingOrderChange } from '@linked-archi/kernel/model-manager';
+import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
 export const DRAWING_ORDER_ACTIONS: ReadonlyArray<{ change: DrawingOrderChange; label: string; keys: string; title: string }> = [
   { change: 'front', label: 'Bring to front', keys: 'Mod+Shift+]', title: 'Bring to front — above everything beside it' },

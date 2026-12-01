@@ -8,6 +8,13 @@
  * guides and la-gram's pages.
  * ```
  *
+ * The bar cuts nothing off (Req 15.7; `.agents/tasks/narrow-windows/`): as it
+ * narrows, its selectors narrow and lose their names and the panel toggles their
+ * words (by the bar's own width), then it takes the steps of {@link STEPS} — la-gram's
+ * menu as its icon and *Share* as its dot, then what it has no room for into
+ * *More* (⋯) at its right end, in the bar's order. `fit()` takes the first step
+ * that fits, measured, whenever the bar is resized or what it shows changes.
+ *
  * The File menu is in sections, each entry with its icon: opening; saving, with
  * *Save as ▸* holding the formats and a module's entries in its own submenu
  * (*Git ▸*); exporting the open view, to a file or to the clipboard; the settings.
@@ -21,12 +28,12 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { ViewInfo } from '@linked-archi/kernel/model-manager/interfaces.js';
+import type { ViewInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import {
   CATALOGUE_KIND_LABELS,
   type CatalogueEntry,
-} from '@linked-archi/kernel/metamodel-manager/catalogue.js';
-import { MODEL_FORMATS } from '@linked-archi/kernel/import-export/model-io.js';
+} from '@linked.archi/kernel/metamodel-manager/catalogue.js';
+import { MODEL_FORMATS } from '@linked.archi/kernel/import-export/model-io.js';
 import { HELP_LINKS, helpHref, type HelpLink } from '../../help-links.js';
 import { isMacPlatform, keyCombo } from '../help.js';
 import { menuIcon, type MenuIconName } from './menu-icons.js';
@@ -43,6 +50,8 @@ export type ToolbarCommand =
   | 'save-as'
   | 'save-no-geometry'
   | 'import-archimate'
+  /** The model as an ArchiMate exchange file (AX-12). */
+  | 'export-archimate'
   | 'export-svg'
   | 'export-png'
   /** The open view on the clipboard, as an SVG or a PNG (Req 14.4). */
@@ -60,6 +69,7 @@ export type ToolbarCommand =
   | 'unload-metamodel'
   | 'load-metamodel-iri'
   | 'upload-asset'
+  | 'forget-uploads'
   | 'show-assets'
   | 'set-context'
   | 'share'
@@ -124,6 +134,22 @@ export interface CollabIndicator {
   peers: Array<{ name: string; color: string }>;
 }
 
+/**
+ * What the bar gives up as it narrows, in order (Req 15.7): at step n, the first n — each kept by the steps after
+ * it. `compact` shows la-gram's menu as its icon and *Share* as its dot; the others go into *More* (⋯); `model-name`
+ * leaves the model's name out, its unsaved-changes dot staying.
+ */
+export const STEPS = ['compact', 'presentation', 'viewpoint', 'panels', 'navigation', 'metamodels', 'model-name'] as const;
+
+/** A step of {@link STEPS}, by its name. */
+export type Step = (typeof STEPS)[number];
+
+/** The toolbar's menus. */
+type Menu = 'file' | 'metamodels' | 'new-view' | 'split' | 'app' | 'more';
+
+/** What a change of these leaves the bar as wide as it was: no need to fit it again. */
+const FIT_IGNORES: ReadonlySet<PropertyKey> = new Set(['_step', '_open', '_sub', '_moreOpen']);
+
 @customElement('app-toolbar')
 export class AppToolbar extends LitElement {
   static override styles = css`
@@ -140,6 +166,8 @@ export class AppToolbar extends LitElement {
       box-sizing: border-box;
       position: relative;
       z-index: 20;
+      /* Its steps go by its own width, not the window's: a host may give la-gram part of a window. */
+      container-type: inline-size;
     }
     .brand {
       display: inline-flex;
@@ -241,8 +269,14 @@ export class AppToolbar extends LitElement {
       box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
       padding: 4px 0;
       min-width: 240px;
+      max-width: calc(100vw - 16px);
       max-height: 70vh;
       overflow: auto;
+    }
+    /* A menu by the window's right edge opens leftwards from its button (Req 15.7). */
+    .dropdown.to-left {
+      left: auto;
+      right: 0;
     }
     .dropdown button {
       display: flex;
@@ -372,6 +406,62 @@ export class AppToolbar extends LitElement {
       margin: 0 0 0 2px;
       min-width: 230px;
     }
+    /* A submenu with no room on the right opens on the left; with room on neither side, under its entry. */
+    .dropdown.submenu.to-left {
+      left: auto;
+      right: 100%;
+      margin: 0 2px 0 0;
+    }
+    .dropdown.submenu.below {
+      top: 100%;
+      left: 16px;
+      right: auto;
+      margin: 2px 0 0;
+    }
+    /* More (⋯): what the bar has no room for, in its order; its sections open in place. */
+    .dropdown.more {
+      min-width: 250px;
+    }
+    .dropdown.more button {
+      justify-content: flex-start;
+      gap: 8px;
+    }
+    .dropdown.more .check {
+      width: 1em;
+      flex: none;
+      color: #1a73e8;
+    }
+    .dropdown.more .label {
+      flex: 1 1 auto;
+    }
+    .dropdown.more .section-chevron {
+      flex: none;
+      display: inline-flex;
+      width: 16px;
+      height: 16px;
+      color: #9aa0a6;
+      transition: transform 0.1s;
+    }
+    .dropdown.more button[aria-expanded='true'] .section-chevron {
+      transform: rotate(90deg);
+    }
+    .dropdown.more .section-items {
+      border-left: 2px solid #e8f0fe;
+      margin: 0 0 4px 22px;
+    }
+    .dropdown.more .section-items button,
+    .dropdown.more .section-items .group {
+      padding-left: 10px;
+    }
+    /* The Metamodels section keeps its menu's layout: the name, and what a click does at the right. */
+    .dropdown.more .more-section[data-section='metamodels'] .section-items button {
+      justify-content: space-between;
+    }
+    button.more-button {
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 8px 6px;
+    }
     label.field {
       display: flex;
       align-items: center;
@@ -380,20 +470,22 @@ export class AppToolbar extends LitElement {
       white-space: nowrap;
       flex: none;
     }
-    /* A narrower window, narrower selectors; then the selectors without their
+    /* A narrower bar, narrower selectors; then the selectors without their
        names, then the panel toggles without their words (each says it on
-       hover) — so the bar holds everything down to 1100 px. */
-    @media (max-width: 1680px) {
+       hover) — so the bar holds everything down to 1100 px. Narrower, it takes
+       the steps of STEPS (Req 15.7). By the bar's own width: a host may give
+       la-gram part of a window. */
+    @container (max-width: 1680px) {
       label.field select {
         max-width: 150px;
       }
     }
-    @media (max-width: 1500px) {
+    @container (max-width: 1500px) {
       .field-name {
         display: none;
       }
     }
-    @media (max-width: 1340px) {
+    @container (max-width: 1340px) {
       .toggle-name {
         display: none;
       }
@@ -401,10 +493,29 @@ export class AppToolbar extends LitElement {
         max-width: 120px;
       }
     }
-    @media (max-width: 1150px) {
+    @container (max-width: 1150px) {
       label.field select {
         max-width: 96px;
       }
+    }
+    /* The view selector keeps its width while the bar takes its steps — a selector that shrank would hide that the
+       bar is too wide — and once every step is taken, narrows to what is left. */
+    label.field.view.shrink {
+      flex: 0 1 auto;
+      min-width: 48px;
+      overflow: hidden;
+    }
+    label.field.view.shrink select {
+      min-width: 0;
+    }
+    /* Step 1: la-gram's menu as its icon, Share as its dot — each named on hover and to assistive technology. */
+    .brand.compact .brand-name,
+    .collab.compact .collab-name {
+      display: none;
+    }
+    .model-name.dot-only {
+      min-width: 0;
+      padding: 4px 2px;
     }
     select {
       font: inherit;
@@ -436,14 +547,20 @@ export class AppToolbar extends LitElement {
       border-color: #1a73e8;
       color: #1a73e8;
     }
+    /* Share, or the room: a button, the bar's last item, never given up (Req 15.7). */
     .collab {
       display: flex;
       align-items: center;
       gap: 6px;
+      flex: none;
       color: #5f6368;
       cursor: pointer;
       padding: 4px 6px;
+      border: 0;
       border-radius: 4px;
+      background: none;
+      font: inherit;
+      white-space: nowrap;
     }
     .collab:hover {
       background: #f1f3f4;
@@ -492,6 +609,10 @@ export class AppToolbar extends LitElement {
   @property({ attribute: false }) catalogue: readonly CatalogueEntry[] = [];
   /** Catalogue entries not offered in the Metamodels menu (File › Settings… › Metamodels); a loaded one is listed anyway. */
   @property({ attribute: false }) hiddenCatalogue: ReadonlySet<string> = new Set();
+  /** The metamodels uploaded files declare, offered under *Uploaded* (Req 1.18). */
+  @property({ attribute: false }) uploadedMetamodels: LabelledIri[] = [];
+  /** Whether anything is uploaded: *Forget uploaded files…* is offered then. */
+  @property({ type: Boolean }) hasUploads = false;
   @property({ attribute: false }) presentationContexts: LabelledIri[] = [];
   @property({ type: String }) activeContextIri = '';
   @property({ attribute: false }) collab: CollabIndicator = { status: 'off', peers: [] };
@@ -505,6 +626,10 @@ export class AppToolbar extends LitElement {
   @property({ attribute: false }) fileMenuItems: () => FileMenuItem[] = () => [];
   /** Whether File › Settings… is offered: there is a module to switch, or a part with settings. */
   @property({ type: Boolean }) settingsMenu = false;
+  /** The workspace owns the active draft and its file lifecycle. */
+  @property({ type: Boolean }) editingSession = false;
+  /** Why *Export ArchiMate exchange…* is greyed out — the model is not an ArchiMate 3.2 model — or empty (AX-12). */
+  @property({ type: String }) archimateExportProblem = '';
   /** The channel la-gram is built for (`alpha`), whose documentation its menu opens; empty for a release. */
   @property({ type: String }) channel = '';
 
@@ -512,28 +637,87 @@ export class AppToolbar extends LitElement {
   @property({ type: String }) split: '' | 'side-by-side' | 'stacked' = '';
   /** Whether the selection in the pane in use is outlined in the other. */
   @property({ type: Boolean }) syncSelection = true;
-  @state() private _open: 'file' | 'metamodels' | 'new-view' | 'split' | 'app' | null = null;
+  @state() private _open: Menu | null = null;
   /** The File menu's open submenu, by id. */
   @state() private _sub: string | null = null;
+  /** The section of *More* (⋯) open, by id. */
+  @state() private _moreOpen: string | null = null;
+  /** How many of {@link STEPS} the bar has taken to fit (Req 15.7). */
+  @state() private _step = 0;
   private _subTimer: ReturnType<typeof setTimeout> | undefined;
+  private _resizeObserver: ResizeObserver | undefined;
+  /** The fit under way, which every caller meanwhile awaits; it fits again when asked to meanwhile. */
+  private _fitRun: Promise<void> | undefined;
+  private _fitAgain = false;
 
   override connectedCallback(): void {
     super.connectedCallback();
     document.addEventListener('mousedown', this._onOutside, true);
+    this.addEventListener('keydown', this._onKey);
+    // The bar is 40 px high and as wide as what holds it: what fit() draws never changes the size observed.
+    if (typeof ResizeObserver !== 'undefined') {
+      this._resizeObserver = new ResizeObserver(() => void this.fit());
+      this._resizeObserver.observe(this);
+    }
   }
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     document.removeEventListener('mousedown', this._onOutside, true);
+    this.removeEventListener('keydown', this._onKey);
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = undefined;
     clearTimeout(this._subTimer);
+  }
+
+  /** The steps the bar has taken to fit, by name, in order (Req 15.7). */
+  get steps(): readonly Step[] {
+    return STEPS.slice(0, this._step);
+  }
+
+  /**
+   * Take the first of {@link STEPS} that makes the bar fit (Req 15.7): everything first, then one step more while its
+   * content is wider than it. Each step is drawn and measured in a microtask, so nothing is painted between them.
+   */
+  fit(): Promise<void> {
+    if (this._fitRun) {
+      this._fitAgain = true;
+      return this._fitRun;
+    }
+    const run = (async () => {
+      try {
+        do {
+          this._fitAgain = false;
+          let step = 0;
+          this._step = step;
+          await this.updateComplete;
+          while (this.scrollWidth > this.clientWidth + 1 && step < STEPS.length) {
+            step += 1;
+            this._step = step;
+            await this.updateComplete;
+          }
+        } while (this._fitAgain);
+      } finally {
+        this._fitRun = undefined;
+      }
+    })();
+    this._fitRun = run;
+    return run;
+  }
+
+  /** Whether the bar has taken a step: what it gives up is then out of it, in ⋯ or shown smaller. */
+  private _took(step: Step): boolean {
+    return this._step > STEPS.indexOf(step);
   }
 
   /**
    * Set each select's value after the options exist. A `.value` binding is
    * evaluated before Lit renders a select's new options, so switching to a view
-   * that was not an option a moment ago would leave the select blank.
+   * that was not an option a moment ago would leave the select blank. Then a
+   * menu just opened is kept in the window, and the bar fits again when what it
+   * shows changed.
    */
-  override updated(): void {
+  override updated(changed: Map<PropertyKey, unknown>): void {
     const set = (label: string, value: string) => {
       const select = this.renderRoot.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
       if (select && select.value !== value) select.value = value;
@@ -541,19 +725,52 @@ export class AppToolbar extends LitElement {
     set('Open view', this.activeViewIri);
     set('Viewpoint of the open view', this.activeViewpointIri);
     set('Presentation context', this.activeContextIri);
+    if (changed.has('_open') || changed.has('_sub') || changed.has('_moreOpen')) this._keepInView();
+    if ([...changed.keys()].some((key) => !FIT_IGNORES.has(key))) void this.fit();
+  }
+
+  /**
+   * The open menus inside the window (Req 15.7): one past its right edge opens leftwards from its button; a submenu,
+   * on the left of its menu — or, with room on neither side, under its entry.
+   */
+  private _keepInView(): void {
+    const width = globalThis.innerWidth ?? 0;
+    for (const menu of this.renderRoot.querySelectorAll<HTMLElement>('.dropdown:not(.more)')) {
+      menu.classList.remove('to-left', 'below');
+      const box = menu.getBoundingClientRect();
+      if (box.width === 0 || box.right <= width - 8) continue;
+      menu.classList.add('to-left');
+      if (menu.classList.contains('submenu') && menu.getBoundingClientRect().left < 8) {
+        menu.classList.remove('to-left');
+        menu.classList.add('below');
+      }
+    }
   }
 
   private _onOutside = (e: MouseEvent): void => {
     if (!this._open) return;
     if (e.composedPath().includes(this)) return;
-    this._open = null;
-    this._sub = null;
+    this._closeMenus();
   };
 
-  private _cmd(command: ToolbarCommand, value?: string): void {
+  /** Esc closes the menu open — a submenu or a section of ⋯ closes first, on its own — and focuses its button. */
+  private _onKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || !this._open || e.defaultPrevented) return;
+    e.preventDefault();
+    const menu = this._open;
+    this._closeMenus();
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(`button[data-menu="${menu}"]`)?.focus());
+  };
+
+  private _closeMenus(): void {
     this._open = null;
     this._sub = null;
+    this._moreOpen = null;
     clearTimeout(this._subTimer);
+  }
+
+  private _cmd(command: ToolbarCommand, value?: string): void {
+    this._closeMenus();
     this.dispatchEvent(
       new CustomEvent<ToolbarCommandDetail>('toolbar-command', {
         detail: { command, ...(value !== undefined ? { value } : {}) },
@@ -563,9 +780,10 @@ export class AppToolbar extends LitElement {
     );
   }
 
-  private _toggle(menu: 'file' | 'metamodels' | 'new-view' | 'split' | 'app'): void {
+  private _toggle(menu: Menu): void {
     this._open = this._open === menu ? null : menu;
     this._sub = null;
+    this._moreOpen = null;
     clearTimeout(this._subTimer);
   }
 
@@ -574,13 +792,15 @@ export class AppToolbar extends LitElement {
     command: ToolbarCommand,
     icon: MenuIconName | undefined,
     label: string,
-    options: { value?: string; hint?: string; keys?: string } = {},
+    options: { value?: string; hint?: string; keys?: string; disabled?: string } = {},
   ) {
     return html`<button
       class="item"
       role="menuitem"
       data-command=${command}
       data-value=${options.value ?? nothing}
+      title=${options.disabled ?? nothing}
+      ?disabled=${Boolean(options.disabled)}
       @click=${() => this._cmd(command, options.value)}
     >
       <span class="icon">${icon ? menuIcon(icon) : nothing}</span><span class="label">${label}</span>${options.hint
@@ -693,9 +913,15 @@ export class AppToolbar extends LitElement {
       );
     };
     return html`<div class="dropdown file" role="menu" @mouseover=${this._onMenuHover}>
-      ${this._item('new-model', 'new', 'New model')}
+      ${this.editingSession
+        ? this._item('save-as', 'save-as', 'Download session RDF…', { value: 'trig', hint: '.trig' })
+        : html`${this._item('new-model', 'new', 'New model')}
       ${this._item('open-model', 'open', 'Open…', { keys: keys('Mod+O') })}
       ${this._item('import-archimate', 'import', 'Import ArchiMate exchange…', { hint: '.xml' })}
+      ${this._item('export-archimate', 'save-as', 'Export ArchiMate exchange…', {
+        hint: '.xml',
+        ...(this.archimateExportProblem ? { disabled: this.archimateExportProblem } : {}),
+      })}
       ${loose('open')}
       <hr />
       ${this._item('save', 'save', 'Save', { hint: 'TriG', keys: keys('Mod+S') })}
@@ -709,7 +935,7 @@ export class AppToolbar extends LitElement {
           <hr />
           ${this._item('save-no-geometry', undefined, 'Turtle without diagram geometry', { hint: '.ttl' })}`,
       )}
-      ${loose('save')} ${[...submenus.values()].map(moduleSubmenu)}
+      ${loose('save')} ${[...submenus.values()].map(moduleSubmenu)}`}
       <hr />
       ${this._submenu(
         'export',
@@ -722,12 +948,17 @@ export class AppToolbar extends LitElement {
           ${this._item('copy-svg', 'copy', 'Copy as SVG', { hint: 'vector, or its markup' })}`,
       )}
       <hr />
-      ${this._item('model-settings', 'model', 'Model settings…', { hint: 'name, namespace' })}
+      ${this.editingSession ? nothing : this._item('model-settings', 'model', 'Model settings…', { hint: 'name, namespace' })}
       ${this.settingsMenu ? this._item('settings', 'settings', 'Settings…', { hint: 'modules, defaults' }) : nothing}
     </div>`;
   }
 
   private _metamodelMenu() {
+    return html`<div class="dropdown" role="menu">${this._metamodelEntries()}</div>`;
+  }
+
+  /** The Metamodels menu's entries: in its own menu, or in a section of ⋯ (Req 15.7). */
+  private _metamodelEntries() {
     const loaded = new Set(this.loadedMetamodels.map((m) => m.iri));
     // What the settings leave in the menu; the loaded ones are listed above anyway.
     const offered = this.catalogue.filter((e) => !this.hiddenCatalogue.has(e.iri));
@@ -736,7 +967,7 @@ export class AppToolbar extends LitElement {
     const kinds = (['core', 'language', 'framework', 'extension'] as const).filter((kind) =>
       offered.some((e) => e.kind === kind),
     );
-    return html`<div class="dropdown" role="menu">
+    return html`
       <div class="group">Loaded</div>
       ${this.loadedMetamodels.length === 0
         ? html`<button disabled>None</button>`
@@ -752,37 +983,26 @@ export class AppToolbar extends LitElement {
           )}
       ${kinds.map(
         (kind) => html`<div class="group">${CATALOGUE_KIND_LABELS[kind]}</div>
-          ${offered
-            .filter((e) => e.kind === kind)
-            .map(
-              (e) => html`<button
-                data-command="add-metamodel"
-                data-value=${e.iri}
-                ?disabled=${loaded.has(e.iri)}
-                title=${e.iri}
-                @click=${() => this._cmd('add-metamodel', e.iri)}
-              >
-                ${e.label}
-                <span class="hint"
-                  >${loaded.has(e.iri)
-                    ? 'loaded'
-                    : html`<span
-                        @click=${(ev: Event) => {
-                          ev.stopPropagation();
-                          this._cmd('switch-metamodel', e.iri);
-                        }}
-                        title="Replace the loaded metamodels with this one"
-                        >switch to</span
-                      > · add`}</span
-                >
-              </button>`,
-            )}`,
+          ${offered.filter((e) => e.kind === kind).map((e) => this._metamodelEntry(e, loaded.has(e.iri)))}`,
       )}
+      ${this.uploadedMetamodels.length > 0
+        ? html`<div class="group">Uploaded</div>
+            ${this.uploadedMetamodels.map((m) => this._metamodelEntry(m, loaded.has(m.iri)))}`
+        : nothing}
       <hr />
       <button data-command="load-metamodel-iri" @click=${() => this._cmd('load-metamodel-iri')}>Load by IRI…</button>
       <button data-command="upload-asset" @click=${() => this._cmd('upload-asset')}>
-        Upload metamodel or asset file…
+        Upload metamodel or asset files…
       </button>
+      ${this.hasUploads
+        ? html`<button
+            data-command="forget-uploads"
+            title="Remove the uploaded files from this browser; what is loaded stays loaded"
+            @click=${() => this._cmd('forget-uploads')}
+          >
+            Forget uploaded files…
+          </button>`
+        : nothing}
       <button data-command="show-assets" @click=${() => this._cmd('show-assets')}>Show loaded assets…</button>
       <button
         data-command="settings"
@@ -792,19 +1012,52 @@ export class AppToolbar extends LitElement {
       >
         Choose which to show…${hidden > 0 ? html` <span class="hint">${hidden} hidden</span>` : nothing}
       </button>
-    </div>`;
+    `;
+  }
+
+  /** A metamodel the menu offers — the catalogue's or an uploaded one: itself adds it; *switch to* replaces the loaded. */
+  private _metamodelEntry(e: LabelledIri, isLoaded: boolean) {
+    return html`<button
+      data-command="add-metamodel"
+      data-value=${e.iri}
+      ?disabled=${isLoaded}
+      title=${e.iri}
+      @click=${() => this._cmd('add-metamodel', e.iri)}
+    >
+      ${e.label}
+      <span class="hint"
+        >${isLoaded
+          ? 'loaded'
+          : html`<span
+              @click=${(ev: Event) => {
+                ev.stopPropagation();
+                this._cmd('switch-metamodel', e.iri);
+              }}
+              title="Replace the loaded metamodels with this one"
+              >switch to</span
+            > · add`}</span
+      >
+    </button>`;
   }
 
   private _newViewMenu() {
-    return html`<div class="dropdown" role="menu">
-      <button data-command="new-view" data-value="Diagram" @click=${() => this._cmd('new-view', 'Diagram')}>New diagram</button>
+    return html`<div class="dropdown" role="menu">${this._newViewEntries()}</div>`;
+  }
+
+  /** *New view*'s entries: in its own menu, or in a section of ⋯. */
+  private _newViewEntries() {
+    return html`<button data-command="new-view" data-value="Diagram" @click=${() => this._cmd('new-view', 'Diagram')}>New diagram</button>
       <button data-command="new-view" data-value="Catalog" @click=${() => this._cmd('new-view', 'Catalog')}>New catalog</button>
-      <button data-command="new-view" data-value="Matrix" @click=${() => this._cmd('new-view', 'Matrix')}>New matrix</button>
-    </div>`;
+      <button data-command="new-view" data-value="Matrix" @click=${() => this._cmd('new-view', 'Matrix')}>New matrix</button>`;
   }
 
   /** The *Split* menu (Req 24): the two orientations, the one in force marked; closing; *Sync selection*. */
   private _splitMenu() {
+    return html`<div class="dropdown split" role="menu">${this._splitEntries()}</div>`;
+  }
+
+  /** *Split*'s entries: in its own menu, or in a section of ⋯. */
+  private _splitEntries() {
     const orientation = (value: 'side-by-side' | 'stacked', label: string) =>
       html`<button
         role="menuitemradio"
@@ -815,7 +1068,7 @@ export class AppToolbar extends LitElement {
       >
         <span class="check">${this.split === value ? '✓' : ''}</span><span class="label">${label}</span>
       </button>`;
-    return html`<div class="dropdown split" role="menu">
+    return html`
       ${orientation('side-by-side', 'Side by side')} ${orientation('stacked', 'One above the other')}
       <button role="menuitem" data-command="split" data-value="close" ?disabled=${!this.split} @click=${() => this._cmd('split', 'close')}>
         <span class="check"></span><span class="label">Close split</span>
@@ -831,7 +1084,110 @@ export class AppToolbar extends LitElement {
       >
         <span class="check">${this.syncSelection ? '✓' : ''}</span><span class="label">Sync selection</span>
       </button>
+    `;
+  }
+
+  /** A section of ⋯: its entry, and under it, open, its entries (Req 15.7). → or Enter opens it, ← or Esc closes it. */
+  private _moreSection(id: string, label: string, content: unknown) {
+    const open = this._moreOpen === id;
+    const toggle = async (focus: boolean) => {
+      this._moreOpen = open ? null : id;
+      if (!focus || open) return;
+      await this.updateComplete;
+      this.renderRoot.querySelector<HTMLElement>(`.more-section[data-section="${id}"] .section-items button:not(:disabled)`)?.focus();
+    };
+    return html`<div class="more-section" data-section=${id}>
+      <button
+        role="menuitem"
+        data-more=${id}
+        aria-haspopup="menu"
+        aria-expanded=${open ? 'true' : 'false'}
+        @click=${() => void toggle(false)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'ArrowRight' && e.key !== 'Enter' && e.key !== ' ') return;
+          e.preventDefault();
+          if (!open) void toggle(true);
+        }}
+      >
+        <span class="check"></span><span class="label">${label}</span><span class="section-chevron">${menuIcon('chevron')}</span>
+      </button>
+      ${open
+        ? html`<div
+            class="section-items"
+            role="menu"
+            aria-label=${label}
+            @keydown=${(e: KeyboardEvent) => {
+              if (e.key !== 'ArrowLeft' && e.key !== 'Escape') return;
+              e.preventDefault();
+              e.stopPropagation();
+              this._moreOpen = null;
+              this.renderRoot.querySelector<HTMLElement>(`button[data-more="${id}"]`)?.focus();
+            }}
+          >
+            ${content}
+          </div>`
+        : nothing}
     </div>`;
+  }
+
+  /** A choice of a selector in ⋯, the one in force ticked. */
+  private _moreChoice(command: ToolbarCommand, value: string, label: string, current: string) {
+    const on = value === current;
+    return html`<button role="menuitemradio" aria-checked=${on ? 'true' : 'false'} data-command=${command} data-value=${value} @click=${() => this._cmd(command, value)}>
+      <span class="check">${on ? '✓' : ''}</span><span class="label">${label}</span>
+    </button>`;
+  }
+
+  /** A panel's toggle in ⋯, ticked while the panel is shown. */
+  private _moreToggle(command: 'toggle-explorer' | 'toggle-palette' | 'toggle-rdf', label: string, on: boolean) {
+    return html`<button role="menuitemcheckbox" aria-checked=${on ? 'true' : 'false'} data-command=${command} @click=${() => this._cmd(command)}>
+      <span class="check">${on ? '✓' : ''}</span><span class="label">${label}</span>
+    </button>`;
+  }
+
+  /** What ⋯ holds at the step taken, in the bar's order; empty while the bar holds everything. */
+  private _moreContent(): unknown[] {
+    const content: unknown[] = [];
+    if (this._took('metamodels') && !this.editingSession) {
+      content.push(this._moreSection('metamodels', 'Metamodels', this._metamodelEntries()));
+    }
+    if (this._took('navigation')) {
+      content.push(html`<button role="menuitem" data-command="view-back" ?disabled=${!this.backLabel} @click=${() => this._cmd('view-back')}>
+          <span class="check">←</span><span class="label">${this.backLabel ? `Back to ${this.backLabel}` : 'Back'}</span>
+        </button>
+        <button role="menuitem" data-command="view-forward" ?disabled=${!this.forwardLabel} @click=${() => this._cmd('view-forward')}>
+          <span class="check">→</span><span class="label">${this.forwardLabel ? `Forward to ${this.forwardLabel}` : 'Forward'}</span>
+        </button>`);
+      content.push(this._moreSection('new-view', 'New view', this._newViewEntries()));
+      content.push(this._moreSection('split', 'Split', this._splitEntries()));
+    }
+    if (this._took('viewpoint')) {
+      content.push(
+        this._moreSection(
+          'viewpoint',
+          'Viewpoint',
+          html`${this._moreChoice('set-viewpoint', '', '— none —', this.activeViewpointIri)}${this.viewpoints.map((v) =>
+            this._moreChoice('set-viewpoint', v.iri, v.label, this.activeViewpointIri),
+          )}`,
+        ),
+      );
+    }
+    if (this._took('presentation') && this.presentationContexts.length > 0) {
+      content.push(
+        this._moreSection(
+          'presentation',
+          'Presentation',
+          html`${this._moreChoice('set-context', '', 'Default notation', this.activeContextIri)}${this.presentationContexts.map((c) =>
+            this._moreChoice('set-context', c.iri, c.label, this.activeContextIri),
+          )}`,
+        ),
+      );
+    }
+    if (this._took('panels')) {
+      content.push(html`${content.length > 0 ? html`<hr />` : nothing}${this._moreToggle('toggle-explorer', 'Model tree', this.explorerOpen)}
+        ${this._moreToggle('toggle-palette', 'Palette', this.paletteOpen)} ${this._moreToggle('toggle-rdf', 'RDF panel', this.rdfOpen)}`);
+    }
+    return content;
   }
 
   /** la-gram's menu, under its icon and name: About, the keyboard shortcuts, the guides, la-gram's own pages. */
@@ -852,49 +1208,80 @@ export class AppToolbar extends LitElement {
     </div>`;
   }
 
+  /** *Share*, or the room and who is in it: a button, never given up; at the first step, its dot and initials alone. */
   private _collab() {
     const c = this.collab;
     const title =
       c.status === 'off'
         ? 'Not shared — click to collaborate'
         : `Room "${c.room}" — ${c.status}, ${c.peers.length} other(s)`;
-    return html`<div class="collab" title=${title} @click=${() => this._cmd('share')}>
+    return html`<button type="button" class="collab ${this._took('compact') ? 'compact' : ''}" data-command="share" title=${title} aria-label=${title} @click=${() => this._cmd('share')}>
       <span class="dot ${c.status}"></span>
-      <span>${c.status === 'off' ? 'Share' : c.room}</span>
+      <span class="collab-name">${c.status === 'off' ? 'Share' : c.room}</span>
       ${c.peers.map(
         (p) => html`<span class="peer" style="background:${p.color}" title=${p.name}
           >${p.name.slice(0, 1).toUpperCase()}</span
         >`,
       )}
+    </button>`;
+  }
+
+  /** *More* (⋯): shown while the bar has given something up into it (Req 15.7). */
+  private _more(content: unknown[]) {
+    if (content.length === 0) return nothing;
+    return html`<div class="menu-wrap">
+      <button
+        class="icon more-button ${this._open === 'more' ? 'open' : ''}"
+        data-menu="more"
+        title="More: what the toolbar has no room for"
+        aria-label="More"
+        aria-haspopup="menu"
+        aria-expanded=${this._open === 'more' ? 'true' : 'false'}
+        @click=${() => this._toggle('more')}
+      >
+        ⋯
+      </button>
+      ${this._open === 'more' ? html`<div class="dropdown more to-left" role="menu" aria-label="More">${content}</div>` : nothing}
     </div>`;
   }
 
   override render() {
+    const compact = this._took('compact');
+    const navigation = !this._took('navigation');
+    const nameShown = !this._took('model-name');
     return html`
       <div class="menu-wrap">
         <button
-          class="brand ${this._open === 'app' ? 'open' : ''}"
+          class="brand ${this._open === 'app' ? 'open' : ''} ${compact ? 'compact' : ''}"
           data-menu="app"
           title="la-gram: About, keyboard shortcuts, guides"
+          aria-label="la-gram"
           aria-haspopup="menu"
           aria-expanded=${this._open === 'app' ? 'true' : 'false'}
           @click=${() => this._toggle('app')}
         >
-          <img src="favicon.svg" alt="" />la-gram<span class="caret">▾</span>
+          <img src="favicon.svg" alt="" /><span class="brand-name">la-gram</span><span class="caret">▾</span>
         </button>
         ${this._open === 'app' ? this._appMenu() : nothing}
       </div>
-      <span class="sep"></span>
-      <button class="model-name" title="Model settings: name, namespace" @click=${() => this._cmd('model-settings')}>
-        ${this.modelLabel}${this.dirty ? html`<span class="dirty" title="Unsaved changes">●</span>` : nothing}
-      </button>
+      ${nameShown || this.dirty
+        ? html`<span class="sep"></span>
+            <button
+              class="model-name ${nameShown ? '' : 'dot-only'}"
+              ?disabled=${this.editingSession}
+              title=${nameShown ? 'Model settings: name, namespace' : `${this.modelLabel}: unsaved changes — model settings`}
+              @click=${() => this._cmd('model-settings')}
+            >
+              ${nameShown ? this.modelLabel : nothing}${this.dirty ? html`<span class="dirty" title="Unsaved changes">●</span>` : nothing}
+            </button>`
+        : nothing}
       <div class="menu-wrap">
         <button class="menu-button ${this._open === 'file' ? 'open' : ''}" data-menu="file" @click=${() => this._toggle('file')}>
           File ▾
         </button>
         ${this._open === 'file' ? this._fileMenu() : nothing}
       </div>
-      <div class="menu-wrap">
+      ${this.editingSession || this._took('metamodels') ? nothing : html`<div class="menu-wrap">
         <button
           class="menu-button ${this._open === 'metamodels' ? 'open' : ''}"
           data-menu="metamodels"
@@ -903,31 +1290,33 @@ export class AppToolbar extends LitElement {
           Metamodels ▾
         </button>
         ${this._open === 'metamodels' ? this._metamodelMenu() : nothing}
-      </div>
-      <button class="icon" title="Undo (Ctrl+Z)" @click=${() => this._cmd('undo')}>↶</button>
-      <button class="icon" title="Redo (Ctrl+Y)" @click=${() => this._cmd('redo')}>↷</button>
+      </div>`}
+      <button class="icon" data-command="undo" title="Undo (Ctrl+Z)" aria-label="Undo" @click=${() => this._cmd('undo')}>↶</button>
+      <button class="icon" data-command="redo" title="Redo (Ctrl+Y)" aria-label="Redo" @click=${() => this._cmd('redo')}>↷</button>
       <span class="sep"></span>
-      <button
-        class="icon"
-        data-command="view-back"
-        title=${this.backLabel ? `Back to ${this.backLabel} (Alt+←)` : 'Back (no earlier view)'}
-        aria-label="Back to the previous view"
-        ?disabled=${!this.backLabel}
-        @click=${() => this._cmd('view-back')}
-      >
-        ←
-      </button>
-      <button
-        class="icon"
-        data-command="view-forward"
-        title=${this.forwardLabel ? `Forward to ${this.forwardLabel} (Alt+→)` : 'Forward (no later view)'}
-        aria-label="Forward to the next view"
-        ?disabled=${!this.forwardLabel}
-        @click=${() => this._cmd('view-forward')}
-      >
-        →
-      </button>
-      <label class="field" title="View"
+      ${navigation
+        ? html`<button
+              class="icon"
+              data-command="view-back"
+              title=${this.backLabel ? `Back to ${this.backLabel} (Alt+←)` : 'Back (no earlier view)'}
+              aria-label="Back to the previous view"
+              ?disabled=${!this.backLabel}
+              @click=${() => this._cmd('view-back')}
+            >
+              ←
+            </button>
+            <button
+              class="icon"
+              data-command="view-forward"
+              title=${this.forwardLabel ? `Forward to ${this.forwardLabel} (Alt+→)` : 'Forward (no later view)'}
+              aria-label="Forward to the next view"
+              ?disabled=${!this.forwardLabel}
+              @click=${() => this._cmd('view-forward')}
+            >
+              →
+            </button>`
+        : nothing}
+      <label class="field view ${this._step >= STEPS.length ? 'shrink' : ''}" title="View"
         ><span class="field-name">View</span>
         <select
           aria-label="Open view"
@@ -940,36 +1329,40 @@ export class AppToolbar extends LitElement {
           )}
         </select>
       </label>
-      <div class="menu-wrap">
-        <button class="icon" title="New view" data-menu="new-view" @click=${() => this._toggle('new-view')}>＋</button>
-        ${this._open === 'new-view' ? this._newViewMenu() : nothing}
-      </div>
-      <div class="menu-wrap">
-        <button
-          class="icon split-button"
-          title="Split: two views at once"
-          aria-label="Split"
-          aria-pressed=${this.split ? 'true' : 'false'}
-          data-menu="split"
-          @click=${() => this._toggle('split')}
-        >
-          ${SPLIT_GLYPH}
-        </button>
-        ${this._open === 'split' ? this._splitMenu() : nothing}
-      </div>
-      <label class="field" title="Viewpoint of the open view"
-        ><span class="field-name">Viewpoint</span>
-        <select
-          aria-label="Viewpoint of the open view"
-          @change=${(e: Event) => this._cmd('set-viewpoint', (e.target as HTMLSelectElement).value)}
-        >
-          <option value="" ?selected=${!this.activeViewpointIri}>— none —</option>
-          ${this.viewpoints.map(
-            (v) => html`<option value=${v.iri} ?selected=${v.iri === this.activeViewpointIri}>${v.label}</option>`,
-          )}
-        </select>
-      </label>
-      ${this.presentationContexts.length > 0
+      ${navigation
+        ? html`<div class="menu-wrap">
+              <button class="icon" title="New view" aria-label="New view" data-menu="new-view" @click=${() => this._toggle('new-view')}>＋</button>
+              ${this._open === 'new-view' ? this._newViewMenu() : nothing}
+            </div>
+            <div class="menu-wrap">
+              <button
+                class="icon split-button"
+                title="Split: two views at once"
+                aria-label="Split"
+                aria-pressed=${this.split ? 'true' : 'false'}
+                data-menu="split"
+                @click=${() => this._toggle('split')}
+              >
+                ${SPLIT_GLYPH}
+              </button>
+              ${this._open === 'split' ? this._splitMenu() : nothing}
+            </div>`
+        : nothing}
+      ${this._took('viewpoint')
+        ? nothing
+        : html`<label class="field" title="Viewpoint of the open view"
+            ><span class="field-name">Viewpoint</span>
+            <select
+              aria-label="Viewpoint of the open view"
+              @change=${(e: Event) => this._cmd('set-viewpoint', (e.target as HTMLSelectElement).value)}
+            >
+              <option value="" ?selected=${!this.activeViewpointIri}>— none —</option>
+              ${this.viewpoints.map(
+                (v) => html`<option value=${v.iri} ?selected=${v.iri === this.activeViewpointIri}>${v.label}</option>`,
+              )}
+            </select>
+          </label>`}
+      ${this.presentationContexts.length > 0 && !this._took('presentation')
         ? html`<label class="field" title="Presentation: the audience the diagram is drawn for"
             ><span class="field-name">Presentation</span>
             <select
@@ -984,34 +1377,36 @@ export class AppToolbar extends LitElement {
           </label>`
         : nothing}
       <span class="spacer"></span>
-      <button
-        class="toggle"
-        data-command="toggle-explorer"
-        aria-pressed=${this.explorerOpen ? 'true' : 'false'}
-        title=${this.explorerOpen ? 'Hide the model tree' : 'Show the model tree on the left'}
-        @click=${() => this._cmd('toggle-explorer')}
-      >
-        ☰<span class="toggle-name"> Model</span>
-      </button>
-      <button
-        class="toggle"
-        data-command="toggle-palette"
-        aria-pressed=${this.paletteOpen ? 'true' : 'false'}
-        title=${this.paletteOpen ? 'Hide the palette' : 'Show the palette on the right'}
-        @click=${() => this._cmd('toggle-palette')}
-      >
-        ▦<span class="toggle-name"> Palette</span>
-      </button>
-      <button
-        class="toggle"
-        data-command="toggle-rdf"
-        aria-pressed=${this.rdfOpen ? 'true' : 'false'}
-        title=${this.rdfOpen ? 'Hide the RDF panel' : 'Show the model as RDF (Turtle) on the right'}
-        @click=${() => this._cmd('toggle-rdf')}
-      >
-        { }<span class="toggle-name"> RDF</span>
-      </button>
-      ${this._collab()}
+      ${this._took('panels')
+        ? nothing
+        : html`<button
+              class="toggle"
+              data-command="toggle-explorer"
+              aria-pressed=${this.explorerOpen ? 'true' : 'false'}
+              title=${this.explorerOpen ? 'Hide the model tree' : 'Show the model tree on the left'}
+              @click=${() => this._cmd('toggle-explorer')}
+            >
+              ☰<span class="toggle-name"> Model</span>
+            </button>
+            <button
+              class="toggle"
+              data-command="toggle-palette"
+              aria-pressed=${this.paletteOpen ? 'true' : 'false'}
+              title=${this.paletteOpen ? 'Hide the palette' : 'Show the palette on the right'}
+              @click=${() => this._cmd('toggle-palette')}
+            >
+              ▦<span class="toggle-name"> Palette</span>
+            </button>
+            <button
+              class="toggle"
+              data-command="toggle-rdf"
+              aria-pressed=${this.rdfOpen ? 'true' : 'false'}
+              title=${this.rdfOpen ? 'Hide the RDF panel' : 'Show the model as RDF (Turtle) on the right'}
+              @click=${() => this._cmd('toggle-rdf')}
+            >
+              { }<span class="toggle-name"> RDF</span>
+            </button>`}
+      ${this._more(this._moreContent())} ${this.editingSession ? nothing : this._collab()}
     `;
   }
 }

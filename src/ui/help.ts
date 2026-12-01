@@ -4,7 +4,20 @@
  */
 
 import type { DetailBlock } from './dialogs.js';
-import { DESKTOP_DOWNLOADS, docsHref, DOWNLOAD_SUMS, DOWNLOADS, HELP_LINKS, helpHref, LICENCE, licencesHref, RELEASES, TAGLINE } from '../help-links.js';
+import {
+  DESKTOP_DOWNLOADS,
+  docsHref,
+  DOWNLOAD_SUMS,
+  DOWNLOADS,
+  HELP_LINKS,
+  helpHref,
+  LICENCE,
+  licencesHref,
+  LINKED_ARCHI_URL,
+  NOTICE,
+  RELEASES,
+  TAGLINE,
+} from '../help-links.js';
 
 /** An open-source component la-gram is built with, as its package says. */
 export interface BuildComponent {
@@ -90,14 +103,17 @@ export function aboutBlocks(context: AboutContext): DetailBlock[] {
     {
       kind: 'text',
       text:
-        `la-gram is licensed under the ${LICENCE.name}. The metamodels it ships are Linked.Archi's, each under the ` +
-        'licence it states — Creative Commons Attribution 4.0 for most. The open-source packages built into it ' +
-        'are each under their own licence, listed with their texts in Third-party licences.',
+        `la-gram is licensed under the ${LICENCE.name}, with its notice: “${NOTICE}”. A work built on la-gram ` +
+        'shows that notice where it shows such notices, and is asked to keep the Linked.Archi mark on the canvas. ' +
+        'The Linked.Archi name and mark are not licensed with it. The metamodels it ships are Linked.Archi\'s, each ' +
+        'under the licence it states — Creative Commons Attribution 4.0 for most. The open-source packages built ' +
+        'into it are each under their own licence, listed with their texts in Third-party licences.',
     },
     {
       kind: 'links',
       links: [
         { label: LICENCE.name, href: LICENCE.href },
+        { label: 'Linked.Archi', href: LINKED_ARCHI_URL },
         { label: 'Third-party licences', href: licencesHref(context.appBase) },
       ],
     },

@@ -8,7 +8,7 @@ The workbench, part by part. This page is the tour: the layout, the toolbar, la-
 messages. The pages after it each take one part.
 
 <figure markdown="span">
-  ![The la-gram workbench with the Acme online shop open: the toolbar at the top, the model tree on the left with the About panel under it, the diagram in the middle with the canvas toolbar above it, the palette on the right, and the Properties tab under the canvas.](../assets/screenshots/guide/index/workbench.png)
+  ![The la-gram workbench with the Acme online shop open: the toolbar at the top, the model tree on the left with the About panel under it, the diagram in the middle with the canvas toolbar above it and Linked.Archi's mark at its bottom right, the palette on the right, and the Properties tab under the canvas.](../assets/screenshots/guide/index/workbench.png)
   <figcaption>The workbench with the example model open.</figcaption>
 </figure>
 
@@ -150,21 +150,66 @@ dialog's last line, *Keyboard and mouse, in the documentation*, opens.
 
 ## Narrow windows {#narrow-windows}
 
-The toolbar fits from **1100 px** wide. As the window narrows, it makes room in steps:
+In a narrow window la-gram cuts nothing off: what has no room goes where you can still reach it.
 
-| Window width | The toolbar |
+### The toolbar {#narrow-toolbar}
+
+The toolbar holds everything from **1100 px** wide. As it narrows, it makes room in steps:
+
+| Toolbar width | The toolbar |
 |---|---|
 | 1680 px or less | the *View*, *Viewpoint* and *Presentation* selectors narrow |
 | 1500 px or less | the selectors lose their names (*View*, *Viewpoint*, *Presentation*) |
 | 1340 px or less | the panel toggles lose their words: ☰, ▦ and { } alone |
 | 1150 px or less | the selectors narrow again |
 
-Each control says what it is when you point at it.
+Narrower still, it takes the next step whenever what it shows does not fit. At what width depends on the model's
+name, the room's, and whether the loaded metamodels have presentations:
+
+| Step | The toolbar |
+|---|---|
+| 1 | la-gram's menu shows its icon alone, and *Share* its dot — with who is in the room |
+| 2 | *Presentation* moves into ⋯ |
+| 3 | *Viewpoint* moves into ⋯ |
+| 4 | the panel toggles move into ⋯ |
+| 5 | ← and →, ＋ (*New view*) and the split button move into ⋯ |
+| 6 | *Metamodels* moves into ⋯ |
+| 7 | the model's name goes; its ● for unsaved changes stays |
+
+la-gram's menu, *File*, undo and redo, the *View* selector, ⋯ and *Share* always stay, and after the last step the
+*View* selector narrows to what is left. Widening gives each step back. Each control says what it is when you point
+at it.
+
+⋯ (*More*), at the toolbar's right end, lists what the toolbar has no room for, in the toolbar's order: *Back to
+‹view›* and *Forward to ‹view›*; *Metamodels*, *New view*, *Split*, *Viewpoint* and *Presentation*, each a section
+that opens under its entry, ✓ by the split, the viewpoint and the presentation in force; then *Model tree*,
+*Palette* and *RDF panel*, ✓ while shown. → or ++enter++ opens a section, ← or ++esc++ closes it, and ++esc++ closes
+⋯. A menu opened near the window's right edge opens leftwards, inside the window.
 
 !!! example "On a laptop screen"
 
     At 1280 px wide, the toolbar shows ☰, ▦ and { } without *Model*, *Palette* and *RDF*, and the
     selectors without their names. Pointing at { } says *Show the model as RDF (Turtle) on the right*.
+    At 900 px, with ArchiMate 4.0 loaded, *Presentation* and *Viewpoint* are in ⋯: choose ⋯, then
+    *Viewpoint*, then a viewpoint.
+
+### Side panels {#narrow-side-panels}
+
+Narrower than **1100 px**, the model tree, the palette and the RDF panel lie over the canvas, each against its own
+edge, instead of beside it, and the canvas keeps the window's width. Narrowing the window to that closes them; ☰,
+▦ and { }, or their entries in ⋯, open them over the canvas and close them. Widening the window again shows the
+panels that were shown before. A panel over the canvas is resized by its inner edge, up to the window's width less
+48 px.
+
+1. Make the window 1000 px wide: the model tree and the palette close, and the canvas takes the whole width.
+2. Click ☰: the model tree opens over the canvas's left edge.
+3. Make the window wide again: the tree and the palette are beside the canvas, as before.
+
+### Canvas toolbar and bottom tabs {#narrow-canvas}
+
+The canvas toolbar keeps to one row, moving the buttons it has no room for into ▾ beside *Arrange view…*
+([When it is narrow](canvas.md#toolbar-narrow)). The bottom panel's tabs stay on one line each and scroll sideways
+when they do not fit, ⤢ and ▾ staying at its right end.
 
 ## Window title {#window-title}
 

@@ -124,9 +124,34 @@ describe('CanvasToolbar', () => {
     expect(buttons().every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
   });
 
+  it('the switches are pictures, each named in its tooltip and to a screen reader, with no words on the toolbar', async () => {
+    await mount();
+    const switches = Array.from(root().querySelectorAll<HTMLButtonElement>('button.switch'));
+    expect(switches.map((b) => b.dataset['switch'])).toEqual(['relationship-names', 'notation-only', 'figures']);
+    expect(switches.map((b) => b.getAttribute('aria-label'))).toEqual(['Relationship names', 'Notation only', 'Shapes']);
+    for (const button of switches) {
+      expect(button.title.startsWith(`${button.getAttribute('aria-label')} — `)).toBe(true);
+      expect(button.querySelector('svg')).not.toBeNull();
+      // Only the Shapes switch's ▸, which says it opens a row.
+      expect(button.textContent?.replace(/[▸▾]/g, '').trim()).toBe('');
+    }
+    // Notation only: a box and a paint drop, struck through while it is on.
+    const notation = switches[1]!;
+    expect(notation.querySelector('line.struck')).toBeNull();
+    toolbar.notationOnly = true;
+    await toolbar.updateComplete;
+    expect([notation.getAttribute('aria-pressed'), notation.querySelector('line.struck') !== null]).toEqual(['true', true]);
+    // The Shapes row open: the switch shows it, pressed and ▾.
+    const shapes = switches[2]!;
+    expect([shapes.getAttribute('aria-expanded'), shapes.textContent?.trim()]).toEqual(['false', '▸']);
+    toolbar.figuresOpen = true;
+    await toolbar.updateComplete;
+    expect([shapes.getAttribute('aria-expanded'), shapes.textContent?.trim()]).toEqual(['true', '▾']);
+  });
+
   it('has a Relationship names switch after the tools: off by default, asking for the other state, pressed as it is told', async () => {
     await mount();
-    expect(namesSwitch().textContent?.trim()).toBe('Relationship names');
+    expect(namesSwitch().getAttribute('aria-label')).toBe('Relationship names');
     expect(namesSwitch().getAttribute('aria-pressed')).toBe('false');
     const asked: boolean[] = [];
     document.body.addEventListener('relationship-names', (e) => asked.push((e as CustomEvent<{ shown: boolean }>).detail.shown));
@@ -197,6 +222,54 @@ describe('CanvasToolbar', () => {
     quick('distribute-vertical').click();
     quick('align-bottom').click();
     expect(asked).toEqual(['distribute-vertical', 'align-bottom']);
+  });
+
+  it('Fit to text: on the whole view or the selected, its tooltip naming what it last was set to change (Req 22.13)', async () => {
+    await mount();
+    const fit = () => root().querySelector<HTMLButtonElement>('button[data-quick="fit-text"]')!;
+    expect(fit().disabled).toBe(false);
+    expect(fit().getAttribute('aria-label')).toBe('Fit to text');
+    expect(fit().title).toContain('width and height');
+    toolbar.fitDimension = 'height';
+    await toolbar.updateComplete;
+    expect(fit().title).toContain('height only');
+    const asked: string[] = [];
+    document.body.addEventListener('arrange-quick', (e) => asked.push((e as CustomEvent<{ action: string }>).detail.action));
+    fit().click();
+    expect(asked).toEqual(['fit-text']);
+  });
+
+  it('Fit to text’s ▾: the three ways of the right-click menu, the one the button uses marked; one picked, once (Req 22.13)', async () => {
+    await mount();
+    const toggle = root().querySelector<HTMLButtonElement>('button[data-action="fit-menu"]')!;
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    // Opening it closes the arrange menu: one menu at a time.
+    root().querySelector<HTMLButtonElement>('button[data-action="arrange-menu"]')!.click();
+    await toolbar.updateComplete;
+    toggle.click();
+    await toolbar.updateComplete;
+    const menus = root().querySelectorAll('.menu');
+    expect([menus.length, menus[0]!.getAttribute('aria-label')]).toEqual([1, 'Fit to text']);
+    const items = Array.from(root().querySelectorAll<HTMLButtonElement>('.menu button'));
+    expect(items.map((b) => b.textContent?.trim())).toEqual(['Fit to text', 'Fit width to text', 'Fit height to text']);
+    expect(items.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+
+    const picked: string[] = [];
+    document.body.addEventListener('fit-to-text', (e) => picked.push((e as CustomEvent<{ dimension: string }>).detail.dimension));
+    items[2]!.click();
+    await toolbar.updateComplete;
+    expect(picked).toEqual(['height']);
+    // Picking closes the menu.
+    expect(root().querySelector('.menu')).toBeNull();
+
+    // Esc closes it, too.
+    toggle.click();
+    await toolbar.updateComplete;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await toolbar.updateComplete;
+    expect(toolbar.fitMenuOpen).toBe(false);
   });
 
   it('Line shape: disabled until a line is selected, then a menu of the four shapes, each picked once (Req 22.9)', async () => {
@@ -280,6 +353,82 @@ describe('CanvasToolbar', () => {
     await toolbar.updateComplete;
     expect(title('match-width')).toContain('to the median');
     expect(title('align-to-grid')).toContain('40 px, down');
+  });
+
+  describe('one row while it can (Req 15.15)', () => {
+    /** Fit the toolbar as though it kept to one row from fold `fits` on: jsdom lays nothing out. */
+    async function foldedTo(fits: number): Promise<void> {
+      await mount();
+      const bar = root().querySelector<HTMLElement>('.toolbar')!;
+      Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => 600 });
+      (toolbar as unknown as { _wraps: () => boolean })._wraps = () => toolbar.folds.length < fits;
+      await toolbar.fit();
+    }
+    const inRow = (selector: string) => root().querySelector(`.toolbar > ${selector}, .toolbar > .arrange > ${selector}`) !== null;
+    const openArrange = async () => {
+      root().querySelector<HTMLButtonElement>('button[data-action="arrange-menu"]')!.click();
+      await toolbar.updateComplete;
+      return root().querySelector<HTMLElement>('.menu.arrange-menu')!;
+    };
+
+    it('holds every button while it fits', async () => {
+      await foldedTo(0);
+      expect(toolbar.folds).toEqual([]);
+      expect(inRow('button[data-quick="align-left"]')).toBe(true);
+      const menu = await openArrange();
+      expect([...menu.querySelectorAll('button')].map((b) => b.textContent!.trim())).toEqual([
+        'Arrange view…',
+        'Arrange relationships…',
+        'Align to grid…',
+        'Sizes…',
+      ]);
+    });
+
+    it('folds align and distribute, then the sizes, the grid and relationships, into the ▾ beside Arrange view, each in a section', async () => {
+      await foldedTo(2);
+      expect(toolbar.folds).toEqual(['align', 'sizes']);
+      for (const action of ['align-left', 'distribute-vertical', 'match-width', 'fit-text', 'align-to-grid', 'arrange-relationships']) {
+        expect(inRow(`button[data-quick="${action}"]`)).toBe(false);
+      }
+      // Line shape and Order keep their buttons.
+      expect(root().querySelector('button[data-action="line-shape-menu"]')).not.toBeNull();
+      const menu = await openArrange();
+      expect([...menu.querySelectorAll('.menu-group')].map((g) => g.textContent)).toEqual(['Align', 'Distribute', 'Size', 'Grid and relationships']);
+      // Fit to text by its ways, as its own menu has them.
+      expect([...menu.querySelectorAll('button[data-fit]')].map((b) => b.getAttribute('data-fit'))).toEqual(['both', 'width', 'height']);
+      // Enabled as their buttons: two to align, three to distribute.
+      const entry = (action: string) => menu.querySelector<HTMLButtonElement>(`button[data-quick="${action}"]`)!;
+      expect([entry('align-left').disabled, entry('distribute-horizontal').disabled, entry('default-size').disabled]).toEqual([true, true, false]);
+      toolbar.arrangeSelected = 2;
+      await toolbar.updateComplete;
+      expect([entry('align-left').disabled, entry('distribute-horizontal').disabled]).toEqual([false, true]);
+      const picked: string[] = [];
+      toolbar.addEventListener('arrange-quick', (e) => picked.push((e as CustomEvent<{ action: string }>).detail.action));
+      entry('align-left').click();
+      await toolbar.updateComplete;
+      expect(picked).toEqual(['align-left']);
+      expect(root().querySelector('.menu.arrange-menu')).toBeNull();
+    });
+
+    it('folds Line shape and Order last, as sections enabled by what is selected', async () => {
+      await foldedTo(3);
+      expect(toolbar.folds).toEqual(['align', 'sizes', 'lines']);
+      expect(root().querySelector('button[data-action="line-shape-menu"]')).toBeNull();
+      expect(root().querySelector('button[data-action="order-menu"]')).toBeNull();
+      let menu = await openArrange();
+      expect([...menu.querySelectorAll('.menu-group')].map((g) => g.textContent).slice(-2)).toEqual(['Line shape', 'Order']);
+      expect(menu.querySelector<HTMLButtonElement>('button[data-line-shape="straight"]')!.disabled).toBe(true);
+      toolbar.linesSelected = 1;
+      await toolbar.updateComplete;
+      menu = root().querySelector<HTMLElement>('.menu.arrange-menu')!;
+      const shapes: string[] = [];
+      toolbar.addEventListener('line-shape', (e) => shapes.push((e as CustomEvent<{ shape: string }>).detail.shape));
+      menu.querySelector<HTMLButtonElement>('button[data-line-shape="straight"]')!.click();
+      expect(shapes).toEqual(['straight']);
+      // Search and the switches stay.
+      expect(root().querySelector('button[data-action="search"]')).not.toBeNull();
+      expect(root().querySelector('button[data-switch="figures"]')).not.toBeNull();
+    });
   });
 });
 

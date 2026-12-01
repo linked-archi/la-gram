@@ -20,6 +20,14 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Built-in catalogue of the 25 published metamodels (no endpoint exists) — `catalogue.ts`
 - [x] Add a metamodel; switch to one (replace); unload one — *workbench.test*
 - [x] Load by IRI; upload a manifest or an individual asset (role inferred) — *asset-sources.test*
+- [x] Upload several files or a folder, chosen or dropped, as one metamodel whose IRIs resolve nowhere: every file
+  found by every IRI it can be referred to by, the graph its own name, no fetch under an uploaded manifest's base
+  (Req 1.15, 1.16; the kernel's KReq 3.6–3.7) — *uploaded-files.test* (kernel), *uploads.test, upload-ui.test,
+  workbench.spec*
+- [x] Icons of an uploaded notation from the uploaded images (Req 1.17) — *uploaded-files.test* (kernel),
+  *uploads.test, workbench.spec*
+- [x] Uploads kept in the browser, offered under *Uploaded*, restored before the startup metamodels; *Forget uploaded
+  files…* (Req 1.18) — *uploads.test, upload-ui.test, workbench.spec*
 - [x] Several metamodels at once; palette, rules and validation use the union
 - [x] Bundle ArchiMate 4.0 and 3.2 with core, core-vis and their shapes; icons for both offline
 - [x] Bundle the Architecture Processes extension beside Architecture Decisions (Req 1.14) — *bundled-assets.test*
@@ -62,6 +70,37 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] The property picker offers a type's links by domain, none a relationship class draws (Req 3.6) — *property-catalog.test*
 - [x] A reference to another view (core-vis 0.9 `arch-vis:ViewReferenceNode`) is a figure: drawn with a small view, named *View reference* with the view it opens; its view's `arch:inView` follows its first and last reference; deleting the view deletes it; copied and pasted, a note where the target model lacks its view; imported from an Exchange `Label` with a `<viewRef>` (Req 3.23, 13.4) — *view-manager.test, archimate-importer.test, appearance-render.test*
 - [x] A view reference made, nested, linked, opened and changed: a view's row dragged from the tree onto the diagram or into an element, a group or a shape, or *Reference in the open view*; the open view's own row refused, said why; its view's name drawn until it has text of its own (F2, the panel's *Text*), emptied back to it; double-click, pad and menu *Open view*, a missing view said; *Opens* with *Open* and *Change…*; lines from and to it; deleting a view counts the references going with it, undoably; a view's *Referenced from*; the canvas's right-click menu on figures (Req 3.23, 11.9, 10.5) — *view-manager.test, view-canvas.test, model-explorer.test, property-panel.test, rdf-label-editing.test, rdf-rule-provider.test, workbench.test, workbench.spec*
+- [x] Suggested properties: the picker's entries say *required* and *on 3 of 4*; *Suggested for ‹type›*, folded between the list and *+ Add property*, rows ready for a value, focus on to the next (Req 3.24, DD-50; the kernel's KReq 4.8) — *property-panel.test, property-picker.test, named-picker.test, workbench.spec; the kernel's property-usage.test*
+- [x] The picker's groups by namespace, then by name; a suggestion's count shown on hover, in use, or its name clicked, which shows its IRI (Req 3.24, DD-50; the kernel's KD-10) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] Values proposed: what others of the type have, the most used first, with how many, for text in a picker of them and for a link first; added in their language or of their datatype (Req 3.25, DD-51; the kernel's KD-9) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] A property's several values as a group: the name once with how many, a rule, *+ Add a value* unless `sh:maxCount` is reached (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
+- [x] A single value's +, before its bin: an empty value under the row, the property a group once added; none for `sh:maxCount` 1, a boolean, *Created* and *Modified* (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
+- [x] The row + and *+ Add a value* open is the add row for the property: its value, *Add* and ×; *Add* or Enter adds (Req 3.26, DD-52) — *property-panel.test, workbench.spec*
+- [x] A property's datatype from its shape, else its range: *Is abstract* true or false, saved as a boolean, a checkbox once listed; a value's own datatype kept when edited (Req 3.27, DD-53; the kernel's KReq 4.9, KD-11) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] The ArchiMate exchange import's properties as custom properties, the converter's pairs for the same file — an element's, a relationship's, a view's (Req 13.7, DD-55) — *archimate-importer.test*
+- [x] An exchange file's folders, written as the converter writes them — the same IRIs, entries and positions — and shown in the tree as a converted model's (Req 13.10, key design decision 72; the kernel's KReq 4.15, KD-26; `.agents/tasks/archimate-exchange/`, part 2; 2026-12-01) — *archimate-importer.test, exchange-folders.test*
+- [x] The ArchiMate exchange export: *File › Export ArchiMate exchange…*, greyed out with why for a model of another metamodel; everything the import reads, under the identifiers it keeps; read back as the same model, exported again as the same file; what the format cannot hold left out and counted (Req 13.12–13.17, key design decision 73; `.agents/tasks/archimate-exchange/`, part 3; 2026-12-01) — *archimate-exporter.test, archimate-exchange-roundtrip.test, workbench.test, workbench.spec*
+- [x] The import reads what the export writes — names and definitions in each language, the model's documentation and properties, a view's documentation, a line's label, a type spelt `…Relationship` — and a view's viewpoint by the format's name (Req 13.11; 2026-12-01) — *archimate-importer.test, workbench.test*
+- [x] An exchange file's line ends, placed where the file's author drew them and stored with the route, the converter's routes for the same file; an end on the bounding box drawn on the outline (Req 13.8–13.9, DD-63; `.agents/tasks/archimate-exchange/`, part 1) — *line-ends.test, archimate-importer.test, connection-docking.test, workbench.spec*
+- [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
+- [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- [x] Renaming a custom property across the model, as a choice beside its name shown when others have it: *Only here* or *Across the model (n)* (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- [x] *Add* on each row of *Suggested for ‹type›*, shown as a bin is: adds what the value holds, a link's typed address too (Req 3.24, DD-50) — *property-panel.test, workbench.spec*
+- [x] The add-property list and the Properties tab's list in one order: by the prefixed name shown, as text, an IRI no prefix covers after them, then by name (Req 3.6, 3.24; the kernel's KD-10) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] A property from a vocabulary that is not loaded, linking by its value, offered again once used: under *Used in this model*, in *Suggested for ‹type›* when others of the type have it, its value a link with theirs proposed (Req 3.6, 3.24; the kernel's KD-13) — *workbench.spec; the kernel's property-usage.test, custom-properties.test*
+- [x] A listed boolean's checkbox at the start of its value's cell (Req 3.27) — *workbench.spec*
+- [x] *Suggested for ‹type›* lists what the model uses from vocabularies not loaded for every type, behind a switch, **on** and remembered per browser; provenance records' statements offered nowhere (Req 3.24; the kernel's KD-13) — *property-panel.test, workbench.spec; the kernel's property-usage.test, custom-properties.test; metamodel-studio's consumers.test (a form's field naming one, offered for its type)*
+- [x] *Show IRIs* above the Properties tab's list: each prefixed name under its name, remembered per browser (Req 3.30) — *property-panel.test, workbench.spec*
+- [x] *Filter properties*: by name, IRI, prefixed name or value, a property with all its values; Esc empties it (Req 3.31) — *property-panel.test, workbench.spec*
+- [x] Values proposed for a property from outside none of the type has: the model's, under *Used in this model* (Req 3.25; the kernel's KD-13) — *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- [x] Validation findings under the rows they are about, the rest at the top of the Properties tab (Req 3.32) — *property-panel.test, workbench.spec*
+- [x] A text value's language, chosen beside it in the add row and *+ Add a value*'s (Req 3.33) — *property-panel.test, workbench.spec*
+- [x] *Suggested for ‹type›* counted over the concept's kind — subtypes, and a parent type a concept can be of — and current without selecting again (Req 3.24; the kernel's KD-14) — *property-panel.test, property-picker.test, workbench.spec; the kernel's property-usage.test*
+- [x] Several selected: the Properties tab theirs — properties alike edited on each, differing ones made the same or removed from each, *+ Add property* to each, one undoable step (Req 3.34) — *property-panel.test, workbench.spec*
+- [x] Converting a property: a custom property to one picked or typed — a new one in the model's namespace for a name — and a property's values to a custom property, here or across the model, one undoable step; a value not taken kept and said (Req 3.35, DD-57; the kernel's KReq 4.12, KD-15) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- [x] A finding about a custom property's pair under its value (Req 3.32; the kernel's KD-17) — *property-panel.test, validation-engine.test; the kernel's shacl-validator.test*
+- [x] A suggestion's text value in the language beside it (Req 3.33) — *property-panel.test, workbench.spec*
+- [x] No values proposed for a property five or more concepts each have their own of (Req 3.25; the kernel's KD-16) — *the kernel's property-usage.test*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -85,6 +124,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] A right-angled line keeps its right angles when an element moves or is resized; routed again at right angles where a bend would fall inside an element (Req 4.6) — *connection-docking.test*
 - [x] A section's types in the order of the array under their group, where it has one (Req 2.23) — *palette-generator.test*
 - [x] The order of proposal is the metamodel's: the orders its manifest names (`arch:relationshipProposalOrder`), by the kinds of the two elements, in three groups — direct, derived, fallback; the figures said, not ranked by (Req 4.2; key design decision 22) — *relationship-ranking.test, rdf-replace-menu.test, connect-interaction.test*
+- [x] From internal active structure to a service Realization first, then Serving and Assignment; from an interface Assignment, which the tables permit directly (Req 4.2) — *relationship-ranking.test*
 - [x] A link a file states only as a triple, either way round where the vocabulary declares the inverse, opens as a relationship resource named as meta's rules name it (Req 4.22) — *model-session.test, short-hash.test, drawn-extensions.test*
 - [x] A language's relationship types between its own elements only, an abstract one never; between two languages the core's, in change type too (Req 4.2, 4.21; meta's DD-40) — *cross-language-relationships.test, relationship-manager.test, basic-metamodel.test*
 
@@ -113,6 +153,7 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Results named by label; click reveals the concept (opening a view that has it)
 - [x] Violations marked on the canvas — *workbench.test*
 - [x] Validation tab under the canvas; Violations counted on the tab, Warnings/Infos listed only — *workbench.test, workbench.spec*
+- [x] Advice switched off in this browser — *File › Settings… › Validation*: a shape, or a document whole and what it gains later; rules always run; a list — each shape's definition, its findings' messages and its IRI as a link — with a filter by name, message or IRI; a finding's *Switch off…* opening it at its shape, marked; *Advice…* in the Validation tab's header, and *N shapes switched off* after its summary, opening the tab (Req 6.13; key design decision 59; 2026-11-29) — *shape-switches.test, validation-panel.test, dialogs.test, workbench.test, git-module.test, workbench.spec; the kernel's shape-switches.test*
 
 ### Task 7: Collaboration (Req 7)
 - [x] Store ⇄ Y.Doc binding: triple set keyed by canonical N-Triples; echo prevention — *rdf-yjs-binding.test*
@@ -131,10 +172,16 @@ side by side; ticks reflect la-gram as it is. `(Req n.m)` points at
 - [x] Toolbar, palette, model tree, canvas with tool strip, property panel, validation + SPARQL
 - [x] Dialogs (prompt / confirm / choose / info) and toasts
 - [x] RDF panel hideable (hidden by default) and resizable, width remembered
+- [x] The RDF panel's header within the panel at any width: *RDF*, ⤢ and × on the first row, the controls between them wrapping onto more rows (Req 5.7; 2026-11-29) — *workbench.spec*
+- [x] Narrow windows cut nothing off (Req 15.7, 15.13–15.15; key design decision 61; 2026-11-29; `.agents/tasks/narrow-windows/`): the toolbar's measured steps into *More* (⋯), its sections opening in place, la-gram's menu and *Share* (a button) compact, menus inside the window, Esc closing them; the canvas toolbar folding into the ▾ beside *Arrange view…*; below 1100 px the side panels over the canvas, closed on narrowing and shown again on widening; the bottom tabs on one line, scrolling — *app-toolbar.test, canvas-toolbar.test, app-shell.test, workbench.test, workbench.spec*
+- [x] Linked.Archi's mark at the bottom right of each diagram, a link to linked.archi, in no export; la-gram stays Apache-2.0 with a `NOTICE` the packages ship and *About la-gram* shows; the README and the docs ask to keep the mark and keep the name and mark out of the licence (Req 15.16–15.17; key design decision 62; 2026-11-29) — *linked-archi-mark.test, help.test, package.test, cli-build-assets.test, workbench.test, workbench.spec*
 - [x] Layout: model tree left (full height), hideable ("☰ Model") and resizable by its right edge; palette right, hideable ("▦ Palette") and resizable; bottom tabs Properties / Validation (violation count) / SPARQL Query / Graph, resizable by the top edge, folding to the tabs, maximizing over the workspace (⤢; Esc restores); sizes, tab and folding remembered — *app-shell.test, mount-ui.test, workbench.test, workbench.spec, smoke.spec*
 - [x] Hideable / resizable model tree
 - [x] Right-click canvas menu — see Phase 5 (Req 11.9)
 - [x] The File menu in sections with icons; *Save as ▸*, a module's submenu (*Git ▸*), *Export view ▸*; a submenu by pointer, click or keyboard (Req 11.12; 2026-11-20) — *workbench.test, git-merge.spec*
+- [x] The canvas toolbar's switches as pictures, taking little room: *Relationship names* ("Tx" over a line between two ends), *Notation only* (a box and a paint drop, struck through while on), *Shapes* (a square, a circle and a triangle, ▸/▾), each named in its tooltip and `aria-label`, pressed while on or open (Req 11.2; 2026-11-27) — *canvas-toolbar.test, workbench.spec*
+- [x] *Names by presentation* and *Pictures by presentation* folded, closed at first, counting what is set; *Pictures by presentation* at the foot of the Image tab, which an element picked in the tree has for it (Req 3.19, 3.20; 2026-11-27) — *property-panel.test, workbench.test, workbench.spec*
+- [x] The Properties tab as a list, a row a value — the name once, the value, a bin on hover — and *+ Add property* opening a row on the same columns, Enter adding and closing it, Esc leaving it (Req 3.6; 2026-11-27) — *property-panel.test, workbench.spec*
 
 ---
 
@@ -163,6 +210,8 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 ### Task 16: Model tree — done
 - [x] Model → Views / Elements by type / Relationships by type / Unclassified; placed markers — *model-explorer.test*
 - [x] Context menus per kind; filter; reveal on canvas selection; drag to place — *workbench.spec*
+- [x] The filter by every word, in a row's name, the type or folder it is in, or its IRI — the IRI's last part, the whole IRI pasted (Req 10.9; 2026-11-29) — *model-explorer.test*
+- [x] *Filter options* beside the tree: where the words are looked for (definitions and property values too), remembered per browser; *Show only* — *In no view*, *With findings*, the model's types with their counts under the palette's groups, a type keeping its kinds; property conditions (*has a value*, *is*, *contains*, *has no value*); chips with × and *Clear*, the funnel's count; cleared for another model and by the search's hand-off; *Relationships* unfolded while the filter keeps any (Req 10.18–10.21, 10.12; key design decision 60; 2026-11-29) — *tree-filter.test, model-explorer.test, model-tree-facts.test, workbench.spec*
 - [x] A view deleted with everything it drew, its placements' and lines' own styles and label expressions included; its concepts stay (Req 10.8) — *view-manager.test, iri-layout.test*
 - [x] A model's own folders (`arch:Folder`, made here or brought over by the converters) in the three groups, each kind its own: a group's folders first — nested, folded, by name, with their counts — then what none holds, by type; a top *Elements*/*Relationships*/*Views* folder is its group, any other folder under the groups of what it holds (no tool's folder names known); a converter's folder for the model itself left out; filter and reveal reach into folded folders (Req 10.10, 10.12) — *model-explorer.test, converter-models.test*
 - [x] Folders kept in step by `ModelContentsIndex`, read again only after a change that touches one (Req 10.10) — *model-contents-index.test*
@@ -171,6 +220,11 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] Folders made from the right-click menu, on a model without any too: *New folder…* on a group (in the folder standing for it, made with it) and in a folder, *Rename…*, *Delete folder (keeps its contents)*; a concept, a view or a folder filed with *Move to folder…* (a filterable list); each one undoable step, saved with the model (Req 10.13–10.15) — *folders.test, model-explorer.test, workbench.test, dialogs.test*
 - [x] Filing made easier (Req 10.14): only the group's folders offered, each with its path, filtered by every word typed, the last moved into first; dragging rows onto a folder in the tree (onto the group: out of their folders), a folded folder rested on unfolding; several at once — Ctrl/Cmd- and Shift-click in the tree, a selection on the canvas — from the menu or by a drop — *model-explorer.test, workbench.test, dialogs.test*
 - [x] Views and elements made in the tree, where they are filed: *New diagram view*, *New catalog view*, *New matrix view* on the Views group and a folder of views (named, a viewpoint chosen, filed, opened); *New element…* on the Elements group and a folder of elements (a type from the palette's, a name — the type's offered — filed, in no view, selected; one undoable step); *New ‹type›…* on an element type's row (Req 10.16) — *model-explorer.test, workbench.test, workbench.spec*
+- [x] *Follow the selection* in the tree's header, on by default, remembered per browser; off, a selection elsewhere leaves the folds and the scroll as they are (Req 10.6, 10.22; 2026-11-30) — *model-explorer.test, workbench.test*
+- [x] Several selected on the canvas, each marked in the tree — the right-click menu and Ctrl/⌘+C for them too — and, while it follows the selection, the folders around each unfolded (Req 10.6; 2026-12-01) — *model-explorer.test, workbench.test*
+- [x] Drags shown: the grab cursor on a row something takes; a ghost saying where letting go puts it; the rows that take it outlined; the tree scrolling at its edges; the folds put back after the drag, the folder dropped on flashing, nothing unfolded — nor by *Move to folder…*, which flashes the folder too; a drop taken while the canvas's drag of the element goes on, that drag keeping the canvas's selection so the tree does not go to it after the drop (Req 10.23; 2026-11-30) — *model-explorer.test, view-canvas.test, workbench.test, workbench.spec*
+- [x] The header and the filter at the top of the tree while its rows scroll (Req 10.25; 2026-11-30) — *workbench.spec*
+- [x] Rows by their type, from the notation for the presentation chosen: an element type's colour and glyph, a relationship type's line and ends; the model's folders and the views by marks of their own (Req 10.24; 2026-11-30) — *model-explorer.test, workbench.test*
 
 ### Task 17: View switching — done
 - [x] Toolbar selector and tree; canvas rebuilt from the store; undo history reset per view
@@ -292,6 +346,8 @@ In parts, each reviewed before the next.
 - [x] Relationship graph (Req 17): Graph tab; depth 1–5; element/relationship type filters that prune; notation styling; rings / tree / force; follows selection, double-click re-roots; drawn by walking the store; the query behind it as SELECT (table) or CONSTRUCT, run in the SPARQL tab or exported as `.rq`, the drawn triples as `.ttl`; ＋ New view laid out as drawn; tests hold walk and both query forms to the same result — *relationship-graph.test, graph-panel.test, workbench.test, workbench.spec*
 - [x] Relationship graph, live force layout (Req 17.2, 17.7–17.12) (2026-11-10): Force the default, d3-force stepped by la-gram's own loop (`graph-force.ts`); animated up to 100 elements, laid out at once up to 800, rings above with a note on the stats line; seeding beside the parent, turned clear of what is drawn; the middle element pinned; drags live, held or alone, released on drop; the camera moved only at rest; paused while hidden; a refresh that changes nothing moves nothing; the limits measured and checked by `npm run bench -- --graph` — *graph-force.test, graph-force.property.test, graph-layout.test, graph-panel.test, workbench.test, workbench.spec, electron.spec*
 - [x] A loader while something large opens (Req 11.13; key design decision 47; 2026-11-26): models opened and imported, diagrams of 500 shapes and lines or more; painted before the work, turned by the compositor — *busy.test, workbench.test, workbench.spec*
+- [x] A relationship's type changed from the property panel, as an element's (Req 4.23; 2026-11-26): the types its ends permit, best first, by category; drawn or not, one undoable step. The type's IRI alone beside *Type*, and every IRI the panel shows a link to a new window (Req 3.4, 3.11) — *property-panel.test, view-canvas.test, workbench.test, workbench.spec*
+- [x] A relationship's multiplicity drawn by its line's ends (Req 4.24; 2026-11-29): read through the core's `arch:sourceMultiplicity` / `arch:targetMultiplicity` and the loaded languages' subproperties (the kernel's `multiplicityOf`), drawn whether names are shown or not, followed through a sync, taken into the export's crop; the language's own property offered for its relationships (the kernel's KD-19) — *rdf-renderer.test, view-canvas.test; the kernel's multiplicity.test*
 - [x] Two views at once (Req 24; key design decision 48; `.agents/tasks/split-view/`; 2026-11-26): *Split* side by side or one above the other, a divider dragged or moved with the keys, the pane in use and what follows it, *Open beside* from the tree and from a view reference, any view in either pane, kept up to date from the store, *Sync selection*, closed with another model — *split-view.test (both), view-canvas.test, model-explorer.test, mount-ui.test, workbench.spec*
 - [x] Git messages kept until closed (Req 18.31; 2026-11-26): sticky toasts with a ×, links in every toast; a step on the way transient — *dialogs.test, git-module.test*
 - [x] The Git tab's *Save to Git* (Req 18.25; 2026-11-26): the File menu's action, its commit message asked the same way, enabled while bound and no Git operation runs — *git-sync.test, git-module.test*
@@ -309,6 +365,7 @@ In parts, each reviewed before the next.
 - [x] Electron: a current major (28 is past end of life), a Content-Security-Policy, and the renderer without Node integration — done (2026-10-17), see the change log
 - [x] The alpha at app.linked.archi/la-gram-alpha/, deployed from each merge to the default branch while `package.json` says a pre-release; its browser storage its own; its version's page naming the commit (Req 15.10; key design decision 40; 2026-11-20) — *release-pipeline.test, storage-scope.test, version-page.test*
 - [x] Line shape (Req 22.9, 22.10, 22.2; key design decision 44; 2026-11-26): the selected lines given a shape, set once as their route — *Straight*, *Right angles*, *Horizontal first*, *Vertical first* — from the toolbar's *Line shape* menu and a line's right-click menu; *Right angles* and *Arrange relationships* on a selection route among the view's other lines, kept where they are (`routeOrthogonal`'s kept lines); the elbows `layout/line-shapes.ts` — *orthogonal-router.test, line-shapes.test, canvas-arrange.test, canvas-toolbar.test, workbench.test, workbench.spec*
+- [x] Fit to text (Req 22.13, 22.14; key design decision 49; 2026-11-27): the selected placements, or the view's, made the size that shows all of their text — width and height in the default's proportions, width, or height — never below the default size, about the centre, one step to undo; from the right-click menu (*Fit to text*, *Fit width to text*, *Fit height to text*), *Sizes…* (*Each fit to its text*) and the toolbar's *Fit to text* with ▾ for the three (the last picked, there or in *Sizes…*); a name inside its shape on the lines its height holds, three at least, and "…" where text is left out (`labelLinesHeld`, `wrapLines`, `RdfRenderer.textFitsAt`, `fittedSize`) — *notation-shapes.test, arrange-geometry.test, canvas-arrange.test, canvas-toolbar.test, rdf-label-editing.test, workbench.test, workbench.spec*
 - [x] la-gram on GitHub, released from there only (Req 15.8, 15.10–15.12, 20.9; key design decision 43; 2026-11-25): one workflow releases la-gram (the GitHub Release, approved in `production`) and la-gram-git (npm by trusted publishing and the image on ghcr.io, approved in `la-gram-git`); `.gitlab-ci.yml` gone; app.linked.archi installs releases itself (`ops/pull-deploy/`); la-gram's menu, version pages, documentation and la-gram-git's package name the GitHub repository — *pull-deploy.test, package.test, version-page.test, help.test*
 
 ## Beyond the reference spec (tool spec phases 3–4)
@@ -323,8 +380,8 @@ Decision confirmed on 2026-11-16: the order below. Each is a group of features t
 when it starts; what is already recorded elsewhere is named, not repeated.
 
 1. **Interchange.** A model comes in from, and goes out to, other tools whole.
-   - [ ] ArchiMate Exchange import checked end to end — elements, relationships, views with their geometry, styles and nesting, properties, and the file's folders (known limitation 6: skipped today) — against files written by several tools.
-   - [ ] ArchiMate Exchange export.
+   - [ ] ArchiMate Exchange import checked end to end — elements, relationships, views with their geometry, styles and nesting, properties, and the file's folders (imported since 2026-12-01, as the converter writes them) — against files written by several tools.
+   - [x] ArchiMate Exchange export — done (2026-12-01), see the change log; opening an export in Archi, by hand, is queued.
    - [ ] XMI import and export. To decide when it starts: which XMI (UML 2.5.1 with diagram interchange; the dialects tools write), and which metamodels it maps to.
    - [ ] Catalogues in and out as CSV or a spreadsheet.
    - [ ] *A file with several models* (Queued next).
@@ -352,6 +409,10 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
+- [x] **The DD-15 graphs as the converters write them** — recorded (2026-11-30), done (2026-11-30): see the change
+  log.
+- [x] **A slow workbench test** — recorded (2026-11-30), done (2026-12-01): the loader test draws 500 placements
+  of one concept to exercise the threshold with few validation findings (Req 11.13, *workbench.test*).
 - [x] **la-gram consumes `@linked-archi/kernel` (L01 implementation)** — 2026-11-24: shared modules/assets come from the installed archive, with app-specific tests retained. Web/Electron/CLI builds and browser conformance pass. Full closure criteria and remaining packaging/history checks are recorded in `.agents/tasks/kernel-migration/tasks.md`; no independent model copies are maintained here.
 - [x] **The Linked.Archi IRI layout, part 4** (DD-41) — done (2026-11-18): a merge follows a namespace move, la-gram asks before moving a model saved to Git and keeps it bound, `la-gram-git check` reports the layout. Parts 1–4 done 2026-11-18, see the change log. `.agents/tasks/iri-layout/`.
 - [x] **la-gram follows a namespace move made on the other side of a merge** — recorded (2026-11-18), done (2026-11-19): *Pull from Git*, *Merge with the newer version*, *Update from main…* and *Open this version* (after a second question) move the open model to the IRI the other version has it under, its session, binding and History tab with it; automatic checks and auto-commit stop and say that Pull follows (Req 18.28; key design decision 34). See the change log.
@@ -416,6 +477,9 @@ Agreed order; relationship visuals come first.
 - [ ] *Possible improvement:* **Catalog and matrix settings in the model** — a matrix's row and column types are kept per view in the browser (`localStorage`), so they are neither shared with collaborators nor saved with the model. Keeping them in the model would need vocabulary meta's core does not have (a view's settings, for a catalog its columns too); left as it is (2026-10-17).
 - [ ] **Pin a dropped element in the Graph tab** — recorded (2026-11-10), not started: with a modifier key, a dropped element would stay where it is dropped, with a way to see and clear the pins (key design decision 17 releases every element but the middle one).
 - [ ] **The Graph tab's force layout in a worker** — recorded (2026-11-10), not started: off the main thread a step's length no longer bounds a frame, so Force could lay out graphs above 800 elements instead of drawing rings, and drags above 100 elements could be live (`worker-src 'self' blob:` allows it).
+- [ ] **Explicit Force motion and playback controls** — recorded (2026-11-30). Add Static and Live choices for Force, with Pause / Resume and Reheat from the displayed positions. Reuse the current scheduler and keep manual pause across tab switches. Show the effective layout and explain the reduced-motion and size fallbacks. Verify both modes, paused dragging, camera behaviour and the positions used by New view. Keep the current 100-element animation and 800-element Force limits while qualifying the controls.
+- [ ] **Graph controls and scopes from rdf2docs** — recorded (2026-11-30). Add node and relationship label toggles, then evaluate advanced link strength, centre pull and damping with defaults matching the current layout. Design Whole model and Saved view scopes, view membership and model filters using the live RDF and Model Explorer navigation. Evaluate degree sizing with collision geometry, Grid and direct PNG or SVG as follow-ups.
+- [ ] **Pilot a shared force layout with rdf2docs** — recorded (2026-11-30). Agree on inputs for node geometry, seed positions, focus and frame budgets. Qualify a layout-only entry point with both existing renderers before choosing a package boundary. Coordinate the graph-to-SPARQL check with [rdf2docs's tasks](../../../../../generators/rdf2docs/.agents/tasks/graph-reuse/tasks.md).
 - [x] **Every bundled package's licence notice shipped with the app** — done (2026-11-12): `third-party-licences.txt` beside the web app and in the desktop renderer, linked from *About la-gram* (Req 15.5, 15.9; key design decision 18). See the change log.
 - [ ] **The Chrome specs under the web policy** — recorded (2026-11-10), not started: `tests/browser/static-server.ts` sending the web deployment's `Content-Security-Policy` and `harness.ts` failing on CSP console errors, so every Chrome spec runs under it; today only the Electron spec checks the policy at run time.
 - [x] **The camera sentence of *Keyboard and mouse › Graph tab*** — done (2026-11-15): `docs-site/reference/keyboard.md` names the *Forces* among what frames the graph again (Req 17.11).
@@ -436,9 +500,89 @@ Agreed order; relationship visuals come first.
   `arch:dependsOn` triple that a stated triple of one of its subproperties implies (`A am4:serves B` beside
   `B arch:dependsOn A`) is opened as a Depends On today (Req 4.22). Skipping it needs `rdfs:subPropertyOf` read
   where relationships are made from triples. Meta's DD-44 keeps such triples out of models instead.
+- [ ] **A centred name clear of a badge in a top corner** — recorded (2026-11-27), not started: a name's lines are
+  wrapped to the width beside the badge but centred on the whole box (`labelLayout`), so a long first line can run
+  under the glyph; a box fitted to a long name (Req 22.13) shows it most. Its top lines could be wrapped narrower,
+  or the block moved down to clear the badge, as a `Center` badge moves it.
+- [x] **A suggested property's datatype from its range** — recorded (2026-11-28), done the same day (Req 3.27, DD-53).
+- [x] **The ArchiMate exchange import's properties as custom properties** — recorded (2026-11-28), done the same day
+  (Req 13.7, DD-55).
+- [x] **Renaming a custom property** — recorded (2026-11-28), done the same day (Req 3.29, DD-55).
+- [x] **Renaming a custom property across the model** — recorded (2026-11-28), done the same day, as a choice (Req
+  3.29, DD-55).
+- [x] **Embedded diagram preview** (Req 25, DD-54, L02). The workspace host draws saved geometry and notation from
+  its existing kernel session. See [checks and file changes](../../tasks/embedded-diagram-preview/tasks.md).
+- [x] **Embedded editing session** (Req 26, DD-56, L02). The browser package opens the workspace's
+  live draft and loaded assets in the existing workbench. See the
+  [editing session task](../../tasks/embedded-editing-session/tasks.md) for checks and file changes.
+- [x] **An exchange file's line ends** — recorded (2026-11-30), done the same day (Req 13.8–13.9, DD-63;
+  `.agents/tasks/archimate-exchange/`, part 1).
+- [x] **Folders from an exchange file, and the exchange export** — recorded (2026-11-30); the folders done
+  (2026-12-01, Req 13.10, key design decision 72), the export done the same day (Req 13.11–13.17, key design
+  decision 73): see the change log. `.agents/tasks/archimate-exchange/`, parts 2 and 3.
+- [ ] **An export opened in Archi** — recorded (2026-12-01), not started, by hand: a real Archi model, kept outside
+  the repository, exported from Archi, imported, exported here and opened in Archi — its elements, relationships,
+  folders and diagrams as they were (`.agents/tasks/archimate-exchange/`, *Acceptance, by hand*). The tests read every
+  export back with la-gram's import, and the files validate against the Open Group's schema; no tool but la-gram has
+  read one yet.
+- [ ] **The converter reads what the import now reads** — recorded (2026-12-01), not started, in the converters:
+  `archimate2linkedarchi` keeps a concept's last `<name>` (the import: the first in each language, each in its
+  language) and does not read the model's `<documentation>` and properties or a `Line`'s `<label>`. A file with
+  those, imported and converted, differs there until it does — the import's choices follow what the export writes,
+  so that a file exported here reads back whole.
+- [ ] **Folders named in other scripts** — recorded (2026-12-01), not started, in the converters first: a folder's IRI
+  is its labels in lower case, a–z and digits only, so a label in Cyrillic, Greek or CJK adds nothing to it — the
+  top folders *Бизнес* and *Приложения* are both `{ns}folder/`, one folder with two names. The converters and the
+  import name folders alike (key design decision 72): a fix (letters kept, or a digest where nothing is left) goes
+  into the converter, then here.
+- [ ] **The converter's folders after an item with no label** — recorded (2026-12-01), not started, in the
+  converters: an `<organizations>` item with no `<label>` at all (the format allows one; Archi writes none) makes
+  `ExchangeParser.parseFolders` read past the next `<item>` start, so the folders after it leave their parent — a
+  folder *Inner* after such an item in *Business* comes out at the top, `{ns}folder/inner`. The import keeps it in
+  *Business* (`business--inner`), so for such a file the two differ until the converter reads the label without
+  consuming what follows it.
+- [ ] **Rounded bends and line jumps** — recorded (2026-11-30), not started: display options for lines.
+  `.agents/tasks/line-curves-and-jumps/`.
+- [ ] **rdf2docs reads a route's stored ends as ends** — recorded (2026-11-30), not started, in rdf2docs: it docks
+  every route from the nodes' centres, so an end placed on a cut corner gets a spur of a few pixels there.
+- [ ] **core-vis: an end on the bounding box** — recorded (2026-11-30), not started, in meta: `arch-vis:points`
+  says a route's ends lie on their nodes' outlines; one placed on the bounding box at a cut or rounded corner is
+  not, strictly (Req 13.9 reads it as an end).
+- [x] **A large model: validation after an edit, and the Properties tab** — recorded (2026-11-30), done the same
+  day (Req 6.3, 6.4, 3.24; the kernel's KD-21, KD-22). See the change log.
+- [x] **A selection on a large model** — recorded (2026-11-30), done the same day (key design decisions 64, 65, 67):
+  16–24 ms a click with a model of 350 000 triples, from 120–160 ms. What remains is a few milliseconds: the
+  context pad asking what may be appended, and the Properties tab reading the concept.
+- [ ] **Uploaded files in a collaboration room** — recorded (2026-12-01), not started: a room's members do not have
+  the files one of them uploaded, so a shared model that conforms to an uploaded metamodel opens without it for the
+  others (known limitation 23).
+- [ ] **The core's viewpoint rules on a large model** — recorded (2026-11-30), not started, in meta:
+  `ViewElementConformanceShape` and `RelationshipEndpointConformanceShape` evaluate a `MINUS` over the whole model,
+  about 0.7 s each at 350 000 triples whatever the nodes validated (known limitation 1).
+
 ---
 
 ## Known limitations
+- Validation on a large model (Req 6.3, 6.4): opening a model of 350 000 triples validates it whole, in the worker,
+  in about 16 s. After an edit only what it can change is validated again, but the core's viewpoint rules take about
+  0.7 s each whenever a view is among those nodes — an edit in a diagram, a relationship drawn — whatever else
+  changed (queued, in meta).
+- Memory on a large model: with a model of 350 000 triples open, the browser's processes hold about 3 GB, 2.5 GB of
+  it the page's — the model is held in Oxigraph on the page and again in the validation worker for the SPARQL-based
+  rules, beside a copy in script on each (Task 22). It holds steady while editing.
+- An exchange file's line ends (Req 13.8): placed once, on import or conversion. Once an element moves, the line
+  is edited by la-gram's rules — a right-angled route stays right-angled, another route's end moves with its
+  element — and not placed by the rule again. A model converted before `--emit-line-ends` keeps routes of bends
+  alone, drawn from the elements' centres as before, until converted again.
+- Narrow windows (Req 15.7, 15.13–15.15): in a window as narrow as a phone's, the panels' own content is not laid
+  out for the width — the Properties tab's fields are cut off on the right — though the toolbar, the canvas toolbar
+  and the tabs above them are (checked down to 320 px).
+- The model tree's *Filter options* (Req 10.18–10.21): a property condition, or definitions and property values
+  looked in, reads every concept's properties again after each change to the model, in one pass; on a model of
+  many thousands of concepts an edit then takes longer while one is in force. *Show only* lists the types the
+  model has: a type ticked whose last concept goes stays ticked, as a chip, until taken away there.
+- A relationship's multiplicity (Req 4.24) is drawn where it is computed to fall, not moved by hand, and is not
+  kept clear of a name anchored at the same end (Req 3.15) or of another line's text.
 - View references (Req 3.23): deleting a view is undone, with the references and the relationships that went with
   it, only while another diagram stays open. Deleting the open view opens another, whose undo history starts afresh
   (known limitation 3): the view and what went with it come back by restoring a checkpoint or a Git version (the
@@ -463,9 +607,9 @@ Agreed order; relationship visuals come first.
 3. **Store-led changes are not undoable** from the canvas (a collaborator's edit, an import, a model-level delete started from the tree for a concept not on the canvas). Property-panel edits are, while a view is open: the undo history belongs to the open view and is reset when another opens.
 4. ~~**SPARQL constraints** only on a server (Phase 3).~~ They run in la-gram itself since 2026-11-06, with Oxigraph (Req 6.4), and in `la-gram-git check` (advisory there for now).
 5. ~~**Published shape issue:** `ViewMustDeclareViewpointShape` in the ArchiMate viewpoint shapes puts `sh:severity sh:Warning` on the node shape; SHACL does not propagate it to the property shape, so a view without a viewpoint reports a Violation rather than a Warning. Fix belongs in `linked-archi-meta`.~~ Fixed upstream — the property shapes now declare their own `sh:severity` in both languages (`ViewMustDeclareViewpointShape` / `ViewpointCompletenessShape` in 3.2, `ViewDeclaresViewpointShape` / `ViewpointCompletenessShape` in 4.0), and both bundled copies are re-synced from `linked-archi-meta` (`assets/archimate3/archimate3.2-viewpoint-shapes.ttl`; `assets/archimate4/archimate4-viewpoint-shapes.ttl` on 2026-09-26). A view without a viewpoint reports a Warning. Every other bundled asset matches `linked-archi-meta`.
-6. **Folders from an Exchange file** (Req 10.10). la-gram's own ArchiMate Exchange import (`archimate-importer.ts`) skips the file's folders (`<organizations>`), so an Exchange file opened directly is shown by type; converted with `archimate2linkedarchi` first, it keeps them. A concept made here starts in no folder. *Recent* folders (Req 10.14) are remembered for the session only.
+6. **Folders from an Exchange file** (Req 10.10, 13.10). The import writes a file's folders as the ArchiMate converter does, its odd choices too (key design decision 72): two folders of one name side by side are one, and a label with no letter a–z or digit adds nothing to the folder's IRI, so folders named in Cyrillic, Greek or CJK at one level are one (Queued next). An element the import leaves out — of a type the ontology does not define — is in no folder, where the converter lists it. After an item with no label at all, the converter moves the folders that follow out of their parent and the import does not (Queued next). A concept made here starts in no folder. *Recent* folders (Req 10.14) are remembered for the session only. Exported (Req 13.13), a folder lists only what is written, so imported again its positions close up where the element left out was, and two folders of one name are one list.
 7. **A relationship's name on its line** (Req 4.17–4.18). Its box is fitted to the name as drawn, measured with the browser's text metrics since 2026-11-06 (in jsdom, the wrapping estimate). A moved name's kept bounds are the box when it was last placed: renamed, the name stays centred where it was, its width and height in the view not written again until it or its line moves. A tool that moves the line without writing the label node again leaves the name at its bounds. Emptying a name removes it in the language shown; a name in another language, or an `rdfs:label`, stays, and is drawn once the view is next reconciled with the store.
-8. **Appearance** (Req 3.15–3.18): a placement in a font of its own is wrapped by that font's measured widths in a browser; in jsdom, and for la-gram's own font everywhere, by the 0.55em-a-character estimate. A relationship's name is laid out in its size but la-gram's font. The Figure tab offers what a notation declares — its own figure and its `arch-vis:alternativeStyle`s — and the generic icon and shape-only figures; ArchiMate's other figures for which meta declares no shape (a process's arrow, a node's 3D box beside its box) are not among them. The exchange format carries no gradient, icon colour or text placement (Archi keeps them in its own files), so an imported or converted diagram has none. A model converted before the converter's 1.3.0 has its colours as `rgba(r,g,b,100)` (`255` when the file gave no alpha); la-gram reads them as meant, and reconverting writes them as CSS colours. A picture linked by its address is not in a PNG export: the browser draws the exported SVG without fetching what it links to; one kept in the model as a `data:` URI is. The desktop app draws https and `data:` pictures only (its content security policy). A label expression is an element's placement's only: a relationship's line shows its name (for the presentation chosen) and a figure its text, as before, and the exchange format carries none, so an imported or converted model has none. A label shows as many lines as its box holds (three for an element's).
+8. **Appearance** (Req 3.15–3.18): a placement in a font of its own is wrapped by that font's measured widths in a browser; in jsdom, and for la-gram's own font everywhere, by the 0.55em-a-character estimate. A relationship's name is laid out in its size but la-gram's font. The Figure tab offers what a notation declares — its own figure and its `arch-vis:alternativeStyle`s — and the generic icon and shape-only figures; ArchiMate's other figures for which meta declares no shape (a process's arrow, a node's 3D box beside its box) are not among them. The exchange format carries no gradient, icon colour or text placement (Archi keeps them in its own files), so an imported or converted diagram has none. A model converted before the converter's 1.3.0 has its colours as `rgba(r,g,b,100)` (`255` when the file gave no alpha); la-gram reads them as meant, and reconverting writes them as CSS colours. A picture linked by its address is not in a PNG export: the browser draws the exported SVG without fetching what it links to; one kept in the model as a `data:` URI is. The desktop app draws https and `data:` pictures only (its content security policy). A label expression is an element's placement's only: a relationship's line shows its name (for the presentation chosen) and a figure its text, as before, and the exchange format carries none, so an imported or converted model has none. A label shows as many lines as its box holds (an element's name, three at least, Req 22.14).
 9. **The Graph tab's force layout** (Req 17.9–17.12). Collisions are circles round the boxes, so boxes side by side keep more room than they need. Laid out at once, a layout gets at most 1.5 s of steps, and a step runs whole: under the benchmark's 4× throttling a step outgrows a 12 ms slice from about 550 elements, and at the force limit the budget ends the layout early, with boxes that may touch — at 800 elements 129 steps, alpha 0.012; the longest task after the call 765 ms, one task (the frames' p95 was 17 ms; a slice is at most 12 ms plus a step). Above 800 elements Force draws rings, and depth 5 on a large model can get there: on the benchmark's largest model (500 000 triples) depth 5 is 239 elements, laid out at once, its longest task 112 ms; the graph model's largest tree, 3 000 elements, is drawn in rings, its longest task 5.1 s (the walk, `cy.add` and the rings layout in one task). Animation stops at 100 elements on that CPU, with little margin: the 100-element tree came to rest 2.7–3.5 s after its call, against the 3 s the limit allows. Where elements are dragged is not kept: a reload, or another middle element, lays the graph out again. The forces (Req 17.13) are a circle's: below a *Collision radius* of 1.0× boxes may come closer than at the default, and overlap (at 0.5× the circle, 33 px, is narrower than half a box, 60 px); and a *Link distance* below the collision diameter (133 px at 1.0×) brings linked boxes no closer than that (at 40 px, the example model's lines round "Web shop" are 133 px). The panel's shape is read when the graph changes; a drawing made in the same moment as the tab is shown (*Show relationship graph* from the right-click menu) is laid out for an even shape, before the pane has its size. Cytoscape.js's render loop keeps one frame callback a frame while the drawing exists, hidden tab included, as before.
 10. **Packages that ship no licence file** (Req 15.9) — `oxigraph`, `clownface` and a few of the RDF/JS packages — are listed in `third-party-licences.txt` with the licence their `package.json` declares, their author and their source repository, not a licence text: there is none in the package to copy.
 11. **Copy and paste** (Req 3.22): *Paste as copies*, *Paste as references*, *Duplicate* and the right-click menu's pastes paste what this window copied or pasted last — a page may not read the clipboard without asking; only Ctrl/⌘+V (and the desktop app's Edit › Paste) reads what another window copied. The desktop app's Edit menu has *Cut*, *Copy* and *Paste* only. A potential derivation the model does not state is not copied from the tree.
@@ -477,10 +621,792 @@ Agreed order; relationship visuals come first.
     undo steps with it. Two panes on one large view draw it twice: twice the time to open it and the memory to hold it.
     Dragging an element from one pane into the other, more than two panes, and the split kept over a reload are
     queued (`.agents/tasks/split-view/`, *Later*).
+16. **Fit to text** (Req 22.13). A box is fitted when asked, not when its name changes: renamed, it keeps its size
+    until fitted again. In la-gram's own font names are wrapped by the 0.55em-a-character estimate (limitation 8), so
+    a fitted box may be a little wider or taller than the drawn text needs. *Fit height to text* keeps the width, so a
+    word longer than a line is broken in it; *Fit to text* or *Fit width to text* gives it room. A name under an icon
+    or in a container's band has the lines it has (three, two): its height alone does not fit it, and fitting it says
+    so.
+17. **Suggested for ‹type›, values proposed** (Req 3.24–3.25). They are worked out when the concept is read, and read
+    again after an edit or once writes to the store pause (250 ms), so a burst of writes — a collaborator's, an
+    import — costs one reading. Counts are over the concept's kind (the kernel's KD-14): a type that a metamodel marks
+    neither abstract (`arch:isAbstractClass`) nor places under one is counted over with its parent, so an extension's
+    unmarked grouping class would widen the counts. A property proposes its 50 most used values, none when five or more
+    concepts each have one of their own (the kernel's KD-16); below five, values that each identify a concept are still
+    proposed, and above it a property whose values are mostly unique, with one shared, proposes them all. A number, a
+    date or a choice proposes nothing.
+18. **Several values** (Req 3.26). + and *+ Add a value* follow a shape's `sh:maxCount`, and leave out booleans and
+    the dates la-gram keeps; a property no shape limits may be given more values than its vocabulary means it to
+    have. A property's datatype comes from its shape or its range only (Req 3.27); one declared neither way, and
+    with no value yet, is text.
+19. **Custom properties** (Req 3.28, 3.35). A pair is not queried as a predicate: a SPARQL query reaches its value
+    through `schema:additionalProperty`, `schema:name` and `schema:value`, unless it is converted to a property. An
+    edited value, or a renamed pair, keeps the pair's IRI, which then no longer says what the pair says. Its value is
+    plain text, also when it reads as an address. Converted across the model, every value is written as the selected
+    concept's shape for the property says, though another type's shape may say otherwise; a value's datatype is
+    checked by its lexical form only (`300` is taken as an `xsd:byte`), and a choice by its value or name, not by its
+    meaning. A name typed for a new property is words only — letters, digits, `_`, `-` and spaces — run together
+    (`SLA tier` → `m:SLATier`); any other name is typed as an IRI.
+21. **Several selected** (Req 3.34). A differing value is typed — a link's address too — or chosen from its shape's
+    values, not picked among the model's concepts; it is written as the add row writes text (English for
+    documentation properties). Suggested properties, findings, and renaming or converting a property are each concept's,
+    when it is selected alone. Only the canvas selects
+    several: the model tree selects one.
+20. **The Properties tab's findings** (Req 3.32) are the last validation run's: a value edited shows its finding gone
+    once validation has run again, a second or so later on a large model. A finding about one of a property's several
+    values shows under the first of them; only a custom property's are placed by their value (`sh:value`).
+22. **The ArchiMate exchange export** (Req 13.12–13.16). What the format has no place for is left out and counted —
+    elements and relationships of types ArchiMate 3.2 does not have and what draws or ends on them, shapes, catalogs
+    and matrices, a viewpoint 3.2 does not have — or not written: a gradient, text alignment and position, a
+    picture, a line's dash and its ends' symbols, a relationship's name moved along its line, a look for one
+    presentation, a label expression, a concept's statements but its names, definitions and custom properties. A
+    reference to a catalog or a matrix is written as a note with its text. Names and definitions in several
+    languages are each written; a tool that keeps one name per concept takes one of them — la-gram writes English
+    first. No export has been opened in Archi yet (Queued next).
+23. **Uploaded files** (Req 1.15–1.18). They are kept in this browser only: a collaboration room's other members do
+    not have them, so a model shared there that conforms to an uploaded metamodel opens without it for them (Queued
+    next). A file is found by what it types only under the upload's own bases; a file that names nothing and types
+    nothing under them is found by no IRI, and is used only in an upload without a manifest. A manifest's claim
+    covers its whole base: a part published elsewhere on the same base is not fetched. An earlier upload stays in
+    memory until reload after a later one stands for it, though it is no longer kept. Re-uploading files added
+    without a manifest replaces each document's graph, but an ontology dropped from the new upload stays loaded
+    until reload.
 
 ---
 
 ## Change log
+
+### 2026-12-01 — Palette icon fallback tests
+
+- The palette icon fallback tests advance the image probe and the batched SVG replacement on the same simulated
+  clock (Req 2.26). This keeps the checks reliable when CI is busy — *mount-ui.test*.
+
+### 2026-12-01 — Loader test fixture
+
+- The loader test opens and draws 500 placements of one concept, then opens a single-placement diagram immediately
+  (Req 11.13). This keeps the Validation panel's findings small and lets the test use the default timeout again
+  — *workbench.test*.
+
+### 2026-12-01 — A metamodel uploaded as several files or a folder
+
+- *Metamodels › Upload metamodel or asset files…* opens one dialog that takes several files or a folder, chosen
+  (*Choose files…*, *Choose folder…*) or dropped on it; files or a folder dropped on la-gram's window are taken the
+  same way. A metamodel of one's own whose IRIs resolve nowhere loads from its files alone: every file is registered
+  before anything loads, so the order does not matter, and each is found by every IRI it can be referred to by — its
+  ontology with or without the `#`, a notation set it declares — and loaded into the graph its own IRI names. A part
+  the folder lacks is reported as *Not among the uploaded files* instead of being fetched for 10 s. Before, one file
+  at a time: a manifest uploaded first had its parts fetched and reported unavailable, the parts uploaded after it
+  were attached to the first loaded metamodel, `<…/onto>` asked for as `<…/onto#>` was not found, and a notation file
+  naming no ontology was refused (Req 1.15, 1.16; key design decision 74; `.agents/tasks/local-asset-upload/`).
+- The notation's icons are drawn from the images in the upload, on the canvas, in the palette, the menus and the
+  tree, and in an exported SVG or PNG (Req 1.17).
+- Uploads are kept in the browser and taken again before the startup metamodels, so a model that conforms to an
+  uploaded metamodel opens with it after a reload; the Metamodels menu offers them under *Uploaded*, and *Forget
+  uploaded files…* removes them (Req 1.18). One message says what an upload loaded, from how many files, and what was
+  not used, unavailable, unreadable or left out; *Show loaded assets…* names each uploaded document's file.
+- Kernel `0.1.5` repacked with `UploadedAssetSource.addFiles`, `claims` and `resourcePathFor` (its KReq 3.6–3.8,
+  KD-27) and installed with the lockfile.
+- *uploaded-files.test* (kernel), *uploads.test, upload-ui.test, workbench.spec*.
+
+### 2026-12-01 — The ArchiMate exchange export
+
+- *File › Export ArchiMate exchange…*, after *Import ArchiMate exchange…*, saves an ArchiMate 3.2 model as an
+  ArchiMate Model Exchange File named after it (`Shop.xml`); for a model of another metamodel the entry is greyed
+  out, its title saying why. The file holds everything the import reads — the model's, the concepts' and the views'
+  names in each language, documentation and properties, one property definition per identifier and name; an
+  access's kind (*Write* written too, which the schemas default differently), a directed association, junctions, a
+  relationship to a relationship; the folders; the diagrams with their viewpoints, nested nodes, those that overlap
+  in drawing order, groups, notes, view references, lines with their bends and what a line from a note says, each
+  node's and line's style — under the identifiers the import kept, so a file imported and exported has its own.
+  What the format cannot hold is left out and counted in the message (Req 13.12–13.17, key design decision 73;
+  `.agents/tasks/archimate-exchange/`, part 3). Checked by reading back: a file imported, exported and imported
+  again holds the same statements (`fixtures/archimate-roundtrip.xml`, one of each: 503), the exported file holds
+  the original's model, and a model made in la-gram or converted is exported again as the same file. The files
+  written validate against the Open Group's 3.1 schema.
+- The import reads what the export writes (Req 13.11): each name and definition in its own language — before, a
+  concept's first name only, and a relationship's and a view's in English whatever the file said; the model's
+  documentation and properties, a view's documentation, a `Line`'s label.
+- **Fixed** (Req 13.11): an imported view lost its viewpoint. *Application Cooperation* was looked for among the
+  loaded viewpoints' names (*Application Cooperation Viewpoint*) and never found; it is resolved now as the
+  converter resolves it. *workbench.test* (fails without the fix).
+- **Fixed** (Req 13.11): a relationship type spelt with *Relationship* after it (`ServingRelationship`), as
+  ArchiMate 2.1's files and some tools write it, was skipped as unknown — the payment platform fixture's ten
+  relationships among them. It is that type now, as the converter reads it. *archimate-importer.test* (fails
+  without the fix).
+- *archimate-exporter.test*, *archimate-exchange-roundtrip.test*, *archimate-importer.test*, *workbench.test*,
+  *workbench.spec*.
+
+### 2026-12-01 — An exchange file's folders, imported as the converter writes them
+
+- *File › Import ArchiMate exchange…* brings the file's folders (`<organizations>`) into the model, so the tree shows
+  them as it shows a converted model's — before, only a file converted with `archimate2linkedarchi` kept them (known
+  limitation 6). They are written as the converter writes them: the same folder IRIs (`{ns}folder/business--actors-roles`,
+  the labels from the top down), the same list entries — named by the kernel's new `folderEntryIri`, its
+  `PartIri.listItem` — at the same positions, and each concept and view in the same folder. A file imported and the
+  same file converted hold the same folders, checked on a file of one case of each converted by the converter
+  (`fixtures/converters/archimate-folders.xml` and its conversion): folders three deep, a member listed twice, one
+  in two folders, an empty folder, two of one name side by side, relationships and views in folders, an element of
+  an unknown type (the import leaves it out, and keeps its place), an item with an empty label. The import says how
+  many folders it wrote (Req 13.10, key design decision 72; `.agents/tasks/archimate-exchange/`, part 2).
+- Kernel `0.1.5` repacked with `folderEntryIri` (its KReq 4.15, KD-26) and installed with the lockfile.
+- *archimate-importer.test* (the folders read, written, and against the converter's output), *exchange-folders.test*
+  (the model trees of the file imported and converted).
+
+### 2026-12-01 — Several selected on the canvas, all marked in the tree
+
+- **Fixed** (Req 10.6): with several elements or relationships selected on the canvas, the tree marked only the first.
+  It marks each now, as several selected in the tree are — on one of them, the right-click menu is for those of its
+  group (*Move 2 elements to folder…*, *Copy 2 elements*), and Ctrl/⌘+C copies them. While the tree follows the
+  selection, the folders around each are unfolded and the first is scrolled to; off, each is marked where its row is
+  in sight. *model-explorer.test*, *workbench.test* (fails without the fix).
+
+### 2026-11-30 — The model tree: following the selection, drags shown, rows by their type, the header in sight
+
+- **Fixed** (Req 10.14, 10.23): with a diagram open, an element dragged onto a folder in the tree was not moved when
+  let go. Its drag also starts the canvas's, whose end stops the release on the document's capture phase, and the
+  tree listened on the bubble phase: it stayed in its drag until the next click anywhere, which then moved the rows
+  into the last folder under the pointer and unfolded it. The tree now hears the release in the capture phase.
+  *model-explorer.test* (fails without the fix), *workbench.spec*.
+- **Fixed** (Req 10.23): after a drop in the tree, the tree went to whatever was selected on the canvas, which could be
+  anywhere in it. The canvas's drag cleared its selection as it started and, let go off the canvas, selected it
+  again, which the tree followed. A drag from the tree now keeps the canvas's selection. *view-canvas.test*,
+  *workbench.spec* (both fail without the fix).
+- **Fixed** (Req 10.25): the tree's header and filter scrolled away with its rows. The page's stylesheet made the tree
+  a block that scrolled whole; it is now a column whose rows scroll under the header and the filter. The tree's
+  scrolling at its edges during a drag (below) needs it too. *workbench.spec* (fails without the fix).
+- **Follow the selection** (Req 10.6, 10.22; key design decision 70). A switch in the tree's header, a crosshair, on
+  by default and remembered in this browser. Off, a concept selected on the canvas — or in a catalog, from the Graph
+  or the Validation tab — is marked where its row is in sight, and nothing unfolds or scrolls. *Show in model tree*
+  reveals either way.
+- **Drags shown, moves in place** (Req 10.23; key design decision 70). A row something takes shows the grab cursor.
+  While it is dragged, a ghost by the pointer names it (*+1* for another selected) and says where letting go puts it —
+  *Move into Applications*, *Drop on a folder of Elements, or on the diagram* — the rows dragged fade, the rows that
+  take them are outlined, and the tree scrolls near its edges. A move unfolds nothing, dropped or from *Move to
+  folder…*, the switch on or off: the folder flashes, or the row in sight around it; a folder unfolded by resting on
+  it during the drag folds again.
+- **Rows by their type** (Req 10.24; key design decision 71). An element's row, and its type's, show the type's fill
+  colour as a tile with its glyph, as the notation draws it for the presentation chosen; a relationship's, its type's
+  line and ends. The model's folders show a folder, open while unfolded, and views their kind.
+- *model-explorer.test* (the switch; the ghost, the outlines and the grab cursor; the folds put back and the flash; a
+  drop under the canvas's drag; the icons), *view-canvas.test* (a drag from the tree keeping the selection),
+  *workbench.test* (a canvas selection with the switch on and off, a drop and a move leaving the folds, ArchiMate
+  4.0's icons), *workbench.spec* (a real drag onto a folder with a diagram open and another element selected there;
+  the header in sight while the rows scroll, and scrolled by a drag at the edge). Docs: *Model tree and folders*.
+
+### 2026-11-30 — Changes made together, validated once
+
+- **Fixed** (Req 6.3): validating at once (`validationDelayMs: 0`), every change to the store asked for a validation
+  of its own since validation follows every change to the model (earlier today) — nine for five viewpoints chosen
+  in a row, a thousand for 500 elements made. The changes made together are now validated once, right after them.
+  *create-app.test* (fails without the fix). *opens a large diagram under the loader* is given 60 s: see *Queued
+  next*.
+
+### 2026-11-30 — The collaboration server's snapshot in TriG
+
+- **A room's snapshot is TriG, as la-gram writes the model** (Req 9.9; key design decision 69). Beside a room's
+  N-Triples, the server wrote a Turtle copy, with prefixes of its own. It now writes `<room>.trig` with the kernel's
+  `ModelIO`: the model's graphs, the prefixes of the metamodels it declares — what *File › Save* writes once the
+  model is opened, byte for byte, so a snapshot kept in Git passes `la-gram-git check`. Over HTTP,
+  `/rooms/<room>.trig` too; `/rooms/<room>.ttl` stays, as la-gram writes Turtle; a room that does not exist is an
+  empty text. A `<room>.ttl` an earlier server wrote is no longer written.
+- **The server runs the kernel's TypeScript**, with nothing built first: `server/typescript-hooks.mjs` transpiles a
+  `.ts` module with la-gram's TypeScript and compiler options (`module.registerHooks`, else `module.register`).
+  It needs la-gram's development dependencies, as `npm ci` installs them. Its own Turtle writer and prefix table
+  are gone.
+- *room-snapshot.test* (TriG and Turtle as `la-gram-git` writes them; a converted model's folders and former IRI in
+  their graphs; an empty room), *workbench.spec* (the server's files, `.trig` and `.ttl` over HTTP). Docs:
+  *Collaboration server*.
+
+### 2026-11-30 — The DD-15 graphs as the converters fill them
+
+- **The model graph is the curated model** (Req 5.10; the kernel's KReq 7.2, KD-24). Saved as TriG, N-Quads or
+  JSON-LD, a model's folders, their list entries and the folder each concept is in go into `{ns}graph/model` with the
+  model resource, as meta's DD-15 says and the converters write them; they went into `{ns}graph/semantic`. What
+  replaced what — `dcterms:replaces`, `dcterms:isReplacedBy`, a former IRI's `owl:sameAs` — goes into
+  `{ns}graph/provenance`. A model's own `owl:sameAs`, and a `dcterms:isPartOf` something not a folder, stay in the
+  semantic graph. A converted model opened and saved keeps every statement in its graph: of a converted model of
+  527 724 triples, 50 933 statements of folders and 3 of an alias were written elsewhere before.
+- The RDF panel partitions a view's or a selection's statements as the whole model would be partitioned
+  (`storePartitionContext`).
+- A TriG file saved before with folders in it differs from how la-gram writes it now: `la-gram-git check` says so,
+  and `la-gram-git fix` rewrites it. The graph names and the statements are the same.
+- Kernel `0.1.5` repacked, still unpublished: SHA-256 `efdcd00e…`, with the kernel's fix for loading a large batch
+  at once (KD-25) beside this change. *converter-models.test* (on the converter's
+  fixture: each statement in its graph; 59 were elsewhere with the kernel before); the kernel's *model-io.test*
+
+### 2026-11-30 — TriG wherever no format is named; the packages' npm scope
+
+- **TriG by default** (Req 5.9, 9.8, 18.6; key design decision 37). *File › Save* wrote TriG, but *Save to Git…*
+  proposed `models/<model name>.ttl`, and a path's extension decides its format, so a model kept in Git was
+  Turtle, its graphs flattened, unless the path was changed. It now proposes `models/<model name>.trig`, and
+  *Save as* or `App.saveModel` given no format write TriG. A file kept as Turtle stays Turtle: its path decides.
+  The collaboration server still keeps a room as N-Triples with a Turtle snapshot (Req 9.9). *git-save.test
+  (fails without the change), git-config.test, git-module.test, workbench.test; workbench.spec, git-merge.spec
+  (its two clients now keep the model in Git as TriG: saves, merges, conflicts, pulls, auto-commit)*
+- **The npm scope.** `la-gram-canvas` and `la-gram-session` are `@linked.archi/la-gram-canvas` and
+  `@linked.archi/la-gram-session`, under the scope of the kernel and `la-gram-git` (2026-11-29). Packed, they are
+  `linked.archi-la-gram-canvas-0.1.0.tgz` and `linked.archi-la-gram-session-0.1.0.tgz`; a host imports them by
+  the new names. README, *Building*.
+- **Compared with a converter's TriG.** A model of 527 724 triples written by the ArchiMate converter, opened and
+  saved: the same four graphs (`{ns}graph/model`, `semantic`, `views`, `provenance`), nothing in the default
+  graph, every triple kept; elements, relationships and views in `semantic`, the geometry in `views`, the run and
+  its agents in `provenance`, on both sides. The model graph differed: see the entry above, *The DD-15 graphs as
+  the converters fill them*. A converter's numbers are written back as Oxigraph keeps them, the same values: a
+  double without its `.0`, and the folders' list positions, which the converters write as `xsd:int`, as
+  `xsd:integer`.
+
+### 2026-11-30 — A viewpoint chosen is validated at once
+
+- **Fixed** (Req 6.3): a view without a viewpoint kept its warning after a viewpoint was chosen for it in the
+  toolbar, until an element was added or moved. Validation was scheduled by the events that announce element and
+  relationship edits, and choosing a viewpoint announces none; now it follows every change to the model, as the
+  validation engine already did. *create-app.test* (fails without the fix)
+
+### 2026-11-30 — The Metamodels menu offers fourteen at first
+
+- **A default list** (Req 19.8; key design decision 68). The Metamodels menu offers at first ArchiMate 4.0 and
+  3.2, C4 Model, EDGY 23, UML 2.5.1, ADMIT, ATAM, DoDAF 2.02, EA on a Page, TOGAF, UAF 1.2 and the Architecture
+  Decisions, Architecture Processes and Reference Architecture extensions; the catalogue's 15 others wait in
+  *File › Settings… › Metamodels*, which now keeps a user's choices both ways. A deployment sets its own with
+  `metamodels.offered` in `la-gram.config.json` — a list, or `"all"`. *offered-metamodels.test, config.test,
+  workbench.test, workbench.spec*
+- **Docs**: *Metamodels*, *Settings*, *Configuration*; the Metamodels menu's screenshot taken again, and the
+  Validation tab's, whose two Info findings now come in the other order (validation after an edit, the kernel's
+  KD-21).
+
+### 2026-11-30 — Suggested properties off by default; the tree keeps its icons
+
+- **Suggested properties off by default** (Req 3.35; key design decision 65). A module may now be off of its own
+  (`defaultOn: false`): the user's choice wins, then the deployment's (`modules.suggestions`), then the module's.
+  With it off, la-gram was much faster on a large model. *modules.test, mount-ui.test, workbench.spec*
+- **The tree keeps each element's icon** (key design decision 67): read once an element and presentation until the
+  model is written to, not again for every row at every selection — about 50 ms a click with a model of 350 000
+  triples. *mount-ui.test*
+- On that model, in Chrome, with both: a click to the next frame takes 16–24 ms whichever tab is open, from 88 ms
+  (and 120–160 ms before the Properties tab's work earlier today); the first click on a type, up to 104 ms.
+
+### 2026-11-30 — Suggested properties, a module; a model opens with the metamodels it declares; unloading at once
+
+- **Suggested properties, a module** (Req 3.35; key design decision 65). *Suggested for ‹type›* can be switched off
+  in *File › Settings… › Modules*, or for a session with `?suggestions=off`, to see what it costs on a large model.
+  Off, nothing is suggested at a selection; *Add a property…* and a value's proposals still offer what they did. On
+  a model of 350 000 triples, in Chrome, a click to the next frame with the Properties tab open: 88–96 ms on, 88 ms
+  off — what remains is the same on every tab.
+- **A model opens with the metamodels it declares** (Req 9.17; key design decision 66). Opening a model unloads
+  the metamodels it does not declare and loads those it does: an ArchiMate 3.2 model opened after a 4.0 one had both
+  loaded, 4.0's palette, shapes and rules beside 3.2's. A file that declares none keeps what is loaded. Opening
+  that model from la-gram's start, with 4.0 loaded, now leaves 3.2 alone, its findings shown after 27 s, from 33 s.
+- **Unloading a metamodel at once** (the kernel's KD-23). Unloading ArchiMate 4.0 with a model of 347 000 triples
+  open held the page for 34 s — and seemed to stop la-gram: the store read the whole model back after dropping each
+  of the metamodel's documents. Now it reads nothing back: 0.7 s, then the model is validated again in the
+  worker, the page in use meanwhile. Kernel `0.1.5` repacked (SHA-256 `23db6fe2…`).
+  *create-app.test, property-panel.test, workbench.spec; in the kernel: rdf-store.test*
+
+### 2026-11-30 — The Properties tab: a selection reads again only what it does not have
+
+- **Suggestions, shapes and findings kept** (Req 3.24, 3.32; key design decision 64). With the property panel's own
+  Properties tab open, every click asked the catalog for the concept's suggestions — the same for every concept of
+  its types — only to count *Suggested for ‹type›*, folded; every selection, on any tab, read the type's shapes from
+  the whole shapes graph; and each row searched all of the model's findings for its own. Now the suggestions are kept
+  by the concept's types until the model is written to or the metamodels change, the shapes by type while the shapes
+  graph stays the same, and the findings by concept, indexed once from each report the Validation tab has. On a model
+  of 350 000 triples, in Chrome, a click to the next frame: 80–96 ms with the Properties tab open, from 160 ms; 80–88
+  ms with any other tab, from 120 ms. The first click on a type not shown since asks once (216 ms there).
+  *property-panel.test*
+
+### 2026-11-30 — A large model: validation after an edit, and the Properties tab
+
+- **Validation after an edit** (Req 6.3, 6.4; the kernel's KReq 6.5, KD-21). Every edit stamps the model
+  (Req 9.16), and every concept points to the model: the validation engine followed each edit back from the model
+  to every concept, so the whole model was validated after every edit. On a model of 350 000 triples that was
+  400 s each time, most of it one ArchiMate 3.2 principle, with the worker's memory high throughout. Now a triple
+  nothing reads — the stamps, the edit's activity — is validated on its own subject and object; the walk back from
+  a change follows only the predicates the shapes and checks read; and a SPARQL-based rule runs only for the nodes
+  among its targets. Measured in Node on that model: 130–150 ms after a definition, a rename, an element created or
+  deleted; 1.5–2 s after a relationship created or deleted; the whole model, on opening, 16 s. In Chrome, from the
+  production build: the findings shown 34.5 s after opening, from 397 s; after an element moved, 9 nodes in 1.8 s,
+  from the whole model in 402 s; after a definition typed or a property added, under 0.2 s.
+- **ArchiMate 3.2's `BusinessProcessOwnershipShape`** (linked-archi-meta): looks first for what is assigned to the
+  process, then at its type. The same findings, in 67 ms on that model instead of 421 s.
+- **The Properties tab** (Req 3.24; the kernel's KReq 4.14, KD-22). *Add a property…* and *Suggested for ‹type›*
+  read the concept's peers and what they have of the properties offered, from the store's copy of the model. What
+  they read of the model whole is kept until the model changes: 41–48 ms a selection on that model, measured in
+  Node, from 450–530 ms. In Chrome, adding a property holds the page for 228 ms, from 1 210 ms. The page and the
+  worker hold steady while editing: about 200 MB of script each, and 3 GB for the browser's processes together.
+- The console names a validation that took over a second by part, the SPARQL-based rules and the references
+  included (`slowValidationNote`). Kernel `0.1.5` repacked (SHA-256 `23db6fe2…`), the lockfile changing only its
+  integrity.
+  *create-app.test; in the kernel: validation-engine.test, sparql-constraints.test, property-catalog-reads.test*
+
+### 2026-11-30 — An exchange file's lines leave their elements where the author drew them
+
+- **The ends placed** (Req 13.8; key design decision 63; `.agents/tasks/archimate-exchange/`, part 1). An exchange
+  file gives a line's bends, never its ends; the import aimed each end at its element's centre, so most lines left
+  their elements slanted where the author saw them leave straight across or straight up or down (Archi places them
+  so by default, and records that nowhere). Now the import places each end from the bend next to it — or, for a
+  line with no bends, from the middle of what its two elements share — on the facing side, level with it or in line
+  with it, at the nearest corner where neither, and writes it as the route's first or last point. A line with no
+  bends between elements that share a height or a width is one straight line now. The ArchiMate converter writes the
+  same, with its new `--emit-line-ends` (on by default): one file imported and converted holds the same routes,
+  checked on a file of one case of each (`fixtures/converters/archimate-line-ends.xml` and its conversion). Checked
+  on a real diagram, kept outside the repository: all 33 of its lines on the ones its author's tool draws.
+- **An end on the bounding box** (Req 13.9). A route's first or last point on its element's bounding box but off
+  its outline — an octagon's cut, a rounded corner, an ellipse, a junction — is drawn where its segment, carried on
+  into the element, meets the outline. It was taken for a bend, and a spur drawn to it from the centre.
+- Views drawn in la-gram are drawn as before: their routes hold their ends on the outline.
+- **Docs**: *Files* (*Import ArchiMate exchange*). *line-ends.test, archimate-importer.test,
+  connection-docking.test, workbench.spec*
+
+### 2026-11-29 — Public npm scope
+
+- The app and local workspace bundles consume `@linked.archi/kernel`. The CLI package is
+  `@linked.archi/la-gram-git`. Release jobs, bundled CI templates, the container build and installation
+  docs use the new scope and archive filename. See the [kernel migration checks](../../tasks/kernel-migration/tasks.md#public-npm-scope).
+
+### 2026-11-29 — Linked.Archi's mark on the canvas; the NOTICE
+
+- **The mark** (Req 15.16; key design decision 62). Each diagram shows Linked.Archi's mark with *linked.archi* at
+  its bottom right, a link to https://linked.archi. It lies over the diagram: exports never have it, a catalog or a
+  matrix shows none, and with two views at once each diagram has its own.
+- **The licence** (Req 15.17). la-gram stays Apache-2.0, now with a `NOTICE` — *la-gram, part of Linked.Archi* —
+  shipped beside `LICENSE` in `la-gram-canvas`, `la-gram-session` and `la-gram-git`, and shown in *About la-gram*
+  with a link to Linked.Archi. The README and the documentation's home ask whoever builds on la-gram to keep the
+  mark, and say that the Linked.Archi name and mark are not licensed with the code. A watermark required by the
+  licence was weighed and left for later. *linked-archi-mark.test, help.test, package.test, cli-build-assets.test,
+  workbench.test, workbench.spec*
+
+### 2026-11-29 — Narrow windows: nothing cut off
+
+- **The toolbar** (Req 15.7; key design decision 61). Below 1100 px it cut its last items off the window's edge —
+  *Share* at 1024 px, then the panel toggles, *Viewpoint*, *Presentation* and the view selector — and nothing else
+  offered them. Now, past its steps by width (now the bar's own width, container queries), it takes steps measured as
+  it is resized and as what it shows changes: la-gram's menu as its icon and *Share* as its dot, then *Presentation*,
+  *Viewpoint*, the panel toggles, back and forward with *New view* and *Split*, and *Metamodels* into *More* (⋯),
+  then the model's name, its unsaved-changes dot staying. la-gram's menu, *File*, undo and redo, the view selector,
+  ⋯ and *Share* — now a button, reached with the keyboard — always stay. ⋯'s sections open in place, the choice in
+  force ticked; menus near the right edge open leftwards; Esc closes a toolbar menu.
+- **The canvas toolbar** (Req 15.15) keeps to one row: align and distribute, then the sizes, the grid and
+  relationships, then *Line shape* and *Order* fold into the ▾ beside *Arrange view…*, each a section; at 900 px it
+  took three rows.
+- **The side panels** (Req 15.13): below 1100 px they lie over the canvas, which keeps the window's width; narrowing
+  closes them, widening shows them again. At 900 px the tree and the palette left the canvas 390 px.
+- **The bottom tabs** (Req 15.14) stay on one line, scrolling sideways; *SPARQL Query* broke onto two lines.
+- The guide's *Narrow windows* is rewritten, and the canvas page says how its toolbar folds. *app-toolbar.test,
+  canvas-toolbar.test, app-shell.test, workbench.test, workbench.spec*
+
+### 2026-11-29 — The model tree's Filter options: types, properties, in no view, findings
+
+- **Filter options** (Req 10.18–10.21; key design decision 60). A funnel beside *Filter by name, type or IRI…* opens
+  a panel beside the tree, which stays in sight and narrows as choices are made. *Look for the words in*: names,
+  types and folders, IRIs by default, definitions and property values when ticked — the placeholder names them,
+  remembered in this browser (`la-gram:explorer-filter-in`). *Show only*: *In no view* (the elements and
+  relationships no view holds), *With findings* (what the Validation tab lists, the model checks' too), and the
+  model's types with their counts — element types under the palette's groups, relationship types, the kinds of view,
+  unclassified types — a type keeping its specializations, a group's box ticking all its types. *Properties*: any
+  property the model's concepts have, as the Properties tab names it, with *has a value*, *is* one of its values,
+  *contains* words or *has no value*: Application Component and *Owner has no value* lists the components without
+  an owner. Each condition is a chip under the box with ×, and *Clear*; the funnel counts them. Another model, or
+  the search's *N more in other views*, clears them. What they read of the model is read when one first needs it.
+  The tree's rows now carry their type's name, so a word of the type finds a concept in the model's own folders too,
+  and *Relationships* and *Derived relationships* start folded rather than folded by hand, so the filter shows what
+  it keeps in them. The guide's *Filter options* has a screenshot of its own; the workbench and Validation
+  screenshots show the funnel and *Advice…*. *tree-filter.test, model-explorer.test, model-tree-facts.test,
+  workbench.spec*
+
+### 2026-11-29 — The model tree's filter: every word, and IRIs
+
+- **Every word, and IRIs** (Req 10.9). *Filter by name, type or IRI…* keeps the rows that hold every word typed,
+  each in the row's name, the type or folder it is in, or its IRI: "service pay" finds the one service whose name has
+  "pay", "serving hosting" Hosting's two Serving relationships. It looked for the text as one string: "pay card"
+  found nothing. In an IRI a word is looked for in its last part (`web-shop`), so that a word of the model's namespace
+  does not find every concept, and an IRI pasted in the whole IRI. The Validation settings' filter and the choice
+  dialog's match every word too. *model-explorer.test*
+
+### 2026-11-29 — Advice switched off in validation
+
+- **File › Settings… › Validation** (Req 6.13; key design decision 59; the kernel's KReq 6.4, KD-20). Each loaded
+  shapes document that gives advice is listed by its title — the core shapes, ArchiMate 4.0's element shapes and
+  principle shapes — its shapes one to a row: a checkbox with the shape's name and severity (*Single Point of
+  Failure (Info)*), what it checks, what its findings say (*“Service … is provided by only one technology element
+  (…).”*) and its IRI, a link to its page; a shape with no label is named from its IRI in words (*View Declares
+  Viewpoint*). A finding of advice has *Switch off…*, which opens the tab at its shape's row, scrolled to, marked and
+  focused. A filter over the list, *Filter by name, message or IRI*, keeps the shapes holding every word typed, and
+  *All* and *None* act on those. The form dialog gained what this needs: a field's `notes` and `link`, a group's
+  `list` layout, a section's `filter`, and `focusField`. Unticked, a shape is left out of validation;
+  *None* leaves out a document whole, and the advice it gains later. A rule — a shape that reports Violations — is
+  not listed: the relationship shapes and the core's rules always run. Kept in this browser; la-gram-git checks
+  everything. The Validation tab's header has *Advice…*, which opens the tab, and *N shapes switched off* after its
+  summary opens it too. Uploading
+  a document of `sh:deactivated true` statements did this before, until the page was reloaded.
+  *shape-switches.test, validation-panel.test, dialogs.test, workbench.test, git-module.test, workbench.spec; the
+  kernel's shape-switches.test*
+
+### 2026-11-29 — The RDF panel's header within the panel
+
+- **The header wraps, ⤢ and × stay** (Req 5.7). Since *provenance* and 🔍 joined it, the header was wider than the
+  panel at its first width, 440 px, by 75 px: *Download* was cut off, and ⤢ and × out of sight. *RDF*, ⤢ and × now
+  hold the first row, at its ends, and the controls between them wrap onto further rows, right-aligned — two at
+  440 px, three at the narrowest, 280 px. The guide's screenshot and its alt text show the two rows.
+  *workbench.spec*
+
+### 2026-11-29 — The principle findings, and the example's Shop server
+
+- **The ArchiMate principle findings** (linked-archi-meta's principle shapes, 4.0 and 3.2, in the kernel's `0.1.5`
+  archive, repacked). In both versions a single point of failure is now a service one node, device or system
+  software provides, not a service one application component realizes: a component may run on several nodes, which the single
+  deployment finding checks. A service two technology elements provide is no longer reported as redundant, and
+  two applications serving one function no longer as redundant support. A business object is reported when two
+  components write it, not when they read it; technology serving the business directly is reported for devices
+  and system software too, once per relationship; a component exposing a service through its function or its
+  interface, a component deployed on a device and a capability influencing a goal are no longer reported.
+- **The example model's Shop server** (`docs-site/examples/shop.ttl`). Under the new rule the example had no
+  Info finding left, so a node in no view now hosts both components and alone provides a Hosting service: the
+  Validation tab shows "1 warning(s), 2 info(s)" for the view and *1 more in the model*, Hosting's. The
+  Validation, Graph, Model tree, Properties and Files pages, la-gram-git's reference and *Writing the
+  documentation* quote the new findings and counts; the screenshots are regenerated. The kernel's
+  interoperability fixture is the same file, and its expected findings are these three. *kernel-interoperability.test*
+
+### 2026-11-29 — Realization first from a component to a service
+
+- **Realization first from internal active structure to a service** (Req 4.2; linked-archi-meta's DD-38). Connecting
+  an application component to a service drew an Assignment: every relationship the ArchiMate tables permit from
+  internal active structure to a service is derived, and the general order, strongest first, put Assignment before
+  Realization. Meta's taxonomies, 4.0 and 3.2, now give an order for those pairs — Realization, Serving, Assignment —
+  and the first proposal changes for 23 pairs (9 in 4.0, 14 in 3.2). From an interface, Assignment to the service it
+  exposes is drawn directly and stays first. *relationship-ranking.test*
+- **Which flows involve application interfaces?** — a question of meta's for 4.0 and 3.2, under *Analysis* in the
+  SPARQL tab's Questions menu, fitting the Application Cooperation viewpoint: the flows whose source or target is an
+  application interface. *questions.test, workbench.test*
+- **Bundled assets**: ArchiMate 4.0's and 3.2's taxonomies, manifests and questions, from linked-archi-meta, in the
+  kernel's `0.1.5` archive, repacked.
+
+### 2026-11-29 — A relationship's multiplicity
+
+- **Multiplicity by a line's ends** (Req 4.24, DD-58; the kernel's KReq 4.13, KD-18; linked-archi-meta's DD-46). How
+  many concepts may be at each end of a relationship — core 0.8.0's `arch:sourceMultiplicity` and
+  `arch:targetMultiplicity`, or a language's subproperties of them, ArchiMate 4.0's and UML's — is drawn by each end
+  that has one, as the model writes it, whether *Relationship names* is on or not, and follows a change made in the
+  property panel, by a collaborator or undone. ArchiMate 4.0 gives relationships multiplicity (its Section 5.6), and
+  a model could hold it with nothing showing it. *rdf-renderer.test, view-canvas.test; the kernel's multiplicity.test*
+- **The language's own property suggested** (Req 3.24; the kernel's KD-19). An attribute a language declares for a
+  type with `arch:domainIncludes` — ArchiMate 4.0's multiplicity — is suggested for that type (*Suggested for
+  ‹type›*, *For ‹type›* in *Add a property…*), and not for others: it was under *More* for every concept, as core's
+  `arch:templateResource` was, which is now offered for deliverable templates only. Of the core's multiplicity and a
+  language's that both apply, only the language's is. *the kernel's multiplicity.test*
+- **Bundled assets**: core 0.8.0 and core-shapes 0.5.0, ArchiMate 4.0's ontology, taxonomy and element shapes, from
+  linked-archi-meta, in the kernel's `0.1.5` archive, repacked.
+
+### 2026-11-29 — Converting a property; findings on custom properties; a suggestion's language
+
+- **Converting a property** (Req 3.35, DD-57; the kernel's KReq 4.12, KD-15). A custom property's details have
+  *Convert to*: a property picked, or typed — a name typed is a new property in the model's namespace (`m:teamOwner`)
+  — and *Convert*; a property's own row has *Convert to* *Custom property*. Here or across the model, as a rename, in
+  one undoable step. Each value is written as the add row would write one of the property; a value it does not take
+  stays a custom property, and a warning names it. A custom property could not be queried as a predicate, and a
+  property from a vocabulary not loaded could not be made a custom one, without retyping every value.
+  *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- **Findings on custom properties** (Req 3.32; the kernel's KD-17). A finding about one pair shows under its custom
+  property's value, by the result's `sh:value`; it was listed at the top. *property-panel.test,
+  validation-engine.test; the kernel's shacl-validator.test*
+- **A suggestion's language** (Req 3.33). A row of *Suggested for ‹type›* has the add row's language field beside a
+  text value. Its text was added in English for documentation properties and in none otherwise. *property-panel.test,
+  workbench.spec*
+- **No values that identify one concept** (Req 3.25; the kernel's KD-16). A property five or more concepts have, no
+  two the same value, proposes none. *the kernel's property-usage.test*
+- **Kernel 0.1.5, repacked again.**
+- **Docs**: *Properties* (*Convert a property*, *Suggested for ‹type›*, *Findings*, *Values proposed*, *Several
+  selected*).
+
+### 2026-11-28 — The Properties tab for several selected
+
+- **Several selected** (Req 3.34). With several elements selected on the canvas, the Properties tab is theirs: a
+  property all have alike is edited, removed or added to on each; one that differs, or that some lack, is a row whose
+  value makes it the same on all, and whose bin removes it from all; *+ Add property* adds to each. Each change is one
+  undoable step. The tab showed the first selected only.
+  *property-panel.test, workbench.spec*
+- **Docs**: *Properties* (*Several selected*).
+
+### 2026-11-28 — Suggested for ‹type›: counted over the concept's kind, and current
+
+- **Counts by kind** (Req 3.24; the kernel's KD-14). A concept's counts and values cover its type's subtypes, and its
+  parent type when a concept can be of that type: a Microservice, under Application Component, is counted among
+  the Application Components, and the tooltip and *Used for Application Component* say so. An abstract grouping —
+  ArchiMate's *Application Domain Element* — is not counted over. They were by the concept's own type alone, so an
+  extension's subtype was counted apart from its parent's concepts.
+- **Current.** The panel reads the concept again once writes to the store pause, so a value another concept gets —
+  from a collaborator, or a write no edit announces — counts without selecting it again.
+- **Kernel 0.1.5, repacked again.** `PropertyUsage.over`. *property-panel.test, property-picker.test, workbench.spec;
+  the kernel's property-usage.test*
+- **Docs**: *Properties* (*Suggested for ‹type›*).
+
+### 2026-11-28 — The Properties tab: Show IRIs, a filter, findings, a text value's language
+
+- **Show IRIs** (Req 3.30). A switch above the list puts each property's prefixed name under its name, in the list
+  and the fold — what the list is sorted by; **off** at first, remembered per browser.
+- **Filter properties** (Req 3.31). Words typed keep the properties whose name, IRI, prefixed name or a value has
+  them, each with all its values, and the suggestions by name; *‹n› of ‹m›*; Esc empties it.
+- **Values proposed from the model** (Req 3.25; the kernel's KD-13). A property from a vocabulary that is not loaded,
+  suggested on a type none of whose concepts has it, proposes what the model's concepts have, under *Used in this
+  model*. It proposed nothing there.
+- **Findings on the rows** (Req 3.32). The selected concept's validation findings show under the property they are
+  about, with their severity; the rest — a missing value, the concept as a whole — at the top of the Properties tab.
+  They were in the Validation tab only.
+- **A text value's language** (Req 3.33). The add row and *+ Add a value* take a language tag beside a text value:
+  the concept's values' language, else English for documentation text, else none. Text was added in English for
+  SKOS and Dublin Core properties, in none otherwise, with no choice.
+- **Kernel 0.1.5, repacked again.** `PropertySuggestion.valuesInModel`.
+  *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- **Docs**: *Properties* (*Properties tab*, *Findings*, *Values proposed*); *Stored data* (`la-gram:property-list-iris`).
+
+### 2026-11-28 — Properties from vocabularies not loaded, suggested for every type
+
+- **Suggested for ‹type›** (Req 3.24; the kernel's KD-13). A property the model uses from a vocabulary that is not
+  loaded is suggested for every type, after the rest, *on other types*: it has no declared domain, so its use is all
+  that is known of it. A switch above the rows, *From vocabularies not loaded, used on other types (n)*, leaves those
+  out; **on** at first, remembered per browser. They were suggested only where others of the type had them.
+- **Fix: la-gram's change records were offered as properties.** The provenance agent's `schema:name` and
+  `schema:softwareVersion`, and an edit's statements, were listed under *Used in this model*; the catalog leaves
+  provenance records out.
+- **Kernel 0.1.5, repacked again.** `PropertySuggestion.outside`; provenance records skipped.
+- **A metamodel says it per type.** A Metamodel Studio form whose field names `https://schema.org/about` makes it
+  offered for the form's types, under *For ‹type›*, required as the field asks: proven in metamodel-studio's kernel
+  checks. *property-panel.test, workbench.spec; the kernel's property-usage.test, custom-properties.test;
+  metamodel-studio's consumers.test*
+- **Docs**: *Properties* (*Suggested for ‹type›*); *Stored data* (`la-gram:suggest-outside`).
+
+### 2026-11-28 — Embedded editing session
+
+- **Embedded workbench** (Req 26, DD-56, L02). The workspace stages its current draft at the selected view
+  in a packaged la-gram workbench, uses native editing and returns the edited RDF for the workspace to apply.
+
+### 2026-11-28 — A property from outside offered again; a checkbox at the start of its cell
+
+- **Add a property…, Suggested for ‹type›** (Req 3.6, 3.24; the kernel's KD-13). A property from a vocabulary that
+  is not loaded, typed as its IRI with an address as its value (`schema:about`), is offered again under *Used in this
+  model*, and in *Suggested for ‹type›* on the next concept of the type, its value a link with the others' proposed
+  first. It was offered only when its value was text, so it had to be typed again.
+- **Kernel 0.1.5, repacked again.** The catalog offers a link by a property no loaded vocabulary declares — not a
+  relationship drawn, not a custom property's pair, not RDF's own — and `takesLinks` is true for one whose values in
+  the model are links.
+- **The Properties tab** (Req 3.27). A boolean's checkbox starts its value's cell; it took a field's width and was
+  drawn in the middle. *workbench.spec; the kernel's property-usage.test, custom-properties.test*
+- **Docs**: *Properties* (*Add a property…*'s table, a property from a vocabulary not loaded, *Is abstract*).
+
+### 2026-11-28 — Properties in the order of their prefixed names
+
+- **Add a property…** (Req 3.24; the kernel's KD-10). Each group is sorted by the prefixed name shown under each
+  entry, as text, then by name; a property no prefix covers comes after, by its IRI. It was sorted by prefix, then
+  by name, so the prefixed names were out of order wherever a vocabulary's names differ from its local names
+  (`ad:hasDecisionGoal`, *has decision goal*) or a model's properties are named apart from their IRIs.
+- **The Properties tab** (Req 3.6). The added properties are listed in the same order; they were listed by name.
+- **Kernel 0.1.5, repacked again.** `compareProperties` and `PropertyCatalog.curie`.
+  *property-panel.test, workbench.spec; the kernel's property-usage.test*
+- **Docs**: *Properties* (*Properties tab*, the order of *Add a property…*).
+
+### 2026-11-28 — Renaming a custom property across the model, and *Add* on a suggestion
+
+- **Rename across the model** (Req 3.29, DD-55). When something else in the model has a custom property of the
+  same name, a choice under its *Name* says where to rename it: *Only here*, at first and again after each rename,
+  or *Across the model (n)*, with how many have it. Across the model, every element, relationship and view with
+  the name, and the model itself, has it renamed in one undoable step, each pair keeping its IRI. A rename reached
+  only the selected concept.
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.11). `customPropertyOwners`, `customPropertyRenameInModel`
+  and `renameCustomPropertyInModel`; a pair several of them share is renamed once.
+- **Suggested for ‹type›** (Req 3.24, DD-50). Each row has *Add*, shown as a bin is. It adds what the value holds:
+  an address typed in a link's field, which leaving the field does not add, too. With nothing in the value, it puts
+  the focus there. A row had no button, unlike the add row and *+ Add a value*.
+  *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- **Docs**: *Properties* (*Rename a custom property*, *Suggested for ‹type›*); *File formats* (a pair keeps its IRI
+  when renamed).
+
+### 2026-11-28 — Renaming a custom property
+
+- **Properties tab** (Req 3.29, DD-55). Clicked, a custom property's name shows itself as a field, *Name*, before
+  its IRIs. Enter or leaving the field renames the property on the selected concept, every value of it, as one
+  undoable step. Each pair keeps its IRI. Esc puts the name back; an empty name or the same name changes nothing.
+  A name was set when the property was added and could not be changed afterwards.
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.11). `customPropertyRename` gives the change and
+  `renameCustomProperty` makes it. A pair another concept links to is copied for the renamed concept, not renamed
+  under the other. A value the concept already has by the new name is not added twice.
+  *property-panel.test, workbench.spec; the kernel's custom-properties.test*
+- **Docs**: *Properties* (*Rename a custom property*).
+
+### 2026-11-28 — The ArchiMate exchange import's properties as custom properties
+
+- **Import** (Req 13.7, DD-55). An exchange file's properties — an element's, a relationship's, and now a view's —
+  are custom properties, `schema:PropertyValue` pairs, as the ArchiMate converter writes them: read as it reads
+  them, with their `schema:propertyID`, and named as it names them, so a file imported and the same file converted
+  hold the same pairs. They were predicates named after the definition's name (`{ns}property-{slug}`), written so
+  that of two values of one name only the last stayed; and properties written straight in an element, as some
+  tools write them, were skipped.
+- **Kernel 0.1.5, repacked again.** `customPropertyQuads` takes a source's property ID, and leaves out a name or a
+  value the source lacks. *archimate-importer.test; the kernel's custom-properties.test*
+- **Docs**: *Files* (*Import ArchiMate exchange*).
+
+### 2026-11-28 — Custom properties, as the converters keep them
+
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.10, KD-12). `custom-properties.ts`, exported: a concept's
+  `schema:PropertyValue` pairs read, added — named `{concept}/property/{digest}` as the converters name them —
+  edited and removed, and taken with the concept when it is deleted. The catalog offers the model's by name and
+  resolves a name typed to one. The archive in `vendor/` and the lockfile's integrity change; the workspace and
+  metamodel-studio install the same bytes.
+- **Add a property…** (Req 3.6, 3.28, DD-55). A name typed that is no prefixed name with a known prefix and no IRI is
+  *＋ Custom property: ‹name›*, a pair with its value as plain text; it was a property minted in the model's
+  namespace (`owner` → `m:owner`). The converters keep a name no vocabulary declares as a pair, so one model held
+  "Owner" two ways. `m:owner` is still typed with its prefix.
+- **The Properties tab** (Req 3.28). A pair is a property by its name, its value edited, removed, grouped, suggested
+  and proposed as any; it was a read-only link named by a digest, its name and value hidden. A converted model's
+  pairs are listed so too. *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the
+  kernel's custom-properties.test*
+- **Docs**: *Properties* (*Custom properties*, and the examples as pairs), *File formats* (a custom property's
+  name), README.
+
+### 2026-11-28 — Embedded diagram preview
+
+- The browser canvas package draws saved diagrams using la-gram's renderer and RDF label readers. The workspace's
+  strict-CSP host and browser interoperability checks cover geometry, appearance, routing, drawing order and
+  a Studio extension. *verify-host.mjs, verify-interoperability.mjs*
+
+### 2026-11-28 — + on a single value
+
+- **The Properties tab** (Req 3.26, DD-52). A single value has +, before its bin, shown as the bin is. It opens an
+  empty value under the row, as *+ Add a value* does under a group; added, the property is a group of two.
+  Another value of a property with one took *+ Add property* and picking the property again. Not for a shape's
+  maximum of one, a boolean, *Created* or *Modified*. The row's actions keep a place each, so the bin stays at the
+  end. *property-panel.test, workbench.spec*
+- **The row that adds a value** (Req 3.26, DD-52). The row + and *+ Add a value* open is the add row for the
+  property, as *+ Add property*'s: its value, *Add* and ×; *Add* or Enter adds the value, a pick fills it. It had ×
+  only, and added on Enter, a pick or leaving the field: two ways of adding a value that worked differently.
+  *property-panel.test, workbench.spec*
+- **Docs**: *Properties* (*Properties tab*).
+
+### 2026-11-28 — Values proposed, several values as a group, a datatype from the range
+
+- **Kernel 0.1.5, repacked again** (the kernel's KReq 4.8–4.9, KD-9 to KD-11). A suggestion lists `values`, what the
+  type's concepts have, with how many, the most used first; `PropertyCatalog.datatypeOf` gives a property's
+  `rdfs:range` datatype; a group is sorted by namespace, then by name. The archive in `vendor/` and the lockfile's
+  integrity change; the workspace and metamodel-studio install the same bytes.
+- **The picker** (Req 3.24). Each group by namespace, as the prefixed name shows it, then by name, so that a
+  vocabulary's properties stay together: by count, entries moved about from one concept to the next.
+- **Suggested for ‹type›** (Req 3.24, DD-50). How many of the type have a property shows while its row is pointed at
+  or in use, and stays once its name is clicked, which shows its IRI as a listed property's does. A count beside
+  every name made the fold read as numbers.
+- **Values proposed** (Req 3.25, DD-51). An empty value — a suggestion's, the add row's, *+ Add a value*'s — lists
+  what others of the type have, the most used first, *on 1 of 2*: for text a picker of them, a new value typed last;
+  for a link, those first. Added as the others have it, in its language or of its datatype.
+- **Several values** (Req 3.26, DD-52). A property's values are a group: the name once with how many, a rule down
+  the values, no divider between them, and *+ Add a value* under them unless the shape allows no more. The name
+  shown once over rows that otherwise looked like separate properties did not say they were one property's.
+- **A property's datatype** (Req 3.27, DD-53). From its shape, else its range: *Is abstract* is *true* or *false*,
+  saved as an `xsd:boolean`, a checkbox once listed; it was saved as the text "true". A value's own datatype is kept
+  when it is edited; an integer edited was written as text. *property-panel.test, workbench.spec; the kernel's
+  property-usage.test*
+- **Docs**: *Properties* (*Properties tab*, *Suggested for ‹type›*).
+
+### 2026-11-28 — Suggested properties: what the type has, counted by the kernel
+
+- **Kernel 0.1.5, repacked** (the kernel's KReq 4.8, KD-9). `PropertyCatalog.suggest` gives each suggestion
+  `usage`, how many of the model's concepts of the type have it, and `required`, from a shape's `sh:minCount`;
+  within a group, required first, then the most used. The archive in `vendor/` and the lockfile's integrity
+  change; the version stays `0.1.5`, unpublished. The workspace and metamodel-studio install the same bytes.
+- **The picker** (Req 3.24). *Used in this model* listed every property used on any concept, by name. An entry now
+  says, at the end of its line, *required* and *on 3 of 4*, and in its tooltip, in words; the required and the
+  most used come first.
+- **Suggested for ‹type›** (Req 3.24, DD-50). Folded between the list and *+ Add property*, closed at first: what
+  the concept has no value of, of what its type declares and what others of its type have, as rows ready for a
+  value. A value typed or chosen adds it, and the focus goes on to the next; a link picker takes the focus without
+  opening its list (`focusQuietly`). *property-panel.test, property-picker.test, named-picker.test, workbench.spec*
+- **Docs**: *Properties* (*Suggested for ‹type›*).
+
+### 2026-11-27 — Shared kernel 0.1.5
+
+- la-gram and the workspace install the same packed kernel release. The migration task records the API
+  freeze, clean install, 102 browser checks including Electron, two la-gram-git model checks, and the
+  42 browser cases that pass between both editors. [Kernel migration checks](../../tasks/kernel-migration/tasks.md)
+
+### 2026-11-27 — The Properties tab: a list, and adding from + Add property
+
+- **A list, a row a value** (Req 3.6; design, *Adding a property*). Properties were cards three across, the name
+  above each field and a × at the card's far corner: read across and down, a long value cut to a third of the pane,
+  the × beside the next card. Now the name is on the left — once for a property's values — the value beside it,
+  and a bin at the end of the row, shown when the row is pointed at or in use, named for what it removes
+  (*Remove Cost: 100*). The list keeps to 820 px.
+- **+ Add property** (Req 3.6). The picker, the value and *Add* took two full-width rows whether or not anything was
+  being added. *+ Add property* opens a row on the list's columns; *Add* or Enter adds and closes it, the focus back
+  on *+ Add property*; × or Esc leaves it. The picker's list, in the name's column, is sized to its entries (320 px).
+  *property-panel.test, workbench.test, workbench.spec*
+- **Docs**: *Properties* (*Properties tab*).
+
+### 2026-11-27 — Names and Pictures by presentation folded; pictures in the Image tab
+
+- **Folded** (Req 3.19, 3.20). *Names by presentation* and *Pictures by presentation* took a row a presentation
+  context — five or more — in every element's information, whether or not any was used. Each is now a fold, closed
+  at first, its title saying how many are set (*Names by presentation 1 of 5 set*), and kept as it is left from one
+  element to the next until la-gram is opened again (`_openFolds`, `_renderFold`).
+- **Pictures by presentation in the Image tab** (Req 3.20). The element's own pictures sit with its pictures, at the
+  foot of the Image tab, under the placement's; an element picked in the model tree has an Image tab for them
+  (`_hasContextPictures`). Their errors are said under their own fields. *property-panel.test, workbench.test,
+  workbench.spec*
+- **Docs**: *Properties* (*Names by presentation*, its own section; the tabs); *Appearance* (*Image tab*, *An
+  element's own picture*, with its fields); *Models and views* (a name for executives).
+
+### 2026-11-27 — The canvas toolbar's switches as pictures
+
+- **Switches as pictures** (Req 11.2). *Relationship names*, *Notation only* and *Shapes* were labelled in words,
+  as wide as their labels, and on a narrower window the toolbar wrapped onto a second row. Each is now a 26 px
+  picture — "Tx" over a line between two ends; a box and a paint drop, struck through while on (read as
+  "custom colour removed"); a square, a circle and a triangle, with ▸, ▾ while the row is open — named in its
+  tooltip (*Relationship names — show relationships' names on their lines*) and to a screen reader (`aria-label`).
+  On is shown pressed, in blue; the *Shapes* row open too.
+  *canvas-toolbar.test, workbench.spec*
+- **Docs**: *Canvas* (*Tools*: the switches, their pictures; *Relationship names*, *Shapes*); *Appearance*
+  (*Notation only*).
+
+### 2026-11-27 — Fit to text; a name shows as much as its box holds, and says when it is cut short
+
+- **Fit to text** (Req 22.13; key design decision 49; design, *Arrange options*). A long name was cut after three
+  lines, whatever the size of its box, and a modeller had to guess a size by dragging. *Fit to text* makes each
+  placement the size that shows all of its text: *Fit height to text* keeps the width, *Fit width to text* the
+  height, and *Fit to text* grows both in the default size's proportions, then no taller than the text needs. Never
+  smaller than the default size; about the centre; a container never smaller than what it holds; one undo step.
+  From an element's or a figure's right-click menu (the three, for the selected), *Sizes…* (*Each fit to its text*,
+  *Change* saying which) and a toolbar button after *Default size*, with ▾ beside it for the same three: the one
+  picked fits at once and is what the button does next (width and height at first), marked in the menu. The renderer says whether a text shows at a size (`RdfRenderer.textFitsAt`, laid out as drawn), and
+  `fittedSize` in `layout/arrange-geometry.ts` finds the least size by halving. Fitting is asked for, never done on a
+  rename: a name shows in every view placing it.
+- **A name's lines follow its box's height** (Req 22.14). Inside its shape, a name has as many lines as the box
+  holds inside its padding, three at least, so a box made taller shows more of it; text left out — an element's
+  name, a figure's text, a relationship's name — ends the last line shown in "…" (`wrapLines`). A group's tab text is
+  measured in its font, as the tab is sized, so a name the tab fits is not cut short. The rename box places text set
+  at the bottom by the lines the box holds. *notation-shapes.test, arrange-geometry.test, canvas-arrange.test,
+  canvas-toolbar.test, rdf-label-editing.test, workbench.test, workbench.spec*
+- **Docs**: README; *Canvas* (*Fit to text*, *Sizes…*, the right-click menu, the toolbar's buttons, a name's lines
+  and "…" under *Rename in place*); *Stored data* (`la-gram:arrange-sizes`'s `fit`).
+
+### 2026-11-26 — A relationship's type from the property panel; IRIs as links
+
+- **A relationship's *Type*** (Req 4.23; `DiagramCanvas.retypeRelationship`, `relationshipTypeChoices`). An
+  element's *Type* in the Properties tab was a choice of types; a relationship's was read-only, its type
+  changed only from its line's right-click menu, and not at all for one not drawn in the open view. Now it
+  is a choice as an element's is: the relationship types the metamodel permits between its two ends, in
+  the order the line's menu proposes them, grouped by category. Drawn in the open view, it changes as the
+  line's *Change relationship type…* does; picked in the model tree, in the model, in place (the kernel's
+  `retypeRelationship`), recorded on the open view's undo stack. A link stated only as a triple keeps its
+  type read-only.
+- **IRIs** (Req 3.4, 3.11): the *IRI* button beside *Type* shows the type's IRI alone — not `rdf:type`, the
+  property's — and every IRI the panel shows (under *ID*, behind a field's name or a link) that is a web
+  address is a link that opens what it names in a new window; the desktop app opens it in the system's
+  browser. *property-panel.test, view-canvas.test, workbench.test, workbench.spec*
+- **Docs**: README; *Properties* (the IRIs, *Type*, *Change type*). Also *Open beside* in the right-click
+  menu lists of *Model tree* and *Canvas*, which the split view's change had left out.
+
+### 2026-11-26 — How to release: `RELEASING.md`, not the documentation site
+
+- *Developing › Releasing* is `RELEASING.md` at the repository's top: it is for maintainers, so it is kept
+  with the code and no longer published with the app. The same text — the workflow job by job, the
+  server's install, the one-time setup, each release — its examples on to 0.5.0. README's *Releasing
+  la-gram* and *Releasing la-gram-git*, a shorter copy of it, are one paragraph pointing there. The
+  documentation's pages link to it on GitHub.
 
 ### 2026-11-26 — Two views at once: the split view
 

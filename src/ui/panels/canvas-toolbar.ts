@@ -1,13 +1,14 @@
 import { LitElement, html, css, nothing, svg } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { customElement, property, state } from 'lit/decorators.js';
 
 import { CANVAS_TOOLS, type CanvasTool } from '../canvas/canvas-tools.js';
 import { FIGURE_CHOICES, type FigureChoice } from '../figure-bar.js';
-import type { SizeReference } from '../../layout/arrange-geometry.js';
+import type { SizeDimension, SizeReference } from '../../layout/arrange-geometry.js';
 import { GRID_DEFAULTS, type GridSettings } from '../arrange-settings.js';
 import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
 import { DRAWING_ORDER_ACTIONS } from '../canvas/drawing-order-actions.js';
-import type { DrawingOrderChange } from '@linked-archi/kernel/model-manager';
+import { FIT_TO_TEXT_ACTIONS } from '../canvas/fit-to-text-actions.js';
+import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
 /**
  * Emitted when a figure's button is pressed or clicked: the start of a gesture
@@ -61,6 +62,7 @@ export type ArrangeQuickAction =
   | 'match-height'
   | 'match-size'
   | 'default-size'
+  | 'fit-text'
   | 'align-to-grid'
   | 'arrange-relationships';
 
@@ -102,10 +104,54 @@ interface QuickButton {
   glyph: ReturnType<typeof html>;
 }
 
+/**
+ * What the toolbar folds into the ▾ beside *Arrange view* as it narrows, in order (Req 15.15): at fold n, the first n
+ * — each kept by the folds after it. The quick actions' groups by their index in `quickButtons`.
+ */
+export const FOLDS = [
+  { id: 'align', sections: [{ label: 'Align', group: 0 }, { label: 'Distribute', group: 1 }] },
+  { id: 'sizes', sections: [{ label: 'Size', group: 2 }, { label: 'Grid and relationships', group: 3 }] },
+  { id: 'lines', sections: [] },
+] as const;
+
 const REFERENCE_WORDS: Record<SizeReference, string> = { largest: 'the largest', smallest: 'the smallest', median: 'the median' };
+const FIT_WORDS: Record<SizeDimension, string> = { both: 'width and height', width: 'width only', height: 'height only' };
+/** *Fit to text*'s pictures (Req 22.13): a box of text lines; wider, or taller, with an arrow across it. */
+const FIT_GLYPHS: Record<SizeDimension, ReturnType<typeof svg>> = {
+  both: svg`<rect x="1.5" y="2.5" width="13" height="11"/><path d="M4 6h8M4 8.5h8M4 11h5"/>`,
+  width: svg`<rect x="1.5" y="4.5" width="13" height="7"/><path d="M4 8h8M4 8l1.5-1.2M4 8l1.5 1.2M12 8l-1.5-1.2M12 8l-1.5 1.2"/>`,
+  height: svg`<rect x="4.5" y="1.5" width="7" height="13"/><path d="M8 4v8M8 4l-1.2 1.5M8 4l1.2 1.5M8 12l-1.2-1.5M8 12l1.2-1.5"/>`,
+};
+const fitGlyph = (dimension: SizeDimension) => glyph(FIT_GLYPHS[dimension]);
+
+/**
+ * A picture drawn on 24 units, at 16 px: its 1.8 stroke the 16-unit glyphs' 1.2 ({@link glyph}), round-capped.
+ */
+const glyph24 = (body: ReturnType<typeof svg>) => html`<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
+  fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
+/**
+ * The switches' pictures, each named in its tooltip: *Relationship names*, "Tx" — text — over a line between two
+ * ends; *Shapes*, a square, a circle and a triangle; *Notation only*, {@link notationOnlyGlyph}.
+ */
+const SWITCH_GLYPHS = {
+  relationshipNames: glyph24(
+    svg`<path d="M6 3h9M10.5 3v11.5M14 10l4 4.5M18 10l-4 4.5"/><circle cx="3.5" cy="19.5" r="1.8"/><circle cx="20.5" cy="19.5" r="1.8"/><path d="M5.3 19.5h13.4"/>`,
+  ),
+  shapes: glyph(svg`<rect x="1.5" y="8.5" width="6" height="6"/><circle cx="11.5" cy="11.5" r="3"/><path d="M8 1.5l3.5 5.5h-7z"/>`),
+} as const;
+
+/**
+ * *Notation only*'s picture: a box and a paint drop — the look set in the view — struck through while it is on, the
+ * look left out; read as "custom colour removed".
+ */
+const notationOnlyGlyph = (on: boolean) =>
+  glyph24(
+    svg`<rect x="3" y="9" width="10" height="10" rx="1.5"/><path d="M17 3s3 3.4 3 5.4a3 3 0 0 1-6 0C14 6.4 17 3 17 3z"/>${on ? svg`<line class="struck" x1="3" y1="3" x2="21" y2="21"/>` : nothing}`,
+  );
 
 /** The quick actions, in groups separated on the toolbar. */
-function quickButtons(reference: SizeReference, grid: GridSettings): QuickButton[][] {
+function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDimension): QuickButton[][] {
   const to = REFERENCE_WORDS[reference];
   const axis = grid.axis === 'both' ? '' : grid.axis === 'x' ? ', across' : ', down';
   return [
@@ -126,6 +172,7 @@ function quickButtons(reference: SizeReference, grid: GridSettings): QuickButton
       { action: 'match-height', title: `Match height — to ${to} (Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="2" y="2" width="4" height="12"/><rect x="10" y="2" width="4" height="12"/><path d="M8 4v8M8 4l-1.2 1.5M8 4l1.2 1.5M8 12l-1.2-1.5M8 12l1.2-1.5"/>`) },
       { action: 'match-size', title: `Match size — to ${to} (Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="1.5" y="1.5" width="6.5" height="6.5"/><rect x="8" y="8" width="6.5" height="6.5"/>`) },
       { action: 'default-size', title: 'Default size — the selected, or every element of the view', needs: 0, glyph: glyph(svg`<rect x="2" y="4" width="9" height="7"/><path d="M13.5 2.5v4h-4" /><path d="M13.5 6.5l-3 -3" />`) },
+      { action: 'fit-text', title: `Fit to text — ${FIT_WORDS[fit]}; the selected, or every element of the view (▾ sets which)`, needs: 0, glyph: fitGlyph(fit) },
     ],
     [
       { action: 'align-to-grid', title: `Align to grid — ${grid.grid} px${axis}; the selected, or the whole view (Align to grid… sets it)`, needs: 0, glyph: glyph(svg`<path d="M1 1h.01M8 1h.01M15 1h.01M1 8h.01M15 8h.01M1 15h.01M8 15h.01M15 15h.01" stroke-width="2" stroke-linecap="round"/><rect x="4" y="4" width="8" height="8"/>`) },
@@ -151,28 +198,67 @@ function quickButtons(reference: SizeReference, grid: GridSettings): QuickButton
  * After the tools, the format painter and *Arrange view…* (an icon, opening its
  * dialog), with ▾ beside it for the other arrange dialogs — *Arrange relationships…*,
  * *Align to grid…*, *Sizes…* — and then the quick actions (Req 22): align, distribute,
- * match sizes, default size, align to grid, arrange relationships, each acting at
+ * match sizes, default size, fit to text, align to grid, arrange relationships, each acting at
  * once with what its dialog last chose, disabled until the selection
- * (`arrangeSelected`) is big enough. Then *Line shape* (Req 22.9): a button whose menu gives the
+ * (`arrangeSelected`) is big enough. *Fit to text* has ▾ beside it (Req 22.13): its menu fits the width and
+ * height, the width or the height at once, and what is picked there is what the button does next. Then *Line
+ * shape* (Req 22.9): a button whose menu gives the
  * selected lines a shape — straight, right angles, horizontal or vertical first — disabled until a line
  * is selected (`linesSelected`). Then *Order* (DO-3), whose menu brings the selected elements and figures to the
  * front or forward, or sends them backward or to the back, disabled until one is selected. Then 🔍, which opens the
- * search of the diagram (Req 23.2). Then one switch: *Relationship names*, which shows relationships'
- * names on their lines (off by default; the host remembers it). Pressed is on.
+ * search of the diagram (Req 23.2). Then the switches, each a picture named in its tooltip, so the toolbar takes
+ * little room: *Relationship names*, which shows relationships' names on their lines, and *Notation only*, which
+ * draws the notation without the look set in the view (each off by default; the host remembers them). Pressed is on.
  *
  * Then *Shapes*, which opens a second row: figures drawn with no model element
  * behind them — a group, a sticky note, the core-vis shapes. A figure is pressed
  * and dragged onto the canvas, or clicked and then placed, as a palette entry
  * is. Closed by default; the host remembers it.
+ *
+ * The toolbar keeps to one row while it can (Req 15.15; `.agents/tasks/narrow-windows/`):
+ * what does not fit folds into the ▾ beside *Arrange view*, in the steps of
+ * {@link FOLDS} — measured as its width changes, on a ruler as wide as it and no
+ * height, as folding changes its height. Narrower than its last step, it wraps.
  */
 @customElement('canvas-toolbar')
 export class CanvasToolbar extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      position: relative;
       flex: 0 0 auto;
       border-bottom: 1px solid #dadce0;
       background: #fafafa;
+    }
+
+    /* As wide as the toolbar and no height: what is observed for its width, folding changing only its height. */
+    .ruler {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* The ▾ menu beside Arrange view, holding what the toolbar folded into it: a heading per section; it scrolls. */
+    .menu.arrange-menu {
+      max-height: min(70vh, 560px);
+      overflow-y: auto;
+    }
+
+    .menu .menu-group {
+      padding: 6px 12px 2px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #5f6368;
+    }
+
+    .menu hr {
+      border: 0;
+      border-top: 1px solid #eee;
+      margin: 4px 0;
     }
 
     .toolbar {
@@ -229,6 +315,11 @@ export class CanvasToolbar extends LitElement {
       white-space: nowrap;
     }
 
+    /* The way Fit to text's button uses, in its menu. */
+    .menu button[aria-checked='true'] {
+      font-weight: 600;
+    }
+
     /* Line shape: its picture and a caret, a little wider than a tool. */
     button.line-shape {
       width: 36px;
@@ -278,11 +369,11 @@ export class CanvasToolbar extends LitElement {
       background: #dadce0;
     }
 
-    /* A switch, not a tool: labelled in words, as wide as its label. */
-    button.switch {
-      width: auto;
-      padding: 0 8px;
-      font-size: 12px;
+    /* A switch, not a tool: a picture, named in its tooltip; pressed is on. The Shapes row open shows as pressed too. */
+    button.switch[aria-expanded='true'] {
+      background: #1a73e8;
+      border-color: #1a73e8;
+      color: #fff;
     }
 
     .figures {
@@ -340,6 +431,14 @@ export class CanvasToolbar extends LitElement {
   @property({ attribute: false })
   sizeReference: SizeReference = 'largest';
 
+  /** What the *Fit to text* button changes — width and height, width, height: the last picked from its menu or *Sizes…* (Req 22.13). */
+  @property({ attribute: false })
+  fitDimension: SizeDimension = 'both';
+
+  /** Whether the *Fit to text* menu is open (Req 22.13). */
+  @property({ type: Boolean, attribute: false })
+  fitMenuOpen = false;
+
   /** The grid the grid button aligns to: *Align to grid…*'s last choice. */
   @property({ attribute: false })
   grid: GridSettings = GRID_DEFAULTS;
@@ -360,13 +459,90 @@ export class CanvasToolbar extends LitElement {
   @property({ type: Boolean, attribute: false })
   orderMenuOpen = false;
 
+  /** How many of {@link FOLDS} the toolbar has taken to keep to one row (Req 15.15). */
+  @state() private _fold = 0;
+  private _resizeObserver: ResizeObserver | undefined;
+  /** The fit under way, which every caller meanwhile awaits; it fits again when asked to meanwhile. */
+  private _fitRun: Promise<void> | undefined;
+  private _fitAgain = false;
+
+  /** The folds the toolbar has taken, by id, in order. */
+  get folds(): ReadonlyArray<(typeof FOLDS)[number]['id']> {
+    return FOLDS.slice(0, this._fold).map((fold) => fold.id);
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // The ruler is drawn by the first update.
+    void this.updateComplete.then(() => this._observe());
+  }
+
+  /** Watch the ruler's width: the toolbar's, which folding does not change. */
+  private _observe(): void {
+    if (this._resizeObserver || typeof ResizeObserver === 'undefined' || !this.isConnected) return;
+    const ruler = this.renderRoot.querySelector('.ruler');
+    if (!ruler) return;
+    this._resizeObserver = new ResizeObserver(() => void this.fit());
+    this._resizeObserver.observe(ruler);
+  }
+
+  /**
+   * Keep to one row (Req 15.15): every button first, then one fold more while the last of them is on a lower row than
+   * the first. Each fold is drawn and measured in a microtask, so nothing is painted between them. Hidden, it waits.
+   */
+  fit(): Promise<void> {
+    if (this._fitRun) {
+      this._fitAgain = true;
+      return this._fitRun;
+    }
+    const run = (async () => {
+      try {
+        do {
+          this._fitAgain = false;
+          const bar = this.renderRoot.querySelector<HTMLElement>('.toolbar');
+          if (!bar || bar.clientWidth === 0) return;
+          let fold = 0;
+          this._fold = fold;
+          await this.updateComplete;
+          while (this._wraps(bar) && fold < FOLDS.length) {
+            fold += 1;
+            this._fold = fold;
+            await this.updateComplete;
+          }
+        } while (this._fitAgain);
+      } finally {
+        this._fitRun = undefined;
+      }
+    })();
+    this._fitRun = run;
+    return run;
+  }
+
+  /** Whether the toolbar's last button is on a lower row than its first. */
+  private _wraps(bar: HTMLElement): boolean {
+    const items = [...bar.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
+    if (items.length < 2) return false;
+    return items[items.length - 1].getBoundingClientRect().top >= items[0].getBoundingClientRect().bottom;
+  }
+
   private readonly closeMenu = (event: Event): void => {
     if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
     if (!(event instanceof KeyboardEvent) && event.composedPath().includes(this)) return;
     this.arrangeMenuOpen = false;
     this.lineShapeMenuOpen = false;
     this.orderMenuOpen = false;
+    this.fitMenuOpen = false;
   };
+
+  /** One menu open at a time: `menu` opened, or closed if it was open, and the others closed. */
+  private _toggleMenu(menu: 'arrange' | 'lineShape' | 'order' | 'fit'): void {
+    const open = !this[`${menu}MenuOpen`];
+    this.arrangeMenuOpen = false;
+    this.lineShapeMenuOpen = false;
+    this.orderMenuOpen = false;
+    this.fitMenuOpen = false;
+    this[`${menu}MenuOpen`] = open;
+  }
 
   /** No line selected any more: its menu closes, in the same update. */
   override willUpdate(changed: Map<string, unknown>): void {
@@ -375,8 +551,9 @@ export class CanvasToolbar extends LitElement {
   }
 
   override updated(changed: Map<string, unknown>): void {
-    if (!changed.has('arrangeMenuOpen') && !changed.has('lineShapeMenuOpen') && !changed.has('orderMenuOpen')) return;
-    if (this.arrangeMenuOpen || this.lineShapeMenuOpen || this.orderMenuOpen) {
+    const menus = ['arrangeMenuOpen', 'lineShapeMenuOpen', 'orderMenuOpen', 'fitMenuOpen'];
+    if (!menus.some((menu) => changed.has(menu))) return;
+    if (this.arrangeMenuOpen || this.lineShapeMenuOpen || this.orderMenuOpen || this.fitMenuOpen) {
       document.addEventListener('pointerdown', this.closeMenu, true);
       document.addEventListener('keydown', this.closeMenu, true);
     } else {
@@ -389,6 +566,8 @@ export class CanvasToolbar extends LitElement {
     super.disconnectedCallback();
     document.removeEventListener('pointerdown', this.closeMenu, true);
     document.removeEventListener('keydown', this.closeMenu, true);
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = undefined;
   }
 
   /** A dialog picked from the arrange menu: `arrange-view`, or `arrange-dialog` with `{ dialog }`. */
@@ -421,6 +600,50 @@ export class CanvasToolbar extends LitElement {
   /** A quick action: `arrange-quick` with `{ action }`. */
   private _onQuick(action: ArrangeQuickAction): void {
     this.dispatchEvent(new CustomEvent<{ action: ArrangeQuickAction }>('arrange-quick', { detail: { action }, bubbles: true, composed: true }));
+  }
+
+  /** A way picked from the *Fit to text* menu: `fit-to-text` with `{ dimension }` (Req 22.13). */
+  private _onFit(dimension: SizeDimension): void {
+    this.fitMenuOpen = false;
+    this.dispatchEvent(new CustomEvent<{ dimension: SizeDimension }>('fit-to-text', { detail: { dimension }, bubbles: true, composed: true }));
+  }
+
+  /**
+   * The *Fit to text* button, the ▾ beside it and its menu: the three ways, as the right-click menu has them, the
+   * one the button uses marked.
+   */
+  private _fitButton(button: ReturnType<typeof html>) {
+    return html`<span class="arrange">
+      ${button}
+      <button
+        type="button"
+        class="menu-toggle"
+        data-action="fit-menu"
+        title="Fit to text: width and height, the width, or the height"
+        aria-label="Ways to fit to text"
+        aria-haspopup="menu"
+        aria-expanded=${this.fitMenuOpen ? 'true' : 'false'}
+        @click=${() => this._toggleMenu('fit')}
+      >
+        ▾
+      </button>
+      ${this.fitMenuOpen
+        ? html`<div class="menu" role="menu" aria-label="Fit to text">
+            ${FIT_TO_TEXT_ACTIONS.map(
+              ({ dimension, label, title }) => html`<button
+                type="button"
+                role="menuitemradio"
+                aria-checked=${dimension === this.fitDimension ? 'true' : 'false'}
+                data-fit=${dimension}
+                title=${title}
+                @click=${() => this._onFit(dimension)}
+              >
+                ${fitGlyph(dimension)}<span>${label}</span>
+              </button>`,
+            )}
+          </div>`
+        : nothing}
+    </span>`;
   }
 
   /** The *Shapes* switch flipped: `figures-open` with `{ open }`. */
@@ -474,8 +697,149 @@ export class CanvasToolbar extends LitElement {
     );
   }
 
+  /** Whether a group of quick actions is folded into the Arrange menu (Req 15.15). */
+  private _groupFolded(index: number): boolean {
+    return FOLDS.slice(0, this._fold).some((fold) => fold.sections.some((section) => section.group === index));
+  }
+
+  /** A quick action, in the Arrange menu: its glyph and name, enabled as its button is. */
+  private _quickEntry(quick: QuickButton) {
+    return html`<button
+      type="button"
+      role="menuitem"
+      data-quick=${quick.action}
+      title=${quick.title}
+      ?disabled=${quick.needs > 0 && this.arrangeSelected < quick.needs}
+      @click=${() => {
+        this.arrangeMenuOpen = false;
+        this._onQuick(quick.action);
+      }}
+    >
+      ${quick.glyph}<span>${quick.title.split(' — ')[0]}</span>
+    </button>`;
+  }
+
+  /**
+   * What the toolbar folded into the Arrange menu, after its dialogs (Req 15.15): a section per group of quick actions
+   * — *Fit to text* by its ways, as its own menu has them — then *Line shape* and *Order*, enabled as their buttons.
+   */
+  private _folded() {
+    if (this._fold === 0) return nothing;
+    const groups = quickButtons(this.sizeReference, this.grid, this.fitDimension);
+    const heading = (label: string) => html`<div class="menu-group" role="presentation">${label}</div>`;
+    const sections = FOLDS.slice(0, this._fold).flatMap((fold) =>
+      fold.sections.map(
+        (section) => html`${heading(section.label)}
+          ${groups[section.group].flatMap((quick) =>
+            quick.action === 'fit-text'
+              ? FIT_TO_TEXT_ACTIONS.map(
+                  ({ dimension, label, title }) => html`<button type="button" role="menuitem" data-fit=${dimension} title=${title} @click=${() => this._onFit(dimension)}>
+                    ${fitGlyph(dimension)}<span>${label}</span>
+                  </button>`,
+                )
+              : [this._quickEntry(quick)],
+          )}`,
+      ),
+    );
+    const lines =
+      this._fold >= 3
+        ? html`${heading('Line shape')}
+            ${LINE_SHAPES.map(
+              ({ shape, label, title }) => html`<button
+                type="button"
+                role="menuitem"
+                data-line-shape=${shape}
+                title=${title}
+                ?disabled=${this.linesSelected === 0}
+                @click=${() => {
+                  this.arrangeMenuOpen = false;
+                  this._onLineShape(shape);
+                }}
+              >
+                ${lineShapeGlyph(shape)}<span>${label}</span>
+              </button>`,
+            )}
+            ${heading('Order')}
+            ${DRAWING_ORDER_ACTIONS.map(
+              ({ change, label, title }) => html`<button
+                type="button"
+                role="menuitem"
+                data-order=${change}
+                title=${title}
+                ?disabled=${this.arrangeSelected === 0}
+                @click=${() => {
+                  this.arrangeMenuOpen = false;
+                  this._onOrder(change);
+                }}
+              >
+                ${orderGlyph(change)}<span>${label}</span>
+              </button>`,
+            )}`
+        : nothing;
+    return html`<hr />${sections}${lines}`;
+  }
+
+  /** *Line shape* and *Order*: a button each, with its menu. */
+  private _lineMenus() {
+    return html`<span class="arrange">
+        <button
+          type="button"
+          class="line-shape"
+          data-action="line-shape-menu"
+          title="Line shape — give the selected lines a shape: straight, right angles, horizontal or vertical first"
+          aria-label="Line shape"
+          aria-haspopup="menu"
+          aria-expanded=${this.lineShapeMenuOpen ? 'true' : 'false'}
+          ?disabled=${this.linesSelected === 0}
+          @click=${() => this._toggleMenu('lineShape')}
+        >
+          ${lineShapeGlyph('horizontal-first')}<span class="caret" aria-hidden="true">▾</span>
+        </button>
+        ${this.lineShapeMenuOpen && this.linesSelected > 0
+          ? html`<div class="menu" role="menu" aria-label="Line shape">
+              ${LINE_SHAPES.map(
+                ({ shape, label, title }) => html`<button
+                  type="button"
+                  role="menuitem"
+                  data-line-shape=${shape}
+                  title=${title}
+                  @click=${() => this._onLineShape(shape)}
+                >
+                  ${lineShapeGlyph(shape)}<span>${label}</span>
+                </button>`,
+              )}
+            </div>`
+          : nothing}
+      </span>
+      <span class="arrange">
+        <button
+          type="button"
+          class="line-shape"
+          data-action="order-menu"
+          title="Order — what is drawn above what: bring to front, bring forward, send backward, send to back"
+          aria-label="Order"
+          aria-haspopup="menu"
+          aria-expanded=${this.orderMenuOpen ? 'true' : 'false'}
+          ?disabled=${this.arrangeSelected === 0}
+          @click=${() => this._toggleMenu('order')}
+        >
+          ${orderGlyph('front')}<span class="caret" aria-hidden="true">▾</span>
+        </button>
+        ${this.orderMenuOpen && this.arrangeSelected > 0
+          ? html`<div class="menu" role="menu" aria-label="Order">
+              ${DRAWING_ORDER_ACTIONS.map(
+                ({ change, label, title }) => html`<button type="button" role="menuitem" data-order=${change} title=${title} @click=${() => this._onOrder(change)}>
+                  ${orderGlyph(change)}<span>${label}</span>
+                </button>`,
+              )}
+            </div>`
+          : nothing}
+      </span>`;
+  }
+
   override render() {
     return html`
+      <div class="ruler" aria-hidden="true"></div>
       <div class="toolbar" role="toolbar" aria-label="Diagram tools">
         ${CANVAS_TOOLS.map(
           (info) => html`
@@ -520,20 +884,18 @@ export class CanvasToolbar extends LitElement {
             type="button"
             class="menu-toggle"
             data-action="arrange-menu"
-            title="More ways to arrange: relationships only, to a grid, sizes"
+            title=${this._fold > 0
+              ? 'More ways to arrange: relationships only, to a grid, sizes — and the buttons the toolbar has no room for'
+              : 'More ways to arrange: relationships only, to a grid, sizes'}
             aria-label="Arrange"
             aria-haspopup="menu"
             aria-expanded=${this.arrangeMenuOpen ? 'true' : 'false'}
-            @click=${() => {
-              this.arrangeMenuOpen = !this.arrangeMenuOpen;
-              this.lineShapeMenuOpen = false;
-              this.orderMenuOpen = false;
-            }}
+            @click=${() => this._toggleMenu('arrange')}
           >
             ▾
           </button>
           ${this.arrangeMenuOpen
-            ? html`<div class="menu" role="menu" aria-label="Arrange">
+            ? html`<div class="menu arrange-menu" role="menu" aria-label="Arrange">
                 ${(
                   [
                     ['view', 'arrange-view', 'Arrange view…'],
@@ -546,86 +908,30 @@ export class CanvasToolbar extends LitElement {
                     ${label}
                   </button>`,
                 )}
+                ${this._folded()}
               </div>`
             : nothing}
         </span>
-        ${quickButtons(this.sizeReference, this.grid).map(
-          (group) => html`<span class="separator" aria-hidden="true"></span>
-            ${group.map(
-              (quick) => html`<button
-                type="button"
-                data-quick=${quick.action}
-                title=${quick.title}
-                aria-label=${quick.title.split(' — ')[0]}
-                ?disabled=${quick.needs > 0 && this.arrangeSelected < quick.needs}
-                @click=${() => this._onQuick(quick.action)}
-              >
-                ${quick.glyph}
-              </button>`,
-            )}`,
-        )}
-        <span class="arrange">
-          <button
-            type="button"
-            class="line-shape"
-            data-action="line-shape-menu"
-            title="Line shape — give the selected lines a shape: straight, right angles, horizontal or vertical first"
-            aria-label="Line shape"
-            aria-haspopup="menu"
-            aria-expanded=${this.lineShapeMenuOpen ? 'true' : 'false'}
-            ?disabled=${this.linesSelected === 0}
-            @click=${() => {
-              this.lineShapeMenuOpen = !this.lineShapeMenuOpen;
-              this.arrangeMenuOpen = false;
-              this.orderMenuOpen = false;
-            }}
-          >
-            ${lineShapeGlyph('horizontal-first')}<span class="caret" aria-hidden="true">▾</span>
-          </button>
-          ${this.lineShapeMenuOpen && this.linesSelected > 0
-            ? html`<div class="menu" role="menu" aria-label="Line shape">
-                ${LINE_SHAPES.map(
-                  ({ shape, label, title }) => html`<button
+        ${quickButtons(this.sizeReference, this.grid, this.fitDimension).map((group, index) =>
+          this._groupFolded(index)
+            ? nothing
+            : html`<span class="separator" aria-hidden="true"></span>
+                ${group.map((quick) => {
+                  const button = html`<button
                     type="button"
-                    role="menuitem"
-                    data-line-shape=${shape}
-                    title=${title}
-                    @click=${() => this._onLineShape(shape)}
+                    data-quick=${quick.action}
+                    title=${quick.title}
+                    aria-label=${quick.title.split(' — ')[0]}
+                    ?disabled=${quick.needs > 0 && this.arrangeSelected < quick.needs}
+                    @click=${() => this._onQuick(quick.action)}
                   >
-                    ${lineShapeGlyph(shape)}<span>${label}</span>
-                  </button>`,
-                )}
-              </div>`
-            : nothing}
-        </span>
-        <span class="arrange">
-          <button
-            type="button"
-            class="line-shape"
-            data-action="order-menu"
-            title="Order — what is drawn above what: bring to front, bring forward, send backward, send to back"
-            aria-label="Order"
-            aria-haspopup="menu"
-            aria-expanded=${this.orderMenuOpen ? 'true' : 'false'}
-            ?disabled=${this.arrangeSelected === 0}
-            @click=${() => {
-              this.orderMenuOpen = !this.orderMenuOpen;
-              this.arrangeMenuOpen = false;
-              this.lineShapeMenuOpen = false;
-            }}
-          >
-            ${orderGlyph('front')}<span class="caret" aria-hidden="true">▾</span>
-          </button>
-          ${this.orderMenuOpen && this.arrangeSelected > 0
-            ? html`<div class="menu" role="menu" aria-label="Order">
-                ${DRAWING_ORDER_ACTIONS.map(
-                  ({ change, label, title }) => html`<button type="button" role="menuitem" data-order=${change} title=${title} @click=${() => this._onOrder(change)}>
-                    ${orderGlyph(change)}<span>${label}</span>
-                  </button>`,
-                )}
-              </div>`
-            : nothing}
-        </span>
+                    ${quick.glyph}
+                  </button>`;
+                  // Fit to text, with ▾ for the other ways to fit (Req 22.13).
+                  return quick.action === 'fit-text' ? this._fitButton(button) : button;
+                })}`,
+        )}
+        ${this._fold >= 3 ? nothing : this._lineMenus()}
         <button
           type="button"
           data-action="search"
@@ -640,31 +946,34 @@ export class CanvasToolbar extends LitElement {
           type="button"
           class="switch"
           data-switch="relationship-names"
-          title="Show relationships’ names on their lines"
+          title="Relationship names — show relationships’ names on their lines"
+          aria-label="Relationship names"
           aria-pressed=${this.relationshipNames ? 'true' : 'false'}
           @click=${() => this._onNamesClick()}
         >
-          Relationship names
+          ${SWITCH_GLYPHS.relationshipNames}
         </button>
         <button
           type="button"
           class="switch"
           data-switch="notation-only"
-          title="Draw every element and relationship as its notation does, leaving out the colours, fonts and lines set on it in the view"
+          title="Notation only — draw every element and relationship as its notation does, leaving out the colours, fonts and lines set on it in the view"
+          aria-label="Notation only"
           aria-pressed=${this.notationOnly ? 'true' : 'false'}
           @click=${() => this._onNotationOnlyClick()}
         >
-          Notation only
+          ${notationOnlyGlyph(this.notationOnly)}
         </button>
         <button
           type="button"
-          class="switch"
+          class="switch line-shape"
           data-switch="figures"
-          title="Groups, notes and shapes: drawing with no model element behind it"
+          title=${`Shapes — ${this.figuresOpen ? 'close' : 'open'} the row of groups, notes and shapes: drawing with no model element behind it`}
+          aria-label="Shapes"
           aria-expanded=${this.figuresOpen ? 'true' : 'false'}
           @click=${() => this._onFiguresClick()}
         >
-          Shapes ${this.figuresOpen ? '▾' : '▸'}
+          ${SWITCH_GLYPHS.shapes}<span class="caret" aria-hidden="true">${this.figuresOpen ? '▾' : '▸'}</span>
         </button>
       </div>
       ${this.figuresOpen

@@ -1,22 +1,30 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { N3TtlParser } from '@linked-archi/kernel/rdf-engine/ttl-parser.js';
-import { N3MetamodelLoader } from '@linked-archi/kernel/metamodel-manager/metamodel-loader.js';
-import { OxigraphElementManager } from '@linked-archi/kernel/model-manager/element-manager.js';
-import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
-import { OxigraphViewManager } from '@linked-archi/kernel/model-manager/view-manager.js';
-import { modelQuads } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
+import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
+import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
+import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
+import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
+import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { customPropertiesOf, customPropertyIri } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
   ARCHIMATE_NS,
   applyExchangeModel,
   exchangeRelationshipTypeIri,
   exchangeTypeIri,
+  exchangeViewpointIri,
+  exchangeViewpointName,
+  folderSlug,
   parseArchiMateExchange,
+  type ExchangeFolder,
 } from '../archimate-importer.js';
-import { DataFactory } from 'n3';
-import type { NamedNode } from '@rdfjs/types';
+import { DataFactory, Parser } from 'n3';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { NamedNode, Quad } from '@rdfjs/types';
 
 const nn = (v: string) => DataFactory.namedNode(v) as unknown as NamedNode;
 const AM3 = ARCHIMATE_NS;
@@ -32,7 +40,10 @@ const EXCHANGE = `<?xml version="1.0" encoding="UTF-8"?>
     <element identifier="id-web" xsi:type="ApplicationComponent">
       <name xml:lang="en">Web Shop</name>
       <documentation xml:lang="en">Customer-facing web front end.</documentation>
-      <properties><property propertyDefinitionRef="pd-owner"><value xml:lang="en">Team A</value></property></properties>
+      <properties>
+        <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Team A</value></property>
+        <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Team B</value></property>
+      </properties>
     </element>
     <element identifier="id-api" xsi:type="ApplicationComponent"><name xml:lang="en">Order API</name></element>
     <element identifier="id-cust" xsi:type="BusinessActor"><name xml:lang="en">Customer</name></element>
@@ -50,6 +61,7 @@ const EXCHANGE = `<?xml version="1.0" encoding="UTF-8"?>
   <views>
     <diagrams>
       <view identifier="id-v1" xsi:type="Diagram" viewpoint="Application Cooperation">
+        <properties><property propertyDefinitionRef="pd-owner"><value>Architecture</value></property></properties>
         <name xml:lang="en">Main</name>
         <node identifier="n-group" xsi:type="Container" x="10" y="10" w="400" h="300">
           <label xml:lang="en">Front end</label>
@@ -101,7 +113,11 @@ describe('parseArchiMateExchange', () => {
       'AndJunction',
       'SomethingProprietary',
     ]);
-    expect(model.elements[0].properties).toEqual([{ name: 'Owner', value: 'Team A' }]);
+    expect(model.elements[0].properties).toEqual([
+      { propertyId: 'pd-owner', name: 'Owner', value: 'Team A' },
+      { propertyId: 'pd-owner', name: 'Owner', value: 'Team B' },
+    ]);
+    expect(model.views[0].properties).toEqual([{ propertyId: 'pd-owner', name: 'Owner', value: 'Architecture' }]);
     expect(model.relationships[0]).toMatchObject({ id: 'id-r1', type: 'Serving', source: 'id-api', target: 'id-web' });
     const view = model.views[0];
     expect(view.viewpoint).toBe('Application Cooperation');
@@ -113,6 +129,31 @@ describe('parseArchiMateExchange', () => {
       ['n-note', 'Label', 'Remember the SLA'],
     ]);
     expect(view.connections[0].bendpoints).toEqual([{ x: 230, y: 150 }]);
+  });
+
+  it('reads a property as the ArchiMate converter reads it: its key, else its definition’s last name; its last value, trimmed', () => {
+    const model = parseArchiMateExchange(`<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+  <elements>
+    <element identifier="e" xsi:type="ApplicationComponent">
+      <properties>
+        <property propertyDefinitionRef="pd-cost"><value xml:lang="en">100</value><value xml:lang="de"> 100,00 </value></property>
+        <property key="Cost center">  4711  </property>
+        <property propertyDefinitionRef="pd-cost"><value>   </value></property>
+        <property propertyDefinitionRef="pd-none" value="x"/>
+      </properties>
+    </element>
+  </elements>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-cost"><name xml:lang="en">Cost</name><name xml:lang="de"> Kosten </name></propertyDefinition>
+  </propertyDefinitions>
+</model>`);
+    expect(model.elements[0]!.properties).toEqual([
+      { propertyId: 'pd-cost', name: 'Kosten', value: '100,00' },
+      { name: 'Cost center', value: '4711' },
+      { propertyId: 'pd-cost', name: 'Kosten' },
+      { propertyId: 'pd-none', value: 'x' },
+    ]);
   });
 
   it('rejects text that is not an exchange model', () => {
@@ -146,6 +187,284 @@ describe('parseArchiMateExchange', () => {
   });
 });
 
+const converterFixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
+
+/** The namespace `archimate-folders.trig` was converted into (`--base https://example.org/la/ --model-id folders`). */
+const FOLDERS_NS = 'https://example.org/la/model/folders/';
+
+/** `archimate-folders.xml` imported into a store of its own, as the converter's model: the proprietary type unknown. */
+function importFolders(): { store: OxigraphRdfStore; report: ReturnType<typeof applyExchangeModel> } {
+  const store = new OxigraphRdfStore();
+  const report = applyExchangeModel(parseArchiMateExchange(converterFixture('archimate-folders.xml')), {
+    store,
+    elements: new OxigraphElementManager(store),
+    relationships: new OxigraphRelationshipManager(store),
+    views: new OxigraphViewManager(store),
+    modelIri: `${FOLDERS_NS}model`,
+    modelNamespace: FOLDERS_NS,
+    knownClass: (iri) => !iri.endsWith('SomethingProprietary'),
+  });
+  return { store, report };
+}
+
+describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
+  /** Each folder as `[id, name, members, folders]`. */
+  const outline = (folders: readonly ExchangeFolder[] = []): unknown[] =>
+    folders.map((f) => [f.id, f.name, f.members, outline(f.folders)]);
+
+  it('reads each item with a label as a folder, nested, named by its first label, with what its items name in order', () => {
+    expect(outline(parseArchiMateExchange(converterFixture('archimate-folders.xml')).folders)).toEqual([
+      [
+        'business',
+        'Business',
+        ['id-service'],
+        [
+          ['business--actors-roles', 'Actors & Roles', ['id-actor', 'id-role', 'id-actor'], []],
+          ['business--processes', 'Processes', [], [['business--processes--checkout-2026', 'Checkout (2026)', ['id-process'], []]]],
+          ['business--empty', 'Empty', [], []],
+        ],
+      ],
+      ['application', 'Application', ['id-app', 'id-x', 'id-data'], []],
+      ['technology-physical', 'Technology & Physical', ['id-node'], []],
+      ['motivation', 'Motivation', ['id-goal'], []],
+      // Two folders of one name side by side: two here, one id.
+      ['other', 'Other', [], [['other--misc', 'Misc', ['id-data'], []], ['other--misc', 'Misc', ['id-goal'], []]]],
+      ['relations', 'Relations', ['id-r1', 'id-r2', 'id-r3'], [['relations--access', 'Access', ['id-r4'], []]]],
+      ['views', 'Views', ['id-v1'], [['views--detail-views', 'Detail views', ['id-v2'], []]]],
+      // The item with an empty label is no folder, nor is anything in it; the member at the top is in none.
+    ]);
+  });
+
+  it('reads ArchiMate 2.1’s `organization` and `identifierref`, and ignores what is inside an item that names something', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate" identifier="m">
+  <elements><element identifier="e1" xsi:type="BusinessActor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><label>A</label></element></elements>
+  <organization>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item identifierref=" e1 "><item><label>Not a folder</label></item></item>
+    </item>
+    <item><item><label>Inside an item with no label</label><item identifierref="e1"/></item></item>
+  </organization>
+</model>`;
+    expect(outline(parseArchiMateExchange(xml).folders)).toEqual([['business', 'Business', ['e1'], []]]);
+  });
+
+  it('has no folders for a file without them', () => {
+    expect(parseArchiMateExchange(EXCHANGE).folders).toBeUndefined();
+  });
+
+  it('names a folder as the converter does: in lower case, each run of anything but a–z and 0–9 a dash, none at an end', () => {
+    expect(folderSlug('Technology & Physical')).toBe('technology-physical');
+    expect(folderSlug('  Checkout (2026) ')).toBe('checkout-2026');
+    expect(folderSlug('Geschäft')).toBe('gesch-ft');
+    expect(folderSlug('--Views--')).toBe('views');
+    expect(folderSlug('Бизнес')).toBe('');
+  });
+});
+
+describe('applyExchangeModel and the file’s folders (AX-10)', () => {
+  const SCHEMA = NAMESPACES.schema;
+  const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+  /** A folder's entries as `position member`, the member after the namespace. */
+  const entriesOf = (store: OxigraphRdfStore, folder: string) =>
+    store
+      .getQuads(nn(FOLDERS_NS + folder), nn(SCHEMA + 'itemListElement'), null)
+      .map((q) => {
+        const entry = q.object as NamedNode;
+        const at = store.getQuads(entry, nn(SCHEMA + 'position'), null)[0]!.object;
+        const item = store.getQuads(entry, nn(SCHEMA + 'item'), null)[0]!.object.value;
+        expect(entry.value).toBe(folderEntryIri(FOLDERS_NS + folder, item));
+        expect((at as { datatype: { value: string } }).datatype.value).toBe(NAMESPACES.xsd + 'integer');
+        return `${at.value} ${item.slice(FOLDERS_NS.length)}`;
+      })
+      .sort();
+  const folderOf = (store: OxigraphRdfStore, member: string) =>
+    store.getQuads(nn(FOLDERS_NS + member), nn(IS_PART_OF), null).map((q) => q.object.value.slice(FOLDERS_NS.length));
+
+  it('writes each folder with its name and its path as plain text, in the folder it is in or the model', () => {
+    const { store, report } = importFolders();
+    try {
+      expect(report.folderCount).toBe(14);
+      const folder = nn(`${FOLDERS_NS}folder/business--processes--checkout-2026`);
+      const said = Object.fromEntries(
+        store.getQuads(folder, null, null).filter((q) => q.predicate.value !== SCHEMA + 'itemListElement').map((q) => [q.predicate.value, q.object]),
+      );
+      expect(Object.keys(said).sort()).toEqual(
+        [NAMESPACES.rdf + 'type', SCHEMA + 'name', NAMESPACES.skos + 'notation', IS_PART_OF].sort(),
+      );
+      expect(said[NAMESPACES.rdf + 'type']!.value).toBe(NAMESPACES.arch + 'Folder');
+      expect(said[SCHEMA + 'name']).toMatchObject({ termType: 'Literal', value: 'Checkout (2026)', language: '' });
+      expect(said[NAMESPACES.skos + 'notation']).toMatchObject({ value: 'business--processes--checkout-2026', language: '' });
+      expect(said[IS_PART_OF]!.value).toBe(`${FOLDERS_NS}folder/business--processes`);
+      expect(folderOf(store, 'folder/business')).toEqual(['model']);
+      // In the store's default graph, as all model data: the graph it is saved in is the model's (KD-24).
+      expect(store.getQuads(folder, null, null).every((q) => q.graph.termType === 'DefaultGraph')).toBe(true);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('lists what a folder holds from 1, its folders first, each once at its first place; nothing in an empty folder', () => {
+    const { store } = importFolders();
+    try {
+      expect(entriesOf(store, 'folder/business')).toEqual([
+        '1 folder/business--actors-roles',
+        '2 folder/business--processes',
+        '3 folder/business--empty',
+        '4 element/id-service',
+      ]);
+      expect(entriesOf(store, 'folder/business--actors-roles')).toEqual(['1 element/id-actor', '2 element/id-role']);
+      expect(entriesOf(store, 'folder/relations')).toEqual([
+        '1 folder/relations--access',
+        '2 relationship/id-r1',
+        '3 relationship/id-r2',
+        '4 relationship/id-r3',
+      ]);
+      expect(entriesOf(store, 'folder/views')).toEqual(['1 folder/views--detail-views', '2 view/id-v1']);
+      expect(entriesOf(store, 'folder/business--empty')).toEqual([]);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('puts each concept and view in the last folder that names it, listed in each; two folders named alike are one', () => {
+    const { store } = importFolders();
+    try {
+      expect(entriesOf(store, 'folder/application')).toContain('3 element/id-data');
+      expect(entriesOf(store, 'folder/other--misc')).toEqual(['1 element/id-data', '1 element/id-goal']);
+      expect(folderOf(store, 'element/id-data')).toEqual(['folder/other--misc']);
+      expect(folderOf(store, 'element/id-goal')).toEqual(['folder/other--misc']);
+      expect(store.getQuads(nn(`${FOLDERS_NS}folder/other--misc`), nn(SCHEMA + 'name'), null).map((q) => q.object.value)).toEqual(['Misc']);
+      expect(folderOf(store, 'relationship/id-r4')).toEqual(['folder/relations--access']);
+      expect(folderOf(store, 'view/id-v2')).toEqual(['folder/views--detail-views']);
+      // The member at the top of the file's folders is in the folder that names it, not at the top.
+      expect(folderOf(store, 'element/id-node')).toEqual(['folder/technology-physical']);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('lists nothing it did not import, and keeps the place of what it left out', () => {
+    const { store, report } = importFolders();
+    try {
+      expect(report.unrecognizedTypes).toEqual(['SomethingProprietary']);
+      expect(entriesOf(store, 'folder/application')).toEqual(['1 element/id-app', '3 element/id-data']);
+      expect(store.getQuads(nn(`${FOLDERS_NS}element/id-x`), null, null)).toEqual([]);
+      expect(store.getQuads(null, null, nn(`${FOLDERS_NS}element/id-x`))).toEqual([]);
+    } finally {
+      store.dispose();
+    }
+  });
+});
+
+describe('applyExchangeModel and the ArchiMate converter', () => {
+  it('gives an exchange file’s properties the pairs the converter gives them — the same IRIs, saying the same', async () => {
+    const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
+    const SCHEMA = NAMESPACES.schema;
+    // What says what, pair by pair: its concept, its IRI, its propertyID, name and value.
+    const pairsIn = (quads: readonly Quad[]) => {
+      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      return quads
+        .filter((q) => q.predicate.value === `${SCHEMA}additionalProperty`)
+        .map((q) => [q.subject.value, q.object.value, ...['propertyID', 'name', 'value'].map((p) => objectOf(q.object.value, SCHEMA + p))].join(' | '))
+        .sort();
+    };
+    const converted = pairsIn(new Parser({ format: 'application/trig' }).parse(fixture('archimate-payment-platform.trig')) as unknown as Quad[]);
+    expect(converted).toHaveLength(12);
+
+    const imported = new OxigraphRdfStore();
+    try {
+      applyExchangeModel(parseArchiMateExchange(fixture('archimate-payment-platform.xml')), {
+        store: imported,
+        elements: new OxigraphElementManager(imported),
+        relationships: new OxigraphRelationshipManager(imported),
+        views: new OxigraphViewManager(imported),
+        modelIri: 'https://example.org/la/model/payment-platform/model',
+        modelNamespace: 'https://example.org/la/model/payment-platform/',
+      });
+      expect(pairsIn(imported.getQuads(null, null, null))).toEqual(converted);
+    } finally {
+      imported.dispose();
+    }
+  });
+
+  it('writes an exchange file’s folders as the converter writes them — the same IRIs, saying the same (AX-10)', () => {
+    const RDF_TYPE = NAMESPACES.rdf + 'type';
+    const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+    // Every statement about a folder or one of its entries, and every concept's and view's place in a folder. The
+    // converter writes a position as an `xsd:int`, which la-gram's store, Oxigraph, reads as the `xsd:integer` it is,
+    // and which la-gram writes.
+    const foldersIn = (quads: readonly Quad[]) => {
+      const folders = new Set(quads.filter((q) => q.predicate.value === RDF_TYPE && q.object.value === NAMESPACES.arch + 'Folder').map((q) => q.subject.value));
+      const entries = new Set(
+        quads.filter((q) => folders.has(q.subject.value) && q.predicate.value === NAMESPACES.schema + 'itemListElement').map((q) => q.object.value),
+      );
+      const term = (t: Quad['object']) => {
+        if (t.termType !== 'Literal') return `<${t.value}>`;
+        const datatype = t.datatype.value === NAMESPACES.xsd + 'int' ? NAMESPACES.xsd + 'integer' : t.datatype.value;
+        return t.language ? `"${t.value}"@${t.language}` : `"${t.value}"^^<${datatype}>`;
+      };
+      return quads
+        .filter((q) => folders.has(q.subject.value) || entries.has(q.subject.value) || (q.predicate.value === IS_PART_OF && folders.has(q.object.value)))
+        .map((q) => `<${q.subject.value}> <${q.predicate.value}> ${term(q.object)}`)
+        .sort();
+    };
+    const converted = foldersIn(new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-folders.trig')) as unknown as Quad[]);
+    // 14 folders of 4 statements, 24 entries of 4, and 15 concepts and views in a folder.
+    expect(converted).toHaveLength(167);
+    // What la-gram leaves out: the element of a type the ontology lacks, which it does not import, and its entry.
+    const proprietary = `${FOLDERS_NS}element/id-x`;
+    const left = [`<${proprietary}>`, `<${folderEntryIri(`${FOLDERS_NS}folder/application`, proprietary)}>`];
+    const expected = converted.filter((line) => !left.some((iri) => line.includes(iri)));
+    expect(converted.length - expected.length).toBe(5);
+
+    const { store } = importFolders();
+    try {
+      expect(foldersIn(store.getQuads(null, null, null))).toEqual(expected);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('gives each connection the route the converter gives it — its ends placed alike (AX-5)', () => {
+    const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
+    const VIS = NAMESPACES['arch-vis'];
+    const RDF = NAMESPACES.rdf;
+    // Each line's route by its connection's id: its points in order.
+    const routesIn = (quads: readonly Quad[]) => {
+      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      const routes = new Map<string, string[]>();
+      for (const link of quads.filter((q) => q.predicate.value === RDF + 'type' && q.object.value === VIS + 'Link').map((q) => q.subject.value)) {
+        const points: string[] = [];
+        for (let cell = objectOf(link, VIS + 'points'); cell && cell !== RDF + 'nil'; cell = objectOf(cell, RDF + 'rest')) {
+          const point = objectOf(cell, RDF + 'first')!;
+          points.push(`${Number(objectOf(point, VIS + 'point-x'))},${Number(objectOf(point, VIS + 'point-y'))}`);
+        }
+        routes.set(link.slice(link.indexOf('#link-') + '#link-'.length), points);
+      }
+      return Object.fromEntries([...routes].sort(([a], [b]) => a.localeCompare(b)));
+    };
+    const converted = routesIn(new Parser({ format: 'application/trig' }).parse(fixture('archimate-line-ends.trig')) as unknown as Quad[]);
+    expect(converted['c-bend']).toEqual(['816,494', '468,494', '468,475']);
+
+    const imported = new OxigraphRdfStore();
+    try {
+      applyExchangeModel(parseArchiMateExchange(fixture('archimate-line-ends.xml')), {
+        store: imported,
+        elements: new OxigraphElementManager(imported),
+        relationships: new OxigraphRelationshipManager(imported),
+        views: new OxigraphViewManager(imported),
+        modelIri: 'https://example.org/la/model/line-ends/model',
+        modelNamespace: 'https://example.org/la/model/line-ends/',
+      });
+      expect(routesIn(imported.getQuads(null, null, null))).toEqual(converted);
+    } finally {
+      imported.dispose();
+    }
+  });
+});
+
 describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () => {
   let store: OxigraphRdfStore;
   beforeAll(async () => {
@@ -164,6 +483,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
       store.getQuads(nn(iri), nn(NAMESPACES.rdf + 'type'), nn(NAMESPACES.owl + 'Class')).length > 0;
 
     const report = applyExchangeModel(parseArchiMateExchange(EXCHANGE), {
+      store,
       elements,
       relationships,
       views,
@@ -187,7 +507,15 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     expect(q(web, NAMESPACES.rdf + 'type')).toEqual([AM3 + 'ApplicationComponent']);
     expect(q(web, NAMESPACES.skos + 'prefLabel')).toEqual(['Web Shop']);
     expect(q(web, NAMESPACES.skos + 'definition')).toEqual(['Customer-facing web front end.']);
-    expect(q(web, `${ns}property-owner`)).toEqual(['Team A']);
+    // Its properties: custom properties, as the ArchiMate converter writes them — two of one name, two values; and
+    // no property in the model's namespace (Req 13.7).
+    expect(customPropertiesOf(store, web)).toEqual([
+      { iri: customPropertyIri(web, 'Owner', 'Team A', 'pd-owner'), name: 'Owner', value: 'Team A', propertyId: 'pd-owner' },
+      { iri: customPropertyIri(web, 'Owner', 'Team B', 'pd-owner'), name: 'Owner', value: 'Team B', propertyId: 'pd-owner' },
+    ]);
+    expect(customPropertyIri(web, 'Owner', 'Team A', 'pd-owner')).toMatch(new RegExp(`^${ns}element/id-web/property/[0-9a-f]{20}$`));
+    expect(store.getQuads(nn(web)).some((x) => x.predicate.value.startsWith(`${ns}property`))).toBe(false);
+    expect(customPropertiesOf(store, `${ns}view/id-v1`).map((p) => [p.name, p.value])).toEqual([['Owner', 'Architecture']]);
     expect(q(`${ns}element/id-j`, NAMESPACES.rdf + 'type')).toEqual([AM3 + 'Junction_And']);
 
     // Qualified relationship + unqualified triple.
@@ -217,8 +545,17 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const apiNodes = views.getNodes(viewIri).filter((n) => n.elementIri === `${ns}element/id-api`);
     expect(apiNodes.map((n) => n.bounds.y).sort((a, b) => a - b)).toEqual([40, 200]);
     expect(apiNodes.find((n) => n.nodeIri === link.sourceNodeIri)?.bounds.y).toBe(40);
-    expect(link.waypoints).toHaveLength(3);
-    expect(link.waypoints[1]).toEqual({ x: 230, y: 150 });
+    // Its ends where its bend puts them (AX-3): the bend is below and beside both, so each end is a corner.
+    expect(link.waypoints).toEqual([
+      { x: 300, y: 95 },
+      { x: 230, y: 150 },
+      { x: 160, y: 95 },
+    ]);
+    // The note's line has no bends: straight across, through the middle of the heights the two share (AX-2).
+    expect(line.waypoints).toEqual([
+      { x: 500, y: 65 },
+      { x: 420, y: 65 },
+    ]);
 
     // Named as the ArchiMate converter names them (DD-41): every node and line in its view's IRI, by its id.
     expect(views.getNodes(viewIri).map((n) => n.nodeIri).sort()).toEqual(
@@ -264,6 +601,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/styled/';
     applyExchangeModel(parsed, {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -306,6 +644,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/nested/';
     applyExchangeModel(parseArchiMateExchange(NESTED), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -346,6 +685,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/ordered/';
     applyExchangeModel(parseArchiMateExchange(ORDERED), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -393,6 +733,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/references/';
     const report = applyExchangeModel(parseArchiMateExchange(REFERENCES), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -442,6 +783,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/twice/';
     const report = applyExchangeModel(parseArchiMateExchange(TWICE), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -483,6 +825,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/on-line/';
     const report = applyExchangeModel(parseArchiMateExchange(ON_LINE), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views,
@@ -498,9 +841,75 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
       targetElementIri: `${ns}relationship/id-flow`,
       targetNodeIri: flow.linkIri,
     });
-    // Clipped at the node it starts at; at the line, the route stops at its bend.
-    expect(carried.waypoints).toHaveLength(2);
-    expect(carried.waypoints[1]).toEqual({ x: 260, y: 120 });
+    // Its end at the node it starts at, straight up to its bend; at the line, the route stops at its bend.
+    expect(carried.waypoints).toEqual([
+      { x: 260, y: 200 },
+      { x: 260, y: 120 },
+    ]);
+    // The line it ends on has no bends: straight across between its two nodes.
+    expect(flow.waypoints).toEqual([
+      { x: 120, y: 27 },
+      { x: 400, y: 27 },
+    ]);
+  });
+
+  it('gives a line with no bends the ends its two nodes put it: straight where they share a range, corner to corner where not, none where they overlap', () => {
+    const STRAIGHT = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-m">
+  <name xml:lang="en">Straight</name>
+  <elements>
+    <element identifier="id-a" xsi:type="ApplicationComponent"><name xml:lang="en">A</name></element>
+    <element identifier="id-b" xsi:type="ApplicationComponent"><name xml:lang="en">B</name></element>
+    <element identifier="id-c" xsi:type="ApplicationComponent"><name xml:lang="en">C</name></element>
+    <element identifier="id-d" xsi:type="ApplicationComponent"><name xml:lang="en">D</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-ab" xsi:type="Serving" source="id-a" target="id-b"/>
+    <relationship identifier="id-ac" xsi:type="Serving" source="id-a" target="id-c"/>
+    <relationship identifier="id-ad" xsi:type="Serving" source="id-a" target="id-d"/>
+  </relationships>
+  <views><diagrams>
+    <view identifier="id-v" xsi:type="Diagram"><name xml:lang="en">Straight lines</name>
+      <node identifier="n-a" elementRef="id-a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+      <node identifier="n-b" elementRef="id-b" xsi:type="Element" x="0" y="200" w="120" h="55"/>
+      <node identifier="n-c" elementRef="id-c" xsi:type="Element" x="300" y="300" w="120" h="55"/>
+      <node identifier="n-g" xsi:type="Container" x="500" y="0" w="300" h="300">
+        <label xml:lang="en">Group</label>
+        <node identifier="n-d" elementRef="id-d" xsi:type="Element" x="550" y="50" w="120" h="55"/>
+      </node>
+      <connection identifier="c-ab" relationshipRef="id-ab" xsi:type="Relationship" source="n-a" target="n-b"/>
+      <connection identifier="c-ac" relationshipRef="id-ac" xsi:type="Relationship" source="n-a" target="n-c"/>
+      <connection identifier="c-ad" relationshipRef="id-ad" xsi:type="Relationship" source="n-a" target="n-d"/>
+      <connection identifier="c-gd" xsi:type="Line" source="n-g" target="n-d"/>
+    </view>
+  </diagrams></views>
+</model>`;
+    const views = new OxigraphViewManager(store);
+    const ns = 'https://example.org/archimate/straight/';
+    applyExchangeModel(parseArchiMateExchange(STRAIGHT), {
+      store,
+      elements: new OxigraphElementManager(store),
+      relationships: new OxigraphRelationshipManager(store),
+      views,
+      modelIri: `${ns}model`,
+      knownClass: () => true,
+    });
+    const viewIri = views.getViews().find((v) => v.label === 'Straight lines')!.iri;
+    const route = (id: string) => views.getLinks(viewIri).find((l) => l.linkIri.endsWith(`#link-${id}`))?.waypoints;
+    expect(route('c-ab')).toEqual([
+      { x: 60, y: 55 },
+      { x: 60, y: 200 },
+    ]);
+    expect(route('c-ac')).toEqual([
+      { x: 120, y: 55 },
+      { x: 300, y: 300 },
+    ]);
+    expect(route('c-ad')).toEqual([
+      { x: 120, y: 52 },
+      { x: 550, y: 52 },
+    ]);
+    // The group holds the element: no ends, and no route, as before.
+    expect(route('c-gd')).toEqual([]);
   });
 
   it('writes each kind of access and association as its class, with the shared predicate', () => {
@@ -508,6 +917,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     const knownClass = (iri: string) =>
       store.getQuads(nn(iri), nn(NAMESPACES.rdf + 'type'), nn(NAMESPACES.owl + 'Class')).length > 0;
     applyExchangeModel(parseArchiMateExchange(KINDS), {
+      store,
       elements: new OxigraphElementManager(store),
       relationships: new OxigraphRelationshipManager(store),
       views: new OxigraphViewManager(store),
@@ -525,5 +935,107 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     // The unqualified triples are the type's: am:accesses and am:associatedWith.
     expect(store.getQuads(nn(`${ns}element/id-p`), nn(AM3 + 'accesses'), nn(`${ns}element/id-o`))).toHaveLength(1);
     expect(store.getQuads(nn(`${ns}element/id-p`), nn(AM3 + 'associatedWith'), nn(`${ns}element/id-o`))).toHaveLength(1);
+  });
+});
+
+describe('applyExchangeModel: what the export writes is read back (AX-13)', () => {
+  let store: OxigraphRdfStore;
+  const ns = 'https://example.org/archimate/texts/';
+  beforeAll(async () => {
+    store = new OxigraphRdfStore();
+    await new N3MetamodelLoader(new N3TtlParser(), store).loadBundledMetamodel('archimate3');
+  }, 30_000);
+  afterAll(() => store.dispose());
+
+  /** `body` imported into a model of its own, its statements gone after. */
+  const imported = (body: string, head = '<name xml:lang="en">Shop</name>') => {
+    store.removeQuads(store.getQuads(null, null, null, DataFactory.defaultGraph() as unknown as NamedNode));
+    const views = new OxigraphViewManager(store);
+    applyExchangeModel(
+      parseArchiMateExchange(`<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          ${head}${body}</model>`),
+      {
+        store,
+        elements: new OxigraphElementManager(store),
+        relationships: new OxigraphRelationshipManager(store),
+        views,
+        modelIri: `${ns}model`,
+        modelNamespace: ns,
+      },
+    );
+    return views;
+  };
+  /** A subject's texts of a predicate, as `value@lang`, sorted. */
+  const texts = (iri: string, predicate: string) =>
+    store
+      .getQuads(nn(iri), nn(predicate), null, DataFactory.defaultGraph() as unknown as NamedNode)
+      .map((q) => `${q.object.value}@${(q.object as { language?: string }).language ?? ''}`)
+      .sort();
+  const LABEL = NAMESPACES.skos + 'prefLabel';
+  const DEFINITION = NAMESPACES.skos + 'definition';
+
+  it('writes each name and each documentation in its own language — the first of each — on a concept, a relationship, a view and the model', () => {
+    imported(
+      `<elements><element identifier="a" xsi:type="BusinessActor">
+          <name xml:lang="en">Customer</name><name xml:lang="de">Kunde</name><name xml:lang="de">Käufer</name><name>Client</name>
+          <documentation xml:lang="de">Wer kauft.</documentation><documentation xml:lang="en">Who buys.</documentation>
+        </element>
+        <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Buyer</name></element></elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="Assignment">
+        <name xml:lang="fr">assigné</name><documentation xml:lang="fr">Toujours.</documentation></relationship></relationships>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name xml:lang="en">Main</name><name xml:lang="de">Haupt</name>
+        <documentation xml:lang="en">At a glance.</documentation></view></diagrams></views>`,
+      '<name xml:lang="en">Shop</name><name xml:lang="de">Laden</name><documentation xml:lang="en">A web shop.</documentation>',
+    );
+    // A name with no language is in the model's name's, English here: one is there already.
+    expect(texts(`${ns}element/a`, LABEL)).toEqual(['Customer@en', 'Kunde@de']);
+    expect(texts(`${ns}element/a`, DEFINITION)).toEqual(['Wer kauft.@de', 'Who buys.@en']);
+    expect([texts(`${ns}relationship/r`, LABEL), texts(`${ns}relationship/r`, DEFINITION)]).toEqual([['assigné@fr'], ['Toujours.@fr']]);
+    expect([texts(`${ns}view/v`, LABEL), texts(`${ns}view/v`, DEFINITION)]).toEqual([['Haupt@de', 'Main@en'], ['At a glance.@en']]);
+    expect([texts(`${ns}model`, LABEL), texts(`${ns}model`, DEFINITION)]).toEqual([['Laden@de', 'Shop@en'], ['A web shop.@en']]);
+  });
+
+  it('writes the model’s own properties as its custom properties', () => {
+    imported(
+      `<properties><property propertyDefinitionRef="pd-o"><value>Architecture</value></property></properties>
+       <propertyDefinitions><propertyDefinition identifier="pd-o" type="string"><name>Owner</name></propertyDefinition></propertyDefinitions>`,
+    );
+    expect(customPropertiesOf(store, `${ns}model`).map((p) => [p.propertyId, p.name, p.value])).toEqual([['pd-o', 'Owner', 'Architecture']]);
+  });
+
+  it('gives a line standing for no relationship its <label> as what it says', () => {
+    const views = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+        <node identifier="na" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+        <node identifier="note" xsi:type="Label" x="300" y="0" w="120" h="55"><label>Why</label></node>
+        <connection identifier="c" xsi:type="Line" source="note" target="na"><label xml:lang="en"> see this </label></connection>
+      </view></diagrams></views>`);
+    expect(views.getLinks(`${ns}view/v`).map((l) => [l.connector, l.text])).toEqual([[true, 'see this']]);
+  });
+
+  it('reads a relationship type spelt with Relationship after it, as ArchiMate 2.1’s files and the converter do', () => {
+    const rel = (type: string, accessType?: string) => ({ id: 'r', type, source: 'a', target: 'b', properties: [], ...(accessType ? { accessType } : {}) });
+    expect(exchangeRelationshipTypeIri(rel('ServingRelationship'))).toBe(AM3 + 'Serving');
+    expect(exchangeRelationshipTypeIri(rel('AccessRelationship', 'Read'))).toBe(AM3 + 'ReadAccess');
+    expect(exchangeRelationshipTypeIri(rel('Serving'))).toBe(AM3 + 'Serving');
+    imported(`<elements><element identifier="a" xsi:type="ApplicationComponent"><name>A</name></element>
+        <element identifier="b" xsi:type="ApplicationComponent"><name>B</name></element></elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="FlowRelationship"/></relationships>`);
+    expect(store.getQuads(nn(`${ns}relationship/r`), nn(NAMESPACES.rdf + 'type')).map((q) => q.object.value)).toEqual([AM3 + 'Flow']);
+  });
+
+  it('resolves the format’s viewpoint names as the converter does: ArchiMate 3.2’s viewpoint of that name, or none', () => {
+    const VP = 'https://meta.linked.archi/archimate3/viewpoints#';
+    expect(exchangeViewpointIri('Application Cooperation')).toBe(`${VP}ApplicationCooperationViewpoint`);
+    expect(exchangeViewpointIri('Implementation and Deployment')).toBe(`${VP}ImplementationAndDeploymentViewpoint`);
+    expect(exchangeViewpointIri('layered viewpoint')).toBe(`${VP}LayeredViewpoint`);
+    // ArchiMate 2.1's, and 3.0's that 3.2 has no longer.
+    expect([exchangeViewpointIri('Introductory'), exchangeViewpointIri('Principles'), exchangeViewpointIri('')]).toEqual([undefined, undefined, undefined]);
+    // And back, for the export: the format's name of each, none for another catalogue's.
+    expect(exchangeViewpointName(`${VP}ImplementationAndDeploymentViewpoint`)).toBe('Implementation and Deployment');
+    expect(exchangeViewpointName('https://meta.linked.archi/archimate4/viewpoints#LayeredViewpoint')).toBeUndefined();
+    const views = imported(`<views><diagrams><view identifier="v" xsi:type="Diagram" viewpoint="Layered"><name>V</name></view></diagrams></views>`);
+    expect(views.getView(`${ns}view/v`)!.viewpointIri).toBe(`${VP}LayeredViewpoint`);
   });
 });

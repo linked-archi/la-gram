@@ -72,7 +72,7 @@ export function init(what: string, cwd = process.cwd(), templates = templatesRoo
     git(['config', `merge.${DRIVER}.driver`, `${DRIVER} merge %O %A %B %P`], top);
     return [
       lines.length > 0 ? `Added ${lines.length} line${lines.length === 1 ? '' : 's'} to .gitattributes: commit it.` : '.gitattributes routes the model files already.',
-      `Defined the ${DRIVER} merge driver in this clone's Git configuration; each clone runs \`${DRIVER} init merge-driver\` once (with ${DRIVER} installed: npm install --global @linked-archi/la-gram-git).`,
+      `Defined the ${DRIVER} merge driver in this clone's Git configuration; each clone runs \`${DRIVER} init merge-driver\` once (with ${DRIVER} installed: npm install --global @linked.archi/la-gram-git).`,
     ];
   }
   throw new Error(`init takes github, gitlab or merge-driver, not "${what}".`);

@@ -30,7 +30,7 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
-import { MODEL_FORMATS, type ModelFormat, type SerializationProfile } from '@linked-archi/kernel/import-export/model-io.js';
+import { MODEL_FORMATS, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
 import { HIGHLIGHT_LIMIT, highlightRdf } from './rdf-highlight.js';
 import { findMatches, rangesOf, textIndexOf } from './text-search.js';
 import type { FindBar, FindQueryDetail, FindStepDetail } from './find-bar.js';
@@ -132,18 +132,43 @@ export class RdfPanel extends LitElement {
       font-size: 13px;
       background: #fff;
     }
+    /* The title and the window's buttons hold the first row, at its ends; the controls between them
+       wrap onto further rows when the panel is narrower than they are, rather than run past its edge
+       and take ⤢ and × out of sight. Every control is one row high, so a wrapped row lines up. */
     .header {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       gap: 6px;
       padding: 6px 8px 6px 12px;
       border-bottom: 1px solid #e0e0e0;
       white-space: nowrap;
       min-width: 0;
+      --row: 24px;
+    }
+    .title,
+    .window {
+      display: flex;
+      align-items: center;
+      flex: none;
+      height: var(--row);
     }
     .title {
       font-weight: 600;
-      margin-right: auto;
+    }
+    .controls {
+      display: flex;
+      flex: 1 1 0;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 4px 6px;
+      min-width: 0;
+    }
+    .header select,
+    .header button,
+    .header label {
+      box-sizing: border-box;
+      height: var(--row);
     }
     select,
     button {
@@ -155,7 +180,7 @@ export class RdfPanel extends LitElement {
       border: 1px solid #dadce0;
       border-radius: 4px;
       background: #fff;
-      /* Shrinks first when the panel is narrow, so the buttons never wrap. */
+      /* Shrinks when it alone is wider than the row. */
       min-width: 70px;
       max-width: 120px;
       flex: 0 1 auto;
@@ -584,70 +609,74 @@ export class RdfPanel extends LitElement {
     return html`
       <div class="header">
         <span class="title">RDF</span>
-        <select
-          class="format"
-          aria-label="RDF format"
-          @change=${(e: Event) => {
-            this._format = (e.target as HTMLSelectElement).value as ModelFormat;
-            this.refresh();
-          }}
-        >
-          ${MODEL_FORMATS.map(
-            (f) => html`<option value=${f.id} ?selected=${f.id === this._format}>${f.label}</option>`,
-          )}
-        </select>
-        <label class="geometry" title="Include diagram geometry (arch-vis nodes, links, routes)">
-          <input
-            type="checkbox"
-            .checked=${this._geometry}
+        <div class="controls">
+          <select
+            class="format"
+            aria-label="RDF format"
             @change=${(e: Event) => {
-              this._geometry = (e.target as HTMLInputElement).checked;
+              this._format = (e.target as HTMLSelectElement).value as ModelFormat;
               this.refresh();
             }}
-          />
-          geometry
-        </label>
-        <label class="geometry provenance" title="Include provenance: who changed what and when (prov:), a converter's run">
-          <input
-            type="checkbox"
-            .checked=${this._provenance}
-            @change=${(e: Event) => {
-              this._provenance = (e.target as HTMLInputElement).checked;
-              this.refresh();
+          >
+            ${MODEL_FORMATS.map(
+              (f) => html`<option value=${f.id} ?selected=${f.id === this._format}>${f.label}</option>`,
+            )}
+          </select>
+          <label class="geometry" title="Include diagram geometry (arch-vis nodes, links, routes)">
+            <input
+              type="checkbox"
+              .checked=${this._geometry}
+              @change=${(e: Event) => {
+                this._geometry = (e.target as HTMLInputElement).checked;
+                this.refresh();
+              }}
+            />
+            geometry
+          </label>
+          <label class="geometry provenance" title="Include provenance: who changed what and when (prov:), a converter's run">
+            <input
+              type="checkbox"
+              .checked=${this._provenance}
+              @change=${(e: Event) => {
+                this._provenance = (e.target as HTMLInputElement).checked;
+                this.refresh();
+              }}
+            />
+            provenance
+          </label>
+          <button
+            class="search"
+            data-action="search"
+            title="Search the text (Ctrl+F, ⌘F on a Mac)"
+            aria-label="Search the text"
+            aria-pressed=${this._searchOpen ? 'true' : 'false'}
+            @click=${() => (this._searchOpen ? this.closeSearch() : void this.openSearch())}
+          >
+            🔍
+          </button>
+          <button title="Copy to the clipboard" @click=${() => this._copy()}>${this._copied ? 'Copied' : 'Copy'}</button>
+          <button
+            title="Download this file"
+            @click=${() => {
+              const { format, profile, provenance, scope, selectedIris } = this._request();
+              this._emit<RdfDownloadDetail>('rdf-download', { format, profile, provenance, scope, selectedIris });
             }}
-          />
-          provenance
-        </label>
-        <button
-          class="search"
-          data-action="search"
-          title="Search the text (Ctrl+F, ⌘F on a Mac)"
-          aria-label="Search the text"
-          aria-pressed=${this._searchOpen ? 'true' : 'false'}
-          @click=${() => (this._searchOpen ? this.closeSearch() : void this.openSearch())}
-        >
-          🔍
-        </button>
-        <button title="Copy to the clipboard" @click=${() => this._copy()}>${this._copied ? 'Copied' : 'Copy'}</button>
-        <button
-          title="Download this file"
-          @click=${() => {
-            const { format, profile, provenance, scope, selectedIris } = this._request();
-            this._emit<RdfDownloadDetail>('rdf-download', { format, profile, provenance, scope, selectedIris });
-          }}
-        >
-          Download
-        </button>
-        <button
-          class="maximize"
-          title=${this.maximized ? 'Restore the panel (Esc)' : 'Maximize the panel over the workspace'}
-          aria-label=${this.maximized ? 'Restore the panel' : 'Maximize the panel'}
-          aria-pressed=${this.maximized ? 'true' : 'false'}
-          @click=${() => this._emit('rdf-maximize-toggle', {})}
-        >
-          ${this.maximized ? '⤡' : '⤢'}
-        </button>
-        <button class="close" title="Hide the RDF panel" @click=${() => this._emit('rdf-close', {})}>×</button>
+          >
+            Download
+          </button>
+        </div>
+        <div class="window">
+          <button
+            class="maximize"
+            title=${this.maximized ? 'Restore the panel (Esc)' : 'Maximize the panel over the workspace'}
+            aria-label=${this.maximized ? 'Restore the panel' : 'Maximize the panel'}
+            aria-pressed=${this.maximized ? 'true' : 'false'}
+            @click=${() => this._emit('rdf-maximize-toggle', {})}
+          >
+            ${this.maximized ? '⤡' : '⤢'}
+          </button>
+          <button class="close" title="Hide the RDF panel" @click=${() => this._emit('rdf-close', {})}>×</button>
+        </div>
       </div>
       <div class="stats">
             <select

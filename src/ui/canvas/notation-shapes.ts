@@ -31,8 +31,8 @@ import type {
   RelationshipVisualStyle,
   ShapeType,
   VisualStyle,
-} from '@linked-archi/kernel/metamodel-manager/notation.js';
-import type { PaletteDefinition } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/notation.js';
+import type { PaletteDefinition } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 
 export const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -66,7 +66,11 @@ export const NOTATION_DEFAULTS = {
   cornerRadius: 10,
   /** Height reserved under an `IconCentric` icon for its label. */
   iconCentricLabelBand: 16,
-  /** Maximum label lines before the rest is dropped. */
+  /**
+   * The fewest lines a name inside its shape is given before the rest is left out: a taller shape gives it as many
+   * as it holds (`labelLayout`). Where the shape's height gives no room — a name under its shape or its icon, a
+   * relationship's — the most.
+   */
   maxLabelLines: 3,
 } as const;
 
@@ -658,17 +662,31 @@ export interface LabelLayout {
   /** Baseline y of the first line. */
   y: number;
   lineHeight: number;
+  /** Some of the text was left out — more lines than the area holds — and the last line ends in "…". */
+  truncated: boolean;
 }
 
+/** A text's lines, wrapped to a width, and whether some was left out to keep to the most lines. */
+export interface WrappedText {
+  lines: string[];
+  /** Some of the text was left out: the last line ends in "…". */
+  truncated: boolean;
+}
+
+/** What ends a line after which text was left out. */
+export const ELLIPSIS = '…';
+
 /**
- * Split a label into lines that plausibly fit `availableWidth`.
+ * Split a label into lines that plausibly fit `availableWidth`, on at most `maxLines`.
  *
  * Uses a fixed 0.55em-per-character estimate rather than measuring, so the
  * result is deterministic. Words longer than a line are hard-broken. Given a
  * `font` of its own — a placement's own font name or style, a CSS `font` — the
  * lines are measured in it where the browser can measure (jsdom cannot, and
  * keeps the estimate): an estimate made for la-gram's font would wrap a wide
- * or bold one too late and a narrow one too early.
+ * or bold one too late and a narrow one too early. Text past the last line is
+ * left out, and the last line ends in "…" (the line made shorter where the "…"
+ * would not fit), so a name cut short is seen to be.
  */
 export function wrapLabel(
   label: string,
@@ -677,24 +695,50 @@ export function wrapLabel(
   maxLines: number = NOTATION_DEFAULTS.maxLabelLines,
   font?: string,
 ): string[] {
+  return wrapLines(label, availableWidth, fontSize, maxLines, font).lines;
+}
+
+/** {@link wrapLabel}'s lines, and whether some of the text was left out. */
+export function wrapLines(
+  label: string,
+  availableWidth: number,
+  fontSize: number = NOTATION_DEFAULTS.fontSize,
+  maxLines: number = NOTATION_DEFAULTS.maxLabelLines,
+  font?: string,
+): WrappedText {
+  const all = allLines(label, availableWidth, fontSize, font);
+  if (all.length <= maxLines) return { lines: all, truncated: false };
+  const lines = all.slice(0, Math.max(0, maxLines));
+  if (lines.length > 0) lines[lines.length - 1] = withEllipsis(lines[lines.length - 1]!, availableWidth, fontSize, font);
+  return { lines, truncated: true };
+}
+
+/** Every line of a label wrapped to a width — no limit on how many. */
+function allLines(label: string, width: number, fontSize: number, font: string | undefined): string[] {
   // A label of several lines — what a label expression says — each wrapped on its own.
-  if (label.includes('\n')) {
-    const lines: string[] = [];
-    for (const paragraph of label.split('\n')) {
-      if (lines.length >= maxLines) break;
-      lines.push(...wrapLabel(paragraph, availableWidth, fontSize, maxLines - lines.length, font));
-    }
-    return lines;
-  }
+  if (label.includes('\n')) return label.split('\n').flatMap((paragraph) => allLines(paragraph, width, fontSize, font));
   const text = label.trim();
   if (text === '') return [];
-  if (font) {
-    if (textMeasure === undefined) textMeasure = canvasTextMeasure();
-    if (textMeasure) return wrapMeasured(text, availableWidth, maxLines, (line) => textMeasure!(line, font));
-  }
+  const measure = measureIn(font);
+  return measure ? wrapMeasured(text, width, measure) : wrapEstimated(text, width, fontSize);
+}
 
-  const perChar = fontSize * 0.55;
-  const budget = Math.max(3, Math.floor(availableWidth / perChar));
+/** How wide a line is in `font`, measured — none where nothing measures, or the font is la-gram's (the estimate). */
+function measureIn(font: string | undefined): ((line: string) => number) | undefined {
+  if (!font) return undefined;
+  if (textMeasure === undefined) textMeasure = canvasTextMeasure();
+  const measure = textMeasure;
+  return measure ? (line) => measure(line, font) : undefined;
+}
+
+/** How many characters a line holds by the estimate (0.55em a character). */
+function characterBudget(width: number, fontSize: number): number {
+  return Math.max(3, Math.floor(width / (fontSize * 0.55)));
+}
+
+/** {@link wrapLabel} by the estimate: greedy, a word longer than a line hard-broken. */
+function wrapEstimated(text: string, width: number, fontSize: number): string[] {
+  const budget = characterBudget(width, fontSize);
   if (text.length <= budget) return [text];
 
   const lines: string[] = [];
@@ -710,7 +754,6 @@ export function wrapLabel(
       }
       lines.push(remaining.slice(0, budget));
       remaining = remaining.slice(budget);
-      if (lines.length >= maxLines) return lines.slice(0, maxLines);
     }
     const candidate = current === '' ? remaining : `${current} ${remaining}`;
     if (candidate.length <= budget) {
@@ -718,16 +761,15 @@ export function wrapLabel(
     } else {
       lines.push(current);
       current = remaining;
-      if (lines.length >= maxLines) return lines.slice(0, maxLines);
     }
   }
 
   if (current !== '') lines.push(current);
-  return lines.slice(0, maxLines);
+  return lines;
 }
 
 /** {@link wrapLabel} by measured widths: greedy, a word wider than a line broken where it no longer fits. */
-function wrapMeasured(text: string, width: number, maxLines: number, measure: (line: string) => number): string[] {
+function wrapMeasured(text: string, width: number, measure: (line: string) => number): string[] {
   const lines: string[] = [];
   let current = '';
   const fits = (line: string) => measure(line) <= width;
@@ -739,7 +781,6 @@ function wrapMeasured(text: string, width: number, maxLines: number, measure: (l
     }
     if (current !== '') {
       lines.push(current);
-      if (lines.length >= maxLines) return lines;
       current = '';
     }
     // A word wider than a line, broken where it stops fitting — at least a character a line.
@@ -748,13 +789,21 @@ function wrapMeasured(text: string, width: number, maxLines: number, measure: (l
       let cut = 1;
       while (cut < remaining.length && fits(remaining.slice(0, cut + 1))) cut += 1;
       lines.push(remaining.slice(0, cut));
-      if (lines.length >= maxLines) return lines;
       remaining = remaining.slice(cut);
     }
     current = remaining;
   }
   if (current !== '') lines.push(current);
-  return lines.slice(0, maxLines);
+  return lines;
+}
+
+/** A line with "…" after it, made shorter — by whole characters — until the two fit the width. */
+function withEllipsis(line: string, width: number, fontSize: number, font: string | undefined): string {
+  const measure = measureIn(font);
+  const fits = measure ? (text: string) => measure(text) <= width : (text: string) => text.length <= characterBudget(width, fontSize);
+  const characters = Array.from(line);
+  while (characters.length > 0 && !fits(`${characters.join('')}${ELLIPSIS}`)) characters.pop();
+  return `${characters.join('').trimEnd()}${ELLIPSIS}`;
 }
 
 /** How wide a line of text is drawn, measured; `undefined` where nothing can measure it. */
@@ -801,11 +850,36 @@ export function labelFitsInside(
 }
 
 /**
+ * How many lines of a name a shape's label area `height` tall holds: as many as
+ * fit inside its padding — below a `Center` badge, above a `BottomCenter` one —
+ * and never fewer than {@link NOTATION_DEFAULTS.maxLabelLines}, so a shape of
+ * its default height draws its name as it always has and a taller one more of it.
+ */
+export function labelLinesHeld(
+  height: number,
+  fontSize: number = NOTATION_DEFAULTS.fontSize,
+  badgePlacement?: IconPlacement,
+): number {
+  const lineHeight = round(fontSize * 1.2);
+  const pad = NOTATION_DEFAULTS.badgePadding;
+  const badge = NOTATION_DEFAULTS.badgeSize;
+  const room =
+    badgePlacement === 'Center'
+      ? (height - badge) / 2 - pad
+      : badgePlacement === 'BottomCenter'
+        ? height - badge - 3 * pad
+        : height - 2 * pad;
+  return Math.max(NOTATION_DEFAULTS.maxLabelLines, Math.floor(room / lineHeight));
+}
+
+/**
  * Vertical band the label occupies, given the badge that shares the shape.
  *
  * `ShapeWithBadge` centres the label, except where the badge would sit on top
  * of it: a `Center` badge pushes the label to the lower half, a `BottomCenter`
- * badge pushes it to the upper half. `ShapeOnly` always centres.
+ * badge pushes it to the upper half. `ShapeOnly` always centres. Inside the
+ * shape, the label has as many lines as the height holds ({@link labelLinesHeld});
+ * under it or under its icon, {@link NOTATION_DEFAULTS.maxLabelLines}.
  */
 export function labelLayout(
   label: string,
@@ -822,7 +896,7 @@ export function labelLayout(
     below?: boolean;
     /** Under the shape, outside it — for a shape too small to hold its name. */
     outside?: boolean;
-    /** At most this many lines; {@link NOTATION_DEFAULTS.maxLabelLines} when absent. */
+    /** At most this many lines; as many as the height holds when absent ({@link labelLinesHeld}). */
     maxLines?: number;
     /** Across the shape (`arch-vis:textAlignment`): centred when absent. Inside it only. */
     align?: 'left' | 'center' | 'right';
@@ -856,12 +930,15 @@ export function labelLayout(
     : options.badgePlacement
       ? Math.max(w - NOTATION_DEFAULTS.badgeSize - 2 * pad, w * 0.5)
       : Math.max(w - 2 * pad, w * 0.5);
-  const lines = wrapLabel(label, available, fontSize, options.maxLines, options.font);
+  const maxLines =
+    options.maxLines ??
+    (options.outside || options.below ? NOTATION_DEFAULTS.maxLabelLines : labelLinesHeld(h, fontSize, options.badgePlacement));
+  const { lines, truncated } = wrapLines(label, available, fontSize, maxLines, options.font);
   const block = lines.length * lineHeight;
 
   if (options.outside) {
     // First baseline just under the shape's bottom edge.
-    return { lines, x: round(w / 2), y: round(h + NOTATION_DEFAULTS.badgePadding + fontSize * 0.85), lineHeight };
+    return { lines, x: round(w / 2), y: round(h + NOTATION_DEFAULTS.badgePadding + fontSize * 0.85), lineHeight, truncated };
   }
 
   let centreY: number;
@@ -884,9 +961,9 @@ export function labelLayout(
   // down by the ascent of one line.
   const y = round(centreY - block / 2 + fontSize * 0.85);
   // Aligned, the lines start — or end — at the edge of the band they were wrapped to.
-  if (aligned && options.align === 'left') return { lines, x: round(band.left), y, lineHeight, anchor: 'start' };
-  if (aligned && options.align === 'right') return { lines, x: round(band.right), y, lineHeight, anchor: 'end' };
-  return { lines, x: round(w / 2), y, lineHeight };
+  if (aligned && options.align === 'left') return { lines, x: round(band.left), y, lineHeight, anchor: 'start', truncated };
+  if (aligned && options.align === 'right') return { lines, x: round(band.right), y, lineHeight, anchor: 'end', truncated };
+  return { lines, x: round(w / 2), y, lineHeight, truncated };
 }
 
 // ---------------------------------------------------------------------------
@@ -895,6 +972,19 @@ export function labelLayout(
 
 /** Values that can be used directly as an `<image href>`. */
 const DIRECT_HREF_PREFIXES = ['https://', 'http://', 'data:', '/', './', '../'];
+
+/** The uploaded image an icon IRI stands for, as a `data:` URL (Req 1.17); set by `mountUi`. */
+let uploadedIcon: ((iri: string) => string | null) | null = null;
+
+/**
+ * Draw icons from uploaded images first (Req 1.17, `.agents/tasks/local-asset-upload/` LU-DD-5): an icon IRI of an
+ * uploaded notation resolves nowhere, and its image came with the upload. Every icon is drawn through
+ * {@link iconHref} — canvas, palette, menus, tree — so this one hook reaches them all, and an export inlines the
+ * `data:` URL as it stands.
+ */
+export function setUploadedIcons(resolve: ((iri: string) => string | null) | null): void {
+  uploadedIcon = resolve;
+}
 
 /**
  * Turn an `arch-vis:iconSymbol` value into an `<image href>`, or `null` when it
@@ -916,6 +1006,9 @@ export function iconHref(
 ): string | null {
   const value = iconSymbol?.trim();
   if (!value) return null;
+
+  const uploaded = uploadedIcon?.(value);
+  if (uploaded) return uploaded;
 
   if (DIRECT_HREF_PREFIXES.some((prefix) => value.startsWith(prefix))) return value;
 

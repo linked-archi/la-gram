@@ -8,17 +8,19 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { DEFAULT_OFFERED_METAMODELS } from '../offered-metamodels.js';
 import { DataFactory } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
 import { createApp, type App } from '../app.js';
 import { modelTitle, mountUi, VIOLATION_MARKER, type MountedUi } from '../ui/mount-ui.js';
 import type { DetailBlock, DetailsOptions, Dialogs, FormField, FormOptions, FormValues } from '../ui/dialogs.js';
 import type { NamedPicker } from '../ui/panels/named-picker.js';
-import { labelOf, modelQuads, readModelContents } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { labelOf, modelQuads, readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
+import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
 
 installJsdomSvgSupport();
 
@@ -330,6 +332,8 @@ describe('the workbench', () => {
       ['properties', 'Properties', 'false'],
       ['analysis', 'Analysis', 'false'],
       ['views', 'Appears in views', 'false'],
+      // Its own pictures by presentation, picked in the tree too (no placement's look).
+      ['image', 'Image', 'false'],
     ]);
     expect(root.querySelector('.pane')!.getAttribute('data-tab')).toBe('info');
     expect(root.querySelector('.pane .id-row')).not.toBeNull();
@@ -343,8 +347,13 @@ describe('the workbench', () => {
     expect(stored.get('la-gram:property-panel-tab')).toBe('views');
     expect(document.createElement('property-panel').activeTab).toBe('views');
 
-    // Up / Down move between the tabs.
+    // Up / Down move between the tabs, from the last back to the first.
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="views"]')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    );
+    await ui.propertyPanel.updateComplete;
+    expect(ui.propertyPanel.activeTab).toBe('image');
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="image"]')!.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
     );
     await ui.propertyPanel.updateComplete;
@@ -827,6 +836,14 @@ describe('the workbench', () => {
     await panel.updateComplete;
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="info"]')!.click();
     await panel.updateComplete;
+    // Folded at first, saying how many are set; opened, it stays open from one element to the next.
+    const namesFold = () => root.querySelector<HTMLDetailsElement>('.presentation-fold[data-fold="names"]')!;
+    expect(namesFold().open).toBe(false);
+    expect(namesFold().querySelector('summary')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Names by presentation 0 of 5 set');
+    namesFold().open = true;
+    namesFold().dispatchEvent(new Event('toggle'));
+    await panel.updateComplete;
+    expect(namesFold().open).toBe(true);
     // Every audience the metamodel names, one field each.
     const rows = () => [...root.querySelectorAll('.context-name')];
     expect(rows().map((r) => r.querySelector('.context-label')!.textContent!.trim()).sort()).toEqual([
@@ -845,6 +862,8 @@ describe('the workbench', () => {
     expect(xl).toHaveLength(1);
     expect(store.getQuads(xl[0]!.object as never, DataFactory.namedNode(SKOSXL + 'literalForm') as never)[0]?.object.value).toBe('pgw-svc');
     expect(labelOf(store, a)).toBe('Payment gateway');
+    await panel.updateComplete;
+    expect(namesFold().querySelector('.fold-count')!.textContent).toBe('1 of 5 set');
     // Its own name until developers are chosen; then theirs.
     expect(drawnLines()).toEqual(['Payment gateway']);
     app.setPresentationContext(`${PC}DeveloperContext`);
@@ -955,11 +974,17 @@ describe('the workbench', () => {
     app.setPresentationContext(EXECUTIVE);
     expect(inside()).toBe(FOR_EXECUTIVES);
 
-    // An element's own picture for executives (Pictures by presentation), drawn as its figure there.
+    // An element's own picture for executives (Pictures by presentation, folded at the foot of the Image tab, not in
+    // its information), drawn as its figure there.
     ui.diagramCanvas.selectIris([a]);
     await panel.updateComplete;
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="info"]')!.click();
     await panel.updateComplete;
+    expect(root.querySelector('.context-picture')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="image"]')!.click();
+    await panel.updateComplete;
+    const picturesFold = root.querySelector<HTMLDetailsElement>('.presentation-fold[data-fold="pictures"]')!;
+    expect([picturesFold.open, root.querySelector('.image-tab ~ .context-pictures') !== null]).toEqual([false, true]);
     expect([...root.querySelectorAll('.context-picture')].map((r) => r.getAttribute('data-context'))).toContain('every');
     const pictureField = root.querySelector<HTMLInputElement>(`.context-picture[data-context="${EXECUTIVE}"] input.property-value`)!;
     pictureField.value = CARD;
@@ -1005,8 +1030,6 @@ describe('the workbench', () => {
     ).toEqual([]);
     // Followed, not copied: a new picture for executives is what the badge shows.
     const CARD_2 = 'https://example.org/pictures/card-payments-2.png';
-    root.querySelector<HTMLButtonElement>('.vtab[data-tab="info"]')!.click();
-    await panel.updateComplete;
     const newPicture = root.querySelector<HTMLInputElement>(`.context-picture[data-context="${EXECUTIVE}"] input.property-value`)!;
     newPicture.value = CARD_2;
     newPicture.dispatchEvent(new Event('change'));
@@ -1341,7 +1364,7 @@ describe('the workbench', () => {
     editor.querySelector<HTMLButtonElement>('.questions-btn')!.click();
     await ui.sparqlEditor.updateComplete;
     const entry = (iri: string) => editor.querySelector<HTMLButtonElement>(`button.question[data-iri="${iri}"]`)!;
-    expect(editor.querySelectorAll('button.question')).toHaveLength(40);
+    expect(editor.querySelectorAll('button.question')).toHaveLength(41);
     expect(entry(am4q('impact-of-change')).disabled).toBe(true);
     expect(entry(am4q('impact-of-change')).textContent).toContain('Select an element');
     // Picking one runs it, bound to the open model, and says what a row means.
@@ -1574,7 +1597,48 @@ describe('the workbench', () => {
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('changes an element\u2019s type from the property panel — in the view or not — and offers a right-click menu', async () => {
+  it('marks the diagram with Linked.Archi, over it: hidden with the diagram for a catalog, never in an export (Req 15.16)', async () => {
+    const mark = () => ui.canvasHost.querySelector(':scope > linked-archi-mark');
+    expect(mark()).not.toBeNull();
+    expect(mark()!.shadowRoot!.querySelector('a')!.getAttribute('href')).toBe('https://linked.archi');
+    // Not in what the canvas exports, drawn from the diagram's SVG.
+    // (Its types' IRIs, on meta.linked.archi, are in it: the mark and its text are not.)
+    expect(ui.diagramCanvas.toSvg()).not.toContain('linked-archi-mark');
+    expect(ui.diagramCanvas.toSvg()).not.toContain('>linked.archi<');
+    const diagram = app.session.activeViewIri!;
+    const catalog = app.session.createView('Catalog', { label: 'Mark check', open: false });
+    await app.session.openView(catalog);
+    await ui.shell.updateComplete;
+    expect(ui.canvasHost.hidden).toBe(true);
+    await app.session.openView(diagram);
+    expect(ui.canvasHost.hidden).toBe(false);
+    expect(mark()).not.toBeNull();
+    app.components.viewManager.deleteView(catalog);
+    app.components.eventBus.emit('views-changed', {});
+  });
+
+  it('narrower than 1100 px, closes the side panels — the toolbar following — and shows them again when wide (Req 15.13)', async () => {
+    const shown = () => [ui.isExplorerOpen(), ui.isPaletteOpen(), ui.isRdfPanelOpen()];
+    const pressed = () => [ui.appToolbar.explorerOpen, ui.appToolbar.paletteOpen, ui.appToolbar.rdfOpen];
+    const narrow = (value: boolean) => ui.shell.dispatchEvent(new CustomEvent('shell-narrow', { detail: { narrow: value } }));
+    await ui.runCommand({ command: 'toggle-rdf' });
+    expect(shown()).toEqual([true, true, true]);
+    narrow(true);
+    expect(shown()).toEqual([false, false, false]);
+    expect(pressed()).toEqual([false, false, false]);
+    // One opened meanwhile — over the canvas — stays open; widening shows the others again.
+    await ui.runCommand({ command: 'toggle-explorer' });
+    expect(shown()).toEqual([true, false, false]);
+    narrow(false);
+    expect(shown()).toEqual([true, true, true]);
+    expect(pressed()).toEqual([true, true, true]);
+    // Wide again, nothing to show again: a second wide leaves the panels as they are.
+    await ui.runCommand({ command: 'toggle-rdf' });
+    narrow(false);
+    expect(shown()).toEqual([true, true, false]);
+  });
+
+  it('changes an element\u2019s and a relationship\u2019s type from the property panel — in the view or not — and offers a right-click menu', async () => {
     const els = app.components.elementManager;
     const model = app.session.modelIri!;
     const view = app.session.activeViewIri!;
@@ -1624,15 +1688,49 @@ describe('the workbench', () => {
     await ui.propertyPanel.updateComplete;
     expect(ui.propertyPanel.heading?.typeLabel).toBe('Role');
 
-    // A relationship's type stays read-only here.
-    const rel = app.components.relationshipManager.createQualifiedRelationship!({ typeIri: `${AM4}Assignment`, sourceIri: placed, targetIri: unplaced, modelIri: model }).iri;
-    expect(await typePicker(rel)).toBeNull();
+    // A relationship's type is a choice too (Req 4.23), of the types its ends permit, best first. Not drawn in the
+    // open view (selected in the tree): changed in the model, its IRI kept, one step to undo.
+    const relationships = app.components.relationshipManager;
+    const classOf = (iri: string) => relationships.getRelationship!(iri)?.classIri;
+    const rel = relationships.createQualifiedRelationship!({ typeIri: `${AM4}Assignment`, sourceIri: placed, targetIri: unplaced, modelIri: model }).iri;
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const relPicker = (await typePicker(rel))!;
+    expect(relPicker).not.toBeNull();
+    expect(relPicker.choice?.iri).toBe(`${AM4}Assignment`);
+    await openList(relPicker);
+    const offered = [...relPicker.shadowRoot!.querySelectorAll('.option')].map((o) => o.getAttribute('data-iri'));
+    expect(offered).toEqual(expect.arrayContaining([`${AM4}Assignment`, `${AM4}Association`]));
+    expect(offered).not.toContain(`${AM4}Specialization`); // an actor is not a kind of role
+    expect(offered).not.toContain(`${AM4}BusinessActor`); // relationship types only
+    await pick(relPicker, `${AM4}Association`);
+    expect(classOf(rel)).toBe(`${AM4}Association`);
+    expect(relationships.getRelationship!(rel)).toMatchObject({ sourceIri: placed, targetIri: unplaced });
+    await ui.propertyPanel.updateComplete;
+    expect(ui.propertyPanel.heading?.typeLabel).toBe('Association');
+    await ui.runCommand({ command: 'undo' });
+    expect(classOf(rel)).toBe(`${AM4}Assignment`);
 
-    // The right-click menu on the shape: edit, relate, show, copy, delete.
+    // Drawn in the open view: changed as the line's own Change type changes it, the line redrawn; one undo.
+    const role = els.createElement(`${AM4}Role`, model, { label: 'Cashier' }).value;
+    app.components.viewManager.addElementToView(view, role, { x: 400, y: 100, width: 120, height: 55 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const drawnRel = relationships.createQualifiedRelationship!({ typeIri: `${AM4}Assignment`, sourceIri: placed, targetIri: role, modelIri: model }).iri;
+    expect(ui.diagramCanvas.drawExistingRelationship(drawnRel)).toBe(true);
+    const lineType = () => [...ui.diagramCanvas.getRelationships().values()].find((r) => r.relationshipIri === drawnRel)?.typeIri;
+    await pick((await typePicker(drawnRel))!, `${AM4}Association`);
+    expect(classOf(drawnRel)).toBe(`${AM4}Association`);
+    expect(lineType()).toBe(`${AM4}Association`);
+    await ui.runCommand({ command: 'undo' });
+    expect(classOf(drawnRel)).toBe(`${AM4}Assignment`);
+    expect(lineType()).toBe(`${AM4}Assignment`);
+    await ui.runCommand({ command: 'undo' }); // the line drawn
+
+    // The right-click menu on the shape: edit, relate, size, order, show, copy, delete.
     const shape = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry').get(placed);
     const entries = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(shape) as Record<string, { group: string; action: () => void }>;
     expect(Object.keys(entries)).toEqual([
-      'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'order-front', 'order-forward', 'order-backward', 'order-back',
+      'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'fit-text', 'fit-text-width', 'fit-text-height',
+      'order-front', 'order-forward', 'order-backward', 'order-back',
       'properties', 'reveal-tree', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
     ]);
     entries['graph']!.action();
@@ -2029,45 +2127,134 @@ describe('the workbench', () => {
     }
   });
 
-  it('offers in the Metamodels menu the catalogue\u2019s entries Settings leaves there, and keeps the choice', async () => {
+  it('offers in the Metamodels menu la-gram\u2019s own choice, or the deployment\u2019s, and what Settings adds or takes away (Req 19.8)', async () => {
     {
       const AM3 = 'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2';
-      const TOGAF = 'https://example.org/togaf/metamodel#TOGAF';
+      const TOGAF = 'https://meta.linked.archi/togaf/metamodel#TOGAF10';
+      const ZACHMAN = 'https://meta.linked.archi/zachman/metamodel#ZachmanMetamodel';
       ui.appToolbar.catalogue = [
         { iri: AM3, label: 'ArchiMate 3.2', kind: 'language' },
         { iri: TOGAF, label: 'TOGAF', kind: 'framework' },
+        { iri: ZACHMAN, label: 'Zachman Framework', kind: 'framework' },
       ];
-      script.forms.push({ [`metamodels.${TOGAF}`]: false });
+      // A catalogue set directly: worked out again when Settings is applied, or another default given.
+      ui.setOfferedMetamodels(DEFAULT_OFFERED_METAMODELS);
+      // la-gram's own choice: ArchiMate 3.2 and TOGAF, not Zachman.
+      expect([...ui.appToolbar.hiddenCatalogue]).toEqual([ZACHMAN]);
+      script.forms.push({ [`metamodels.${AM3}`]: true, [`metamodels.${TOGAF}`]: false, [`metamodels.${ZACHMAN}`]: true });
       await ui.runCommand({ command: 'settings' });
       const fields = vi.mocked(script.dialogs.form).mock.calls.at(-1)![1];
-      // The section, the catalogue's groups, an entry each — offered, until unticked.
+      // The section, the catalogue's groups, an entry each — ticked as the default offers it.
       expect(fields.filter((f) => f.name.startsWith('metamodels.')).map((f) => [f.type, f.label, f.value])).toEqual([
         ['group', 'Modelling languages', undefined],
         ['checkbox', 'ArchiMate 3.2', true],
         ['group', 'Frameworks', undefined],
         ['checkbox', 'TOGAF', true],
+        ['checkbox', 'Zachman Framework', false],
       ]);
       expect([...ui.appToolbar.hiddenCatalogue]).toEqual([TOGAF]);
-      // Kept with the other personal settings (`la-gram:settings`): asked again, it is unticked.
+      // Kept with the other personal settings (`la-gram:settings`): asked again, as chosen.
       await ui.runCommand({ command: 'settings' });
       const again = vi.mocked(script.dialogs.form).mock.calls.at(-1)![1];
       expect(again.find((f) => f.name === `metamodels.${TOGAF}`)?.value).toBe(false);
+      expect(again.find((f) => f.name === `metamodels.${ZACHMAN}`)?.value).toBe(true);
 
-      // The menu: TOGAF and its group gone, a way back to the choice saying how many are hidden.
+      // The menu: TOGAF gone, Zachman there, a way back to the choice saying how many are hidden.
       ui.appToolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-menu="metamodels"]')!.click();
       await ui.appToolbar.updateComplete;
       const menu = ui.appToolbar.shadowRoot!.querySelector('.dropdown')!;
       const offered = [...menu.querySelectorAll('button[data-command="add-metamodel"]')].map((b) => b.getAttribute('data-value'));
-      expect(offered).toEqual([AM3]);
-      expect([...menu.querySelectorAll('.group')].map((g) => g.textContent!.trim())).not.toContain('Frameworks');
+      expect(offered).toEqual([AM3, ZACHMAN]);
       expect(menu.querySelector('button[data-command="settings"]')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Choose which to show… 1 hidden');
       ui.appToolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-menu="metamodels"]')!.click();
 
-      // Ticked again: offered again.
-      script.forms.push({ [`metamodels.${TOGAF}`]: true });
+      // Back as the default has them.
+      script.forms.push({ [`metamodels.${AM3}`]: true, [`metamodels.${TOGAF}`]: true, [`metamodels.${ZACHMAN}`]: false });
       await ui.runCommand({ command: 'settings' });
+      expect([...ui.appToolbar.hiddenCatalogue]).toEqual([ZACHMAN]);
+
+      // A deployment that offers every entry: Zachman too — no choice of the user's was kept that hides it.
+      ui.setOfferedMetamodels('all');
       expect(ui.appToolbar.hiddenCatalogue.size).toBe(0);
+      ui.setOfferedMetamodels(DEFAULT_OFFERED_METAMODELS);
     }
+  });
+
+  it('leaves out the advice Settings › Validation switches off, a shape or a document whole, and the Validation tab says so (Req 6.13)', async () => {
+    const PSH = 'https://meta.linked.archi/archimate4/principle-shapes#';
+    const SPOF = `${PSH}SinglePointOfFailureShape`;
+    const lastForm = () => vi.mocked(script.dialogs.form).mock.calls.at(-1)!;
+    const settle = async () => {
+      await ui.validationPanel.updateComplete;
+    };
+    try {
+      // A group per document of advice, a checkbox per shape with its severity, ticked; no document of rules only.
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      const [, fields, options] = lastForm();
+      expect(options?.openSection).toBe('validation');
+      const groups = fields.filter((f) => f.name.startsWith('validation.') && f.type === 'group');
+      expect(groups.find((g) => g.name === `validation.document:${PSH}`)?.label).toBe('Linked.Archi ArchiMate 4.0 Architecture Principle Shapes');
+      expect(groups.map((g) => g.name)).not.toContain('validation.document:https://meta.linked.archi/archimate4/shapes#');
+      // A list, with a filter: each shape with what it checks, what its findings say, and its page.
+      expect(fields.find((f) => f.name === 'validation')).toMatchObject({ type: 'section', filter: 'Filter by name, message or IRI' });
+      expect(groups.every((g) => g.layout === 'list')).toBe(true);
+      expect(fields.find((f) => f.name === `validation.${SPOF}`)).toMatchObject({
+        type: 'checkbox',
+        label: 'Single Point of Failure (Info)',
+        value: true,
+        hint: expect.stringContaining('single point of failure'),
+        notes: ['“Service … is provided by only one technology element (…). Consider redundancy for critical infrastructure services.”'],
+        link: SPOF,
+      });
+      const principles = app.shapeDocuments().find((d) => d.iri === PSH)!.shapes.map((s) => `validation.${s.iri}`);
+      expect(principles).toHaveLength(21);
+
+      // One shape unticked: left out, kept, and said in the Validation tab.
+      script.forms.push({ [`validation.${SPOF}`]: false });
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      await settle();
+      expect(app.shapesSwitchedOff()).toEqual({ documents: [], shapes: [SPOF] });
+      expect(ui.validationPanel.switchedOff).toBe(1);
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      expect(lastForm()[1].find((f) => f.name === `validation.${SPOF}`)?.value).toBe(false);
+
+      // The whole document unticked (its None): kept as the document, so what it gains later is left out too.
+      script.forms.push(Object.fromEntries(principles.map((name) => [name, false])));
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      await settle();
+      expect(app.shapesSwitchedOff()).toEqual({ documents: [PSH], shapes: [] });
+      expect(ui.validationPanel.switchedOff).toBe(21);
+
+      // "21 shapes switched off" opens Settings at Validation.
+      const button = ui.validationPanel.shadowRoot!.querySelector<HTMLButtonElement>('button.switched-off')!;
+      expect(button.textContent!.trim()).toBe('21 shapes switched off');
+      const calls = vi.mocked(script.dialogs.form).mock.calls.length;
+      button.click();
+      await vi.waitFor(() => expect(vi.mocked(script.dialogs.form).mock.calls.length).toBe(calls + 1));
+      expect(lastForm()[2]?.openSection).toBe('validation');
+
+      // Advice…, in the tab's header, opens it too — whatever is switched off.
+      const advice = ui.validationPanel.shadowRoot!.querySelector<HTMLButtonElement>('.panel-header button.switches-btn')!;
+      expect(advice.textContent!.trim()).toBe('Advice…');
+      const before = vi.mocked(script.dialogs.form).mock.calls.length;
+      advice.click();
+      await vi.waitFor(() => expect(vi.mocked(script.dialogs.form).mock.calls.length).toBe(before + 1));
+      expect(lastForm()[2]?.openSection).toBe('validation');
+
+      // A finding's Switch off…: at its shape's switch.
+      const count = vi.mocked(script.dialogs.form).mock.calls.length;
+      ui.validationPanel.requestSwitches(SPOF);
+      await vi.waitFor(() => expect(vi.mocked(script.dialogs.form).mock.calls.length).toBe(count + 1));
+      expect(lastForm()[2]).toMatchObject({ openSection: 'validation', focusField: `validation.${SPOF}` });
+      expect(ui.validationPanel.switchable?.has(SPOF)).toBe(true);
+    } finally {
+      // Everything back on.
+      script.forms.push(Object.fromEntries(app.shapeDocuments().flatMap((d) => d.shapes.map((s) => [`validation.${s.iri}`, true]))));
+      await ui.runCommand({ command: 'settings', value: 'validation' });
+      await settle();
+    }
+    expect(app.shapesSwitchedOff()).toEqual({ documents: [], shapes: [] });
+    expect(ui.validationPanel.switchedOff).toBe(0);
   });
 
   it('makes elements and views in a folder of the model tree, or from a type’s row — an element in no view, undoably (Req 10.16)', async () => {
@@ -2166,8 +2353,15 @@ describe('the workbench', () => {
       await update();
       const top = [...bar.querySelectorAll('.dropdown.file > button.item, .dropdown.file > .sub-wrap > button.item')];
       expect(top.map(name)).toEqual([
-        'new-model', 'open-model', 'import-archimate', 'save', 'save-as ▸', 'module-git ▸', 'export ▸', 'model-settings',
+        'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-as ▸', 'module-git ▸', 'export ▸', 'model-settings',
         ...(ui.appToolbar.settingsMenu ? ['settings'] : []),
+      ]);
+      // An ArchiMate 4.0 model: *Export ArchiMate exchange…* greyed out, saying why (AX-12).
+      const exchange = bar.querySelector<HTMLButtonElement>('.dropdown.file [data-command="export-archimate"]')!;
+      expect([exchange.disabled, exchange.title, exchange.querySelector('.hint')!.textContent]).toEqual([
+        true,
+        'Only an ArchiMate 3.2 model can be exported in the exchange format.',
+        '.xml',
       ]);
       // Each with its icon; Open and Save with their keys; Save says what it saves as.
       expect(top.every((b) => b.querySelector('.icon svg'))).toBe(true);
@@ -2399,6 +2593,17 @@ describe('the workbench', () => {
     expect(document.title).toBe(`${name} — la-gram`);
   });
 
+  it('writes TriG where no format is named: Save as, and the App alike (Req 5.9, 9.8)', async () => {
+    const before = saved.length;
+    await ui.runCommand({ command: 'save-as' });
+    expect(saved).toHaveLength(before + 1);
+    // Taken back out: the next test opens the file File › Save wrote.
+    const file = saved.pop()!;
+    expect(file.mediaType).toBe('application/trig');
+    expect(file.fileName).toMatch(/\.trig$/);
+    expect(app.saveModel()).toMatchObject({ mediaType: 'application/trig', fileName: expect.stringMatching(/\.trig$/) });
+  });
+
   it('opens a saved model again: same elements, views and geometry', async () => {
     const trig = saved.at(-1)!.content as string;
     const before = modelQuads(app.components.store).length;
@@ -2438,13 +2643,14 @@ describe('the workbench', () => {
     const els = app.components.elementManager;
     const large = app.session.createView('Diagram', { label: 'Large landscape', open: false });
     const small = app.session.createView('Diagram', { label: 'Small landscape', open: false });
-    const made: string[] = [];
+    // Req 11.13 counts placements. Reuse one concept to keep the Validation panel's fixture small.
+    const element = els.createElement(`${AM4}ApplicationComponent`, model, { label: 'Component' }).value;
     for (let i = 0; i < 500; i++) {
-      const iri = els.createElement(`${AM4}ApplicationComponent`, model, { label: `Component ${i}` }).value;
-      made.push(iri);
-      views.addElementToView(large, iri, { x: (i % 25) * 140, y: Math.floor(i / 25) * 80, width: 120, height: 55 });
+      views.addElementToView(
+        large, element, { x: (i % 25) * 140, y: Math.floor(i / 25) * 80, width: 120, height: 55 }, { another: true },
+      );
     }
-    views.addElementToView(small, made[0], { x: 0, y: 0, width: 120, height: 55 });
+    views.addElementToView(small, element, { x: 0, y: 0, width: 120, height: 55 });
     app.session.openView(view);
     const loaders: string[] = [];
     const watch = new MutationObserver(() => {
@@ -2456,6 +2662,7 @@ describe('the workbench', () => {
       await ui.runCommand({ command: 'open-view', value: large });
       expect(app.session.activeViewIri).toBe(large);
       expect(loaders).toEqual(['Opening Large landscape (500 shapes)…']);
+      expect(ui.canvasHost.querySelectorAll('.djs-shape')).toHaveLength(500);
       expect(document.querySelector('.la-busy')).toBeNull();
       // Small: at once, as before — opened before the call returns.
       const opening = ui.runCommand({ command: 'open-view', value: small });
@@ -2466,7 +2673,7 @@ describe('the workbench', () => {
       watch.disconnect();
       app.session.openView(view);
       for (const v of [large, small]) app.session.deleteView(v);
-      for (const iri of made) els.deleteElement(iri);
+      els.deleteElement(element);
       app.components.eventBus.emit('model-changed', { origin: 'test' });
     }
   });
@@ -2544,6 +2751,10 @@ describe('the workbench', () => {
       ['copy', 'Copy'],
       ['duplicate', 'Duplicate'],
       ['move-to-folder', 'Move 2 elements to folder…'],
+      // Fit to text, for both (Req 22.13).
+      ['fit-text', 'Fit to text'],
+      ['fit-text-width', 'Fit width to text'],
+      ['fit-text-height', 'Fit height to text'],
       // Drawing order, for both (DO-3).
       ['order-front', 'Bring to front'],
       ['order-forward', 'Bring forward'],
@@ -2597,6 +2808,129 @@ describe('the workbench', () => {
     }
   }, 60_000);
 
+  it('marks every concept selected together on the canvas in the tree, unfolding the folders around each (Req 10.6)', async () => {
+    const modelIri = app.session.modelIri!;
+    const view = app.session.activeViewIri!;
+    const tree = ui.modelExplorer;
+    const act = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-action', { detail }));
+    const drop = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-move', { detail }));
+    const folder = (label: string) => (contents().folders ?? []).find((f) => f.label === label);
+    const rowOf = (iri: string) => tree.shadowRoot!.querySelector<HTMLElement>(`.row[data-iri="${iri}"]`);
+    const [anna, ben] = ['Anna', 'Ben'].map((label, i) => {
+      const iri = app.components.elementManager.createElement(`${AM4}BusinessActor`, modelIri, { label }).value;
+      app.components.viewManager.addElementToView(view, iri, { x: 600 + i * 200, y: 500, width: 120, height: 55 });
+      return iri;
+    });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    for (const name of ['Team A', 'Team B']) {
+      script.answers.push(name);
+      act({ action: 'new-folder', iri: '', kind: 'folder', folderKind: 'element' });
+      await vi.waitFor(() => expect(folder(name)).toBeDefined());
+    }
+    try {
+      drop({ iris: [anna], kind: 'element', folderIri: folder('Team A')!.iri });
+      drop({ iris: [ben], kind: 'element', folderIri: folder('Team B')!.iri });
+      await tree.updateComplete;
+      expect([rowOf(anna), rowOf(ben)]).toEqual([null, null]);
+      await vi.waitFor(() => expect(ui.diagramCanvas.getElement(ben)).toBeDefined());
+
+      ui.diagramCanvas.selectIris([anna, ben]);
+      await tree.updateComplete;
+      expect(rowOf(anna)?.classList.contains('selected')).toBe(true);
+      expect(rowOf(ben)?.classList.contains('selected')).toBe(true);
+      expect(tree.selectedIri).toBe(anna);
+      expect(tree.selectedConcepts().sort()).toEqual([anna, ben].sort());
+    } finally {
+      ui.diagramCanvas.selectIris([]);
+      for (const name of ['Team A', 'Team B', 'Elements']) {
+        const f = folder(name);
+        if (!f) continue;
+        act({ action: 'delete-folder', iri: f.iri, kind: 'folder', folderKind: 'element' });
+        await vi.waitFor(() => expect(folder(name)).toBeUndefined());
+      }
+      for (const iri of [anna, ben]) {
+        act({ action: 'delete-from-model', iri, kind: 'element' });
+        await vi.waitFor(() => expect(app.components.store.getQuads(nn(iri))).toHaveLength(0));
+      }
+    }
+  }, 60_000);
+
+  it('the tree follows the canvas selection while switched on; a drop and a move leave its folds as they are (Req 10.22–10.24)', async () => {
+    const modelIri = app.session.modelIri!;
+    const view = app.session.activeViewIri!;
+    const tree = ui.modelExplorer;
+    const act = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-action', { detail }));
+    const drop = (detail: Record<string, unknown>) => tree.dispatchEvent(new CustomEvent('explorer-move', { detail }));
+    const folder = (label: string) => (contents().folders ?? []).find((f) => f.label === label);
+    const rowOf = (iri: string) => tree.shadowRoot!.querySelector<HTMLElement>(`.row[data-iri="${iri}"]`);
+    const clerk = app.components.elementManager.createElement(`${AM4}BusinessActor`, modelIri, { label: 'Clerk' }).value;
+    app.components.viewManager.addElementToView(view, clerk, { x: 600, y: 300, width: 120, height: 55 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    for (const name of ['Staff', 'Partners']) {
+      script.answers.push(name);
+      act({ action: 'new-folder', iri: '', kind: 'folder', folderKind: 'element' });
+      await vi.waitFor(() => expect(folder(name)).toBeDefined());
+    }
+    const staff = folder('Staff')!.iri;
+    const partners = folder('Partners')!.iri;
+    try {
+      // Its row: the type's colour and glyph, as the loaded notation draws Business Actor (Req 10.24).
+      const icon = tree.typeIconProvider!(`${AM4}BusinessActor`);
+      expect(icon?.color).toMatch(/^#/);
+      expect(icon?.glyph).toMatch(/archimate4\/icons\/glyphs\/[a-z-]+\.svg$/);
+      const relationship = contents().relationships.find((r) => !r.derivation);
+      if (relationship) expect(tree.typeIconProvider!(relationship.typeIri)?.picture).toBeTruthy();
+
+      // Dropped on a folded folder: it stays folded (Req 10.23).
+      drop({ iris: [clerk], kind: 'element', folderIri: staff });
+      await tree.updateComplete;
+      expect(folder('Staff')!.members).toEqual([clerk]);
+      expect(rowOf(clerk)).toBeNull();
+
+      // Selected on the canvas: the tree unfolds to it, following the selection by default (Req 10.6, 10.22).
+      expect(tree.followsSelection).toBe(true);
+      ui.diagramCanvas.selectIris([clerk]);
+      await tree.updateComplete;
+      expect(rowOf(clerk)).not.toBeNull();
+      expect(rowOf(clerk)!.querySelector('.type-tile img')).not.toBeNull();
+
+      // Off: folded again, a selection on the canvas leaves it so.
+      rowOf(staff)!.click();
+      await tree.updateComplete;
+      expect(rowOf(clerk)).toBeNull();
+      tree.followsSelection = false;
+      ui.diagramCanvas.selectIris([]);
+      ui.diagramCanvas.selectIris([clerk]);
+      await tree.updateComplete;
+      expect(rowOf(clerk)).toBeNull();
+      expect(tree.selectedIri).toBe(clerk);
+
+      // On again: shown at once.
+      tree.followsSelection = true;
+      await tree.updateComplete;
+      expect(rowOf(clerk)!.classList.contains('selected')).toBe(true);
+
+      // Moved from the menu, following the selection or not, it is not revealed: the folder it went into flashes.
+      script.answers.push(partners);
+      act({ action: 'move-to-folder', iri: clerk, kind: 'element', folderKind: 'element' });
+      await vi.waitFor(() => expect(folder('Partners')!.members).toEqual([clerk]));
+      await tree.updateComplete;
+      expect(rowOf(clerk)).toBeNull();
+      expect(rowOf(partners)!.classList.contains('flash')).toBe(true);
+    } finally {
+      tree.followsSelection = true;
+      ui.diagramCanvas.selectIris([]);
+      for (const name of ['Staff', 'Partners', 'Elements']) {
+        const f = folder(name);
+        if (!f) continue;
+        act({ action: 'delete-folder', iri: f.iri, kind: 'folder', folderKind: 'element' });
+        await vi.waitFor(() => expect(folder(name)).toBeUndefined());
+      }
+      act({ action: 'delete-from-model', iri: clerk, kind: 'element' });
+      await vi.waitFor(() => expect(app.components.store.getQuads(nn(clerk))).toHaveLength(0));
+    }
+  }, 60_000);
+
   it('imports an ArchiMate exchange file as an ArchiMate 3.2 model with its diagram', async () => {
     files.push({
       name: 'shop.xml',
@@ -2608,7 +2942,7 @@ describe('the workbench', () => {
             <element identifier="b" xsi:type="ApplicationComponent"><name xml:lang="en">API</name></element>
           </elements>
           <relationships><relationship identifier="r" xsi:type="Serving" source="b" target="a"/></relationships>
-          <views><diagrams><view identifier="v" xsi:type="Diagram"><name xml:lang="en">Main</name>
+          <views><diagrams><view identifier="v" xsi:type="Diagram" viewpoint="Application Cooperation"><name xml:lang="en">Main</name>
             <node identifier="na" elementRef="a" xsi:type="Element" x="10" y="10" w="120" h="55"/>
             <node identifier="nb" elementRef="b" xsi:type="Element" x="300" y="10" w="120" h="55"/>
             <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="nb" target="na"/>
@@ -2618,6 +2952,10 @@ describe('the workbench', () => {
     await ui.runCommand({ command: 'import-archimate' });
 
     expect(app.session.modelLabel()).toBe('Imported shop');
+    // Its viewpoint, by the format's name: ArchiMate 3.2's of that name.
+    expect(ui.appToolbar.views.map((v) => v.viewpointIri)).toEqual([
+      'https://meta.linked.archi/archimate3/viewpoints#ApplicationCooperationViewpoint',
+    ]);
     expect(app.loadedMetamodels().map((m) => m.metamodelIri)).toContain(
       'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2',
     );
@@ -2637,11 +2975,33 @@ describe('the workbench', () => {
     expect(app.loadedMetamodels().some((m) => m.metamodelIri.includes('archimate4'))).toBe(true);
     const offered = ui.sparqlEditor.questionSource!();
     const from = (set: string) => offered.filter((q) => q.iri.startsWith(`https://meta.linked.archi/${set}#`)).length;
-    expect([offered.length, from('core-questions'), from('archimate3/questions'), from('archimate4/questions')]).toEqual([39, 18, 21, 0]);
+    expect([offered.length, from('core-questions'), from('archimate3/questions'), from('archimate4/questions')]).toEqual([40, 18, 22, 0]);
     expect(ui.validationPanel.checksAvailable).toBe(14);
     // "What realises each capability?" — ArchiMate 3.2's — asks the imported model.
     const capabilities = offered.find((q) => q.iri === 'https://meta.linked.archi/archimate3/questions#capability-realisation')!;
     expect(ui.sparqlEditor.ask(capabilities)).toMatchObject({ type: 'bindings' });
+  });
+
+  it('exports the ArchiMate 3.2 model as an exchange file named after it, saying what it wrote (AX-12, AX-17)', async () => {
+    // The model imported above: an ArchiMate 3.2 model, so the entry is there to use.
+    expect(ui.appToolbar.archimateExportProblem).toBe('');
+    const before = saved.length;
+    vi.mocked(script.dialogs.toast).mockClear();
+    await ui.runCommand({ command: 'export-archimate' });
+    expect(saved).toHaveLength(before + 1);
+    const file = saved.at(-1)!;
+    expect([file.fileName, file.mediaType]).toEqual(['Imported-shop.xml', 'application/xml']);
+    // The file the import reads: the same model, its own identifiers — the elements of a type by name — its viewpoint.
+    const back = parseArchiMateExchange(file.content as string);
+    expect([back.name, back.elements.map((e) => [e.id, e.name]), back.relationships.map((r) => [r.id, r.source, r.target])]).toEqual([
+      'Imported shop',
+      [['b', 'API'], ['a', 'Web']],
+      [['r', 'b', 'a']],
+    ]);
+    expect(back.views.map((v) => [v.id, v.viewpoint, v.nodes.map((n) => n.id), v.connections.map((c) => c.id)])).toEqual([
+      ['v', 'Application Cooperation', ['na', 'nb'], ['c']],
+    ]);
+    expect(script.dialogs.toast).toHaveBeenCalledWith('Exported 2 elements, 1 relationship and 1 view to Imported-shop.xml.', 'info', undefined);
   });
 
   it('moves the model into a team namespace from Model settings, keeping the open view', async () => {

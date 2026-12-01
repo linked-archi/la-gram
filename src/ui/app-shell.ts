@@ -36,7 +36,24 @@ import { EventBus, ModelEventType, ModelEvent } from './event-bus.js';
  * Maximizing lays the bottom panel over the other panels rather than removing
  * them, so the canvas keeps its size and state underneath; the covered panels
  * are inert meanwhile.
+ *
+ * Narrower than {@link NARROW_SHELL} (Req 15.13; `.agents/tasks/narrow-windows/`),
+ * the shell is `narrow`: the side panels lie over the canvas, each against its
+ * edge, instead of taking columns beside it, and the canvas keeps the shell's
+ * width. It says so when it changes (`shell-narrow`); the host closes the panels
+ * then, and shows them again when it is wide.
  */
+
+/** Narrower than this, the side panels lie over the canvas (Req 15.13). */
+export const NARROW_SHELL = 1100;
+
+/** Room a side panel lying over the canvas leaves beside it, at its widest. */
+const OVERLAY_MARGIN = 48;
+
+/** Detail of `shell-narrow`. */
+export interface ShellNarrowDetail {
+  narrow: boolean;
+}
 
 /** A resizable, hideable panel beside the canvas. */
 export type SidePanel = 'explorer' | 'palette' | 'rdf';
@@ -201,6 +218,34 @@ export class AppShell extends LitElement {
     .shell.explorer-open .panel-explorer,
     .shell.palette-open .panel-palette,
     .shell.rdf-open .panel-rdf { display: block; }
+
+    /* Narrow (Req 15.13): no columns beside the canvas; a side panel shown lies over it, against its edge, with a
+       shadow — the palette in from the right by the RDF panel's width when both are shown, as beside it otherwise. */
+    .shell.narrow .side {
+      grid-row: 2 / 4;
+      grid-column: 1 / -1;
+      z-index: 8;
+      background: #fff;
+      box-shadow: 0 0 18px rgba(0, 0, 0, 0.2);
+    }
+    .shell.narrow .panel-explorer {
+      justify-self: start;
+      width: var(--la-explorer-width, 260px);
+    }
+    .shell.narrow .panel-palette {
+      justify-self: end;
+      width: var(--la-palette-width, 250px);
+      margin-right: var(--la-palette-offset, 0px);
+    }
+    .shell.narrow .panel-rdf {
+      justify-self: end;
+      width: var(--la-rdf-width, 440px);
+    }
+    .shell.narrow.rdf-maximized .panel-rdf {
+      justify-self: stretch;
+      width: auto;
+      box-shadow: none;
+    }
     /* The tree and the palette scroll inside, so their resize handles stay put. */
     .side-body {
       height: 100%;
@@ -227,6 +272,17 @@ export class AppShell extends LitElement {
       background: #f8f9fa;
       font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
     }
+    /* The tabs, each on one line; when they do not fit, they scroll sideways, Maximize and Fold staying put
+       (Req 15.14). */
+    .tab-strip {
+      display: flex;
+      align-items: stretch;
+      flex: 0 1 auto;
+      min-width: 0;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: thin;
+    }
     .tab {
       border: 0;
       border-bottom: 2px solid transparent;
@@ -239,6 +295,8 @@ export class AppShell extends LitElement {
       display: flex;
       align-items: center;
       gap: 6px;
+      flex: none;
+      white-space: nowrap;
     }
     .tab:hover {
       color: #202124;
@@ -396,7 +454,22 @@ export class AppShell extends LitElement {
   /** Tabs modules added, after la-gram's own (`MountedUi.addBottomTab`); each fills the slot named by its id. */
   @property({ attribute: false }) moduleTabs: ReadonlyArray<{ id: string; label: string }> = [];
 
+  /**
+   * Whether the shell is narrower than {@link NARROW_SHELL}: the side panels then lie over the canvas (Req 15.13). Set
+   * from the shell's width as it changes, announced by `shell-narrow`.
+   */
+  @property({ type: Boolean, reflect: true }) narrow = false;
+
   private _drag: { panel: Resizable; start: number; startSize: number } | null = null;
+  private _resizeObserver: ResizeObserver | undefined;
+
+  /** The shell's width: narrow below {@link NARROW_SHELL} — said when it changes (`shell-narrow`). */
+  private _measure(width: number): void {
+    const narrow = width > 0 && width < NARROW_SHELL;
+    if (narrow === this.narrow) return;
+    this.narrow = narrow;
+    this.dispatchEvent(new CustomEvent<ShellNarrowDetail>('shell-narrow', { detail: { narrow }, bubbles: true, composed: true }));
+  }
 
   /** Open a tab of the bottom panel, unfolding it; the choice is remembered. */
   showTab(tab: BottomTab): void {
@@ -516,6 +589,11 @@ export class AppShell extends LitElement {
       const room = (globalThis.innerHeight ?? 900) - TOOLBAR - MIN_CANVAS_HEIGHT;
       return { min: BOTTOM.min, max: Math.max(BOTTOM.min, room) };
     }
+    // Lying over the canvas (Req 15.13), a panel leaves a strip beside it; beside the canvas, the canvas some room.
+    if (this.narrow) {
+      const width = this.clientWidth || (globalThis.innerWidth ?? NARROW_SHELL);
+      return { min: SIDE_PANELS[panel].min, max: Math.max(SIDE_PANELS[panel].min, width - OVERLAY_MARGIN) };
+    }
     const others = (Object.keys(SIDE_PANELS) as SidePanel[]).filter((p) => p !== panel && this._isOpen(p));
     const room = (globalThis.innerWidth ?? 1600) - MIN_CANVAS - others.reduce((sum, p) => sum + this._size(p), 0);
     return { min: SIDE_PANELS[panel].min, max: Math.max(SIDE_PANELS[panel].min, room) };
@@ -581,6 +659,12 @@ export class AppShell extends LitElement {
       this.eventBus.on(evt, this._onModelChange);
     }
     globalThis.addEventListener?.('keydown', this._onKeyDown);
+    // Its own width, not the window's: a host may give la-gram part of a window. Laying the panels over the canvas
+    // never changes the shell's size, so nothing observed changes in the frame it is observed.
+    if (typeof ResizeObserver !== 'undefined') {
+      this._resizeObserver = new ResizeObserver((entries) => this._measure(entries[0]?.contentRect.width ?? this.clientWidth));
+      this._resizeObserver.observe(this);
+    }
   }
 
   override disconnectedCallback(): void {
@@ -589,6 +673,15 @@ export class AppShell extends LitElement {
       this.eventBus.off(evt, this._onModelChange);
     }
     globalThis.removeEventListener?.('keydown', this._onKeyDown);
+    this._resizeObserver?.disconnect();
+    this._resizeObserver = undefined;
+  }
+
+  /** The open tab in sight in the tab strip, when it scrolls (Req 15.14). */
+  override updated(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has('bottomTab')) {
+      this.renderRoot.querySelector<HTMLElement>('.tab[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   private _onModelChange = (_event: ModelEvent): void => {
@@ -607,14 +700,22 @@ export class AppShell extends LitElement {
     const covered = maximized || rdfMaximized;
     const guideFolded = this.guideFolded === true;
     const badges = this.tabBadges ?? {};
+    const narrow = this.narrow === true;
+    const explorerWidth = this.explorerWidth ?? SIDE_PANELS.explorer.initial;
+    const paletteWidth = this.paletteWidth ?? SIDE_PANELS.palette.initial;
+    const rdfWidth = this.rdfWidth ?? SIDE_PANELS.rdf.initial;
+    // Narrow, no columns beside the canvas: the panels lie over it, as wide as they are (Req 15.13).
+    const column = (open: boolean, width: number) => (open && !narrow ? `${width}px` : '0px');
     const sizes =
-      `--la-explorer-column: ${explorerOpen ? `${this.explorerWidth ?? SIDE_PANELS.explorer.initial}px` : '0px'}; ` +
-      `--la-palette-column: ${paletteOpen ? `${this.paletteWidth ?? SIDE_PANELS.palette.initial}px` : '0px'}; ` +
-      `--la-rdf-column: ${this.rdfOpen ? `${this.rdfWidth}px` : '0px'}; ` +
+      `--la-explorer-column: ${column(explorerOpen, explorerWidth)}; ` +
+      `--la-palette-column: ${column(paletteOpen, paletteWidth)}; ` +
+      `--la-rdf-column: ${column(this.rdfOpen, rdfWidth)}; ` +
+      `--la-explorer-width: ${explorerWidth}px; --la-palette-width: ${paletteWidth}px; --la-rdf-width: ${rdfWidth}px; ` +
+      `--la-palette-offset: ${this.rdfOpen ? rdfWidth : 0}px; ` +
       `--la-bottom-row: ${folded ? 'auto' : `${this.bottomHeight ?? BOTTOM.initial}px`}`;
     return html`
       <div
-        class="shell ${explorerOpen ? 'explorer-open' : ''} ${paletteOpen ? 'palette-open' : ''} ${this.rdfOpen ? 'rdf-open' : ''} ${maximized ? 'bottom-maximized' : ''} ${rdfMaximized ? 'rdf-maximized' : ''}"
+        class="shell ${explorerOpen ? 'explorer-open' : ''} ${paletteOpen ? 'palette-open' : ''} ${this.rdfOpen ? 'rdf-open' : ''} ${maximized ? 'bottom-maximized' : ''} ${rdfMaximized ? 'rdf-maximized' : ''} ${narrow ? 'narrow' : ''}"
         style=${sizes}
       >
         <div class="panel-toolbar">
@@ -639,19 +740,21 @@ export class AppShell extends LitElement {
         </div>
         <div class="panel-bottom" ?inert=${rdfMaximized}>
           ${folded || maximized ? nothing : resizeHandle('bottom', this._resize)}
-          <div class="tabs" role="tablist">
-            ${[...BOTTOM_TABS, ...(this.moduleTabs ?? [])].map(
-              (t) => html`<button
-                class="tab"
-                role="tab"
-                data-tab=${t.id}
-                aria-selected=${t.id === tab ? 'true' : 'false'}
-                title=${t.id === tab ? (folded ? 'Unfold the panel' : 'Fold the panel') : `Show ${t.label}`}
-                @click=${() => this._onTab(t.id)}
-              >
-                ${t.label}${badges[t.id] ? html`<span class="badge">${badges[t.id]}</span>` : nothing}
-              </button>`,
-            )}
+          <div class="tabs">
+            <div class="tab-strip" role="tablist" aria-label="Bottom panel">
+              ${[...BOTTOM_TABS, ...(this.moduleTabs ?? [])].map(
+                (t) => html`<button
+                  class="tab"
+                  role="tab"
+                  data-tab=${t.id}
+                  aria-selected=${t.id === tab ? 'true' : 'false'}
+                  title=${t.id === tab ? (folded ? 'Unfold the panel' : 'Fold the panel') : `Show ${t.label}`}
+                  @click=${() => this._onTab(t.id)}
+                >
+                  ${t.label}${badges[t.id] ? html`<span class="badge">${badges[t.id]}</span>` : nothing}
+                </button>`,
+              )}
+            </div>
             <span class="spacer" title="Double-click to maximize or restore" @dblclick=${() => this.setBottomMaximized(!maximized)}></span>
             <button
               class="fold"

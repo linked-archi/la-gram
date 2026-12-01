@@ -17,7 +17,7 @@ import { openSession, waitForAppReady, WEB_DIST, type BrowserSession } from './h
 
 const COMPONENT = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
 const PREF_LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
-const PATH = 'models/shop.ttl';
+const PATH = 'models/shop.trig';
 const TOKEN = 'github_pat_FAKE_for_tests_only';
 
 /** GitHub's API for one repository and one file, in memory: branches, commits with their parents, pull requests. */
@@ -439,7 +439,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await check.press('Enter');
     const status = c.locator('git-sync-status');
     await status.locator('.status[data-phase="incoming"]').waitFor({ state: 'visible' });
-    expect(await status.locator('.destination').innerText()).toContain('acme/arch · main · models/shop.ttl');
+    expect(await status.locator('.destination').innerText()).toContain('acme/arch · main · models/shop.trig');
     expect(await nameOf(c, billing)).toEqual(['Billing (pulled again)']);
     expect(await c.evaluate(() => (window as any).__LA_GRAM_APP__.isDirty())).toBe(false);
     expect(github.reads.history).toBe(historyReads);
@@ -531,7 +531,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await e.locator('git-sync-status button', { hasText: 'Git settings…' }).click();
     const dialog = e.locator('.la-dialog[aria-label="Settings"]');
     expect(await dialog.locator('[name="git.autoCommitMode"]').inputValue()).toBe('off');
-    expect(await dialog.locator('[name="git.autoCommitDestination"]').inputValue()).toContain('github.com · acme/arch · main · models/shop.ttl');
+    expect(await dialog.locator('[name="git.autoCommitDestination"]').inputValue()).toContain('github.com · acme/arch · main · models/shop.trig');
     expect(await dialog.locator('[name="git.autoCommitIdle"]').inputValue()).toBe('2');
     expect(await dialog.locator('[name="git.autoCommitInterval"]').inputValue()).toBe('10');
     expect(await dialog.locator('[name="git.checkIntervalMinutes"]').inputValue()).toBe('0');

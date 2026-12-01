@@ -62,6 +62,26 @@ describe('the switchboard', () => {
     expect(next.start).toHaveBeenCalledOnce();
   });
 
+  it('a module off of its own (Suggested properties): off until switched on; a deployment’s “on” turns it on', async () => {
+    const storage = new MemoryStorage();
+    const m = module('suggestions');
+    const board = new ModuleSwitchboard(new URLSearchParams(), storage);
+    board.register({ ...m.descriptor, defaultOn: false });
+    await board.startEnabled();
+    expect(m.start).not.toHaveBeenCalled();
+    expect(board.list()[0].enabled).toBe(false);
+    // Switched on here: on, and kept.
+    await board.set('suggestions', true);
+    expect(m.start).toHaveBeenCalledOnce();
+    const kept = new ModuleSwitchboard(new URLSearchParams(), storage);
+    kept.register({ ...module('suggestions').descriptor, defaultOn: false });
+    expect(kept.enabled('suggestions')).toBe(true);
+    // A deployment that has it on, where the user has not chosen.
+    const deployed = new ModuleSwitchboard(new URLSearchParams(), new MemoryStorage(), undefined, { suggestions: 'on' });
+    deployed.register({ ...module('suggestions').descriptor, defaultOn: false });
+    expect(deployed.enabled('suggestions')).toBe(true);
+  });
+
   it('the deployment’s “unavailable”: not registered, not listed, nothing to switch', async () => {
     const m = module();
     const board = new ModuleSwitchboard(new URLSearchParams(), new MemoryStorage(), undefined, { git: 'unavailable' });

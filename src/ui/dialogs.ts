@@ -8,6 +8,8 @@
  * embedded webviews.
  */
 
+import { carriesFiles, entriesFromDrop, pickUploadEntries, type UploadEntry } from '../upload/upload-files.js';
+
 /** One option of {@link Dialogs.choose}. */
 export interface ChoiceOption {
   value: string;
@@ -42,6 +44,17 @@ export interface FormField {
    * `disabled` one, its text can be selected.
    */
   readOnly?: boolean;
+  /** Further lines under the hint, each as written: what a validation shape's findings say. */
+  notes?: string[];
+  /** A web address shown under the field, opened in a new tab: the page of what the field is about. */
+  link?: string;
+  /** A `group`'s fields one to a row, a list, rather than switches in two columns. */
+  layout?: 'list';
+  /**
+   * A `section`'s filter, shown as a tab (`tabs`): a box at its top, with this placeholder, that hides the fields
+   * not holding every word typed — in their label, hint, notes or link — and a group left empty.
+   */
+  filter?: string;
 }
 
 /** What {@link Dialogs.form} resolves with: text fields trimmed, checkboxes as booleans. */
@@ -67,6 +80,11 @@ export interface FormOptions {
   tabs?: boolean;
   /** With `tabs`: the section (by its field's name) to open first; the first otherwise. */
   openSection?: string;
+  /**
+   * A field (by its name) to show first: its tab opened, the field scrolled to, focused and marked — the
+   * switch a finding of the Validation tab asks about.
+   */
+  focusField?: string;
 }
 
 /** A part of a {@link Dialogs.details} dialog. */
@@ -119,6 +137,11 @@ export interface Dialogs {
   choose(title: string, options: ChoiceOption[], initial?: string): Promise<string | null>;
   /** Show information (rows of text). */
   info(title: string, lines: string[]): Promise<void>;
+  /**
+   * Ask for the files of an upload: several files or a folder, chosen or dropped (Req 1.15); `null` when cancelled.
+   * Optional: without it, the file chooser is shown for files.
+   */
+  upload?(title: string): Promise<UploadEntry[] | null>;
   /**
    * Show information in parts — a header, headings, text, links, two columns —
    * as About and the keyboard shortcuts do. Optional: without it, {@link info}
@@ -182,6 +205,7 @@ function modal<T>(
   cancelValue: T,
   focus?: HTMLElement,
   className = '',
+  onOpen?: (close: (value: T) => void, backdrop: HTMLElement) => void,
 ): Promise<T> {
   return new Promise<T>((resolve) => {
     const backdrop = el('div', { class: 'la-dialog-backdrop' });
@@ -200,7 +224,8 @@ function modal<T>(
         e.stopPropagation();
         close(cancelValue);
       }
-      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) {
+      const filtering = e.target instanceof HTMLElement && e.target.classList.contains('la-form-filter');
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();
@@ -228,6 +253,7 @@ function modal<T>(
     document.body.append(backdrop);
     document.addEventListener('keydown', onKey, true);
     (focus ?? footer.querySelector<HTMLButtonElement>('.primary'))?.focus();
+    onOpen?.(close, backdrop);
   });
 }
 
@@ -253,6 +279,15 @@ export const domDialogs: Dialogs = {
     const body: Node[] = [];
     if (options.message) body.push(el('p', { text: options.message }));
     const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+    const rows = new Map<string, HTMLElement>();
+    /** A field's hint, notes and link, under it. */
+    const under = (field: FormField, line: HTMLElement): void => {
+      if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+      for (const note of field.notes ?? []) line.append(el('div', { class: 'la-form-note', text: note }));
+      if (field.link) {
+        line.append(el('a', { class: 'la-form-link', href: field.link, target: '_blank', rel: 'noopener noreferrer', text: field.link }));
+      }
+    };
 
     /** One field's row; its input is kept by name. */
     const row = (field: FormField): HTMLElement => {
@@ -264,8 +299,9 @@ export const domDialogs: Dialogs = {
         if (typeof field.value === 'string') select.value = field.value;
         select.disabled = field.disabled === true;
         line.append(el('label', { class: 'la-dialog-label', for: id, text: field.label }), select);
-        if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+        under(field, line);
         inputs.set(field.name, select);
+        rows.set(field.name, line);
         return line;
       }
       if (field.type === 'textarea') {
@@ -273,8 +309,9 @@ export const domDialogs: Dialogs = {
         area.value = typeof field.value === 'string' ? field.value : '';
         area.disabled = field.disabled === true;
         line.append(el('label', { class: 'la-dialog-label', for: id, text: field.label }), area);
-        if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+        under(field, line);
         inputs.set(field.name, area);
+        rows.set(field.name, line);
         return line;
       }
       const type = field.type === 'checkbox' ? 'checkbox' : field.type === 'password' ? 'password' : 'text';
@@ -295,8 +332,9 @@ export const domDialogs: Dialogs = {
         input.setAttribute('aria-label', field.label);
         line.append(el('label', { class: 'la-dialog-label', for: id, text: field.label }), input);
       }
-      if (field.hint) line.append(el('div', { class: 'la-dialog-hint', text: field.hint }));
+      under(field, line);
       inputs.set(field.name, input);
+      rows.set(field.name, line);
       return line;
     };
 
@@ -306,15 +344,48 @@ export const domDialogs: Dialogs = {
      */
     const group = (field: FormField, members: () => HTMLInputElement[]): { head: HTMLElement; box: HTMLElement } => {
       const head = el('div', { class: 'la-form-group' }, el('span', { text: field.label }));
-      const box = el('div', { class: 'la-form-group-body' });
+      const box = el('div', { class: `la-form-group-body${field.layout === 'list' ? ' list' : ''}` });
       for (const [label, checked] of [['All', true], ['None', false]] as const) {
         const button = el('button', { type: 'button', class: 'la-form-group-all', text: label, title: `${checked ? 'Tick' : 'Untick'} all in ${field.label}` });
+        // What a filter hides is left as it is: All and None act on the switches shown.
         button.addEventListener('click', () => {
-          for (const input of members()) if (!input.disabled) input.checked = checked;
+          for (const input of members()) if (!input.disabled && !(input.closest('.la-form-row') as HTMLElement | null)?.hidden) input.checked = checked;
         });
         head.append(button);
       }
       return { head, box };
+    };
+
+    /**
+     * A tab's filter box, at its top: every word typed, anywhere in a field's label, hint, notes or link — "redundan
+     * info" finds the Info shapes about redundancy. A group left with nothing shown is hidden, and when nothing is,
+     * the tab says so.
+     */
+    const tabFilter = (placeholder: string, pane: HTMLElement): TabFilter => {
+      const input = el('input', { class: 'la-input la-form-filter', type: 'search', placeholder, 'aria-label': placeholder });
+      const none = el('div', { class: 'la-dialog-hint la-form-filter-none', text: 'Nothing matches.' });
+      none.hidden = true;
+      pane.append(input, none);
+      const filter: TabFilter = { input, groups: [], loose: [] };
+      input.addEventListener('input', () => {
+        const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        let shown = 0;
+        const show = (rows: Filterable[]) => {
+          for (const { row, text } of rows) {
+            row.hidden = !words.every((word) => text.includes(word));
+            if (!row.hidden) shown++;
+          }
+        };
+        for (const { head, box, rows } of filter.groups) {
+          show(rows);
+          const empty = rows.length > 0 && rows.every(({ row }) => row.hidden);
+          head.hidden = empty;
+          box.hidden = empty;
+        }
+        show(filter.loose);
+        none.hidden = shown > 0;
+      });
+      return filter;
     };
 
     // Lay the fields out: sections (tabs, or headed parts), groups within them.
@@ -324,6 +395,12 @@ export const domDialogs: Dialogs = {
     let target: { append(...nodes: Node[]): void } = { append: (...nodes: Node[]) => body.push(...nodes) };
     let section: HTMLElement | undefined;
     let tab: Tab | undefined;
+    /** A tab's filter and what it filters: its groups and their rows, and the rows in no group. */
+    interface Filterable { row: HTMLElement; text: string }
+    interface TabFilter { input: HTMLInputElement; groups: Array<{ head: HTMLElement; box: HTMLElement; rows: Filterable[] }>; loose: Filterable[] }
+    const filterOf = new Map<Tab, TabFilter>();
+    let filtering: TabFilter | undefined;
+    let filteredRows: Filterable[] | undefined;
     const tabList = el('div', { class: 'la-form-tabs', role: 'tablist', 'aria-orientation': 'vertical' });
     const panes = el('div', { class: 'la-form-panes' });
     for (const field of fields) {
@@ -333,6 +410,9 @@ export const domDialogs: Dialogs = {
           const pane = el('div', { class: 'la-form-pane', role: 'tabpanel', 'data-section': field.name });
           if (field.hint) pane.append(el('div', { class: 'la-dialog-hint la-form-pane-hint', text: field.hint }));
           tab = { name: field.name, button, pane };
+          filtering = field.filter ? tabFilter(field.filter, pane) : undefined;
+          if (filtering) filterOf.set(tab, filtering);
+          filteredRows = filtering?.loose;
           tabs.push(tab);
           tabList.append(button);
           panes.append(pane);
@@ -352,6 +432,11 @@ export const domDialogs: Dialogs = {
         const { head, box } = group(field, () =>
           names.map((n) => inputs.get(n)).filter((i): i is HTMLInputElement => i instanceof HTMLInputElement && i.type === 'checkbox'),
         );
+        if (filtering) {
+          const rows: Filterable[] = [];
+          filtering.groups.push({ head, box, rows });
+          filteredRows = rows;
+        }
         (section ?? { append: (...nodes: Node[]) => body.push(...nodes) }).append(head, box);
         target = {
           append: (...nodes: Node[]) => {
@@ -367,7 +452,9 @@ export const domDialogs: Dialogs = {
         continue;
       }
       if (tab) tabOf.set(field.name, tab);
-      target.append(row(field));
+      const line = row(field);
+      target.append(line);
+      filteredRows?.push({ row: line, text: [field.label, field.hint, ...(field.notes ?? []), field.link].filter(Boolean).join('\n').toLowerCase() });
     }
 
     const select = (chosen: Tab | undefined, focus = false): void => {
@@ -389,7 +476,18 @@ export const domDialogs: Dialogs = {
         });
       });
       body.push(el('div', { class: 'la-form-tabbed' }, tabList, panes));
-      select(tabs.find((t) => t.name === options.openSection) ?? tabs[0]);
+      const focusTab = options.focusField ? tabOf.get(options.focusField) : undefined;
+      select(focusTab ?? tabs.find((t) => t.name === options.openSection) ?? tabs[0]);
+    }
+    // The field asked for: scrolled to once the dialog is shown, focused and marked.
+    const focusRow = options.focusField ? rows.get(options.focusField) : undefined;
+    const focusInput = options.focusField ? inputs.get(options.focusField) : undefined;
+    if (focusRow && focusInput) {
+      focusRow.classList.add('focused');
+      queueMicrotask(() => {
+        focusRow.scrollIntoView?.({ block: 'center' });
+        focusInput.focus();
+      });
     }
 
     const error = el('div', { class: 'la-dialog-error', role: 'alert' });
@@ -409,7 +507,11 @@ export const domDialogs: Dialogs = {
       ([name, i]) =>
         i instanceof HTMLInputElement && !i.disabled && !i.readOnly && (i.type === 'text' || i.type === 'password') && (!opened || tabOf.get(name) === opened),
     )?.[1] as HTMLInputElement | undefined;
-    if (first) queueMicrotask(() => first.select());
+    if (first && !focusInput) queueMicrotask(() => first.select());
+    else if (!focusInput && opened && filterOf.has(opened)) {
+      const box = filterOf.get(opened)!.input;
+      queueMicrotask(() => box.focus());
+    }
     return modal<FormValues | null>(
       title,
       body,
@@ -525,6 +627,55 @@ export const domDialogs: Dialogs = {
       [{ label: 'Close', value: () => undefined, primary: true }],
       undefined,
     );
+  },
+
+  async upload(title) {
+    const files = el('button', { class: 'la-button', type: 'button', text: 'Choose files…' });
+    const folder = el('button', { class: 'la-button', type: 'button', text: 'Choose folder…' });
+    const zone = el(
+      'div',
+      { class: 'la-drop-zone' },
+      el('div', { class: 'la-drop-zone-text', text: 'Drop files or a folder here' }),
+      el('div', { class: 'la-upload-choose' }, files, folder),
+    );
+    const hint = el('p', {
+      class: 'la-dialog-hint',
+      text: 'A metamodel: its manifest with its ontology, taxonomy, notation, shapes and icons. Or an asset to add to the loaded metamodel: an ontology, a shapes file.',
+    });
+    // Closed with the entries still to be read: a dropped folder is walked after the drop event.
+    const chosen = await modal<Promise<UploadEntry[]> | null>(
+      title,
+      [zone, hint],
+      [{ label: 'Cancel', value: () => null }],
+      null,
+      files,
+      'la-dialog-upload',
+      (close, backdrop) => {
+        const pick = (asFolder: boolean) => async () => {
+          const entries = await pickUploadEntries(asFolder);
+          if (entries) close(Promise.resolve(entries));
+        };
+        files.addEventListener('click', pick(false));
+        folder.addEventListener('click', pick(true));
+        // The whole backdrop takes the drop: a file dropped beside the zone would otherwise be opened by the browser.
+        backdrop.addEventListener('dragover', (e) => {
+          if (!carriesFiles(e)) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+          zone.classList.add('over');
+        });
+        backdrop.addEventListener('dragleave', (e) => {
+          if (e.target === backdrop || !backdrop.contains(e.relatedTarget as Node | null)) zone.classList.remove('over');
+        });
+        backdrop.addEventListener('drop', (e) => {
+          if (!carriesFiles(e) || !e.dataTransfer) return;
+          e.preventDefault();
+          e.stopPropagation();
+          close(entriesFromDrop(e.dataTransfer));
+        });
+      },
+    );
+    return chosen ? chosen : null;
   },
 
   details(title, blocks, options = {}) {

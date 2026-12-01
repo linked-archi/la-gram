@@ -8,16 +8,16 @@ engine, with the metamodels la-gram bundles, so what it says of a model file is 
 file is opened as la-gram's *File › Open* opens it, and validated against the same shapes.
 
 ```sh
-npx @linked-archi/la-gram-git check --base origin/main   # fails a change that breaks a model
-npx @linked-archi/la-gram-git fix                        # rewrites model files as la-gram writes them
-npx @linked-archi/la-gram-git diff origin/main           # the change by element, as Markdown
-npx @linked-archi/la-gram-git init gitlab                # or github: CI for pull and merge requests
+npx @linked.archi/la-gram-git check --base origin/main   # fails a change that breaks a model
+npx @linked.archi/la-gram-git fix                        # rewrites model files as la-gram writes them
+npx @linked.archi/la-gram-git diff origin/main           # the change by element, as Markdown
+npx @linked.archi/la-gram-git init gitlab                # or github: CI for pull and merge requests
 ```
 
 ## Install
 
-- **npx**, nothing installed: `npx @linked-archi/la-gram-git <command>`. Node.js 20 or later.
-- **Globally**, for the merge driver or everyday use: `npm install --global @linked-archi/la-gram-git`,
+- **npx**, nothing installed: `npx @linked.archi/la-gram-git <command>`. Node.js 20 or later.
+- **Globally**, for the merge driver or everyday use: `npm install --global @linked.archi/la-gram-git`,
   then `la-gram-git <command>`.
 - **The container image**, with Node.js and Git included: see [The container image](#the-container-image).
 

@@ -65,21 +65,32 @@
  * offset from that middle, so it follows the line, wherever it is anchored. {@link connectionLabelLayout} is
  * the one place the geometry is worked out: the renaming text box and the
  * export's crop read it too.
+ *
+ * ## A relationship's multiplicity
+ *
+ * How many concepts may be at each end (core 0.8.0's `arch:sourceMultiplicity`
+ * and `arch:targetMultiplicity`, or a language's subproperties of them —
+ * `am4:sourceMultiplicity`), as the model writes it: `1`, `*`, `0..1`. Drawn by
+ * its end, just clear of the end's marker and beside the line — above it, or
+ * to its right where it runs straight up or down — whether names are shown or
+ * not: it is part of what the relationship says, as its line's ends are.
+ * {@link connectionMultiplicityLayouts} works out where; the export's crop
+ * reads it too.
  */
 
 // diagram-js ships JSDoc-generated declarations alongside its ESM source; the
 // `.js` specifier resolves to `BaseRenderer.d.ts` for types.
 import BaseRenderer from 'diagram-js/lib/draw/BaseRenderer.js';
 
-import { assetUrl } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { assetUrl } from '../../bundled-assets.js';
 import type {
   Decoration,
   RelationshipVisualStyle,
   RenderingMode,
   ShapeType,
   VisualStyle,
-} from '@linked-archi/kernel/metamodel-manager/notation.js';
-import type { FigureInfo } from '@linked-archi/kernel/model-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/notation.js';
+import type { FigureInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import {
   hasFontStyle,
   imageUri,
@@ -90,7 +101,7 @@ import {
   type LabelAnchor,
   type TextAlignment,
   type TextPosition,
-} from '@linked-archi/kernel/model-manager/appearance.js';
+} from '@linked.archi/kernel/model-manager/appearance.js';
 import { figureColours } from '../figure-bar.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import {
@@ -114,7 +125,10 @@ import {
   type Box,
   svgEl,
   type DecorationEnd,
+  type LabelLayout,
   wrapLabel,
+  wrapLines,
+  type WrappedText,
 } from './notation-shapes.js';
 
 /** Priority above diagram-js's DefaultRenderer (1) so this one wins. */
@@ -129,8 +143,17 @@ const CONNECTION_LABEL_GAP = 2;
 /** How far a name anchored at an end of its line keeps from that end, beyond its own half. */
 const CONNECTION_LABEL_END_GAP = 8;
 
+/** How far along the line a multiplicity keeps from its end, beyond its own half: clear of the end's marker. */
+const MULTIPLICITY_ALONG = 12;
+
+/** How far beside the line a multiplicity keeps, beyond its own half. */
+const MULTIPLICITY_BESIDE = 3;
+
 /** What the renderer draws beyond the notation; the canvas changes it, then redraws. */
 export interface RenderOptions {
+  /** Map bundled notation symbols to the asset URLs of the embedding host. */
+  resolveAsset?: (path: string) => string;
+
   /**
    * Draw a relationship's name on its line. Off by default: a view reads its
    * relationships from their lines' notation, and names on all of them crowd it.
@@ -267,6 +290,67 @@ export function drawnConnectionLabel(
   return layout && layout.lines.length > 0 ? layout : undefined;
 }
 
+/** Where a relationship's multiplicity at one end is drawn. */
+export interface MultiplicityLayout {
+  end: 'source' | 'target';
+  /** As the model writes it. */
+  text: string;
+  /** Centre of the text (`text-anchor: middle`). */
+  x: number;
+  /** Its baseline. */
+  y: number;
+  fontSize: number;
+  /** What the text takes. */
+  box: Box;
+}
+
+/**
+ * Where a relationship's multiplicity at each end goes: by the end, along the
+ * line as far as the text reaches along its end's segment and a gap — no
+ * further than the middle — and beside it, above the line, or to its right
+ * where the segment is upright. None for an end without one, or a route of
+ * fewer than two points.
+ */
+export function connectionMultiplicityLayouts(
+  connection: Pick<RenderableElement, 'waypoints' | 'businessObject'>,
+  options: { fontSize?: number } = {},
+): MultiplicityLayout[] {
+  const multiplicity = connection.businessObject?.multiplicity;
+  const waypoints = connection.waypoints ?? [];
+  if (!multiplicity || waypoints.length < 2) return [];
+  const fontSize = options.fontSize ?? NOTATION_DEFAULTS.fontSize;
+  const height = Math.round(fontSize * 1.2);
+  const layouts: MultiplicityLayout[] = [];
+  for (const end of ['source', 'target'] as const) {
+    const text = multiplicity[end];
+    if (!text) continue;
+    const route = end === 'source' ? waypoints : [...waypoints].reverse();
+    const [a, b] = route as [{ x: number; y: number }, { x: number; y: number }];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    const along = length === 0 ? { x: 1, y: 0 } : { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+    // Beside the line, the same side whichever way it runs: above it, or to its right when upright.
+    let beside = { x: along.y, y: -along.x };
+    if (beside.y > 0 || (beside.y === 0 && beside.x < 0)) beside = { x: -beside.x, y: -beside.y };
+    const width = textWidth(text, fontSize) + 2 * CONNECTION_LABEL_GAP;
+    // Half of what the box takes in a direction.
+    const reach = (v: { x: number; y: number }) => (Math.abs(v.x) * width + Math.abs(v.y) * height) / 2;
+    const total = route.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - route[i]!.x, p.y - route[i]!.y), 0);
+    const at = pointAlong(route, Math.min(total / 2, MULTIPLICITY_ALONG + reach(along)))!;
+    const off = MULTIPLICITY_BESIDE + reach(beside);
+    const centreX = at.x + beside.x * off;
+    const centreY = at.y + beside.y * off;
+    layouts.push({
+      end,
+      text,
+      x: round2(centreX),
+      y: round2(centreY - height / 2 + fontSize * 0.85),
+      fontSize,
+      box: { x: round2(centreX - width / 2), y: round2(centreY - height / 2), width: round2(width), height },
+    });
+  }
+  return layouts;
+}
+
 /** The point halfway along a polyline, by length; `undefined` without two points. */
 export function midpointOf(waypoints: ReadonlyArray<{ x: number; y: number }>): { x: number; y: number } | undefined {
   if (waypoints.length < 2) return undefined;
@@ -366,6 +450,11 @@ export interface RdfBusinessObject {
   /** The rule that derived it, by local name (`DR3`), for the badge's tooltip. */
   derivationRule?: string;
   /**
+   * How many concepts may be at each end of a relationship, as the model writes
+   * it (core 0.8.0, through a language's subproperties): drawn by each end.
+   */
+  multiplicity?: { source?: string; target?: string };
+  /**
    * Where a relationship's name was moved to in this view: its centre's offset
    * from the middle of the route, so it follows the line. Absent, the name is at
    * the middle.
@@ -398,6 +487,8 @@ export const RENDER_CLASSES = {
   derivationBadge: 'la-derivation-badge',
   /** A relationship's name on its line. */
   connectionLabel: 'la-connection-label',
+  /** A relationship's multiplicity by one of its ends, with `data-end`. */
+  connectionMultiplicity: 'la-connection-multiplicity',
   /** A figure, with `la-figure-group`, `la-figure-shape` or `la-figure-note`. */
   figure: 'la-figure',
   /** A line standing for no relationship: a note's, to what it is about. */
@@ -568,6 +659,56 @@ const FIGURE_STYLE = {
   note: { fold: '#f2e58a' },
 } as const;
 
+/** A group's tab: as wide as its name, within the group, and at least 60; 20 high, within the group. */
+function groupTab(text: string, width: number, height: number): { width: number; height: number } {
+  return { width: Math.min(width, Math.max(60, textWidth(text) + 16)), height: Math.min(FIGURE_STYLE.group.tabHeight, height) };
+}
+
+/** How far a note's corner is folded. */
+function noteFold(width: number, height: number): number {
+  return Math.min(14, width / 4, height / 4);
+}
+
+/** How a name is laid out in its area (`labelLayout`), and the font it is drawn in. */
+interface LabelOptions {
+  badgePlacement?: VisualStyle['iconPlacement'];
+  below?: boolean;
+  outside?: boolean;
+  maxLines?: number;
+  font?: TextFont;
+  align?: TextAlignment;
+  position?: TextPosition;
+}
+
+/** A figure's text in a group's tab or a note: wrapped to its area, on at most `maxLines`. */
+interface LinesPlacement {
+  kind: 'lines';
+  text: string;
+  area: Box;
+  maxLines: number;
+  font: TextFont;
+  align?: TextAlignment;
+  position?: TextPosition;
+  /** Measured in its font, la-gram's too, where the browser can measure — as a group's tab is sized. */
+  measured?: boolean;
+}
+
+/** Where a shape's text goes at a size, and how: laid out as a name (`labelLayout`), or as a figure's lines. */
+type TextPlacement = { kind: 'label'; text: string; area: Box; options: LabelOptions } | LinesPlacement;
+
+/** What an element's shape is drawn with ({@link RdfRenderer.shapeLook}). */
+interface ShapeLook {
+  notation: VisualStyle | undefined;
+  own: Appearance | undefined;
+  style: VisualStyle | undefined;
+  look: Appearance;
+  font: TextFont;
+  label: string;
+  href: string | null;
+  elementPicture: boolean;
+  mode: RenderingMode;
+}
+
 export class RdfRenderer extends BaseRenderer {
   static $inject = ['eventBus', 'notationStyles', 'rdfRenderOptions'];
 
@@ -605,23 +746,11 @@ export class RdfRenderer extends BaseRenderer {
     if (element.businessObject?.kind === 'figure') return this.drawFigure(parentGfx, element);
     const businessObject = element.businessObject;
     const typeIri = businessObject?.typeIri;
-    const notation = this.notationStyles.styleFor(typeIri);
-    // Its own look in this view over its notation's, over la-gram's.
-    const own = this.ownAppearance(businessObject);
-    // Drawn as another of its notation's figures, when the placement says so (the Figure tab).
-    const style = withShape(own ? withOwnStyle(notation, own) : notation, this.ownShape(businessObject));
-    const look: Appearance = { ...lookOf(notation), ...own };
-    const font = fontOf(look);
+    const drawn = this.shapeLook(element);
+    const { notation, own, style, look, font, label, href, elementPicture, mode } = drawn;
 
     const width = element.width ?? style?.defaultWidth ?? NOTATION_DEFAULTS.width;
     const height = element.height ?? style?.defaultHeight ?? NOTATION_DEFAULTS.height;
-    // What a label expression says, else its name.
-    const label =
-      businessObject?.labelText ?? businessObject?.label ?? this.notationStyles.labelFor(typeIri) ?? localName(element.id);
-
-    const { href, elementPicture } = this.iconOf(businessObject, style, own);
-    // Its own figure, when the placement has one (the Figure tab).
-    const mode = this.effectiveMode(typeIri, href, own?.renderingMode);
 
     const group = svgEl('g');
     group.setAttribute('class', `${RENDER_CLASSES.shape} la-mode-${mode}`);
@@ -649,28 +778,131 @@ export class RdfRenderer extends BaseRenderer {
         return group;
       }
       this.drawImage(group, element, this.pictureInside(businessObject, look, own), insetBox(width, height));
-      const layout = containerLayout(shapeLayout(style?.customShape ?? style?.shapeType, width, height), element);
-      // Present exactly when a badge is drawn — ShapeOnly reserves no room.
-      const badgePlacement =
-        mode === 'ShapeWithBadge' && href ? (style?.iconPlacement ?? 'TopRight') : undefined;
+      const { layout, badgePlacement, label: labelOptions } = this.insideLayout(element, drawn, width, height);
       if (badgePlacement && href) {
         const badge = this.drawBadge(group, href, badgePlacement, layout.content);
         if (iconColor) colourGlyph(group, badge, iconColor);
       }
-      this.appendLabel(group, label, layout.label, {
-        // The label makes room for the badge only when the two share a box.
-        badgePlacement: layout.label === layout.content || layout.labelBesideBadge ? badgePlacement : undefined,
-        maxLines: layout.maxLabelLines,
-        // The label's own colour, else the line colour, as the vocabulary says.
-        color,
-        font,
-        ...(look.textAlignment ? { align: look.textAlignment } : {}),
-        ...(look.textPosition ? { position: look.textPosition } : {}),
-      });
+      // The label's own colour, else the line colour, as the vocabulary says.
+      this.appendLabel(group, label, layout.label, { ...labelOptions, color });
     }
 
     parentGfx.appendChild(group);
     return group;
+  }
+
+  /**
+   * Whether all of a shape's text shows at `width` × `height`, laid out as it would be drawn at that size — an
+   * element's name, a note's text, a group's in its tab — with nothing left out. `undefined` where its size does not
+   * decide it: no text, or a name drawn under its shape (a junction's). *Fit to text* (Req 22.13) asks it.
+   */
+  textFitsAt(element: RenderableElement, width: number, height: number): boolean | undefined {
+    const placement = this.textPlacement(element, width, height);
+    if (!placement || placement.text.trim() === '') return undefined;
+    return !this.wrapText(placement).truncated;
+  }
+
+  /** What an element's shape is drawn with: its look, its font, its name, its icon and the figure it is drawn as. */
+  private shapeLook(element: RenderableElement): ShapeLook {
+    const businessObject = element.businessObject;
+    const typeIri = businessObject?.typeIri;
+    const notation = this.notationStyles.styleFor(typeIri);
+    // Its own look in this view over its notation's, over la-gram's.
+    const own = this.ownAppearance(businessObject);
+    // Drawn as another of its notation's figures, when the placement says so (the Figure tab).
+    const style = withShape(own ? withOwnStyle(notation, own) : notation, this.ownShape(businessObject));
+    const look: Appearance = { ...lookOf(notation), ...own };
+    // What a label expression says, else its name.
+    const label =
+      businessObject?.labelText ?? businessObject?.label ?? this.notationStyles.labelFor(typeIri) ?? localName(element.id);
+    const { href, elementPicture } = this.iconOf(businessObject, style, own);
+    // Its own figure, when the placement has one (the Figure tab).
+    const mode = this.effectiveMode(typeIri, href, own?.renderingMode);
+    return { notation, own, style, look, font: fontOf(look), label, href, elementPicture, mode };
+  }
+
+  /** Where an element's badge and name go inside its shape at a size, and how the name is laid out. */
+  private insideLayout(
+    element: RenderableElement,
+    drawn: ShapeLook,
+    width: number,
+    height: number,
+  ): { layout: ReturnType<typeof shapeLayout>; badgePlacement: VisualStyle['iconPlacement'] | undefined; label: LabelOptions } {
+    const { style, look, font, href, mode } = drawn;
+    const layout = containerLayout(shapeLayout(style?.customShape ?? style?.shapeType, width, height), element);
+    // Present exactly when a badge is drawn — ShapeOnly reserves no room.
+    const badgePlacement = mode === 'ShapeWithBadge' && href ? (style?.iconPlacement ?? 'TopRight') : undefined;
+    const label: LabelOptions = {
+      // The label makes room for the badge only when the two share a box.
+      badgePlacement: layout.label === layout.content || layout.labelBesideBadge ? badgePlacement : undefined,
+      maxLines: layout.maxLabelLines,
+      font,
+      ...(look.textAlignment ? { align: look.textAlignment } : {}),
+      ...(look.textPosition ? { position: look.textPosition } : {}),
+    };
+    return { layout, badgePlacement, label };
+  }
+
+  /** Where a shape's text goes at a size, as it is drawn there; none for a name drawn under its shape. */
+  private textPlacement(element: RenderableElement, width: number, height: number): TextPlacement | undefined {
+    if (element.businessObject?.kind === 'figure') return this.figureTextPlacement(element, width, height);
+    const drawn = this.shapeLook(element);
+    if (drawn.mode === 'IconCentric') {
+      return { kind: 'label', text: drawn.label, area: { x: 0, y: 0, width, height }, options: { below: true, font: drawn.font } };
+    }
+    if (!labelFitsInside(width, height)) return undefined;
+    const inside = this.insideLayout(element, drawn, width, height);
+    return { kind: 'label', text: drawn.label, area: inside.layout.label, options: inside.label };
+  }
+
+  /**
+   * Where a figure's text goes at a size: a group's in its tab, on one line; a note's from its top left — unless it
+   * says otherwise — on as many lines as it holds; a shape's or a reference's as an element's name is.
+   */
+  private figureTextPlacement(element: RenderableElement, width: number, height: number): TextPlacement {
+    const businessObject = element.businessObject!;
+    const figure = businessObject.figure ?? { kind: 'shape' };
+    // A reference's own text — an empty one too — in place of its view's name, its label (VC-DD-4).
+    const text = businessObject.labelText ?? businessObject.label ?? '';
+    const font = fontOf(figure);
+    if (figure.kind === 'group') {
+      const tab = groupTab(text, width, height);
+      // Measured, as the tab is: by the estimate, a name the tab was made wide enough for could be cut short.
+      return { kind: 'lines', text, area: { x: 6, y: 0, width: tab.width - 8, height: tab.height }, maxLines: 1, font, measured: true };
+    }
+    if (figure.kind === 'note') {
+      const lineHeight = Math.round(font.size * 1.2);
+      return {
+        kind: 'lines',
+        text,
+        area: { x: 6, y: 4, width: width - 12 - noteFold(width, height) / 2, height: height - 8 },
+        maxLines: Math.max(1, Math.floor((height - 8) / lineHeight)),
+        font,
+        align: figure.textAlignment ?? 'left',
+        position: figure.textPosition ?? 'top',
+      };
+    }
+    const layout = containerLayout(shapeLayout(figureShapeType(figure), width, height), element);
+    return {
+      kind: 'label',
+      text,
+      area: layout.label,
+      options: {
+        font,
+        ...(layout.maxLabelLines ? { maxLines: layout.maxLabelLines } : {}),
+        ...(figure.textAlignment ? { align: figure.textAlignment } : {}),
+        ...(figure.textPosition ? { position: figure.textPosition } : {}),
+      },
+    };
+  }
+
+  /** A placement's text wrapped as it is drawn: its lines, and whether some was left out. */
+  private wrapText(placement: TextPlacement): WrappedText {
+    if (placement.kind === 'label') return this.layoutLabel(placement.text, placement.area, placement.options);
+    const { text, area, maxLines, font } = placement;
+    if (text === '') return { lines: [], truncated: false };
+    const css = cssFontOf(font) ?? (placement.measured ? `${font.size}px ${font.family}` : undefined);
+    return wrapLines(text, Math.max(0, area.width), font.size, maxLines, css);
   }
 
   /**
@@ -688,9 +920,8 @@ export class RdfRenderer extends BaseRenderer {
     const height = element.height ?? NOTATION_DEFAULTS.height;
     // A reference's own text — an empty one too — in place of its view's name, its label (VC-DD-4).
     const text = businessObject.labelText ?? businessObject.label ?? '';
-    // Its own colours, else its kind's; its own line and font.
+    // Its own colours, else its kind's; its own line — and font (`figureTextPlacement`).
     const colours = figureColours(figure);
-    const font = fontOf(figure);
     const dash = strokeDashArray(figure.borderStyle);
     const outline = {
       stroke: colours.lineColor,
@@ -703,8 +934,7 @@ export class RdfRenderer extends BaseRenderer {
     group.setAttribute('data-figure', figure.kind);
 
     if (figure.kind === 'group') {
-      const tabWidth = Math.min(width, Math.max(60, textWidth(text) + 16));
-      const tabHeight = Math.min(FIGURE_STYLE.group.tabHeight, height);
+      const { width: tabWidth, height: tabHeight } = groupTab(text, width, height);
       // The tab its own grey, unless the group is given a colour.
       const tabFill = figure.fillColor ?? FIGURE_STYLE.group.tab;
       const tab = svgEl('rect', { x: 0, y: 0, width: tabWidth, height: tabHeight, fill: tabFill, ...outline });
@@ -716,9 +946,8 @@ export class RdfRenderer extends BaseRenderer {
       if (figure.gradient) applyGradient(group, body, figure.gradient);
       const below = insetBox(width, Math.max(0, height - tabHeight));
       this.drawImage(group, element, figure, { ...below, y: below.y + tabHeight });
-      this.appendFigureText(group, text, { x: 6, y: 0, width: tabWidth - 8, height: tabHeight }, 1, colours.fontColor, font);
     } else if (figure.kind === 'note') {
-      const fold = Math.min(14, width / 4, height / 4);
+      const fold = noteFold(width, height);
       const body = svgEl('path', {
         d: `M0,0 H${round2(width - fold)} L${round2(width)},${round2(fold)} V${round2(height)} H0 Z`,
         fill: colours.fillColor,
@@ -740,18 +969,6 @@ export class RdfRenderer extends BaseRenderer {
         group.appendChild(shade);
       }
       this.drawImage(group, element, figure, insetBox(width, height));
-      const lineHeight = Math.round(font.size * 1.2);
-      // From its top left, unless it says otherwise.
-      this.appendFigureText(
-        group,
-        text,
-        { x: 6, y: 4, width: width - 12 - fold / 2, height: height - 8 },
-        Math.max(1, Math.floor((height - 8) / lineHeight)),
-        colours.fontColor,
-        font,
-        figure.textAlignment ?? 'left',
-        figure.textPosition ?? 'top',
-      );
     } else {
       const shapeType = figureShapeType(figure);
       const body = this.drawShapeBody(
@@ -765,15 +982,11 @@ export class RdfRenderer extends BaseRenderer {
       this.drawImage(group, element, figure, insetBox(width, height));
       // A reference to another view says so with a small view in its top left.
       if (figure.kind === 'reference') group.appendChild(viewGlyph(colours.lineColor));
-      const layout = containerLayout(shapeLayout(shapeType, width, height), element);
-      this.appendLabel(group, text, layout.label, {
-        color: colours.fontColor,
-        font,
-        ...(layout.maxLabelLines ? { maxLines: layout.maxLabelLines } : {}),
-        ...(figure.textAlignment ? { align: figure.textAlignment } : {}),
-        ...(figure.textPosition ? { position: figure.textPosition } : {}),
-      });
     }
+    // Its text: in a group's tab, from a note's top left, in a shape as an element's name.
+    const placement = this.figureTextPlacement(element, width, height);
+    if (placement.kind === 'label') this.appendLabel(group, text, placement.area, { ...placement.options, color: colours.fontColor });
+    else this.appendFigureText(group, placement, colours.fontColor);
     parentGfx.appendChild(group);
     return group;
   }
@@ -827,21 +1040,13 @@ export class RdfRenderer extends BaseRenderer {
   }
 
   /**
-   * A figure's text in `area`, wrapped to it, on at most `maxLines`: from its
-   * top left unless `align` and `position` say otherwise; one line alone — a
-   * group's tab — centred down it.
+   * A figure's text in its area, wrapped to it, on at most its most lines: from
+   * its top left unless its alignment and position say otherwise; one line alone
+   * — a group's tab — centred down it.
    */
-  private appendFigureText(
-    group: SVGElement,
-    text: string,
-    area: Box,
-    maxLines: number,
-    color: string,
-    font: TextFont,
-    align: TextAlignment = 'left',
-    position: TextPosition = 'top',
-  ): void {
-    const lines = text === '' ? [] : wrapLabel(text, Math.max(0, area.width), font.size, maxLines, cssFontOf(font));
+  private appendFigureText(group: SVGElement, placement: LinesPlacement, color: string): void {
+    const { area, maxLines, font, align = 'left', position = 'top' } = placement;
+    const { lines } = this.wrapText(placement);
     if (lines.length === 0) return;
     const lineHeight = Math.round(font.size * 1.2);
     const block = lines.length * lineHeight;
@@ -946,7 +1151,7 @@ export class RdfRenderer extends BaseRenderer {
       const declared = own?.renderingMode ?? this.notationStyles.renderingModeFor(businessObject?.typeIri);
       if (declared === 'IconCentric') return { href: picture, elementPicture: true };
     }
-    return { href: iconHref(style?.iconSymbol, assetUrl), elementPicture: false };
+    return { href: iconHref(style?.iconSymbol, this.renderOptions.resolveAsset ?? assetUrl), elementPicture: false };
   }
 
   /**
@@ -1071,32 +1276,9 @@ export class RdfRenderer extends BaseRenderer {
   }
 
   /** Multi-line label, centred in `area` (or below the icon, or under the shape). */
-  private appendLabel(
-    group: SVGElement,
-    label: string,
-    area: Box,
-    options: {
-      badgePlacement?: VisualStyle['iconPlacement'];
-      below?: boolean;
-      outside?: boolean;
-      maxLines?: number;
-      color: string;
-      font?: TextFont;
-      align?: TextAlignment;
-      position?: TextPosition;
-    },
-  ): SVGElement | null {
+  private appendLabel(group: SVGElement, label: string, area: Box, options: LabelOptions & { color: string }): SVGElement | null {
     const font = options.font ?? fontOf(undefined);
-    const local = labelLayout(label, area.width, area.height, {
-      badgePlacement: options.badgePlacement,
-      below: options.below,
-      outside: options.outside,
-      maxLines: options.maxLines,
-      fontSize: font.size,
-      ...(cssFontOf(font) ? { font: cssFontOf(font) } : {}),
-      ...(options.align ? { align: options.align } : {}),
-      ...(options.position ? { position: options.position } : {}),
-    });
+    const local = this.layoutLabel(label, area, options);
     if (local.lines.length === 0) return null;
     const layout = { ...local, x: offset(area.x, local.x), y: offset(area.y, local.y) };
 
@@ -1120,6 +1302,22 @@ export class RdfRenderer extends BaseRenderer {
 
     group.appendChild(text);
     return text;
+  }
+
+  /** A label laid out in `area` (`labelLayout`), in the font it is drawn in: its lines, where they go, and whether some was left out. */
+  private layoutLabel(label: string, area: Box, options: LabelOptions): LabelLayout {
+    const font = options.font ?? fontOf(undefined);
+    const css = cssFontOf(font);
+    return labelLayout(label, area.width, area.height, {
+      badgePlacement: options.badgePlacement,
+      below: options.below,
+      outside: options.outside,
+      maxLines: options.maxLines,
+      fontSize: font.size,
+      ...(css ? { font: css } : {}),
+      ...(options.align ? { align: options.align } : {}),
+      ...(options.position ? { position: options.position } : {}),
+    });
   }
 
   // ── Connections ──────────────────────────────────────────────────────
@@ -1166,7 +1364,40 @@ export class RdfRenderer extends BaseRenderer {
     }
     const label = drawnConnectionLabel(connection, this.renderOptions, style);
     if (label) this.drawConnectionLabel(parentGfx, label, look.fontColor ?? lineColor, opacity, { ...fontOf(look), size: label.fontSize });
+    for (const multiplicity of connectionMultiplicityLayouts(connection, look.fontSize ? { fontSize: look.fontSize } : {})) {
+      this.drawMultiplicity(parentGfx, multiplicity, look.fontColor ?? lineColor, opacity, { ...fontOf(look), size: multiplicity.fontSize });
+    }
     return line;
+  }
+
+  /**
+   * A relationship's multiplicity by one end: its text in the line's colour, with
+   * a white halo so a line it crosses does not run through it; no box, which
+   * would hide the end's marker.
+   */
+  private drawMultiplicity(
+    parentGfx: SVGElement,
+    layout: MultiplicityLayout,
+    color: string,
+    opacity: string | undefined,
+    font: TextFont,
+  ): void {
+    const text = svgEl('text', {
+      x: layout.x,
+      y: layout.y,
+      'text-anchor': 'middle',
+      ...fontAttributes(font),
+      fill: color,
+      stroke: '#ffffff',
+      'stroke-width': 3,
+      'stroke-linejoin': 'round',
+      'paint-order': 'stroke',
+    });
+    text.setAttribute('class', RENDER_CLASSES.connectionMultiplicity);
+    text.setAttribute('data-end', layout.end);
+    if (opacity) text.setAttribute('opacity', opacity);
+    text.textContent = layout.text;
+    parentGfx.appendChild(text);
   }
 
   /**
@@ -1341,7 +1572,7 @@ export class RdfRenderer extends BaseRenderer {
    * geometry and are replaced when it arrives ({@link upgradeMarkers}).
    */
   private decorationSymbol(decoration: Decoration): DecorationSymbol | undefined {
-    const href = iconHref(this.notationStyles.decorationSymbolFor?.(decoration), assetUrl);
+    const href = iconHref(this.notationStyles.decorationSymbolFor?.(decoration), this.renderOptions.resolveAsset ?? assetUrl);
     if (!href) return undefined;
     const known = this.symbols.get(href);
     if (known === undefined) this.symbols.set(href, this.loadSymbol(href, decoration));

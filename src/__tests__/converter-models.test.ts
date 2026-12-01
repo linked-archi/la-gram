@@ -15,13 +15,13 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from '../app.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { modelQuads, readModelContents } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { relationshipClassOf } from '@linked-archi/kernel/model-manager/cascade.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { modelQuads, readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { relationshipClassOf } from '@linked.archi/kernel/model-manager/cascade.js';
 import { buildModelTree, type TreeNode } from '../ui/panels/model-explorer.js';
 import { hexColour } from '../ui/figure-bar.js';
-import { nn as namedNode } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { layoutReport } from '@linked-archi/kernel/model-manager/iri-conformance.js';
+import { nn as namedNode } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { layoutReport } from '@linked.archi/kernel/model-manager/iri-conformance.js';
 import { Parser } from 'n3';
 import type { Quad } from '@rdfjs/types';
 
@@ -220,3 +220,33 @@ describe('a colour, as a colour picker shows it', () => {
     ]);
   });
 });
+
+describe('a converted model saved as TriG (Req 5.10; the kernel\'s KD-24)', () => {
+  /** A term as a key: a number by its value, any integer type as `xsd:integer` — Oxigraph keeps them so. */
+  const termKey = (t: Quad['object']) => {
+    if (t.termType !== 'Literal') return `${t.termType}:${t.value}`;
+    const type = t.datatype.value;
+    if (/#(?:integer|int|long|short|byte|(?:non)?(?:Negative|Positive)Integer|unsigned(?:Long|Int|Short|Byte))$/.test(type)) return `${Number(t.value)}^^integer`;
+    if (/#(?:double|decimal|float)$/.test(type)) return `${Number(t.value)}^^${type}`;
+    return `${t.value}^^${type}@${t.language}`;
+  };
+  const tripleKey = (q: Quad) => `${termKey(q.subject)} ${q.predicate.value} ${termKey(q.object)}`;
+
+  it('keeps each statement in the graph the converter put it in: the folders with the model, the alias in provenance', async () => {
+    const text = fixture('archimate-payment-platform.trig');
+    const converted = new Parser({ format: 'application/trig' }).parse(text) as unknown as Quad[];
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 1e9 });
+    await app.openModel(text, 'payment-platform.trig');
+    const saved = new Parser({ format: 'application/trig' }).parse(app.saveModel('trig').text) as unknown as Quad[];
+    const graphOf = new Map(saved.map((q) => [tripleKey(q), q.graph.value]));
+    // Every statement of the file, in the graph the converter put it in.
+    const elsewhere = converted.filter((q) => graphOf.get(tripleKey(q)) !== q.graph.value);
+    expect(elsewhere.map((q) => `${q.predicate.value} in ${q.graph.value} → ${graphOf.get(tripleKey(q))}`)).toEqual([]);
+    // Among them, the folders and the alias the comparison was about.
+    const graphs = (suffix: string) => converted.filter((q) => q.graph.value.endsWith(`/graph/${suffix}`));
+    expect(graphs('model').filter((q) => q.object.value === NAMESPACES.arch + 'Folder').length).toBeGreaterThan(0);
+    expect(graphs('model').some((q) => q.predicate.value === NAMESPACES.dcterms + 'isPartOf')).toBe(true);
+    expect(graphs('provenance').some((q) => q.predicate.value === NAMESPACES.dcterms + 'isReplacedBy')).toBe(true);
+  }, 60_000);
+});
+

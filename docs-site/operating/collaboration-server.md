@@ -31,7 +31,8 @@ $ PORT=41234 DATA_DIR=/tmp/la-gram-docs-rooms npm run collab
 ```
 
 `npm run collab` is `node server/collab-server.mjs`; either runs it in the foreground until stopped
-(++ctrl+c++). Without the variables it listens on port **1234** and keeps rooms in `data/rooms/` of the
+(++ctrl+c++). There is nothing to build first: the server runs la-gram's own TypeScript, with the TypeScript
+`npm ci` installs. Without the variables it listens on port **1234** and keeps rooms in `data/rooms/` of the
 checkout, which is what the app's default `ws://localhost:1234` expects.
 
 Then join a room from the app, with the server's address in [`ws`](../reference/url-parameters.md#ws):
@@ -86,7 +87,7 @@ Each room is two files in the data directory, named after the room:
 | File | Holds |
 |---|---|
 | `<room>.nt` | the room's model as N-Triples, one triple per line, sorted: **authoritative**, what the server loads |
-| `<room>.ttl` | the same model as Turtle, with prefixes, for people and for Git |
+| `<room>.trig` | the same model as *File › Save* writes it: TriG, in the model's [graphs](../reference/file-formats.md#graphs), for people and for Git |
 
 - **Names:** every run of characters other than letters, digits, `.`, `_` and `-` becomes `_`, a leading
   `.` becomes `_`, and a name is cut at 120 characters.
@@ -94,41 +95,50 @@ Each room is two files in the data directory, named after the room:
   long burst of edits.
 - **How:** each file is written to a temporary file and renamed into place, so a crash never leaves a
   half-written model.
-- **Prefixes of the Turtle file:** `rdf`, `rdfs`, `xsd`, `skos`, `dcterms`, `vann`, `arch`, `arch-vis`,
-  `am4` and `am3`, and the model's own, from its `vann:preferredNamespacePrefix` and
-  `vann:preferredNamespaceUri`, else from its IRI, as `m:`.
+- **As la-gram writes it:** the TriG is written by la-gram's own code, with the prefixes of the metamodels
+  the model declares, which the server loads from those bundled with la-gram, never from the network; a
+  metamodel la-gram does not bundle is left out, and its terms are written in full. Kept in Git, the file is
+  as [`la-gram-git check`](../reference/la-gram-git.md#check) asks.
+- **A `<room>.ttl` beside them** was written by an earlier version of the server, as a Turtle copy. The server
+  no longer writes it, and it can be deleted.
 
 ```console
 $ ls /tmp/la-gram-docs-rooms
 acme-online-shop.nt
-acme-online-shop.ttl
+acme-online-shop.trig
 $ wc -l < /tmp/la-gram-docs-rooms/acme-online-shop.nt
      208
 ```
 
-The start of `acme-online-shop.ttl`, with one of its resources:
+The start of `acme-online-shop.trig`: its prefixes, its model graph, and one resource of its semantic graph:
 
-```turtle
-@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>.
-@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#>.
-@prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
-@prefix skos: <http://www.w3.org/2004/02/skos/core#>.
-@prefix dcterms: <http://purl.org/dc/terms/>.
-@prefix vann: <http://purl.org/vocab/vann/>.
+```trig
 @prefix arch: <https://meta.linked.archi/core#>.
 @prefix arch-vis: <https://meta.linked.archi/core-vis#>.
+@prefix skos: <http://www.w3.org/2004/02/skos/core#>.
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>.
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#>.
 @prefix am4: <https://meta.linked.archi/archimate4/onto#>.
-@prefix am3: <https://meta.linked.archi/archimate3/onto#>.
+@prefix am4mm: <https://meta.linked.archi/archimate4/metamodel#>.
+@prefix am4vp: <https://meta.linked.archi/archimate4/viewpoints#>.
 @prefix m: <https://example.org/acme/shop/>.
+@prefix mg: <https://example.org/acme/shop/graph/>.
+
+mg:model {
+m:model a arch:Model;
+    skos:editorialNote "Gift wrapping is realized by nothing on purpose: …"@en;
+    skos:prefLabel "Acme online shop"@en;
+    arch:modelConformsToMetamodel am4mm:ArchiMate4
+}
+mg:semantic {
 m:gift-wrapping a am4:Service;
     skos:prefLabel "Gift wrapping"@en;
-    am4:qualifiedServing m:gift-wrapping-serves-customer;
     am4:serves m:customer;
     arch:inModel m:model;
     arch:inView m:view-service-realization.
 ```
 
-The Turtle file opens in la-gram with *File › Open…*, as any model file does.
+The TriG file opens in la-gram with *File › Open…*, as any model file does.
 
 ## HTTP API {#http-api}
 
@@ -137,11 +147,12 @@ The same port answers plain HTTP, for tools that do not speak the collaboration 
 | Request | Answers |
 |---|---|
 | `GET /rooms` | the rooms, on disk and open now, as JSON: `{"rooms": […]}` |
-| `GET /rooms/<room>.ttl` | the room's model as Turtle (`text/turtle`), live if the room is open, else from its files |
+| `GET /rooms/<room>.trig` | the room's model as TriG (`application/trig`), as its `.trig` file has it — live if the room is open, else from its files |
+| `GET /rooms/<room>.ttl` | the same as Turtle (`text/turtle`), as la-gram writes Turtle |
 | `GET /rooms/<room>.nt` | the same as N-Triples (`application/n-triples`) |
 
 Every answer carries `Access-Control-Allow-Origin: *`. A room that does not exist answers 200 with an
-empty model: the Turtle file is only its prefixes.
+empty model, an empty text.
 
 ```console
 $ curl -s http://localhost:41234/rooms
@@ -151,6 +162,8 @@ HTTP/1.1 200 OK
 Content-Type: application/json
 Access-Control-Allow-Origin: *
 …
+$ curl -s http://localhost:41234/rooms/acme-online-shop.trig -o acme-online-shop.trig -w '%{http_code} %{content_type}\n'
+200 application/trig; charset=utf-8
 $ curl -s http://localhost:41234/rooms/acme-online-shop.ttl -o acme-online-shop.ttl -w '%{http_code} %{content_type}\n'
 200 text/turtle; charset=utf-8
 $ curl -s http://localhost:41234/rooms/acme-online-shop.nt -o acme-online-shop.nt -w '%{http_code} %{content_type}\n'

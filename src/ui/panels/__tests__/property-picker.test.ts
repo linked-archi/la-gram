@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach } from 'vitest';
-import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
+import type { PropertySuggestion, ResolvedProperty } from '@linked.archi/kernel/model-manager/property-catalog.js';
 import '../property-picker.js';
-import type { PropertyPicker, PropertyPickedDetail } from '../property-picker.js';
+import { customKey, customNameOf, suggestionSentence, type PropertyPicker, type PropertyPickedDetail } from '../property-picker.js';
 
 const M = 'https://example.org/archimate/1/';
 const s = (iri: string, label: string, curie: string, group: PropertySuggestion['group'], groupLabel: string): PropertySuggestion => ({
@@ -22,9 +22,10 @@ const SUGGESTIONS = [
 const resolve = (text: string): ResolvedProperty | undefined =>
   /^[a-z]+$/i.test(text) ? { iri: `${M}${text}`, curie: `m:${text}`, label: text[0].toUpperCase() + text.slice(1) } : undefined;
 
-async function mount() {
+async function mount(suggestions: PropertySuggestion[] = SUGGESTIONS, typeLabel = '') {
   const picker = document.createElement('property-picker') as PropertyPicker;
-  picker.suggest = () => SUGGESTIONS;
+  picker.suggest = () => suggestions;
+  picker.typeLabel = typeLabel;
   picker.resolve = resolve;
   document.body.append(picker);
   await picker.updateComplete;
@@ -53,6 +54,47 @@ afterEach(() => {
 });
 
 describe('<property-picker>', () => {
+  it('lists a custom property by its name and picks it by its key; a name typed is offered as one (the kernel’s KD-12)', async () => {
+    const CUSTOM = 'https://schema.org/additionalProperty';
+    const release: PropertySuggestion = { ...s(CUSTOM, 'Release', 'schema:additionalProperty', 'model', 'Used in this model'), customName: 'Release' };
+    const { picker, root, open, type, key } = await mount([...SUGGESTIONS, release]);
+    picker.resolve = (text) => ({ iri: CUSTOM, curie: 'schema:additionalProperty', label: text, customName: text });
+    await open();
+    const entry = root.querySelector<HTMLElement>(`.option[data-iri="${customKey('Release')}"]`)!;
+    expect(entry.querySelector('.name')!.textContent!.trim()).toBe('Release');
+    expect(entry.querySelector('.iri')!.textContent!.trim()).toBe('schema:additionalProperty');
+    await type('Cost center (EUR)');
+    const typed = root.querySelector<HTMLElement>('.option.new')!;
+    expect(typed.querySelector('.name')!.getAttribute('data-prefix')).toBe('＋ Custom property: ');
+    const picked: PropertyPickedDetail[] = [];
+    picker.addEventListener('property-picked', (e) => picked.push((e as CustomEvent<PropertyPickedDetail>).detail));
+    await key('Enter');
+    expect(picked[0]!.iri).toBe(customKey('Cost center (EUR)'));
+    expect(customNameOf(picked[0]!.iri)).toBe('Cost center (EUR)');
+    expect(customNameOf(CUSTOM)).toBeUndefined();
+  });
+
+  it('says at the end of an entry’s line whether a shape requires it and how many of the type have it; in its tooltip, in words', async () => {
+    const criticality: PropertySuggestion = {
+      ...s('https://example.org/x#criticality', 'Criticality', 'x:criticality', 'type', 'For Business Actor'),
+      required: true,
+      usage: { count: 3, of: 4 },
+      description: 'How much depends on it.',
+    };
+    const owner: PropertySuggestion = { ...s(`${M}owner`, 'Owner', 'm:owner', 'model', 'Used in this model'), usage: { count: 1, of: 4 } };
+    const { root, open, names } = await mount([criticality, owner, SUGGESTIONS[0]!], 'Business Actor');
+    await open();
+    const rows = [...root.querySelectorAll('.option')];
+    expect(rows.map((r) => r.querySelector('.note')?.textContent ?? null)).toEqual(['required · on 3 of 4', 'on 1 of 4', null]);
+    // Not part of the name, which reads and searches as it did.
+    expect(names()).toEqual(['Criticality', 'Owner', 'Is abstract']);
+    expect(rows[0]!.getAttribute('title')).toBe(
+      'https://example.org/x#criticality\n\nRequired: the metamodel\'s shape for Business Actor asks for a value. ' +
+        '3 of the 4 of type Business Actor in this model have it.\n\nHow much depends on it.',
+    );
+    expect(rows[1]!.getAttribute('title')).toContain('1 of the 4 of type Business Actor in this model has it.');
+  });
+
   it('lists the groups with the name first and the prefixed IRI under it, More folded', async () => {
     const { root, open, groups, names } = await mount();
     await open();
@@ -111,5 +153,17 @@ describe('<property-picker>', () => {
     picker.clear();
     await picker.updateComplete;
     expect(picker.value).toBeUndefined();
+  });
+});
+
+describe('suggestionSentence', () => {
+  const base = { iri: 'https://example.org/m/owner', label: 'Owner', curie: 'm:owner', group: 'model' as const, groupLabel: 'Used in this model' };
+  it('names the type counted over: the concept’s, or the broader one the kernel counted over (its KD-14)', () => {
+    expect(suggestionSentence({ ...base, usage: { count: 2, of: 3 } }, 'Application Component')).toBe(
+      '2 of the 3 of type Application Component in this model have it.',
+    );
+    expect(suggestionSentence({ ...base, usage: { count: 1, of: 7, over: 'Application Component' } }, 'Microservice')).toBe(
+      '1 of the 7 of type Application Component in this model has it.',
+    );
   });
 });

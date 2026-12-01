@@ -172,10 +172,10 @@ describe('the flows with a configuration', () => {
     const fields = vi.mocked(ctx.dialogs.form).mock.calls[0][1];
     const value = (name: string) => fields.find((f) => f.name === name)?.value;
     expect(value('repository')).toBe('https://git.acme.example/arch/models');
-    expect(value('path')).toBe('architecture/shop.ttl');
+    expect(value('path')).toBe('architecture/shop.trig');
     expect(value('message')).toBe('arch: Add Shop');
     expect(fields.find((f) => f.name === 'repository')?.hint).toMatch(/allows github\.com, git\.acme\.example/);
-    expect(commits[0]).toMatchObject({ path: 'architecture/shop.ttl', message: 'arch: Add Shop' });
+    expect(commits[0]).toMatchObject({ path: 'architecture/shop.trig', message: 'arch: Add Shop' });
   });
 
   it('a save to a host not listed: refused in the dialog, before any token or request', async () => {

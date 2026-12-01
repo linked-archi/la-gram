@@ -11,7 +11,7 @@
  * - `?<id>=off` in the address — off for the session;
  * - the user's choice, kept on this machine (`localStorage`) — File › Settings…;
  * - the deployment's default: `on`, or `off` until the user switches it on;
- * - on.
+ * - the module's own default: on, unless it says otherwise (`defaultOn`);
  *
  * A module's code is imported when it starts, so one that stays off is never
  * fetched.
@@ -25,6 +25,8 @@ export interface ModuleDescriptor {
   label: string;
   /** What it does, in a line, for File › Settings…. */
   detail: string;
+  /** Whether it is on where neither the user nor the deployment says: on unless `false` (*Suggested properties*). */
+  defaultOn?: boolean;
   /** Import and start it. */
   start(): Promise<StartedModule>;
 }
@@ -67,10 +69,17 @@ export class ModuleSwitchboard {
     this.modules.push(module);
   }
 
-  /** Whether a module is on: not off for the session; else the user's choice; else the deployment's default. */
+  /**
+   * Whether a module is on: not off for the session; else the user's choice; else the deployment's default; else the
+   * module's own.
+   */
   enabled(id: string): boolean {
-    if (!this.modules.some((m) => m.id === id) || this.sessionOff.has(id)) return false;
-    return this.setting()[id] ?? this.availability[id] !== 'off';
+    const module = this.modules.find((m) => m.id === id);
+    if (!module || this.sessionOff.has(id)) return false;
+    const chosen = this.setting()[id];
+    if (chosen !== undefined) return chosen;
+    const deployed = this.availability[id];
+    return deployed !== undefined ? deployed !== 'off' : module.defaultOn !== false;
   }
 
   /** Whether it is running. */

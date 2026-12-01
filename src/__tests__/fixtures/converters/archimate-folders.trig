@@ -1,0 +1,402 @@
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am: <https://meta.linked.archi/archimate3/onto#> .
+@prefix amvp: <https://meta.linked.archi/archimate3/viewpoints#> .
+@prefix arch-vis: <https://meta.linked.archi/core-vis#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix schema: <https://schema.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/la/model/folders/graph/model> {<https://example.org/la/model/folders/model> a arch:Model;
+vann:preferredNamespaceUri "https://example.org/la/model/folders/";
+vann:preferredNamespacePrefix "m";
+arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2>;
+skos:prefLabel "Folders"@en;
+skos:notation "folders" .
+<https://example.org/la/model/folders/folder/business> a arch:Folder;
+schema:name "Business";
+skos:notation "business";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/business/item/69653e48e9ca50f6c1c0> .
+<https://example.org/la/model/folders/folder/business/item/69653e48e9ca50f6c1c0> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/business--actors-roles> .
+<https://example.org/la/model/folders/folder/business> schema:itemListElement <https://example.org/la/model/folders/folder/business/item/328da873c6285822e377> .
+<https://example.org/la/model/folders/folder/business/item/328da873c6285822e377> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/business--processes> .
+<https://example.org/la/model/folders/folder/business> schema:itemListElement <https://example.org/la/model/folders/folder/business/item/83504910cd37023fd649> .
+<https://example.org/la/model/folders/folder/business/item/83504910cd37023fd649> a schema:ListItem;
+schema:position "3"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/business--empty> .
+<https://example.org/la/model/folders/folder/business> schema:itemListElement <https://example.org/la/model/folders/folder/business/item/be1d4104fc5272146417> .
+<https://example.org/la/model/folders/folder/business/item/be1d4104fc5272146417> a schema:ListItem;
+schema:position "4"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-service> .
+<https://example.org/la/model/folders/folder/business--actors-roles> a arch:Folder;
+schema:name "Actors & Roles";
+skos:notation "business--actors-roles";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/business>;
+schema:itemListElement <https://example.org/la/model/folders/folder/business--actors-roles/item/db29805367114f9ccfc2> .
+<https://example.org/la/model/folders/folder/business--actors-roles/item/db29805367114f9ccfc2> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-actor> .
+<https://example.org/la/model/folders/folder/business--actors-roles> schema:itemListElement <https://example.org/la/model/folders/folder/business--actors-roles/item/4ed8a4b107a3725b09dd> .
+<https://example.org/la/model/folders/folder/business--actors-roles/item/4ed8a4b107a3725b09dd> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-role> .
+<https://example.org/la/model/folders/folder/business--processes> a arch:Folder;
+schema:name "Processes";
+skos:notation "business--processes";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/business>;
+schema:itemListElement <https://example.org/la/model/folders/folder/business--processes/item/b50c2cb5437a7222a4ff> .
+<https://example.org/la/model/folders/folder/business--processes/item/b50c2cb5437a7222a4ff> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/business--processes--checkout-2026> .
+<https://example.org/la/model/folders/folder/business--processes--checkout-2026> a arch:Folder;
+schema:name "Checkout (2026)";
+skos:notation "business--processes--checkout-2026";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/business--processes>;
+schema:itemListElement <https://example.org/la/model/folders/folder/business--processes--checkout-2026/item/afe2cee86486ef081d80> .
+<https://example.org/la/model/folders/folder/business--processes--checkout-2026/item/afe2cee86486ef081d80> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-process> .
+<https://example.org/la/model/folders/folder/business--empty> a arch:Folder;
+schema:name "Empty";
+skos:notation "business--empty";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/business> .
+<https://example.org/la/model/folders/folder/application> a arch:Folder;
+schema:name "Application";
+skos:notation "application";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/application/item/5d7b94e0316e02bcc8c6> .
+<https://example.org/la/model/folders/folder/application/item/5d7b94e0316e02bcc8c6> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-app> .
+<https://example.org/la/model/folders/folder/application> schema:itemListElement <https://example.org/la/model/folders/folder/application/item/624c11fc59aa832dcb08> .
+<https://example.org/la/model/folders/folder/application/item/624c11fc59aa832dcb08> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-x> .
+<https://example.org/la/model/folders/folder/application> schema:itemListElement <https://example.org/la/model/folders/folder/application/item/46a4ce23837026573098> .
+<https://example.org/la/model/folders/folder/application/item/46a4ce23837026573098> a schema:ListItem;
+schema:position "3"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-data> .
+<https://example.org/la/model/folders/folder/technology-physical> a arch:Folder;
+schema:name "Technology & Physical";
+skos:notation "technology-physical";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/technology-physical/item/da2d947364e144252bf9> .
+<https://example.org/la/model/folders/folder/technology-physical/item/da2d947364e144252bf9> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-node> .
+<https://example.org/la/model/folders/folder/motivation> a arch:Folder;
+schema:name "Motivation";
+skos:notation "motivation";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/motivation/item/b2af2ebea4d8a2627ce7> .
+<https://example.org/la/model/folders/folder/motivation/item/b2af2ebea4d8a2627ce7> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-goal> .
+<https://example.org/la/model/folders/folder/other> a arch:Folder;
+schema:name "Other";
+skos:notation "other";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/other/item/c3b285cc162a2a4243f2> .
+<https://example.org/la/model/folders/folder/other/item/c3b285cc162a2a4243f2> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/other--misc> .
+<https://example.org/la/model/folders/folder/other--misc> a arch:Folder;
+schema:name "Misc";
+skos:notation "other--misc";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/other>;
+schema:itemListElement <https://example.org/la/model/folders/folder/other--misc/item/2caaba7bec0566f525df> .
+<https://example.org/la/model/folders/folder/other--misc/item/2caaba7bec0566f525df> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-data> .
+<https://example.org/la/model/folders/folder/other--misc> schema:itemListElement <https://example.org/la/model/folders/folder/other--misc/item/c4e6503343271e2b12b5> .
+<https://example.org/la/model/folders/folder/other--misc/item/c4e6503343271e2b12b5> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-goal> .
+<https://example.org/la/model/folders/folder/relations> a arch:Folder;
+schema:name "Relations";
+skos:notation "relations";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/relations/item/02b9fb867661fcfcf45b> .
+<https://example.org/la/model/folders/folder/relations/item/02b9fb867661fcfcf45b> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/relations--access> .
+<https://example.org/la/model/folders/folder/relations> schema:itemListElement <https://example.org/la/model/folders/folder/relations/item/122b0d55bb76d19d63ad> .
+<https://example.org/la/model/folders/folder/relations/item/122b0d55bb76d19d63ad> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/folders/relationship/id-r1> .
+<https://example.org/la/model/folders/folder/relations> schema:itemListElement <https://example.org/la/model/folders/folder/relations/item/31bd6e70e36d3cc3f5eb> .
+<https://example.org/la/model/folders/folder/relations/item/31bd6e70e36d3cc3f5eb> a schema:ListItem;
+schema:position "3"^^xsd:int;
+schema:item <https://example.org/la/model/folders/relationship/id-r2> .
+<https://example.org/la/model/folders/folder/relations> schema:itemListElement <https://example.org/la/model/folders/folder/relations/item/6e09d6aafe56800f989f> .
+<https://example.org/la/model/folders/folder/relations/item/6e09d6aafe56800f989f> a schema:ListItem;
+schema:position "4"^^xsd:int;
+schema:item <https://example.org/la/model/folders/relationship/id-r3> .
+<https://example.org/la/model/folders/folder/relations--access> a arch:Folder;
+schema:name "Access";
+skos:notation "relations--access";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/relations>;
+schema:itemListElement <https://example.org/la/model/folders/folder/relations--access/item/e8eddf4bd424108a03d5> .
+<https://example.org/la/model/folders/folder/relations--access/item/e8eddf4bd424108a03d5> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/relationship/id-r4> .
+<https://example.org/la/model/folders/folder/views> a arch:Folder;
+schema:name "Views";
+skos:notation "views";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/views/item/549c383213e8a1e2aa55> .
+<https://example.org/la/model/folders/folder/views/item/549c383213e8a1e2aa55> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/views--detail-views> .
+<https://example.org/la/model/folders/folder/views> schema:itemListElement <https://example.org/la/model/folders/folder/views/item/6eac2929b39d0074c826> .
+<https://example.org/la/model/folders/folder/views/item/6eac2929b39d0074c826> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/folders/view/id-v1> .
+<https://example.org/la/model/folders/folder/views--detail-views> a arch:Folder;
+schema:name "Detail views";
+skos:notation "views--detail-views";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/views>;
+schema:itemListElement <https://example.org/la/model/folders/folder/views--detail-views/item/96be7b208363ae536c25> .
+<https://example.org/la/model/folders/folder/views--detail-views/item/96be7b208363ae536c25> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/view/id-v2> .
+<https://example.org/la/model/folders/element/id-actor> dcterms:isPartOf <https://example.org/la/model/folders/folder/business--actors-roles> .
+<https://example.org/la/model/folders/element/id-role> dcterms:isPartOf <https://example.org/la/model/folders/folder/business--actors-roles> .
+<https://example.org/la/model/folders/element/id-process> dcterms:isPartOf <https://example.org/la/model/folders/folder/business--processes--checkout-2026> .
+<https://example.org/la/model/folders/element/id-service> dcterms:isPartOf <https://example.org/la/model/folders/folder/business> .
+<https://example.org/la/model/folders/element/id-app> dcterms:isPartOf <https://example.org/la/model/folders/folder/application> .
+<https://example.org/la/model/folders/element/id-x> dcterms:isPartOf <https://example.org/la/model/folders/folder/application> .
+<https://example.org/la/model/folders/element/id-data> dcterms:isPartOf <https://example.org/la/model/folders/folder/other--misc> .
+<https://example.org/la/model/folders/element/id-node> dcterms:isPartOf <https://example.org/la/model/folders/folder/technology-physical> .
+<https://example.org/la/model/folders/element/id-goal> dcterms:isPartOf <https://example.org/la/model/folders/folder/other--misc> .
+<https://example.org/la/model/folders/relationship/id-r1> dcterms:isPartOf <https://example.org/la/model/folders/folder/relations> .
+<https://example.org/la/model/folders/relationship/id-r2> dcterms:isPartOf <https://example.org/la/model/folders/folder/relations> .
+<https://example.org/la/model/folders/relationship/id-r3> dcterms:isPartOf <https://example.org/la/model/folders/folder/relations> .
+<https://example.org/la/model/folders/relationship/id-r4> dcterms:isPartOf <https://example.org/la/model/folders/folder/relations--access> .
+<https://example.org/la/model/folders/view/id-v1> dcterms:isPartOf <https://example.org/la/model/folders/folder/views> .
+<https://example.org/la/model/folders/view/id-v2> dcterms:isPartOf <https://example.org/la/model/folders/folder/views--detail-views> .
+}
+
+<https://example.org/la/model/folders/graph/provenance> {<https://example.org/la/model/folders/model> dcterms:replaces <https://example.org/la/model/folders> .
+<https://example.org/la/model/folders> owl:sameAs <https://example.org/la/model/folders/model>;
+dcterms:isReplacedBy <https://example.org/la/model/folders/model> .
+<https://example.org/la/provenance/run/1e48b782> a prov:Activity;
+prov:startedAtTime "2026-12-01T01:08:27.317134+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-01T01:08:27.365994+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/fffb195e> .
+<https://example.org/la/model/folders/model> prov:generatedAtTime "2026-12-01T01:08:27.365994+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/fffb195e> a prov:SoftwareAgent,schema:SoftwareApplication;
+schema:name "archimate2linkedarchi";
+schema:softwareVersion "1.3.0-SNAPSHOT" .
+<https://example.org/la/provenance/source/archimate-folders-xml> a prov:Entity;
+schema:name "archimate-folders.xml" .
+<https://example.org/la/provenance/run/1e48b782> prov:used <https://example.org/la/provenance/source/archimate-folders-xml> .
+<https://example.org/la/model/folders/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/1e48b782>;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
+<https://example.org/la/model/folders/graph/semantic> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/1e48b782>;
+prov:generatedAtTime "2026-12-01T01:08:27.365994+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
+<https://example.org/la/model/folders/graph/views> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/1e48b782>;
+prov:generatedAtTime "2026-12-01T01:08:27.365994+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
+<https://example.org/la/model/folders/graph/model> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/1e48b782>;
+prov:generatedAtTime "2026-12-01T01:08:27.365994+01:00"^^xsd:dateTime .
+}
+
+<https://example.org/la/model/folders/graph/semantic> {<https://example.org/la/model/folders/element/id-actor> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:BusinessActor;
+skos:notation "id-actor";
+skos:prefLabel "Customer"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-role> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:BusinessRole;
+skos:notation "id-role";
+skos:prefLabel "Buyer"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-process> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:BusinessProcess;
+skos:notation "id-process";
+skos:prefLabel "Checkout"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-service> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:BusinessService;
+skos:notation "id-service";
+skos:prefLabel "Payment"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-app> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:ApplicationComponent;
+skos:notation "id-app";
+skos:prefLabel "Payment Gateway"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-x> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:SomethingProprietary;
+skos:notation "id-x";
+skos:prefLabel "Proprietary"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-data> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:DataObject;
+skos:notation "id-data";
+skos:prefLabel "Order"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-node> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Node;
+skos:notation "id-node";
+skos:prefLabel "Cluster"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-goal> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Goal;
+skos:notation "id-goal";
+skos:prefLabel "Grow sales"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/relationship/id-r1> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Assignment;
+skos:notation "id-r1";
+arch:source <https://example.org/la/model/folders/element/id-actor>;
+arch:target <https://example.org/la/model/folders/element/id-role>;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-actor> am:assignedTo <https://example.org/la/model/folders/element/id-role> .
+}
+@version "1.2" .
+
+<https://example.org/la/model/folders/graph/semantic> {<https://example.org/la/model/folders/relationship/id-r1> rdf:reifies <<( <https://example.org/la/model/folders/element/id-actor> am:assignedTo <https://example.org/la/model/folders/element/id-role> )>> .
+<https://example.org/la/model/folders/element/id-actor> am:qualifiedAssignment <https://example.org/la/model/folders/relationship/id-r1> .
+<https://example.org/la/model/folders/relationship/id-r2> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Serving;
+skos:notation "id-r2";
+arch:source <https://example.org/la/model/folders/element/id-service>;
+arch:target <https://example.org/la/model/folders/element/id-actor>;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-service> am:serves <https://example.org/la/model/folders/element/id-actor> .
+<https://example.org/la/model/folders/relationship/id-r2> rdf:reifies <<( <https://example.org/la/model/folders/element/id-service> am:serves <https://example.org/la/model/folders/element/id-actor> )>> .
+<https://example.org/la/model/folders/element/id-service> am:qualifiedServing <https://example.org/la/model/folders/relationship/id-r2> .
+<https://example.org/la/model/folders/relationship/id-r3> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Realization;
+skos:notation "id-r3";
+arch:source <https://example.org/la/model/folders/element/id-process>;
+arch:target <https://example.org/la/model/folders/element/id-service>;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-process> am:realizes <https://example.org/la/model/folders/element/id-service> .
+<https://example.org/la/model/folders/relationship/id-r3> rdf:reifies <<( <https://example.org/la/model/folders/element/id-process> am:realizes <https://example.org/la/model/folders/element/id-service> )>> .
+<https://example.org/la/model/folders/element/id-process> am:qualifiedRealization <https://example.org/la/model/folders/relationship/id-r3> .
+<https://example.org/la/model/folders/relationship/id-r4> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:ReadAccess;
+skos:notation "id-r4";
+arch:source <https://example.org/la/model/folders/element/id-app>;
+arch:target <https://example.org/la/model/folders/element/id-data>;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-app> am:accesses <https://example.org/la/model/folders/element/id-data> .
+<https://example.org/la/model/folders/relationship/id-r4> rdf:reifies <<( <https://example.org/la/model/folders/element/id-app> am:accesses <https://example.org/la/model/folders/element/id-data> )>> .
+<https://example.org/la/model/folders/element/id-app> am:qualifiedAccess <https://example.org/la/model/folders/relationship/id-r4> .
+<https://example.org/la/model/folders/view/id-v1> a arch:View,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a arch:Diagram;
+skos:notation "id-v1";
+skos:prefLabel "Overview"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-actor> arch:inView <https://example.org/la/model/folders/view/id-v1> .
+<https://example.org/la/model/folders/element/id-role> arch:inView <https://example.org/la/model/folders/view/id-v1> .
+<https://example.org/la/model/folders/relationship/id-r1> arch:inView <https://example.org/la/model/folders/view/id-v1> .
+<https://example.org/la/model/folders/view/id-v2> a arch:View,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a arch:Diagram;
+skos:notation "id-v2";
+skos:prefLabel "Payments"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-app> arch:inView <https://example.org/la/model/folders/view/id-v2> .
+<https://example.org/la/model/folders/element/id-data> arch:inView <https://example.org/la/model/folders/view/id-v2> .
+<https://example.org/la/model/folders/relationship/id-r4> arch:inView <https://example.org/la/model/folders/view/id-v2> .
+}
+
+<https://example.org/la/model/folders/graph/views> {<https://example.org/la/model/folders/view/id-v1#node-n-actor> a arch-vis:ArchNode;
+skos:notation "n-actor";
+arch-vis:view <https://example.org/la/model/folders/view/id-v1>;
+arch-vis:archElement <https://example.org/la/model/folders/element/id-actor>;
+arch-vis:bounds-x "40.0"^^xsd:double;
+arch-vis:bounds-y "40.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "55.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v1#node-n-role> a arch-vis:ArchNode;
+skos:notation "n-role";
+arch-vis:view <https://example.org/la/model/folders/view/id-v1>;
+arch-vis:archElement <https://example.org/la/model/folders/element/id-role>;
+arch-vis:bounds-x "240.0"^^xsd:double;
+arch-vis:bounds-y "40.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "55.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v1#link-c-r1> a arch-vis:Link;
+skos:notation "c-r1";
+arch-vis:view <https://example.org/la/model/folders/view/id-v1>;
+arch-vis:archRelationship <https://example.org/la/model/folders/relationship/id-r1>;
+arch-vis:source <https://example.org/la/model/folders/view/id-v1#node-n-actor>;
+arch-vis:target <https://example.org/la/model/folders/view/id-v1#node-n-role> .
+<https://example.org/la/model/folders/view/id-v1#link-c-r1-point-0> a arch-vis:Point;
+arch-vis:point-x "160.0"^^xsd:double;
+arch-vis:point-y "67.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v1#link-c-r1-point-1> a arch-vis:Point;
+arch-vis:point-x "240.0"^^xsd:double;
+arch-vis:point-y "67.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v1#link-c-r1-points-1> rdf:first <https://example.org/la/model/folders/view/id-v1#link-c-r1-point-1>;
+rdf:rest rdf:nil .
+<https://example.org/la/model/folders/view/id-v1#link-c-r1-points-0> rdf:first <https://example.org/la/model/folders/view/id-v1#link-c-r1-point-0>;
+rdf:rest <https://example.org/la/model/folders/view/id-v1#link-c-r1-points-1> .
+<https://example.org/la/model/folders/view/id-v1#link-c-r1> arch-vis:points <https://example.org/la/model/folders/view/id-v1#link-c-r1-points-0> .
+<https://example.org/la/model/folders/view/id-v2#node-n-app> a arch-vis:ArchNode;
+skos:notation "n-app";
+arch-vis:view <https://example.org/la/model/folders/view/id-v2>;
+arch-vis:archElement <https://example.org/la/model/folders/element/id-app>;
+arch-vis:bounds-x "40.0"^^xsd:double;
+arch-vis:bounds-y "40.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "55.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v2#node-n-data> a arch-vis:ArchNode;
+skos:notation "n-data";
+arch-vis:view <https://example.org/la/model/folders/view/id-v2>;
+arch-vis:archElement <https://example.org/la/model/folders/element/id-data>;
+arch-vis:bounds-x "240.0"^^xsd:double;
+arch-vis:bounds-y "40.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "55.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v2#link-c-r4> a arch-vis:Link;
+skos:notation "c-r4";
+arch-vis:view <https://example.org/la/model/folders/view/id-v2>;
+arch-vis:archRelationship <https://example.org/la/model/folders/relationship/id-r4>;
+arch-vis:source <https://example.org/la/model/folders/view/id-v2#node-n-app>;
+arch-vis:target <https://example.org/la/model/folders/view/id-v2#node-n-data> .
+<https://example.org/la/model/folders/view/id-v2#link-c-r4-point-0> a arch-vis:Point;
+arch-vis:point-x "160.0"^^xsd:double;
+arch-vis:point-y "67.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v2#link-c-r4-point-1> a arch-vis:Point;
+arch-vis:point-x "240.0"^^xsd:double;
+arch-vis:point-y "67.0"^^xsd:double .
+<https://example.org/la/model/folders/view/id-v2#link-c-r4-points-1> rdf:first <https://example.org/la/model/folders/view/id-v2#link-c-r4-point-1>;
+rdf:rest rdf:nil .
+<https://example.org/la/model/folders/view/id-v2#link-c-r4-points-0> rdf:first <https://example.org/la/model/folders/view/id-v2#link-c-r4-point-0>;
+rdf:rest <https://example.org/la/model/folders/view/id-v2#link-c-r4-points-1> .
+<https://example.org/la/model/folders/view/id-v2#link-c-r4> arch-vis:points <https://example.org/la/model/folders/view/id-v2#link-c-r4-points-0> .
+}

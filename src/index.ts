@@ -24,7 +24,7 @@ import './storage-scope-install.js';
 import { createApp } from './app.js';
 import { mountUi } from './ui/mount-ui.js';
 import { startCollaboration } from './collab/start.js';
-import type { AssetMode } from '@linked-archi/kernel/metamodel-manager/asset-sources.js';
+import type { AssetMode } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
 import { ModuleSwitchboard } from './modules.js';
 import { loadDeploymentConfig } from './config.js';
 
@@ -81,6 +81,8 @@ async function bootstrap(): Promise<void> {
   // The configuration's problems are said; one that failed its check fails
   // closed: the modules it governs do not start (Req 19.4).
   const { config, failed, problems } = await deployment;
+  // What the Metamodels menu offers by default: the deployment's list, where it gives one (Req 19.8).
+  if (config.metamodels) ui.setOfferedMetamodels(config.metamodels.offered);
   for (const problem of problems) {
     console.warn(`[la-gram] ${problem}`);
     ui.report(failed ? `${problem} Git storage is off until it is fixed.` : problem, failed ? 'error' : 'warning');
@@ -106,6 +108,23 @@ async function bootstrap(): Promise<void> {
       },
     });
   }
+  // *Suggested for ‹type›* (Req 3.24) as a module (Req 3.35), off unless switched on: with it on, every selection asks
+  // what to suggest, which on a large model is felt. Its code is the Properties tab's own, so there is nothing to load.
+  modules.register({
+    id: 'suggestions',
+    label: 'Suggested properties',
+    defaultOn: false,
+    detail: '“Suggested for ‹type›” under the Properties tab: what the type declares and what others of its type have, not filled in yet',
+    start: async () => {
+      ui.propertyPanel.suggestions = true;
+      return {
+        stop: () => {
+          ui.propertyPanel.suggestions = false;
+        },
+      };
+    },
+  });
+  ui.propertyPanel.suggestions = modules.enabled('suggestions');
   ui.setModuleSwitches(
     () => modules.list(),
     (id, on) => modules.set(id, on),

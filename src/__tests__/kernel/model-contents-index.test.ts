@@ -6,8 +6,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { DataFactory } from 'n3';
 import type { Quad } from '@rdfjs/types';
 import { createApp } from '../../app.js';
-import { ModelContentsIndex, readModelContents, typeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import type { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
+import { ModelContentsIndex, readModelContents, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 
 const { namedNode, literal, quad, blankNode } = DataFactory;
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';

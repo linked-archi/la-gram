@@ -129,6 +129,11 @@ describe('About la-gram', () => {
     expect(links).toContain('https://meta.linked.archi/docs/');
     expect(links).toContain(LA_GRAM_DOCS);
     expect(links).toContain('https://www.apache.org/licenses/LICENSE-2.0');
+    // la-gram's notice, and Linked.Archi's site, by the licence (Req 15.17).
+    expect(links).toContain('https://linked.archi');
+    const licence = blocks.flatMap((b) => (b.kind === 'text' ? [b.text] : [])).find((t) => t.startsWith('la-gram is licensed'))!;
+    expect(licence).toContain('with its notice: “la-gram, part of Linked.Archi (https://linked.archi)”');
+    expect(licence).toContain('The Linked.Archi name and mark are not licensed with it.');
     expect(links).toContain('https://github.com/linked-archi/la-gram/issues');
     expect(versionText(context)).toBe(
       'la-gram 0.1.0 · Web — Chrome 142 · metamodels: ArchiMate 4.0 Metamodel · bundled metamodels: e4882df07d49',

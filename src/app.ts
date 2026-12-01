@@ -21,15 +21,17 @@ import type { NamedNode, Quad } from '@rdfjs/types';
 import { DataFactory } from 'n3';
 
 // RDF Engine
-import type { RdfStore, ShaclValidator, TtlParser, TtlSerializer, ValidationReport } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
-import { EditProvenance, type Editor, type GitAccount } from '@linked-archi/kernel/model-manager/provenance.js';
-import { N3TtlParser } from '@linked-archi/kernel/rdf-engine/ttl-parser.js';
-import { N3TtlSerializer } from '@linked-archi/kernel/rdf-engine/ttl-serializer.js';
-import { RdfShaclValidator } from '@linked-archi/kernel/rdf-engine/shacl-validator.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { SingleValued } from '@linked-archi/kernel/rdf-engine/single-valued.js';
+import type { RdfStore, ShaclValidator, TtlParser, TtlSerializer, ValidationReport } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { EditProvenance, LA_GRAM_HOME, modellerIri, type Editor, type GitAccount } from '@linked.archi/kernel/model-manager/provenance.js';
+import { ASSETS_VERSION } from './bundled-assets.js';
+import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
+import { N3TtlSerializer } from '@linked.archi/kernel/rdf-engine/ttl-serializer.js';
+import { RdfShaclValidator } from '@linked.archi/kernel/rdf-engine/shacl-validator.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { SingleValued } from '@linked.archi/kernel/rdf-engine/single-valued.js';
+import { switchableShapes, switchShapesOff, type SwitchableShape } from '@linked.archi/kernel/rdf-engine/shape-switches.js';
 
 // Metamodel Manager
 import type {
@@ -37,13 +39,14 @@ import type {
   MetamodelLoader,
   PaletteGenerator,
   ViewpointManager,
-} from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import { N3MetamodelLoader } from '@linked-archi/kernel/metamodel-manager/metamodel-loader.js';
-import { SparqlPaletteGenerator } from '@linked-archi/kernel/metamodel-manager/palette-generator.js';
-import { SparqlViewpointManager } from '@linked-archi/kernel/metamodel-manager/viewpoint-manager.js';
-import { DEFAULT_METAMODEL, type BundledAssetRole } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+} from '@linked.archi/kernel/metamodel-manager/interfaces.js';
+import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
+import { SparqlPaletteGenerator } from '@linked.archi/kernel/metamodel-manager/palette-generator.js';
+import { SparqlViewpointManager } from '@linked.archi/kernel/metamodel-manager/viewpoint-manager.js';
+import { DEFAULT_METAMODEL, type BundledAssetRole } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
 import {
   BundledAssetSource,
+  ChainedAssetSource,
   RemoteAssetSource,
   UploadedAssetSource,
   createAssetSource,
@@ -51,25 +54,30 @@ import {
   parseRdf,
   type AssetMode,
   type AssetSource,
-} from '@linked-archi/kernel/metamodel-manager/asset-sources.js';
-import { loadCatalogue, type CatalogueEntry } from '@linked-archi/kernel/metamodel-manager/catalogue.js';
+} from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import { loadCatalogue, type CatalogueEntry } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
+import type { UploadReport } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import { Uploads } from './upload/uploads.js';
+import type { UploadFile } from './upload/upload-files.js';
+import { createUploadStore, MemoryUploadStore, type UploadStore } from './upload/upload-store.js';
+import { scopedName } from './storage-scope.js';
 
 // Model Manager
-import type { ElementManager, RelationshipManager, ViewManager } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { OxigraphElementManager } from '@linked-archi/kernel/model-manager/element-manager.js';
-import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
-import { OxigraphViewManager } from '@linked-archi/kernel/model-manager/view-manager.js';
-import { ModelOperations } from '@linked-archi/kernel/model-manager/model-operations.js';
-import { ModelSession, type AdoptResult } from '@linked-archi/kernel/model-manager/model-session.js';
-import { labelOf, modelQuads, typeClosure, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { readPermittedPermissions, type TablePermissions } from '@linked-archi/kernel/model-manager/direct-permissions.js';
-import { splitTableShapes, type TableShapes } from '@linked-archi/kernel/model-manager/relationship-validity.js';
-import { createValidationService, type ValidationService } from '@linked-archi/kernel/rdf-engine/validation-service.js';
-import type { EngineSetup } from '@linked-archi/kernel/rdf-engine/validation-engine.js';
-import { encodeQuads } from '@linked-archi/kernel/rdf-engine/term-codec.js';
-import { predicatesNamedBy, sparqlConstraintsOf } from '@linked-archi/kernel/rdf-engine/sparql-constraints.js';
-import { isValidPrefix } from '@linked-archi/kernel/model-manager/model-namespace.js';
-import { DEFAULT_MODEL_BASE, ensureNamespace, mintModelNamespace, namespaceProblem, notationSlug } from '@linked-archi/kernel/rdf-engine/iri.js';
+import type { ElementManager, RelationshipManager, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
+import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
+import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
+import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
+import { ModelOperations } from '@linked.archi/kernel/model-manager/model-operations.js';
+import { ModelSession, type AdoptResult } from '@linked.archi/kernel/model-manager/model-session.js';
+import { labelOf, modelQuads, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { readPermittedPermissions, type TablePermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
+import { splitTableShapes, type TableShapes } from '@linked.archi/kernel/model-manager/relationship-validity.js';
+import { createValidationService, type ValidationService } from '@linked.archi/kernel/rdf-engine/validation-service.js';
+import type { EngineSetup, PlainReport } from '@linked.archi/kernel/rdf-engine/validation-engine.js';
+import { encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
+import { predicatesNamedBy, sparqlConstraintsOf } from '@linked.archi/kernel/rdf-engine/sparql-constraints.js';
+import { isValidPrefix } from '@linked.archi/kernel/model-manager/model-namespace.js';
+import { DEFAULT_MODEL_BASE, ensureNamespace, mintModelNamespace, namespaceProblem, notationSlug } from '@linked.archi/kernel/rdf-engine/iri.js';
 
 // Platform
 import type { PlatformService } from './platform/interfaces.js';
@@ -77,13 +85,14 @@ import { createPlatformService } from './platform/platform-factory.js';
 
 // Import/Export
 import { TtlFileIO } from './import-export/ttl-file-io.js';
-import { ModelIO, formatInfo, type ModelFormat, type SerializationProfile } from '@linked-archi/kernel/import-export/model-io.js';
+import { ModelIO, formatInfo, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
 import {
   ARCHIMATE3_METAMODEL,
   applyExchangeModel,
   parseArchiMateExchange,
   type ImportReport,
 } from './import-export/archimate-importer.js';
+import { exportArchiMateExchange, type ExportReport } from './import-export/archimate-exporter.js';
 
 // UI
 import { EventBus } from './ui/event-bus.js';
@@ -130,6 +139,8 @@ export interface AppExtras {
   coreGraphs?: Partial<Record<BundledAssetRole, string[]>>;
   /** User-supplied metamodel documents, consulted before any other source. */
   uploaded?: UploadedAssetSource;
+  /** The uploads of this session and those kept from earlier ones, over {@link uploaded} (Req 1.15–1.18). */
+  uploads?: Uploads;
   /** Validation debounce; 0 runs synchronously (tests). */
   validationDelayMs?: number;
   /** Where the model is validated: a worker in the browser, this thread elsewhere (`createValidationService`). */
@@ -147,12 +158,29 @@ export interface AppExtras {
   catalogueSource?: AssetSource;
 }
 
+/** What an upload of several files or a folder did (Req 1.16–1.17). */
+export interface UploadOutcome {
+  /** The kernel's report of the files: read, kept, left out, unreadable, models, conflicts. */
+  report: UploadReport;
+  /** The metamodels it declared, loaded. */
+  loaded: LoadedMetamodel[];
+  /** With no manifest, the documents added to the first loaded metamodel. */
+  added: string[];
+  /** What could not be loaded: a metamodel, or a document added alone. */
+  failed: Array<{ path: string; message: string }>;
+  /** Its documents no manifest reached, by path. */
+  unused: string[];
+}
+
 /** A model file ready to hand to the platform's save dialog. */
 export interface SavedModel {
   text: string;
   fileName: string;
   mediaType: string;
 }
+
+/** Why *File › Export ArchiMate exchange…* is greyed out for a model of another metamodel (AX-12). */
+export const ARCHIMATE_EXPORT_ONLY = 'Only an ArchiMate 3.2 model can be exported in the exchange format.';
 
 /** What opening a model did. */
 export interface OpenedModel extends AdoptResult {
@@ -172,6 +200,8 @@ export class App {
   readonly modelIO: ModelIO;
   /** User-uploaded metamodel documents. */
   readonly uploaded: UploadedAssetSource;
+  /** Uploads of several files or a folder: their index, icons and the browser's copy (Req 1.15–1.18). */
+  readonly uploads: Uploads;
   /**
    * The collaboration room the model is shared in, if any. Replacing the model
    * (New, Open, Import) then replaces it for everyone, so the UI asks first.
@@ -192,10 +222,18 @@ export class App {
   private coreGraphs: Partial<Record<BundledAssetRole, string[]>>;
   private readonly catalogueSource: AssetSource | undefined;
   private shapesCache: Quad[] | null = null;
+  /** The loaded documents of advice, read again when the metamodels change. */
+  private shapeDocumentsCache: Array<{ iri: string; title: string; shapes: SwitchableShape[] }> | null = null;
+  /** The advice switched off (Req 6.13): documents whole, and single shapes. */
+  private shapesOff: { documents: ReadonlySet<string>; shapes: ReadonlySet<string> } = { documents: new Set(), shapes: new Set() };
+  /** How many shapes the last {@link shapesGraph} switched off. */
+  private switchedOff = 0;
   private singleValuedCache: SingleValued | null = null;
   /** The shapes split for validation: what SHACL checks, what the relationship tables check. */
   private relationshipCheckCache: { shapes: Quad[]; split: TableShapes; tables: TablePermissions; closure: TypeClosure } | null = null;
   private validationTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Whether a validation of the changes made in this turn is queued (validating at once). */
+  private validationQueued = false;
   private readonly validationDelayMs: number;
   private presentationContext: string | undefined;
   /** Whether the model changed since it was last opened or saved. */
@@ -212,6 +250,7 @@ export class App {
     this.metamodels.push(...(extras.additionalMetamodels ?? []));
     this.coreGraphs = extras.coreGraphs ?? {};
     this.uploaded = extras.uploaded ?? new UploadedAssetSource();
+    this.uploads = extras.uploads ?? new Uploads(this.uploaded);
     this.catalogueSource = extras.catalogueSource;
     this.validationDelayMs = extras.validationDelayMs ?? 0;
     this.session = new ModelSession(
@@ -224,7 +263,10 @@ export class App {
     this.modelIO = new ModelIO(components.store);
     const stamping = components.store as Partial<ObservableRdfStore>;
     if (extras.recordEdits && typeof stamping.setStamper === 'function') {
+      const version = typeof __LA_GRAM_BUILD__ === 'object' && __LA_GRAM_BUILD__ ? __LA_GRAM_BUILD__.version : '';
       const provenance = new EditProvenance(components.store, {
+        software: { iri: modellerIri(version), name: 'la-gram', version },
+        softwareIriPrefix: LA_GRAM_HOME,
         modelIri: () => this.session.modelIri,
         namespace: () => this.session.namespace()?.namespace,
         editor: () => this.currentEditor(),
@@ -255,6 +297,18 @@ export class App {
     store.subscribe((change) => {
       if (change.added.length + change.removed.length > 0) {
         this.validation.apply(encodeQuads(change.added), encodeQuads(change.removed));
+        // Whatever changed the model is validated (Req 6.3) — a viewpoint chosen, a view renamed — not only what an
+        // event announces: a viewpoint chosen once left its view's warning until the next element edit. Outside the
+        // store's telling of the change, even when validating at once — and then once for the changes made together:
+        // making 500 elements in one go asked for a thousand validations.
+        if (this.validationDelayMs > 0) this.scheduleValidation();
+        else if (!this.validationQueued) {
+          this.validationQueued = true;
+          queueMicrotask(() => {
+            this.validationQueued = false;
+            this.scheduleValidation();
+          });
+        }
       }
     });
     this.validationFollowsStore = true;
@@ -370,6 +424,39 @@ export class App {
     return loaded;
   }
 
+  /**
+   * The metamodels a model declares, and no other (Req 9.17): the others unloaded, those not loaded yet loaded — a model
+   * of ArchiMate 3.2 opened after one of 4.0 is not shown with 4.0's palette, shapes and rules too. Announced once:
+   * by what is loaded, or, nothing being loaded, as {@link unloadMetamodel} announces what remains. The declared ones
+   * that could not be loaded.
+   */
+  private async useMetamodels(declared: ReadonlySet<string>): Promise<string[]> {
+    const isDeclared = (m: LoadedMetamodel) => declared.has(m.metamodelIri) || declared.has(m.manifestGraphIri);
+    const unneeded = this.metamodels.filter((m) => !isDeclared(m));
+    if (unneeded.length > 0) {
+      const keep = this.metamodels.filter(isDeclared);
+      for (const m of unneeded) this.components.metamodelLoader.unloadMetamodel(m, keep);
+      this.metamodels = keep;
+      this.afterMetamodelsChanged();
+    }
+    const missing: string[] = [];
+    let loadedAny = false;
+    for (const iri of declared) {
+      if (this.metamodels.some((m) => m.metamodelIri === iri || m.manifestGraphIri === iri)) continue;
+      try {
+        await this.loadMetamodel(iri);
+        loadedAny = true;
+      } catch {
+        missing.push(iri);
+      }
+    }
+    if (unneeded.length > 0 && !loadedAny) {
+      if (this.metamodels.length > 0) this.emitMetamodelLoaded(this.metamodels[0]);
+      else this.components.eventBus.emit('metamodel-loaded', { metamodelIri: undefined, empty: true });
+    }
+    return missing;
+  }
+
   /** Drop a metamodel. The model data is untouched; its concepts may become unclassified. */
   unloadMetamodel(iri: string): void {
     const target = this.metamodels.find((m) => m.metamodelIri === iri);
@@ -415,6 +502,97 @@ export class App {
     this.afterMetamodelsChanged();
     if (primary) this.emitMetamodelLoaded(primary);
     return { kind: 'asset', iri: status.documentIri };
+  }
+
+  /**
+   * Take an upload of several files or a folder (Req 1.15–1.17; `.agents/tasks/local-asset-upload/`, LU-DD-6): every
+   * file is indexed before anything loads, so the order does not matter. Each `arch:Metamodel` it declares is loaded —
+   * again from these files when it is loaded already; with none, each document is added to the first loaded
+   * metamodel, as a single file is. The upload is kept for the next session.
+   */
+  async loadAssetFiles(files: readonly UploadFile[]): Promise<UploadOutcome> {
+    const report = await this.uploads.add(files);
+    const outcome: UploadOutcome = { report, loaded: [], failed: [], added: [], unused: [] };
+    if (report.metamodels.length > 0) {
+      for (const { iri } of report.metamodels) {
+        try {
+          outcome.loaded.push(await this.reloadMetamodel(iri));
+        } catch (err: unknown) {
+          outcome.failed.push({ path: report.metamodels.find((m) => m.iri === iri)?.path ?? iri, message: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      // A file of the upload that no manifest reached is not loaded: the manifest says what the metamodel is.
+      const reached = new Set(
+        outcome.loaded.flatMap((m) =>
+          m.assets.filter((a) => a.outcome === 'loaded' || a.outcome === 'already-loaded').map((a) => a.location),
+        ),
+      );
+      outcome.unused = report.documents.map((d) => d.path).filter((path) => !reached.has(path));
+      return outcome;
+    }
+
+    const loader = this.components.metamodelLoader;
+    const loadedDocuments = () => (loader instanceof N3MetamodelLoader ? loader.loadedDocuments() : []);
+    const before = new Set(loadedDocuments());
+    const texts = new Map(files.map((f) => [f.path, f.text]));
+    const primary = this.metamodels[0];
+    for (const doc of report.documents) {
+      const text = texts.get(doc.path) ?? '';
+      try {
+        // Loaded by now through another file's owl:imports: used, and not loaded twice.
+        if (doc.documentIri && !before.has(doc.documentIri) && loadedDocuments().includes(doc.documentIri)) {
+          outcome.added.push(doc.documentIri);
+          continue;
+        }
+        // Uploaded before: its graph is replaced, not added to.
+        if (doc.documentIri && before.has(doc.documentIri) && /^[^\s<>"{}|^`\\]+$/.test(doc.documentIri)) {
+          this.components.store.update(`DROP SILENT GRAPH <${doc.documentIri}>`);
+        }
+        const status = await loader.loadDocument(text, {
+          format: doc.format,
+          ...(doc.documentIri ? { documentIri: doc.documentIri } : {}),
+          location: doc.path,
+        });
+        // Attached to the primary metamodel's graphs, so validation and unloading see it.
+        if (primary && status.role) {
+          const list = primary.graphsByRole[status.role] ?? [];
+          if (!list.includes(status.documentIri)) primary.graphsByRole[status.role] = [...list, status.documentIri];
+        }
+        outcome.added.push(status.documentIri);
+      } catch (err: unknown) {
+        outcome.failed.push({ path: doc.path, message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    if (outcome.added.length > 0) {
+      this.afterMetamodelsChanged();
+      if (primary) this.emitMetamodelLoaded(primary);
+    }
+    return outcome;
+  }
+
+  /** Load a metamodel, or load it again where it stands among the loaded when it is loaded already. */
+  private async reloadMetamodel(iri: string): Promise<LoadedMetamodel> {
+    const old = this.metamodels.find((m) => m.metamodelIri === iri || m.manifestGraphIri === iri);
+    if (!old) return this.loadMetamodel(iri);
+    const loader = this.components.metamodelLoader;
+    loader.unloadMetamodel(old, this.metamodels.filter((m) => m !== old));
+    let fresh: LoadedMetamodel;
+    try {
+      fresh = await loader.loadMetamodelByIri(iri);
+    } catch (err: unknown) {
+      this.metamodels = this.metamodels.filter((m) => m !== old);
+      this.afterMetamodelsChanged();
+      throw err;
+    }
+    this.metamodels = this.metamodels.map((m) => (m === old ? fresh : m));
+    this.afterMetamodelsChanged();
+    this.emitMetamodelLoaded(fresh);
+    return fresh;
+  }
+
+  /** Forget every uploaded file, kept ones too (Req 1.18). What is loaded stays loaded. */
+  async forgetUploads(): Promise<void> {
+    await this.uploads.forget();
   }
 
   /** Switch presentation context: the palette and canvas take its notation set. */
@@ -481,9 +659,10 @@ export class App {
   /**
    * Open a model file (Turtle, TriG, JSON-LD, N-Quads, N-Triples, RDF/XML).
    *
-   * The current model is replaced. Metamodels the file declares conformance to
-   * are loaded first when they are not already, so its concepts are classified
-   * and drawn with the right notation.
+   * The current model is replaced. The metamodels the file declares conformance
+   * to are the ones loaded (Req 9.17): those not loaded yet are loaded, so its
+   * concepts are classified and drawn with the right notation, and the others
+   * are unloaded. A file that declares none keeps the metamodels loaded.
    */
   async openModel(text: string, fileName: string): Promise<OpenedModel> {
     // Opening is no edit: what the file says, and what the repairs on opening add, are not stamped.
@@ -493,15 +672,7 @@ export class App {
         .filter((q) => q.predicate.value === NAMESPACES.arch + 'modelConformsToMetamodel' || q.predicate.value === NAMESPACES.arch + 'conformsToMetamodel')
         .map((q) => q.object.value),
     );
-    const missingMetamodels: string[] = [];
-    for (const iri of declared) {
-      if (this.metamodels.some((m) => m.metamodelIri === iri)) continue;
-      try {
-        await this.loadMetamodel(iri);
-      } catch {
-        missingMetamodels.push(iri);
-      }
-    }
+    const missingMetamodels = declared.size > 0 ? await this.useMetamodels(declared) : [];
     const adopted = this.withoutStamps(() =>
       this.session.adopt({
         fallbackLabel: fileName.replace(/\.[^.]+$/, ''),
@@ -510,6 +681,26 @@ export class App {
     );
     this.scheduleValidation();
     return { ...adopted, quadCount, missingMetamodels };
+  }
+
+  /** Open an already adopted host draft in a fresh editing session. */
+  openEditingSnapshot(quads: readonly Quad[], modelIri: string, viewIri: string): void {
+    const store = this.components.store;
+    if (!(store instanceof ObservableRdfStore) || this.session.modelIri || modelQuads(store).length) {
+      throw new Error('An editing snapshot needs a fresh session.');
+    }
+    this.withoutStamps(() => store.batch(() => {
+      store.addQuads([...quads]);
+      // Adoption initializes the session. The host already owns the normalized
+      // RDF, including any intentionally empty diagrams and deleted placements.
+      const adoption = store.record(() => this.session.adopt({ emit: false }));
+      store.applyDiff(adoption, true);
+      if (adoption.result.modelIri !== modelIri || !this.components.viewManager.getView(viewIri)) {
+        throw new Error('The requested model or view is unavailable in the editing snapshot.');
+      }
+      this.session.openView(viewIri);
+    }));
+    this.scheduleValidation();
   }
 
   /**
@@ -541,19 +732,41 @@ export class App {
   }
 
   /** Serialize the model for saving. */
-  saveModel(format: ModelFormat = 'turtle', profile: SerializationProfile = 'full', options: { provenance?: boolean } = {}): SavedModel {
+  saveModel(format: ModelFormat = 'trig', profile: SerializationProfile = 'full', options: { provenance?: boolean } = {}): SavedModel {
     const info = formatInfo(format);
     const text = this.modelIO.serialize(this.session.modelIri, {
       format,
       profile,
       ...(options.provenance === false ? { provenance: false } : {}),
     });
-    const base = (this.session.modelLabel() || 'model').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
     return {
       text,
-      fileName: `${base}${profile === 'no-geometry' ? '.no-geometry' : ''}.${info.extension}`,
+      fileName: `${this.fileBase()}${profile === 'no-geometry' ? '.no-geometry' : ''}.${info.extension}`,
       mediaType: info.mediaType,
     };
+  }
+
+  /** The model's name as a file's: each run of what a file name should not hold a `-`. */
+  private fileBase(): string {
+    return (this.session.modelLabel() || 'model').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
+  }
+
+  /** Why the model cannot be exported as an ArchiMate exchange file — it does not conform to ArchiMate 3.2 — or none (AX-12). */
+  archimateExportProblem(): string | undefined {
+    return this.session.modelIri && this.session.metamodelIris().includes(ARCHIMATE3_METAMODEL) ? undefined : ARCHIMATE_EXPORT_ONLY;
+  }
+
+  /**
+   * The model as an ArchiMate Model Exchange File (AX-12–AX-16), named after it (`{model}.xml`), with what was written
+   * and what was left out.
+   *
+   * @throws when it does not conform to ArchiMate 3.2 ({@link archimateExportProblem})
+   */
+  exportArchiMate(): SavedModel & { report: ExportReport } {
+    const problem = this.archimateExportProblem();
+    if (problem) throw new Error(problem);
+    const { xml, report } = exportArchiMateExchange(this.components.store, this.session.modelIri!, { views: this.components.viewManager });
+    return { text: xml, fileName: `${this.fileBase()}.xml`, mediaType: 'application/xml', report };
   }
 
   /**
@@ -575,13 +788,14 @@ export class App {
       const RDF_TYPE = namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode;
       const OWL_CLASS = namedNode(NAMESPACES.owl + 'Class') as unknown as NamedNode;
       const report = applyExchangeModel(parsed, {
+        store,
         elements: this.components.elementManager,
         relationships: this.components.relationshipManager,
         views: this.components.viewManager,
         modelIri,
         ...(this.session.namespace() ? { modelNamespace: this.session.namespace()!.namespace } : {}),
         knownClass: (iri) => store.getQuads(namedNode(iri) as unknown as NamedNode, RDF_TYPE, OWL_CLASS).length > 0,
-        viewpointFor: (name) => this.findViewpointByName(name),
+        // A view's viewpoint: ArchiMate 3.2's of the name the file gives, as the converter resolves it.
       });
       if (report.viewCount > 0 && emptyDefault) this.components.viewManager.deleteView(emptyDefault);
       const adopted = this.session.adopt({ metamodelIris: [ARCHIMATE3_METAMODEL] });
@@ -618,13 +832,76 @@ export class App {
    */
   shapesGraph(): Quad[] {
     if (this.shapesCache) return this.shapesCache;
-    const store = this.components.store;
+    const quads: Quad[] = [];
+    const off = new Set(this.shapesOff.shapes);
+    for (const g of this.shapesGraphIris()) {
+      const graph = this.graphQuads(g);
+      quads.push(...graph);
+      // A document switched off whole: its advice, the shapes it gains later included (Req 6.13).
+      if (this.shapesOff.documents.has(g)) for (const s of switchableShapes(graph)) off.add(s.iri);
+    }
+    const switched = switchShapesOff(quads, off);
+    this.switchedOff = switched.length - quads.length;
+    this.shapesCache = switched;
+    return switched;
+  }
+
+  /** The shapes graphs validation reads: the legacy one, the core shapes, every loaded metamodel's `shapes`. */
+  private shapesGraphIris(): string[] {
     const graphs = new Set<string>([LEGACY_SHAPES_GRAPH, ...(this.coreGraphs.coreShapes ?? [])]);
     for (const m of this.metamodels) for (const g of m.graphsByRole.shapes ?? []) graphs.add(g);
-    const quads: Quad[] = [];
-    for (const g of graphs) quads.push(...store.getQuads(null, null, null, namedNode(g) as unknown as NamedNode));
-    this.shapesCache = quads;
-    return quads;
+    return [...graphs];
+  }
+
+  private graphQuads(graph: string): Quad[] {
+    return this.components.store.getQuads(null, null, null, namedNode(graph) as unknown as NamedNode);
+  }
+
+  /**
+   * The loaded shapes documents that give advice, each with its switchable shapes — `sh:Warning` or `sh:Info`, every
+   * property shape under them too (the kernel's KD-20) — for *File › Settings… › Validation* (Req 6.13). A document
+   * is named by its `dcterms:title`, else its IRI; one with only rules (Violations) is not listed.
+   */
+  shapeDocuments(): Array<{ iri: string; title: string; shapes: SwitchableShape[] }> {
+    if (this.shapeDocumentsCache) return this.shapeDocumentsCache;
+    const store = this.components.store;
+    const title = namedNode(`${NAMESPACES.dcterms}title`) as unknown as NamedNode;
+    this.shapeDocumentsCache = this.shapesGraphIris().flatMap((iri) => {
+      const shapes = switchableShapes(this.graphQuads(iri));
+      if (shapes.length === 0) return [];
+      const titles = store.getQuads(namedNode(iri) as unknown as NamedNode, title, null, namedNode(iri) as unknown as NamedNode);
+      const named = titles.find((q) => (q.object as { language?: string }).language === 'en') ?? titles[0];
+      return [{ iri, title: named?.object.value ?? iri, shapes }];
+    });
+    return this.shapeDocumentsCache;
+  }
+
+  /** The loaded shapes that may be switched off, by IRI: a finding of one offers its switch (Req 6.13). */
+  switchableShapeIris(): ReadonlySet<string> {
+    return new Set(this.shapeDocuments().flatMap((d) => d.shapes.map((s) => s.iri)));
+  }
+
+  /**
+   * Switch advice off in validation, as *File › Settings… › Validation* keeps it in this browser (Req 6.13): whole
+   * documents — the advice they give now and later — and single shapes. A rule cannot be switched off; one named is
+   * passed over. Validates again.
+   */
+  setShapesSwitchedOff(off: { documents?: readonly string[]; shapes?: readonly string[] }): void {
+    this.shapesOff = { documents: new Set(off.documents ?? []), shapes: new Set(off.shapes ?? []) };
+    this.shapesCache = null;
+    this.validationSetupDirty = true;
+    this.scheduleValidation();
+  }
+
+  /** What is switched off, as last set. */
+  shapesSwitchedOff(): { documents: string[]; shapes: string[] } {
+    return { documents: [...this.shapesOff.documents], shapes: [...this.shapesOff.shapes] };
+  }
+
+  /** How many loaded shapes of advice validation leaves out: what the Validation tab says. */
+  switchedOffCount(): number {
+    this.shapesGraph();
+    return this.switchedOff;
   }
 
   /**
@@ -819,6 +1096,7 @@ export class App {
 
   private afterMetamodelsChanged(): void {
     this.shapesCache = null;
+    this.shapeDocumentsCache = null;
     this.singleValuedCache = null;
     this.validationSetupDirty = true;
     this.session.setMetamodels(this.metamodels.map((m) => m.metamodelIri));
@@ -838,17 +1116,19 @@ export class App {
       manifestGraphIri,
     });
   }
+}
 
-  /** A viewpoint IRI by its label (`Application Cooperation`), across loaded viewpoints. */
-  private findViewpointByName(name: string): string | undefined {
-    const wanted = name.replace(/[\s_-]+/g, '').toLowerCase();
-    for (const vp of this.components.viewpointManager.getViewpoints()) {
-      if (vp.label.replace(/[\s_-]+/g, '').toLowerCase() === wanted) return vp.iri;
-      const local = vp.iri.slice(vp.iri.lastIndexOf('#') + 1).toLowerCase();
-      if (local === wanted) return vp.iri;
-    }
-    return undefined;
-  }
+/**
+ * What the console is told of a validation in the worker that took more than a second, by part — the SPARQL-based
+ * rules and the references too, which can take the longest on a large model — or `undefined` for a quick one.
+ */
+export function slowValidationNote(t: PlainReport['timing']): string | undefined {
+  const sparql = t.sparql ?? 0;
+  const references = t.references ?? 0;
+  const total = t.shacl + t.tables + sparql + references;
+  if (total <= 1000) return undefined;
+  const what = t.nodes === 'all' ? 'the whole model' : `${t.nodes} nodes`;
+  return `[app] Validated ${what} in the worker in ${total} ms: SHACL ${t.shacl} ms, tables ${t.tables} ms, SPARQL-based rules ${sparql} ms, references ${references} ms`;
 }
 
 /** Options for {@link createApp}. */
@@ -859,6 +1139,8 @@ export interface CreateAppOptions {
    * `offline` elsewhere (tests and tools never touch the network unasked).
    */
   assetMode?: AssetMode;
+  /** The exact metamodel documents of a host's editing snapshot. */
+  assetSource?: AssetSource;
   /**
    * Where the published catalogue of metamodels is read from: meta.linked.archi
    * unless `assetMode` is `offline`, when only the bundled copy is read.
@@ -884,6 +1166,11 @@ export interface CreateAppOptions {
    * which can be changed afterwards.
    */
   base?: string;
+  /**
+   * Where uploaded files are kept between sessions (Req 1.18): the browser's IndexedDB, by channel, by default; memory
+   * where there is none, and for a host's editing snapshot, whose documents are the host's.
+   */
+  uploadStore?: UploadStore;
 }
 
 /**
@@ -909,10 +1196,23 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   const assetMode: AssetMode =
     options.assetMode ?? (typeof window !== 'undefined' && typeof document !== 'undefined' ? 'bundled-first' : 'offline');
   const uploaded = new UploadedAssetSource();
+  // The uploads kept from earlier sessions, taken before anything loads: a startup metamodel, or the metamodel a model
+  // conforms to, may be one of them (Req 1.18).
+  const uploads = new Uploads(
+    uploaded,
+    options.uploadStore ?? (options.assetSource ? new MemoryUploadStore() : createUploadStore(scopedName('la-gram-uploads'))),
+  );
+  try {
+    await uploads.restore();
+  } catch (err: unknown) {
+    console.warn('[app] The uploaded files kept in the browser could not be read', err);
+  }
   const metamodelLoader = new N3MetamodelLoader(
     parser,
     store,
-    createAssetSource(assetMode, uploaded, { allowedPrefixes: [] }),
+    options.assetSource
+      ? new ChainedAssetSource([uploaded, options.assetSource])
+      : createAssetSource(assetMode, uploaded, { allowedPrefixes: [] }, { version: ASSETS_VERSION }),
   );
   const paletteGenerator = new SparqlPaletteGenerator(store);
   const viewpointManager = new SparqlViewpointManager(store);
@@ -957,12 +1257,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     {
       coreGraphs,
       uploaded,
+      uploads,
       validationDelayMs: options.validationDelayMs ?? 0,
       ...(options.recordEdits ? { recordEdits: true } : {}),
       validation: createValidationService({
         inline: options.validation === 'inline',
         onTiming: (t) => {
-          if (t.shacl + t.tables > 1000) console.info(`[app] Validated ${t.nodes === 'all' ? 'the whole model' : `${t.nodes} nodes`} in the worker: SHACL ${t.shacl} ms, tables ${t.tables} ms`);
+          const note = slowValidationNote(t);
+          if (note) console.info(note);
         },
       }),
       additionalMetamodels: loaded.slice(1),

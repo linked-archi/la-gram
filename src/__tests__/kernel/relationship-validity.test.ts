@@ -7,9 +7,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { DataFactory } from 'n3';
 import type { Quad } from '@rdfjs/types';
 import { createApp, type App } from '../../app.js';
-import { RdfShaclValidator } from '@linked-archi/kernel/rdf-engine/shacl-validator.js';
-import { checkRelationshipsByTables, splitTableShapes } from '@linked-archi/kernel/model-manager/relationship-validity.js';
-import { NO_TABLE_PERMISSIONS } from '@linked-archi/kernel/model-manager/direct-permissions.js';
+import { RdfShaclValidator } from '@linked.archi/kernel/rdf-engine/shacl-validator.js';
+import { checkRelationshipsByTables, splitTableShapes } from '@linked.archi/kernel/model-manager/relationship-validity.js';
+import { NO_TABLE_PERMISSIONS } from '@linked.archi/kernel/model-manager/direct-permissions.js';
 
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
 const { namedNode, quad } = DataFactory;

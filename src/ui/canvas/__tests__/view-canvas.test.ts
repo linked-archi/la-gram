@@ -19,23 +19,24 @@
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest';
 import { DataFactory } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
-import { N3TtlParser } from '@linked-archi/kernel/rdf-engine/ttl-parser.js';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
-import { N3MetamodelLoader } from '@linked-archi/kernel/metamodel-manager/metamodel-loader.js';
-import { SparqlPaletteGenerator } from '@linked-archi/kernel/metamodel-manager/palette-generator.js';
-import type { PaletteDefinition } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import { OxigraphElementManager } from '@linked-archi/kernel/model-manager/element-manager.js';
-import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
-import { OxigraphViewManager } from '@linked-archi/kernel/model-manager/view-manager.js';
-import { ModelSession } from '@linked-archi/kernel/model-manager/model-session.js';
-import { labelOf, modelNameOf, modelQuads } from '@linked-archi/kernel/model-manager/model-queries.js';
+import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
+import { SparqlPaletteGenerator } from '@linked.archi/kernel/metamodel-manager/palette-generator.js';
+import type { PaletteDefinition } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
+import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
+import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
+import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
+import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
+import { labelOf, modelNameOf, modelQuads, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER } from '../diagram-canvas.js';
 import { MOVE_LINK_LABEL_COMMAND } from '../rdf-link-label.js';
 import { buildClassClosure } from '../relationship-resolution.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 
 installJsdomSvgSupport();
 
@@ -602,6 +603,43 @@ describe('a relationship drawn onto a relationship', () => {
     expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving]);
     expect(f.canvas.placeExisting(clerk, { x: 260, y: 327 })).toBe(true);
     expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving, carried]);
+  });
+});
+
+describe('a relationship’s multiplicity on its line', () => {
+  it('is drawn by each end from the model, under ArchiMate’s properties or the core’s, and follows a change made elsewhere', () => {
+    // As la-gram describes a concept: its multiplicity read through the loaded languages' subproperties (kernel KD-18).
+    const closure = typeClosure(base);
+    const f = mount({ describeElement: (iri) => describeCanvasConcept(base, iri, closure) });
+    const claim = f.elements.createElement(`${AM4}BusinessObject`, f.modelIri, { label: 'Claim' }).value;
+    const policy = f.elements.createElement(`${AM4}BusinessObject`, f.modelIri, { label: 'Policy' }).value;
+    const association = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri: claim, targetIri: policy }).iri;
+    const value = (property: string, text: string) => DataFactory.quad(nn(association), nn(property), DataFactory.literal(text));
+    f.store.addQuads([value(`${AM4}sourceMultiplicity`, '*') as never, value(`${AM4}targetMultiplicity`, '1') as never]);
+    f.views.addElementToView(f.viewIri, claim, { x: 0, y: 0, width: 120, height: 55 });
+    f.views.addElementToView(f.viewIri, policy, { x: 400, y: 0, width: 120, height: 55 });
+    f.views.addRelationshipToView(f.viewIri, association);
+    f.canvas.showView(f.viewIri);
+    const drawn = () =>
+      [...(f.container.querySelector(`[data-element-id="${association}"]`)?.querySelectorAll('.la-connection-multiplicity') ?? [])].map(
+        (t) => `${t.getAttribute('data-end')} ${t.textContent}`,
+      );
+
+    // Drawn with names hidden: it is what the relationship says, as its ends are.
+    expect(f.canvas.relationshipNamesShown()).toBe(false);
+    expect(drawn()).toEqual(['source *', 'target 1']);
+    expect(f.canvas.toSvg()).toContain('la-connection-multiplicity');
+
+    // Changed elsewhere — the property panel, a collaborator — under the core's own property this time.
+    f.store.removeQuads([value(`${AM4}targetMultiplicity`, '1') as never]);
+    f.store.addQuads([value(`${NAMESPACES.arch}targetMultiplicity`, '0..1') as never]);
+    f.canvas.syncFromStore();
+    expect(drawn()).toEqual(['source *', 'target 0..1']);
+
+    // Taken away: gone from the line.
+    f.store.removeQuads([value(`${AM4}sourceMultiplicity`, '*') as never, value(`${NAMESPACES.arch}targetMultiplicity`, '0..1') as never]);
+    f.canvas.syncFromStore();
+    expect(drawn()).toEqual([]);
   });
 });
 
@@ -1445,6 +1483,33 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     expect(references(f).map((n) => n.nodeIri)).toEqual([made!.nodeIri]);
   });
 
+  it('dragged from the tree keeping the selection, let go off the canvas: nothing is selected again — without it, the selection is cleared and put back (Req 10.23)', () => {
+    const { f, payments, shop } = scene();
+    const dragging = f.service<{ setOptions(o: unknown): void; move(e: unknown): void; end(): void }>('dragging');
+    dragging.setOptions({ manual: true });
+    const said: string[][] = [];
+    f.service<{ on(e: string, cb: (event: { newSelection?: Array<{ id: string }> }) => void): void }>('eventBus').on(
+      'selection.changed',
+      (event) => said.push((event.newSelection ?? []).map((element) => element.id)),
+    );
+    const dragOff = (options?: { keepSelection: boolean }) => {
+      f.canvas.startCreateReference(payments, pointer(f, 5, 5, 'mousedown'), options);
+      dragging.move(pointer(f, 190, 440));
+      dragging.move(pointer(f, 200, 450));
+      // Let go over nothing the canvas takes: the model tree, where the drop is a move.
+      dragging.end();
+    };
+    f.canvas.selectIris([shop]);
+    said.length = 0;
+    dragOff({ keepSelection: true });
+    expect(said).toEqual([]);
+    expect(f.canvas.selectedIris()).toEqual([shop]);
+    expect(references(f)).toEqual([]);
+    // diagram-js's own way: cleared as the drag starts, selected again as it ends — which the tree followed.
+    dragOff();
+    expect(said).toEqual([[], [shop]]);
+  });
+
   it('let go in an element’s box, a group or a shape, is drawn and kept inside it, moves with it and comes out when dragged out; nothing goes in it (VR-5)', async () => {
     const { f, payments, shop } = scene();
     dragView(f, payments, registryOf(f).get(shop), { x: 550, y: 220 });
@@ -2047,5 +2112,31 @@ describe('the canvas of the pane not in use (Req 24; split view SV-DD-2)', () =>
     f.canvas.destroy();
     mounted = undefined;
     expect(listening()).toEqual([0, 0, 0, 0, 0]);
+  });
+});
+
+describe('a relationship’s type changed from outside the canvas (Req 4.23)', () => {
+  it('offers the types its ends permit, best first, and changes to one of them only — in place, its IRI kept', () => {
+    const f = mount();
+    const actor = f.elements.createElement(ACTOR, f.modelIri, { label: 'Clerk' }).value;
+    const component = f.elements.createElement(COMPONENT, f.modelIri, { label: 'Web shop' }).value;
+    const serving = `${AM4}Serving`;
+    const rel = f.relationships.createQualifiedRelationship!({ typeIri: serving, sourceIri: component, targetIri: actor, modelIri: f.modelIri }).iri;
+    const offered = f.canvas.relationshipTypeChoices(rel).map((t) => t.iri);
+    expect(offered).toContain(serving);
+    expect(offered).toEqual(f.relationships.getValidRelationships(COMPONENT, ACTOR).map((t) => t.iri));
+    // Not drawn: in the store. A type the ends do not permit is refused, nothing changed.
+    expect(f.canvas.retypeRelationship(rel, `${AM4}Specialization`)).toBe(false);
+    expect(f.relationships.getRelationship!(rel)?.classIri).toBe(serving);
+    const other = offered.find((iri) => iri !== serving)!;
+    expect(f.canvas.retypeRelationship(rel, other)).toBe(true);
+    expect(f.relationships.getRelationship!(rel)).toMatchObject({ iri: rel, classIri: other, sourceIri: component, targetIri: actor });
+    // Its own type again: nothing to do.
+    expect(f.canvas.retypeRelationship(rel, other)).toBe(false);
+    // Recorded on the open view's undo stack.
+    f.commandStack.undo();
+    expect(f.relationships.getRelationship!(rel)?.classIri).toBe(serving);
+    // No relationship of that IRI (a bare triple has none): nothing offered.
+    expect(f.canvas.relationshipTypeChoices('urn:x:no-such-relationship')).toEqual([]);
   });
 });

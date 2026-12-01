@@ -13,16 +13,19 @@ own: a Git token goes only to its Git host, when you use Git storage.
 |---|---|
 | `localStorage`, keys starting `la-gram:` | settings, module switches, panel sizes and choices, Git bindings, and, if you ask, Git tokens in the web app |
 | IndexedDB `la-gram-history` | History checkpoints |
+| IndexedDB `la-gram-uploads` | the files uploaded with *Metamodels › Upload metamodel or asset files…*, one record per upload: its RDF files' text and its images ([Kept](../guide/metamodels.md#upload-kept)) |
 | the desktop app's `secrets.json` | Git tokens, encrypted |
 
 The alpha, at app.linked.archi/la-gram-alpha/, keeps its own on the same site: the same keys, each
-starting `alpha:` (`alpha:la-gram:settings`), and its checkpoints in `la-gram-history-alpha`. What you
+starting `alpha:` (`alpha:la-gram:settings`), its checkpoints in `la-gram-history-alpha` and its uploads in
+`la-gram-uploads-alpha`. What you
 set, remember or save in the alpha is not in the release, and the release's is not in the alpha: a token
 remembered in one is asked for again in the other.
 
 To see them in a Chromium-based browser: open the developer tools, then *Application* › *Storage*. To
 clear them all, clear the site's data for app.linked.archi in the browser's settings. That also forgets
-remembered tokens and History checkpoints, and cannot be undone.
+remembered tokens, History checkpoints and uploaded files, and cannot be undone. *Metamodels › Forget
+uploaded files…* removes the uploaded files alone.
 
 What the storage held after opening the example model, choosing *Default branch* `main` in
 *File › Settings…* › *Git storage* and switching Git storage off under *Modules*:
@@ -89,14 +92,17 @@ Each is off until you switch it on.
 |---|---|---|
 | `la-gram:property-panel-tab` | the property panel's open tab | **the first** |
 | `la-gram:property-panel-relationships-open` | whether the *Relationships* group of the *Properties* tab is open | **folded** |
+| `la-gram:property-list-iris` | whether the Properties tab shows each property's prefixed name under its name ([*Show IRIs*](../guide/properties.md#filter)): `true` once switched on | **off** |
+| `la-gram:suggest-outside` | whether [*Suggested for ‹type›*](../guide/properties.md#suggested) lists properties from vocabularies that are not loaded, used on other types: `false` once switched off, `true` once switched on again | **on** |
 | `la-gram:explorer-grouping` | the model tree by `folders` or by `types` | **`folders`** |
+| `la-gram:explorer-filter-in` | where the model tree's filter looks for the words ([*Look for the words in*](../guide/model-tree.md#filter-options)): `names`, `types`, `iris`, `definitions`, `values`, comma-separated | **`names,types,iris`** |
 | `la-gram:rdf-scope` | the RDF panel's scope | **View** |
 | `la-gram:validation-scope` | the Validation tab's scope | **View** |
 | `la-gram:graph-depth`, `la-gram:graph-layout`, `la-gram:graph-query-form` | the Graph tab's depth, layout and query form | **2**, **Force**, **SELECT** |
 | `la-gram:graph-forces` | the Graph tab's [*Forces*](../guide/graph.md#forces), *Link distance*, *Charge strength* and *Collision radius*, as one JSON object: `{"linkDistance":180,"chargeStrength":-350,"collideScale":1}`, the charge as d3-force takes it, negative. Written when a slider is let go or a key moves it; a value out of range, or between two steps, is read as the nearest its slider offers, anything unreadable as the default. *Reset* removes the key | **180 px**, **350**, **1.0×** |
 | `la-gram:arrange-view` | [*Arrange view…*](../guide/canvas.md#arrange-view)'s *Direction*, *Spacing* and *Group by band*, as one JSON object: `{"direction":"DOWN","spacing":"normal","bands":true}`. Written when *Arrange* is chosen; a value it does not know is read as the default. Also used for a model opened with no geometry and for *Render as new view* | **Down**, **Normal**, **on** |
 | `la-gram:arrange-grid` | [*Align to grid…*](../guide/canvas.md#align-to-grid)'s *Grid* and *Align*, as one JSON object: `{"grid":20,"axis":"both"}`. Written when *Align* is chosen; also what the *Align to grid* button uses | **20**, **both** |
-| `la-gram:arrange-sizes` | [*Sizes…*](../guide/canvas.md#sizes)'s *Make them* and *Change*, as one JSON object: `{"reference":"largest","dimension":"both"}`. Written when *Resize* matches sizes; also what the *Match* buttons use | **largest**, **both** |
+| `la-gram:arrange-sizes` | [*Sizes…*](../guide/canvas.md#sizes)'s *Make them* and *Change*, and what *Each fit to its text* last changed, as one JSON object: `{"reference":"largest","dimension":"both","fit":"both"}`. Written when *Resize* matches sizes or fits them to their text, and `fit` when a way is picked from ▾ beside the [*Fit to text*](../guide/canvas.md#fit-to-text) button; `reference` is what the *Match* buttons use, `fit` what the *Fit to text* button changes | **largest**, **both**, **both** |
 | `la-gram:palette-notices-closed` | the [notices about incomplete metamodels](../guide/palette.md#incomplete) closed with ✕, as a JSON array, each the metamodel's IRI and what the notice said: `["https://meta.linked.archi/atam/metamodel#ATAM it names no classification…"]`. A notice that reads differently is shown again | **none closed** |
 | `la-gram:about-sections` | which sections of *About ‹type›* are open | **as la-gram opens them** |
 | `la-gram:matrix-axes:<viewIri>` | a matrix view's row and column types, per view | **the two most common types** |

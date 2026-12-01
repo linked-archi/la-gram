@@ -129,7 +129,7 @@ describe('the first save to a repository', () => {
     const result = await firstSave();
     expect(script.asked).toEqual(['form:Save to Git', 'form:Access token for gitlab.com']);
     expect(repo.commits).toEqual([
-      { branch: 'main', path: 'models/shop-floor.ttl', text: '# the model as turtle\n', message: 'Add Shop Floor' },
+      { branch: 'main', path: 'models/shop-floor.trig', text: '# the model as trig\n', message: 'Add Shop Floor' },
     ]);
     expect(repo.tokens).toEqual([TOKEN]);
     expect(result?.commit).toBe('c10000000000');
@@ -137,12 +137,12 @@ describe('the first save to a repository', () => {
       host: 'gitlab.com',
       repository: 'acme/arch',
       branch: 'main',
-      path: 'models/shop-floor.ttl',
+      path: 'models/shop-floor.trig',
       version: 'v1',
       commit: 'c10000000000',
     });
-    expect(saved).toEqual(['shop-floor.ttl']);
-    expect(reports.at(-1)?.message).toMatch(/^Committed c1000000 to acme\/arch · main · models\/shop-floor\.ttl — https:\/\//);
+    expect(saved).toEqual(['shop-floor.trig']);
+    expect(reports.at(-1)?.message).toMatch(/^Committed c1000000 to acme\/arch · main · models\/shop-floor\.trig — https:\/\//);
   });
 
   it('a link to a file on a branch fills them in; the extension decides the format', async () => {
@@ -158,7 +158,7 @@ describe('the first save to a repository', () => {
     const fields = vi.mocked(script.dialogs.form).mock.calls[0][1];
     expect(fields.find((f) => f.name === 'repository')?.value).toBe('https://gitlab.com/acme/arch');
     expect(fields.find((f) => f.name === 'branch')?.value).toBe('develop');
-    expect(repo.commits[0]).toMatchObject({ branch: 'develop', path: 'arch/shop-floor.ttl' });
+    expect(repo.commits[0]).toMatchObject({ branch: 'develop', path: 'arch/shop-floor.trig' });
 
     ctx.bindings.forget(MODEL);
     script.forms.push({ repository: 'https://gitlab.com/acme/arch/-/blob/main/other/plant.ttl' });
@@ -167,7 +167,7 @@ describe('the first save to a repository', () => {
   });
 
   it('a file already there is replaced only when the user says so — naming its version', async () => {
-    repo.files.set('main:models/shop-floor.ttl', { text: 'theirs', version: 'theirs-1' });
+    repo.files.set('main:models/shop-floor.trig', { text: 'theirs', version: 'theirs-1' });
     script.confirms.push(false);
     await firstSave();
     expect(script.asked).toContain('confirm:The file is there');
@@ -224,7 +224,7 @@ describe('a bound model', () => {
     script.prompts.push('Name the conveyor');
     await saveToGit(ctx);
     expect(script.asked).toEqual(['prompt:Save to Git']);
-    expect(repo.commits[1]).toMatchObject({ branch: 'main', path: 'models/shop-floor.ttl', message: 'Name the conveyor', expectedVersion: 'v1' });
+    expect(repo.commits[1]).toMatchObject({ branch: 'main', path: 'models/shop-floor.trig', message: 'Name the conveyor', expectedVersion: 'v1' });
     expect(ctx.bindings.get(MODEL)).toMatchObject({ version: 'v2', commit: 'c20000000000' });
   });
 
@@ -240,7 +240,7 @@ describe('a bound model', () => {
     script.prompts.push('Update', 'la-gram/shop');
     script.chooses.push('branch');
     await saveToGit(ctx);
-    expect(script.asked).toEqual(['prompt:Save to Git', 'choose:models/shop-floor.ttl changed in the repository', 'prompt:Save to a new branch']);
+    expect(script.asked).toEqual(['prompt:Save to Git', 'choose:models/shop-floor.trig changed in the repository', 'prompt:Save to a new branch']);
     expect(repo.commits[2]).toMatchObject({ branch: 'main', newBranch: 'la-gram/shop', startFrom: 'c10000000000', expectedVersion: 'v1' });
     expect(ctx.bindings.get(MODEL)?.branch).toBe('la-gram/shop');
   });
@@ -255,7 +255,7 @@ describe('a bound model', () => {
   });
 
   it('the file moved on → overwrite, naming the newer version', async () => {
-    repo.files.set('main:models/shop-floor.ttl', { text: 'theirs', version: 'theirs-2' });
+    repo.files.set('main:models/shop-floor.trig', { text: 'theirs', version: 'theirs-2' });
     repo.conflictNext = true;
     script.prompts.push('Update');
     script.chooses.push('overwrite');
@@ -270,7 +270,7 @@ describe('a bound model', () => {
     script.chooses.push(null);
     await saveToGit(ctx);
     expect(repo.commits).toHaveLength(2);
-    expect(saved).toEqual(['shop-floor.ttl']);
+    expect(saved).toEqual(['shop-floor.trig']);
     expect(ctx.bindings.get(MODEL)?.version).toBe('v1');
   });
 });

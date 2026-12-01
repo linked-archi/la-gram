@@ -18,7 +18,7 @@ import type {
   TtlSerializer,
   ValidationReport,
   ValidationResult,
-} from '@linked-archi/kernel/rdf-engine/interfaces.js';
+} from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type {
   LoadedMetamodel,
   MetamodelLoader,
@@ -26,23 +26,23 @@ import type {
   PaletteDefinition,
   PaletteGenerator,
   ViewpointManager,
-} from '@linked-archi/kernel/metamodel-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import type {
   Bounds,
   ElementManager,
   RelationshipManager,
   ViewInfo,
   ViewManager,
-} from '@linked-archi/kernel/model-manager/interfaces.js';
+} from '@linked.archi/kernel/model-manager/interfaces.js';
 import type { PlatformService } from '../../platform/interfaces.js';
-import { ModelOperations } from '@linked-archi/kernel/model-manager/model-operations.js';
+import { ModelOperations } from '@linked.archi/kernel/model-manager/model-operations.js';
 import { TtlFileIO } from '../../import-export/ttl-file-io.js';
 import { EventBus } from '../event-bus.js';
 import { App, type AppComponents } from '../../app.js';
 import { mountUi, modelTitle, DEFAULT_MODEL_IRI, type MountedUi } from '../mount-ui.js';
 import type { Dialogs } from '../dialogs.js';
 import { RELATIONSHIP_REPLACE_MENU_ID } from '../canvas/rdf-replace-menu-provider.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
   ARCH_ELEMENT,
   ARCH_QUALIFIED_RELATIONSHIP,
@@ -192,6 +192,21 @@ function slotted(ui: MountedUi, slot: string): Element[] {
   return [...ui.shell.children].filter((el) => el.getAttribute('slot') === slot);
 }
 
+/** Use one clock for the image probe and the batched icon replacement. */
+function stubIconProbes(missing: string): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal(
+    'Image',
+    class {
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      set src(value: string) {
+        setTimeout(() => (value === missing ? this.onerror?.() : this.onload?.()), 0);
+      }
+    },
+  );
+}
+
 describe('mountUi', () => {
   let root: HTMLElement;
   let app: App;
@@ -285,6 +300,41 @@ describe('mountUi', () => {
       expect(ui.catalogView.elementManager).toBe(app.components.elementManager);
     });
 
+    it('Suggested for ‹type› is off at first: the app’s switchboard turns it on (Req 3.35)', () => {
+      expect(ui.propertyPanel.suggestions).toBe(false);
+    });
+
+    it('the tree’s pictures: read once an element and presentation, until the model is written to (key design decision 67)', async () => {
+      const { ObservableRdfStore } = await import('@linked.archi/kernel/rdf-engine/observable-store.js');
+      const { OxigraphRdfStore } = await import('@linked.archi/kernel/rdf-engine/rdf-store.js');
+      const store = new ObservableRdfStore(await OxigraphRdfStore.create());
+      const scopedRoot = document.createElement('div');
+      document.body.appendChild(scopedRoot);
+      const scopedApp = new App(buildComponents({ store }));
+      const scopedUi = mountUi(scopedApp, scopedRoot);
+      try {
+        const E = 'https://example.org/m/element/e1';
+        const pref = (url: string) =>
+          DataFactory.quad(DataFactory.namedNode(E), DataFactory.namedNode(NAMESPACES.arch + 'prefVisNotation'), DataFactory.literal(url, DataFactory.namedNode(NAMESPACES.xsd + 'anyURI'))) as unknown as Quad;
+        store.addQuads([pref('https://example.org/pictures/one.svg')]);
+        const picture = scopedUi.modelExplorer.pictureProvider!;
+        const reads = vi.spyOn(store, 'getQuads');
+        expect(picture(E)).toContain('one.svg');
+        const once = reads.mock.calls.length;
+        expect(once).toBeGreaterThan(0);
+        expect(picture(E)).toContain('one.svg');
+        expect(reads.mock.calls.length).toBe(once);
+        // Another picture written: read again.
+        store.removeQuads([pref('https://example.org/pictures/one.svg')]);
+        store.addQuads([pref('https://example.org/pictures/two.svg')]);
+        expect(picture(E)).toContain('two.svg');
+        reads.mockRestore();
+      } finally {
+        scopedUi.dispose();
+        scopedRoot.remove();
+      }
+    });
+
     it('gives the validator to the validation panel', () => {
       expect(ui.validationPanel.validator).toBe(app.components.validator);
     });
@@ -348,19 +398,10 @@ describe('mountUi', () => {
       expect(shown.elementGroups[0]!.elements[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/);
     });
 
-    it('draws the figure of an element type whose named icon does not load, and keeps the one that does', async () => {
+    it('draws the figure of an element type whose named icon does not load, and keeps the one that does', () => {
       const missing = 'https://example.org/icons/glyphs/application.svg';
       const published = 'https://example.org/icons/glyphs/actor.svg';
-      vi.stubGlobal(
-        'Image',
-        class {
-          onerror: (() => void) | null = null;
-          onload: (() => void) | null = null;
-          set src(value: string) {
-            setTimeout(() => (value === missing ? this.onerror?.() : this.onload?.()), 0);
-          }
-        },
-      );
+      stubIconProbes(missing);
       vi.mocked(app.components.paletteGenerator.generatePalette).mockReturnValue({
         elementGroups: [
           {
@@ -377,31 +418,23 @@ describe('mountUi', () => {
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         const icons = () => ui.palettePanel.palette.elementGroups[0]!.elements.map((e) => e.iconUrl);
         expect(icons()).toEqual([missing, published]);
-        await vi.waitFor(() => expect(icons()[0]).toMatch(/^data:image\/svg\+xml/));
+        vi.runAllTimers();
+        expect(icons()[0]).toMatch(/^data:image\/svg\+xml/);
         expect(decodeURIComponent(icons()[0]!)).toContain('fill="#E8F5E9"');
         expect(icons()[1]).toBe(published);
         // Known not to load: the next palette draws it at once.
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         expect(icons()[0]).toMatch(/^data:image\/svg\+xml/);
       } finally {
+        vi.useRealTimers();
         vi.unstubAllGlobals();
       }
     });
 
-    it('draws the icon of a relationship type whose named icon does not load, and keeps the one that does', async () => {
+    it('draws the icon of a relationship type whose named icon does not load, and keeps the one that does', () => {
       const missing = 'https://example.org/img/rel_serving.svg';
       const published = 'https://example.org/img/rel_flow.svg';
-      // The page's images: the missing one fails, as an unpublished link does.
-      vi.stubGlobal(
-        'Image',
-        class {
-          onerror: (() => void) | null = null;
-          onload: (() => void) | null = null;
-          set src(value: string) {
-            setTimeout(() => (value === missing ? this.onerror?.() : this.onload?.()), 0);
-          }
-        },
-      );
+      stubIconProbes(missing);
       vi.mocked(app.components.paletteGenerator.generatePalette).mockReturnValue({
         ...SAMPLE_PALETTE,
         relationshipTypes: [
@@ -412,12 +445,14 @@ describe('mountUi', () => {
       try {
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         expect(ui.palettePanel.palette.relationshipTypes.map((r) => r.iconUrl)).toEqual([missing, published]);
-        await vi.waitFor(() => expect(ui.palettePanel.palette.relationshipTypes[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/));
+        vi.runAllTimers();
+        expect(ui.palettePanel.palette.relationshipTypes[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/);
         expect(ui.palettePanel.palette.relationshipTypes[1]!.iconUrl).toBe(published);
         // Known not to load: the next palette draws it at once.
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         expect(ui.palettePanel.palette.relationshipTypes[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/);
       } finally {
+        vi.useRealTimers();
         vi.unstubAllGlobals();
       }
     });

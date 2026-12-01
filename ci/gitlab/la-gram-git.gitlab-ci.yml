@@ -2,7 +2,7 @@
 # models a merge request changes, and comments with their changes by element.
 #   https://github.com/linked-archi/la-gram/tree/main/ci
 # Copy into .gitlab-ci.yml, or beside it and `include:` it
-# (`npx @linked-archi/la-gram-git init gitlab` does).
+# (`npx @linked.archi/la-gram-git init gitlab` does).
 #
 # The comment needs a project or group access token (role Reporter, scope api)
 # in a masked CI/CD variable named LA_GRAM_GIT_TOKEN: the job's own token cannot
@@ -15,6 +15,6 @@ la-gram-git:
     GIT_DEPTH: 0 # the branch the change goes into, to compare with
   script:
     - git fetch --quiet origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
-    - npx --yes @linked-archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - npx --yes @linked.archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
   after_script:
-    - npx --yes @linked-archi/la-gram-git@0 diff "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --comment
+    - npx --yes @linked.archi/la-gram-git@0 diff "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --comment

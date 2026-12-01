@@ -5,7 +5,7 @@ import {join,relative} from 'node:path';
 const root=process.cwd(),modules=new Map();
 const walk=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(join(dir,e.name)):[join(dir,e.name)]);
 function add(spec,names,file){
-  if(!spec.startsWith('@linked-archi/kernel'))return;
+  if(!spec.startsWith('@linked.archi/kernel'))return;
   const item=modules.get(spec)??{names:new Set(),files:new Set()};
   names.forEach(n=>item.names.add(n));item.files.add(relative(root,file));modules.set(spec,item);
 }
@@ -23,7 +23,7 @@ for(const file of walk(join(root,'src')).filter(f=>f.endsWith('.ts')&&!f.include
     ts.forEachChild(node,visit);
   };visit(source);
 }
-let out='# Kernel API used by la-gram\n\nGenerated from application source by `node .agents/tasks/kernel-migration/inventory-api.mjs`.\nIncludes type imports; excludes tests. These are exercised provisional module paths, not a declaration that K02\nis frozen. The package has the same implementations in the browser, desktop and CLI.\n\n| Module | Exported names | Callers |\n|---|---|---|\n';
+let out='# Kernel API used by la-gram\n\nGenerated from application source by `node .agents/tasks/kernel-migration/inventory-api.mjs`.\nIncludes type imports and excludes tests. K02b preserves these module paths and names in the shared\npackage. Web, desktop and CLI use the same implementation.\n\n| Module | Exported names | Callers |\n|---|---|---|\n';
 for(const [name,item] of [...modules].sort(([a],[b])=>a.localeCompare(b)))out+=`| \`${name}\` | ${[...item.names].sort().map(n=>'`'+n+'`').join(', ')} | ${[...item.files].sort().map(f=>'`'+f+'`').join(', ')} |\n`;
 writeFileSync('.agents/tasks/kernel-migration/api-usage.md',out);
 console.log(`Inventoried ${modules.size} kernel module paths.`);

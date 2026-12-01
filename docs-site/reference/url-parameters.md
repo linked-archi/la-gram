@@ -63,7 +63,7 @@ https://app.linked.archi/la-gram/?metamodel=https://meta.linked.archi/archimate3
 ## `assets` {#assets}
 
 Where metamodel documents come from, and in which order la-gram tries the sources. A file you uploaded
-with *Metamodels › Upload metamodel or asset file…* is always tried first.
+with *Metamodels › Upload metamodel or asset files…* is always tried first.
 
 | Value | Order | When to use it |
 |---|---|---|
@@ -223,8 +223,9 @@ https://app.linked.archi/la-gram/?git=off
 ## `<module-id>=off` {#module-off}
 
 Any parameter whose value is `off` switches the module with that id off for this session. Off, a module
-shows nothing, loads none of its code and talks to no one. The one module today is Git storage, id `git`,
-so `?git=off` is the only one with an effect.
+shows nothing, loads none of its code and talks to no one. There are two: Git storage, id `git`, and
+*Suggested properties*, id `suggestions` — off at first; once switched on, `?suggestions=off` hides *Suggested for
+‹type›* for the session.
 
 - **Default:** every module as the deployment and your *File › Settings…* have it, on unless one says
   otherwise.

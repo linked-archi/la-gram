@@ -9,8 +9,8 @@
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { DataFactory } from 'n3';
-import { createApp } from '../app.js';
-import { configureAssetRoot } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { createApp, slowValidationNote } from '../app.js';
+import { configureAssetRoot } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
 
 describe('createApp', () => {
   afterEach(() => {
@@ -75,6 +75,74 @@ describe('createApp', () => {
     expect(app.session.metamodelIris()).toEqual(['https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2']);
   }, 60_000);
 
+  it('opening a model loads the metamodels it declares and unloads the others; declaring none keeps them (Req 9.17)', async () => {
+    const AM3 = 'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2';
+    const AM4 = 'https://meta.linked.archi/archimate4/metamodel#ArchiMate4';
+    const model = (n: number, metamodels: string[]) =>
+      `@prefix arch: <https://meta.linked.archi/core#> .
+<https://example.org/m${n}/model> a arch:Model${metamodels.map((m) => ` ; arch:modelConformsToMetamodel <${m}>`).join('')} .
+`;
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 1e9 });
+    const loaded = () => app.metamodels.map((m) => m.metamodelIri).sort();
+    expect(loaded()).toEqual([AM4]);
+    const am4Ontology = app.metamodels[0].graphsByRole.ontology ?? [];
+    expect(am4Ontology.length).toBeGreaterThan(0);
+    const inGraph = (graph: string) => app.components.store.getQuads(null, null, null, DataFactory.namedNode(graph) as never).length;
+    const announced: Array<string | undefined> = [];
+    app.components.eventBus.on('metamodel-loaded', (e) => announced.push(e.detail?.metamodelIri as string | undefined));
+
+    // An ArchiMate 3.2 model, opened with 4.0 loaded: 3.2 alone, 4.0's documents gone, announced once.
+    const opened = await app.openModel(model(1, [AM3]), 'three.ttl');
+    expect(opened.missingMetamodels).toEqual([]);
+    expect(loaded()).toEqual([AM3]);
+    for (const graph of am4Ontology) expect(inGraph(graph)).toBe(0);
+    expect(announced).toEqual([AM3]);
+
+    // Both declared: both. None declared: what is loaded stays.
+    await app.openModel(model(2, [AM3, AM4]), 'both.ttl');
+    expect(loaded()).toEqual([AM3, AM4].sort());
+    await app.openModel(model(3, []), 'none.ttl');
+    expect(loaded()).toEqual([AM3, AM4].sort());
+
+    // Only 4.0, loaded already: 3.2 unloaded, nothing to load — announced once, by what remains.
+    announced.length = 0;
+    await app.openModel(model(4, [AM4]), 'four.ttl');
+    expect(loaded()).toEqual([AM4]);
+    expect(announced).toEqual([AM4]);
+    expect(app.session.metamodelIris()).toEqual([AM4]);
+  }, 120_000);
+
+  it('a viewpoint chosen for a view without one: validated at once, its warning gone (Req 6.3)', async () => {
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 0, validation: 'inline' });
+    const { viewIri } = app.newModel('Viewpoints');
+    let latest: Array<{ focusNode: { value: string }; message: string }> = [];
+    app.components.eventBus.on('validation-updated', (e) => {
+      latest = (e.detail?.results ?? []) as typeof latest;
+    });
+    const noViewpoint = () => latest.filter((r) => r.focusNode.value === viewIri && /viewConformsToViewpoint/.test(r.message));
+    app.scheduleValidation();
+    await Promise.resolve();
+    expect(noViewpoint()).toHaveLength(1);
+    // As the toolbar's Viewpoint does: no element edited, no event of validation's own.
+    app.session.setViewpoint(viewIri, app.components.viewpointManager.getViewpoints()[0].iri);
+    await Promise.resolve();
+    expect(noViewpoint()).toEqual([]);
+  }, 60_000);
+
+  it('changes made together are validated once, at once (Req 6.3)', async () => {
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 0, validation: 'inline' });
+    const { viewIri } = app.newModel('Together');
+    await Promise.resolve();
+    let validations = 0;
+    app.components.eventBus.on('validation-updated', () => validations++);
+    // Changes that announce no event: only the store tells of them.
+    const viewpoints = app.components.viewpointManager.getViewpoints();
+    for (const viewpoint of viewpoints.slice(0, 5)) app.session.setViewpoint(viewIri, viewpoint.iri);
+    expect(validations).toBe(0);
+    await Promise.resolve();
+    expect(validations).toBe(1);
+  }, 60_000);
+
   it('emits metamodel-loaded once the UI has had a chance to subscribe', async () => {
     const app = await createApp();
 
@@ -101,5 +169,19 @@ describe('createApp', () => {
     const palette = app.components.paletteGenerator.generatePalette();
     expect(palette.elementGroups).toEqual([]);
     expect(palette.relationshipTypes).toEqual([]);
+  });
+});
+
+describe('a slow validation, told in the console', () => {
+  it('by part, the SPARQL-based rules and the references among them; a quick one not at all', () => {
+    expect(slowValidationNote({ shacl: 10611, tables: 142, sparql: 5339, references: 214, nodes: 'all' })).toBe(
+      '[app] Validated the whole model in the worker in 16306 ms: SHACL 10611 ms, tables 142 ms, SPARQL-based rules 5339 ms, references 214 ms',
+    );
+    // The rules alone can make it slow.
+    expect(slowValidationNote({ shacl: 2, tables: 0, sparql: 1532, references: 0, nodes: 9 })).toBe(
+      '[app] Validated 9 nodes in the worker in 1534 ms: SHACL 2 ms, tables 0 ms, SPARQL-based rules 1532 ms, references 0 ms',
+    );
+    expect(slowValidationNote({ shacl: 7, tables: 0, sparql: 134, references: 0, nodes: 11 })).toBeUndefined();
+    expect(slowValidationNote({ shacl: 900, tables: 50, nodes: 'all' })).toBeUndefined();
   });
 });

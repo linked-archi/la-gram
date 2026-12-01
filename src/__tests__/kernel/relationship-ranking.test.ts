@@ -7,13 +7,13 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DataFactory } from 'n3';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { N3TtlParser } from '@linked-archi/kernel/rdf-engine/ttl-parser.js';
-import { N3MetamodelLoader } from '@linked-archi/kernel/metamodel-manager/metamodel-loader.js';
-import { OxigraphRelationshipManager } from '@linked-archi/kernel/model-manager/relationship-manager.js';
-import { readDrawnPermissions } from '@linked-archi/kernel/model-manager/direct-permissions.js';
-import { readProposalOrders, RELATIONSHIP_PROPOSAL_ORDER } from '@linked-archi/kernel/model-manager/proposal-order.js';
-import { SparqlPaletteGenerator } from '@linked-archi/kernel/metamodel-manager/palette-generator.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
+import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
+import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
+import { readDrawnPermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
+import { readProposalOrders, RELATIONSHIP_PROPOSAL_ORDER } from '@linked.archi/kernel/model-manager/proposal-order.js';
+import { SparqlPaletteGenerator } from '@linked.archi/kernel/metamodel-manager/palette-generator.js';
 import { appendableTargetTypes, buildClassClosure } from '../../ui/canvas/relationship-resolution.js';
 
 const { namedNode, quad, defaultGraph } = DataFactory;
@@ -53,9 +53,9 @@ const labels3 = (source: string, target: string) => ranked3(source, target).map(
 const first3 = (source: string, target: string) => ranked3(source, target)[0];
 
 describe('reading the orders the manifest names', () => {
-  it('reads the general order and the eight scoped ones each manifest names', () => {
-    expect(readProposalOrders(store).size).toBe(9);
-    expect(readProposalOrders(store3).size).toBe(9);
+  it('reads the general order and the nine scoped ones each manifest names', () => {
+    expect(readProposalOrders(store).size).toBe(10);
+    expect(readProposalOrders(store3).size).toBe(10);
   });
 
   it('reads what the figures draw from the relationship tables', () => {
@@ -94,9 +94,10 @@ describe('reading the orders the manifest names', () => {
       quad(list, namedNode(RDF + 'rest'), namedNode(RDF + 'nil'), g),
       quad(order, namedNode(ARCH + 'domainIncludes'), namedNode(AM4 + 'Process'), g),
     ];
+    const bundled = readProposalOrders(store).size;
     store.addQuads(added);
     try {
-      expect(readProposalOrders(store).size).toBe(9);
+      expect(readProposalOrders(store).size).toBe(bundled);
       expect(new OxigraphRelationshipManager(store).getValidRelationships(AM4 + 'Process', AM4 + 'Process')[0].label).toBe('Triggering');
     } finally {
       store.removeQuads(added);
@@ -168,6 +169,25 @@ describe('by the kinds of the two elements', () => {
   it('a process realizes a service; a service serves a process', () => {
     expect(first('Process', 'Service').label).toBe('Realization');
     expect(first('Service', 'Process').label).toBe('Serving');
+  });
+
+  it('internal active structure realizes a service, then serving and assignment — in both versions', () => {
+    // Every relationship from internal active structure to a service is derived, so the scoped order decides
+    // among them; the general order alone put Assignment first.
+    expect(labels('ApplicationComponent', 'Service').slice(0, 3)).toEqual(['Realization', 'Serving', 'Assignment']);
+    for (const source of ['BusinessActor', 'Role', 'Collaboration', 'Node', 'Device', 'SystemSoftware', 'Equipment', 'Facility']) {
+      expect(first(source, 'Service').label, source).toBe('Realization');
+    }
+    expect(labels3('ApplicationComponent', 'ApplicationService').slice(0, 3)).toEqual(['Realization', 'Serving', 'Assignment']);
+    expect(first3('BusinessActor', 'BusinessService').label).toBe('Realization');
+    expect(first3('Node', 'TechnologyService').label).toBe('Realization');
+  });
+
+  it('an interface is assigned to a service: drawn directly, so the scoped order does not reach it', () => {
+    expect(first('ApplicationInterface', 'Service').label).toBe('Assignment');
+    expect(first('BusinessInterface', 'Service').label).toBe('Assignment');
+    expect(first('TechnologyInterface', 'Service').label).toBe('Assignment');
+    expect(first3('ApplicationInterface', 'ApplicationService').label).toBe('Assignment');
   });
 
   it('between strategy behaviour elements, realization and then serving; composition between two capabilities', () => {

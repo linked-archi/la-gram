@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { DataFactory, Parser } from 'n3';
 import type { Quad } from '@rdfjs/types';
-import { layoutReport, type LayoutReport } from '@linked-archi/kernel/model-manager/iri-conformance.js';
+import { layoutReport, type LayoutReport } from '@linked.archi/kernel/model-manager/iri-conformance.js';
 import { layoutNotes } from '../../cli/check.js';
 
 const NS = 'https://example.org/archimate/2d441909-2be6-4dfe-aaa5-c7ee59edbc4c/';

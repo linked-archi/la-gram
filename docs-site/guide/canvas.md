@@ -21,10 +21,47 @@ canvas is back to selecting.
 
 After them come the format painter (🖌, see [Appearance](appearance.md#format-painter)), *Arrange view…*
 (three boxes in two rows joined by right-angled lines; see [Arrange view](#arrange-view)) with ▾ beside
-it for the other ways to arrange, the quick actions that align, distribute, size and route what is
+it for the other ways to arrange, the quick actions that align, distribute, size, fit to text and route what is
 selected (see [Tidy a diagram](#tidy-a-diagram)), *Line shape* (a bent line with ▾; see
 [Line shape](#line-shape)), *Order* (two squares with ▾; see [Order](#order)), 🔍 ([Search](#search)), and
-three switches: *Relationship names*, *Notation only* and *Shapes*.
+three switches, each a picture named in its tooltip. A switch that is on is shown pressed, in blue.
+
+| Switch | Picture | Does |
+|---|---|---|
+| *Relationship names* | "Tx" over a line between two ends | shows relationships' names on their lines ([Relationship names](#relationship-names)) |
+| *Notation only* | a box and a paint drop, struck through while it is on | draws the notation without the look set in the view ([Notation only](appearance.md#notation-only)) |
+| *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes and shapes, and shows ▾ while it is open ([Shapes](#shapes)) |
+
+### When it is narrow {#toolbar-narrow}
+
+The canvas toolbar keeps to one row. When its buttons do not fit — a narrow window, side panels open, two views
+side by side — it moves them into ▾ beside *Arrange view…*, under a heading each, after the dialogs, in this order:
+
+| As it narrows | Into ▾ |
+|---|---|
+| first | *Align* and *Distribute*: the six align buttons and the two distribute buttons |
+| then | *Size* — the match buttons, *Default size*, and *Fit to text* by its three ways — and *Grid and relationships*: *Align to grid* and *Arrange relationships* |
+| last | *Line shape* and *Order*, each with its choices |
+
+An entry in ▾ does what its button does, and is greyed out as the button is until enough is selected. The tools,
+the format painter, *Arrange view…*, 🔍 and the switches stay in the row; narrower still, the row wraps. Widening
+puts the buttons back.
+
+1. Make the window 1024 px wide, or open the RDF panel beside the model tree and the palette.
+2. Click ▾ beside *Arrange view…*: under the dialogs, *Align* and *Distribute* list their buttons.
+3. Select two elements, and choose *Align left* there: they line up, as the button does.
+
+## The Linked.Archi mark {#linked-archi-mark}
+
+At the bottom right of each diagram, Linked.Archi's mark with *linked.archi* beside it says that la-gram is part of
+Linked.Archi. Click it to open https://linked.archi in a new tab; from the desktop app, it opens in your browser.
+It lies over the diagram and is not part of it: *File › Export view* leaves it out of the SVG and the PNG, saved or
+copied. A catalog or a matrix has none, and with [two views at once](models-and-views.md#split-view) each diagram
+has its own. If you build on la-gram, please keep it ([Licence](../index.md#licence)).
+
+1. Point at *linked.archi* at the diagram's bottom right: it says *la-gram is part of Linked.Archi — linked.archi
+   opens in a new tab*.
+2. Choose *File › Export view › Save as SVG…*, and open the file: the diagram, without the mark.
 
 1. Click ⬚ in the canvas toolbar.
 2. Drag a rectangle round "Customer" and "Place order": both are selected.
@@ -53,6 +90,9 @@ it, ++esc++ drops it, and undo brings the old one back. A relationship is named 
 double-click the line, or its name. A relationship's name emptied is removed. A name is typed in its own
 font, where it is drawn. A [view reference](#view-references) opens its view when double-clicked: press
 ++f2++ to rename the view.
+
+A name is drawn on as many lines as its box holds, and at least three. When it is longer, the last line
+shown ends in "…": make the box taller, or [fit it to its text](#fit-to-text).
 
 1. Double-click "Gift wrapping".
 2. Type "Gift wrap service", and press ++enter++.
@@ -88,12 +128,12 @@ Component. Permitted: Aggregation, …*
 | *Connect these two…* | two elements selected, or an element and a view reference |
 
 1. Select "Payments".
-2. Drag from *Connect* in its pad to "Online ordering". An Assignment is drawn — the type ArchiMate 4.0
+2. Drag from *Connect* in its pad to "Online ordering". A Realization is drawn — the type ArchiMate 4.0
    ranks first from an Application Component to a Service — and *Change relationship type* opens on it:
-   every type the two permit, best first.
-3. Choose **Realization** to make it one; **Escape** keeps the Assignment. The line and the type picked
+   every type the two permit, best first: Realization, Serving, Assignment, Triggering, Flow, Association, Directed Association.
+3. **Escape** keeps the Realization; choose **Serving** to make it one. The line and the type picked
    are one step: ++ctrl+z++ (++cmd+z++) takes the line away. Later, select the line and choose
-   *Change relationship type* in its pad. To draw a Realization at once, click **Realization** in the
+   *Change relationship type* in its pad. To draw a Serving at once, click **Serving** in the
    palette first: then no menu opens.
 
 ### The order of the types {#relationship-order}
@@ -139,6 +179,7 @@ kinds of element that come before it. ArchiMate 4.0's and 3.2's are the same:
 |---|---|---|
 | a behaviour element | a behaviour element | Triggering, Flow, then Composition, Aggregation |
 | a process, function or interaction | a service | Realization |
+| an actor, role, collaboration, component, node, device, system software, equipment or facility | a service | Realization, then Serving, Assignment |
 | a capability, value stream or course of action | one of those | Realization, then Serving |
 | a capability | a capability | Composition |
 | a collaboration | an actor, role, component, node… | Aggregation |
@@ -148,7 +189,9 @@ kinds of element that come before it. ArchiMate 4.0's and 3.2's are the same:
 | anything else | | the strongest first: Composition, Aggregation, Assignment, Realization, Serving, Access, Influence, Triggering, Flow, Specialization |
 
 *drawn in the metamodel* marks a type the specification's metamodel figures draw between the two
-elements; it does not change the order. In ArchiMate 3.2, across layers, the tables permit Triggering
+elements; it does not change the order. From an interface to a service the tables let you draw an
+Assignment directly, so it comes before what only a derivation gives: an Application Interface to a
+Service, **Assignment**. In ArchiMate 3.2, across layers, the tables permit Triggering
 and Flow between behaviour elements only as derived, so the Realization they permit directly comes
 first: an Application Process to a Business Process, **Realization**.
 
@@ -242,7 +285,7 @@ Drawing a relationship the model already has between the two, but this view does
 
 ## Relationship names {#relationship-names}
 
-The *Relationship names* switch shows each named relationship's name on its line, at its middle, or near
+The *Relationship names* switch ("Tx" over a line between two ends) shows each named relationship's name on its line, at its middle, or near
 its source or its target where the line's Appearance tab (or its notation) puts it. It is **off** by
 default, remembered in this browser. A relationship without a name shows nothing.
 
@@ -254,9 +297,37 @@ the line moves. Right-click › *Move name back to its place* undoes that. All u
 2. Switch *Relationship names* on: the name is drawn at the line's middle.
 3. Drag the name up, out of the way.
 
+## Multiplicity {#multiplicity}
+
+A relationship's multiplicity — how many may be at each end — is drawn by each end of its line that has one,
+as the model writes it: `1`, `*` (any number), `0..1`, `1..*`. It sits along the line just clear of the end's
+marker, above the line, or to its right where the line runs straight up or down, in the line's colour. It is
+drawn whether *Relationship names* is on or not, and faded with a derived line.
+
+| Value | Means |
+|---|---|
+| `n` | exactly n |
+| `*` | any number, none included |
+| `n..m` | from n to m |
+| `n..*` | n or more |
+
+Give it in the property panel: on an ArchiMate 4.0 relationship, *Source Multiplicity* and *Target
+Multiplicity* (`am4:sourceMultiplicity`, `am4:targetMultiplicity`) are under *Suggested for ‹type›*
+([Properties](properties.md#suggested)); on a UML association, UML's; on a relationship of a language that defines
+none, the core's (`arch:sourceMultiplicity`, `arch:targetMultiplicity`). The source multiplicity is the one at the
+source end: on a line from A to B, how many A one B may be related to. Validation reports a value written
+otherwise, an `n..m` whose m is less than n, two values at one end, and, in ArchiMate 4.0, a `0`, an `n..n` and a
+multiplicity at an end connected to a junction ([Validation](validation.md)).
+
+1. Select the line from "Web shop" to "Online ordering".
+2. In the Properties tab, open *Suggested for Realization*, type `1` for *Source Multiplicity* and `1..*` for
+   *Target Multiplicity*, and press ++enter++ after each: `1` is drawn by "Web shop", `1..*` by "Online
+   ordering".
+
 ## Shapes {#shapes}
 
-The *Shapes* switch opens a second row of figures, drawn with no model element behind them. It is
+The *Shapes* switch (a square, a circle and a triangle) opens a second row of figures, drawn with no model
+element behind them. It is
 **closed** by default, remembered in this browser.
 
 | Figure | Drawn as |
@@ -408,7 +479,7 @@ view*](sparql.md#render-as-new-view), are laid out the same way, with the choice
 
 ## Tidy a diagram {#tidy-a-diagram}
 
-To tidy a diagram without laying it out again, la-gram offers six more ways to arrange it, each one
+To tidy a diagram without laying it out again, la-gram offers seven more ways to arrange it, each one
 step to undo:
 
 - **Arrange relationships:** the lines are routed again at right angles, around the elements in their
@@ -418,6 +489,7 @@ step to undo:
 - **Align and distribute:** the selected elements are lined up, or spaced with equal gaps.
 - **Align to grid:** each element's top-left corner moves to the nearest grid line.
 - **Sizes:** the selected elements are made the same size, or each is reset to its default size.
+- **Fit to text:** each selected element is made big enough to show all of its name.
 
 The dialogs open from ▾ beside *Arrange view…* in the canvas toolbar, and from the empty canvas's
 right-click menu. The quick actions, buttons in the canvas toolbar after ▾, act at once on what is
@@ -430,6 +502,7 @@ selected, using what the dialogs last chose:
 | *Distribute horizontally*, *Distribute vertically* | makes the gaps between neighbours equal; the first and the last stay where they are | 3 selected |
 | *Match width*, *Match height*, *Match size* | makes them as wide, as high, or both, as what *Sizes…* last chose (**the largest** at first) | 2 selected |
 | *Default size* | each its default size | — (the whole view when nothing is selected) |
+| *Fit to text* | each the size that shows all of its text, changing what was last picked from ▾ beside it or in *Sizes…* (**width and height** at first) | — (the whole view when nothing is selected) |
 | *Align to grid* | to the grid *Align to grid…* last chose (**20 px**, across and down, at first) | — (the whole view when nothing is selected) |
 | *Arrange relationships* | routes the selected lines and the selected elements' lines again | — (every line of the view when nothing is selected) |
 | *Line shape* | opens the menu of [line shapes](#line-shape) for the selected lines | 1 line selected |
@@ -541,17 +614,58 @@ aligned from where moving the element put it.
 
 ### Sizes… {#sizes}
 
-The selected elements are made the same width, height or both; each keeps its centre, and an element
-that holds others is never made smaller than what it holds. With nothing selected, only *Each its
-default size* is possible, and it resets every element of the view.
+The selected elements are made the same width, height or both, or each its default size, or each fitted
+to its text; each keeps its centre, and an element that holds others is never made smaller than what it
+holds. With nothing selected, *Each its default size* and *Each fit to its text* are possible, and they
+act on every element of the view.
 
 | Field | Does | Values |
 |---|---|---|
-| *Make them* | the size they take | **The largest**, *The smallest*, *The median* (of an even number, the mean of the middle two), *Each its default size* — an element its type's, a group, note or shape its kind's |
+| *Make them* | the size they take | **The largest**, *The smallest*, *The median* (of an even number, the mean of the middle two), *Each its default size* — an element its type's, a group, note or shape its kind's — *Each fit to its text* ([Fit to text](#fit-to-text)) |
 | *Change* | which dimension; the default size sets both | **Width and height**, *Width*, *Height* |
 
 1. Select "Customer" and "Shop team", and choose ▾ › *Sizes…*.
 2. Choose *Make them* *The median*, and *Resize*. The *Match* buttons now match to the median.
+3. Choose ▾ › *Sizes…* again, *Make them* *Each fit to its text* and *Change* *Height*, and *Resize*. The
+   [*Fit to text*](#fit-to-text) button now changes the height only.
+
+### Fit to text {#fit-to-text}
+
+*Fit to text* makes an element big enough to show all of its name, or a group, note or shape all of its
+text. Right-click it and choose one of three entries, or choose the *Fit to text* button in the canvas
+toolbar or one of the same three from ▾ beside it, or *Each fit to its text* in [*Sizes…*](#sizes):
+
+| Entry | Changes | Does |
+|---|---|---|
+| *Fit to text* | the width and the height | grows the element from its default size, keeping the default's proportions, until the text shows; then makes it no taller than the text needs |
+| *Fit width to text* | the width | keeps the height, and takes the least width that shows the text |
+| *Fit height to text* | the height | keeps the width, and takes the least height that shows the text |
+
+The *Fit to text* button changes what was last picked from ▾ beside it, or under *Change* for *Each fit to its
+text* in *Sizes…*: **Width and height** at first. Its tooltip says which, its picture shows it, and ▾'s menu marks
+it.
+
+- It acts on the selected elements — the one right-clicked, or every one selected with it — or, from the
+  button or *Sizes…* with nothing selected, on every element of the view.
+- An element is never made smaller than its default size, so fitting an element with a short name makes
+  it its default size again. Each keeps its centre, and an element that holds others is never made
+  smaller than what it holds.
+- An element with no text, and a junction, whose name is drawn under it, stay as they are. So does an
+  element whose text does not fit along what is changed: the name of an element holding others is on two
+  lines at its top, and the name of an element drawn as its icon is on three lines under it, so their
+  height alone does not fit them. la-gram says how many it fitted, and which it left as they are and why:
+  *Fitted 2 elements to their text.*, *It fits its text already.*, *1 element left as it is: its height
+  alone does not show all of its text — fit its width, or both.*
+- It is one step to undo. A box is fitted when you ask: renaming an element keeps its size.
+
+1. Double-click "Gift wrapping", type "Gift wrapping and a personal card for every order placed before
+   noon", and press ++enter++: the name ends in "…".
+2. Right-click it, and choose *Fit height to text*: the box grows taller, as wide as it was, and shows all
+   of the name.
+3. Press ++ctrl+z++ (++cmd+z++ on a Mac), and choose *Fit to text* instead: the box grows wider and
+   taller.
+4. Press ++ctrl+z++ again, select "Gift wrapping", and choose ▾ › *Fit width to text* beside the *Fit to text*
+   button in the canvas toolbar: the box grows wider, as high as it was. The button now fits the width.
 
 The choices of *Align to grid…* and *Sizes…* are remembered in this browser
 ([Stored data](../reference/stored-data.md#panel-choices)).
@@ -579,7 +693,7 @@ across a row.
 | ↓ or ++enter++ | the next match; after the last, the first |
 | ↑ or ++shift+enter++ | the previous match |
 | *Select all* | selects every match, to move, align or style them together; the bar stays open |
-| *4 more in other views* | shown when the model has elements or relationships that match but are not in this view: opens the [model tree](model-tree.md#filter), filtered by the same text |
+| *4 more in other views* | shown when the model has elements or relationships that match but are not in this view: opens the [model tree](model-tree.md#filter), filtered by the same text, its [conditions](model-tree.md#filter-options) cleared |
 | × or ++esc++ | closes the bar; the outlines go, the selection stays |
 
 The search follows the diagram: after an edit, an undo, a collaborator's change or another view, it
@@ -713,13 +827,13 @@ Right-click on the canvas for what applies to what is under the pointer.
 
 | On | Entries |
 |---|---|
-| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
+| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a [line from a figure](#lines-from-figures) | *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
-| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
-| a view reference | *Open view*, *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the four [Order](#order) entries, *Properties*, *Show in model tree* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
+| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
+| a view reference | *Open view*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
 | the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
-| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
+| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 
 What the entries do beyond the canvas:
 

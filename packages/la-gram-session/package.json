@@ -1,0 +1,15 @@
+{
+  "name": "@linked.archi/la-gram-session",
+  "version": "0.1.0",
+  "description": "La-gram's browser workbench for staging edits to a host's RDF draft.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "files": ["site", "protocol.d.ts", "LICENSE", "NOTICE"],
+  "exports": {
+    ".": { "types": "./protocol.d.ts" },
+    "./package.json": "./package.json"
+  },
+  "peerDependencies": {
+    "@linked.archi/kernel": "0.1.5"
+  }
+}

@@ -19,13 +19,14 @@
  * ElementManager when one is given.
  */
 
-import { LitElement, html, css, nothing, svg } from 'lit';
+import { LitElement, html, css, nothing, svg, type TemplateResult } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import { DataFactory } from 'n3';
-import type { RdfStore } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import type { ElementManager, FigureColours, FigureKind, ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js';
+import type { RdfStore, ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import type { ElementManager, FigureColours, FigureKind, ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
 import {
   colourAlpha,
   fontStyleOf,
@@ -38,21 +39,27 @@ import {
   type FigureMode,
   type ImagePosition,
   imageUri,
-} from '@linked-archi/kernel/model-manager/appearance.js';
+} from '@linked.archi/kernel/model-manager/appearance.js';
 import type { AppearanceSelection, FigureChoices, ImageChoices, ImageScope, LabelChoices } from '../appearance-selection.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import type { PropertySuggestion, ResolvedProperty } from '@linked-archi/kernel/model-manager/property-catalog.js';
-import type { ElementGroup } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import { localName } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { contextNamesOf } from '@linked-archi/kernel/model-manager/context-names.js';
-import { picturesOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
-import { fieldName, type NameOf } from '@linked-archi/kernel/model-manager/field-names.js';
-import { isQualifiedPredicate } from '@linked-archi/kernel/model-manager/cascade.js';
-import { provenanceOf, type ConceptProvenance } from '@linked-archi/kernel/model-manager/provenance.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { compareProperties, type PropertySuggestion, type ProposedValue, type ResolvedProperty } from '@linked.archi/kernel/model-manager/property-catalog.js';
+import { localName } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { contextNamesOf } from '@linked.archi/kernel/model-manager/context-names.js';
+import { picturesOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
+import { fieldName, type NameOf } from '@linked.archi/kernel/model-manager/field-names.js';
+import { isQualifiedPredicate } from '@linked.archi/kernel/model-manager/cascade.js';
+import { provenanceOf, type ConceptProvenance } from '@linked.archi/kernel/model-manager/provenance.js';
 import './named-picker.js';
 import './property-picker.js';
-import type { NamedOption, NamedPicker, TypedOption } from './named-picker.js';
-import type { PropertyPicker } from './property-picker.js';
+import { NamedPicker, type NamedOption, type TypedOption } from './named-picker.js';
+import { customKey, customNameOf, suggestionKey, suggestionSentence, type PropertyPickedDetail, type PropertyPicker } from './property-picker.js';
+import {
+  CUSTOM_PROPERTY,
+  customPropertiesOf,
+  customPropertyOwners,
+  propertyOwners,
+  type ConversionTarget,
+} from '@linked.archi/kernel/model-manager/custom-properties.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
 
@@ -72,6 +79,22 @@ const SH_IN = NAMESPACES.sh + 'in';
 const SH_CLASS = NAMESPACES.sh + 'class';
 const SH_NODE_KIND = NAMESPACES.sh + 'nodeKind';
 /** Node kinds that admit an IRI: a property so constrained takes links. */
+/** A group of the types the *Type* field offers: a palette group's element types, or a category of relationship types. */
+export interface TypeChoiceGroup {
+  category: string;
+  elements: ReadonlyArray<{ iri: string; label: string }>;
+}
+
+/**
+ * An IRI as shown in the panel: a link that opens what it names in a new window, for an `http:` or `https:` IRI —
+ * a metamodel's term resolves to its page, a model's IRI to wherever it is published; any other, as text.
+ */
+export function iriLink(iri: string) {
+  return /^https?:\/\//i.test(iri)
+    ? html`<a href=${iri} target="_blank" rel="noopener noreferrer" title="Open ${iri} in a new window">${iri}</a>`
+    : iri;
+}
+
 const LINK_NODE_KINDS = new Set(['IRI', 'BlankNodeOrIRI', 'IRIOrLiteral'].map((k) => NAMESPACES.sh + k));
 const RDF_FIRST = NAMESPACES.rdf + 'first';
 const RDF_REST = NAMESPACES.rdf + 'rest';
@@ -90,8 +113,10 @@ export interface PropertyEntry {
   valueLabel?: string;
   /** Whether this is a read-only field (e.g. rdf:type). */
   readonly: boolean;
-  /** XSD datatype IRI when known from SHACL shape. */
+  /** XSD datatype IRI when known from SHACL shape — or, for a property added, the range its vocabulary declares. */
   datatype?: string;
+  /** The value's own datatype, when it is not a plain string: kept when the value is edited where nothing else says. */
+  valueDatatype?: string;
   /** Minimum cardinality from SHACL shape. */
   minCount?: number;
   /** Maximum cardinality from SHACL shape. */
@@ -130,6 +155,17 @@ export interface PropertyEntry {
    * information, is the reference's (VC-1).
    */
   subject?: string;
+  /**
+   * A custom property (the kernel's KD-12, Req 3.28): its pair's IRI, and its name, as written. `predicate` is
+   * `schema:additionalProperty`, `label` the name, `value` the pair's `schema:value`.
+   */
+  pair?: string;
+  customName?: string;
+}
+
+/** What a row is listed, grouped and added to by: its property's IRI, or a custom property's key. */
+export function entryKey(entry: PropertyEntry): string {
+  return entry.customName !== undefined ? customKey(entry.customName) : entry.predicate;
 }
 
 /** `reference-view-change`: the view reference `nodeIri`, in the open view, opens `viewIri` now (Req 3.23). */
@@ -160,6 +196,12 @@ export interface PropertyEditDetail {
   previous?: string;
   /** That value's language tag, so a name in another language stays. */
   previousLanguage?: string;
+  /** A custom property's value edited: its pair, whose `schema:value` is replaced (the kernel's KD-12). */
+  pair?: string;
+  /** Several selected (Req 3.34): the custom property's name, whose value `previous` is replaced on each of them. */
+  customName?: string;
+  /** Several selected (Req 3.34): every one of them, `elementIri` the first; the value is replaced on each. */
+  elementIris?: string[];
 }
 
 /** Detail of `property-add` and `property-remove`. */
@@ -169,8 +211,83 @@ export interface PropertyChangeDetail {
   value: string;
   /** An added value is an IRI (chosen from the shape's `sh:in`), not text. */
   isIri?: boolean;
-  /** An added literal's datatype, from the property's SHACL shape. */
+  /** An added literal's datatype: the property's SHACL shape's, else its range's; or a value proposed's own. */
   datatype?: string;
+  /** An added literal's language: a value proposed's, as the other concepts have it. */
+  language?: string;
+  /** A custom property (the kernel's KD-12): added, its name — `predicate` is then `schema:additionalProperty`. */
+  customName?: string;
+  /** A custom property removed: its pair. */
+  pair?: string;
+  /** Several selected (Req 3.34): every one of them, `elementIri` the first; the change is made to each. */
+  elementIris?: string[];
+  /** Removed: every value of the property, not `value` alone (a property whose values differ among those selected). */
+  all?: true;
+}
+
+/**
+ * Detail of `property-set` (Req 3.34): on each of `elementIris`, the property's values — a custom property's, by
+ * `customName` — replaced by `value`: what differed among them made the same.
+ */
+export interface PropertySetDetail {
+  elementIri: string;
+  elementIris: string[];
+  predicate: string;
+  value: string;
+  isIri?: boolean;
+  datatype?: string;
+  language?: string;
+  customName?: string;
+}
+
+/** A property of several concepts selected (Req 3.34), as the Properties tab lists it. */
+interface SharedProperty {
+  key: string;
+  /** Its first value, from the first concept selected that has it: what names it. */
+  first: PropertyEntry;
+  /** That concept's values of it. */
+  values: PropertyEntry[];
+  /** How many of those selected have it, and how many different values they have. */
+  holders: number;
+  distinct: number;
+  /** Every one has it, with the same values. */
+  same: boolean;
+}
+
+/**
+ * Detail of `property-rename`: the concept's custom property `name` — `''`, one without a name — named `to` (Req 3.29,
+ * the kernel's KReq 4.11): each of its values; `everywhere`, on everything in the model that has it.
+ */
+export interface PropertyRenameDetail {
+  elementIri: string;
+  name: string;
+  to: string;
+  everywhere?: boolean;
+}
+
+/**
+ * Detail of `property-convert` (Req 3.35, the kernel's KReq 4.12): the concept's custom property `name` made the property
+ * `predicate` — `label`, its name — each value written as `target` says it takes one; `everywhere`, on everything in the
+ * model that has it.
+ */
+export interface PropertyConvertDetail {
+  elementIri: string;
+  name: string;
+  predicate: string;
+  label: string;
+  target: ConversionTarget;
+  everywhere?: boolean;
+}
+
+/**
+ * Detail of `property-make-custom` (Req 3.35): the concept's values of `predicate` made its custom property `name`;
+ * `everywhere`, the values of everything in the model that has it.
+ */
+export interface PropertyMakeCustomDetail {
+  elementIri: string;
+  predicate: string;
+  name: string;
+  everywhere?: boolean;
 }
 
 /** What the analysis section lists about the selected concept. */
@@ -399,8 +516,8 @@ const DEFAULT_FIELD_PLACEHOLDER: Record<string, string> = {
  * "Appears in views", so an `arch:inView` row per view repeats them.
  */
 // A SKOS-XL name's link and a picture's: the names and pictures for each presentation are shown as such
-// (Names by presentation, Pictures by presentation).
-const HIDDEN_FIELDS = new Set([
+// (Names by presentation, Pictures by presentation). The model tree's filter leaves them out too (Req 10.20).
+export const HIDDEN_FIELDS: ReadonlySet<string> = new Set([
   NAMESPACES.arch + 'inView',
   NAMESPACES.rdf + 'reifies',
   'http://www.w3.org/2008/05/skos-xl#altLabel',
@@ -498,7 +615,7 @@ export function extractShaclShapes(
   return shapes;
 }
 
-export type { NameOf } from '@linked-archi/kernel/model-manager/field-names.js';
+export type { NameOf } from '@linked.archi/kernel/model-manager/field-names.js';
 
 /**
  * An allowed value's label: its name in the loaded data — reference data names
@@ -565,6 +682,8 @@ export function buildPropertyEntries(
 
     const isIri = q.object.termType === 'NamedNode';
     const language = (q.object as { language?: string }).language || undefined;
+    const written = q.object.termType === 'Literal' && !language ? (q.object as { datatype?: { value: string } }).datatype?.value : undefined;
+    const valueDatatype = written && written !== NAMESPACES.xsd + 'string' ? written : undefined;
     const custom = !LEADING_FIELDS.includes(predicate);
     const choices = isType ? undefined : choicesOf(shape, nameOf);
     entries.push({
@@ -581,6 +700,7 @@ export function buildPropertyEntries(
       minCount: shape?.minCount,
       maxCount: shape?.maxCount,
       ...(language ? { language } : {}),
+      ...(valueDatatype ? { valueDatatype } : {}),
       ...(isIri ? { isIri } : {}),
       ...(custom ? { custom } : {}),
     });
@@ -612,6 +732,19 @@ export function buildPropertyEntries(
 /** The language la-gram reads names in (`labelOf`): a value in it is not marked. */
 const NAMES_LANGUAGE = 'en';
 
+/** The dates la-gram keeps as a concept is edited (Req 9.16): one of each, never another added. */
+const KEPT_DATES = new Set([NAMESPACES.dcterms + 'created', NAMESPACES.dcterms + 'modified']);
+
+/** Text in a language, as a shape asks for it (`sh:datatype rdf:langString`). */
+const RDF_LANG_STRING = NAMESPACES.rdf + 'langString';
+
+/** A language tag as the language field takes it (BCP 47's shape: `en`, `de-CH`, `zh-Hant-TW`). */
+const LANGUAGE_PATTERN = '[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*';
+const LANGUAGE_TAG = new RegExp(`^${LANGUAGE_PATTERN}$`);
+
+/** The languages the language field lists first, with the browser's and those the concept's values have. */
+const COMMON_LANGUAGES = ['en', 'de', 'fr', 'es', 'it', 'nl', 'pt'];
+
 /** A language's name (`de` → `German`), else its tag. */
 function languageName(tag: string): string {
   try {
@@ -622,6 +755,17 @@ function languageName(tag: string): string {
 }
 
 /** Text typed as a link's value: an address (`https:`, `urn:`, `mailto:`) links, anything else is text. */
+/** Text typed for a value that others' values are proposed for: a new value, listed after them. */
+function typedText(text: string): TypedOption | undefined {
+  const value = text.trim();
+  return value ? { iri: value, label: value, text: true, prefix: 'New value: ' } : undefined;
+}
+
+/** A value proposed, as an entry of its picker: its text — or, in a language or of a datatype, with it. */
+function proposalKey(p: ProposedValue): string {
+  return p.isIri ? p.value : p.language ? `${p.value}@${p.language}` : p.datatype ? `${p.value}^^${p.datatype}` : p.value;
+}
+
 function typedValue(text: string): TypedOption | undefined {
   const value = text.trim();
   if (!value) return undefined;
@@ -632,7 +776,7 @@ function typedValue(text: string): TypedOption | undefined {
 
 /** A row, for showing its IRIs: its property and its value. */
 function rowKey(entry: PropertyEntry): string {
-  return `${entry.predicate} ${entry.value}`;
+  return `${entry.predicate} ${entry.pair ?? entry.value}`;
 }
 
 /** The ID row's key; no property row's, which all have a space. */
@@ -641,10 +785,56 @@ const ID_ROW = 'id';
 /** The panel's vertical tabs, top to bottom. */
 export type PanelSection = 'info' | 'properties' | 'analysis' | 'views' | 'appearance' | 'label' | 'figure' | 'image';
 
+/** A section folded away until opened: *Names by presentation*, *Pictures by presentation*, *Suggested for ‹type›*. */
+type PanelFold = 'names' | 'pictures' | 'suggested';
+
+/** A bin: what removes a value in the Properties tab's list. */
+const BIN_GLYPH = html`<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor"
+  stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.7 7v4.5M9.3 7v4.5"/></svg>`;
+
 /** localStorage key of the open tab (kept across selections and reloads). */
 const TAB_KEY = 'la-gram:property-panel-tab';
 
 const PANEL_SECTIONS: PanelSection[] = ['info', 'properties', 'analysis', 'views', 'appearance', 'label', 'figure', 'image'];
+
+/** How long writes to the store must pause before the panel reads the concept again ({@link PropertyPanel.storeChanged}). */
+const STORE_CHANGE_SETTLE_MS = 250;
+
+/** A finding's mark, by severity: as the Validation tab marks them. */
+const SEVERITY_MARK: Record<string, string> = { Violation: '✖', Warning: '⚠', Info: 'ℹ' };
+
+/**
+ * The property a finding is about, or `undefined`: none, or a path written inline in the shapes (a blank node, or a
+ * path that is no IRI), which no row is.
+ */
+function findingPath(result: ValidationResult): string | undefined {
+  const path = result.resultPath as { termType?: string; value: string } | undefined;
+  return path && path.termType !== 'BlankNode' && /^[a-z][a-z0-9+.-]*:/i.test(path.value) ? path.value : undefined;
+}
+
+/** localStorage key: `false` when *Suggested for ‹type›* leaves out what other types use from outside (Req 3.24). */
+const OUTSIDE_KEY = 'la-gram:suggest-outside';
+
+/** Whether *Suggested for ‹type›* lists properties from vocabularies not loaded that other types use: **on** unless turned off. */
+function storedOutside(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(OUTSIDE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+/** localStorage key: `true` while the Properties tab shows each property's prefixed name under its name (Req 3.30). */
+const LIST_IRIS_KEY = 'la-gram:property-list-iris';
+
+/** Whether the Properties tab shows prefixed names: **off** unless switched on. */
+function storedListIris(): boolean {
+  try {
+    return globalThis.localStorage?.getItem(LIST_IRIS_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 /** The tab the user last opened, per browser; the information tab otherwise. */
 function storedTab(): PanelSection {
@@ -808,6 +998,14 @@ export class PropertyPanel extends LitElement {
       box-shadow: 0 0 0 1px #1a73e8;
     }
 
+    /* A boolean's checkbox starts its cell, as a value's text does: as wide as a field, it is drawn in its middle. */
+    input.property-value[type='checkbox'] {
+      display: block;
+      width: auto;
+      margin: 0;
+      padding: 0;
+    }
+
     .property-value[readonly] {
       background: #f5f5f5;
       color: #666;
@@ -923,6 +1121,16 @@ export class PropertyPanel extends LitElement {
       color: #80868b;
     }
 
+    /* An IRI is a link: it opens what it names, in a new window. */
+    .iris a {
+      color: #1a73e8;
+      text-decoration: none;
+    }
+    .iris a:hover,
+    .iris a:focus-visible {
+      text-decoration: underline;
+    }
+
     .iris dd {
       margin: 0;
       min-width: 0;
@@ -930,6 +1138,81 @@ export class PropertyPanel extends LitElement {
       color: #3c4043;
       overflow-wrap: anywhere;
       user-select: all;
+    }
+
+    /* A custom property's name, edited where its IRIs are shown. */
+    .iris dd.custom-name {
+      font-family: inherit;
+      user-select: auto;
+    }
+    .rename-custom {
+      box-sizing: border-box;
+      width: 100%;
+      padding: 2px 6px;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      font: inherit;
+      font-size: 12px;
+      color: #202124;
+      background: #fff;
+    }
+    .rename-custom:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+    .rename-scope {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 2px 12px;
+      margin-top: 4px;
+      color: #3c4043;
+    }
+    .rename-scope label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .rename-scope input {
+      margin: 0;
+    }
+    /* A custom property's name, what to convert it to and where, as one group of the details' rows (Req 3.35). */
+    .custom-property {
+      display: contents;
+    }
+    .iris dd.convert-custom,
+    .iris dd.make-custom {
+      font-family: inherit;
+      user-select: auto;
+    }
+    .convert-row {
+      display: flex;
+      gap: 6px;
+      align-items: flex-start;
+      min-width: 0;
+    }
+    .convert-row > property-picker {
+      flex: 1;
+      min-width: 0;
+    }
+    button.convert,
+    button.make-custom-property {
+      padding: 2px 8px;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      background: #fff;
+      color: #1a73e8;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button.convert:disabled {
+      color: #9aa0a6;
+      cursor: default;
+    }
+    button.convert:not(:disabled):hover,
+    button.make-custom-property:hover {
+      background: #f1f3f4;
     }
 
     .lang {
@@ -951,17 +1234,424 @@ export class PropertyPanel extends LitElement {
       color: #c5221f;
     }
 
+    /*
+     * The Properties tab: a list, a row a value — the property's name, its value, and a bin at the end of the row,
+     * shown when the row is pointed at or in use. The row that adds one keeps the same columns.
+     */
+    .pane .property-list.compact {
+      display: block;
+    }
+
+    /* As wide as a name and a value need to be read together, not the whole pane. */
+    .pane .property-list.compact,
+    .add-row,
+    .add-bar,
+    .no-properties {
+      max-width: 820px;
+    }
+
+    .property-list.compact .compact-row,
     .add-row {
       display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 4px;
-      padding: 8px 12px;
+      grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) auto;
+      column-gap: 12px;
+      align-items: center;
+      padding: 3px 12px;
+    }
+
+    .compact-row[data-kind='textarea'] {
+      align-items: start;
+    }
+
+    .compact-row .property-label {
+      margin: 0;
+      min-width: 0;
+      font-size: 12px;
+    }
+
+    .compact-row .property-label .field-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .compact-row .compact-value {
+      min-width: 0;
+    }
+
+    .compact-row .compact-value > .property-value:not([type='checkbox']) {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    /* A row's actions, each in its own place: + (another value) before the bin, which is last. */
+    .compact-row .compact-actions {
+      display: grid;
+      grid-template-columns: 24px 24px;
+      justify-items: center;
+    }
+
+    .compact-actions .add-another {
+      grid-column: 1;
+    }
+
+    .compact-actions .remove {
+      grid-column: 2;
+    }
+
+    .compact-row .iris {
+      grid-column: 2 / -1;
+    }
+
+    .compact-row .remove,
+    .compact-row .add-another {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      padding: 0;
+      border-radius: 3px;
+      opacity: 0;
+    }
+
+    .compact-row .add-another {
+      border: 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+    }
+
+    /* A suggestion's *Add*: shown as the bin is. */
+    .suggested-row .add-suggested {
+      opacity: 0;
+    }
+
+    .compact-row:hover .remove,
+    .compact-row:focus-within .remove,
+    .compact-row:hover .add-another,
+    .compact-row:focus-within .add-another,
+    .suggested-row:hover .add-suggested,
+    .suggested-row:focus-within .add-suggested {
+      opacity: 1;
+    }
+
+    .compact-row .remove:hover {
+      background: #fce8e6;
+    }
+
+    .compact-row .add-another:hover {
+      background: #e8f0fe;
+    }
+
+    /* Where nothing points — a touch screen — the bin, + and a suggestion's *Add* are always there. */
+    @media (hover: none) {
+      .compact-row .remove,
+      .compact-row .add-another,
+      .suggested-row .add-suggested {
+        opacity: 1;
+      }
+    }
+
+    .compact-row:hover {
+      background: #f8f9fa;
+    }
+
+    /*
+     * A property's several values: its name once, with how many; the values joined by a rule down the value column,
+     * from the first to *+ Add a value* under the last.
+     */
+    .value-count {
+      flex: none;
+      min-width: 14px;
+      padding: 0 4px;
+      border-radius: 8px;
+      background: #f1f3f4;
+      color: #5f6368;
+      font-size: 10px;
+      line-height: 14px;
+      text-align: center;
+    }
+
+    .property-list.compact .compact-row[data-group] {
+      padding-top: 0;
+      padding-bottom: 0;
+    }
+
+    .property-list.compact .compact-row[data-group='first'] {
+      padding-top: 3px;
+    }
+
+    .property-list.compact .compact-row[data-group='last'] {
+      padding-bottom: 3px;
+    }
+
+    .compact-row[data-group] .compact-value {
+      padding: 2px 0 2px 8px;
+      border-left: 2px solid #dadce0;
+    }
+
+    /* One divider under the whole group, not between its values. */
+    .property-list.compact .compact-row[data-group='first'],
+    .property-list.compact .compact-row[data-group='middle'] {
+      border-bottom: 0;
+    }
+
+    .add-value-row {
       border-bottom: 1px solid #f0f0f0;
     }
 
-    /* The picker gets the whole width: its list needs the room. */
-    .add-row property-picker {
-      grid-column: 1 / -1;
+    .add-value {
+      border: 0;
+      padding: 1px 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .add-value:hover,
+    .add-value:focus-visible {
+      text-decoration: underline;
+    }
+
+
+    .no-properties {
+      padding: 8px 12px 0;
+    }
+
+    /* Suggested for ‹type›: under the list, on its columns; the names greyed, as values not filled in yet. */
+    .suggested {
+      max-width: 820px;
+      padding-top: 6px;
+    }
+
+    .suggested > .presentation-fold > summary {
+      padding: 2px 12px;
+    }
+
+    .suggested-row .suggested-name {
+      min-width: 0;
+      color: #80868b;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .suggested-row .suggested-name:hover,
+    .suggested-row .suggested-name[aria-expanded='true'] {
+      color: #1a73e8;
+    }
+
+    /* Findings: under a property's row, and at the top of the Properties tab those no row shows (Req 3.32). */
+    .findings {
+      grid-column: 2 / -1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 3px 0 0;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .findings-elsewhere {
+      max-width: 820px;
+      box-sizing: border-box;
+      margin: 0 0 6px;
+      padding: 6px 12px;
+      border-bottom: 1px solid #f0f0f0;
+    }
+    .finding {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .finding-mark {
+      flex: none;
+    }
+    .finding-property {
+      flex: none;
+      font-weight: 500;
+    }
+    .finding.violation {
+      color: #c5221f;
+    }
+    .finding.warning {
+      color: #b06000;
+    }
+    .finding.info {
+      color: #1967d2;
+    }
+
+    /* A text value added, with its language beside it (Req 3.33). */
+    .value-language {
+      display: flex;
+      gap: 6px;
+      min-width: 0;
+    }
+    .value-language > .new-value,
+    .value-language > .suggested-value {
+      flex: 1;
+      min-width: 0;
+    }
+    .new-language,
+    .suggested-language {
+      flex: 0 0 6.5em;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 4px 6px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .new-language:focus,
+    .suggested-language:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+    .new-language:invalid,
+    .suggested-language:invalid {
+      border-color: #c5221f;
+    }
+
+    /* Several selected (Req 3.34): what a change applies to, and a property that differs among them. */
+    .shared-note {
+      max-width: 820px;
+      box-sizing: border-box;
+      padding: 6px 12px 2px;
+      font-size: 12px;
+      color: #5f6368;
+    }
+    .differing-value::placeholder {
+      font-style: italic;
+    }
+
+    /* Above the list: the filter, how many it leaves, and *Show IRIs*. */
+    .list-bar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      max-width: 820px;
+      box-sizing: border-box;
+      padding: 4px 12px 6px;
+      font-size: 12px;
+      color: #5f6368;
+    }
+    .filter-properties {
+      flex: 0 1 260px;
+      min-width: 0;
+      box-sizing: border-box;
+      padding: 3px 6px;
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      font: inherit;
+      font-size: 12px;
+    }
+    .filter-properties:focus {
+      outline: none;
+      border-color: #1a73e8;
+    }
+    .list-iris {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-left: auto;
+      cursor: pointer;
+    }
+    .list-iris input {
+      margin: 0;
+    }
+
+    /* A property's prefixed name, under its name, while *Show IRIs* is on. */
+    .label-cell {
+      min-width: 0;
+    }
+    .label-cell .curie {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10.5px;
+      font-weight: normal;
+      color: #80868b;
+    }
+
+    /* The switch for what other types use from vocabularies not loaded, above the rows. */
+    .suggest-outside {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 820px;
+      box-sizing: border-box;
+      padding: 4px 12px;
+      font-size: 12px;
+      color: #5f6368;
+      cursor: pointer;
+    }
+    .suggest-outside input {
+      margin: 0;
+    }
+
+    /* How many of the type have it: when the row is pointed at or in use, or its name was clicked. */
+    .suggested-row .usage {
+      display: none;
+      flex: none;
+      color: #80868b;
+      font-weight: normal;
+      font-size: 11px;
+    }
+
+    .suggested-row:hover .usage,
+    .suggested-row:focus-within .usage,
+    .suggested-row.shown .usage {
+      display: inline;
+    }
+
+    .suggested-row .property-value::placeholder {
+      color: #bdc1c6;
+    }
+
+    .add-bar {
+      padding: 6px 12px;
+    }
+
+    .add-property {
+      border: 0;
+      padding: 2px 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .add-property:hover {
+      text-decoration: underline;
+    }
+
+    .add-row {
+      align-items: start;
+      padding: 6px 12px;
+      background: #f8f9fa;
+      border-top: 1px solid #f0f0f0;
+      border-bottom: 1px solid #f0f0f0;
+    }
+
+    .add-row .new-value {
+      min-width: 0;
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .add-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
     }
 
     .add {
@@ -970,6 +1660,21 @@ export class PropertyPanel extends LitElement {
       border-radius: 3px;
       cursor: pointer;
       font: inherit;
+      padding: 3px 10px;
+    }
+
+    .cancel-add {
+      border: 0;
+      background: none;
+      color: #80868b;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+      padding: 2px 4px;
+    }
+
+    .cancel-add:hover {
+      color: #202124;
     }
 
     .analysis-list {
@@ -1231,6 +1936,35 @@ export class PropertyPanel extends LitElement {
     .context-label .muted {
       color: #80868b;
       font-weight: normal;
+    }
+
+    /* Names and Pictures by presentation: folded, their title and how many are set on one line. */
+    .presentation-fold > summary {
+      cursor: pointer;
+      font-weight: 500;
+      font-size: 11px;
+      color: #555;
+      padding: 2px 0;
+    }
+
+    .presentation-fold > summary:hover .fold-title {
+      color: #1a73e8;
+    }
+
+    .presentation-fold[open] > summary {
+      margin-bottom: 4px;
+    }
+
+    .presentation-fold .fold-count {
+      font-weight: normal;
+      color: #80868b;
+    }
+
+    /* At the foot of the Image tab: the element's own pictures, apart from its placement's. */
+    .context-pictures {
+      padding: 6px 12px 10px;
+      max-width: 736px;
+      border-top: 1px solid #f0f0f0;
     }
 
     /* The Label tab: the expression, what it shows, and what it can say. */
@@ -1514,6 +2248,16 @@ export class PropertyPanel extends LitElement {
   @property({ type: String })
   selectedIri = '';
 
+  /**
+   * Every concept selected, the first being {@link selectedIri}, when several are (Req 3.34): the Properties tab
+   * lists their properties, and a change to one is made to each of them.
+   */
+  @property({ attribute: false })
+  selectedIris: readonly string[] = [];
+
+  /** The other concepts selected, with their added properties ({@link selectedIris}). */
+  private _others: Array<{ iri: string; entries: PropertyEntry[] }> = [];
+
   /** Reference to the ElementManager for propagating edits. */
   @property({ attribute: false })
   elementManager?: ElementManager;
@@ -1544,19 +2288,41 @@ export class PropertyPanel extends LitElement {
     resolve(text: string): ResolvedProperty | undefined;
     /** Whether a property's values are resources: its value is then picked from {@link concepts}. */
     takesLinks?(iri: string): boolean;
+    /** The datatype a property's vocabulary declares as its range, for a value no shape gives one (kernel KD-11). */
+    datatypeOf?(iri: string): string | undefined;
+    /** A property's IRI as shown, prefixed when a prefix covers it: what the list is sorted by (kernel KD-10). */
+    curie?(iri: string): string;
+    /** What typed text means as a property to convert a custom property to: a plain name, one in the model (kernel KD-15). */
+    resolveProperty?(text: string): ResolvedProperty | undefined;
   };
+
+  /**
+   * The model's validation findings, as the Validation tab has them (Req 3.32): the selected concept's show on the
+   * rows of the properties they are about, and the rest of its own at the top of the Properties tab.
+   */
+  @property({ attribute: false })
+  findings?: readonly ValidationResult[];
+
+  /**
+   * Whether *Suggested for ‹type›* is shown (Req 3.24): a module that may be switched off (*Suggested properties*,
+   * Req 3.35). Off, nothing is suggested when a concept is selected; *Add a property…* and a value's proposals still
+   * ask the catalog, when they open.
+   */
+  @property({ type: Boolean })
+  suggestions = true;
 
   /** The model's concepts, by name, for the value of a link added; supplied by the host. */
   @property({ attribute: false })
   concepts?: () => NamedOption[];
 
   /**
-   * The element types an element can be changed to — the loaded metamodels',
-   * grouped as in the palette. Set for elements only; the type field is then a
-   * choice rather than read-only.
+   * The types the selected concept can be changed to: an element's, the loaded
+   * metamodels' element types grouped as in the palette; a relationship's, the
+   * types its ends permit (Req 4.23). Set, the type field is a choice rather
+   * than read-only.
    */
   @property({ attribute: false })
-  typeChoices?: readonly ElementGroup[];
+  typeChoices?: readonly TypeChoiceGroup[];
 
   /** Names values in the loaded data, for labelling choices; absent, choices are labelled by their IRIs. */
   @property({ attribute: false })
@@ -1589,6 +2355,42 @@ export class PropertyPanel extends LitElement {
   /** The property chosen in the add row, so its value field can follow its shape. */
   @state() private _pickedPredicate = '';
 
+  /** Whether the row that adds a property is open (*+ Add property*); closed for another selection. */
+  @state() private _adding = false;
+
+  /** The property whose values' group has its *+ Add a value* open; none, for another selection. */
+  @state() private _addingValueTo = '';
+
+  /**
+   * The row whose property is renamed or converted *Across the model*, as chosen in its details (Req 3.29, 3.35); none,
+   * *Only here*.
+   */
+  @state() private _acrossModel = '';
+
+  /** The property a custom property's row is to be converted to, picked in its details (Req 3.35); none, none picked. */
+  @state() private _convertTo?: { key: string; iri: string; label: string };
+
+  /** *Suggested for ‹type›* lists what other types use from vocabularies not loaded (Req 3.24); remembered per browser. */
+  @state() private _suggestOutside = storedOutside();
+
+  /** *Show IRIs*: each property's prefixed name under its name, in the list and the fold (Req 3.30); per browser. */
+  @state() private _listIris = storedListIris();
+
+  /** The Properties tab's filter, as typed (Req 3.31); emptied for another selection. */
+  @state() private _filter = '';
+
+  /** The language of a text value added (Req 3.33): a tag, or empty for none; set when the property is chosen. */
+  @state() private _newLanguage = '';
+
+  /** Each property's IRI as shown, prefixed when a prefix covers it (the catalog's `curie`): read once a listing. */
+  private _curies = new Map<string, string>();
+
+  /** How many in the model have a custom property, by its name: read once a listing, for *Across the model (n)*. */
+  private _owners = new Map<string, number>();
+
+  /** How many in the model have a value of a property, by its IRI: read once a listing, likewise (Req 3.35). */
+  private _propertyOwners = new Map<string, number>();
+
 
   /** The rows whose IRIs are showing ({@link rowKey}); none, for another selection. */
   @state() private _shownIris: ReadonlySet<string> = new Set();
@@ -1599,9 +2401,11 @@ export class PropertyPanel extends LitElement {
   /** The selected concept's SHACL property shapes, by path. */
   private _shapes = new Map<string, ShaclPropertyShape>();
 
-  @query('property-picker') private _picker?: PropertyPicker;
-  @query('.add-row .new-value') private _valueInput?: HTMLInputElement;
-  @query('.add-row named-picker.new-value') private _linkPicker?: NamedPicker;
+  // The add row's, not the picker a custom property's details convert it with.
+  @query('.add-row property-picker') private _picker?: PropertyPicker;
+  // The add row's value, or *+ Add a value*'s — one of them open at a time.
+  @query('.add-row .new-value, .add-value-row .new-value') private _valueInput?: HTMLInputElement;
+  @query('.add-row named-picker.new-value, .add-value-row named-picker.new-value') private _linkPicker?: NamedPicker;
 
   /** Computed property entries for the selected element. */
   @state()
@@ -1614,7 +2418,14 @@ export class PropertyPanel extends LitElement {
   override willUpdate(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has('selectedIri')) {
       this._shownIris = new Set();
+      this._acrossModel = '';
+      this._convertTo = undefined;
+      this._filter = '';
       this._changingReference = false;
+      this._adding = false;
+      this._addingValueTo = '';
+      this._pickedPredicate = '';
+      this._newValue = '';
     }
     // Another selection, or another presentation: the Label and Image tabs edit what is in force for it, not the last
     // one's choice.
@@ -1627,6 +2438,7 @@ export class PropertyPanel extends LitElement {
     }
     if (
       changedProperties.has('selectedIri') ||
+      changedProperties.has('selectedIris') ||
       changedProperties.has('rdfStore') ||
       changedProperties.has('shapesGraph')
     ) {
@@ -1640,14 +2452,72 @@ export class PropertyPanel extends LitElement {
     this.requestUpdate();
   }
 
+  /** Writes to the store seen ({@link storeChanged}), and how many there had been when the concept was last read. */
+  private _writes = 0;
+  private _readAt = 0;
+  private _staleTimer?: ReturnType<typeof setTimeout>;
+
+  /**
+   * The store was written to (Req 3.24): a value given to another concept counts, and is proposed, once read. Read
+   * again once writes pause — unless a reload since, as an edit's own, has read them already.
+   */
+  storeChanged(): void {
+    this._writes++;
+    // What others of its type have may have changed: asked again at the next read.
+    this._suggestionsByType = undefined;
+    clearTimeout(this._staleTimer);
+    this._staleTimer = setTimeout(() => {
+      if (this._writes !== this._readAt && this.selectedIri) this.reload();
+    }, STORE_CHANGE_SETTLE_MS);
+  }
+
+  /** The catalog's suggestions for the selected concept: asked once each time it is read ({@link _suggested}). */
+  private _suggestions?: PropertySuggestion[];
+
+  /**
+   * The catalog's suggestions by the concept's types, kept until the model is written to or the catalog, the store or
+   * the shapes are replaced: they are the same for every concept of those types (the kernel's KD-22), so selecting
+   * another concept asks again only for types not asked about since (Req 3.24). Read at every selection, they held each
+   * click on a large model for tens of milliseconds, only to count *Suggested for ‹type›*.
+   */
+  private _suggestionsByType?: { catalog: unknown; store: unknown; shapes: unknown; byType: Map<string, PropertySuggestion[]> };
+
+  /**
+   * The findings by focus node, indexed once from each report the Validation tab has (Req 3.32), with each one's place
+   * in the report: a row's findings are its concept's few, not all of the model's searched again for every row.
+   */
+  private _findingsIndex?: { from: readonly ValidationResult[] | undefined; byFocus: Map<string, ValidationResult[]>; order: Map<ValidationResult, number> };
+
+  /** Each type's property shapes, read from the shapes graph once while it stays the same. */
+  private _shapesByType?: { from: Quad[]; byType: Map<string, ShaclPropertyShape[]> };
+
   /** Query the RDF store for the selected element's properties. */
   private _loadProperties(): void {
+    this._readAt = this._writes;
+    this._suggestions = undefined;
+    this._owners = new Map();
+    this._propertyOwners = new Map();
+    this._curies = new Map();
     if (!this.selectedIri || !this.rdfStore) {
       this._entries = [];
       this._provenance = { other: [] };
       return;
     }
 
+    this._entries = this._readEntries(this.selectedIri, true);
+    // Several selected (Req 3.34): the others' added properties too, for the Properties tab.
+    this._others = this._multiple()
+      ? this.selectedIris
+          .filter((iri) => iri !== this.selectedIri)
+          .map((iri) => ({ iri, entries: this._readEntries(iri, false).filter((e) => e.custom && !e.drawn) }))
+      : [];
+  }
+
+  /**
+   * A concept's rows: its type, model, name and definition, then its added properties, as the add-property list
+   * orders them. `main`, the concept selected first: its provenance and its type's shapes are the panel's.
+   */
+  private _readEntries(subject: string, main: boolean): PropertyEntry[] {
     // Query all triples where the selected IRI is the subject — but the way in
     // to each relationship it is the source of (`am4:qualifiedServing`, core's
     // `arch:hasQualifiedRelationship`): la-gram keeps it in step with the
@@ -1655,8 +2525,8 @@ export class PropertyPanel extends LitElement {
     // Known by what it links — a relationship whose `arch:source` the concept is —
     // as well as by name, so a converter's or a mapping's own name for it is
     // left out too.
-    const store = this.rdfStore;
-    const subjectNode = { value: this.selectedIri, termType: 'NamedNode' } as NamedNode;
+    const store = this.rdfStore!;
+    const subjectNode = { value: subject, termType: 'NamedNode' } as NamedNode;
     const qualified = new Map<string, boolean>();
     const sourceOf = { value: NAMESPACES.arch + 'source', termType: 'NamedNode' } as NamedNode;
     const isPointer = (q: Quad): boolean => {
@@ -1665,19 +2535,23 @@ export class PropertyPanel extends LitElement {
       if (!qualified.has(predicate)) qualified.set(predicate, isQualifiedPredicate(store, predicate));
       return qualified.get(predicate)! || store.getQuads(q.object as NamedNode, sourceOf, subjectNode).length > 0;
     };
+    // Its custom properties (Req 3.28): each pair a row, by its name, not a link to it.
+    const pairs = customPropertiesOf(store, subject);
+    const paired = new Set(pairs.map((p) => p.iri));
+    const isPair = (q: Quad) => q.predicate.value === CUSTOM_PROPERTY && paired.has(q.object.value);
     // Provenance is recorded, not edited: shown apart, read-only (Req 9.16).
-    const quads = store.getQuads(subjectNode).filter((q) => !isPointer(q) && !q.predicate.value.startsWith(NAMESPACES.prov));
-    this._provenance = provenanceOf(store, this.selectedIri);
+    const quads = store
+      .getQuads(subjectNode)
+      .filter((q) => !isPointer(q) && !isPair(q) && !q.predicate.value.startsWith(NAMESPACES.prov));
+    if (main) this._provenance = provenanceOf(store, subject);
 
     // Determine the element's rdf:type for SHACL shape lookup
     const typeQuad = quads.find((q) => q.predicate.value === RDF_TYPE);
     const typeIri = typeQuad?.object.value ?? '';
 
     // Extract SHACL shapes if a shapes graph is provided
-    const shaclShapes = this.shapesGraph && typeIri
-      ? extractShaclShapes(this.shapesGraph, typeIri)
-      : [];
-    this._shapes = new Map(shaclShapes.map((s) => [s.path, s]));
+    const shaclShapes = this.shapesGraph && typeIri ? this._shapesFor(this.shapesGraph, typeIri) : [];
+    if (main) this._shapes = new Map(shaclShapes.map((s) => [s.path, s]));
 
     // A relationship's direct statement: its predicate is a relationship type's unqualified form.
     const unqualified = { value: NAMESPACES.arch + 'unqualifiedForm', termType: 'NamedNode' } as NamedNode;
@@ -1689,9 +2563,37 @@ export class PropertyPanel extends LitElement {
       }
       return relationshipPredicates.get(predicate)!;
     };
-    this._entries = buildPropertyEntries(quads, shaclShapes, this.nameOf).map((entry) =>
-      entry.custom && entry.isIri && isRelationship(entry.predicate) ? { ...entry, drawn: true } : entry,
+    const entries = buildPropertyEntries(quads, shaclShapes, this.nameOf).map((entry) => {
+      if (entry.custom && entry.isIri && isRelationship(entry.predicate)) return { ...entry, drawn: true };
+      // A property no shape constrains is edited as its range says: core's isAbstract, a boolean (kernel KD-11).
+      const range = entry.custom && !entry.datatype && !entry.isIri ? this.catalog?.datatypeOf?.(entry.predicate) : undefined;
+      return range ? { ...entry, datatype: range } : entry;
+    });
+    const custom: PropertyEntry[] = pairs.map((p) => ({
+      predicate: CUSTOM_PROPERTY,
+      label: p.name || 'Unnamed property',
+      value: p.value,
+      readonly: false,
+      custom: true,
+      pair: p.iri,
+      customName: p.name,
+      ...(p.language ? { language: p.language } : {}),
+      ...(p.datatype ? { valueDatatype: p.datatype } : {}),
+    }));
+    // The added properties as the add-property list orders them (Req 3.6, the kernel's KD-10): by prefixed name, those
+    // no prefix covers after them, then by name — a custom property, all `schema:additionalProperty`, by its own — each
+    // property's values together, then by value.
+    // Into the listing's cache, which `_curieOf` reads too.
+    const curies = this._curies;
+    const shown = (e: PropertyEntry) => {
+      let curie = curies.get(e.predicate);
+      if (curie === undefined) curies.set(e.predicate, (curie = this.catalog?.curie?.(e.predicate) ?? e.predicate));
+      return { iri: e.predicate, curie, label: e.label };
+    };
+    const added = [...entries.filter((e) => e.custom), ...custom].sort(
+      (a, b) => compareProperties(shown(a), shown(b)) || entryKey(a).localeCompare(entryKey(b)) || a.value.localeCompare(b.value),
     );
+    return [...entries.filter((e) => !e.custom), ...added];
   }
 
   /** Handle input change and propagate to ElementManager. */
@@ -1719,37 +2621,47 @@ export class PropertyPanel extends LitElement {
     // Linked.Archi shapes expect of labels and definitions.
     const language = entry.language ?? (TEXT_PREDICATES.has(entry.predicate) ? 'en' : undefined);
 
+    // A custom property's value: its pair's, replaced as plain text (Req 3.28).
+    if (entry.pair) {
+      this._emit<PropertyEditDetail>('property-edit', {
+        elementIri: subject,
+        predicate: entry.predicate,
+        value: newValue,
+        pair: entry.pair,
+        previous: entry.value,
+        ...(this._multiple() && entry.customName !== undefined ? { customName: entry.customName } : {}),
+      });
+      this._loadProperties();
+      return;
+    }
+
     const chosen = entry.choices?.find((c) => c.value === newValue);
-    // Propagate through ElementManager if available
-    if (this.elementManager) {
+    // Of the shape's or the range's datatype, else of the value's own: an integer edited stays one.
+    const datatype = entry.datatype ?? entry.valueDatatype;
+    // Propagate through ElementManager if available — the one concept's, not several selected's (Req 3.34).
+    if (this.elementManager && !this._multiple()) {
       const valueTerm = (
         chosen?.isIri
           ? DataFactory.namedNode(newValue)
           : language
             ? DataFactory.literal(newValue, language)
-            : entry.datatype
-              ? DataFactory.literal(newValue, DataFactory.namedNode(entry.datatype))
+            : datatype
+              ? DataFactory.literal(newValue, DataFactory.namedNode(datatype))
               : DataFactory.literal(newValue)
       ) as unknown as Term;
       this.elementManager.updateProperty(subject, entry.predicate, valueTerm);
     }
 
-    // Dispatch a custom event for external listeners
-    this.dispatchEvent(
-      new CustomEvent<PropertyEditDetail>('property-edit', {
-        detail: {
-          elementIri: subject,
-          predicate: entry.predicate,
-          value: newValue,
-          ...(language ? { language } : {}),
-          ...(chosen?.isIri ? { isIri: true } : !language && entry.datatype ? { datatype: entry.datatype } : {}),
-          ...(own ? { previous: entry.value } : {}),
-          ...(own && entry.language ? { previousLanguage: entry.language } : {}),
-        },
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    // Dispatch a custom event for external listeners — for each selected, when several are (Req 3.34).
+    this._emit<PropertyEditDetail>('property-edit', {
+      elementIri: subject,
+      predicate: entry.predicate,
+      value: newValue,
+      ...(language ? { language } : {}),
+      ...(chosen?.isIri ? { isIri: true } : !language && datatype ? { datatype } : {}),
+      ...(own ? { previous: entry.value } : {}),
+      ...(own && entry.language ? { previousLanguage: entry.language } : {}),
+    });
 
     // Reload properties to reflect the change
     this._loadProperties();
@@ -1761,7 +2673,7 @@ export class PropertyPanel extends LitElement {
   }
 
   /** Determine the HTML input type from SHACL datatype. */
-  private _inputType(entry: PropertyEntry): string {
+  private _inputType(entry: { datatype?: string }): string {
     if (!entry.datatype) return 'text';
     const dt = entry.datatype;
     if (dt.endsWith('integer') || dt.endsWith('int') || dt.endsWith('double') || dt.endsWith('decimal') || dt.endsWith('float')) {
@@ -1774,7 +2686,16 @@ export class PropertyPanel extends LitElement {
   }
 
   private _emit<T>(name: string, detail: T): void {
-    this.dispatchEvent(new CustomEvent<T>(name, { detail, bubbles: true, composed: true }));
+    // Several selected (Req 3.34): a property changed on the first is changed on each.
+    const own = (detail as { elementIri?: string }).elementIri === this.selectedIri;
+    const each = this._multiple() && own && ['property-add', 'property-edit', 'property-remove', 'property-set'].includes(name);
+    const sent = each ? { ...detail, elementIris: [...this.selectedIris] } : detail;
+    this.dispatchEvent(new CustomEvent<T>(name, { detail: sent, bubbles: true, composed: true }));
+  }
+
+  /** Whether several concepts are selected, the first of them {@link selectedIri} (Req 3.34). */
+  private _multiple(): boolean {
+    return (this.selectedIris?.length ?? 0) > 1 && this.selectedIris.includes(this.selectedIri);
   }
 
   private _remove(entry: PropertyEntry): void {
@@ -1783,56 +2704,113 @@ export class PropertyPanel extends LitElement {
       elementIri: entry.subject ?? this.selectedIri,
       predicate: entry.predicate,
       value: entry.value,
+      ...(entry.pair ? { pair: entry.pair } : {}),
+      // Several selected: each has its own pair, found by the name and the value.
+      ...(this._multiple() && entry.customName !== undefined ? { customName: entry.customName } : {}),
     });
   }
 
+  /**
+   * *Add*, or Enter in the value: the add row's property — or, *+ Add a value*'s open, that property — with the value
+   * given; the row closes.
+   */
   private _add(): void {
-    const predicate = this._picker?.value?.iri;
+    const another = this._addingValueTo;
+    const predicate = another || this._picker?.value?.iri;
     if (!this.selectedIri) return;
     if (!predicate) {
       this._picker?.focus();
       return;
     }
-    // A link's value: the concept picked, or what was typed — an address, or text.
+    // A link's value: the concept picked, or what was typed — an address, or text. A value others have: as they have it.
     const link = this._linkPicker?.choice;
-    const value = this._linkPicker ? (link?.iri ?? '') : this._newValue;
+    const proposal = link ? this._proposalFor(predicate, link.iri) : undefined;
+    const value = this._linkPicker ? (proposal?.value ?? link?.iri ?? '') : this._newValue;
     if (value === '') {
       this._valueInput?.focus();
       return;
     }
-    // The value takes the property's shape: a chosen IRI, or a literal of its datatype.
+    // Text typed takes the language field's (Req 3.33) — shown for this property — a value proposed its own.
+    const typed = !proposal && !(link && !link.text);
+    const shownFor = another || this._pickedPredicate;
+    const language = typed && shownFor === predicate && this._languageApplies(predicate) ? this._newLanguage.trim() : undefined;
+    if (language && !LANGUAGE_TAG.test(language)) {
+      this.renderRoot.querySelector<HTMLInputElement>('.add-row .new-language, .add-value-row .new-language')?.focus();
+      return;
+    }
+    this._emitAdd(predicate, value, link, proposal, language);
+    this._linkPicker?.clear();
+    if (another) {
+      this._stopAddingValue(another);
+      return;
+    }
+    this._picker?.clear();
+    this._stopAdding();
+  }
+
+  /**
+   * `property-add`: the value takes the property's shape — a chosen IRI, or a literal of its datatype, else of its
+   * range's; a link's, the concept picked (`link`), or the address or text typed. A value proposed (`proposal`) is
+   * added as the others have it, in its language or of its datatype, where neither the shape nor the range says.
+   */
+  private _emitAdd(predicate: string, value: string, link?: NamedOption, proposal?: ProposedValue, language?: string): void {
+    if (!this.selectedIri) return;
+    // A custom property's key (Req 3.28): its pair, the value plain text whatever was proposed.
+    const customName = customNameOf(predicate);
+    if (customName !== undefined) {
+      this._emit<PropertyChangeDetail>('property-add', { elementIri: this.selectedIri, predicate: CUSTOM_PROPERTY, value, customName });
+      return;
+    }
     const shape = this._shapes.get(predicate);
     const chosen = choicesOf(shape, this.nameOf)?.find((c) => c.value === value);
-    const isIri = chosen?.isIri || (link !== undefined && !link.text);
+    const isIri = chosen?.isIri || proposal?.isIri || (link !== undefined && !link.text);
+    const datatype = this._datatypeOf(predicate);
     this._emit<PropertyChangeDetail>('property-add', {
       elementIri: this.selectedIri,
       predicate,
       value,
-      ...(isIri ? { isIri: true } : shape?.datatype ? { datatype: shape.datatype } : {}),
+      ...(isIri
+        ? { isIri: true }
+        : language !== undefined && (!datatype || datatype === RDF_LANG_STRING)
+          ? // The language field's: a tag, or `''`, none (Req 3.33).
+            { language }
+          : datatype
+          ? { datatype }
+          : proposal?.language
+            ? { language: proposal.language }
+            : proposal?.datatype
+              ? { datatype: proposal.datatype }
+              : {}),
     });
-    this._picker?.clear();
-    this._linkPicker?.clear();
-    this._newValue = '';
-    this._pickedPredicate = '';
+  }
+
+  /** A property's datatype: its shape's (`sh:datatype`), else the range its vocabulary declares (Req 3.27; kernel KD-11). */
+  private _datatypeOf(predicate: string): string | undefined {
+    // A custom property's value is plain text (Req 3.28).
+    if (!predicate || customNameOf(predicate) !== undefined) return undefined;
+    return this._shapes.get(predicate)?.datatype ?? this.catalog?.datatypeOf?.(predicate);
   }
 
   /** Whether a property's values are resources: its shape or its vocabulary says so. */
   private _takesLinks(predicate: string): boolean {
-    if (!predicate) return false;
+    if (!predicate || customNameOf(predicate) !== undefined) return false;
     const shape = this._shapes.get(predicate);
-    if (shape?.datatype) return false;
+    if (this._datatypeOf(predicate)) return false;
     return Boolean(shape?.links || this.catalog?.takesLinks?.(predicate));
   }
 
-  private _renderRemove(entry: PropertyEntry) {
+  /** A row's remove button: ×, or — in the Properties tab's list (`bin`) — a bin, named for the value it removes. */
+  private _renderRemove(entry: PropertyEntry, bin = false) {
+    const mark = bin ? BIN_GLYPH : '×';
+    const named = `Remove ${entry.label}: ${entry.valueLabel ?? entry.value}`;
     // A value that falls back to another when taken away says to what: a view reference's text, to its view's name.
     if (entry.reset && !entry.readonly) {
-      return html`<button class="remove reset" title=${entry.reset} @click=${() => this._remove(entry)}>×</button>`;
+      return html`<button class="remove reset" title=${entry.reset} aria-label=${named} @click=${() => this._remove(entry)}>${mark}</button>`;
     }
     // The type and the name are what make the concept what it is; the rest can
     // go — the definition by emptying it, as it stays listed anyway.
     if (entry.readonly || DEFAULT_FIELDS.includes(entry.predicate)) return nothing;
-    return html`<button class="remove" title="Remove this value" @click=${() => this._remove(entry)}>×</button>`;
+    return html`<button class="remove" title="Remove this value" aria-label=${named} @click=${() => this._remove(entry)}>${mark}</button>`;
   }
 
   private _renderHeading() {
@@ -1845,42 +2823,80 @@ export class PropertyPanel extends LitElement {
     `;
   }
 
+  /**
+   * Adding a property: *+ Add property*, which opens a row at the foot of the list — the property picked in the
+   * name's column, its value beside it, *Add* (or Enter in the value) adding it and closing the row, × or Esc
+   * leaving it — and focus back on *+ Add property*, to add the next.
+   */
   private _renderAdd() {
+    if (!this._adding) {
+      return html`<div class="add-bar">
+        <button type="button" class="add-property" @click=${() => this._startAdding()}>+ Add property</button>
+      </div>`;
+    }
     return html`
-      <div class="add-row">
+      <div
+        class="add-row"
+        @keydown=${(e: KeyboardEvent) => {
+          // A picker's open list takes Esc first: closing it does not leave the row.
+          if (e.key === 'Escape') this._stopAdding();
+        }}
+      >
         <property-picker
-          .suggest=${() => (this.selectedIri && this.catalog ? this.catalog.suggest(this.selectedIri) : [])}
+          .suggest=${() => this._allSuggestions()}
           .resolve=${(text: string) => this.catalog?.resolve(text)}
+          .typeLabel=${this.heading?.typeLabel ?? ''}
           @property-picked=${(e: CustomEvent<{ iri: string }>) => {
             this._pickedPredicate = e.detail?.iri ?? '';
             this._newValue = '';
+            this._newLanguage = this._defaultLanguage(this._pickedPredicate);
             void this.updateComplete.then(() => this._valueInput?.focus());
           }}
         ></property-picker>
         ${this._renderNewValue()}
-        <button class="add" @click=${() => this._add()}>Add</button>
+        <span class="add-actions">
+          <button type="button" class="add" @click=${() => this._add()}>Add</button>
+          <button type="button" class="cancel-add" title="Cancel (Esc)" aria-label="Cancel adding a property" @click=${() => this._stopAdding()}>
+            ×
+          </button>
+        </span>
       </div>
     `;
   }
 
+  /** Open the row that adds a property, the picker in focus. */
+  private _startAdding(): void {
+    this._addingValueTo = '';
+    this._newValue = '';
+    this._newLanguage = '';
+    this._adding = true;
+    void this.updateComplete.then(() => this._picker?.focus());
+  }
+
   /**
-   * The add row's value field, following the picked property's shape: a
-   * choice of its `sh:in` values, true/false for a boolean; for a link, the
-   * model's concepts by name (or an address or text typed); else text.
+   * Close it — added, or left — focus back on *+ Add property*: once the key that closed it is done, or that key,
+   * reaching the button, would press it and open the row again.
    */
-  private _renderNewValue() {
-    const shape = this._shapes.get(this._pickedPredicate);
-    const choices =
-      choicesOf(shape, this.nameOf) ??
-      (shape?.datatype === XSD_BOOLEAN
-        ? [
-            { value: 'true', label: 'true', isIri: false },
-            { value: 'false', label: 'false', isIri: false },
-          ]
-        : undefined);
+  private _stopAdding(): void {
+    this._adding = false;
+    this._pickedPredicate = '';
+    this._newValue = '';
+    this._newLanguage = '';
+    setTimeout(() => this.renderRoot.querySelector<HTMLButtonElement>('.add-property')?.focus(), 0);
+  }
+
+  /**
+   * The add row's value field — or *+ Add a value*'s, for `predicate` — following the property's shape: a
+   * choice of its `sh:in` values, true/false for a boolean; for a link, the
+   * model's concepts by name (or an address or text typed); for text others
+   * of the type have values of, those (Req 3.25); else text. `label` names it.
+   */
+  private _renderNewValue(predicate = this._pickedPredicate, label = 'Value') {
+    const choices = this._addChoices(predicate);
     if (choices) {
       return html`<select
         class="property-value new-value"
+        aria-label=${label}
         .value=${live(this._newValue)}
         @change=${(e: Event) => (this._newValue = (e.target as HTMLSelectElement).value)}
       >
@@ -1888,26 +2904,121 @@ export class PropertyPanel extends LitElement {
         ${choices.map((c) => html`<option value=${c.value} ?selected=${c.value === this._newValue}>${c.label}</option>`)}
       </select>`;
     }
-    if (this._takesLinks(this._pickedPredicate)) {
+    if (this._takesLinks(predicate)) {
       return html`<named-picker
         class="new-value link-value"
-        label="Value"
+        label=${label}
         group-filter
         placeholder="Search the model, or type an address or text"
         iris="toggle"
         limit="100"
-        .options=${() => (this.concepts?.() ?? []).filter((c) => c.iri !== this.selectedIri)}
+        .options=${() => this._linkOptions(predicate)}
         .typed=${typedValue}
         @named-submit=${() => this._add()}
       ></named-picker>`;
     }
-    return html`<input
+    const type = this._inputType({ datatype: this._datatypeOf(predicate) });
+    const proposed = type === 'text' ? this._proposedOptions(predicate) : [];
+    const withLanguage = (control: TemplateResult) =>
+      this._languageApplies(predicate) ? html`<div class="value-language">${control}${this._renderLanguageField(label)}</div>` : control;
+    if (proposed.length > 0) {
+      return withLanguage(html`<named-picker
+        class="new-value proposed-value"
+        label=${label}
+        placeholder="Type a value, or pick one others have"
+        limit="100"
+        .options=${() => proposed}
+        .typed=${typedText}
+        @named-submit=${() => this._add()}
+      ></named-picker>`);
+    }
+    return withLanguage(html`<input
       class="property-value new-value"
+      aria-label=${label}
       placeholder="Value"
+      type=${type}
       .value=${this._newValue}
       @input=${(e: Event) => (this._newValue = (e.target as HTMLInputElement).value)}
-      @keydown=${(e: KeyboardEvent) => e.key === 'Enter' && this._add()}
-    />`;
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        this._add();
+      }}
+    />`);
+  }
+
+  /**
+   * Whether a value of `predicate` added as text may be in a language (Req 3.33): text — no choice, no link, no number
+   * or date, no datatype but text in a language — and no custom property's, whose value is plain text.
+   */
+  private _languageApplies(predicate: string): boolean {
+    if (customNameOf(predicate) !== undefined || KEPT_DATES.has(predicate)) return false;
+    if (this._addChoices(predicate) || this._takesLinks(predicate)) return false;
+    const datatype = this._datatypeOf(predicate);
+    return !datatype || datatype === RDF_LANG_STRING;
+  }
+
+  /**
+   * The language field's first value for `predicate`: the language the concept's values of it have; else English for
+   * documentation text (SKOS, Dublin Core) and text a shape asks a language of, as la-gram writes them; else none.
+   */
+  private _defaultLanguage(predicate: string): string {
+    const own = this._entries.find((e) => e.predicate === predicate && !e.subject && e.language)?.language;
+    if (own) return own;
+    const documentation = predicate.startsWith(NAMESPACES.skos) || predicate.startsWith(NAMESPACES.dcterms);
+    return documentation || this._datatypeOf(predicate) === RDF_LANG_STRING ? NAMES_LANGUAGE : '';
+  }
+
+  /** The language tags the field lists: English and the common ones, the browser's, and those of the concept's values. */
+  private _languageOptions(): string[] {
+    const browser = (globalThis.navigator?.languages ?? []).flatMap((tag) => [tag, tag.split('-')[0]!]);
+    const own = this._entries.flatMap((e) => (e.language ? [e.language] : []));
+    return [...new Set([...COMMON_LANGUAGES, ...browser, ...own].map((tag) => tag.trim()).filter((tag) => LANGUAGE_TAG.test(tag)))];
+  }
+
+  /** Beside a text value added: its language, typed or picked from the list; Enter adds, as in the value. */
+  private _renderLanguageField(label: string) {
+    return html`<input
+        class="new-language"
+        list="value-languages"
+        pattern=${LANGUAGE_PATTERN}
+        placeholder="Language"
+        title="The value's language, as a tag: en, de, de-CH. Empty: none."
+        aria-label=${`Language of ${label}`}
+        autocomplete="off"
+        spellcheck="false"
+        .value=${live(this._newLanguage)}
+        @input=${(e: Event) => (this._newLanguage = (e.target as HTMLInputElement).value)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          this._add();
+        }}
+      />`;
+  }
+
+  /** The languages the add row's and the suggestions' language fields list ({@link _languageOptions}): once a tab. */
+  private _renderLanguageList() {
+    return html`<datalist id="value-languages">
+      ${this._languageOptions().map((tag) => html`<option value=${tag} label=${languageName(tag)}></option>`)}
+    </datalist>`;
+  }
+
+  /**
+   * What a property added takes when it is a choice: its shape's `sh:in` values, or true and false for a boolean — by
+   * its shape or its range.
+   */
+  private _addChoices(predicate: string): PropertyChoice[] | undefined {
+    const shape = this._shapes.get(predicate);
+    return (
+      choicesOf(shape, this.nameOf) ??
+      (this._datatypeOf(predicate) === XSD_BOOLEAN
+        ? [
+            { value: 'true', label: 'true', isIri: false },
+            { value: 'false', label: 'false', isIri: false },
+          ]
+        : undefined)
+    );
   }
 
   /** The open vertical tab. */
@@ -1993,7 +3104,7 @@ export class PropertyPanel extends LitElement {
    * choice goes back to the current type when it did not (a cancelled warning,
    * say).
    */
-  private _renderTypeChoice(entry: PropertyEntry, groups: readonly ElementGroup[]) {
+  private _renderTypeChoice(entry: PropertyEntry, groups: readonly TypeChoiceGroup[]) {
     const options: NamedOption[] = groups.flatMap((group) =>
       group.elements.map((type) => ({ iri: type.iri, label: type.label, groupLabel: group.category || 'Other' })),
     );
@@ -2034,7 +3145,7 @@ export class PropertyPanel extends LitElement {
             @click=${() => this._toggleIris(rowKey(entry))}
           >IRI</button>
         </div>
-        ${this._renderIris(entry)}
+        ${this._irisShown(rowKey(entry)) ? html`<dl class="iris"><dt>IRI</dt><dd>${iriLink(entry.value)}</dd></dl>` : nothing}
       </li>
     `;
   }
@@ -2054,33 +3165,472 @@ export class PropertyPanel extends LitElement {
    * A row's name — clicked, it shows the IRIs behind the row — then whether it
    * is required, the value's language when asked for, and ×.
    */
-  private _renderLabel(entry: PropertyEntry, withLanguage = false) {
+  /**
+   * A row's name — clicked, its IRIs — marked when required, with its language, and its remove button unless
+   * `withRemove` is false; the first of several values, how many (`count`).
+   */
+  private _renderLabel(entry: PropertyEntry, withLanguage = false, withRemove = true, count = 1, curie?: string): TemplateResult {
     const isRequired = entry.minCount !== undefined && entry.minCount > 0;
     const key = rowKey(entry);
+    // With *Show IRIs*, the prefixed name goes under the name, in a cell of its own (Req 3.30).
+    if (curie) {
+      return html`<div class="label-cell">
+        ${this._renderLabel(entry, withLanguage, withRemove, count)}
+        <div class="curie" title=${entry.predicate}>${curie}</div>
+      </div>`;
+    }
     return html`
       <div class="property-label">
         <button
           class="field-name"
-          title="Show the IRIs"
+          title=${entry.customName !== undefined ? 'Show the name, to rename it, and the IRIs' : 'Show the IRIs'}
           aria-expanded=${this._irisShown(key) ? 'true' : 'false'}
           @click=${() => this._toggleIris(key)}
         >${entry.label}</button>${isRequired ? html`<span class="required">*</span>` : nothing}
+        ${count > 1 ? html`<span class="value-count" title=${`${count} values`}>${count}</span>` : nothing}
         ${withLanguage && entry.language && entry.language !== NAMES_LANGUAGE
           ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
           : nothing}
-        ${this._renderRemove(entry)}
+        ${withRemove ? this._renderRemove(entry) : nothing}
       </div>
     `;
   }
 
-  /** A row's IRIs, once shown: the property's, and the value's when it is a link. */
+  /**
+   * A row's IRIs, once shown: the property's, and the value's when it is a link; a custom property's name and what to
+   * convert it to first, a property's conversion to a custom property last (Req 3.29, 3.35).
+   */
   private _renderIris(entry: PropertyEntry) {
     if (!this._irisShown(rowKey(entry))) return nothing;
+    const single = !this._multiple();
     return html`<dl class="iris">
+      ${entry.customName !== undefined && single ? this._renderRename(entry) : nothing}
       <dt>Property IRI</dt>
-      <dd>${entry.predicate}</dd>
-      ${entry.isIri ? html`<dt>Value IRI</dt><dd>${entry.value}</dd>` : nothing}
+      <dd>${iriLink(entry.predicate)}</dd>
+      ${entry.isIri ? html`<dt>Value IRI</dt><dd>${iriLink(entry.value)}</dd>` : nothing}
+      ${entry.pair ? html`<dt>Property value IRI</dt><dd>${iriLink(entry.pair)}</dd>` : nothing}
+      ${single && this._canMakeCustom(entry) ? this._renderMakeCustom(entry) : nothing}
     </dl>`;
+  }
+
+  /**
+   * A custom property's name, as a field (Req 3.29); a property to make it (Req 3.35); and — when others in the model
+   * have it too — where to rename or convert it: *Only here*, at first, or *Across the model (n)*. Enter, or focus
+   * leaving the three, renames it; Esc puts the name back. The field is not bound `live`, so a choice made after typing
+   * keeps what was typed.
+   */
+  private _renderRename(entry: PropertyEntry) {
+    const name = entry.customName ?? '';
+    const owners = this._ownersOf(name);
+    return html`<div
+      class="custom-property"
+      @focusout=${(e: FocusEvent) => {
+        const group = e.currentTarget as HTMLElement;
+        if (e.relatedTarget instanceof Node && group.contains(e.relatedTarget)) return;
+        const input = group.querySelector<HTMLInputElement>('input.rename-custom');
+        if (input) this._renameCustom(entry, input);
+      }}
+    >
+      <dt>Name</dt>
+      <dd class="custom-name">
+        <input
+          type="text"
+          class="rename-custom"
+          aria-label=${`Name of the custom property ${entry.label}`}
+          title=${owners > 1 ? 'Renames this property here, or across the model' : 'Renames this property: each of its values here'}
+          .value=${name}
+          @keydown=${(e: KeyboardEvent) => {
+            const input = e.target as HTMLInputElement;
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              this._renameCustom(entry, input);
+            } else if (e.key === 'Escape') {
+              e.stopPropagation();
+              input.value = name;
+            }
+          }}
+        />
+      </dd>
+      <dt>Convert to</dt>
+      <dd class="convert-custom">${this._renderConvert(entry)}</dd>
+      ${owners > 1 ? html`<dt></dt><dd>${this._renderScope(entry, owners, `Where to rename or convert ${entry.label}`)}</dd>` : nothing}
+    </div>`;
+  }
+
+  /**
+   * Where a change made in a row's details applies (Req 3.29, 3.35): *Only here*, at first, or *Across the model (n)*,
+   * with how many in the model have the property.
+   */
+  private _renderScope(entry: PropertyEntry, owners: number, label: string) {
+    const key = rowKey(entry);
+    const everywhere = this._acrossModel === key;
+    return html`<div class="rename-scope" role="radiogroup" aria-label=${label}>
+      <label
+        ><input
+          type="radio"
+          name=${`scope ${key}`}
+          value="here"
+          .checked=${!everywhere}
+          @change=${() => (this._acrossModel = '')}
+        />Only here</label
+      >
+      <label title=${`Everything in the model with ${entry.label}: ${owners}`}
+        ><input
+          type="radio"
+          name=${`scope ${key}`}
+          value="everywhere"
+          .checked=${everywhere}
+          @change=${() => (this._acrossModel = key)}
+        />Across the model (${owners})</label
+      >
+    </div>`;
+  }
+
+  /**
+   * What a custom property is converted to (Req 3.35): a property picked — one the vocabularies declare, or one typed: a
+   * prefixed name, an IRI, or a name for a new one in the model — and *Convert*, which makes each of its values that
+   * property's, here or across the model as chosen.
+   */
+  private _renderConvert(entry: PropertyEntry) {
+    const key = rowKey(entry);
+    const target = this._convertTo?.key === key ? this._convertTo : undefined;
+    return html`<div class="convert-row">
+      <property-picker
+        class="convert-picker"
+        .placeholder=${'A property…'}
+        .label=${`Property to convert ${entry.label} to`}
+        .hint=${'Type a prefixed name such as dcterms:creator, an IRI, or a name for a new property in this model.'}
+        .suggest=${() => this._allSuggestions().filter((s) => s.customName === undefined)}
+        .resolve=${(text: string) => this.catalog?.resolveProperty?.(text)}
+        .typeLabel=${this.heading?.typeLabel ?? ''}
+        @property-picked=${(e: CustomEvent<PropertyPickedDetail>) => {
+          e.stopPropagation();
+          if (customNameOf(e.detail.iri) !== undefined) return;
+          this._convertTo = { key, iri: e.detail.iri, label: e.detail.label };
+          void this.updateComplete.then(() => (e.target as HTMLElement).closest('.convert-row')?.querySelector<HTMLButtonElement>('button.convert')?.focus());
+        }}
+      ></property-picker>
+      <button
+        type="button"
+        class="convert"
+        ?disabled=${!target}
+        title=${target ? `Makes each value of ${entry.label} a value of ${target.label}, as it takes one` : 'Pick a property first'}
+        @click=${() => this._convertCustom(entry)}
+      >
+        Convert
+      </button>
+    </div>`;
+  }
+
+  /**
+   * `property-convert` (Req 3.35): the custom property `entry` is a value of made the property picked, here or across the
+   * model, each value written as the add row would write one of it.
+   */
+  private _convertCustom(entry: PropertyEntry): void {
+    const key = rowKey(entry);
+    const target = this._convertTo?.key === key ? this._convertTo : undefined;
+    const listed = this._entries.some((e) => e.pair === entry.pair && e.customName === entry.customName);
+    if (!this.selectedIri || !target || entry.customName === undefined || !listed) return;
+    const everywhere = this._acrossModel === key;
+    this._convertTo = undefined;
+    this._acrossModel = '';
+    if (this._addingValueTo === customKey(entry.customName)) this._addingValueTo = '';
+    this._emit<PropertyConvertDetail>('property-convert', {
+      elementIri: this.selectedIri,
+      name: entry.customName,
+      predicate: target.iri,
+      label: target.label,
+      target: this._conversionTarget(target.iri),
+      ...(everywhere ? { everywhere: true } : {}),
+    });
+    this._loadProperties();
+  }
+
+  /**
+   * What `predicate` takes, as the add row would write a value of it (Req 3.27, 3.33): one of its shape's values, of its
+   * datatype, a link, or text in the language the field would start with — what a conversion writes (the kernel's KD-15).
+   */
+  private _conversionTarget(predicate: string): ConversionTarget {
+    const choices = choicesOf(this._shapes.get(predicate), this.nameOf);
+    const datatype = this._datatypeOf(predicate);
+    const language = this._languageApplies(predicate) ? this._defaultLanguage(predicate) : '';
+    return {
+      ...(choices ? { choices: choices.map((c) => ({ value: c.value, label: c.label, isIri: c.isIri })) } : {}),
+      ...(datatype ? { datatype } : {}),
+      ...(this._takesLinks(predicate) ? { links: true } : {}),
+      ...(language ? { language } : {}),
+    };
+  }
+
+  /**
+   * Whether a row's property can be made a custom property (Req 3.35): one added — not the type, the name or the
+   * definition, a date la-gram keeps, a drawn relationship's or another resource's — and no custom property already.
+   */
+  private _canMakeCustom(entry: PropertyEntry): boolean {
+    return (
+      Boolean(entry.custom) &&
+      !entry.readonly &&
+      !entry.drawn &&
+      !entry.subject &&
+      entry.customName === undefined &&
+      entry.predicate !== RDF_TYPE &&
+      !DEFAULT_FIELDS.includes(entry.predicate) &&
+      !KEPT_DATES.has(entry.predicate)
+    );
+  }
+
+  /** A property's conversion to a custom property of its name (Req 3.35), here or — others have it — across the model. */
+  private _renderMakeCustom(entry: PropertyEntry) {
+    const owners = this._propertyOwnersOf(entry.predicate);
+    return html`<dt>Convert to</dt>
+      <dd class="make-custom">
+        <button
+          type="button"
+          class="make-custom-property"
+          title=${`Makes each value of ${entry.label} a custom property named ${entry.label}: a name and a value no vocabulary declares`}
+          @click=${() => this._makeCustom(entry)}
+        >
+          Custom property
+        </button>
+        ${owners > 1 ? this._renderScope(entry, owners, `Where to make ${entry.label} a custom property`) : nothing}
+      </dd>`;
+  }
+
+  /** `property-make-custom` (Req 3.35): the row's property, each of its values, made a custom property of its name. */
+  private _makeCustom(entry: PropertyEntry): void {
+    if (!this.selectedIri || !this._canMakeCustom(entry)) return;
+    const everywhere = this._acrossModel === rowKey(entry);
+    this._acrossModel = '';
+    if (this._addingValueTo === entry.predicate) this._addingValueTo = '';
+    this._emit<PropertyMakeCustomDetail>('property-make-custom', {
+      elementIri: this.selectedIri,
+      predicate: entry.predicate,
+      name: entry.label,
+      ...(everywhere ? { everywhere: true } : {}),
+    });
+    this._loadProperties();
+  }
+
+  /** How many in the model have a value of `predicate` ({@link _propertyOwners}). */
+  private _propertyOwnersOf(predicate: string): number {
+    if (!this.rdfStore) return 0;
+    let count = this._propertyOwners.get(predicate);
+    if (count === undefined) this._propertyOwners.set(predicate, (count = propertyOwners(this.rdfStore, predicate).length));
+    return count;
+  }
+
+  /** How many in the model have a custom property `name` ({@link _owners}). */
+  private _ownersOf(name: string): number {
+    if (!this.rdfStore) return 0;
+    let count = this._owners.get(name);
+    if (count === undefined) this._owners.set(name, (count = customPropertyOwners(this.rdfStore, name).length));
+    return count;
+  }
+
+  /**
+   * Rename the custom property `entry` is a value of, as its field says: each of its values on the concept selected, or
+   * across the model when that is chosen (Req 3.29). Emptied, or the same, it keeps its name, and the field shows it
+   * again; a row no longer listed — renamed already — renames nothing.
+   */
+  private _renameCustom(entry: PropertyEntry, input: HTMLInputElement): void {
+    const name = entry.customName ?? '';
+    const named = input.value.trim();
+    const listed = this._entries.some((e) => e.pair === entry.pair && e.customName === entry.customName);
+    if (!this.selectedIri || !listed) return;
+    if (named === '' || named === name) {
+      input.value = name;
+      return;
+    }
+    const everywhere = this._acrossModel === rowKey(entry);
+    if (this._addingValueTo === customKey(name)) this._addingValueTo = '';
+    this._acrossModel = '';
+    this._emit<PropertyRenameDetail>('property-rename', {
+      elementIri: this.selectedIri,
+      name,
+      to: named,
+      ...(everywhere ? { everywhere: true } : {}),
+    });
+    this._loadProperties();
+  }
+
+  /** The findings by focus node ({@link _findingsIndex}), indexed again when the Validation tab has another report. */
+  private _findingsByFocus(): NonNullable<PropertyPanel['_findingsIndex']> {
+    const findings = this.findings;
+    if (!this._findingsIndex || this._findingsIndex.from !== findings) {
+      const byFocus = new Map<string, ValidationResult[]>();
+      const order = new Map<ValidationResult, number>();
+      (findings ?? []).forEach((r, i) => {
+        order.set(r, i);
+        const list = byFocus.get(r.focusNode.value);
+        if (list) list.push(r);
+        else byFocus.set(r.focusNode.value, [r]);
+      });
+      this._findingsIndex = { from: findings, byFocus, order };
+    }
+    return this._findingsIndex;
+  }
+
+  /** The selected concept's findings ({@link findings}). */
+  private _ownFindings(): ValidationResult[] {
+    // Several selected: each one's findings are its own, shown when it is selected alone (Req 3.34).
+    if (this._multiple()) return [];
+    const iri = this.selectedIri;
+    return iri ? (this._findingsByFocus().byFocus.get(iri) ?? []) : [];
+  }
+
+  /** The selected concept's findings about `predicate`. */
+  private _findingsOf(predicate: string): ValidationResult[] {
+    return this._ownFindings().filter((r) => findingPath(r) === predicate);
+  }
+
+  /**
+   * The findings about a custom property's pair, under its row (Req 3.32): the pair's own — a shape for
+   * `schema:PropertyValue` — and the concept's about `schema:additionalProperty` that name the pair as their value (the
+   * kernel's KD-17).
+   */
+  private _pairFindings(pair: string): ValidationResult[] {
+    if (this._multiple() || !this.selectedIri) return [];
+    const { byFocus, order } = this._findingsByFocus();
+    const own = (byFocus.get(this.selectedIri) ?? []).filter((r) => findingPath(r) === CUSTOM_PROPERTY && r.value?.value === pair);
+    const its = byFocus.get(pair) ?? [];
+    // In the report's order, as they come.
+    return own.length === 0 ? its : its.length === 0 ? own : [...its, ...own].sort((a, b) => order.get(a)! - order.get(b)!);
+  }
+
+  /**
+   * Its findings no row shows (Req 3.32): about a property it has no value of — a required one missing — or about the
+   * concept as a whole; about its custom properties but none of them (a count of `schema:additionalProperty`); or about a
+   * property only another resource's text stands for.
+   */
+  private _findingsElsewhere(): ValidationResult[] {
+    const rows = new Set(this._entries.filter((e) => !e.subject && e.customName === undefined).map((e) => e.predicate));
+    const pairs = new Set(this._entries.flatMap((e) => (e.pair && !e.subject ? [e.pair] : [])));
+    return this._ownFindings().filter((r) => {
+      const path = findingPath(r) ?? '';
+      return !rows.has(path) && !(path === CUSTOM_PROPERTY && pairs.has(r.value?.value ?? ''));
+    });
+  }
+
+  /** Findings under a row: each with its severity's mark and colour, and its message. */
+  private _renderFindings(found: readonly ValidationResult[]) {
+    if (found.length === 0) return nothing;
+    return html`<div class="findings">
+      ${found.map(
+        (r) => html`<div class="finding ${r.severity.toLowerCase()}" title=${r.severity}>
+          <span class="finding-mark" aria-label=${r.severity}>${SEVERITY_MARK[r.severity]}</span><span class="finding-message"
+            >${r.message}</span
+          >
+        </div>`,
+      )}
+    </div>`;
+  }
+
+  /** At the top of the Properties tab: the findings no row shows, each by the property it is about. */
+  private _renderFindingsElsewhere() {
+    const found = this._findingsElsewhere();
+    if (found.length === 0) return nothing;
+    return html`<div class="findings findings-elsewhere">
+      ${found.map((r) => {
+        const path = findingPath(r);
+        const name = path ? fieldName(path, this._shapes.get(path), this.nameOf) : '';
+        return html`<div class="finding ${r.severity.toLowerCase()}" title=${r.severity}>
+          <span class="finding-mark" aria-label=${r.severity}>${SEVERITY_MARK[r.severity]}</span
+          >${name ? html`<span class="finding-property">${name}</span>` : nothing}<span class="finding-message">${r.message}</span>
+        </div>`;
+      })}
+    </div>`;
+  }
+
+  /** A property's IRI as the list shows it: prefixed when a prefix covers it ({@link _curies}). */
+  private _curieOf(predicate: string): string {
+    let curie = this._curies.get(predicate);
+    if (curie === undefined) this._curies.set(predicate, (curie = this.catalog?.curie?.(predicate) ?? predicate));
+    return curie;
+  }
+
+  /** The filter's words, lower-cased: every one is to be found. */
+  private _filterWords(): string[] {
+    return this._filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  }
+
+  /**
+   * The added properties the filter leaves (Req 3.31): a property, all its values together, when its name, its IRI,
+   * its prefixed name or one of its values has each word typed.
+   */
+  private _filtered(added: PropertyEntry[]): PropertyEntry[] {
+    const words = this._filterWords();
+    if (words.length === 0) return added;
+    const texts = new Map<string, string[]>();
+    for (const e of added) {
+      const key = entryKey(e);
+      texts.set(key, [...(texts.get(key) ?? [e.label, e.predicate, this._curieOf(e.predicate), e.customName ?? '']), e.value, e.valueLabel ?? '']);
+    }
+    const kept = new Set(
+      [...texts].filter(([, t]) => {
+        const text = t.join('\n').toLowerCase();
+        return words.every((w) => text.includes(w));
+      }).map(([key]) => key),
+    );
+    return added.filter((e) => kept.has(entryKey(e)));
+  }
+
+  /** Whether a suggestion has each word of the filter in its name, its IRI or its prefixed name. */
+  private _suggestionMatches(s: PropertySuggestion): boolean {
+    const words = this._filterWords();
+    const text = [s.label, s.iri, s.curie, s.customName ?? ''].join('\n').toLowerCase();
+    return words.every((w) => text.includes(w));
+  }
+
+  /**
+   * Above the Properties tab's list: the filter (Req 3.31) — Esc empties it — with how many properties it leaves, and
+   * *Show IRIs* (Req 3.30), remembered per browser.
+   */
+  private _renderListBar(total: number, shown: number) {
+    return html`<div class="list-bar">
+      <input
+        type="search"
+        class="filter-properties"
+        placeholder="Filter properties"
+        aria-label="Filter properties by name, IRI or value"
+        .value=${live(this._filter)}
+        @input=${(e: Event) => (this._filter = (e.target as HTMLInputElement).value)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'Escape' || !this._filter) return;
+          e.stopPropagation();
+          this._filter = '';
+        }}
+      />
+      ${this._filterWords().length > 0 ? html`<span class="muted filter-count">${shown} of ${total}</span>` : nothing}
+      <label class="list-iris" title="Each property's prefixed name — its IRI when no prefix covers it — under its name"
+        ><input type="checkbox" .checked=${this._listIris} @change=${(e: Event) => this._setListIris((e.target as HTMLInputElement).checked)} />Show
+        IRIs</label
+      >
+    </div>`;
+  }
+
+  /** *Show IRIs*: on or off, remembered per browser. */
+  private _setListIris(on: boolean): void {
+    this._listIris = on;
+    try {
+      globalThis.localStorage?.setItem(LIST_IRIS_KEY, String(on));
+    } catch {
+      /* not remembered: fine */
+    }
+  }
+
+  /** The Properties tab: the bar, the list as the filter leaves it, *Suggested for ‹type›* and *+ Add property*. */
+  private _renderPropertiesTab(added: PropertyEntry[]) {
+    if (this._multiple()) return this._renderSharedTab();
+    const listed = this._filtered(added);
+    const filtering = this._filterWords().length > 0;
+    const bar = added.length > 0 || this._suggested().length > 0 ? this._renderListBar(new Set(added.map(entryKey)).size, new Set(listed.map(entryKey)).size) : nothing;
+    const list =
+      listed.length > 0
+        ? this._renderPropertyList(listed)
+        : filtering && added.length > 0
+          ? html`<div class="muted no-properties">No property matches “${this._filter.trim()}”.</div>`
+          : html`<div class="muted no-properties">No properties yet.</div>`;
+    return html`${this._renderFindingsElsewhere()}${bar}${list}${this._renderSuggested()}${this._renderAdd()}${this._renderLanguageList()}`;
   }
 
   /** A resource by its name, read-only; clicked, it shows the IRIs of its row (`key`). */
@@ -2655,10 +4205,43 @@ export class PropertyPanel extends LitElement {
   }
 
   /**
+   * The folds that are open — *Names by presentation*, *Pictures by presentation*,
+   * *Suggested for ‹type›*: closed at first, each kept as it is left while the app
+   * is open — so it stays open from one element to the next — and closed again
+   * after a reload.
+   */
+  @state() private _openFolds: ReadonlySet<PanelFold> = new Set();
+
+  /**
+   * A fold: its title, a note of what it holds — how many of its rows are set,
+   * how many it suggests — so what is folded away is not missed, and, opened,
+   * its rows.
+   */
+  private _renderFold(fold: PanelFold, title: string, hint: string, note: string, body: unknown) {
+    return html`<details
+      class="presentation-fold"
+      data-fold=${fold}
+      ?open=${this._openFolds.has(fold)}
+      @toggle=${(e: Event) => {
+        const open = (e.target as HTMLDetailsElement).open;
+        if (open === this._openFolds.has(fold)) return;
+        const next = new Set(this._openFolds);
+        if (open) next.add(fold);
+        else next.delete(fold);
+        this._openFolds = next;
+      }}
+    >
+      <summary title=${hint}><span class="fold-title">${title}</span> <span class="muted fold-count">${note}</span></summary>
+      ${body}
+    </details>`;
+  }
+
+  /**
    * *Names by presentation*: what an element or a relationship is called for
    * each presentation context (core 0.5.0's SKOS-XL names), each typed in its
    * own field — empty, it is called by its own name there; the context chosen
-   * now marked. A change is `context-name-change`, for the host to write.
+   * now marked. Folded, closed at first ({@link _renderFold}). A change is
+   * `context-name-change`, for the host to write.
    */
   private _renderContextNames() {
     const kind = this.heading?.kind;
@@ -2669,9 +4252,9 @@ export class PropertyPanel extends LitElement {
     const iri = this.selectedIri;
     const names = contextNamesOf(this.rdfStore, iri);
     const nameFor = (context: string) => (names.find((n) => n.context === context && n.language === 'en') ?? names.find((n) => n.context === context))?.name ?? '';
+    const named = contexts.filter((context) => nameFor(context.iri) !== '').length;
     return html`<li class="property-row wide context-names">
-      <div class="property-label"><span class="field-name" title="What it is called for each audience">Names by presentation</span></div>
-      <ul class="context-name-list">
+      ${this._renderFold('names', 'Names by presentation', 'What it is called for each audience', `${named} of ${contexts.length} set`, html`<ul class="context-name-list">
         ${contexts.map(
           (context) => html`<li class="context-name" data-context=${context.iri} data-active=${context.iri === this.activeContextIri ? 'true' : nothing}>
             <span class="context-label">${context.label}${context.iri === this.activeContextIri ? html` <span class="muted">(chosen)</span>` : nothing}</span>
@@ -2691,22 +4274,29 @@ export class PropertyPanel extends LitElement {
             />
           </li>`,
         )}
-      </ul>
+      </ul>`)}
     </li>`;
   }
 
+  /** Whether the element shown has *Pictures by presentation*: an element, with presentations loaded. */
+  private _hasContextPictures(): boolean {
+    return this.heading?.kind === 'Element' && !this.heading.figure && (this.presentationContexts ?? []).length > 0 && !!this.rdfStore && !!this.selectedIri;
+  }
+
   /**
-   * *Pictures by presentation*: an element's own picture for every presentation
-   * (`arch:prefVisNotation`) and one for each (`arch:altVisNotation`, core
-   * 0.5.0), each an address typed or a picture file kept in the model —
-   * empty, none. Drawn where a placement of it is drawn as its icon. A change
-   * is `context-picture-change`, for the host to write.
+   * *Pictures by presentation*, at the foot of the Image tab: an element's own
+   * picture for every presentation (`arch:prefVisNotation`) and one for each
+   * (`arch:altVisNotation`, core 0.5.0), each an address typed or a picture
+   * file kept in the model — empty, none. It is the element's, in every view;
+   * the Image tab's other fields are its placement's. Drawn where a placement
+   * of it is drawn as its icon. Folded, closed at first ({@link _renderFold}).
+   * A change is `context-picture-change`, for the host to write.
    */
   private _renderContextPictures() {
+    if (!this._hasContextPictures()) return nothing;
     const contexts = this.presentationContexts ?? [];
-    if (this.heading?.kind !== 'Element' || contexts.length === 0 || !this.rdfStore || !this.selectedIri) return nothing;
     const iri = this.selectedIri;
-    const pictures = picturesOf(this.rdfStore, iri);
+    const pictures = picturesOf(this.rdfStore!, iri);
     const send = (context: string | null, url: string | null) =>
       this.dispatchEvent(
         new CustomEvent<ContextPictureChangeDetail>('context-picture-change', { detail: { elementIri: iri, context, url }, bubbles: true, composed: true }),
@@ -2727,10 +4317,10 @@ export class PropertyPanel extends LitElement {
             @change=${(e: Event) => {
               const typed = (e.target as HTMLInputElement).value.trim();
               if (typed && !imageUri(typed)) {
-                this._imageError = 'An https:// address, or a data:image/… URI.';
+                this._pictureError = 'An https:// address, or a data:image/… URI.';
                 return;
               }
-              this._imageError = '';
+              this._pictureError = '';
               send(context, typed || null);
             }}
           />
@@ -2739,21 +4329,29 @@ export class PropertyPanel extends LitElement {
             Choose file…
           </button>
           <input class="context-picture-file" type="file" accept="image/*" hidden
-            @change=${(e: Event) => this._keepPictureFile(e.target as HTMLInputElement, current, (uri) => send(context, uri))} />
+            @change=${(e: Event) => this._keepPictureFile(e.target as HTMLInputElement, current, (uri) => send(context, uri), 'pictures')} />
         </span>
       </li>`;
     };
-    return html`<li class="property-row wide context-pictures">
-      <div class="property-label"><span class="field-name" title="Its own picture for each audience">Pictures by presentation</span></div>
-      <ul class="context-name-list">
-        ${row(null, 'Every presentation')} ${contexts.map((context) => row(context.iri, context.label))}
-      </ul>
-      ${this._imageError ? html`<div class="image-error" role="alert">${this._imageError}</div>` : nothing}
-    </li>`;
+    const given = [null, ...contexts.map((context) => context.iri)].filter((context) => pictures.some((p) => (p.context ?? null) === context)).length;
+    return html`<div class="context-pictures">
+      ${this._renderFold(
+        'pictures',
+        'Pictures by presentation',
+        "Its element's own picture for each audience, in every view",
+        `${given} of ${contexts.length + 1} set`,
+        html`<ul class="context-name-list">
+            ${row(null, 'Every presentation')} ${contexts.map((context) => row(context.iri, context.label))}
+          </ul>
+          ${this._pictureError ? html`<div class="image-error" role="alert">${this._pictureError}</div>` : nothing}`,
+      )}
+    </div>`;
   }
 
   /** What was typed as a picture's address and is not one: said under the field, nothing written. */
   @state() private _imageError = '';
+  /** The same, for *Pictures by presentation*, under its own fields. */
+  @state() private _pictureError = '';
 
   /**
    * The scope the Appearance, Figure and Image tabs share — they write the same
@@ -2799,33 +4397,43 @@ export class PropertyPanel extends LitElement {
   /**
    * A picture file chosen with "Choose file…": kept in the model as a
    * `data:` URI — an image, no larger than {@link KEPT_PICTURE_LIMIT} — or
-   * refused, the tab saying why.
+   * refused, said under the fields it was chosen from: the Image tab's own, or
+   * *Pictures by presentation*'s (`where`).
    */
-  private _keepPictureFile(input: HTMLInputElement, current: string | undefined, give: (uri: string) => void): void {
+  private _keepPictureFile(
+    input: HTMLInputElement,
+    current: string | undefined,
+    give: (uri: string) => void,
+    where: 'image' | 'pictures' = 'image',
+  ): void {
+    const say = (message: string) => {
+      if (where === 'pictures') this._pictureError = message;
+      else this._imageError = message;
+    };
     const file = input.files?.[0];
     // Cleared, so choosing the same file again is a change.
     input.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      this._imageError = `${file.name} is not a picture.`;
+      say(`${file.name} is not a picture.`);
       return;
     }
     if (file.size > KEPT_PICTURE_LIMIT) {
-      this._imageError = `${file.name} is over ${KEPT_PICTURE_LIMIT / 1024} KB, too large to keep in the model: put it where it can be linked, and type its address.`;
+      say(`${file.name} is over ${KEPT_PICTURE_LIMIT / 1024} KB, too large to keep in the model: put it where it can be linked, and type its address.`);
       return;
     }
     const reader = new FileReader();
     reader.onload = () => {
       const uri = imageUri(typeof reader.result === 'string' ? reader.result : undefined);
       if (!uri) {
-        this._imageError = `${file.name} could not be read as a picture.`;
+        say(`${file.name} could not be read as a picture.`);
         return;
       }
-      this._imageError = '';
+      say('');
       if (uri !== current) give(uri);
     };
     reader.onerror = () => {
-      this._imageError = `${file.name} could not be read.`;
+      say(`${file.name} could not be read.`);
     };
     reader.readAsDataURL(file);
   }
@@ -3048,7 +4656,7 @@ export class PropertyPanel extends LitElement {
           <button class="field-name" title="Show the IRI" aria-expanded=${shown ? 'true' : 'false'} @click=${() => this._toggleIris(ID_ROW)}>ID</button>
         </div>
         ${this._renderNamed(ID_ROW, localName(this.selectedIri))}
-        ${shown ? html`<dl class="iris"><dt>IRI</dt><dd>${this.selectedIri}</dd></dl>` : nothing}
+        ${shown ? html`<dl class="iris"><dt>IRI</dt><dd>${iriLink(this.selectedIri)}</dd></dl>` : nothing}
       </li>
     `;
   }
@@ -3090,84 +4698,788 @@ export class PropertyPanel extends LitElement {
     if (entry.predicate === RDF_TYPE && this.typeChoices && this.typeChoices.length > 0 && entry.value === this.heading?.typeIri) {
       return this._renderTypeChoice(entry, this.typeChoices);
     }
-
-    // A value from the shape's list (`sh:in`).
-    if (entry.choices && !entry.readonly) {
-      const listed = entry.choices.some((c) => c.value === entry.value);
-      return html`
-        <li class=${rowClass}>
-          ${this._renderLabel(entry)}
-          <select
-            class="property-value choice"
-            @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLSelectElement).value)}
-          >
-            ${listed ? nothing : html`<option value=${entry.value} selected>${entry.valueLabel ?? entry.value}</option>`}
-            ${entry.choices.map((c) => html`<option value=${c.value} ?selected=${c.value === entry.value}>${c.label}</option>`)}
-          </select>
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
-    // A link to another resource, read-only: its name.
-    if (entry.isIri && entry.readonly) {
-      return html`
-        <li class=${rowClass}>
-          ${this._renderLabel(entry)}
-          ${this._renderNamed(rowKey(entry), entry.valueLabel ?? entry.value)}
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
-    // A boolean: ticked or not, saved as true/false.
-    if (entry.datatype === XSD_BOOLEAN && !entry.readonly) {
-      return html`
-        <li class=${rowClass}>
-          ${this._renderLabel(entry)}
-          <input
-            class="property-value"
-            type="checkbox"
-            .checked=${live(entry.value === 'true' || entry.value === '1')}
-            @change=${(e: Event) => this._onPropertyChange(entry, String((e.target as HTMLInputElement).checked))}
-          />
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
-    if (this._isTextArea(entry)) {
-      return html`
-        <li class="${rowClass} wide">
-          ${this._renderLabel(entry)}
-          <textarea
-            class="property-value"
-            .value=${live(entry.value)}
-            placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
-            ?readonly=${entry.readonly}
-            @change=${(e: Event) =>
-              this._onPropertyChange(entry, (e.target as HTMLTextAreaElement).value)}
-          ></textarea>
-          ${this._renderIris(entry)}
-        </li>
-      `;
-    }
-
+    const kind = this._valueKind(entry);
     return html`
-      <li class=${rowClass}>
-        ${this._renderLabel(entry, true)}
-        <input
+      <li class="${rowClass}${kind === 'textarea' ? ' wide' : ''}">
+        ${this._renderLabel(entry, kind === 'field')} ${this._renderValue(entry)} ${this._renderIris(entry)}
+        ${entry.subject ? nothing : this._renderFindings(this._findingsOf(entry.predicate))}
+      </li>
+    `;
+  }
+
+  /** How a row's value is edited: a choice of its listed values, a link by its name, a tick, a text area, or a field. */
+  private _valueKind(entry: PropertyEntry): 'choice' | 'named' | 'boolean' | 'textarea' | 'field' {
+    // A value from the shape's list (`sh:in`).
+    if (entry.choices && !entry.readonly) return 'choice';
+    // A link to another resource, read-only: its name.
+    if (entry.isIri && entry.readonly) return 'named';
+    // A boolean: ticked or not, saved as true/false.
+    if (entry.datatype === XSD_BOOLEAN && !entry.readonly) return 'boolean';
+    if (this._isTextArea(entry)) return 'textarea';
+    return 'field';
+  }
+
+  /** A row's value, edited as its kind says ({@link _valueKind}); a change is `property-change`. */
+  private _renderValue(entry: PropertyEntry) {
+    switch (this._valueKind(entry)) {
+      case 'choice': {
+        const listed = entry.choices!.some((c) => c.value === entry.value);
+        return html`<select
+          class="property-value choice"
+          @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLSelectElement).value)}
+        >
+          ${listed ? nothing : html`<option value=${entry.value} selected>${entry.valueLabel ?? entry.value}</option>`}
+          ${entry.choices!.map((c) => html`<option value=${c.value} ?selected=${c.value === entry.value}>${c.label}</option>`)}
+        </select>`;
+      }
+      case 'named':
+        return this._renderNamed(rowKey(entry), entry.valueLabel ?? entry.value);
+      case 'boolean':
+        return html`<input
+          class="property-value"
+          type="checkbox"
+          .checked=${live(entry.value === 'true' || entry.value === '1')}
+          @change=${(e: Event) => this._onPropertyChange(entry, String((e.target as HTMLInputElement).checked))}
+        />`;
+      case 'textarea':
+        return html`<textarea
+          class="property-value"
+          .value=${live(entry.value)}
+          placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
+          ?readonly=${entry.readonly}
+          @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLTextAreaElement).value)}
+        ></textarea>`;
+      case 'field':
+        return html`<input
           class="property-value ${entry.inherited ? 'inherited' : ''}"
           type=${this._inputType(entry)}
           .value=${live(entry.value)}
           placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
           ?readonly=${entry.readonly}
-          @change=${(e: Event) =>
-            this._onPropertyChange(entry, (e.target as HTMLInputElement).value)}
-        />
-        ${this._renderIris(entry)}
-      </li>
-    `;
+          @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLInputElement).value)}
+        />`;
+    }
+  }
+
+  /**
+   * The Properties tab's list: a row a value — the property's name, its value, edited as its kind says, and at the
+   * end of the row a button that removes it, shown when the row is pointed at or in use — and, for a single value
+   * that may have another, + before it. A property's several values are a group (Req 3.26, DD-52): the name once,
+   * with how many; the values joined by a rule; and *+ Add a value* under them. A single value whose + was clicked is
+   * a group of one, its empty value under it. Each value stays a row of its own (`data-group` places it).
+   */
+  private _renderPropertyList(entries: PropertyEntry[]) {
+    const groups: PropertyEntry[][] = [];
+    for (const entry of entries) {
+      const last = groups.at(-1);
+      if (last && entryKey(last[0]!) === entryKey(entry)) last.push(entry);
+      else groups.push([entry]);
+    }
+    return html`<ul class="property-list compact">
+      ${groups.map((values) => this._renderGroup(values))}
+    </ul>`;
+  }
+
+  /** One property's values: a row, or a group with *+ Add a value* ({@link _renderPropertyList}). */
+  private _renderGroup(values: PropertyEntry[]) {
+    const first = values[0]!;
+    if (values.length === 1 && this._addingValueTo !== entryKey(first)) return this._renderPropertyRow(first, true);
+    const more = this._takesAnotherValue(first, values.length);
+    return html`${values.map((entry, i) =>
+      this._renderPropertyRow(entry, i === 0, {
+        count: values.length,
+        place: i === 0 ? 'first' : i === values.length - 1 && !more ? 'last' : 'middle',
+      }),
+    )}${more ? this._renderAddValueRow(first) : nothing}`;
+  }
+
+  /**
+   * Several selected (Req 3.34): their added properties, each once, in the add-property list's order. One every selected
+   * concept has with the same values is `same`, listed as one concept's would be.
+   */
+  private _sharedProperties(): SharedProperty[] {
+    const signature = (values: PropertyEntry[]) =>
+      values.map((e) => `${e.isIri ? '<' : '"'}${e.language ?? ''}|${e.value}`).sort().join('\n');
+    const found = new Map<string, { first: PropertyEntry; values: PropertyEntry[]; signatures: string[]; each: Set<string> }>();
+    const main = this._entries.filter((e) => e.custom && !e.drawn);
+    for (const entries of [main, ...this._others.map((o) => o.entries)]) {
+      const groups = new Map<string, PropertyEntry[]>();
+      // The dates la-gram keeps are each one's own: not made the same.
+      for (const e of entries) if (!KEPT_DATES.has(e.predicate)) groups.set(entryKey(e), [...(groups.get(entryKey(e)) ?? []), e]);
+      for (const [key, values] of groups) {
+        const known = found.get(key) ?? { first: values[0]!, values, signatures: [], each: new Set<string>() };
+        found.set(key, known);
+        known.signatures.push(signature(values));
+        for (const v of values) known.each.add(signature([v]));
+      }
+    }
+    const n = this.selectedIris.length;
+    const shown = (e: PropertyEntry) => ({ iri: e.predicate, curie: this._curieOf(e.predicate), label: e.label });
+    return [...found]
+      .map(([key, k]) => ({
+        key,
+        first: k.first,
+        values: k.values,
+        holders: k.signatures.length,
+        distinct: k.each.size,
+        same: k.signatures.length === n && k.signatures.every((sig) => sig === k.signatures[0]),
+      }))
+      .sort((a, b) => compareProperties(shown(a.first), shown(b.first)) || a.key.localeCompare(b.key));
+  }
+
+  /**
+   * Several selected (Req 3.34): what is said of them, a change applying to each; the properties — one they all have
+   * alike, as one concept's; one that differs, or that only some have, as a row whose value replaces it on all — the
+   * filter, *Show IRIs* and *+ Add property*.
+   */
+  private _renderSharedTab() {
+    const n = this.selectedIris.length;
+    const all = this._sharedProperties();
+    const entries = [...this._entries.filter((e) => e.custom && !e.drawn), ...this._others.flatMap((o) => o.entries)];
+    const kept = new Set(this._filtered(entries).map(entryKey));
+    const listed = all.filter((p) => kept.has(p.key));
+    const filtering = this._filterWords().length > 0;
+    return html`<div class="shared-note">Properties of the ${n} selected: a change applies to every one of them.</div>
+      ${all.length > 0 ? this._renderListBar(all.length, listed.length) : nothing}
+      ${listed.length > 0
+        ? html`<ul class="property-list compact">
+            ${listed.map((p) => (p.same ? this._renderGroup(p.values) : this._renderDifferingRow(p, n)))}
+          </ul>`
+        : html`<div class="muted no-properties">
+            ${filtering && all.length > 0 ? `No property matches “${this._filter.trim()}”.` : 'None of them has a property yet.'}
+          </div>`}
+      ${this._renderAdd()}${this._renderLanguageList()}`;
+  }
+
+  /**
+   * A property whose values differ among those selected, or that only some have (Req 3.34): its name, how many have
+   * it, and an empty value — a choice of its values when it has them — whose value replaces it on every one; its bin
+   * takes it from every one.
+   */
+  private _renderDifferingRow(p: SharedProperty, n: number) {
+    const entry = p.first;
+    const note = p.holders < n ? `on ${p.holders} of ${n}` : `${p.distinct} different values`;
+    const choices = entry.customName === undefined ? this._addChoices(entry.predicate) : undefined;
+    const set = (value: string) => {
+      if (value.trim() === '') return;
+      const chosen = choices?.find((c) => c.value === value);
+      this._setOnEach(entry, value, chosen?.isIri);
+    };
+    const title = `A value here replaces ${entry.label} on every one of the ${n} selected`;
+    const control = choices
+      ? html`<select class="property-value differing-value" aria-label=${`${entry.label}, on every one`} title=${title}
+          @change=${(e: Event) => set((e.target as HTMLSelectElement).value)}>
+          <option value="" selected>Differs: ${note}</option>
+          ${choices.map((c) => html`<option value=${c.value}>${c.label}</option>`)}
+        </select>`
+      : html`<input
+          class="property-value differing-value"
+          type=${this._inputType({ datatype: this._datatypeOf(entry.predicate) })}
+          placeholder=${`Differs: ${note}`}
+          aria-label=${`${entry.label}, on every one`}
+          title=${title}
+          @change=${(e: Event) => set((e.target as HTMLInputElement).value)}
+        />`;
+    return html`<li class="property-row compact-row differing-row" data-kind="field" data-predicate=${entry.predicate} data-key=${p.key}>
+      ${this._renderLabel(entry, false, false, 1, this._listIris ? this._curieOf(entry.predicate) : undefined)}
+      <div class="compact-value">${control}</div>
+      <div class="compact-actions">
+        <button
+          class="remove"
+          title=${`Remove ${entry.label} from every one`}
+          aria-label=${`Remove ${entry.label} from the ${n} selected`}
+          @click=${() => this._removeFromEach(entry)}
+        >
+          ${BIN_GLYPH}
+        </button>
+      </div>
+      ${this._renderIris(entry)}
+    </li>`;
+  }
+
+  /** `property-set` (Req 3.34): the property's values on each selected replaced by `value`, as the add row writes it. */
+  private _setOnEach(entry: PropertyEntry, value: string, isIri?: boolean): void {
+    const datatype = this._datatypeOf(entry.predicate);
+    const language = !isIri && this._languageApplies(entry.predicate) ? this._defaultLanguage(entry.predicate) : '';
+    this._emit<PropertySetDetail>('property-set', {
+      elementIri: this.selectedIri,
+      elementIris: [...this.selectedIris],
+      predicate: entry.predicate,
+      value,
+      ...(entry.customName !== undefined
+        ? { customName: entry.customName }
+        : isIri
+          ? { isIri: true }
+          : datatype && datatype !== RDF_LANG_STRING
+            ? { datatype }
+            : language
+              ? { language }
+              : {}),
+    });
+  }
+
+  /** `property-remove` with `all` (Req 3.34): every value of the property taken from each selected. */
+  private _removeFromEach(entry: PropertyEntry): void {
+    this._emit<PropertyChangeDetail>('property-remove', {
+      elementIri: this.selectedIri,
+      predicate: entry.predicate,
+      value: '',
+      all: true,
+      ...(entry.customName !== undefined ? { customName: entry.customName } : {}),
+    });
+  }
+
+  /**
+   * One value of the Properties tab's list; `first`, the first of its property's values, which names it; `group`, of
+   * several values: how many, and where this one is among them.
+   */
+  private _renderPropertyRow(entry: PropertyEntry, first: boolean, group?: { count: number; place: 'first' | 'middle' | 'last' }) {
+    const kind = this._valueKind(entry);
+    const language =
+      kind === 'field' && entry.language && entry.language !== NAMES_LANGUAGE
+        ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
+        : nothing;
+    return html`<li
+      class="property-row compact-row"
+      data-kind=${kind}
+      data-predicate=${entry.predicate}
+      data-key=${entryKey(entry)}
+      data-group=${group?.place ?? nothing}
+    >
+      ${first
+        ? this._renderLabel(entry, kind === 'field', false, group?.count, this._listIris ? this._curieOf(entry.predicate) : undefined)
+        : html`<div class="property-label-continued" title=${`Another value of ${entry.label}`}>${language}</div>`}
+      <div class="compact-value">${this._renderValue(entry)}</div>
+      <div class="compact-actions">
+        ${!group && this._takesAnotherValue(entry, 1)
+          ? html`<button
+              type="button"
+              class="add-another"
+              title="Add a value"
+              aria-label=${`Add a value of ${entry.label}`}
+              @click=${() => this._startAddingValue(entryKey(entry))}
+            >
+              +
+            </button>`
+          : nothing}
+        ${this._renderRemove(entry, true)}
+      </div>
+      ${this._renderIris(entry)}
+      ${entry.pair
+        ? this._renderFindings(this._pairFindings(entry.pair))
+        : first && entry.customName === undefined
+          ? this._renderFindings(this._findingsOf(entry.predicate))
+          : nothing}
+    </li>`;
+  }
+
+  /**
+   * Whether a property with `count` values may be given another: not when its shape allows no more (`sh:maxCount`),
+   * not a boolean — true or false, one or the other — and not the dates la-gram keeps.
+   */
+  private _takesAnotherValue(entry: PropertyEntry, count: number): boolean {
+    if (entry.maxCount !== undefined && count >= entry.maxCount) return false;
+    return this._valueKind(entry) !== 'boolean' && !KEPT_DATES.has(entry.predicate);
+  }
+
+  /**
+   * Under a property's values, *+ Add a value*: clicked, the add row for the property in its place — its value, as the
+   * add row's is (what others of the type have proposed among it), *Add* and ×. *Add*, or Enter in the value, adds
+   * it; Esc or × leaves it.
+   */
+  private _renderAddValueRow(first: PropertyEntry) {
+    // Its property's key: a custom property's name, too.
+    const predicate = entryKey(first);
+    const adding = this._addingValueTo === predicate;
+    return html`<li
+      class="compact-row add-value-row"
+      data-group="last"
+      data-predicate=${first.predicate}
+      data-key=${predicate}
+      @keydown=${(e: KeyboardEvent) => {
+        // A picker's open list takes Esc first.
+        if (adding && e.key === 'Escape') this._stopAddingValue(predicate);
+      }}
+    >
+      <div class="property-label-continued"></div>
+      <div class="compact-value">
+        ${adding
+          ? this._renderNewValue(predicate, `Another value of ${first.label}`)
+          : html`<button type="button" class="add-value" @click=${() => this._startAddingValue(predicate)}>+ Add a value</button>`}
+      </div>
+      ${adding
+        ? html`<span class="add-actions">
+            <button type="button" class="add" @click=${() => this._add()}>Add</button>
+            <button
+              type="button"
+              class="cancel-add"
+              title="Cancel (Esc)"
+              aria-label=${`Cancel adding a value of ${first.label}`}
+              @click=${() => this._stopAddingValue(predicate)}
+            >
+              ×
+            </button>
+          </span>`
+        : html`<div class="compact-actions"></div>`}
+    </li>`;
+  }
+
+  /** Open the row that adds another value of a property, its value in focus — a picker of what others have lists it at once. */
+  private _startAddingValue(predicate: string): void {
+    // One row that adds at a time: they share the value.
+    this._adding = false;
+    this._pickedPredicate = '';
+    this._newValue = '';
+    this._newLanguage = this._defaultLanguage(predicate);
+    this._addingValueTo = predicate;
+    void this.updateComplete.then(() => this._addValueRow(predicate)?.querySelector<HTMLElement>('.new-value')?.focus());
+  }
+
+  /**
+   * Close it, focus back on its *+ Add a value* — or, a single value again, on its + — once the key that closed it is
+   * done, as {@link _stopAdding} says.
+   */
+  private _stopAddingValue(predicate: string): void {
+    this._addingValueTo = '';
+    this._newValue = '';
+    setTimeout(() => {
+      void this.updateComplete.then(() => {
+        const row = [...this.renderRoot.querySelectorAll<HTMLElement>('.property-row')].find((r) => r.dataset.key === predicate);
+        (this._addValueRow(predicate)?.querySelector<HTMLElement>('.add-value') ?? row?.querySelector<HTMLElement>('.add-another'))?.focus();
+      });
+    }, 0);
+  }
+
+  private _addValueRow(predicate: string): HTMLElement | undefined {
+    return [...this.renderRoot.querySelectorAll<HTMLElement>('.add-value-row')].find((row) => row.dataset.key === predicate);
+  }
+
+  /**
+   * The catalog's suggestions for the selected concept, all of them: those kept for its types, else asked for and kept
+   * ({@link _suggestionsByType}).
+   */
+  private _allSuggestions(): PropertySuggestion[] {
+    if (!this.selectedIri || !this.catalog) return [];
+    if (this._suggestions) return this._suggestions;
+    const kept = this._suggestionsByType;
+    const byType =
+      kept && kept.catalog === this.catalog && kept.store === this.rdfStore && kept.shapes === this.shapesGraph
+        ? kept.byType
+        : (this._suggestionsByType = { catalog: this.catalog, store: this.rdfStore, shapes: this.shapesGraph, byType: new Map() }).byType;
+    // By its types as read, in order — the first names the group (*For ‹type›*); without one, by the concept.
+    const types = (this._entries ?? []).filter((e) => e.predicate === RDF_TYPE && !e.subject).map((e) => e.value);
+    const key = types.length > 0 ? types.join(' ') : `\u0000${this.selectedIri}`;
+    let found = byType.get(key);
+    if (!found) {
+      found = this.catalog.suggest(this.selectedIri);
+      byType.set(key, found);
+    }
+    return (this._suggestions = found);
+  }
+
+  /** A type's property shapes ({@link _shapesByType}). */
+  private _shapesFor(shapesGraph: Quad[], typeIri: string): ShaclPropertyShape[] {
+    if (!this._shapesByType || this._shapesByType.from !== shapesGraph) this._shapesByType = { from: shapesGraph, byType: new Map() };
+    let shapes = this._shapesByType.byType.get(typeIri);
+    if (!shapes) {
+      shapes = extractShaclShapes(shapesGraph, typeIri);
+      this._shapesByType.byType.set(typeIri, shapes);
+    }
+    return shapes;
+  }
+
+  /**
+   * The values the model's other concepts of the type have for a property (the kernel's KD-9), less those the
+   * concept has: proposed for its value.
+   */
+  private _proposals(predicate: string): ProposedValue[] {
+    const values = this._allSuggestions().find((s) => suggestionKey(s) === predicate)?.values ?? [];
+    const own = this._entries.filter((e) => entryKey(e) === predicate);
+    return values.filter(
+      (p) => !own.some((e) => e.value === p.value && (p.isIri ? e.isIri : !e.isIri && (e.language ?? '') === (p.language ?? ''))),
+    );
+  }
+
+  /** The value proposed that a picker's entry stands for ({@link proposalKey}). */
+  private _proposalFor(predicate: string, key: string): ProposedValue | undefined {
+    return this._proposals(predicate).find((p) => proposalKey(p) === key);
+  }
+
+  /** How many of the type have a value, as a picker's entry says it (`on 3 of 4`); over the model, how many (`on 1`). */
+  private _proposalNote(predicate: string, p: ProposedValue): string {
+    const of = this._allSuggestions().find((s) => suggestionKey(s) === predicate)?.usage?.of;
+    return of ? `on ${p.count} of ${of}` : `on ${p.count}`;
+  }
+
+  /**
+   * The heading values proposed are under: *Used for ‹type›*, or — a property from outside no concept of the type has,
+   * its values the model's (the kernel's KD-13) — *Used in this model*.
+   */
+  private _proposalGroup(predicate: string): string {
+    const suggestion = this._allSuggestions().find((s) => suggestionKey(s) === predicate);
+    if (suggestion?.valuesInModel) return 'Used in this model';
+    // Counted over its parent type, when broader (a Microservice's, over the Application Components: the kernel's KD-14).
+    return `Used for ${suggestion?.usage?.over ?? (this.heading?.typeLabel || 'this type')}`;
+  }
+
+  /** Text values proposed, as a picker's entries: the most used first, each with how many have it, its language named. */
+  private _proposedOptions(predicate: string): NamedOption[] {
+    const groupLabel = this._proposalGroup(predicate);
+    return this._proposals(predicate)
+      .filter((p) => !p.isIri)
+      .map((p) => ({
+        iri: proposalKey(p),
+        label: p.value,
+        text: true,
+        groupLabel,
+        note: this._proposalNote(predicate, p),
+        ...(p.language && p.language !== NAMES_LANGUAGE ? { detail: languageName(p.language) } : {}),
+      }));
+  }
+
+  /** A link's value, picked from the model's concepts: those others of the type link to first, the most used first. */
+  private _linkOptions(predicate: string): NamedOption[] {
+    const concepts = (this.concepts?.() ?? []).filter((c) => c.iri !== this.selectedIri);
+    const proposed = this._proposals(predicate).filter((p) => p.isIri && p.value !== this.selectedIri);
+    if (proposed.length === 0) return concepts;
+    const groupLabel = this._proposalGroup(predicate);
+    const byIri = new Map(concepts.map((c) => [c.iri, c]));
+    const listed = new Set(proposed.map((p) => p.value));
+    return [
+      ...proposed.map((p) => ({
+        ...(byIri.get(p.value) ?? { iri: p.value, label: choiceLabel(p.value, true, this.nameOf) }),
+        groupLabel,
+        note: this._proposalNote(predicate, p),
+      })),
+      ...concepts.filter((c) => !listed.has(c.iri)),
+    ];
+  }
+
+  /**
+   * An empty value of `predicate`, as the property takes one, adding what is chosen or typed (`add`): a choice of its
+   * shape's values, or true and false; a link, searched for in the model, what others of the type link to first; text
+   * — with what others of the type have, to pick from (Req 3.25, DD-51) — a number or a date, by its datatype
+   * (Req 3.27). `label` names it; `cls`, where it is.
+   */
+  private _renderValueControl(
+    predicate: string,
+    label: string,
+    cls: string,
+    add: (value: string, link?: NamedOption, proposal?: ProposedValue) => void,
+    // With a language beside it: leaving the value for the language adds nothing yet — its group adds on leaving.
+    grouped = false,
+  ) {
+    const choices = this._addChoices(predicate);
+    if (choices) {
+      return html`<select class="property-value ${cls}" aria-label=${label} @change=${(e: Event) => add((e.target as HTMLSelectElement).value)}>
+        <option value="" selected>Choose…</option>
+        ${choices.map((c) => html`<option value=${c.value}>${c.label}</option>`)}
+      </select>`;
+    }
+    if (this._takesLinks(predicate)) {
+      return html`<named-picker
+        class="${cls} link-value"
+        label=${label}
+        group-filter
+        placeholder="Search the model, or type an address or text"
+        iris="toggle"
+        limit="100"
+        .options=${() => this._linkOptions(predicate)}
+        .typed=${typedValue}
+        @named-picked=${(e: CustomEvent<NamedOption>) => {
+          e.stopPropagation();
+          add(e.detail.iri, e.detail, this._proposalFor(predicate, e.detail.iri));
+        }}
+      ></named-picker>`;
+    }
+    const type = this._inputType({ datatype: this._datatypeOf(predicate) });
+    const proposed = type === 'text' ? this._proposedOptions(predicate) : [];
+    if (proposed.length > 0) {
+      // A value picked, or the text typed — picked as a new value, Enter on the closed list, or the field left.
+      const take = (picker: NamedPicker, option: NamedOption | undefined) => this._takeProposed(predicate, picker, option, add);
+      return html`<named-picker
+        class="${cls} proposed-value"
+        label=${label}
+        placeholder="Type a value, or pick one others have"
+        limit="100"
+        .options=${() => proposed}
+        .typed=${typedText}
+        @named-picked=${(e: CustomEvent<NamedOption>) => {
+          e.stopPropagation();
+          take(e.currentTarget as NamedPicker, e.detail);
+        }}
+        @named-submit=${(e: Event) => take(e.currentTarget as NamedPicker, (e.currentTarget as NamedPicker).choice)}
+        @focusout=${(e: Event) => {
+          if (!grouped) take(e.currentTarget as NamedPicker, (e.currentTarget as NamedPicker).choice);
+        }}
+      ></named-picker>`;
+    }
+    const commit = (input: HTMLInputElement) => {
+      const value = input.value;
+      if (value.trim() === '') return;
+      input.value = '';
+      add(value);
+    };
+    return html`<input
+      class="property-value ${cls}"
+      aria-label=${label}
+      placeholder="Value"
+      type=${type}
+      @keydown=${(e: KeyboardEvent) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        commit(e.target as HTMLInputElement);
+      }}
+      @change=${(e: Event) => {
+        if (!grouped) commit(e.target as HTMLInputElement);
+      }}
+    />`;
+  }
+
+  /** A value taken from a picker of what others have: the proposal picked, or the text typed; the picker emptied. */
+  private _takeProposed(
+    predicate: string,
+    picker: NamedPicker,
+    option: NamedOption | undefined,
+    add: (value: string, link?: NamedOption, proposal?: ProposedValue) => void,
+  ): void {
+    if (!option || !picker.isConnected) return;
+    const proposal = this._proposalFor(predicate, option.iri);
+    picker.clear();
+    add(proposal?.value ?? option.label, undefined, proposal);
+  }
+
+  /**
+   * *Suggested for ‹type›*: the properties the concept has no value of yet, of those its metamodel declares for its
+   * type and those the model's other concepts of its type have (the kernel's KD-9). The required come first, then the
+   * type's, then the most used.
+   */
+  private _suggested(): PropertySuggestion[] {
+    // Switched off (Req 3.35): nothing to count, so nothing is asked of the catalog at a selection.
+    if (this.suggestions === false) return [];
+    const rank = (s: PropertySuggestion) => (s.required ? 0 : s.group === 'type' ? 1 : 2);
+    return this._notPresent()
+      .filter((s) => s.group === 'type' || s.usage !== undefined || (this._suggestOutside && s.outside))
+      .sort((a, b) => rank(a) - rank(b) || (b.usage?.count ?? 0) - (a.usage?.count ?? 0) || a.label.localeCompare(b.label));
+  }
+
+  /** The catalog's suggestions the concept has no value of. */
+  private _notPresent(): PropertySuggestion[] {
+    const present = new Set(this._entries.map(entryKey));
+    return this._allSuggestions().filter((s) => !present.has(suggestionKey(s)));
+  }
+
+  /**
+   * What the model uses from vocabularies not loaded and no other concept of the type has (the kernel's KD-13): in the
+   * fold for every type unless the switch above the rows leaves it out.
+   */
+  private _outsideElsewhere(): PropertySuggestion[] {
+    return this._notPresent().filter((s) => s.outside && s.usage === undefined && s.group !== 'type');
+  }
+
+  /** The switch: list them, or not; remembered per browser. */
+  private _setSuggestOutside(on: boolean): void {
+    this._suggestOutside = on;
+    try {
+      globalThis.localStorage?.setItem(OUTSIDE_KEY, String(on));
+    } catch {
+      /* not remembered: fine */
+    }
+  }
+
+  /**
+   * The fold under the list: a row a suggestion, on the list's columns — the name greyed; how many of the type have
+   * it, shown when the row is pointed at or in use, or its name clicked, which shows its IRI too; an empty value; and
+   * *Add*, shown as a row's bin is. A value typed (Enter, *Add*, or leaving the field) or chosen adds it, and it moves
+   * up into the list.
+   */
+  private _renderSuggested() {
+    // Several selected: what to suggest is each one's (Req 3.34). Switched off (Req 3.35): nothing.
+    if (this._multiple() || this.suggestions === false) return nothing;
+    const suggested = this._suggested().filter((s) => this._suggestionMatches(s));
+    const elsewhere = this._outsideElsewhere().length;
+    // Shown while the switch has something to list, so that it can be turned on again here.
+    if (suggested.length === 0 && elsewhere === 0) return nothing;
+    const type = this.heading?.typeLabel || 'this type';
+    return html`<div class="suggested">
+      ${this._renderFold(
+        'suggested',
+        `Suggested for ${type}`,
+        `What the metamodel declares for ${type}, what others of its type in this model have, and what the model uses from vocabularies that are not loaded`,
+        `${suggested.length} ${suggested.length === 1 ? 'property' : 'properties'}`,
+        html`${elsewhere > 0
+            ? html`<label
+                class="suggest-outside"
+                title=${`Properties from vocabularies that are not loaded, which concepts of other types in this model have. Off: what the metamodel declares for ${type}, and what others of its type have.`}
+                ><input
+                  type="checkbox"
+                  .checked=${this._suggestOutside}
+                  @change=${(e: Event) => this._setSuggestOutside((e.target as HTMLInputElement).checked)}
+                />From vocabularies not loaded, used on other types (${elsewhere})</label
+              >`
+            : nothing}
+          ${suggested.length > 0
+            ? // Keyed: a row's value field is its property's, not reused for the next one once a value moves up.
+              html`<ul class="property-list compact suggested-list">
+                ${repeat(suggested, suggestionKey, (s) => this._renderSuggestedRow(s, type))}
+              </ul>`
+            : nothing}`,
+      )}
+    </div>`;
+  }
+
+  private _renderSuggestedRow(s: PropertySuggestion, type: string) {
+    const title = [`${s.label} — ${s.curie}`, suggestionSentence(s, type), s.description].filter(Boolean).join('\n\n');
+    const key = `suggested ${suggestionKey(s)}`;
+    const shown = this._irisShown(key);
+    // Not a `property-row`: a value not filled in yet, which nothing reading the list's rows should count.
+    const label = html`<div class="property-label" title=${title}>
+      <button class="field-name suggested-name" aria-expanded=${shown ? 'true' : 'false'} @click=${() => this._toggleIris(key)}>${s.label}</button>${s.required
+        ? html`<span class="required">*</span>`
+        : nothing}
+      ${s.usage
+        ? html`<span class="usage">on ${s.usage.count} of ${s.usage.of}</span>`
+        : s.outside
+          ? html`<span class="usage">on other types</span>`
+          : nothing}
+    </div>`;
+    return html`<li class="compact-row suggested-row ${shown ? 'shown' : ''}" data-predicate=${s.iri} data-key=${suggestionKey(s)}>
+      ${this._listIris ? html`<div class="label-cell">${label}<div class="curie" title=${s.iri}>${s.curie}</div></div>` : label}
+      <div class="compact-value">${this._renderSuggestedValue(s)}</div>
+      <span class="add-actions">
+        <button
+          type="button"
+          class="add add-suggested"
+          aria-label=${`Add ${s.label}`}
+          @click=${(e: Event) => this._addSuggestedFrom(e.currentTarget as HTMLElement, suggestionKey(s))}
+        >
+          Add
+        </button>
+      </span>
+      ${shown
+        ? html`<dl class="iris">
+            <dt>Property IRI</dt>
+            <dd>${iriLink(s.iri)}</dd>
+            ${s.customName !== undefined ? html`<dt>Custom property</dt><dd>${s.customName}</dd>` : nothing}
+          </dl>`
+        : nothing}
+    </li>`;
+  }
+
+  /**
+   * A suggestion's empty value, as the add row's would be for the property ({@link _renderValueControl}); text, with its
+   * language beside it, as the add row's (Req 3.33). Focus leaving the two adds what is typed, as leaving the value would
+   * alone.
+   */
+  private _renderSuggestedValue(s: PropertySuggestion) {
+    const key = suggestionKey(s);
+    const withLanguage = this._languageApplies(key);
+    const control = this._renderValueControl(
+      key,
+      `Value of ${s.label}`,
+      'suggested-value',
+      (value, link, proposal) => this._addSuggested(key, value, link, proposal),
+      withLanguage,
+    );
+    if (!withLanguage) return control;
+    return html`<div
+      class="value-language"
+      @focusout=${(e: FocusEvent) => {
+        const group = e.currentTarget as HTMLElement;
+        if (e.relatedTarget instanceof Node && group.contains(e.relatedTarget)) return;
+        this._addSuggestedOnLeave(group, key);
+      }}
+    >
+      ${control}<input
+        class="suggested-language"
+        list="value-languages"
+        pattern=${LANGUAGE_PATTERN}
+        placeholder="Language"
+        title="The value's language, as a tag: en, de, de-CH. Empty: none."
+        aria-label=${`Language of ${s.label}`}
+        autocomplete="off"
+        spellcheck="false"
+        value=${this._defaultLanguage(key)}
+        @keydown=${(e: KeyboardEvent) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          this._addSuggestedFrom(e.target as HTMLElement, key);
+        }}
+      />
+    </div>`;
+  }
+
+  /** Focus left a suggestion's value and language: what is typed or picked there is added; nothing, nothing happens. */
+  private _addSuggestedOnLeave(group: HTMLElement, predicate: string): void {
+    const control = group.querySelector<HTMLElement>('.suggested-value');
+    const typed = control instanceof NamedPicker ? control.choice !== undefined : ((control as HTMLInputElement | null)?.value.trim() ?? '') !== '';
+    if (typed && group.isConnected) this._addSuggestedFrom(group, predicate);
+  }
+
+  /**
+   * The language a suggestion's text is added in (Req 3.33): its row's field — a tag, or `''`, none — when the property
+   * takes one; `undefined` when it takes none; `null` when what is typed is no tag, and the field has the focus.
+   */
+  private _suggestedLanguage(predicate: string): string | undefined | null {
+    if (!this._languageApplies(predicate)) return undefined;
+    const row = [...this.renderRoot.querySelectorAll<HTMLElement>('.suggested-row')].find((r) => r.dataset.key === predicate);
+    const field = row?.querySelector<HTMLInputElement>('.suggested-language');
+    if (!field) return undefined;
+    const tag = field.value.trim();
+    if (tag && !LANGUAGE_TAG.test(tag)) {
+      field.focus();
+      return null;
+    }
+    return tag;
+  }
+
+  /**
+   * *Add* on a suggestion's row: what its value holds, added as Enter adds it — the text typed, a value picked, or the
+   * typed text of a picker; nothing in it, the focus goes there.
+   */
+  private _addSuggestedFrom(button: HTMLElement, predicate: string): void {
+    const control = button.closest('li')?.querySelector<HTMLElement>('.suggested-value');
+    if (!control) return;
+    const add = (value: string, link?: NamedOption, proposal?: ProposedValue) => this._addSuggested(predicate, value, link, proposal);
+    if (control instanceof NamedPicker) {
+      const option = control.choice;
+      if (!option) control.focus();
+      else if (control.classList.contains('link-value')) add(option.iri, option, this._proposalFor(predicate, option.iri));
+      else this._takeProposed(predicate, control, option, add);
+      return;
+    }
+    const field = control as HTMLInputElement | HTMLSelectElement;
+    const value = field.value;
+    if (value.trim() === '') {
+      field.focus();
+      return;
+    }
+    field.value = '';
+    add(value);
+  }
+
+  /**
+   * Add a suggestion's value; focus goes on to the suggestion that takes its place, once the property has moved up
+   * into the list — or, none left, to *+ Add property*.
+   */
+  private _addSuggested(predicate: string, value: string, link?: NamedOption, proposal?: ProposedValue): void {
+    if (value === '') return;
+    // Text typed takes its row's language (Req 3.33); a value proposed, its own.
+    const language = proposal || link ? undefined : this._suggestedLanguage(predicate);
+    if (language === null) return;
+    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>('.suggested-row')];
+    const index = Math.max(0, rows.findIndex((row) => row.dataset.key === predicate));
+    this._emitAdd(predicate, value, link, proposal, language);
+    setTimeout(() => {
+      void this.updateComplete.then(() => {
+        const next =
+          this.renderRoot.querySelectorAll<HTMLElement>('.suggested-row .suggested-value')[index] ??
+          this.renderRoot.querySelector<HTMLElement>('.add-property');
+        // A link's value is searched for: its list opens when asked for, not because the last value was added.
+        if (next instanceof NamedPicker) next.focusQuietly();
+        else next?.focus();
+      });
+    }, 0);
   }
 
   override render() {
@@ -3198,7 +5510,8 @@ export class PropertyPanel extends LitElement {
       ...(appearance ? [{ id: 'appearance' as const, title: 'Appearance' }] : []),
       ...(appearance?.label ? [{ id: 'label' as const, title: 'Label' }] : []),
       ...(appearance?.figure ? [{ id: 'figure' as const, title: 'Figure' }] : []),
-      ...(appearance?.image ? [{ id: 'image' as const, title: 'Image' }] : []),
+      // Its placement's picture; and, for an element — picked in the tree too — its own, by presentation.
+      ...(appearance?.image || this._hasContextPictures() ? [{ id: 'image' as const, title: 'Image' }] : []),
     ];
     // A remembered tab this concept does not have (a model has no analysis) falls back.
     const remembered = this._tab ?? 'info';
@@ -3230,8 +5543,9 @@ export class PropertyPanel extends LitElement {
             ? this._renderAppearance(appearance)
             : active === 'figure' && appearance?.figure
               ? this._renderFigureChoices(appearance.figure, appearance.targets.length)
-            : active === 'image' && appearance?.image
-              ? this._renderImage(appearance.image, appearance.targets.length)
+            : active === 'image'
+              ? html`${appearance?.image ? this._renderImage(appearance.image, appearance.targets.length) : nothing}
+                  ${this._renderContextPictures()}`
             : active === 'label' && appearance?.label
               ? this._renderLabelTab(appearance.label, appearance.targets.length)
             : active === 'info' && drawing === 'figure'
@@ -3246,13 +5560,10 @@ export class PropertyPanel extends LitElement {
             ? html`<ul class="property-list">
                 ${this._renderDerivation()} ${this._renderId()} ${leading.map((entry) => this._renderEntry(entry))}
                 ${this._renderReferencedFrom()} ${this.heading?.reference ? this._renderReference(this.heading.reference) : nothing}
-                ${this._renderContextNames()} ${this._renderContextPictures()} ${this._renderProvenance()}
+                ${this._renderContextNames()} ${this._renderProvenance()}
               </ul>`
             : active === 'properties'
-              ? html`${added.length > 0
-                  ? html`<ul class="property-list">${added.map((entry) => this._renderEntry(entry))}</ul>`
-                  : html`<div class="muted">No properties yet — add one below.</div>`}
-                ${this._renderAdd()}`
+              ? this._renderPropertiesTab(added)
               : active === 'analysis'
                 ? this._renderRelationships()
                 : this._renderViews()}

@@ -1,5 +1,79 @@
 # la-gram on @linked-archi/kernel — tasks
 
+## Public npm scope
+
+- [x] Install the same `@linked.archi/kernel` archive as the workspace. Update imports, build
+  matching, typings and dependency metadata so all la-gram entry points resolve it.
+- [x] Prepare `@linked.archi/la-gram-git` for the CLI release. Verify the npm-generated filename
+  through the workflow, container build inputs and bundled CI templates.
+- [ ] Verify the registry package and the protected CLI release after owner review.
+
+The kernel SHA-256 is `67b7f31e12cf31bd5e1ce076722686877ea76507c9873d36ecd4ff36e0f91158`.
+The source and test imports, Vitest, webpack and the API inventory resolve that package. The
+webpack expressions escape the literal dot. The canvas and session update their kernel peer
+dependency and type imports. Rebuilds from `b2a582b` pass 2,205 unit tests, 104 browser and Electron
+checks and the workspace's 56 interoperability cases.
+
+The CLI pack and install jobs, published templates and Dockerfile use the new scope and npm's
+`linked.archi-la-gram-git-0.1.0.tgz` filename. The archive's SHA-256 is
+`6abf62e721bc22b7fc9e33dcba77334e8d52e171e753c872699e4edb5e87fedd`. The installed CLI reports
+version `0.1.0` and checks the smoke and documentation models. The local Linux image builds from
+the archive and passes the version and model checks. The npm dry run and strict docs build pass.
+
+The active branch snapshot on `2c72930` passes typecheck, web, Electron and CLI builds and all
+107 browser and Electron tests. Its initial unit run had three workbench failures. Two also
+occurred in a test of the same snapshot with the previous scope. The focused model-question test
+passed on both scopes. The 46 workbench tests passed on rerun, then the full suite passed all
+2,244 tests with two workers.
+
+On 2026-11-30 the README and [release guide](../../../RELEASING.md#before-the-first-release)
+documented the CLI artifact shared by npm and Docker and the token permissions for the current
+workflow. The live GitHub environment admits the CLI release tags and has one required reviewer
+with self-review enabled. The release-tag ruleset is active. The strict docs build and the
+11 release workflow checks in *pull-deploy.test.ts* pass.
+
+## K02b local 0.1.5 release — 2026-11-27
+
+- [x] Install the workspace's byte-identical `vendor/linked-archi-kernel-0.1.5.tgz` and remove the
+  superseded archives. SHA-256 `56820a90bb081232e7bb59ea289f8c44096749642fadaea2ea6dda9917c3789c`.
+  A clean install of `8a8a2ad` with the release pin resolves one n3 `2.13.12` and one
+  Oxigraph `0.5.11`. The archive carries the candidate's code, assets and fixtures byte for byte.
+- [x] Regenerate the API inventory and check its 60 application module paths against the freeze.
+  The full audit covers 65 paths and 307 named imports with tests and build scripts included.
+- [x] Typecheck, production web/Electron/CLI builds, 2,141 unit and timing tests across 127 files,
+  and 102 browser checks across four suites pass. The browser total includes both Electron checks.
+  The strict MkDocs build passes. The built and independently installed la-gram-git each check
+  both the shop example and CLI smoke model with the expected advisories.
+- [x] All 42 workspace browser checks pass on the matched production builds. The suite compares
+  installed asset bytes and bidirectional RDF edits for ArchiMate 4.0, 3.2 and the Studio extension.
+  The migration's file-level reasons are recorded in [workspace integration changes](workspace-integration-changes.md).
+- [ ] Requalify the registry artifact with the workspace after K02b publication.
+
+## Stage A pre-release recheck (2026-11-27)
+
+- [x] Clean locked install on committed `8a8a2ad` pins the workspace's byte-identical `0.1.5-k02b.3`
+  archive and resolves one n3 `2.13.12` and one Oxigraph `0.5.11`.
+- [x] Typecheck, web/Electron/CLI builds, 2,141 unit and timing tests, and 102 browser tests across
+  four files pass, including the Electron suite. The strict docs build passes. `la-gram-git check`
+  passes on the shop example and the CLI smoke model.
+- [x] The updated workspace passes all 42 interoperability checks against the isolated `8a8a2ad`
+  build. The earlier fresh run on `244ea0d` passed 2,138 tests, 102 browser tests and the same 42
+  workspace handoff checks. These are local candidate results for the owner's review.
+
+## K02b local Stage A candidate — 2026-11-27
+
+- [x] Supply la-gram's asset version, software agent and checkpoint database name at the kernel call sites.
+  Preserve the asset cache keys, edit attribution and release/channel checkpoint names.
+- [x] Install the shared `0.1.5-k02b.3` archive with SHA-256
+  `849484b31ef75d36c9e9b6fc6b42ceae8bfbe6dce6309a069caa1fdf62996cfa`. A clean locked install resolves one
+  n3 and one Oxigraph. The candidate retains the previous snapshot, including drawing order.
+- [x] Qualify the candidate from isolated la-gram `abe0563` with the migration changes applied. Typecheck,
+  web/Electron/CLI builds, 2,119 unit and timing tests, 101 browser checks including both Electron checks,
+  and the strict docs build pass. A clean install of the packed la-gram-git checks the shop example and smoke model.
+- [x] The two-app browser matrix qualifies exact RDF handoff and bundled asset parity through the normal apps.
+  The active checkout also pins the candidate for review alongside the ongoing canvas work.
+- [x] Qualify the stable local release. Registry adoption is tracked in the 0.1.5 section above.
+
 ## K02b shared candidate — 2026-11-26
 
 - [x] Pin the same draft archive as the workspace, `0.1.5-k02b.0`, SHA-256
@@ -17,10 +91,10 @@
   core-vis files, the drawing-order modules and the version. la-gram's 2,069 unit tests passed on it before its
   drawing-order change, and every check after (the change log). `vendor/linked-archi-kernel-0.1.5-k02b.0.tgz` is
   no longer installed.
-- [ ] Adopt the reviewed registry version with the workspace after K02b publication.
+- [x] Install the qualified local 0.1.5 archive alongside the workspace. The registry step is tracked above.
 
-Recorded 2026-11-20. **Implementation verified 2026-11-24; documentation follow-up remains.** Criteria refer to [requirements.md](requirements.md); the stages and choices
-are in [design.md](design.md).
+Recorded 2026-11-20. **Implementation verified 2026-11-24.** Documentation and local release checks are
+recorded in the stages below. See [requirements.md](requirements.md) and [design.md](design.md).
 
 ## Owner-requested sequence, 2026-11-24
 

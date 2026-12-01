@@ -3,6 +3,8 @@
 Recorded 2026-11-20. **Not started.** It starts when the kernel repository's K01 tests pass. Files here:
 `requirements.md` (KM-n), `design.md` (KM-DD-n) and `tasks.md`, the checklist.
 
+The current release scope and integration checks are under [Public npm scope](tasks.md#public-npm-scope).
+
 ## Goal
 
 la-gram builds and runs on `@linked-archi/kernel`, the package its model logic moved to, and keeps no copy of that

@@ -4,10 +4,10 @@ import {readFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {expect,it} from 'vitest';
-import {conformanceFindings,runShopConformance} from '@linked-archi/kernel/conformance';
+import {conformanceFindings,runShopConformance} from '@linked.archi/kernel/conformance';
 import {createApp} from '../app.js';
 import {findingsOf} from '../cli/models.js';
-const kernel=dirname(createRequire(import.meta.url).resolve('@linked-archi/kernel/package.json'));
+const kernel=dirname(createRequire(import.meta.url).resolve('@linked.archi/kernel/package.json'));
 const fixture=readFileSync(join(kernel,'fixtures/interoperability/archimate4-demo.trig'),'utf8');
 
 it('passes the installed kernel conformance fixture through the modeller', async () => {

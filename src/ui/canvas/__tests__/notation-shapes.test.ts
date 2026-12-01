@@ -8,9 +8,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import type { Decoration, IconPlacement, ShapeType } from '@linked-archi/kernel/metamodel-manager/notation.js';
+import type { Decoration, IconPlacement, ShapeType } from '@linked.archi/kernel/metamodel-manager/notation.js';
 import {
   DECORATIONS,
+  ELLIPSIS,
   ICON_PLACEMENTS,
   NOTATION_DEFAULTS,
   SHAPE_TYPES,
@@ -19,6 +20,7 @@ import {
   iconHref,
   labelFitsInside,
   labelLayout,
+  labelLinesHeld,
   markerDefinition,
   markerId,
   relationshipIconDataUri,
@@ -30,6 +32,7 @@ import {
   strokeDashArray,
   svgEl,
   wrapLabel,
+  wrapLines,
 } from '../notation-shapes.js';
 import { getIntersections } from 'diagram-js/lib/layout/LayoutUtil.js';
 
@@ -323,7 +326,8 @@ describe('badgeBox', () => {
 describe('wrapLabel', () => {
   it('a label of several lines — a label expression’s — wraps each, within the most lines', () => {
     expect(wrapLabel('Payments\n«Application Component»', 120, 11)).toEqual(['Payments', '«Application', 'Component»']);
-    expect(wrapLabel('a\nb\nc\nd', 120, 11, 3)).toEqual(['a', 'b', 'c']);
+    // What is left out is said by "…" at the end of the last line.
+    expect(wrapLabel('a\nb\nc\nd', 120, 11, 3)).toEqual(['a', 'b', 'c…']);
   });
 
   it('keeps a short label on one line', () => {
@@ -340,14 +344,23 @@ describe('wrapLabel', () => {
   it('hard-breaks a word wider than a line, keeping a prefix of the original', () => {
     const lines = wrapLabel('AAAAAAAAAAAAAAAAAAAAAAAA', 30, 11);
     expect(lines.length).toBeGreaterThan(1);
-    expect('AAAAAAAAAAAAAAAAAAAAAAAA'.startsWith(lines.join(''))).toBe(true);
-    // Every line stays inside the estimated character budget.
+    expect('AAAAAAAAAAAAAAAAAAAAAAAA'.startsWith(lines.join('').replace(ELLIPSIS, ''))).toBe(true);
+    // Every line stays inside the estimated character budget, the "…" too.
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(5);
   });
 
-  it('stops at the line limit', () => {
+  it('stops at the line limit, the last line ending in "…" within the width', () => {
     const lines = wrapLabel('one two three four five six seven eight', 30, 11, 2);
     expect(lines).toHaveLength(2);
+    expect(lines[1]!.endsWith(ELLIPSIS)).toBe(true);
+    // 30 px holds four characters by the estimate: the "…" is one of them.
+    expect(lines[1]!.length).toBeLessThanOrEqual(4);
+  });
+
+  it('says whether text was left out; a text that fits keeps every line and no "…"', () => {
+    expect(wrapLines('one two three four five six seven eight', 30, 11, 2).truncated).toBe(true);
+    expect(wrapLines('Payment Service', 120, 11)).toEqual({ lines: ['Payment Service'], truncated: false });
+    expect(wrapLines('a\nb\nc', 120, 11, 3)).toEqual({ lines: ['a', 'b', 'c'], truncated: false });
   });
 
   it('returns nothing for a blank label', () => {
@@ -403,6 +416,41 @@ describe('labelLayout', () => {
     });
     const withoutBadge = labelLayout('Application Collaboration', 120, 60);
     expect(withBadge.lines.length).toBeGreaterThanOrEqual(withoutBadge.lines.length);
+  });
+
+  const long = 'The customer onboarding and know-your-customer verification service of the retail bank';
+
+  it('a shape of its default height shows three lines of a long name, the last ending in "…"', () => {
+    const layout = labelLayout(long, 120, 55);
+    expect(layout.lines).toHaveLength(3);
+    expect(layout.truncated).toBe(true);
+    expect(layout.lines[2]!.endsWith(ELLIPSIS)).toBe(true);
+  });
+
+  it('a taller shape shows as many lines as it holds — all of the name, once it holds them', () => {
+    const taller = labelLayout(long, 120, 80);
+    expect(taller.lines.length).toBe(labelLinesHeld(80));
+    expect(taller.lines.length).toBeGreaterThan(3);
+    const tall = labelLayout(long, 120, 120);
+    expect(tall.truncated).toBe(false);
+    expect(tall.lines.join(' ')).toBe(long);
+  });
+
+  it('under the shape or under its icon, the most is three lines, however tall the shape', () => {
+    expect(labelLayout(long, 120, 200, { below: true }).lines).toHaveLength(3);
+    expect(labelLayout(long, 15, 200, { outside: true }).lines).toHaveLength(3);
+  });
+});
+
+describe('labelLinesHeld', () => {
+  it('three at the least; more as the shape is taller; fewer room beside a Center or BottomCenter badge', () => {
+    expect(labelLinesHeld(55)).toBe(3);
+    expect(labelLinesHeld(20)).toBe(3);
+    // 13.2 px a line at 11 px, inside 4 px of padding top and bottom: 104 px hold 7.
+    expect(labelLinesHeld(112)).toBe(7);
+    expect(labelLinesHeld(112, 11, 'Center')).toBe(3);
+    expect(labelLinesHeld(200, 11, 'Center')).toBe(6);
+    expect(labelLinesHeld(112, 11, 'BottomCenter')).toBe(6);
   });
 });
 

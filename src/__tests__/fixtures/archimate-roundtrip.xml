@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Synthetic: one of each thing the ArchiMate exchange import reads and the export writes (AX-13), for the read-back
+  tests (AX-18). It validates against the Open Group's 3.1 diagram schema.
+-->
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd"
+       identifier="id-shop">
+  <name xml:lang="en">Shop</name>
+  <name xml:lang="de">Laden</name>
+  <documentation xml:lang="en">A web shop.</documentation>
+  <properties>
+    <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Architecture</value></property>
+  </properties>
+  <elements>
+    <element identifier="id-customer" xsi:type="BusinessActor">
+      <name xml:lang="en">Customer</name>
+      <name xml:lang="de">Kunde</name>
+      <documentation xml:lang="en">Who buys.</documentation>
+      <documentation xml:lang="de">Wer kauft.</documentation>
+      <properties>
+        <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Sales</value></property>
+        <property propertyDefinitionRef="pd-cost"><value xml:lang="en">100</value></property>
+      </properties>
+    </element>
+    <element identifier="id-buyer" xsi:type="BusinessRole"><name xml:lang="en">Buyer</name></element>
+    <element identifier="id-web" xsi:type="ApplicationComponent"><name xml:lang="en">Web Shop</name></element>
+    <element identifier="id-api" xsi:type="ApplicationComponent"><name xml:lang="en">Order API</name></element>
+    <element identifier="id-order" xsi:type="DataObject"><name xml:lang="en">Order</name></element>
+    <element identifier="id-and" xsi:type="AndJunction"><name xml:lang="en">And</name></element>
+    <element identifier="id-or" xsi:type="OrJunction"><name xml:lang="en">Or</name></element>
+    <element identifier="id-cluster" xsi:type="Node"><name xml:lang="en">Cluster</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-assign" source="id-customer" target="id-buyer" xsi:type="Assignment"/>
+    <relationship identifier="id-serve" source="id-web" target="id-customer" xsi:type="Serving">
+      <name xml:lang="en">serves</name>
+      <documentation xml:lang="en">Online.</documentation>
+    </relationship>
+    <relationship identifier="id-read" source="id-api" target="id-order" xsi:type="Access" accessType="Read"/>
+    <relationship identifier="id-write" source="id-web" target="id-order" xsi:type="Access" accessType="Write"/>
+    <relationship identifier="id-rw" source="id-cluster" target="id-order" xsi:type="Access" accessType="ReadWrite"/>
+    <relationship identifier="id-any" source="id-buyer" target="id-order" xsi:type="Access" accessType="Access"/>
+    <relationship identifier="id-dir" source="id-customer" target="id-web" xsi:type="Association" isDirected="true"/>
+    <relationship identifier="id-undir" source="id-customer" target="id-api" xsi:type="Association"/>
+    <relationship identifier="id-trig1" source="id-api" target="id-and" xsi:type="Triggering"/>
+    <relationship identifier="id-trig2" source="id-and" target="id-web" xsi:type="Triggering"/>
+    <relationship identifier="id-flow" source="id-or" target="id-api" xsi:type="Flow"/>
+    <relationship identifier="id-about" source="id-cluster" target="id-serve" xsi:type="Association">
+      <properties>
+        <property propertyDefinitionRef="pd-cost"><value xml:lang="en">5</value></property>
+      </properties>
+    </relationship>
+  </relationships>
+  <organizations>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item identifierRef="id-customer"/>
+      <item identifierRef="id-buyer"/>
+    </item>
+    <item>
+      <label xml:lang="en">Application</label>
+      <item>
+        <label xml:lang="en">Data</label>
+        <item identifierRef="id-order"/>
+      </item>
+      <item identifierRef="id-web"/>
+      <item identifierRef="id-api"/>
+    </item>
+    <item>
+      <label xml:lang="en">Relations</label>
+      <item identifierRef="id-serve"/>
+      <item identifierRef="id-assign"/>
+    </item>
+    <item>
+      <label xml:lang="en">Views</label>
+      <item identifierRef="id-main"/>
+      <item identifierRef="id-detail"/>
+    </item>
+  </organizations>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-owner" type="string"><name xml:lang="en">Owner</name></propertyDefinition>
+    <propertyDefinition identifier="pd-cost" type="number"><name xml:lang="en">Cost</name></propertyDefinition>
+  </propertyDefinitions>
+  <views>
+    <diagrams>
+      <view identifier="id-main" xsi:type="Diagram" viewpoint="Application Cooperation">
+        <name xml:lang="en">Main</name>
+        <name xml:lang="de">Haupt</name>
+        <documentation xml:lang="en">The shop at a glance.</documentation>
+        <properties>
+          <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Architecture</value></property>
+        </properties>
+        <node identifier="n-front" xsi:type="Container" x="20" y="20" w="400" h="220">
+          <label xml:lang="en">Front end</label>
+          <style lineWidth="2">
+            <lineColor r="92" g="92" b="92"/>
+            <fillColor r="210" g="215" b="215" a="60"/>
+            <font name="Arial" size="11" style="bold italic">
+              <color r="0" g="0" b="128"/>
+            </font>
+          </style>
+          <node identifier="n-web" elementRef="id-web" xsi:type="Element" x="40" y="60" w="120" h="55">
+            <style>
+              <fillColor r="181" g="255" b="255"/>
+            </style>
+          </node>
+          <node identifier="n-customer" elementRef="id-customer" xsi:type="Element" x="260" y="60" w="120" h="55"/>
+        </node>
+        <node identifier="n-api" elementRef="id-api" xsi:type="Element" x="500" y="40" w="120" h="55"/>
+        <node identifier="n-api-again" elementRef="id-api" xsi:type="Element" x="560" y="70" w="120" h="55"/>
+        <node identifier="n-and" elementRef="id-and" xsi:type="Element" x="300" y="300" w="15" h="15"/>
+        <node identifier="n-order" elementRef="id-order" xsi:type="Element" x="500" y="300" w="120" h="55"/>
+        <node identifier="n-cluster" elementRef="id-cluster" xsi:type="Element" x="40" y="400" w="120" h="55"/>
+        <node identifier="n-note" xsi:type="Label" x="700" y="200" w="185" h="80">
+          <label xml:lang="en">Remember the SLA</label>
+        </node>
+        <node identifier="n-ref" xsi:type="Label" x="700" y="400" w="120" h="55">
+          <label xml:lang="en">Detail</label>
+          <viewRef ref="id-detail"/>
+        </node>
+        <connection identifier="c-dir" relationshipRef="id-dir" xsi:type="Relationship" source="n-customer" target="n-web"/>
+        <connection identifier="c-trig1" relationshipRef="id-trig1" xsi:type="Relationship" source="n-api" target="n-and">
+          <style lineWidth="3">
+            <lineColor r="255" g="0" b="0" a="80"/>
+            <font name="Segoe UI" size="9">
+              <color r="64" g="0" b="0"/>
+            </font>
+          </style>
+          <bendpoint x="560" y="200"/>
+          <bendpoint x="307" y="200"/>
+        </connection>
+        <connection identifier="c-trig2" relationshipRef="id-trig2" xsi:type="Relationship" source="n-and" target="n-web"/>
+        <connection identifier="c-read" relationshipRef="id-read" xsi:type="Relationship" source="n-api-again" target="n-order"/>
+        <connection identifier="c-serve" relationshipRef="id-serve" xsi:type="Relationship" source="n-web" target="n-customer">
+          <bendpoint x="100" y="160"/>
+          <bendpoint x="320" y="160"/>
+        </connection>
+        <connection identifier="c-about" relationshipRef="id-about" xsi:type="Relationship" source="n-cluster" target="c-serve">
+          <bendpoint x="210" y="427"/>
+        </connection>
+        <connection identifier="c-note" xsi:type="Line" source="n-note" target="n-api">
+          <label xml:lang="en">see this</label>
+          <bendpoint x="792" y="67"/>
+        </connection>
+      </view>
+      <view identifier="id-detail" xsi:type="Diagram">
+        <name xml:lang="en">Detail</name>
+        <node identifier="n-d-web" elementRef="id-web" xsi:type="Element" x="40" y="40" w="120" h="55"/>
+        <node identifier="n-d-order" elementRef="id-order" xsi:type="Element" x="300" y="60" w="120" h="55"/>
+        <connection identifier="c-d-write" relationshipRef="id-write" xsi:type="Relationship" source="n-d-web" target="n-d-order"/>
+      </view>
+    </diagrams>
+  </views>
+</model>

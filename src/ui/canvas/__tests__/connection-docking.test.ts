@@ -27,12 +27,12 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { DataFactory } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
 import CroppingConnectionDockingClass from 'diagram-js/lib/layout/CroppingConnectionDocking.js';
-import type { ShapeType, VisualStyle } from '@linked-archi/kernel/metamodel-manager/notation.js';
+import type { ShapeType, VisualStyle } from '@linked.archi/kernel/metamodel-manager/notation.js';
 import type {
   ElementTypeInfo,
   PaletteDefinition,
-} from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import type { ElementManager, RelationshipManager } from '@linked-archi/kernel/model-manager/interfaces.js';
+} from '@linked.archi/kernel/metamodel-manager/interfaces.js';
+import type { ElementManager, RelationshipManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { DiagramCanvas } from '../diagram-canvas.js';
 import { CroppingLayouter } from '../connection-docking.js';
 import { SHAPE_TYPES, shapePath } from '../notation-shapes.js';
@@ -721,6 +721,49 @@ describe('a stored route', () => {
     expect(route[0].y).toBeGreaterThan(0);
     expect(draw([route[0], { x: 200, y: -60 }, { x: 300, y: -60 }, route[3]], 'Octagon')).toEqual(route);
     expect(outline.startsWith('M')).toBe(true);
+  });
+
+  // An exchange file's ends lie on the bounding box (AX-7): at a cut or rounded corner, carried on to the outline.
+  it('with an end on the bounding box at an octagon’s cut keeps it an end, carried straight on to the cut', () => {
+    // The cut runs from (75,0) to (100,25): level with y = 5, it is at x = 80; on the other octagon, at x = 420.
+    expect(draw([{ x: 100, y: 5 }, { x: 250, y: 5 }, { x: 400, y: 5 }], 'Octagon')).toEqual([
+      { x: 80, y: 5 },
+      { x: 250, y: 5 },
+      { x: 420, y: 5 },
+    ]);
+  });
+
+  it('with an end on the bounding box’s corner carries it on, in the direction it came, to the outline', () => {
+    // From (250,200) towards the corner (100,100): the bottom-right cut, x + y = 175, is met at (85,90).
+    expect(draw([{ x: 100, y: 100 }, { x: 250, y: 200 }, { x: 400, y: 100 }], 'Octagon')).toEqual([
+      { x: 85, y: 90 },
+      { x: 250, y: 200 },
+      { x: 415, y: 90 },
+    ]);
+  });
+
+  it('with ends on an ellipse’s bounding box carries them on to the ellipse', () => {
+    // The circle of radius 50 around (50,50), level with y = 20, is at x = 90.
+    expect(draw([{ x: 100, y: 20 }, { x: 250, y: 20 }, { x: 400, y: 20 }], 'Ellipse')).toEqual([
+      { x: 90, y: 20 },
+      { x: 250, y: 20 },
+      { x: 410, y: 20 },
+    ]);
+  });
+
+  it('with an end on the bounding box at a rounded corner keeps it level, on the corner’s arc', () => {
+    const [start, bend, end] = draw([{ x: 100, y: 2 }, { x: 250, y: 2 }, { x: 400, y: 2 }], 'RoundedRectangle');
+    expect(bend).toEqual({ x: 250, y: 2 });
+    expect(start.y).toBe(2);
+    expect(start.x).toBeLessThan(100);
+    expect(end).toEqual({ x: 400 + (100 - start.x), y: 2 });
+  });
+
+  it('with an end on the bounding box but off the outline in a two-point route keeps both ends', () => {
+    expect(draw([{ x: 100, y: 5 }, { x: 400, y: 5 }], 'Octagon')).toEqual([
+      { x: 80, y: 5 },
+      { x: 420, y: 5 },
+    ]);
   });
 });
 

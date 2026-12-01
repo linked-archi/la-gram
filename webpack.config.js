@@ -12,7 +12,7 @@ import { VersionPagePlugin } from './scripts/version-page.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const require = createRequire(import.meta.url);
-const KERNEL_ASSETS = path.join(path.dirname(require.resolve('@linked-archi/kernel/package.json')), 'assets');
+const KERNEL_ASSETS = path.join(path.dirname(require.resolve('@linked.archi/kernel/package.json')), 'assets');
 
 /**
  * Shared settings used by all three build targets.
@@ -32,7 +32,7 @@ const sharedResolve = {
 };
 
 const sharedModuleRules = [
-  { test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked-archi[\\/]kernel[\\/])/ },
+  { test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ },
   { test: /\.wasm$/, type: 'asset/resource' },
 ];
 
@@ -153,7 +153,7 @@ const deploymentConfig = () =>
  * imports, which would hash the filenames and need per-file import statements
  * that Vitest cannot resolve — is what keeps both of those true.
  */
-const bundledAssetsPlugin = () =>
+const bundledAssetsPlugin = (svgOnly = false) =>
   new CopyWebpackPlugin({
     patterns: [
       {
@@ -161,6 +161,7 @@ const bundledAssetsPlugin = () =>
         to: 'assets',
         // Skip dotfiles; everything else under assets/ is shipped as-is.
         globOptions: { ignore: ['**/.*'] },
+        filter: (file) => !svgOnly || file.endsWith('.svg'),
       },
       // diagram-js ships its own stylesheet — selection outlines, the palette,
       // the context pad and the drag cursors are all invisible or unusable
@@ -179,8 +180,44 @@ const bundledAssetsPlugin = () =>
     ],
   });
 
-export default (_env, argv) => {
+export default (env, argv) => {
   const devtool = argv.mode === 'development' ? 'eval-source-map' : 'source-map';
+
+  if (env?.canvas) {
+    const canvasPackage = path.resolve(__dirname, 'packages/la-gram-canvas');
+    return {
+      name: 'canvas',
+      target: 'web',
+      entry: './src/ui/canvas/embedded-diagram-preview.ts',
+      resolve: sharedResolve,
+      module: {
+        rules: [{
+          test: /\.ts$/,
+          use: { loader: 'ts-loader', options: { compilerOptions: { declaration: false, declarationMap: false } } },
+          exclude: /node_modules/,
+        }],
+      },
+      experiments: { outputModule: true },
+      output: {
+        path: path.resolve(__dirname, 'dist/canvas'),
+        filename: 'index.js',
+        library: { type: 'module' },
+        clean: true,
+      },
+      externalsType: 'module',
+      externals: [/^@linked\.archi\/kernel(?:\/|$)/, 'n3'],
+      plugins: [
+        new CopyWebpackPlugin({ patterns: [
+          { from: path.join(canvasPackage, 'package.json'), to: 'package.json' },
+          { from: path.join(canvasPackage, 'index.d.ts'), to: 'index.d.ts' },
+          { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+          { from: path.resolve(__dirname, 'NOTICE'), to: 'NOTICE', toType: 'file' },
+        ] }),
+        new ThirdPartyLicencesPlugin(),
+      ],
+      devtool,
+    };
+  }
 
   /** Web browser bundle */
   const webConfig = {
@@ -225,6 +262,28 @@ export default (_env, argv) => {
     ],
     devtool,
   };
+
+  if (env?.session) {
+    return {
+      ...webConfig,
+      name: 'editing-session',
+      entry: './src/editing-session.ts',
+      output: { ...webConfig.output, path: path.resolve(__dirname, 'dist/session/site'), clean: true },
+      devtool: false,
+      plugins: [
+        new HtmlWebpackPlugin({ template: './src/index.html', title: 'la-gram editing session' }),
+        bundledAssetsPlugin(true),
+        buildFlags(),
+        new ThirdPartyLicencesPlugin(),
+        new CopyWebpackPlugin({ patterns: [
+          { from: 'packages/la-gram-session/package.json', to: '../package.json' },
+          { from: 'packages/la-gram-session/protocol.d.ts', to: '../protocol.d.ts' },
+          { from: 'LICENSE', to: '../LICENSE', toType: 'file' },
+          { from: 'NOTICE', to: '../NOTICE', toType: 'file' },
+        ] }),
+      ],
+    };
+  }
 
   /**
    * Electron main process (Node.js context). CommonJS, so `.cjs`: the package is
@@ -334,16 +393,16 @@ export default (_env, argv) => {
       // The generated assets and CI templates are siblings of dist/, so they
       // must be inside webpack's clean boundary too. Keep the package's source
       // files (README, package.json, smoke models, etc.) outside that boundary.
-      clean: { keep: (asset) => !/^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$)/.test(asset) },
+      clean: { keep: (asset) => !/^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$|NOTICE$)/.test(asset) },
     },
     externalsType: 'module',
     externals: [
       ({ request }, callback) =>
-        request && !request.startsWith('@linked-archi/kernel') && !request.startsWith('.') && !path.isAbsolute(request) ? callback(null, request) : callback(),
+        request && !request.startsWith('@linked.archi/kernel') && !request.startsWith('.') && !path.isAbsolute(request) ? callback(null, request) : callback(),
     ],
     resolve: { ...sharedResolve },
     module: {
-      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked-archi[\\/]kernel[\\/])/ }],
+      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ }],
       // Left for Node: `new URL(…, import.meta.url)` finds files beside the bundle; no worker runs in Node.
       parser: { javascript: { importMeta: false, url: false, worker: false } },
     },
@@ -356,6 +415,7 @@ export default (_env, argv) => {
           { from: path.resolve(__dirname, 'ci'), to: 'ci' },
           // A file: a destination without an extension is taken for a folder (LICENSE/LICENSE).
           { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+          { from: path.resolve(__dirname, 'NOTICE'), to: 'NOTICE', toType: 'file' },
         ],
       }),
     ],

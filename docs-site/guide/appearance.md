@@ -128,8 +128,8 @@ that presentation.
 
 ## Notation only {#notation-only}
 
-*Notation only*, above the canvas, draws every element and relationship as its notation does, leaving
-out the colours, fonts and lines set in the view. It is **off** by default, remembered in this browser.
+*Notation only* — a box and a paint drop above the canvas, struck through while it is on — draws every element and relationship as
+its notation does, leaving out the colours, fonts and lines set in the view. It is **off** by default, remembered in this browser.
 It changes nothing in the model. While it is on, the Appearance tab says so, and what you set there is
 kept but not drawn. A model converted from Archi, or an ArchiMate Exchange file, keeps its diagrams'
 colours and fonts: *Notation only* shows it as the notation draws it.
@@ -229,6 +229,7 @@ Card payment"; the third, "{Web shop}" and "Online ordering".
 | *Use its element's own picture* | for an element with a picture of its own here and one of its element's: gives up its own, its element's then drawn where its own was ([below](#element-picture)) | |
 | *Pictures in this model* | every picture an element or a figure of the model already has, as thumbnails: click one to give it to what is selected | |
 | *Remove image* | takes the picture away | |
+| *Pictures by presentation* | at the foot of the tab, **folded**: the element's own picture for every presentation and for each — model data, not the placement's ([below](#element-picture)). For an element only | |
 
 At a corner, a side or the centre, the picture is drawn at its own size, made smaller to fit; *Fill*
 fills the box. Inside the figure, it is drawn over its fill and under its text and glyph. A picture given
@@ -241,9 +242,20 @@ draws `https:` and `data:` pictures only.
 
 ### An element's own picture {#element-picture}
 
-An element may have a picture of its own, for every presentation and for each
-(*Pictures by presentation*, in [Properties](properties.md#information-tab)): model data, shown in every
-view. Each of its placements draws its picture for the presentation chosen, else its picture for every
+An element may have a picture of its own, for every presentation and for each: model data, shown in every
+view. It is given in *Pictures by presentation*, at the foot of the Image tab — of an element selected on
+the canvas or picked in the model tree, which has an Image tab for it. *Pictures by presentation* shows
+when the loaded metamodels define presentation contexts, and is **folded**: its title says how many of its
+pictures are given (*Pictures by presentation 1 of 6 set*); click it to open it. It stays as you leave
+it, from one element to the next, until la-gram is opened again.
+
+| Field | Values | Default |
+|---|---|---|
+| *Every presentation* | its picture wherever no presentation's own is given: an `https://` address, or *Choose file…* (up to 200 KB) | **none** |
+| a presentation, such as *Executive / C-Level* | its picture while that presentation is chosen; the one chosen now is marked *(chosen)* | **none**: its picture for every presentation |
+
+A picture for an audience is an `arch:altVisNotation` to a `schema:ImageObject` with its address and its
+presentation context; the picture for every presentation is the element's `arch:prefVisNotation`. Each of its placements draws its picture for the presentation chosen, else its picture for every
 presentation, without anything set in the Image tab:
 
 | The element drawn as | Its picture |
@@ -257,8 +269,8 @@ or *in the badge, in place of its type's glyph*. A badge or a figure drawn from 
 follows it: give the element another picture, or choose another presentation, and the drawing shows that
 one. A picture of the placement's own comes first, inside the box or as its icon.
 
-1. Select "Web shop", and in *Properties › Element information*, under *Pictures by presentation*, give
-   **Executive / C-Level** an `https://` address of a picture.
+1. Select "Web shop", open *Properties › Image*, and click *Pictures by presentation* at its foot to open
+   it. Give **Executive / C-Level** an `https://` address of a picture.
 2. In the toolbar's *Presentation*, choose **Executive / C-Level**: the picture is drawn inside "Web
    shop", at its top left, and the badge is still the application component's glyph.
 3. In *Properties › Image*, under *Draw it*, choose *in the badge, in place of its type's glyph*: the

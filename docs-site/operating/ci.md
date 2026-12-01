@@ -32,7 +32,7 @@ the file by hand. Commit it, and open a request.
 | `permissions: contents: read`, `pull-requests: write` | reads the repository, and comments with the workflow's own `GITHUB_TOKEN`. A pull request from a fork gets a read-only token: its check runs, and its changes go to the job's log instead of a comment |
 | `actions/checkout@v4` with `fetch-depth: 0` | the whole history, so that the branch the change goes into is there to compare with |
 | `actions/setup-node@v4`, `node-version: 22` | Node.js for `npx` |
-| `npx --yes @linked-archi/la-gram-git@0 check --base "origin/${{ github.base_ref }}"` | the check, against the pull request's target branch |
+| `npx --yes @linked.archi/la-gram-git@0 check --base "origin/${{ github.base_ref }}"` | the check, against the pull request's target branch |
 | `diff "origin/${{ github.base_ref }}" --comment`, `if: always()` | the comment, even when the check failed, with `GITHUB_TOKEN` passed to the step |
 
 The check's failures are also annotations on the files, in the pull request's *Files changed* tab
@@ -74,11 +74,11 @@ Without the variable the job still checks, and the changes go to the job's log, 
 
 ## Variations {#variations}
 
-**Pin a version.** The templates run `@linked-archi/la-gram-git@0`, the newest 0.x release. Pin one
+**Pin a version.** The templates run `@linked.archi/la-gram-git@0`, the newest 0.x release. Pin one
 with `@0.1.0`, and update it when you choose:
 
 ```yaml
-- npx --yes @linked-archi/la-gram-git@0.1.0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+- npx --yes @linked.archi/la-gram-git@0.1.0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 ```
 
 **Your own shapes.** Add `--shapes <folder>` to the `check` line to validate against a folder of your
@@ -86,13 +86,13 @@ repository's or organization's shapes (`.ttl`) as well as the metamodels'
 ([`check --shapes`](../reference/la-gram-git.md#check-shapes)):
 
 ```yaml
-- npx --yes @linked-archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --shapes shapes/
+- npx --yes @linked.archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --shapes shapes/
 ```
 
 **Only some files.** Name files or folders after the command; `check` searches the folders:
 
 ```yaml
-- npx --yes @linked-archi/la-gram-git@0 check models/ --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+- npx --yes @linked.archi/la-gram-git@0 check models/ --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 ```
 
 **The container image instead of npx.** It has la-gram-git installed, with Node.js and Git, so the job

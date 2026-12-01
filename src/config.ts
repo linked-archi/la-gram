@@ -6,6 +6,7 @@
  * ```json
  * {
  *   "modules": { "git": "on" },
+ *   "metamodels": { "offered": ["https://meta.linked.archi/archimate4/metamodel#ArchiMate4"] },
  *   "git": {
  *     "hosts": [
  *       { "host": "github.com", "kind": "github" },
@@ -64,6 +65,8 @@ export interface GitConfig {
 export interface DeploymentConfig {
   modules: Record<string, ModuleAvailability>;
   git: GitConfig;
+  /** What the Metamodels menu offers by default (Req 19.8): every entry, or those listed; absent, la-gram's own choice. */
+  metamodels?: { offered: readonly string[] | 'all' };
 }
 
 /** What reading the file gave. */
@@ -131,7 +134,7 @@ export function checkConfig(raw: unknown): LoadedConfig {
   if (!isObject(raw)) {
     return { config, present: true, failed: true, problems: [`${CONFIG_FILE} must be a JSON object.`] };
   }
-  for (const key of Object.keys(raw)) if (key !== 'modules' && key !== 'git') ignored.push(key);
+  for (const key of Object.keys(raw)) if (key !== 'modules' && key !== 'git' && key !== 'metamodels') ignored.push(key);
 
   if (raw['modules'] !== undefined) {
     if (!isObject(raw['modules'])) fatal.push('“modules” must be an object: { "git": "on" | "off" | "unavailable" }.');
@@ -139,6 +142,21 @@ export function checkConfig(raw: unknown): LoadedConfig {
       for (const [id, value] of Object.entries(raw['modules'])) {
         if (value === 'on' || value === 'off' || value === 'unavailable') config.modules[id] = value;
         else fatal.push(`modules.${id} must be "on", "off" or "unavailable", not ${JSON.stringify(value)}.`);
+      }
+    }
+  }
+
+  const metamodels = raw['metamodels'];
+  if (metamodels !== undefined) {
+    if (!isObject(metamodels)) fatal.push('“metamodels” must be an object: { "offered": "all" | ["https://…", …] }.');
+    else {
+      for (const key of Object.keys(metamodels)) if (key !== 'offered') ignored.push(`metamodels.${key}`);
+      const offered = metamodels['offered'];
+      if (offered === 'all') config.metamodels = { offered: 'all' };
+      else if (Array.isArray(offered) && offered.every((iri) => typeof iri === 'string' && /^https?:\/\/\S+$/.test(iri))) {
+        config.metamodels = { offered: [...(offered as string[])] };
+      } else if (offered !== undefined) {
+        fatal.push(`metamodels.offered must be "all" or a list of metamodel IRIs, not ${JSON.stringify(offered)}.`);
       }
     }
   }

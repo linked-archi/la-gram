@@ -22,8 +22,9 @@ file is opened, and by you when it is saved ([Files, import and export](../guide
 | N-Triples | `.nt` | `application/n-triples` | no |
 | RDF/XML | `.rdf` | `application/rdf+xml` | no |
 
-- **Default:** TriG. *File › Save* (++ctrl+s++) writes TriG, the model in its [graphs](#graphs); *File ›
-  Save as ▸* writes it in any of the six, Turtle among them.
+- **Default:** TriG. *File › Save* (++ctrl+s++) writes TriG, the model in its [graphs](#graphs), and
+  [*Save to Git…*](../guide/git.md#save-to-git) proposes a `.trig` file; *File › Save as ▸* writes it in any of
+  the six, Turtle among them.
 - **The file name** is the model's name with every run of characters other than letters, digits, `.`,
   `_` and `-` turned into `-`: "Acme online shop" is saved as `Acme-online-shop.trig`.
 - **Turtle as la-gram writes it** has the same order, prefixes and layout every time, on any machine,
@@ -117,15 +118,16 @@ the model's namespace `{ns}`:
 
 | Graph | Holds |
 |---|---|
-| `{ns}graph/model` | the `arch:Model` resource: its name, namespace and the metamodels it conforms to |
+| `{ns}graph/model` | the curated model: the `arch:Model` resource — its name, namespace and the metamodels it conforms to — the folders, their list entries and the folder each concept is in |
 | `{ns}graph/semantic` | the elements, the relationships, the views and what each view shows |
 | `{ns}graph/views` | the geometry: nodes, links and their bounds, which can be dropped on its own |
-| `{ns}graph/provenance` | how the model came to be: every `prov:` statement, and what a PROV class types — la-gram's editing activities, la-gram itself and the people ([Last changed](../guide/properties.md#last-changed)), a converter's run and source, a derivation's activity |
+| `{ns}graph/provenance` | how the model came to be: every `prov:` statement, and what a PROV class types — la-gram's editing activities, la-gram itself and the people ([Last changed](../guide/properties.md#last-changed)), a converter's run and source, a derivation's activity — and what replaced what: `dcterms:replaces`, `dcterms:isReplacedBy`, and a former IRI's `owl:sameAs` |
 
 - Turtle, N-Triples and RDF/XML cannot name graphs, so they hold the four together. `arch:inModel` on
   every concept keeps membership clear there.
 - **On opening**, every statement goes into one graph, whichever graph it came in; the graphs are made
-  again on saving.
+  again on saving. Each statement is put where the Linked.Archi converters put it, so a converted model
+  opened and saved keeps every statement in its graph.
 
 The example model in TriG, abridged to one resource in each graph:
 
@@ -183,6 +185,7 @@ from the metamodel (here ArchiMate 4.0, `am4:`):
 | `arch:viewConformsToViewpoint` | a view | its viewpoint |
 | `arch:inView` | a concept | a view that shows it |
 | `arch:source`, `arch:target` | a relationship | its two ends |
+| `arch:sourceMultiplicity`, `arch:targetMultiplicity`, or a language's subproperties of them (`am4:sourceMultiplicity`) | a relationship | how many may be at each end, as a plain string: `1`, `*`, `0..1`, `1..*` ([Multiplicity](../guide/canvas.md#multiplicity)) |
 | `rdf:reifies` | a relationship | the plain triple it stands for, as an RDF 1.2 triple term |
 | `arch-vis:ArchNode`, `arch-vis:Link` | geometry | a box in a diagram, a line in a diagram |
 | `arch-vis:archElement`, `arch-vis:archRelationship` | a node, a link | what it draws |
@@ -201,6 +204,16 @@ properties. `rdf:reifies` links the two, and the element points to the resource
 was. Opening a file keeps the two in step: a relationship
 without `rdf:reifies` is given the triple its type's predicate names, and one whose triple names other ends
 than its `arch:source` and `arch:target` is made to name its own, its predicate kept.
+
+**A custom property** — a name and a value no vocabulary declares ([Custom
+properties](../guide/properties.md#custom-properties)) — is a `schema:PropertyValue` the concept has through
+`schema:additionalProperty`, with its `schema:name` and `schema:value` as plain text. It is named under the
+concept: `property/` and the first 20 hex characters of the SHA-256 of the concept's IRI, `property`, and the
+pair's property ID, name, value and description, each written as its length, `:`, itself and `;` — an absent one as
+`-;`. That is the name the Linked.Archi converters give it, so the same name and value on the same concept are one
+resource whichever wrote them. A pair keeps its IRI when its value is edited or the property is
+[renamed](../guide/properties.md#rename-a-custom-property), so it may no longer match what the pair says. A pair made
+when a name and value are already taken by an edited one is named `property/` and a UUID instead.
 
 **A link written only as a triple** is a relationship once the file is open. A tool or a hand-written file
 may state `m:card-payment am4:serves m:web-shop` and nothing more; la-gram gives it the resource, of the most

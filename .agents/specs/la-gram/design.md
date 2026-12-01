@@ -39,7 +39,7 @@ graph TB
         Store["ObservableRdfStore, the model graph also in n3 → Oxigraph (WASM)<br/>default graph = model · named graphs = metamodels"]
         Collab["collab/ — RdfYjsBinding + awareness"]
     end
-    Server["server/collab-server.mjs<br/>Hocuspocus · rooms as .nt/.ttl · HTTP /rooms"]
+    Server["server/collab-server.mjs<br/>Hocuspocus · rooms as .nt/.trig · HTTP /rooms"]
     Meta["meta.linked.archi<br/>(and bundled copies under assets/)"]
 
     UI --> Mount --> Core --> Store
@@ -53,9 +53,9 @@ graph TB
 
 | Layer | Directory | Responsibility |
 |---|---|---|
-| RDF engine | `@linked-archi/kernel/rdf-engine` | Oxigraph store (native bulk load), observable wrapper (change feed, recording), IRI minting, parser/serializer, SHACL validator |
-| Metamodel manager | `@linked-archi/kernel/metamodel-manager` | Asset sources, manifest-driven loader, catalogue, palette generation (dual classification, axes, notation), viewpoints |
-| Model manager | `@linked-archi/kernel/model-manager` | Session, model namespace (minting, moving), element/relationship/view managers, cascade rules, queries, property catalog (what to offer when adding a property), legacy migration, shared vocabulary |
+| RDF engine | `@linked.archi/kernel/rdf-engine` | Oxigraph store (native bulk load), observable wrapper (change feed, recording), IRI minting, parser/serializer, SHACL validator |
+| Metamodel manager | `@linked.archi/kernel/metamodel-manager` | Asset sources, manifest-driven loader, catalogue, palette generation (dual classification, axes, notation), viewpoints |
+| Model manager | `@linked.archi/kernel/model-manager` | Session, model namespace (minting, moving), element/relationship/view managers, cascade rules, queries, property catalog (what to offer when adding a property), legacy migration, shared vocabulary |
 | Import/export | `src/import-export` | Model I/O (six formats, DD-15 partition, profiles), ArchiMate exchange import, SVG/PNG |
 | UI | `src/ui` | Shell (layout, side panels, bottom tabs), panels, canvas, dialogs, mounting |
 | Collaboration | `src/collab`, `server/` | Y.Doc binding, presence and locks, Hocuspocus server |
@@ -157,10 +157,15 @@ swapped without touching the model and lets files contain only the model. At
 rest, formats that carry graphs use DD-15:
 
 ```
-{ns}graph/model       the arch:Model resource
+{ns}graph/model       the curated model: the arch:Model resource, the folders, their list entries,
+                      each concept's place in a folder
 {ns}graph/semantic    elements, relationships, views, membership
 {ns}graph/views       arch-vis geometry only
+{ns}graph/provenance  PROV-O: editing activities, a converter's run; what replaced what
 ```
+
+Each graph holds what the converters put in it (the kernel's KD-24): a
+converted model opened and saved keeps every statement in its graph.
 
 With `{ns}` = `{base}{notation}/{modelId}/`, these are exactly DD-15's graph
 IRIs. (The model resource itself is `{ns}model` rather than DD-15's
@@ -253,6 +258,15 @@ a metamodel's through its manifest's `arch:hasQuestionSet` (role `questions`,
 bundled for ArchiMate 4.0 and 3.2), the core set with the core files (`coreQuestions`) —
 model questions (`model-manager/questions.ts`; see the la-queries spec), in their
 own named graphs, never model data.
+
+An **upload** (*Metamodels › Upload metamodel or asset files…*, or a drop on the
+window) is several files or a folder: `src/upload/upload-files.ts` reads it (a
+folder's subfolders too, hidden ones left out), the kernel's
+`UploadedAssetSource.addFiles` indexes it, and `App.loadAssetFiles` loads each
+metamodel it declares, or adds its documents to the first loaded metamodel when it
+declares none. `src/upload/uploads.ts` keeps the images as `data:` URLs for the
+icons and the upload in IndexedDB (`upload-store.ts`), taken again at start (key
+design decision 74).
 
 **Relationship ends** (Req 2.17). The palette carries each decoration's
 published symbol (`decorationSymbols`: `arch-vis:decorSymbol` on the core-vis
@@ -514,6 +528,16 @@ model runs its model operation inside a nested command:
 undo applies the inverse diff, redo re-applies it. Re-running logic on redo
 would mint new IRIs; replaying the diff cannot.
 
+A relationship's type from the property panel (Req 4.23) is
+`DiagramCanvas.retypeRelationship(iri, type)`: drawn in the open view, the line's
+own `changeRelationshipType` (`rdf.relationship.retype`); else the kernel's
+`retypeRelationship`, in place, inside `recordChange`. Its field's choices,
+`relationshipTypeChoices(iri)`, are `getValidRelationships` for the types of its
+two ends — the order the line's menu proposes — grouped by category in mount-ui.
+The field's *IRI* shows the type's IRI only; every IRI the panel shows that is a
+web address is a link opening a new window (`iriLink`), which the desktop app
+hands to the system's browser (`setWindowOpenHandler`).
+
 Changing an element's type (`rdf-element-replace-menu-provider.ts`,
 `rdf-element-retype.ts`) is `DiagramCanvas.retypeElement(iri, type)`, asked by
 the property panel's type field (`property-retype`, answered so a cancelled
@@ -611,6 +635,19 @@ store answers from its copy in JavaScript — not `label`, which looks in every
 graph for a concept the model does not name: that read, for every line each
 time a view is drawn, is what Task 22 took out. The name is the model's; where
 it is drawn, once moved, is the view's: see key decisions 15 and 16.
+
+**A relationship's multiplicity on its line** (Req 4.24; `rdf-renderer.ts`,
+`connectionMultiplicityLayouts`). The canvas puts it on a line's business object
+(`multiplicity`, `{ source?, target? }`) when it draws the line and when it
+reconciles with the store, as it does the name, read through
+`ConceptDescription.multiplicity` — the kernel's `multiplicityOf`, under the
+core's properties and the loaded languages' subproperties of them, from the
+model graph. The renderer draws each end's text along the line from that end by
+as much as the text reaches along the end's segment and a gap — no further than
+the middle — and beside it, on the side whose normal points up, or right for an
+upright segment, so it is on the same side whichever way the line runs. Text
+with a white halo, no box: a box would hide the end's marker. The export's crop
+adds each text's box, as it does the name's. See key decision 58.
 
 **Help and About** (Req 15.4–15.7; `src/help-links.ts`, `src/ui/help.ts`,
 the toolbar's `_appMenu` under the name, `installMenu` in `electron-main.ts`).
@@ -846,8 +883,8 @@ over another, at rate 1.
 
 ### Arrange options
 
-*Arrange relationships*, align and distribute, align to a grid and sizes (Req 22) tidy a diagram without laying it
-out again. Each computes, from the shapes on the canvas, moves (a delta per placement), resizes (bounds per
+*Arrange relationships*, align and distribute, align to a grid, sizes and fit to text (Req 22) tidy a diagram without
+laying it out again. Each computes, from the shapes on the canvas, moves (a delta per placement), resizes (bounds per
 placement) or routes (waypoints per line) — `layout/arrange-geometry.ts` and `layout/orthogonal-router.ts`, pure
 functions — and `ui/canvas/canvas-arrange.ts` runs them as one diagram-js command, `la.arrange.apply`, whose
 `preExecute` calls `modeling.moveShape`, `resizeShape` and `updateWaypoints`. Nested, they share the outer command's
@@ -856,7 +893,7 @@ as a drag's are written: a moved element's lines keep their bends and re-dock th
 what moves into its edge.
 
 What is acted on is what is selected less what is in a selected container (it moves with it), unlocked; with nothing
-selected, align to grid, arrange relationships and the default size act on the whole view. *Arrange relationships*
+selected, align to grid, arrange relationships, the default size and fit to text act on the whole view. *Arrange relationships*
 also takes the selected lines.
 
 The router routes each line, in order of IRI, on the orthogonal visibility graph of the placements near it: the grid
@@ -922,6 +959,27 @@ between facing sides where the corner would fall inside one. The toolbar's *Line
 arrange menu opens; the right-click menu's group runs the same through the host's context actions
 (`line-straight`, …), which say what was done.
 
+**Fit to text** (Req 22.13, 22.14). Whether a placement's text shows at a size is the renderer's to say:
+`RdfRenderer.textFitsAt(element, width, height)` lays the text out as `drawShape` would draw it at that size — the
+same look, font, badge, notation shape, container band, note area or group tab, through the placement `drawShape`
+and `drawFigure` draw from (`textPlacement`) — and answers whether nothing was left out (`WrappedText.truncated`),
+or `undefined` where the size does not decide it: no text, a junction's name under it. `layout/arrange-geometry.ts`'s
+`fittedSize` searches that answer, pure: the least height at the placement's width, the least width at its height,
+or — both — the least width at which the default box scaled to it (no lower than the default height) shows the text,
+then the least height at that width; each from the default size up to 4 000 px, by halving, since more room never
+shows less text. `fittedBounds` keeps each centre and grows a container to what it holds, as the default size does,
+and `CanvasArrange.fitToText` runs the changed bounds as `la.arrange.apply`'s resizes: one undo step. The toolbar's
+button fits what was last picked from its ▾ or in *Sizes…* (`la-gram:arrange-sizes`'s `fit`); its ▾ opens the
+same three entries as the right-click menu (`fit-to-text-actions.ts`, shared by both), the button's own marked, and
+sends `fit-to-text` with the one picked, which is fitted and kept for the button. The right-click menu's entries
+run through the host's context actions (`fit-text`, `fit-text-width`, `fit-text-height`), which say what was done.
+
+What fitting relies on is that a taller box shows more: a name inside its shape is laid out on as many lines as the
+label area holds inside its padding (`labelLinesHeld`), three at least — what a shape of its default height holds —
+and `wrapLines` ends the last line shown in "…" when text is left out, shortened by whole characters until the "…"
+fits. A group's tab text is measured in its font, as the tab is sized: wrapped by the estimate, a name the tab was
+made wide enough for could be cut short.
+
 ### Which relationships are permitted
 
 `RelationshipManager.getValidRelationships(source, target)` answers for connect,
@@ -980,7 +1038,10 @@ pair lists one — ArchiMate's association to a meaning or a value. Within a gro
 each takes the place the most specific order that lists it gives it
 (`Proposal`: the ends an order names, then the closure sizes of the classes it
 matches them by, then the position): between two processes Triggering, Flow,
-Composition, Aggregation; from a process to a service Realization; elsewhere the
+Composition, Aggregation; from a process to a service Realization; from internal
+active structure to a service Realization, Serving, Assignment — all derived there,
+so the general order alone put Assignment first — while from an interface the
+Assignment the tables permit directly stays first; elsewhere the
 general order, strongest first. What no order lists — every candidate, in a
 language that publishes none — follows: one whose hints describe the pair first,
 then the score's nudges (Specialization, Composition and Aggregation down), then
@@ -1046,15 +1107,68 @@ selection, lock) are kept per concept and re-applied to shapes drawn later.
 
 A stored route (`arch-vis:points`) is drawn as core-vis reads it: its first and
 last points are its ends when they lie on their shapes' outlines — as la-gram
-writes a route and a BPMN diagram has it — and otherwise bends, the line run
-from each shape to them and docked to its outline as a line drawn here is (the
-ArchiMate exchange format, and so the ArchiMate converter, keeps the bends
-alone); one point is one bend. Whether a point is on the outline: a 3-pixel
-probe across it meets the outline docking crops against (the bounds' edge for
-an outline with curves) — inside the shape is not enough, a bend may be there,
-on a line to a nested node. An end on a relationship is on that relationship's
-line, within the same 3 pixels; otherwise it is a bend, and the line runs on to
-the nearest point of the other.
+writes a route and a BPMN diagram has it — or on their bounding boxes, as the
+ArchiMate exchange import and the ArchiMate converter place them (Req 13.8):
+such an end at a cut or rounded corner, on an ellipse or a junction, is
+carried on along its segment, by the box's diagonal, and drawn where it first
+meets the outline (`ontoOutline`, Req 13.9). Any other first or last point is a
+bend — as a conversion made before the converter placed ends has them — the
+line run from each shape to it and docked to its outline as a line drawn here
+is; one point is one bend. Whether a point is on the outline: a 3-pixel probe
+across it meets the outline docking crops against (the bounds' edge for an
+outline with curves); on the bounding box, within 3 pixels of a side — inside
+the shape is neither, a bend may be there, on a line to a nested node. An end
+on a relationship is on that relationship's line, within the same 3 pixels;
+otherwise it is a bend, and the line runs on to the nearest point of the other.
+
+**An exchange file's line ends** (`src/import-export/line-ends.ts`, Req 13.8). An
+exchange file gives a connection's bends, never its ends: the tool that wrote it
+places them when it draws — Archi, which writes most of the files read here, by
+default straight across or straight up or down wherever the neighbouring point
+allows, a setting neither its own file nor the exchange file records. The import
+places them so once (`routeWithEnds`: `endOnBounds` from the neighbouring bend,
+or from `overlapReference` for a connection with no bends) and writes them as the
+route's first and last points; the converters' `LineEnds.kt` is the same rule
+(their `--emit-line-ends`), checked by one file both read
+(`fixtures/converters/archimate-line-ends.xml` and its conversion).
+
+**An exchange file's folders** (`archimate-importer.ts`, Req 13.10; key design decision 72). `parseArchiMateExchange`
+reads `<organizations>` into `ExchangeFolder`s as the converter's `ExchangeParser.parseFolders` does: an item with an
+`identifierRef` is a member of the folder it is in, an item with a label a folder, its id its labels from the top
+folder down (`folderSlug`) joined with `--`. `applyExchangeModel` writes them last, once every concept and view has
+its IRI (`writeFolders`), as the converter's `LinkedArchiEmitter` does: the folder's four statements; its entries,
+subfolders first, then its members, each once, a position counted for every member the converter resolves —
+`element/`, `relationship/` or `view/` by which the file has, else `element/` — and an entry written for those the
+import wrote, named by the kernel's `folderEntryIri`; each imported member's `dcterms:isPartOf` its last folder, in
+the file's order. All of it is model data, in the default graph, and saved in the model graph (the kernel's KD-24).
+*archimate-importer.test* imports `fixtures/converters/archimate-folders.xml` — one case of each — and compares its
+167 folder statements with the converter's output for it, less the five about the element of a type the ontology
+lacks; *exchange-folders.test* opens both in the app and compares the model trees.
+
+**The ArchiMate exchange export** (`src/import-export/archimate-exporter.ts`, Req 13.12–13.17; key design decision
+73; `.agents/tasks/archimate-exchange/`, part 3). The import's mirror, in the same two steps, through the same
+`ExchangeModel`: `readExchangeModel(store, model, { views })` reads the model, `writeArchiMateExchange(model)` writes
+the text, with no DOM, so it runs alike in the browser, the desktop app and Vitest. The concepts are what is
+`arch:inModel` the model, each by the ArchiMate 3.2 class it has — the format's type, its kinds of access and the
+directed association by attributes — and its names, definitions and custom properties (`customPropertiesOf`); a
+relationship is written once both its ends are, in passes, for those that end on relationships. The diagrams come
+from the view manager — `getNodes` and `getLinks`, as the canvas reads them — each node nested in the nearest node
+written around it; a line's bendpoints are its route less the points on or within 3 units of its ends' bounds, or on
+the route of the line it ends on. The folders are `readFolders`', each listing what it holds by `schema:position`.
+The identifiers are taken in one pass, concepts and views first, so that a file imported keeps its own however
+they would clash with a node's or a definition's; the property definitions are made last, one per property
+identifier and name. *App* has `exportArchiMate()` and `archimateExportProblem()`, which `mount-ui` puts on the
+toolbar (`archimateExportProblem`, the greyed entry's title) and reads before saving through `saveFile`, as *Save as*
+does. The import reads what the export writes that it did not read before (Req 13.11): every name and documentation
+in its own language (`langTexts`; `writeTexts` replaces what a manager wrote in English), the model's documentation
+and properties, a view's documentation, a `Line`'s label, a relationship type spelt with *Relationship* after it;
+and it resolves a view's viewpoint by the converter's table (`exchangeViewpointIri`), where the app's lookup by
+label never matched (*Application Cooperation* against *Application Cooperation Viewpoint*) and every viewpoint was
+lost. *archimate-exporter.test* writes each thing into a store and reads the file back with the import's parser;
+*archimate-exchange-roundtrip.test* imports `fixtures/archimate-roundtrip.xml` — one of each — and the converter
+fixtures, exports and imports them, and compares the triples, the structures and a second export; the files written
+validate against the Open Group's 3.1 schema, checked by hand (`xmllint --schema`), the schema not being in the
+repository.
 
 The model tree reads the model once after the events of one task (opening a
 model fires several), in one pass for each concept's types, names and ends;
@@ -1066,6 +1180,22 @@ sorted list (by type, name, IRI: a place unique, found by binary search); it
 reads the whole model at first, when the metamodels or the class hierarchy
 change, and when a change touches more than 2 000 concepts. The RDF panel's
 counts and the Graph tab's types read the same.
+
+The tree's filter (Req 10.9, 10.18–10.21) is `filterTree` in `panels/tree-filter.ts`, which reads no store: the
+words, where they are looked for (`LookIn`), the conditions (`TreeConditions`), and the facts the conditions read
+(`TreeFilterFacts`). A concept's row carries its type's name (`typeLabel`), so that a word of the type finds it in
+the model's own folders too. The explorer asks its host for the facts (`filterFacts`): a type's kinds (the type
+closure), the concepts some view holds (`conceptsInViews`), the concepts' properties (`readConceptProperties`, both
+in `model-tree-facts.ts`) and the palette's groups. Each is read when a condition first needs it after the model is
+read again (`ModelExplorer.refresh` forgets them), never for the tree alone. `readConceptProperties` reads the model
+in one pass: a concept's properties are those the Properties tab lists — its `HIDDEN_FIELDS`, the type, the model,
+provenance, the way to each relationship and the relationship stated left out — each custom property by its name
+(the kernel's `customPropertiesOf`), each named by the kernel's `fieldName`, a link's value by the name of what it
+links to. `findings` is set wherever the canvas's violations are marked (`markViolations`, after each validation
+and each run of the model checks), and draws the tree again only while *With findings* is ticked. *Filter
+options* is the explorer's own panel, `position: fixed` beside the tree, level with the filter, under it when the
+window has no room; the conditions are the explorer's state, cleared when the model's IRI changes and by the
+search's `focusFilter(query)`.
 
 **Folders** (Req 10.10–10.12; key decisions 13, 14). `readFolders` (`model-queries.ts`)
 reads the model's `arch:Folder`s: a folder's name is its `schema:name`, else its
@@ -1149,13 +1279,68 @@ not inside a folder dragged, or the group itself (out of their folders); it is
 marked, and one folded unfolds after 600 ms. Letting go there fires
 `explorer-move`; anywhere else, or Escape, nothing. An element's drag still
 starts diagram-js's `create` too, which places it if it is let go on the
-canvas. Several are selected in the tree with Ctrl/Cmd-click (one added or
+canvas; how the drag shows, and why the tree hears the release in the capture
+phase, is *Dragging, shown* below. Several are selected in the tree with Ctrl/Cmd-click (one added or
 taken) and Shift-click (the concept rows shown between the last clicked and
 this, in the order shown); a selection from outside — the canvas, a reveal —
 replaces it. The canvas keeps its selection when right-clicked on one of
 several of a kind (elements, or relationships) and the model has folders
 (`canMoveToFolder`), and its menu is then *Move N elements to folder…* alone,
 handed to the host (`move-to-folder`), which moves the selected of that kind.
+
+**Following the selection** (Req 10.6, 10.22; key design decision 70). `selectConcept` hands what is selected
+elsewhere to the explorer's `showSelected(iri, together)`: on the canvas, the first concept and the others selected
+with it (`onCanvasSelection`'s concepts, the same the Properties tab is given, a reference as its view). It makes
+them the tree's own selection (`_selection`, the first `selectedIri`), as Ctrl/Cmd-click does, so the right-click
+menu and Ctrl/⌘+C are for them too. While *Follow the selection* is on, `_unfoldTo` unfolds the rows around each —
+in one pass over the tree, stopping once each is found — and the first is scrolled to; otherwise nothing unfolds or
+scrolls, and each row is marked where it is rendered. The switch is the
+explorer's state, kept in `localStorage` (`la-gram:explorer-follow-selection`, `on` or `off`) inside `try`/`catch`, as
+the grouping is; switched on, it reveals `selectedIri`. The host's `moveInto` reveals nothing, the switch on or off:
+from *Move to folder…* — the tree's menu or the canvas's — it calls `showMoved(kind, folderIri)`, which flashes the
+folder's row (`folder-iri:{kind}:{iri}`, or the group's) or, when it is inside a folded one, the first folded row on the
+way down to it (`rowPath`); a drop the tree flashes itself. *Show in model tree* and what the tree makes still call
+`revealIri`.
+
+**The header in sight** (Req 10.25). The explorer is a column: its header and filter, then `.tree-scroll`, the one part
+that scrolls. The page's stylesheet (`index.html`) makes the slotted panels blocks that scroll; `model-explorer` is
+made a flex column that does not, as tall as the shell's left column leaves it, so the rows scroll under the header and
+the filter. As a block it scrolled whole, header and filter with the rows, and `.tree-scroll` never overflowed, so a
+drag could not scroll it at its edges either.
+
+**Dragging, shown** (Req 10.23; key design decision 70). `_dragTargets(node)` says where a row can go: folders while
+`_showsFolders()`, the canvas while the open view is a diagram and the row is an element or a view. It is read once
+per rendering (`_places()`), so a row is `can-drag` (the grab cursor) only when something takes it, and a press on one
+that nothing takes starts no drag. A drag (`TreeDrag`: the IRIs, the group, the row pressed, `folders`, `canvas`) keeps
+the folds as they were (`_collapsed` and `_expanded` are replaced, never changed in place, so the two sets are the
+snapshot) and puts them back when it ends, by a drop, Escape or a release elsewhere: a folder unfolded by resting on it
+folds again. While it goes, the rows dragged are `dragged`, the rows `_accepts` takes `can-drop`, the target
+`drop-target`, and the host has a `dragging` attribute (the grabbing cursor). The ghost is rendered once at the start
+and again when the target changes, its text from `dragHint`; the mousemove handler moves it itself (`transform`, and
+`visibility` off the tree), so a move of the pointer renders nothing. Within 28 px of the scroll area's top or bottom
+edge, a `requestAnimationFrame` loop scrolls by a step that grows toward the edge, and takes the row then under the
+still pointer (`ShadowRoot.elementFromPoint`) as the one it is over. A drop fires `explorer-move`, then flashes the
+folder (`_flashRow`); the host's `moveInto(…, dropped)` reveals nothing. The tree listens for the release on the
+document's capture phase. An element's drag also starts diagram-js's `create`, whose `Dragging` ends on the document's
+capture phase and stops the release there, so a listener on the bubble phase never heard the drop: the tree stayed in
+its drag until the next click anywhere, which then dropped the rows on the last folder under the pointer and revealed
+them there. That drag keeps the canvas's selection: `mount-ui` starts it with `startPlaceExisting(…, { keepSelection:
+true })` (a view's, `startCreateReference`), and the canvas sets diagram-js's `keepSelection` on the drag's context
+as it is made (`create.init`; `create.start` takes no such option). diagram-js otherwise clears the selection as a drag
+starts and, the drag let go off the canvas, selects it again; that selection is said as any other, and the tree,
+following the selection, went to whatever was selected on the canvas after each drop. Placed on the canvas, the new
+shape is selected as before (diagram-js's `SelectionBehavior`).
+
+**Rows by their type** (Req 10.24; key design decision 71). The explorer asks its host for a type's icon
+(`typeIconProvider`, a `TreeTypeIcon`: a `color` and a `glyph`, or a `picture`) and draws a tile (`.type-tile`, its
+background the colour through `styleMap`, so a colour is a value and nothing more) with the glyph on it, or the
+picture. `mount-ui`'s `treeTypeIcon` looks a type up as the canvas and the Graph tab do, the palette entry, else the
+notation index (`lookStyles`): an element type's `fillColor` and `iconSymbol` (through `iconHref`: the bundled copy),
+its figure (`elementIconDataUri`) when it has no glyph; a relationship type's published icon unless it is known not to
+load, else `relationshipIconDataUri`, from its line style and decorations. It keeps each type's icon until the
+notation's version changes (another presentation, a metamodel loaded), or until the palette finds an icon that does
+not load, which also draws the tree again. Folders, views and the follow switch are marks drawn in the explorer
+(`MARKS`), not icons a notation gives.
 
 **Made in the tree** (Req 10.16). `actionsFor` puts what can be made in a group first,
 before *New folder…* (`NEW_IN_GROUP`): on the Views group and a folder of views
@@ -1226,6 +1411,24 @@ notices window resizes only) and refits when it changes, at rest and unless the 
 `localStorage`. The Validation tab carries the number of violations of its
 scope (the open view or the model), since it is often not the open one. A `ResizeObserver` on the canvas host tells
 diagram-js (`canvas.resized()`) whenever a panel changes the canvas's size.
+
+**Narrow windows** (Req 15.7, 15.13–15.15; key design decision 61; `.agents/tasks/narrow-windows/`). The app toolbar
+has a step, 0 to 7 (`STEPS`: `compact`, then `presentation`, `viewpoint`, `panels`, `navigation`, `metamodels` into
+*More* — ⋯ — and `model-name`). `fit()` draws step 0, then the next while the bar's content is wider than the bar
+(`scrollWidth > clientWidth`), each step awaited in a microtask so nothing is painted between them; a call meanwhile
+awaits the run under way, which fits again once more. It runs when a `ResizeObserver` sees the bar resized — the bar
+is 40 px high and as wide as its grid row, so nothing `fit` draws changes what is observed — and after an update of
+anything but the step and the open menus. The view selector keeps its width while steps are taken (a selector that
+shrank would hide that the bar is too wide) and narrows once all are. The width steps of old are container queries
+on the bar (`container-type: inline-size`). ⋯'s sections open in place, under their entry, and use the menus' own
+entries (`_metamodelEntries`, `_newViewEntries`, `_splitEntries`); an open menu is moved inside the window
+(`_keepInView`). The canvas toolbar folds the same way (`FOLDS`: `align`, `sizes`, `lines`) while its last button
+is on a lower row than its first, its width observed on a zero-high `.ruler` — folding changes its height, and an
+observer that sees the size it reacts to change again reports a loop. The shell observes its own width and is
+`narrow` below `NARROW_SHELL` (1100 px), saying so with `shell-narrow`: its side columns are then 0 wide and each
+shown side panel is placed over rows 2–3, against its edge (`justify-self`), at its width (`--la-…-width`).
+`mount-ui` closes the panels when it becomes narrow, keeping which were shown, and shows them again when it is wide
+again. The tabs are in a `.tab-strip` of their own that scrolls sideways.
 
 ### Property panel tabs
 
@@ -1357,26 +1560,194 @@ window.
 
 ### Adding a property
 
+The Properties tab lists a concept's added values a row a value (`_renderPropertyList`): three columns — the
+name, once for a property's values; the value, edited by the same control the information tab uses
+(`_renderValue`, by `_valueKind`); and a bin (`_renderRemove`), its opacity 0 until the row is hovered or has the
+focus, so a list of many values reads as names and values. *+ Add property* (`_adding`) opens the add row on the
+same columns. Adding closes it and puts the focus back on the button — after the key's own events, since a
+focus moved while Enter is being handled lets the same key press the button and open the row again.
+
 The property panel's "Add a property…" field is a picker over
 `model-manager/property-catalog.ts`, which decides what to offer from the loaded
 vocabularies' own `rdfs:domain` declarations (and SHACL shapes) rather than
 offering every declared property — the core-vis ontology alone would bring the
 diagram geometry and notation styling. Groups: **For ‹type›** (domain or shape
 covers the selected concept's type closure), **Used in this model** (literal-valued
-properties on the model's concepts, and anything in the model's namespace — so a
-custom property added once is offered everywhere), **Documentation** (SKOS, Dublin
+properties on the model's concepts, anything in the model's namespace, and the
+model's custom properties by name — so one added once is offered everywhere), **Documentation** (SKOS, Dublin
 Core, PROV — not `skos:definition`, which the panel always lists under the name,
 nor `dcterms:description`, which would say it again), and **More** (no declared domain; folded until opened or searched).
 Never offered: `arch-vis:` / `sh:` / `owl:` terms, what the tool writes itself
 (type, membership, ends, conformance, the name, the model's namespace) and the
 metamodel-authoring annotations (`arch:unqualifiedForm`, `domainIncludes`, …).
 A property whose domain is another class is not listed but can be typed. Typed
-text resolves as a CURIE with a known prefix, an absolute IRI, or a plain name in
-the model's namespace (`cost center` → `m:costCenter`). Each entry shows the name
+text resolves as a CURIE with a known prefix or an absolute IRI; anything else is
+a custom property's name, as typed (Req 3.28). Each entry shows the name
 first and the prefixed IRI under it, always. The list floats (`position: fixed`) under the
 field, or above it when there is more room there — as in the bottom panel — so
 no scrolling container clips it; a native `<datalist>` could neither group
 nor put the name first.
+
+**What the type suggests** (Req 3.24, DD-50). Each suggestion carries the kernel's `usage` — how many of the
+model's concepts of the concept's asserted types have the property, of how many, the concept included — its
+`values`, and `required`, from `sh:minCount` in a shape for the type; within a group the catalog sorts by the
+prefixed name shown, then by name (`compareProperties`, the kernel's KD-10), and the picker keeps that order. The picker
+shows `usage` and `required` as a `note` at the end of the entry's line (`named-picker.ts`), not searched, and in
+words in the entry's tooltip (`suggestionNote`, `suggestionSentence`). *Suggested for ‹type›*
+(`_renderSuggested`) is a fold (`_renderFold`, `_openFolds`) between the list and *+ Add property*. `_suggested`
+takes the catalog's suggestions — asked once each time the concept is read (`_allSuggestions`, `_suggestions`,
+cleared by `_loadProperties`) — that the concept has no value of and that are the type's or used by its type;
+ranked required, the type's, then by count. Its rows are keyed by property (`repeat`), so that a value field is
+never reused for the next property once a value moves up. A row's name is a `field-name` button: clicked, it
+shows the property's IRI (`_shownIris`, keyed `suggested ‹iri›`) and the row is `shown`; the count beside it is
+CSS's to show, on `:hover`, `:focus-within` and `.shown`. A row's value is `_renderValueControl`, added as it
+is committed; a value committed is `property-add` through `_emitAdd`, and the focus goes to
+the row now in the place of the one added (`_addSuggested`). A row's *Add* (`.add-suggested`, shown by CSS as a
+bin is) runs `_addSuggestedFrom`, which commits what the row's control holds as Enter would: a field's text, a
+picker's `choice` — through `_takeProposed` for one of values proposed, as a link for a link's — and with nothing
+in it focuses the control. A link's picker commits nothing when the focus leaves it, so its typed address is added
+by *Add* or Enter. A property from a vocabulary that is not loaded, once the model links by it (`schema:about`), is
+the catalog's under *Used in this model*, counted as any, and `takesLinks` says it is a link (the kernel's KD-13): the
+fold offers it on the next concept of the type with what others link to first. The catalog marks it `outside`, as it
+marks any property from a vocabulary that is not loaded, so `_suggested` lists it for every type too, after the rest,
+while `_suggestOutside` is on — a switch above the rows (`.suggest-outside`), remembered under
+`la-gram:suggest-outside` (`storedOutside`). `_outsideElsewhere` counts what it adds; the fold is shown while that is
+not none, even when it would list nothing, so that the switch can be turned on again. The counts are the kernel's over the
+concept's kind (its KD-14): `usage.over` names the type counted over when broader, which `suggestionSentence` and
+`_proposalGroup` use. `mount-ui` subscribes the panel to the store (`storeChanged`): a write bumps `_writes`, and once
+writes pause for `STORE_CHANGE_SETTLE_MS` (250 ms) the panel reloads — unless `_loadProperties` has read since
+(`_readAt`), as after an edit's `model-changed`, so an edit is read once.
+
+**Values proposed** (Req 3.25, DD-51). `_proposals` is the suggestion's `values` less the concept's own of the
+property (same text, and the same language, or both IRIs). A suggestion with `valuesInModel` — from outside, none
+of the type has it (the kernel's KD-13) — has the model's values: `_proposalGroup` heads them *Used in this model*,
+and `_proposalNote`, with no `usage`, says *on 1*. For a text value (`_inputType` is `text`), the control
+is a `named-picker.proposed-value`: `_proposedOptions` makes each an entry with `text`, the group *Used for
+‹type›*, a `note` (`_proposalNote`, *on 3 of 4*) and a language named as `detail`; its `iri` is `proposalKey` —
+the text, with `@lang` or `^^datatype` when it has one — so that typed text equal to a plain value is not offered
+twice, and `_proposalFor` finds the value again. `typedText` offers the text typed last, as *New value: …*. In a
+suggestion's row (`_renderValueControl`) a pick, `named-submit` or `focusout` with text takes it: the picker is
+cleared first and is no longer connected after, so the field's `focusout` once the row has gone adds nothing. In
+the add row and *+ Add a value*'s (`_renderNewValue`) a pick fills the value, and *Add* or `named-submit` adds it
+(`_add`). For a link, `_linkOptions` lists the values
+others link to first, under the same group, then the host's concepts less those. `_emitAdd` takes the proposal:
+an IRI, else the datatype of the shape or the range, else the proposal's language, else its datatype.
+
+**Several values** (Req 3.26, DD-52). `_renderPropertyList` runs the entries — sorted as the catalog sorts, then by value — into
+groups by predicate. A group's rows keep one `li.property-row` a value, with `data-group` `first`, `middle` or
+`last`; CSS draws the rule (the value cell's left border), drops the dividers inside, and the label's
+`value-count`. `_renderAddValueRow` closes the group: a `compact-row add-value-row`, not a `property-row`, with
+*+ Add a value* or, for `_addingValueTo`, the add row for the property: its `_renderNewValue` and the add row's
+*Add* and × (`add-actions`). `_add` adds `_addingValueTo`'s property when it is set, else the one picked; the value
+`@query`s find either row's, as one is open at a time (`_startAdding` and `_startAddingValue` close the other).
+The row is left out once `maxCount` is reached (`_takesAnotherValue`), for a boolean and for the dates la-gram
+keeps (`KEPT_DATES`). A single value's row has `add-another`, +, in the first of the two places of its actions
+(`compact-actions`), the bin in the second, so each stays where it is whether or not the other is there. + sets `_addingValueTo`, and a single value so marked
+is rendered as a group of one with its add row open. Added or left, `_stopAddingValue` puts the focus back
+after the key, as `_stopAdding` does: on the group's *+ Add a value*, or, none, the row's +.
+
+**A property's datatype** (Req 3.27, DD-53). `_datatypeOf` is the shape's `sh:datatype`, else the catalog's
+`datatypeOf` (the range). It decides `_addChoices` (true and false for a boolean), the empty value's input type,
+`_takesLinks` (a datatype is not a link) and what `_emitAdd` writes. A listed boolean's checkbox is not a field's
+full width, which would draw it in its middle: `input.property-value[type='checkbox']` starts its cell. `_loadProperties` gives a listed custom
+literal its range's datatype when no shape gives one, so a boolean is a checkbox. `buildPropertyEntries` keeps a
+literal's own datatype as `valueDatatype` (not `xsd:string`), which `_onPropertyChange` writes when the entry has
+no `datatype`.
+
+**Custom properties** (Req 3.28, DD-55). The kernel's `custom-properties.ts` reads and writes them (its KD-12).
+`_loadProperties` lists each pair (`customPropertiesOf`) as an entry with `predicate` `schema:additionalProperty`,
+`label` its name, `value` its value, `pair` its IRI and `customName` its name, and leaves out the link to it; the
+added properties are sorted by the kernel's `compareProperties` — the prefixed name the catalog shows (`curie`), then
+the name — then by key, then by value, so a property's values stay together and the list reads in the add-property
+list's order. A custom
+property is known by its key, `customKey` (`property-picker.ts`): `schema:additionalProperty`, a space and the name.
+An IRI has no space, so no key is one. `entryKey` and `suggestionKey` give an entry's and a suggestion's key, and
+the list's groups, `data-key`, `_addingValueTo`, the fold's rows and the proposals use keys where they used
+predicates. `customNameOf` tells a key from an IRI, so `_datatypeOf` and `_takesLinks` give text for one, and
+`_emitAdd` emits `property-add` with `customName` and the value as plain text. `_onPropertyChange` emits
+`property-edit` with `pair` and `_remove` `property-remove` with `pair`; neither goes through `ElementManager`, whose
+`updateProperty` would replace every pair. `mount-ui` writes them in `changeProperties`, so each is one undoable
+step: `customPropertyQuads`, `setCustomPropertyValue` and `collectCustomProperty`. The picker lists a custom
+suggestion by its key, and `typed` offers a name the catalog resolves to one as *＋ Custom property: ‹name›*.
+
+**Renaming a custom property** (Req 3.29, DD-55). `_renderIris` puts a custom entry's name first in its details
+(`_renderRename`): an input (`.rename-custom`), what to convert it to (below) and, when `_ownersOf` — the kernel's
+`customPropertyOwners`, counted once a listing (`_owners`) — finds more than one, two radios (`_renderScope`,
+`.rename-scope`): *Only here* and *Across the model (n)*. The three are one `.custom-property` group, `display:
+contents` in the details' grid. The input is bound without `live`, so choosing a radio, which renders again, keeps
+what was typed; a name refused is put back by `_renameCustom` itself. Enter, or `focusout` from the group to outside
+it, calls `_renameCustom`. It emits `property-rename` with the concept, the name (`''` for a pair without one), the
+new name trimmed and `everywhere` when the row is `_acrossModel`. It does nothing when the name is empty or the same, or
+when the row is no longer listed — the focus leaving a row renamed already. `mount-ui` computes the kernel's
+`customPropertyRename` or `customPropertyRenameInModel` and, unless it is empty, applies it inside
+`changeProperties`: one undoable step for every value, on every concept. The renamed pairs keep their IRIs, so the
+row's details stay open (`_shownIris` is keyed by the pair). *Only here* is the default because each value in the
+panel is the selected concept's, as an edit is.
+
+**Converting a property** (Req 3.35, DD-57). A custom entry's details have *Convert to* (`_renderConvert`): a
+`property-picker` (`.convert-picker`) offering the catalog's suggestions but the custom ones, resolving typed text with
+the catalog's `resolveProperty` — a plain name a property in the model's namespace — and `.convert`, disabled until
+`property-picked` sets `_convertTo` for that row. The add row's picker is queried as `.add-row property-picker`, as
+the details may hold another. `_convertCustom` emits `property-convert` with the concept, the custom property's name,
+the property, its name and `_conversionTarget`: the shape's `sh:in` values (`choicesOf`), `_datatypeOf`, `_takesLinks`
+and, where `_languageApplies`, `_defaultLanguage` — what `_emitAdd` would write for a value typed — and `everywhere`
+when the row is `_acrossModel`. A property's entry that `_canMakeCustom` (`custom`, not read-only, drawn, another
+resource's, the type, the name, the definition or a date la-gram keeps) has *Convert to* *Custom property* after its
+IRIs (`_renderMakeCustom`), with `_renderScope` when `_propertyOwnersOf` — the kernel's `propertyOwners`, counted once a
+listing — finds more than one; `_makeCustom` emits `property-make-custom` with the entry's label as the name.
+`mount-ui` computes the kernel's `customPropertyConversion(InModel)` or `customPropertyFromProperty(InModel)` and applies
+it inside `changeProperties`, one undoable step; for the values a conversion keeps it toasts a warning naming up to
+three. Both handlers in the panel read the properties again at once (`_loadProperties`), as a rename does.
+
+**The list's bar: Show IRIs and the filter** (Req 3.30–3.31). `_renderPropertiesTab` draws, above the list, the
+bar (`_renderListBar`) while there are properties or suggestions. *Show IRIs* (`_listIris`, stored under
+`la-gram:property-list-iris`) wraps a row's label in a `.label-cell` with its prefixed name under it (`_curieOf`, the
+catalog's `curie`, cached per listing in `_curies`, which `_loadProperties` fills as it sorts): outside the label's
+flex row, so a long name still ends in "…" rather than wrapping. The filter (`_filter`, emptied for another
+selection) is words, each to be found, ignoring case. `_filtered` keeps a property's every value when its name, IRI,
+prefixed name, custom name or any value has them, so a group keeps its rule and its count; `_suggestionMatches`
+filters *Suggested for ‹type›* by name and IRI.
+
+**Findings on the properties** (Req 3.32). `mount-ui` gives the panel the App's SHACL results as the Validation tab
+gets them (`findings`, on `validation-updated`, emptied while another model's are pending). `_ownFindings` keeps the
+selected concept's; `findingPath` is the result's path when it is an IRI (a path written inline is a blank node,
+no row). `_renderEntry` (the information tab) and the first row of a property in the list (`_renderPropertyRow`)
+render `_findingsOf` their predicate under them, in the grid's value columns. A custom property's rows, all
+`schema:additionalProperty`, render each its pair's instead (`_pairFindings`): those whose focus is the pair, and the
+concept's about `schema:additionalProperty` whose `value` — the kernel's `ValidationResult.value`, `sh:value` (its
+KD-17) — is the pair. `_findingsElsewhere` — no row's path: a value missing, the concept as a whole, a custom
+property's that names no pair listed — heads the Properties tab, each by `fieldName` of its path. The findings are the Validation tab's, so they
+follow each validation run, a direct write to the store only once the App schedules one.
+
+**Several selected** (Req 3.34). `mount-ui` gives the panel `selectedIris` from the canvas selection — the concepts
+among it, a view reference as its view, not a figure or a line from one (`figureOf`, `connectorOf`), the first
+first — and `[iri]` for one. `_multiple()` is true when it has several, the first being `selectedIri`.
+`_loadProperties` reads the first as before, through `_readEntries(subject, main)` — split from it so that each of
+the others is read too, their added properties kept in `_others`. `_sharedProperties` groups every one's by key, the
+dates la-gram keeps left out, with how many have each, how many different values, and whether all have it alike (the
+same values, by text, language and kind). `_renderSharedTab` lists those alike with `_renderGroup` — the one concept's
+rows, split from `_renderPropertyList` — and the others with `_renderDifferingRow`. `_emit` adds `elementIris` to
+`property-add`, `-edit`, `-remove` and `-set` while several are selected, and a custom property's edit and removal
+carry its name, as each concept has its own pair; a plain edit goes through `_emit` too, and not through
+`ElementManager`. `mount-ui` makes each change on every concept (`changedConcepts`) inside one `changeProperties`: an
+edit replaces the value edited, a custom one each pair by its name and that value (`pairsNamed`); a removal with
+`all` takes every value (`allValuesOf`); `property-set` takes them all and adds the one. Suggestions, findings and
+the rename are left out while several are selected (`_renderSuggested`, `_ownFindings`, `_renderIris`).
+
+**A text value's language** (Req 3.33). `_languageApplies` is true for a predicate added as text: no custom key, no
+`_addChoices`, no `_takesLinks`, no datatype or `rdf:langString`, not a date la-gram keeps. `_renderNewValue` then
+wraps the value in `.value-language` with `_renderLanguageField`: an input bound to `_newLanguage` with a `pattern`
+(BCP 47's shape) and a `datalist` (`_languageOptions`: common tags, `navigator.languages`, the concept's values'). The
+property chosen sets it (`_defaultLanguage`): the concept's values' language of the property, else English for SKOS
+and Dublin Core text or a `rdf:langString` shape, else empty. `_add` passes it to `_emitAdd` for text typed — not a
+proposal, not a link — when the field was shown for that predicate, and refuses a value that is no tag, focusing the
+field. `_emitAdd` writes `language`, `''` for none; `mount-ui`'s `termFor` makes `''` a plain literal, where nothing
+said still gives documentation text English. A suggestion's row has its own field (`_renderSuggestedValue`,
+`.suggested-language`), its first value an attribute (`value=`), so a render does not overwrite what is typed; the
+`datalist` is rendered once a tab (`_renderLanguageList`). Its value control is rendered `grouped`: the field's
+`change` and a proposed picker's `focusout`, which add on their own elsewhere, add nothing, and the `.value-language`
+group's `focusout` to outside it adds what is typed (`_addSuggestedOnLeave`). `_addSuggested` reads the row's field
+(`_suggestedLanguage`) for text typed, refusing what is no tag with the field in focus.
 
 ### Relationship graph
 
@@ -1711,6 +2082,14 @@ the shell (`rdf-maximize-toggle`), which lays it over the canvas, the tree, the
 palette and the bottom panel (inert meanwhile) and says so (`rdf-panel-changed`);
 Esc, ⤡ or hiding it restores it, and maximizing one panel restores the other.
 
+Its header is three parts: the title, the controls (format, *geometry*, *provenance*, 🔍, Copy,
+Download) and the window's buttons (⤢, ×). The title and the window's buttons never shrink or move off
+the first row; the controls between them wrap, right-aligned, onto further rows when the panel is
+narrower than they are — two rows at its first width, 440 px, three at its narrowest, 280 px. Every
+control is one row high, so a wrapped row lines up with the first. One row that never wrapped, with only
+the format to shrink, held while the header had six controls; with eight it ran past the panel's edge
+and took ⤢ and × out of sight.
+
 A view or a concept stays small on any model — on a model of 431 000 triples
 (33.8 MB of Turtle), the largest of its 569 views is 0.35 MB without geometry
 and 0.72 MB with it, and a view serializes in milliseconds — so it is always
@@ -1732,7 +2111,9 @@ referenced resources — only their types, so what a shape finds of such a
 resource itself is left out of the report (a catalogue's viewpoint, a view's
 viewpoint, would be found to include no concept: `ValidationEngine.outsideOnly`),
 unless the model says something of it. `sh:sparql` is taken out of what the SHACL library is
-given, and run with Oxigraph instead (below). Debounced 300 ms. Results go to
+given, and run with Oxigraph instead (below). Debounced 300 ms, after every change the store tells of — whatever
+made it: a viewpoint chosen or a view renamed announces no element event, and once left its view's findings as
+they were until the next element edit (`App.followModelForValidation`). Results go to
 the Validation tab; the tab carries the number of Violations (Warnings and
 Infos are listed, not counted), and violating concepts are marked on the canvas.
 
@@ -1750,8 +2131,13 @@ One query per constraint: the shape's targets joined into its outer `WHERE`,
 binding `$this` (a sub-query; `VALUES` inside it when only some nodes are
 validated), `$PATH` a property shape's path; `{$this}`/`{?var}` in a message
 take the node's name where it has one. After an edit, the nodes within one hop
-of what changed, both ways, are validated again — the shapes' reach does not
-bound a query's; more than the engine's limit, all of them. Results report
+of the changed triples whose predicates the queries name, both ways, are
+validated again — the shapes' reach does not bound a query's; more than the
+engine's limit, all of them — and the ends of the other changed triples, which a
+query reads only through a variable next to `$this` (the kernel's KD-21). Each
+rule is run only for those of them among its targets: the core's viewpoint
+rules evaluate a `MINUS` over the whole model, 0.7 s each at 350 000 triples
+whatever the nodes, and an edit to an element leaves them out. Results report
 `sh:SPARQLConstraintComponent`. Memory: about 0.7 KB a triple in the copy
 (78 MB at 100 000). Time — whole model, Node: the 46 fast rules 0.16 s at
 25 000 triples, 1.0 s at 100 000; for 20 nodes after an edit, 8–14 ms
@@ -1868,14 +2254,21 @@ and the data graph; with the compiled validator kept between runs, that was
 
 **After an edit, only what it can change** (Task 22, `rdf-engine/shape-reach.ts`).
 The engine keeps the last findings by focus node, and notes what each change
-touches: the subjects of the triples added and removed, and their objects when
-nodes. Validating a focus node reads its own triples, those along each
+touches by what reads its predicate (the kernel's KD-21): of a triple the shapes,
+the tables or the reference check read, the subject, and the object when a node;
+of one the SPARQL-based rules name, its ends and what is around them; of one
+nothing reads — an edit's stamps on the model and on its activity (Req 9.16) —
+its ends alone, unless it is its subject's first or last triple. Every edit stamps
+the model, and every concept points to it: followed back from the model, each
+edit reached every concept, and a model of 350 000 triples was validated whole
+after each one (16 s). Validating a focus node reads its own triples, those along each
 `sh:path` — L hops for a path of length L, whose value nodes' types `sh:class`
 reads — and what a shape nested on the values reads from there; `shapesReach`
 computes the most hops of the shapes SHACL keeps (1 for ArchiMate and the core
 shapes). The nodes an edit can change the findings of are then the changed
-subjects and the nodes up to that many hops before them (incoming triples; both
-ways when a path is inverse), at least one hop — the table check reads a
+subjects and the nodes up to that many hops before them (incoming triples along
+the predicates the shapes, the tables and the reference check read — a path is
+made of them; both ways when a path is inverse), at least one hop — the table check reads a
 relationship's ends — and the changed objects (a `sh:targetObjectsOf` target).
 They are validated again, each against the shapes that target it, chosen as a
 whole validation chooses them (`RdfShaclValidator.validateNodes`: class targets
@@ -2338,7 +2731,10 @@ context, linked by `skosxl:altLabel`, its text also a `skos:altLabel`). The
 property panel lists the loaded metamodels' presentation contexts
 (`presentationContexts`, set with the toolbar's; the chosen one,
 `activeContextIri`, marked) as *Names by presentation* in the information tab
-of an element or a relationship (`_renderContextNames`), each a field;
+of an element or a relationship (`_renderContextNames`), each a field, in a
+`<details>` fold (`_renderFold`) whose summary counts the names set; which folds
+are open is the panel's state (`_openFolds`), so it outlives a selection and not
+a reload;
 `skosxl:altLabel` is a hidden field there (`HIDDEN_FIELDS`). A change is
 `context-name-change` (`ContextNameChangeDetail`); `mount-ui` applies
 `contextNameChange` in `changeProperties` — one undoable step — and redraws the
@@ -2392,7 +2788,12 @@ tabs to every presentation), its changes an `appearance-change` with
 `context`, or — for every presentation with one chosen — `clearContext`
 (`IMAGE_SCOPE_KEYS` taken away from the chosen presentation's style); the
 Figure tab sends `clearContext` for the figure keys. `mount-ui` writes both in
-one `recordChange`. *Pictures by presentation* (`_renderContextPictures`) sends
+one `recordChange`. *Pictures by presentation* (`_renderContextPictures`), folded
+as the names are, sits at the foot of the Image tab: the element's pictures beside
+its placement's, though they are model data and the rest of the tab the view's.
+The tab is offered for an element whenever it has them (`_hasContextPictures`) —
+picked in the tree, with no look to show, it holds them alone — and its address
+errors are its own (`_pictureError`), apart from the tab's. It sends
 `context-picture-change`, applied with `pictureChange` in `changeProperties`;
 `usedImages` adds the model's elements' pictures. The cascade (`ownedQuads`)
 takes an element's pictures and every style of a node or a link.
@@ -3031,7 +3432,7 @@ job's `image:` and a GitHub Actions job's `container:`),
 `packages/la-gram-git/docs/gitaly.md` (the driver on a self-managed GitLab's
 Gitaly: install on every node, absolute paths, the `gitlab.rb` / `gitaly.toml` /
 Helm keys, `.gitattributes`, a test that conflicts as text and merges with the
-driver), and README's *Releasing la-gram-git*.
+driver), and `RELEASING.md`.
 
 **Tests.** *cli.test* (real Git repositories in a temporary folder, model files
 la-gram writes: a good change passes; a file not as la-gram writes it, a
@@ -3311,7 +3712,7 @@ dialog; the modules' section).
     keeps a tool's own organisation. la-gram shows it, and makes and changes
     it as the converters write it — but states a membership from the member's
     end only, `dcterms:isPartOf`: the folder's end, `schema:itemListElement`,
-    takes a list entry, a blank node, which la-gram writes into no model, and
+    takes a list entry, named as the converters name it (`folderEntryIri`), and
     a position, which nothing it shows uses.
     The converters also give each folder entry a `schema:position`, but that is
     the order the source file lists them in — for an Archi model, the order the
@@ -3725,7 +4126,8 @@ dialog; the modules' section).
     model can no longer have (`namespaceProblem`) — a shape is minted flat, `{ns}node-{uuid}`, as before:
     an IRI holds one `#`, and asking for a namespace change before the first shape would rename the whole
     model. An Exchange import names what it makes as the ArchiMate converter does (`pathSegment`, Java's
-    `URLEncoder`), so an import and a conversion of one file give the same local names. A namespace change
+    `URLEncoder`), so an import and a conversion of one file give the same local names — a property's pair too
+    (Req 13.7, decision 55). A namespace change
     keeps every local part. A relationship made for a bare triple is named as meta's rules name it
     (decision 36).
 
@@ -3790,7 +4192,10 @@ dialog; the modules' section).
     menu, which therefore does not scroll. A submenu replaced on the pointer waits 250 ms, so a diagonal move
     to an open one does not close it on the way. Ctrl/⌘+O and +S are taken on `window`, not by the canvas's
     keyboard, so they work from a panel too; they leave the focused field first, through the shadow roots, so
-    a name being typed is committed before it is saved.
+    a name being typed is committed before it is saved. Wherever no format is named, it is TriG too
+    (2026-11-30): *Save to Git…* proposes `models/<model name>.trig` — it proposed `.ttl`, so a model kept in
+    Git lost its graphs unless the path was changed — and *Save as* or `App.saveModel` given none write TriG.
+    The path's extension still decides, so a file kept as Turtle stays Turtle.
 38. **A picture goes to the clipboard as the click's own** (Req 14.4; 2026-11-20). Safari writes to the
     clipboard only within the user's gesture, and drawing a PNG takes longer than that may last, so the
     `ClipboardItem` is made in the click's handler with a promise per type (`import-export/image-clipboard.ts`),
@@ -3992,6 +4397,291 @@ dialog; the modules' section).
     (`element-created` with bounds, `element-deleted` from a view, `element-updated`) name no view, so the canvas not
     in use ignores them and is synced from the store after each change; and diagram-js binds its keys to the
     document, so only the canvas in use has them bound — otherwise Delete or Ctrl+Z would act in both panes.
+
+49. **A fit is what is drawn, and is asked for** (Req 22.13, 22.14; 2026-11-27). The size that shows a text is found
+    by asking the renderer whether the text shows at each size tried, not by a formula of its own: badges, notation
+    shapes with a label box, a container's band, text placement and a placement's own font all change where a name
+    goes, and a second account of them would drift from the drawing. The renderer's answer is a pure function of the
+    size, so the search stays in `arrange-geometry.ts` and is tested with any answer. Fitting is an action — the
+    right-click menu, *Sizes…*, the toolbar — and never follows a rename: a name is the model's and is shown in every
+    view that places it, so resizing on a rename would write geometry into views, a collaborator's open one among
+    them, that nobody was looking at. A name's lines follow the shape's height, at least the three a default box
+    holds, so that a box made taller by hand or by a fit shows more of it; the "…" says that a name is longer than
+    what is shown.
+
+50. **What a type's concepts have is counted by the kernel, and suggested folded** (Req 3.24; the kernel's KD-9;
+    2026-11-28). The picker and *Suggested for ‹type›* read one answer, `PropertyCatalog.suggest`'s `usage` and
+    `required`, so the count is the same in both and in the workspace, which uses the same catalog. The fold is
+    closed at first: in a language that declares no attributes, such as ArchiMate, it holds little more than core's
+    *Is abstract*, and an open fold on every element would be noise; opened, it stays open, as the other folds do.
+    Its rows are not `property-row`s, so a value not filled in yet is never read as one the concept has. Focus
+    moves on to the next suggestion so that a type's properties are filled in one after another. A link picker is
+    focused quietly (`focusQuietly`): its list opening because the last value was added would cover the fold. How
+    many have it is shown on demand — pointed at, in use, or clicked — since a count beside every name made the
+    fold read as numbers; the picker's order is the catalog's, by prefixed name then name, and the fold keeps its own,
+    by what to fill in first (decision confirmed on 2026-11-28).
+
+51. **Values proposed are the kernel's, and added as found** (Req 3.25; the kernel's KD-9; 2026-11-28). What others
+    of the type have is the same model query as how many have it, so it comes with `usage`. A value is proposed
+    with its language and datatype and added with them, so "Legacy"@en picked stays English; the property's shape
+    or range still decides first, as SHACL is the contract. Text gets the named picker, not a `<datalist>`: the
+    list shows how many have each, takes the keys the other pickers take, and can be tested. A number, a date or a
+    choice keeps its native control: what others typed is no help there, and a picker would lose the number
+    field's checking.
+
+52. **A property's several values are one group, a row a value** (Req 3.26; 2026-11-28). The values stay rows of
+    the list, placed by `data-group`, rather than a nested list: each keeps its own bin, IRIs and hover, the
+    columns stay aligned with single values without a subgrid, and what reads the list's rows — tests, the
+    tab's count — still finds one row a value. A single value's way to another is + among its row's actions, not
+    *+ Add a value* under it: a button under every property would double the list's length. + opens the same empty
+    value under the row, so a property gets its second value the way it gets its third (decision confirmed on
+    2026-11-28). That row is the add row for the property, with *Add* and ×, so a value is added the same way
+    wherever it starts (decision confirmed on 2026-11-28).
+
+53. **A value's datatype from its range where no shape gives one** (Req 3.27; the kernel's KD-11; 2026-11-28).
+    core's *Is abstract* has `rdfs:range xsd:boolean` and no shape, so it was added as the text "true". The
+    shape's `sh:datatype` decides where there is one; the range is the fallback, and only for a value added or a
+    listed one without a datatype. A value keeps its own datatype when edited, since writing it plain changed an
+    integer into text.
+
+54. **An embedded preview uses the saved-view renderer** (Req 25, L02, 2026-11-28). The component draws and
+    exports SVG with the same canvas and RDF label readers as the standalone app. It supplies a read-only
+    store adapter, uses the host's loaded palette and asset resolver, then disposes the canvas. Its shadow root
+    scopes the resulting SVG and its definitions to the preview. The package resolves the kernel and RDF
+    library in the consumer's build.
+
+55. **A name typed is a custom property, kept as the converters keep one** (Req 3.28; the kernel's KD-12;
+    2026-11-28). Decision confirmed on 2026-11-28: a name typed in *Add a property…* that is no prefixed name with a
+    known prefix and no IRI is a `schema:PropertyValue` pair, its value plain text, rather than a property minted in
+    the model's namespace (`owner` → `m:owner`). A model converted from Archi or Structurizr holds its free-text
+    properties that way; minting `m:owner` for the same property in la-gram would give one model two forms of
+    "Owner". A pair keeps the name as typed, and its IRI is the converters', so the same property converted later is
+    the same resource. A pair is not queried as a predicate. A property in the model's namespace is still made by
+    typing its prefix, and those a model has are offered as before. Rows are keyed by name for a custom property, as
+    every custom property shares one predicate. The ArchiMate exchange import writes a file's properties so too
+    (Req 13.7, decision confirmed on 2026-11-28): it wrote `{ns}property-{slug}`, named after the definition's
+    name, through `updateProperty`, which kept the last of two values of one name. `propertiesOf` reads a property
+    as the converter reads it — its definition's id, its `key`, `name` or definition's last name, its last value
+    trimmed, in a `<properties>` block or straight in the element — so the digest is the converter's, and
+    `applyExchangeModel` writes `customPropertyQuads` (with the `schema:propertyID`) to `deps.store` for elements,
+    relationships and views. *archimate-importer.test* imports the converter's payment platform sample and
+    compares its twelve pairs with the converter's output. A custom property is renamed by name (Req 3.29, the
+    kernel's KReq 4.11; decision confirmed on 2026-11-28): every value of it, since the panel lists them as one
+    property; on the selected concept unless *Across the model* is chosen, as every edit in the panel is the
+    concept's. The choice is offered only when something else has the name, and goes back to *Only here* after each
+    rename, so a rename reaches other concepts only when asked each time.
+
+56. **A host can stage a draft in the existing workbench** (Req 26, L02, 2026-11-28). The packaged entry
+    takes a selected view, the model quads and the loaded asset documents from a same-origin parent.
+    It loads them into a private store via the application factory, checks the resolved metamodels and
+    preserves RDF term identities. The editing tools and history come from the workbench. The host collects
+    the edited quads over a dedicated message port and decides when to apply them. The File menu provides
+    a TriG download. See the [editing session task](../../tasks/embedded-editing-session/README.md).
+
+57. **A property is converted as the add row would write its values** (Req 3.35; the kernel's KReq 4.12, KD-15;
+    2026-11-29). A custom property becomes a property — one a vocabulary declares, or a new one in the model's
+    namespace, typed as a name — and a property's values a custom property, in the details of a row, on the concept or
+    across the model, as a rename is (decision 55). What the property takes is the panel's to say, from what it already
+    knows for a value typed — the shape for the concept's type, else the vocabulary's range — so a converted value is
+    the one the add row would have written: a number of the property's datatype, a choice by its value or name, a link
+    where it takes links, documentation text in English. A value it does not take stays a custom property and is named
+    in a warning, rather than written as something validation rejects or lost. *Convert* waits for a property picked,
+    so a pick from the list does not convert at once. Decision confirmed on 2026-11-29: a name typed is a property in the
+    model's namespace here, as nowhere else in the panel, where it is a custom property (decision 55).
+
+58. **Multiplicity is drawn from the core's properties, whatever the language** (Req 4.24; the kernel's KReq 4.13,
+    KD-18, KD-19; linked-archi-meta's DD-46; 2026-11-29). A language whose specification defines multiplicity has its
+    own properties, subproperties of the core's `arch:sourceMultiplicity` and `arch:targetMultiplicity`. The canvas
+    reads them through the core's, from the loaded metamodels — not ArchiMate's names, nor a notation term for the
+    text at a line's ends — so a language added later is drawn with no change to la-gram (principle 2), and
+    `arch-vis:labelExpression` stays what a line's middle says. It is drawn whether *Relationship names* is on or not:
+    it is part of what the relationship says, as its ends' markers are, and a relationship has it only where the
+    modeller gave it. Decision confirmed on 2026-11-29.
+59. **Advice can be switched off in this browser; rules cannot** (Req 6.13; the kernel's KReq 6.4, KD-20; 2026-11-29).
+    *File › Settings… › Validation* lists each loaded shapes document that gives advice — a shape that reports
+    Warnings or Infos, and every property shape under it does too (`switchableShapes`) — and keeps what is
+    unticked as `PersonalSettings`' `validation`: documents whole, so the advice a document gains later is left out
+    too, and single shapes. `App.shapesGraph` adds `sh:deactivated true` for them to the shapes handed to the
+    validator (`switchShapesOff`), never to the store, and counts them: the Validation tab says *N shapes switched
+    off*, which opens the tab, as *Advice…* in its header does whatever is switched off; a finding of advice has
+    *Switch off…*, which opens it at the shape's row (the form's `focusField`). The tab is a list (a `group` of
+    `layout: 'list'`): each shape's definition, its findings' messages (the kernel's `messages`, their `{$this}` and
+    `{?var}` shown as …) as `notes`, and its IRI as a `link` — so that a finding's text tells which switch is its —
+    with a `filter` over it (a section's): every word, anywhere in a row, as the choice dialog's filter matches,
+    groups left empty hidden, *All* and *None* on the rows shown, and Enter in it filtering rather than applying. Why: a team weighs advice — a principle, a viewpoint's completeness — differently, and
+    a finding that never applies hides the ones that do; a rule (a Violation) is what makes the model conform, so
+    a model shown as conforming with one off would not conform anywhere else. Why the severity and not a list of
+    documents: the metamodel is data (principle 2), and the core shapes hold both. Why per browser: it is one
+    person's way of reading the findings, as the Metamodels menu's choice is; la-gram-git, another browser and the
+    workspace check everything, and the count keeps what is left out from going unnoticed. Decision confirmed on
+    2026-11-29.
+60. **The tree's conditions are chips, from a panel beside the tree, of what the model has** (Req 10.18–10.21;
+    2026-11-29). *Filter options* lists the model's types with their counts, under the palette's groups, and the
+    properties its concepts have, as the Properties tab names them, with the values they have; each condition in
+    force is a chip under the box, and the funnel counts them. Why chips: a condition left in a menu is forgotten,
+    and the tree then looks as if the model had lost what it hides. Why only what the model has: a language's
+    catalogue of types is long, and a type or a property the model has none of filters nothing, while a count says
+    what ticking it will leave. Why beside the tree: the tree narrows in sight as a box is ticked, and a press in it
+    leaves the panel open. Why *has no value*: it is the completeness check — every application component without an
+    owner — that no other part of la-gram lists. Why a type keeps its kinds: a specialization is a kind of its type,
+    as the palette and the shapes treat it. Why the conditions are the model's and not remembered: they name its
+    types and properties; where the words are looked for is a way of reading, remembered in this browser as
+    *Folders* | *Types* is. Why la-gram's and not the kernel's: what it reads, the kernel exports — the contents, the
+    custom properties, the field names — and the workspace has a tree of its own. Decision confirmed on 2026-11-29.
+61. **A narrow window cuts nothing off: measured steps, ⋯, and the side panels over the canvas** (Req 15.7,
+    15.13–15.15; 2026-11-29). Below 1100 px the toolbar used to cut its last items off the window's edge — *Share*
+    first, at 1024 px — with no other way to them. Now it takes steps in a fixed order, measured, into ⋯; the
+    canvas toolbar folds into the ▾ beside *Arrange view…*; below 1100 px the side panels lie over the canvas,
+    closed as it narrows and shown again as it widens; the bottom tabs scroll. Why measured and not at set widths:
+    what the bar shows varies — presentations come with some metamodels only, a model's or a room's name is long or
+    short — so set widths either cut off or give up room for nothing. Why a fixed order: the bar keeps its shape,
+    and what goes last is what is used most; *Share* and the view selector stay, being how a session is shared and
+    what is open. Why ⋯'s sections open in place: at the right edge, and in a window of 400 px, a submenu beside
+    would leave the window. Why the panels over the canvas and closed on narrowing: at 900 px the tree and the
+    palette left the canvas 390 px, and a panel opened over the canvas does not move the diagram. Why no closing on
+    a click elsewhere: the tree and the RDF panel follow what is selected on the canvas, so a click there is how
+    they are used. Why the bar's own width for its first steps: a host may give la-gram part of a window. Decision
+    confirmed on 2026-11-29.
+62. **la-gram stays Apache-2.0; Linked.Archi's mark is on the canvas by default, its keeping asked, not required**
+    (Req 15.16–15.17; 2026-11-29). `linked-archi-mark` — the app icon's drawing (its test keeps the two the same) and
+    *linked.archi*, a link to https://linked.archi — is put in each pane's diagram host, positioned by the pane as
+    the find bar is, so it hides with the host for a catalog or a matrix and never enters an export, drawn from the
+    diagram's SVG (`DiagramCanvas.toSvg`). `NOTICE` ships beside `LICENSE` in the three packages, and *About
+    la-gram* shows it (`NOTICE` in `help-links.ts`, kept to the file's first line by a test). Weighed against
+    requiring the mark in the licence — the MIT text with a watermark condition, as some diagramming toolkits use,
+    or the CPAL, whose attribution is shown at start and whose copyleft reaches hosted use: a condition takes
+    la-gram out of the standard open-source licences, which licence scanners flag and some companies' policies
+    refuse, and asks for a legal review before every adoption; the toolkits that require their mark meet steady
+    requests from commercial users to remove it, and lose some of them to others. While Linked.Archi is gaining
+    users, the mark on by default — most run la-gram as it is — the `NOTICE` that Apache-2.0 already makes a
+    redistributor show (section 4(d)), the request to keep the mark, and the name and mark kept out of the licence
+    (section 6) give attribution without that cost. Released versions stay Apache-2.0 whatever a later one says,
+    and the copyright is held by la-gram's one author, so a later version may still require the mark. Decision
+    confirmed on 2026-11-29.
+63. **An exchange file's line ends are placed once, on import, and stored** (Req 13.8–13.9; `.agents/tasks/archimate-exchange/`,
+    AX-DD-1–AX-DD-3; 2026-11-30). The import, and the ArchiMate converter, write a connection's ends as its route's
+    first and last points, placed as the file's author saw them; every reader of the route then draws the same line
+    — the canvas, its SVG and PNG exports, rdf2docs — and a view drawn in la-gram, whose routes hold their ends
+    already, is drawn as before. Weighed against a core-vis term marking a view whose ends are to be placed so when
+    drawn: that needs a term through meta and the kernel, the rule in every reader, and la-gram keeping ends on the
+    rule through every gesture in a marked view — and la-gram's own views hold routes with no ends too (*Arrange
+    view* writes empty ones; a relationship drawn when an element is added has none), so without a marker the
+    canvas cannot tell which views the rule is for. The ends lie on the nodes' bounds, as the file's coordinates
+    do: the converter does not know the outline la-gram draws, so the canvas carries an end on the bounding box,
+    in its direction, to the outline — taken for a bend, it would be docked from the centre, a spur at the corner.
+    Once stored, a line is edited by la-gram's rules: a right-angled route stays right-angled when an element moves
+    (Req 4.6); another route's end moves with its element, not placed by the rule again. A re-conversion writes
+    two more points per line, and the point names (`{link}-point-{i}`) shift by one. Decision confirmed on
+    2026-11-30.
+64. **A selection reads again only what it does not have** (Req 3.24, 3.32; 2026-11-30). The property panel keeps
+    the catalog's suggestions by the concept's types, until the model is written to (`storeChanged`) or the catalog,
+    the store or the shapes graph is replaced — a metamodel loaded hands it another; each type's property shapes
+    while the shapes graph stays the same; and the findings by concept, indexed once from each report the Validation
+    tab has, with each one's place in it. Suggestions depend on the concept only through its types (the kernel's
+    KD-22), and a shape on the type alone. On a model of 350 000 triples, asking at every click — only to count
+    *Suggested for ‹type›*, folded — held a click to the next frame at 160 ms with the panel's Properties tab open,
+    against 120 ms with any other; reading the shapes graph at every selection cost every tab about 20 ms. Now 80–90
+    ms whatever is open; the first click on a type not shown since asks once. Decision confirmed on 2026-11-30.
+65. **Suggested properties is a module** (Req 3.35; 2026-11-30). Registered as Git storage is (`index.ts`, id
+    `suggestions`), so that it is switched in *File › Settings… › Modules* and by `?suggestions=off`, and the cost of
+    *Suggested for ‹type›* on a large model can be seen with it off. Unlike Git storage it has no code of its own to
+    leave unloaded: its start and stop set the property panel's `suggestions`. Off, the panel asks the catalog nothing
+    at a selection — the fold, its count and the *From vocabularies not loaded* switch are not rendered — but the add
+    row and a value's proposals still ask when they open: what is offered when adding is no suggestion of its own.
+    **Off by default** (`defaultOn: false`, a module's own default, after the user's choice and the deployment's): on
+    a large model la-gram was much faster with it off, as tried by hand on 2026-11-30. Decision confirmed on
+    2026-11-30.
+66. **A model opens with the metamodels it declares, and no others** (Req 9.17; 2026-11-30). `App.openModel` unloads
+    every loaded metamodel the file does not declare and loads the declared ones, then announces once — by what it
+    loaded, or by what remains — so the palette is made once. A model of ArchiMate 3.2 opened after one of 4.0 kept
+    4.0's palette, shapes, rules and validation beside 3.2's. A file that declares none says nothing of what it needs,
+    and keeps what is loaded. Unloading reads nothing of the model back (the kernel's KD-23): ArchiMate 4.0 unloaded
+    with a model of 347 000 triples open held the page for 34 s before. Decision confirmed on 2026-11-30.
+67. **The tree keeps each element's icon** (Req 10.1; 2026-11-30). `mount-ui`'s `pictureProvider` keeps the picture
+    it read for each element — its own picture for the presentation chosen (core 0.5.0) — until the model is written
+    to (`onEveryWrite`) or another presentation is chosen. The tree draws its rows again at every selection, and each
+    read crossed into Oxigraph for every row: about 50 ms a click with a model of 350 000 triples. Over a store that
+    does not tell of every write it reads each time. Decision confirmed on 2026-11-30.
+68. **The Metamodels menu offers fourteen at first** (Req 19.8; 2026-11-30). `offered-metamodels.ts`: la-gram's own
+    list, by `arch:Metamodel` IRI as the catalogue names them, chosen by the user on 2026-11-30 — the languages,
+    frameworks and extensions architecture work most often starts from; the catalogue's 29 were too many to choose
+    among. A deployment replaces it (`metamodels.offered`, a list or `"all"`). A user's choices are kept as they
+    differ from it, both ways (`shown`, `hidden` in `la-gram:settings`), so one left alone follows a changed list;
+    choices kept before, entries hidden, read as they were. An allow-list, not a list of what to hide: an entry the
+    catalogue gains later is not offered until asked for. A test checks each IRI against the bundled catalogue, so a
+    renamed entry fails there rather than quietly leaving the menu. Decision confirmed on 2026-11-30.
+69. **The collaboration server writes a room as la-gram writes a model** (Req 9.9; 2026-11-30). Beside a room's
+    N-Triples, which stay the room, its snapshot is TriG written by the kernel's `ModelIO`
+    (`src/collab/room-snapshot.ts`, `RoomWriter`): the model's graphs as the converters fill them (the kernel's
+    KD-24), with the prefixes of the core documents and the metamodels the model declares, loaded from the bundled
+    assets. It is what *File › Save* writes once the model is opened, so `la-gram-git check` finds a snapshot kept
+    in Git as la-gram writes it. It was Turtle, written by the server with a prefix table of its own, and could not
+    have the graphs without the kernel's partition. The kernel is TypeScript, as its package ships it, and Node
+    strips no types inside `node_modules`: the server registers module hooks (`server/typescript-hooks.mjs`) that
+    transpile a `.ts` module with la-gram's TypeScript and compiler options, and find `./x.ts` for an import of
+    `./x.js` — `module.registerHooks` where Node has it (22.15 and later), else `module.register`. So nothing is
+    built first and the server is run as before, from a checkout after `npm ci`; a copy of the partition in the
+    server would drift from the kernel's, and a build of the server would change how it is run. Each snapshot
+    loads the room into an Oxigraph store kept for its set of metamodels, which are loaded once. Decision
+    confirmed on 2026-11-30.
+70. **The tree unfolds only when asked** (Req 10.22–10.23; 2026-11-30). Revealing a concept selected on the canvas
+    unfolded its folders and scrolled the tree at every click, and a drop revealed what was dropped, unfolding the
+    folder; in a model of many folders, the tree as arranged was lost each time. *Follow the selection* keeps the
+    reveal as the default and lets it be switched off. A drop never unfolds: the folder dropped on is in sight, so it
+    flashes instead. The folds go back after a drag, so that resting on a folder to go deeper does not leave it
+    unfolded. *Move to folder…* never reveals either, the switch on or off: the folder flashes, as for a drop. A move
+    is done where the tree is, and the tree stays there; a drag from the tree leaves the canvas's selection as it is,
+    so that the tree does not follow it to another place once the move is done. *Follow the selection* is on by
+    default. Decision confirmed on 2026-11-30.
+71. **A row's icon is its type's, from the notation the canvas draws with** (Req 10.24; 2026-11-30). Every element
+    had the same mark (■) and every relationship the same (→), and folders and type rows had none, so in the folders
+    a folder and a type could not be told apart. A tile in the type's colour with its glyph reads at 16 px, where the
+    published element pictures (the whole figure, 130 × 60) do not, and it follows the presentation chosen as the
+    canvas does. The icons are read through the canvas's and the Graph tab's lookup, so a type the palette does not
+    list keeps its notation's look, and kept per type and per version of the notation: the tree draws every row again
+    at each selection (key decision 67). Decision confirmed on 2026-11-30.
+72. **An exchange file's folders are written as the converter writes them** (Req 13.10; `.agents/tasks/archimate-exchange/`,
+    AX-DD-4; 2026-12-01). The same file imported and converted gives the same folder statements, so a model can come
+    in either way, and the two be compared and merged with no difference but what one of them changed. That holds
+    to the converter's choices, odd ones too: a folder's IRI is its path of labels in lower case, so two folders of
+    one name side by side are one (each listing its members from position 1) and a label with no letter a–z or digit
+    adds nothing to the path (*Бизнес* at the top is `{ns}folder/`); positions are counted for members la-gram does
+    not import, so that the entries both write are the same. Changing those is the converter's change first, then
+    this one. The folder's name and path are plain text, as the converter writes them, where la-gram's own folders
+    have a language. Decision confirmed on 2026-12-01.
+73. **The exchange export writes what the import reads, and a model exported again is the same file** (Req
+    13.12–13.17; `.agents/tasks/archimate-exchange/`, AX-DD-6, AX-DD-10–AX-DD-14; 2026-12-01). The test of the
+    export is the import: a file imported, exported and imported again holds the same statements, so the export
+    writes exactly what the import reads, and the import was taught what the export writes that it did not read
+    (names in each language, the model's and a view's documentation, a line's label). Where the format leaves a
+    choice to the writer, the choice is the one the import reads back alike: identifiers from the IRIs the import
+    keeps them in; an access's kind written also when it is *Write*, which the 3.0 and 3.1 schemas default
+    differently; nodes that overlap in drawing order — which the import keeps as their zOrders — and the rest, and
+    the lines, elements and views, by the identifier written, so that a model exported, imported and exported again
+    gives the same file whatever IRIs la-gram minted. What the format has no place for is left out and counted
+    rather than written as something near it: a shape is not written as a group, a catalog not as an empty diagram.
+    A view drawn above or left of its origin is moved, whole, since the schema's coordinates are not negative.
+74. **An upload is indexed by every IRI each file can be referred to by, kept in the browser, and its icons drawn
+    from it** (Req 1.15–1.18; `.agents/tasks/local-asset-upload/`, LU-DD-1–LU-DD-8; the kernel's KD-27; 2026-12-01).
+    A metamodel of one's own is a folder whose IRIs resolve nowhere, and its manifest names its parts by document
+    (`<…/onto#>`) or by an individual in one (`arch:notationSet acme:Standard`), spelled as its author wrote them.
+    So the kernel's `UploadedAssetSource.addFiles` reads every file of an upload before anything is looked up, and
+    finds a file by what it says it is (`owl:Ontology`, `owl:versionIRI`, `skos:ConceptScheme`, `arch:Metamodel`,
+    with or without a trailing `#` or `/`), then by what it types and that IRI's namespace — those two only under the
+    upload's own bases, so a file that declares `skos:prefLabel` an annotation property does not stand for SKOS. The
+    source answers with the file's own name, which names the graph: two spellings of one file load it once. A
+    manifest that came with another of its documents claims its base: the network is not asked for an IRI under it
+    (an unresolvable host costs the fetch's 10 s each), the bundle still is, and nothing under the published site is
+    claimed, so a local copy of a published file still has its other parts. A manifest uploaded alone claims nothing,
+    and its parts are fetched as they always were. Icons: each file's name and path, matched from the end segment by
+    segment, pair an IRI base with a folder; la-gram keeps the images as `data:` URLs — no URL to revoke, kept as
+    strings, inlined as they stand by an export — and `iconHref`, through which every icon is drawn, asks the upload
+    first (`setUploadedIcons`). An upload is kept in IndexedDB, one record per upload, by channel, and taken again in
+    `createApp` before the startup metamodels, so a model that conforms to an uploaded metamodel opens with it; an
+    earlier upload whose documents a later one all stands for is no longer kept. A host's editing session keeps
+    none: its documents are the host's. With a manifest, the upload's files no manifest reaches are not loaded — the
+    manifest says what the metamodel is, and a folder may hold an example model or a draft; without one, each file is
+    added to the first loaded metamodel, as a single file always was, except a file that declares an `arch:Model`.
 
 ## Running
 

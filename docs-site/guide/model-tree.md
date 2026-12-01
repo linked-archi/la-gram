@@ -1,11 +1,13 @@
 ---
 title: Model tree and folders
-description: The model tree in la-gram, its groups, filter and menus, the model's own folders, making views and elements in them, and moving views, elements and relationships into them.
+description: The model tree in la-gram, its groups and icons, filter and filter options, menus, the model's own folders, making views and elements in them, and moving concepts into them.
 ---
 # Model tree and folders
 
 The model tree, on the left, shows the whole model the way the store holds it, whatever the open view
-draws: its views, its elements and its relationships. ☰ *Model* in the toolbar hides and shows it.
+draws: its views, its elements and its relationships. ☰ *Model* in the toolbar hides and shows it. Its
+header — *Model*, [*Follow the selection*](#follow-the-selection) and [*Folders* | *Types*](#folders-or-types)
+— and the [filter](#filter) under it stay at the top while the rows scroll.
 
 ## Groups {#groups}
 
@@ -17,12 +19,52 @@ draws: its views, its elements and its relationships. ☰ *Model* in the toolbar
 | Unclassified | concepts whose types no loaded metamodel defines: an unloaded language's, or a file's own; shown only when there are some |
 | Derived relationships | relationships a derivation rule concluded and the model does not state, under *Valid* and *Potential*; shown only when the model's file brings some (see [Derived relationships](#derived-relationships)) |
 
-The groups and the types fold; a folded group keeps its count.
+The groups and the types fold; a folded group keeps its count. *Relationships* and *Derived relationships*
+start folded, and unfold while the [filter](#filter) keeps any of what they hold.
 
 1. Open the example model. *Elements* lists **Application Component** (2), **Business Actor** (2),
-   **Process** (1) and **Service** (3).
-2. Unfold *Relationships*: **Serving** lists "Card payment → Web shop", "Gift wrapping → Customer" and
-   "Online ordering → Place order".
+   **Node** (1), **Process** (1) and **Service** (4).
+2. Unfold *Relationships*: **Serving** lists "Card payment → Web shop", "Gift wrapping → Customer",
+   "Hosting → Payments", "Hosting → Web shop" and "Online ordering → Place order".
+
+## Row icons {#row-icons}
+
+Each row shows what it is, as the canvas draws it for the *Presentation* chosen in the toolbar:
+
+| Row | Icon |
+|---|---|
+| an element, an element type | its type's colour, with its glyph on it; a type without a glyph, its figure in its colours |
+| an element with a picture of its own | its [picture](appearance.md#element-picture) for the presentation chosen |
+| a relationship, a relationship type | its type's line and ends: dotted, dashed, an arrowhead, a diamond |
+| a folder | a folder, open while unfolded |
+| a view | a diagram, a catalog or a matrix |
+| a concept of a type no loaded notation draws | ■ for an element, → for a relationship, ? for an unclassified concept |
+
+1. Open the example model: "Payments" and "Web shop" are light blue, with the application component's
+   glyph; "Customer" and "Shop team" yellow, with the actor's.
+2. Unfold *Relationships*: **Serving** has an arrow, **Realization** a dotted line with a hollow
+   triangle, **Assignment** a dot and an arrow.
+
+## Follow the selection {#follow-the-selection}
+
+*Follow the selection*, the crosshair in the tree's header, says whether the tree shows what you select
+elsewhere:
+
+| Value | Selecting on the canvas, in a catalog, or from the Graph or Validation tab |
+|---|---|
+| **On** (pressed) | marks the concept — each of them, when several are selected on the canvas — unfolds the folders around it, and scrolls to the first |
+| *Off* | marks each row when it is in sight; nothing unfolds or scrolls |
+
+**On** is the default; the choice is remembered in this browser. Switched on, the tree shows at once what
+is selected. Either way, *Show in model tree* on the canvas's right-click menu shows the concept in the
+tree, and a folder, a view or an element made in the tree is shown there. A move never takes the tree
+elsewhere: see [Move to folder](#move-to-folder).
+
+1. Click the crosshair in the tree's header: it is no longer pressed.
+2. Fold *Elements*, and click "Payments" on the diagram: the tree stays as it is.
+3. Click the crosshair again: *Elements* unfolds, with "Payments" selected.
+4. ++shift++-click "Customer" on the diagram: "Payments" and "Customer" are both selected in the tree, and
+   right-clicking either there offers *Copy 2 elements*.
 
 ## Folders or types {#folders-or-types}
 
@@ -34,9 +76,10 @@ The groups and the types fold; a folded group keeps its count.
 | *Types* | by type only, the folders left out |
 
 **Folders** is the default, remembered in this browser. A model without folders is shown by type, and
-*Folders* is greyed out until it has one. A model converted from Archi, or another tool that keeps
-folders, opens in its folders. To keep an Archi model's folders, export it from Archi with
-`--xmlexchange.exportFolders` before converting it: without that option, Archi's exchange file has none.
+*Folders* is greyed out until it has one. A model imported from an ArchiMate exchange file
+([its folders](files.md#folders)), or converted from Archi or another tool that keeps folders, opens in
+its folders. To keep an Archi model's folders, export it from Archi with `--xmlexchange.exportFolders`
+before importing or converting it: without that option, Archi's exchange file has none.
 
 1. Open a model with folders.
 2. Click *Types* in the tree's header: the same concepts, by type.
@@ -44,12 +87,61 @@ folders, opens in its folders. To keep an Archi model's folders, export it from 
 
 ## Filter {#filter}
 
-*Filter by name or type…*, under the header, keeps the rows whose name or type has what you type, in
-folded folders too. *Nothing matches.* says when nothing does. ++ctrl+f++ (++cmd+f++ on a Mac) in the tree
-puts the cursor in it, and the diagram's [search](canvas.md#search) sets it with *N more in other views*.
+*Filter by name, type or IRI…*, under the header, keeps the rows that hold every word you type, in folded
+folders too: each word in the row's name, in its type or the type or folder it is in, or in its IRI. In an
+IRI a word is looked for in its last part, after the last `/` or `#` — `m:web-shop`'s is `web-shop` — so
+that a word of the model's namespace does not find every concept; a word with `/`, `#` or `:` in it, an IRI
+pasted, is looked for in the whole IRI. A type or a folder whose own name holds every word keeps all that
+is in it. *Nothing matches.* says when nothing does. ++ctrl+f++ (++cmd+f++ on a Mac) in the tree puts the
+cursor in it, and the diagram's [search](canvas.md#search) sets it with *N more in other views*.
 
-1. Type "pay" in *Filter by name or type…*.
-2. Under *Elements*, the tree shows "Payments" and "Card payment" only.
+1. Type "pay" in *Filter by name, type or IRI…*. Under *Elements*, the tree shows "Payments" and "Card
+   payment" only.
+2. Type "service pay": "Card payment" alone, the one service.
+3. Type "serving hosting": under *Relationships*, the two Serving relationships from "Hosting".
+4. Type "web-shop": "Web shop", and the five relationships whose IRI has it, such as
+   `m:card-payment-serves-web-shop`.
+
+### Filter options {#filter-options}
+
+The funnel beside the box, *Filter options*, opens a panel beside the tree: where the words are looked
+for, and conditions every concept shown meets. The tree stays in sight, and narrows as you choose. *Done*,
+++esc++ or a click outside the tree closes the panel; the conditions stay.
+
+<figure markdown="span">
+  ![The model tree with Filter options open beside it: Look for the words in, with Names, Types and folders and IRIs ticked; Show only, with In no view ticked, then the model's types under Elements, Relationships and Views, each with its count; Properties with + Add a condition; Reset and Done. The tree shows Shop server, Hosting and their five relationships; under the filter box, the chip In no view and Clear, and the funnel's count, 1.](../assets/screenshots/guide/model-tree/filter-options.png)
+  <figcaption>What no view holds: the Shop server, Hosting, and the relationships around them.</figcaption>
+</figure>
+
+| Part | Values |
+|---|---|
+| *Look for the words in* | *Names*, *Types and folders* and *IRIs*, **ticked**; *Definitions* and *Property values*, **unticked**. *Types and folders* is the concept's type, a view's kind, and the groups and folders it is in; *Property values*, its other properties' values, a link's by the name of what it links to. One stays ticked. The box's text names them, *Filter by name, type, IRI or definition…*, and the choice is remembered in this browser |
+| *Show only* › *In no view* | **unticked**; ticked, the elements and relationships no view holds, those whose [*Appears in views*](properties.md#appears-in-views) lists none |
+| *Show only* › *With findings* | **unticked**; ticked, what the [Validation tab](validation.md) has a finding for, of any severity, the model checks' once they have run |
+| *Show only*, the types | the model's types, each with how many of its concepts are of it: element types under the palette's groups, then relationship types, *Diagram views*, *Catalog views* and *Matrix views*, and the types of unclassified concepts. **None ticked**: every type. A type ticked keeps its specializations too; a group's box ticks every type in it, and is half ticked while some are. A list of more than ten types has *Filter types…* over it |
+| *Properties* | **none**; *+ Add a condition* adds one. Its property, at *Choose a property…*, is one the model's concepts have, named as the [Properties tab](properties.md#properties-tab) names it, with how many have it — *Name* and *Definition* always. Its test: **has a value**, *is* one of the values they have (with how many have it), *contains* the words typed, or *has no value*. × takes it away |
+| *Reset* | takes every condition away, and looks for the words in names, types and folders, and IRIs again |
+
+A concept is shown when it holds every word typed and meets every condition: one of the types ticked, in
+no view, with findings, and each property condition. Each condition in force is a chip under the box —
+*In no view*, *Application Component*, *Owner has no value* — with × to take it away, and *Clear* takes
+them all; the funnel says how many. The conditions are the open model's: opening another clears them, and
+so does the diagram's *N more in other views*, which shows in the tree what the search counted.
+
+1. Click the funnel beside *Filter by name, type or IRI…*, and tick *In no view*: the tree keeps "Shop
+   server", "Hosting", and the five relationships from them.
+2. Tick **Service**, under *Common Domain*: "Hosting" alone, with the chips *In no view* and *Service*.
+3. Choose *Clear*, then tick *With findings*: "Gift wrapping", "Hosting", "Payments" and "Web shop", what
+   the Validation tab lists.
+
+With a property:
+
+1. Select "Web shop", and add *Owner* "Shop team" with [*+ Add property*](properties.md#properties-tab).
+2. In *Filter options*, choose *Reset*, tick **Application Component**, then choose *+ Add a condition*,
+   *Owner* and *has no value*: "Payments" alone, the component without an owner.
+3. Choose *is* and **Shop team**: "Web shop".
+4. Choose *Reset*, tick *Property values* under *Look for the words in*, and type "team" in the box: "Web
+   shop", whose owner is the Shop team, "Shop team", and its two Association relationships.
 
 ## Select and open {#select-and-open}
 
@@ -89,10 +181,10 @@ Right-click a row for its menu.
 | the *Relationships* group | *New folder…* |
 | a folder | of views: *New diagram view*, *New catalog view*, *New matrix view*; of elements: *New element…*; then *New folder…*, *Rename…*, *Move to folder…*, *Delete folder (keeps its contents)* |
 | an element type, under *Elements* | *New ‹type›…*: *New Business Actor…* on **Business Actor** |
-| a view | *Open*, *Select on canvas* (when the open diagram references it), *Reference in the open view* (while another view, a diagram, is open), *Rename…*, *Set viewpoint…*, *Duplicate*, *Move to folder…*, *Delete view (keeps its elements)* |
+| a view | *Open*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Select on canvas* (when the open diagram references it), *Reference in the open view* (while another view, a diagram, is open), *Rename…*, *Set viewpoint…*, *Duplicate*, *Move to folder…*, *Delete view (keeps its elements)* |
 | an element | *Select on canvas* (when the open view shows it) or *Add to current view*, *Rename…*, *Copy*, *Move to folder…*, *Delete from model…* |
 | a relationship | *Select on canvas* or *Add to current view*, *Confirm — state it in the model* (a potential derivation), *Show source*, *Show target*, *Rename…*, *Copy*, *Move to folder…*, *Delete from model…* |
-| one of several selected | *Copy 2 elements* (or relationships), and *Move 2 elements to folder…* when the model has folders |
+| one of several selected, in the tree or on the canvas | *Copy 2 elements* (or relationships), and *Move 2 elements to folder…* when the model has folders |
 
 *Copy* copies elements and relationships to paste into a diagram — with, from several elements, the
 relationships between them — and la-gram says *Copied 2 elements: paste into a diagram to place them.*;
@@ -158,13 +250,40 @@ A list of more than ten entries has *Filter…* over it, which keeps the entries
 every word you type.
 
 Several at once: select them in the tree (++ctrl++-, ++cmd++- or ++shift++-click), or on the canvas, and
-right-click one: the menu has *Move 3 elements to folder…* alone. Rows dragged onto a folder move into
-it, the selection with them; dragged onto a group, out of their folders. ++esc++ cancels a drag.
+right-click one: the menu has *Move 3 elements to folder…* alone. The tree stays where it is: the folder
+they went into flashes, with its new count, and nothing unfolds, whether the tree follows the selection or
+not. Unfold the folder to see them there.
 
 1. Click "Payments", and ++shift++-click "Web shop", under *Elements*.
 2. Right-click one of them, and choose *Move 2 elements to folder…*.
 3. Choose "Payments platform", and *OK*.
-4. Drag "Card payment" onto "Applications": it moves there.
+
+### Dragging {#dragging}
+
+Rows dragged onto a folder move into it, the selection with them; dragged onto a group, out of their
+folders. A row you can drag shows the grab cursor: a view, an element, a relationship or a folder while
+the tree shows *Folders*; an element or a view while a diagram is open, to [place it
+there](#placed-marker). While you drag, a label by the pointer shows the row — *+2* for two more selected
+that go with it — and what letting go does:
+
+| Over | The label says | Letting go |
+|---|---|---|
+| a folder of the group | *Move into Applications* | moves the rows into the folder |
+| the group | *Move out of its folders*; for a folder, *Move to the top of Elements* | moves them out of their folders |
+| anything else in the tree | *Drop on a folder of Elements, or on the diagram* | does nothing |
+| the diagram | (the diagram shows the element where it would go) | places the element, or a reference to the view |
+
+The rows that take them are outlined, and the one under the pointer is filled. Resting on a folded
+folder unfolds it, to go further in; near the top or the bottom of the tree, the tree scrolls. ++esc++
+cancels a drag.
+
+A drop leaves the tree as it was: the folder you dropped on stays folded and flashes, with its new count,
+and a folder unfolded by resting on it folds again. Unfold the folder to see what moved. What is selected
+on the diagram stays selected, and the tree does not go to it after the drop.
+
+1. Drag "Card payment" onto "Applications": the label says *Move into Applications*.
+2. Let go: "Applications" flashes, its count one more, and "Card payment" is in it.
+3. Fold "Applications", and drag "Gift wrapping" onto it: it stays folded, and flashes.
 
 ## Derived relationships {#derived-relationships}
 

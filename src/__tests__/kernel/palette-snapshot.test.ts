@@ -8,8 +8,8 @@ import { describe, it, expect } from 'vitest';
 import { DataFactory } from 'n3';
 import type { Quad } from '@rdfjs/types';
 import { createApp } from '../../app.js';
-import { SparqlPaletteGenerator } from '@linked-archi/kernel/metamodel-manager/palette-generator.js';
-import type { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
+import { SparqlPaletteGenerator } from '@linked.archi/kernel/metamodel-manager/palette-generator.js';
+import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 
 const { namedNode, literal, quad } = DataFactory;
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';

@@ -27,18 +27,19 @@ import { DataFactory } from 'n3';
 import type { NamedNode, Quad, Term } from '@rdfjs/types';
 
 import type { App } from '../app.js';
-import type { PaletteDefinition, ViewpointInfo } from '@linked-archi/kernel/metamodel-manager/interfaces.js';
-import type { ValidationResult } from '@linked-archi/kernel/rdf-engine/interfaces.js';
-import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked-archi/kernel/rdf-engine/iri.js';
-import type { ViewKind } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { VersionHistory } from '@linked-archi/kernel/model-manager/version-history.js';
+import type { PaletteDefinition, ViewpointInfo } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
+import type { ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked.archi/kernel/rdf-engine/iri.js';
+import type { ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
+import { MemoryVersionStore, VersionHistory, createVersionStore } from '@linked.archi/kernel/model-manager/version-history.js';
+import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
-import { ModelContentsIndex, hasLabel, labelOf, modelNameOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked-archi/kernel/model-manager/model-queries.js';
-import { contextNameChange, contextNameOf } from '@linked-archi/kernel/model-manager/context-names.js';
-import { pictureChange, pictureOf } from '@linked-archi/kernel/model-manager/element-pictures.js';
-import type { AppearanceChanges } from '@linked-archi/kernel/model-manager/appearance.js';
+import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { contextNameChange } from '@linked.archi/kernel/model-manager/context-names.js';
+import { pictureChange, pictureOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
+import type { AppearanceChanges } from '@linked.archi/kernel/model-manager/appearance.js';
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
@@ -57,10 +58,10 @@ import {
   renameFolder,
   type FolderChange,
   type FolderKind,
-} from '@linked-archi/kernel/model-manager/folders.js';
-import { confirmationQuads, derivationDetails, derivationStatus, ruleOf } from '@linked-archi/kernel/model-manager/derivations.js';
-import { humanize, localName as localNameOf } from '@linked-archi/kernel/model-manager/vocabulary.js';
-import { accountText } from '@linked-archi/kernel/model-manager/provenance.js';
+} from '@linked.archi/kernel/model-manager/folders.js';
+import { confirmationQuads, derivationDetails } from '@linked.archi/kernel/model-manager/derivations.js';
+import { humanize, localName as localNameOf } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { accountText } from '@linked.archi/kernel/model-manager/provenance.js';
 import { fromTextField } from './canvas/canvas-clipboard.js';
 import {
   arrangeSettings,
@@ -75,30 +76,43 @@ import {
   type SizeSettings,
 } from './arrange-settings.js';
 import type { ArrangeDialog, ArrangeQuickAction } from './panels/canvas-toolbar.js';
-import type { Alignment, GridAxis } from '../layout/arrange-geometry.js';
+import { FIT_LIMIT, type Alignment, type GridAxis, type SizeDimension } from '../layout/arrange-geometry.js';
 import { gridNote, layoutView, loadedBands, type ArrangeDeps } from './arrange-view.js';
 import { applyViewLayout } from '../layout/view-layout.js';
 import { layout as layOut } from '../layout/layout-service.js';
 import { withRouterRoutes, withViewRouterRoutes } from '../layout/reroute.js';
 import type { LineShape } from '../layout/line-shapes.js';
-import type { DrawingOrderChange } from '@linked-archi/kernel/model-manager';
+import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 import { unchangedMessage } from './canvas/drawing-order-actions.js';
 import { withNeighbourBands } from '../layout/bands.js';
 import { workerEngine } from '../layout/elk-engine.js';
 import { DEFAULT_LAYOUT_OPTIONS, type LayoutDirection, type LayoutInput, type LayoutSpacing } from '../layout/layout-types.js';
-import { relationshipClassOf as relationshipClassIn } from '@linked-archi/kernel/model-manager/cascade.js';
+import { relationshipClassOf as relationshipClassIn } from '@linked.archi/kernel/model-manager/cascade.js';
 import {
   listQuestions,
   offeredQuestions,
   runModelChecks,
   type ModelQuestion,
   type QuestionBindings,
-} from '@linked-archi/kernel/model-manager/questions.js';
-import { PropertyCatalog, curieOf } from '@linked-archi/kernel/model-manager/property-catalog.js';
-import { MODEL_FORMATS, formatInfo, partitionModel, type ModelFormat, type SerializationProfile } from '@linked-archi/kernel/import-export/model-io.js';
-import { conceptStatements, viewMembers, viewStatements } from '@linked-archi/kernel/model-manager/rdf-scope.js';
+} from '@linked.archi/kernel/model-manager/questions.js';
+import { PropertyCatalog, curieOf } from '@linked.archi/kernel/model-manager/property-catalog.js';
+import {
+  collectCustomProperty,
+  customPropertiesOf,
+  customPropertyConversion,
+  customPropertyConversionInModel,
+  customPropertyFromProperty,
+  customPropertyFromPropertyInModel,
+  customPropertyQuads,
+  customPropertyRename,
+  customPropertyRenameInModel,
+  setCustomPropertyValue,
+} from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { MODEL_FORMATS, formatInfo, partitionModel, storePartitionContext, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
+import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/kernel/model-manager/rdf-scope.js';
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
+import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
@@ -107,7 +121,15 @@ import { BusyIndicator } from './busy.js';
 import { SplitLayout, rememberSyncSelection, rememberedOrientation, syncSelectionOn, type SplitOrientation } from './split-view.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
 import { PersonalSettings } from '../settings.js';
-import { CATALOGUE_KIND_LABELS } from '@linked-archi/kernel/metamodel-manager/catalogue.js';
+import type { CatalogueEntry } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
+import {
+  DEFAULT_OFFERED_METAMODELS,
+  choicesAfter,
+  isOffered,
+  type MetamodelChoices,
+  type OfferedMetamodels,
+} from '../offered-metamodels.js';
+import { CATALOGUE_KIND_LABELS } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
 
 // Side-effect imports: register the custom elements.
 import './app-shell.js';
@@ -115,11 +137,13 @@ import './panels/app-toolbar.js';
 import './panels/palette-panel.js';
 import './panels/canvas-toolbar.js';
 import './panels/find-bar.js';
+import './linked-archi-mark.js';
 import type { FindQueryDetail, FindStepDetail } from './panels/find-bar.js';
 import { textsMatch, type CanvasSearchState } from './canvas/canvas-search.js';
 import './panels/property-panel.js';
 import { fieldName } from './panels/property-panel.js';
 import { hasFolders } from './panels/model-explorer.js';
+import { conceptsInViews, readConceptProperties } from './model-tree-facts.js';
 import './panels/validation-panel.js';
 import './panels/sparql-editor.js';
 import './views/catalog-view.js';
@@ -129,8 +153,8 @@ import './panels/graph-panel.js';
 import './panels/history-panel.js';
 import './panels/type-guide-panel.js';
 
-import type { AppShell, BottomTab } from './app-shell.js';
-import type { AppToolbar, FileMenuItem, FileSubmenu, LabelledIri, ToolbarCommandDetail } from './panels/app-toolbar.js';
+import type { AppShell, BottomTab, ShellNarrowDetail } from './app-shell.js';
+import type { AppToolbar, FileMenuItem, FileSubmenu, LabelledIri, ToolbarCommand, ToolbarCommandDetail } from './panels/app-toolbar.js';
 import type { ModuleSwitch } from '../modules.js';
 import type {
   PalettePanel,
@@ -142,6 +166,10 @@ import type { CanvasToolbar, ToolbarFigureDetail, ToolbarToolDetail } from './pa
 import type {
   PropertyPanel,
   PropertyEditDetail,
+  PropertyRenameDetail,
+  PropertyConvertDetail,
+  PropertyMakeCustomDetail,
+  PropertySetDetail,
   PropertyChangeDetail,
   PropertyAnalysis,
   PropertyHeading,
@@ -150,6 +178,7 @@ import type {
   ContextPictureChangeDetail,
   LabelExpressionChangeDetail,
   ReferenceViewChangeDetail,
+  TypeChoiceGroup,
 } from './panels/property-panel.js';
 import type {
   ModelExplorer,
@@ -157,8 +186,9 @@ import type {
   ExplorerActionDetail,
   ExplorerDragDetail,
   ExplorerMoveDetail,
+  TreeTypeIcon,
 } from './panels/model-explorer.js';
-import type { ValidationPanel, ValidationNavigateDetail, FocusDescription } from './panels/validation-panel.js';
+import type { ValidationPanel, ValidationNavigateDetail, ValidationSwitchesDetail, FocusDescription } from './panels/validation-panel.js';
 import type { SparqlEditor } from './panels/sparql-editor.js';
 import type { TypeGuidePanel } from './panels/type-guide-panel.js';
 import type { CatalogView, CatalogSelectDetail } from './views/catalog-view.js';
@@ -166,24 +196,35 @@ import type { MatrixView } from './views/matrix-view.js';
 import type { RdfPanel, RdfDownloadDetail, RdfPanelContent, RdfPanelRequest, RdfSelectDetail } from './panels/rdf-panel.js';
 import type { GraphPanel, GraphDownloadDetail, GraphNewViewDetail, GraphOpenSparqlDetail, GraphTypeLook, GraphTypeOption } from './panels/graph-panel.js';
 import type { ResultsViewRequestDetail, SparqlSelectDetail } from './panels/sparql-editor.js';
-import { mostSpecificType, relationshipGraph } from '@linked-archi/kernel/model-manager/relationship-graph.js';
-import { planView, placeNodes, type ConceptKinds } from '@linked-archi/kernel/model-manager/view-from-results.js';
-import { readTypeGuide, type TypeGuide } from '@linked-archi/kernel/metamodel-manager/type-guide.js';
-import { ASSETS_VERSION, assetUrl } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
-import { iconHref, NOTATION_DEFAULTS, withElementIcons, withRelationshipIcons } from './canvas/notation-shapes.js';
+import { mostSpecificType, relationshipGraph } from '@linked.archi/kernel/model-manager/relationship-graph.js';
+import { planView, placeNodes, type ConceptKinds } from '@linked.archi/kernel/model-manager/view-from-results.js';
+import { readTypeGuide, type TypeGuide } from '@linked.archi/kernel/metamodel-manager/type-guide.js';
+import { ASSETS_VERSION, assetUrl } from '../bundled-assets.js';
+import {
+  elementIconDataUri,
+  iconHref,
+  NOTATION_DEFAULTS,
+  relationshipIconDataUri,
+  setUploadedIcons,
+  withElementIcons,
+  withRelationshipIcons,
+} from './canvas/notation-shapes.js';
+import { carriesFiles, entriesFromDrop, pickUploadEntries, readUploadFiles, type UploadEntry } from '../upload/upload-files.js';
+import { describeUpload } from '../upload/describe-upload.js';
 import { NotationStyleRegistry } from './canvas/notation-styles.js';
 
 // The diagram canvas is a plain class, not a custom element: it takes a host
 // DOM node in its constructor and manages that subtree itself.
+import { FIT_TO_TEXT_ACTIONS } from './canvas/fit-to-text-actions.js';
 import {
   DiagramCanvas,
   type CanvasContextAction,
-  type ConceptDescription,
   type DeleteFromModelRequest,
   type RetypeElementRequest,
 } from './canvas/diagram-canvas.js';
+import { canvasLabelSource, describeCanvasConcept, mainType } from './canvas/canvas-model-readers.js';
 import { buildClassClosure, type ClassClosure } from './canvas/relationship-resolution.js';
-import type { ShapedLines } from './canvas/canvas-arrange.js';
+import type { FittedToText, ShapedLines } from './canvas/canvas-arrange.js';
 
 const { namedNode } = DataFactory;
 
@@ -306,6 +347,8 @@ export interface MountedUi {
   addFileMenu(moduleId: string, items: () => ModuleMenuItem[], run: (itemId: string) => Promise<void>): () => void;
   /** The modules File › Settings… switches, and what switches one. */
   setModuleSwitches(list: () => ModuleSwitch[], toggle: (id: string, on: boolean) => Promise<void>): void;
+  /** What the Metamodels menu offers where a user has not chosen (Req 19.8): the deployment's, else la-gram's own. */
+  setOfferedMetamodels(offered: OfferedMetamodels): void;
   /** A part's own section of File › Settings…. Returns what takes it away. */
   addSettingsSection(section: SettingsSection): () => void;
   /**
@@ -369,6 +412,8 @@ export interface SettingsSection {
   title: string;
   /** A line under the title. */
   detail?: string;
+  /** A filter box at the top of the section's tab, with this placeholder: for a long list (Req 6.13). */
+  filter?: string;
   /**
    * The section's fields with their current values, asked each time the dialog
    * opens; a field the deployment sets is `disabled` (Req 19.6).
@@ -401,7 +446,16 @@ export interface MountOptions {
   saveFile?: (content: string | Blob, fileName: string, mediaType: string) => Promise<void> | void;
   /** Start with the RDF panel open (`?rdf=1`). Hidden by default. */
   rdfOpen?: boolean;
+  /** The host handles the draft, model files and metamodel pins. */
+  editingSession?: boolean;
+  /** Preferred language for RDF labels from the host. */
+  language?: string;
 }
+
+const sessionFileCommands = new Set<ToolbarCommand>([
+  'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
+  'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'forget-uploads', 'share',
+]);
 
 /** Let the user pick a file with a hidden input. */
 function defaultPickFile(accept: string): Promise<{ name: string; text: string } | null> {
@@ -444,13 +498,6 @@ function deepActiveElement(): HTMLElement | undefined {
   return active instanceof HTMLElement && active !== document.body ? active : undefined;
 }
 
-/** Most specific type of a resource: the one whose closure is largest, never the core's generic relationship types. */
-function mainType(types: string[], closure: TypeClosure): string | undefined {
-  const generic = new Set([NAMESPACES.arch + 'QualifiedRelationship', NAMESPACES.arch + 'ModelConcept']);
-  const specific = types.filter((t) => !generic.has(t));
-  return [...(specific.length > 0 ? specific : types)].sort((a, b) => closure(b).length - closure(a).length)[0];
-}
-
 /**
  * Create every panel, wire it to the App's components, and mount it into an
  * `<app-shell>` under `root`.
@@ -470,6 +517,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   } = app.components;
   const dialogs = options.dialogs ?? domDialogs;
   const pickFile = options.pickFile ?? defaultPickFile;
+  // Icons of an uploaded notation are drawn from the uploaded images (Req 1.17).
+  setUploadedIcons((iri) => app.uploads.iconFor(iri));
   const saveFile = options.saveFile ?? defaultSaveFile;
   const session = app.session;
 
@@ -494,47 +543,25 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let classClosure: ClassClosure = buildClassClosure(store);
   const closureLookup: ClassClosure = (typeIri) => classClosure(typeIri);
 
-  const describe = (iri: string): ConceptDescription | undefined => {
-    const types = statementsOf(store, namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).map((q) => q.object.value);
-    if (types.length === 0) return undefined;
-    // The name only when asked for: drawing a view asks a link its type and its
-    // name in the model (`modelName`), never `label`, which looks in every graph (Task 22).
-    return {
-      typeIri: mainType(types, closure),
-      get label() {
-        return labelOf(store, iri);
-      },
-      get named() {
-        return hasLabel(store, iri);
-      },
-      // A relationship's line is labelled from the model alone: cheap enough for every line of a view.
-      get modelName() {
-        return modelNameOf(store, iri);
-      },
-      // A derivation the model does not state: a valid one, or a potential one not confirmed.
-      get derivation() {
-        const status = derivationStatus(store, iri);
-        return status && !status.confirmed ? status.certainty : undefined;
-      },
-      get derivationRule() {
-        const rule = ruleOf(store, iri);
-        return rule ? localNameOf(rule) : undefined;
-      },
-    };
-  };
+  const describe = (iri: string) => describeCanvasConcept(store, iri, closure, options.language);
 
   // ── Top: app toolbar ─────────────────────────────────────────────────
   const appToolbar = document.createElement('app-toolbar');
   appToolbar.slot = 'toolbar';
+  appToolbar.editingSession = options.editingSession ?? false;
   // la-gram's documentation: the published one, the release's or the alpha's, wherever la-gram runs. The
   // licences file is the build's own, beside the web app; the desktop app has no site, so the published one.
   appToolbar.channel = BUILD.channel ?? '';
   const appBase = isElectronEnvironment() ? undefined : document.baseURI;
-  // The bundled catalogue, then the published one (App.loadCatalogue).
+  // The bundled catalogue, then the published one (App.loadCatalogue); what the menu offers of it is worked out again
+  // as each arrives (Req 19.8, below).
   appToolbar.catalogue = [];
-  void app.loadCatalogue((entries) => {
+  let catalogueArrived = (entries: CatalogueEntry[]): void => {
     appToolbar.catalogue = entries;
-  });
+  };
+  if (!options.editingSession) {
+    void app.loadCatalogue((entries) => catalogueArrived(entries));
+  }
 
   // ── Right: palette ───────────────────────────────────────────────────
   const palettePanel = document.createElement('palette-panel');
@@ -550,6 +577,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // with its language — the one place that knows the shapes want it.
   const propertyPanel = document.createElement('property-panel');
   propertyPanel.slot = 'properties';
+  // *Suggested for ‹type›* is a module, off unless switched on (Req 3.35): the app's switchboard turns it on.
+  propertyPanel.suggestions = false;
   propertyPanel.rdfStore = store;
   propertyPanel.nameOf = (iri) => (hasLabel(store, iri) ? labelOf(store, iri) : undefined);
   propertyPanel.shapesGraph = app.shapesGraph();
@@ -596,27 +625,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const forgetLabelPrefixes = (): void => {
     labelPrefixes = undefined;
   };
-  const labelSource: NonNullable<DiagramCanvas['labelSource']> = {
-    values: (subject, predicate) =>
-      statementsOf(store, namedNode(subject) as unknown as NamedNode, namedNode(predicate) as unknown as NamedNode).map((q) =>
-        q.object.termType === 'Literal'
-          ? { literal: q.object.value, ...((q.object as { language?: string }).language ? { language: (q.object as { language: string }).language } : {}) }
-          : { iri: q.object.value },
-      ),
-    subjectsOf: (object, predicate) =>
-      store.getQuads(null, namedNode(predicate) as never, namedNode(object) as never).map((q) => q.subject.value),
-    // A resource's name for the presentation context chosen (a SKOS-XL name), else its own.
-    nameOf: (iri) => contextNameOf(store, iri, app.activePresentationContext()) ?? (hasLabel(store, iri) ? labelOf(store, iri) : undefined),
-    nameForContext: (iri) => contextNameOf(store, iri, app.activePresentationContext()),
-    pictureFor: (iri) => pictureOf(store, iri, app.activePresentationContext()),
-    typeOf: (iri) => {
-      const typeIri = describe(iri)?.typeIri;
-      return typeIri ? labelOf(store, typeIri) : undefined;
-    },
-    get prefixes() {
-      return (labelPrefixes ??= app.modelIO.collectPrefixes(session.modelIri));
-    },
-  };
+  const labelSource = canvasLabelSource(
+    store,
+    describe,
+    () => (labelPrefixes ??= app.modelIO.collectPrefixes(session.modelIri)),
+    () => app.activePresentationContext(),
+    options.language,
+  );
   eventBus.on('model-changed', forgetLabelPrefixes);
   eventBus.on('metamodel-loaded', forgetLabelPrefixes);
 
@@ -677,6 +692,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     matrix.addEventListener('view-members-change', onViewMembersChange);
 
     element.append(header, host, catalog, matrix);
+    // Linked.Archi's mark at the diagram's bottom right, over it, not in it (Req 15.16): hidden with the host while the
+    // pane shows a catalog or a matrix, and never in an export, drawn from the diagram's SVG.
+    host.append(document.createElement('linked-archi-mark'));
 
     const canvas: DiagramCanvas = new DiagramCanvas({
       container: host,
@@ -817,7 +835,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // ── Bottom, "History" tab: the model's commits ───────────────────────
   const historyPanel = document.createElement('history-panel');
   historyPanel.slot = 'history';
-  const versionHistory = new VersionHistory(store);
+  const versionHistory = new VersionHistory(store, options.editingSession
+    ? new MemoryVersionStore()
+    : createVersionStore(scopedName('la-gram-history')));
   const typeGuidePanel = document.createElement('type-guide-panel');
   typeGuidePanel.slot = 'guide';
 
@@ -847,7 +867,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const all = scope === 'view' ? viewStatements(store, iris[0]!) : conceptStatements(store, iris, viewIri);
     // Without geometry, what Save would leave out is left out here too — and from the count; without
     // provenance, the provenance.
-    const parts = partitionModel(all, session.modelIri);
+    // Partitioned as the whole model would be: which resources are folders and former names is the store's to say.
+    const parts = partitionModel(all, session.modelIri, storePartitionContext(store));
     const left = new Set([...(profile === 'no-geometry' ? parts.views : []), ...(request.provenance === false ? parts.provenance : [])]);
     const quads = left.size > 0 ? all.filter((q) => !left.has(q)) : all;
     const contents = modelContents();
@@ -890,10 +911,36 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   modelExplorer.contentsProvider = modelContents;
   modelExplorer.placedProvider = placedInView;
-  // An element's own picture for the presentation chosen, as its row's icon (core 0.5.0).
-  modelExplorer.pictureProvider = (iri) => pictureOf(store, iri, app.activePresentationContext());
+  // An element's own picture for the presentation chosen, as its row's icon (core 0.5.0) — read once per element and
+  // presentation while the model stays as it is (key design decision 67): the tree draws its rows again at every
+  // selection, and each read crossed into Oxigraph, about 50 ms a click with a model of 350 000 triples. Over a store
+  // that does not tell of every write, read each time.
+  const treePictures = new Map<string, string | undefined>();
+  let treePicturesFor: string | undefined;
+  const watchedStore = store as Partial<ObservableRdfStore>;
+  const stopPictureWatch = watchedStore.onEveryWrite?.(() => treePictures.clear());
+  modelExplorer.pictureProvider = (iri) => {
+    const context = app.activePresentationContext();
+    if (!stopPictureWatch) return pictureOf(store, iri, context);
+    if (context !== treePicturesFor) {
+      treePictures.clear();
+      treePicturesFor = context;
+    }
+    if (treePictures.has(iri)) return treePictures.get(iri);
+    const picture = pictureOf(store, iri, context);
+    treePictures.set(iri, picture);
+    return picture;
+  };
   modelExplorer.eventBus = eventBus;
   modelExplorer.activeViewIri = session.activeViewIri;
+  // What the filter's conditions read of the model beyond the tree's rows (Req 10.19–10.20): a type ticked keeps its
+  // kinds, by the loaded metamodels' hierarchy; *Show only* lists element types as the palette groups them.
+  modelExplorer.filterFacts = {
+    kindsOf: (typeIri) => closure(typeIri),
+    inViews: () => conceptsInViews(store),
+    properties: (concepts) => readConceptProperties(store, concepts, propertyPanel.nameOf),
+    typeGroups: () => currentPalette.elementGroups,
+  };
 
   // ── Selection routing ────────────────────────────────────────────────
   /**
@@ -1091,11 +1138,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** The look of what is selected on the canvas, in that scope. */
   const selectedLook = () => diagramCanvas.selectedAppearance(lookScope);
 
-  const selectConcept = (iri: string | undefined, options: { fromCanvas?: boolean; fromGraph?: boolean; theView?: boolean } = {}): void => {
+  /** @param options.together The other concepts selected with `iri` on the canvas: the tree marks them too (Req 10.6). */
+  const selectConcept = (
+    iri: string | undefined,
+    options: { fromCanvas?: boolean; fromGraph?: boolean; theView?: boolean; together?: readonly string[] } = {},
+  ): void => {
     if (selecting) return;
     selecting = true;
     try {
       propertyPanel.selectedIri = iri ?? '';
+      // One concept; the canvas says when there are several (Req 3.34).
+      propertyPanel.selectedIris = iri ? [iri] : [];
       // Its look in the view, for what is selected on the canvas — not a concept picked in the tree.
       // Another selection: the tabs' scope back to its default.
       lookScope = undefined;
@@ -1111,7 +1164,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       } else if (!iri && !guideFromPalette) {
         typeGuidePanel.guideIri = '';
       }
-      if (iri && !options.theView) modelExplorer.revealIri(iri);
+      // Marked in the tree with those selected together, and revealed while it follows the selection; else marked
+      // where their rows show (Req 10.6, 10.22).
+      if (iri && !options.theView) modelExplorer.showSelected(iri, options.together);
       else modelExplorer.selectedIri = iri ?? '';
       catalogView.selectedIri = iri ?? '';
       rdfPanel.selectedIri = iri ?? '';
@@ -1149,10 +1204,21 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return;
     }
     // A reference is its view's placement: selected, the view is — with the reference's look and own text (VC-1).
-    selectConcept(referencedViewOf(iri) ?? iri, { fromCanvas: true });
-    // The rest of the panels follow the first; the RDF panel shows them all.
     const iris = (event.detail?.iris as string[] | undefined) ?? [iri];
-    rdfPanel.selectedIris = [...new Set(iris.map((selected) => referencedViewOf(selected) ?? selected))];
+    const selected = [...new Set(iris.map((one) => referencedViewOf(one) ?? one))];
+    // The concepts among them — not a figure or a line from one (Req 3.34).
+    const concepts = selected.filter(
+      (one) =>
+        !figureOf(one) &&
+        !connectorOf(one) &&
+        store.getQuads(namedNode(one) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).some((q) => q.graph.termType === 'DefaultGraph'),
+    );
+    // The rest of the panels follow the first; the tree marks every concept (Req 10.6), the RDF panel shows them all,
+    // and the Properties tab the concepts among them (Req 3.34).
+    selectConcept(referencedViewOf(iri) ?? iri, { fromCanvas: true, together: concepts });
+    rdfPanel.selectedIris = selected;
+    const first = propertyPanel.selectedIri;
+    propertyPanel.selectedIris = concepts.length > 1 && concepts.includes(first) ? [first, ...concepts.filter((c) => c !== first)] : first ? [first] : [];
   };
 
   modelExplorer.addEventListener('explorer-select', onExplorerSelect);
@@ -1202,10 +1268,27 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   // ── An element's type: from the property panel ───────────────────────
   /** An element can be changed to any loaded element type; other concepts show theirs read-only. */
-  const typeChoicesFor = (heading: { kind: string } | undefined) =>
-    heading?.kind === 'Element' ? currentPalette.elementGroups : undefined;
+  /**
+   * What the *Type* of the selected concept offers: an element's, the loaded element types as the palette groups them;
+   * a relationship's, the types its ends permit, best-ranked first, by their category (Req 4.23).
+   */
+  const typeChoicesFor = (heading: { kind: string } | undefined): readonly TypeChoiceGroup[] | undefined => {
+    if (heading?.kind === 'Element') return currentPalette.elementGroups;
+    if (heading?.kind !== 'Relationship' || !propertyPanel.selectedIri) return undefined;
+    const groups = new Map<string, TypeChoiceGroup & { elements: Array<{ iri: string; label: string }> }>();
+    for (const type of diagramCanvas.relationshipTypeChoices(propertyPanel.selectedIri)) {
+      const category = type.category || 'Relationships';
+      if (!groups.has(category)) groups.set(category, { category, elements: [] });
+      groups.get(category)!.elements.push({ iri: type.iri, label: type.label });
+    }
+    return groups.size > 0 ? [...groups.values()] : undefined;
+  };
   const onPropertyRetype = (e: Event): void => {
     const { elementIri, typeIri, reply } = (e as CustomEvent<{ elementIri: string; typeIri: string; reply?: (changed: boolean) => void }>).detail;
+    if (propertyPanel.heading?.kind === 'Relationship') {
+      reply?.(diagramCanvas.retypeRelationship(elementIri, typeIri));
+      return;
+    }
     void diagramCanvas.retypeElement(elementIri, typeIri).then((changed) => reply?.(changed));
   };
   propertyPanel.addEventListener('property-retype', onPropertyRetype);
@@ -1327,6 +1410,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       case 'sizes':
         void sizesDialog();
         return;
+      // Fit to text (Req 22.13), from an element's or a figure's right-click menu: it, or those selected with it.
+      case 'fit-text':
+      case 'fit-text-width':
+      case 'fit-text-height':
+        fitToText(FIT_TO_TEXT_ACTIONS.find((entry) => entry.action === action)!.dimension);
+        return;
       // Line shape (Req 22.9), from a line's right-click menu: the line, or the lines selected with it.
       case 'line-straight':
       case 'line-right-angles':
@@ -1377,9 +1466,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         ? DataFactory.literal(d.value, d.language)
         : d.datatype
           ? DataFactory.literal(d.value, DataFactory.namedNode(d.datatype))
-          : DataFactory.literal(
+          : // A language chosen as none (`''`, Req 3.33) is none; unsaid, documentation text is English.
+            DataFactory.literal(
               d.value,
-              d.predicate.startsWith(NAMESPACES.skos) || d.predicate.startsWith(NAMESPACES.dcterms) ? 'en' : undefined,
+              d.language === undefined && (d.predicate.startsWith(NAMESPACES.skos) || d.predicate.startsWith(NAMESPACES.dcterms)) ? 'en' : undefined,
             )) as unknown as Term;
 
   /** The element's own values of a property (not the metamodel's), matching `value` and, when given, `language`. */
@@ -1394,29 +1484,135 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       );
 
   /** Replace one value of a property — only it: the name in another language stays. */
+  /** The concepts a change is made to: every one selected (Req 3.34), or the one. */
+  const changedConcepts = (d: { elementIri: string; elementIris?: string[] }): string[] =>
+    d.elementIris && d.elementIris.length > 1 ? d.elementIris : [d.elementIri];
+
+  /** A concept's custom properties called `name` — and, given, with `value` (Req 3.28, 3.34). */
+  const pairsNamed = (iri: string, name: string, value?: string): string[] =>
+    customPropertiesOf(store, iri)
+      .filter((p) => p.name === name && (value === undefined || p.value === value))
+      .map((p) => p.iri);
+
+  /** Every value of a property on a concept, in the model (not the metamodel's). */
+  const allValuesOf = (iri: string, predicate: string): Quad[] =>
+    store
+      .getQuads(namedNode(iri) as unknown as NamedNode, namedNode(predicate) as unknown as NamedNode)
+      .filter((q) => q.graph.termType === 'DefaultGraph');
+
+  const addValue = (iri: string, d: PropertyChangeDetail | PropertySetDetail): void => {
+    // A custom property: a pair, as the converters write one (Req 3.28).
+    if (d.customName !== undefined) {
+      store.addQuads(customPropertyQuads(store, iri, d.customName, d.value));
+      return;
+    }
+    store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
+  };
+
+  const removeValues = (iri: string, d: PropertyChangeDetail): void => {
+    const custom = d.customName !== undefined ? pairsNamed(iri, d.customName, d.all ? undefined : d.value) : undefined;
+    // A custom property goes with its pair: the one shown, or — several selected — each one's by its name and value.
+    const stale = d.pair && !d.elementIris
+      ? collectCustomProperty(store, iri, d.pair)
+      : custom
+        ? custom.flatMap((pair) => collectCustomProperty(store, iri, pair))
+        : d.all
+          ? allValuesOf(iri, d.predicate)
+          : valuesOf(iri, d.predicate, d.value);
+    if (stale.length > 0) store.removeQuads(stale);
+  };
+
+  /** Replace one value of a property — only it: the name in another language stays; on each selected (Req 3.34). */
   const editProperty = (d: PropertyEditDetail): void => {
-    const value = termFor(d);
     changeProperties(d.elementIri, () => {
-      // The value edited — an empty one too, a view reference's text written empty.
-      const replaced = d.previous !== undefined ? valuesOf(d.elementIri, d.predicate, d.previous, d.previousLanguage) : [];
-      if (replaced.length > 0) store.removeQuads(replaced);
-      store.addQuads([DataFactory.quad(DataFactory.namedNode(d.elementIri), DataFactory.namedNode(d.predicate), value as never) as unknown as Quad]);
+      for (const iri of changedConcepts(d)) {
+        // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
+        if (d.pair && !d.elementIris) {
+          setCustomPropertyValue(store, d.pair, d.value);
+          continue;
+        }
+        if (d.customName !== undefined) {
+          for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) setCustomPropertyValue(store, pair, d.value);
+          continue;
+        }
+        // The value edited — an empty one too, a view reference's text written empty.
+        const replaced = d.previous !== undefined ? valuesOf(iri, d.predicate, d.previous, d.previousLanguage) : [];
+        if (replaced.length > 0) store.removeQuads(replaced);
+        store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
+      }
     });
   };
 
   const onPropertyEdit = (e: Event): void => editProperty((e as CustomEvent<PropertyEditDetail>).detail);
   const onPropertyAdd = (e: Event): void => {
     const d = (e as CustomEvent<PropertyChangeDetail>).detail;
-    const value = termFor(d);
     changeProperties(d.elementIri, () => {
-      store.addQuads([DataFactory.quad(DataFactory.namedNode(d.elementIri), DataFactory.namedNode(d.predicate), value as never) as unknown as Quad]);
+      for (const iri of changedConcepts(d)) addValue(iri, d);
     });
   };
   const onPropertyRemove = (e: Event): void => {
     const d = (e as CustomEvent<PropertyChangeDetail>).detail;
     changeProperties(d.elementIri, () => {
-      const stale = valuesOf(d.elementIri, d.predicate, d.value);
-      if (stale.length > 0) store.removeQuads(stale);
+      for (const iri of changedConcepts(d)) removeValues(iri, d);
+    });
+  };
+  /** A property made the same on each selected (Req 3.34): its values replaced by one, in one undoable step. */
+  const onPropertySet = (e: Event): void => {
+    const d = (e as CustomEvent<PropertySetDetail>).detail;
+    changeProperties(d.elementIri, () => {
+      for (const iri of changedConcepts(d)) {
+        removeValues(iri, { elementIri: iri, predicate: d.predicate, value: '', all: true, ...(d.customName !== undefined ? { customName: d.customName } : {}) });
+        addValue(iri, d);
+      }
+    });
+  };
+  /**
+   * A custom property renamed, every value of it, on its concept or across the model: one undoable step, and none when
+   * nothing changes (Req 3.29).
+   */
+  const onPropertyRename = (e: Event): void => {
+    const d = (e as CustomEvent<PropertyRenameDetail>).detail;
+    const { removed, added } = d.everywhere
+      ? customPropertyRenameInModel(store, d.name, d.to)
+      : customPropertyRename(store, d.elementIri, d.name, d.to);
+    if (removed.length === 0 && added.length === 0) return;
+    changeProperties(d.elementIri, () => {
+      if (removed.length > 0) store.removeQuads(removed);
+      if (added.length > 0) store.addQuads(added);
+    });
+  };
+  /**
+   * A custom property made a property, on its concept or across the model: one undoable step (Req 3.35, the kernel's
+   * KReq 4.12). A value the property does not take stays a custom property, and a toast says which.
+   */
+  const onPropertyConvert = (e: Event): void => {
+    const d = (e as CustomEvent<PropertyConvertDetail>).detail;
+    const { removed, added, kept } = d.everywhere
+      ? customPropertyConversionInModel(store, d.name, d.predicate, d.target)
+      : customPropertyConversion(store, d.elementIri, d.name, d.predicate, d.target);
+    if (removed.length > 0 || added.length > 0) {
+      changeProperties(d.elementIri, () => {
+        if (removed.length > 0) store.removeQuads(removed);
+        if (added.length > 0) store.addQuads(added);
+      });
+    }
+    if (kept.length > 0) {
+      const values = [...new Set(kept.map((k) => k.value))];
+      const shown = values.slice(0, 3).map((v) => (v === '' ? 'an empty one' : `“${v}”`)).join(', ') + (values.length > 3 ? ', …' : '');
+      const what = kept.length === 1 ? 'value stays a custom property' : 'values stay custom properties';
+      dialogs.toast(`${kept.length} ${what}: ${d.label} does not take ${shown}.`, 'warning');
+    }
+  };
+  /** A property's values made a custom property of its name, on its concept or across the model: one undoable step (Req 3.35). */
+  const onPropertyMakeCustom = (e: Event): void => {
+    const d = (e as CustomEvent<PropertyMakeCustomDetail>).detail;
+    const { removed, added } = d.everywhere
+      ? customPropertyFromPropertyInModel(store, d.predicate, d.name)
+      : customPropertyFromProperty(store, d.elementIri, d.predicate, d.name);
+    if (removed.length === 0 && added.length === 0) return;
+    changeProperties(d.elementIri, () => {
+      if (removed.length > 0) store.removeQuads(removed);
+      if (added.length > 0) store.addQuads(added);
     });
   };
   const onPanelNavigate = (e: Event): void => {
@@ -1460,6 +1656,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   propertyPanel.addEventListener('property-edit', onPropertyEdit);
   propertyPanel.addEventListener('property-add', onPropertyAdd);
   propertyPanel.addEventListener('property-remove', onPropertyRemove);
+  propertyPanel.addEventListener('property-rename', onPropertyRename);
+  propertyPanel.addEventListener('property-set', onPropertySet);
+  propertyPanel.addEventListener('property-convert', onPropertyConvert);
+  propertyPanel.addEventListener('property-make-custom', onPropertyMakeCustom);
   propertyPanel.addEventListener('panel-navigate', onPanelNavigate);
   const onConfirmDerivation = (e: Event): void => confirmDerivation((e as CustomEvent<{ iri: string }>).detail.iri);
   propertyPanel.addEventListener('confirm-derivation', onConfirmDerivation);
@@ -1514,9 +1714,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const { iri, kind, sourceEvent } = (e as CustomEvent<ExplorerDragDetail>).detail;
     // Only a diagram takes what is dragged from the tree: a catalog or a matrix, nothing (VR-1).
     if (activeKind !== 'diagram') return;
-    // A view's row makes a reference to that view where it is let go (Req 3.23); an element's places it.
-    if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent);
-    else diagramCanvas.startPlaceExisting(iri, sourceEvent);
+    // A view's row makes a reference to that view where it is let go (Req 3.23); an element's places it. The canvas
+    // keeps its selection meanwhile: let go in the tree, nothing is selected again on the canvas, so the tree, which
+    // follows the selection, stays where the drop was (Req 10.23).
+    if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent, { keepSelection: true });
+    else diagramCanvas.startPlaceExisting(iri, sourceEvent, { keepSelection: true });
   };
   const onExplorerActivate = (e: Event): void => {
     const { iri, kind } = (e as CustomEvent<ExplorerSelectDetail>).detail;
@@ -1757,10 +1959,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * Move concepts of a group — or one folder — into a folder of the group, or
-   * out of their folders (a folder: to the top of its group). One step.
+   * Move concepts of a group — or one folder — into a folder of the group, or out of their folders (a folder: to the
+   * top of its group), as one step (Req 10.14). The tree stays as it is: the folder flashes — dropped in the tree
+   * (`dropped`), the tree flashes it itself — and nothing is revealed, whether or not the tree follows the selection
+   * (Req 10.23).
    */
-  const moveInto = (iris: string[], kind: FolderKind, folderIri?: string): void => {
+  const moveInto = (iris: string[], kind: FolderKind, folderIri?: string, dropped = false): void => {
     const modelIri = session.modelIri;
     if (!modelIri || iris.length === 0) return;
     const layout = layoutNow();
@@ -1769,7 +1973,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     try {
       const change = combine(...(group ? [group.change] : []), ...iris.map((iri) => moveToFolder(store, iri, folderIri ?? group?.iri, modelIri)));
       usedFolder(folderIri);
-      changeFolders(change, iris[0]);
+      changeFolders(change);
+      if (!dropped) modelExplorer.showMoved(kind, folderIri);
     } catch (error) {
       dialogs.toast((error as Error).message, 'warning');
     }
@@ -1840,7 +2045,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const onExplorerMove = (e: Event): void => {
     const { iris, kind, folderIri } = (e as CustomEvent<ExplorerMoveDetail>).detail;
-    moveInto(iris, kind, folderIri);
+    moveInto(iris, kind, folderIri, true);
   };
   modelExplorer.addEventListener('explorer-move', onExplorerMove);
 
@@ -1925,6 +2130,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   canvasToolbar.addEventListener('arrange-view', onArrangeView);
   // The arrange options (Req 22): the menu's dialogs, the quick actions, the buttons kept in step with the selection.
   canvasToolbar.sizeReference = sizeSettings().reference;
+  canvasToolbar.fitDimension = sizeSettings().fit;
   canvasToolbar.grid = gridSettings();
   const onArrangeSelection = (): void => {
     const available = diagramCanvas.arrangeAvailability();
@@ -1951,6 +2157,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       diagramCanvas.matchSizes(sizeSettings().reference, action === 'match-width' ? 'width' : action === 'match-height' ? 'height' : 'both');
     } else if (action === 'default-size') {
       sayResized(diagramCanvas.defaultSizes());
+    } else if (action === 'fit-text') {
+      fitToText(sizeSettings().fit);
     } else if (action === 'align-to-grid') {
       const grid = gridSettings();
       sayAligned(diagramCanvas.alignToGrid(grid.axis, grid.grid), grid);
@@ -1959,6 +2167,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
   };
   canvasToolbar.addEventListener('arrange-quick', onArrangeQuick);
+  // Fit to text's menu (Req 22.13): the way picked, at once, and what the button does from then on.
+  const onFitToText = (event: Event): void => {
+    const dimension = (event as CustomEvent<{ dimension: SizeDimension }>).detail?.dimension;
+    if (!dimension || !diagramOpen()) return;
+    rememberSizeSettings({ ...sizeSettings(), fit: dimension });
+    canvasToolbar.fitDimension = dimension;
+    fitToText(dimension);
+  };
+  canvasToolbar.addEventListener('fit-to-text', onFitToText);
   // Line shape (Req 22.9): the selected lines given the shape picked in the toolbar's menu.
   const onLineShape = (event: Event): void => {
     const shape = (event as CustomEvent<{ shape: LineShape }>).detail?.shape;
@@ -2089,6 +2306,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const triedIcons = new Set<string>();
   let iconRepair: ReturnType<typeof setTimeout> | undefined;
   const isBroken = (url: string): boolean => brokenIcons.has(url);
+  /** The model tree's type icons as read, for the notation's version they were read for (Req 10.24). */
+  const treeTypeIcons = new Map<string, TreeTypeIcon | undefined>();
+  let treeTypeIconsFor = -1;
   /**
    * Try each icon the palette names (once); one that does not load — the
    * ArchiMate 3.2 ontology names relationship images never published, and a
@@ -2105,6 +2325,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         currentPalette = withElementIcons(withRelationshipIcons(currentPalette, isBroken), isBroken);
         palettePanel.palette = currentPalette;
         eachCanvas((canvas) => canvas.updatePaletteDefinition(currentPalette, { iconsOnly: true }));
+        // The tree's relationship icons, drawn in place of the ones that do not load.
+        treeTypeIcons.clear();
+        modelExplorer.requestUpdate();
       }, 50);
     };
     const named = [
@@ -2147,6 +2370,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // relationship type's line and ends.
     const generated = withRelationshipIcons(
       paletteGenerator.generatePalette(currentMetamodelIri, {
+        preferredLanguage: options.language,
         ...(metamodelIris.length > 0 ? { metamodelIris } : {}),
         ...(checkedMetamodels.length > 0 ? { metamodels: checkedMetamodels } : {}),
         ...(currentAxisIri ? { axisIri: currentAxisIri } : {}),
@@ -2412,6 +2636,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     prefixes: () => app.modelIO.collectPrefixes(session.modelIri),
     modelNamespace: () => session.namespace()?.namespace ?? DEFAULT_MODEL_BASE,
   });
+  // Every change to the model, also one no `model-changed` announces: the panel reads the concept again once writes
+  // pause, so what others have is current (Req 3.24).
+  const stopPanelWatch = (store as Partial<ObservableRdfStore>).subscribe?.(() => propertyPanel.storeChanged());
 
   // ── Search on the canvas (Req 23.1–23.5; `.agents/tasks/search/`) ──────
   // Its find bar over the diagram's top right, inside the host: hidden with it while a catalog or a matrix is open.
@@ -2516,6 +2743,34 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       };
     }
     return { label: labelOf(store, typeIri) };
+  };
+  /**
+   * A type's icon in the model tree, as its notation draws it (Req 10.24), looked up as the canvas and the Graph tab
+   * look it up: an element type's fill colour with its glyph, else its figure; a relationship type's published icon,
+   * else its line and ends drawn.
+   */
+  const treeTypeIcon = (typeIri: string): TreeTypeIcon | undefined => {
+    const element = lookStyles.elementType(typeIri);
+    const relationship = element ? undefined : lookStyles.relationshipType(typeIri);
+    const style = relationship ? undefined : lookStyles.styleFor(typeIri);
+    if (element || style) {
+      const glyph = iconHref(style?.iconSymbol ?? element?.iconSymbol?.url, assetUrl);
+      return { ...(style?.fillColor ? { color: style.fillColor } : {}), ...(glyph ? { glyph } : { picture: elementIconDataUri(style) }) };
+    }
+    const line = lookStyles.relationshipStyleFor(typeIri);
+    if (!relationship && !line) return undefined;
+    const published = relationship?.iconUrl && !isBroken(relationship.iconUrl) ? iconHref(relationship.iconUrl, assetUrl) : null;
+    return { picture: published ?? relationshipIconDataUri(line) };
+  };
+  // Read once for each type while the notation stays as it is (`lookStyles.version`), or until an icon is found not to
+  // load: the tree draws every row again at each selection.
+  modelExplorer.typeIconProvider = (typeIri) => {
+    if (treeTypeIconsFor !== lookStyles.version) {
+      treeTypeIcons.clear();
+      treeTypeIconsFor = lookStyles.version;
+    }
+    if (!treeTypeIcons.has(typeIri)) treeTypeIcons.set(typeIri, treeTypeIcon(typeIri));
+    return treeTypeIcons.get(typeIri);
   };
   const countTypes = (concepts: Array<{ typeIri: string; typeLabel: string }>): GraphTypeOption[] => {
     const byType = new Map<string, GraphTypeOption>();
@@ -2854,6 +3109,23 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     dialogs.toast(moved > 0 ? `Aligned ${plural(moved, 'element')} to the ${grid.grid} px grid.` : `On the ${grid.grid} px grid already.`, 'info');
   const sayResized = (resized: number): void =>
     dialogs.toast(resized > 0 ? `Resized ${plural(resized, 'element')} to the default size.` : 'At the default size already.', 'info');
+  /** What *Fit to text* did (Req 22.13): how many it fitted, that they fit already, and what it left as it was, and why. */
+  const sayFitted = ({ resized, unchanged, unfit }: FittedToText, dimension: SizeDimension): void => {
+    const one = (n: number, single: string, several: string) => (n === 1 ? single : several);
+    const why =
+      dimension === 'both'
+        ? `no size up to ${FIT_LIMIT} px shows all of ${one(unfit, 'its', 'their')} text`
+        : `${one(unfit, 'its', 'their')} ${dimension} alone does not show all of ${one(unfit, 'its', 'their')} text`;
+    const left = unfit > 0 ? `${plural(unfit, 'element')} left as ${one(unfit, 'it is', 'they are')}: ${why}` : '';
+    if (resized > 0) dialogs.toast(`Fitted ${plural(resized, 'element')} to ${one(resized, 'its', 'their')} text${left ? `; ${left}` : ''}.`, 'info');
+    else if (unchanged > 0) dialogs.toast(`${one(unchanged, 'It fits its', 'They fit their')} text already${left ? `; ${left}` : ''}.`, 'info');
+    else if (unfit > 0) {
+      const instead = dimension === 'both' ? '' : ` — fit its ${dimension === 'width' ? 'height' : 'width'}, or both`;
+      dialogs.toast(`${left.charAt(0).toUpperCase()}${left.slice(1)}${instead}.`, 'warning');
+    } else dialogs.toast('There is no text inside them to fit.', 'info');
+  };
+  /** *Fit to text*, its width and height, width or height, on the selected — or the whole view, nothing selected. */
+  const fitToText = (dimension: SizeDimension): void => sayFitted(diagramCanvas.fitToText(dimension), dimension);
   /** The *Arrange* field, when something is selected: the whole view, or the selection. */
   const scopeField = (selected: number, whole: string, part: string) =>
     selected > 0
@@ -2920,9 +3192,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * *Sizes…* (Req 22.5): the selected elements' sizes matched — to the largest, the smallest or the median — or
-   * each at its default size, the whole view's when nothing is selected. What it matches to is kept for the
-   * toolbar's match buttons.
+   * *Sizes…* (Req 22.5, 22.13): the selected elements' sizes matched — to the largest, the smallest or the median —
+   * or each at its default size, or each fitted to its text, the whole view's when nothing is selected. What it
+   * matches to, and what fitting changes, are kept for the toolbar's buttons.
    */
   const sizesDialog = async (): Promise<void> => {
     if (!diagramOpen()) return;
@@ -2941,6 +3213,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             { value: 'smallest', label: 'The smallest' },
             { value: 'median', label: 'The median' },
             { value: 'default', label: 'Each its default size' },
+            { value: 'fit', label: 'Each fit to its text' },
           ],
         },
         {
@@ -2948,7 +3221,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           label: 'Change',
           type: 'select',
           value: settings.dimension,
-          hint: 'Each keeps its centre; a group never shrinks below what it holds. The default size sets both.',
+          hint: 'Each keeps its centre; a group never shrinks below what it holds. The default size sets both; fitted to its text, none is made smaller than its default size.',
           options: [
             { value: 'both', label: 'Width and height' },
             { value: 'width', label: 'Width' },
@@ -2957,9 +3230,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         },
       ],
       {
-        message: selected === 0 ? 'Nothing is selected: the default size applies to every element of the view.' : `Resizes ${selectedWords(selected)}.`,
+        message:
+          selected === 0
+            ? 'Nothing is selected: the default size, or the fit to the text, applies to every element of the view.'
+            : `Resizes ${selectedWords(selected)}.`,
         confirmLabel: 'Resize',
-        validate: (v) => (v.reference !== 'default' && selected < 2 ? { message: 'Select two or more elements to match their sizes.', field: 'reference' } : null),
+        validate: (v) =>
+          v.reference !== 'default' && v.reference !== 'fit' && selected < 2
+            ? { message: 'Select two or more elements to match their sizes.', field: 'reference' }
+            : null,
       },
     );
     if (!values) return;
@@ -2967,7 +3246,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       sayResized(diagramCanvas.defaultSizes());
       return;
     }
-    const chosen = { reference: values.reference, dimension: values.dimension } as SizeSettings;
+    const dimension = values.dimension as SizeDimension;
+    if (values.reference === 'fit') {
+      // What fitting changes, for the toolbar's button too; *Change* opens on it next time.
+      rememberSizeSettings({ ...settings, dimension, fit: dimension });
+      canvasToolbar.fitDimension = dimension;
+      fitToText(dimension);
+      return;
+    }
+    const chosen: SizeSettings = { ...settings, reference: values.reference as SizeSettings['reference'], dimension };
     rememberSizeSettings(chosen);
     canvasToolbar.sizeReference = chosen.reference;
     diagramCanvas.matchSizes(chosen.reference, chosen.dimension);
@@ -3070,6 +3357,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const markViolations = (): void => {
     const violations = new Set(validationPanel.allResults.filter((r) => r.severity === 'Violation').map((r) => r.focusNode.value));
     eachCanvas((canvas) => canvas.setMarkers(VIOLATION_MARKER, violations));
+    // Every finding, of any severity and the model checks' too: what the tree's *With findings* keeps (Req 10.19).
+    modelExplorer.findings = new Set(validationPanel.allResults.map((r) => r.focusNode.value));
   };
   /**
    * Run the model checks on request (Requirement 12.2) and list their findings
@@ -3099,6 +3388,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onModelChecksEvent = (): void => void onModelChecksRequest();
   validationPanel.addEventListener('model-checks-request', onModelChecksEvent);
+  // Advice…, "N shapes switched off" and a finding's Switch off… open where they are switched — at the finding's
+  // shape (Req 6.13).
+  const onValidationSwitchesRequest = (e: Event): void => {
+    const shape = (e as CustomEvent<ValidationSwitchesDetail>).detail?.shape;
+    void openSettings('validation', shape);
+  };
+  validationPanel.addEventListener('validation-switches-request', onValidationSwitchesRequest);
   /** An edit after the checks ran: their findings may no longer hold. */
   const onEditAfterChecks: ModelEventHandler = () => {
     const checks = validationPanel.checks;
@@ -3112,6 +3408,31 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     rdfPanel.selectedIri = propertyPanel.selectedIri;
     rdfPanel.active = open;
   };
+
+  // ── Narrow windows: the side panels over the canvas (Req 15.13) ──────
+  /** The side panels shown when la-gram became narrow: shown again when it is wide again. */
+  let shownWhenWide: { explorer: boolean; palette: boolean; rdf: boolean } | undefined;
+  /**
+   * Narrower than 1100 px, the side panels lie over the canvas: becoming so closes them, so the canvas is in sight,
+   * and becoming wide again shows those that were shown. One opened meanwhile stays open until closed.
+   */
+  const onShellNarrow = (e: Event): void => {
+    const { narrow } = (e as CustomEvent<ShellNarrowDetail>).detail;
+    if (narrow) {
+      shownWhenWide = { explorer: shell.explorerOpen, palette: shell.paletteOpen, rdf: shell.rdfOpen };
+      setExplorerOpen(false);
+      setPaletteOpen(false);
+      setRdfPanelOpen(false);
+      return;
+    }
+    if (!shownWhenWide) return;
+    const shown = shownWhenWide;
+    shownWhenWide = undefined;
+    if (shown.explorer) setExplorerOpen(true);
+    if (shown.palette) setPaletteOpen(true);
+    if (shown.rdf) setRdfPanelOpen(true);
+  };
+  shell.addEventListener('shell-narrow', onShellNarrow);
   const onRdfDownload = (e: Event): void => {
     const request = (e as CustomEvent<RdfDownloadDetail>).detail;
     // The whole model downloads as Save writes it; a view or a concept as the panel shows it.
@@ -3176,6 +3497,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       iri: m.metamodelIri,
       label: m.info.name || labelOf(store, m.metamodelIri),
     }));
+    // The uploaded metamodels, to add or switch to as the catalogue's are (Req 1.18).
+    appToolbar.uploadedMetamodels = app.uploads.metamodels().map((m) => ({ iri: m.iri, label: m.label }));
+    appToolbar.hasUploads = !app.uploads.isEmpty;
+    // *Export ArchiMate exchange…* for an ArchiMate 3.2 model only, greyed out with why for another (AX-12).
+    appToolbar.archimateExportProblem = app.archimateExportProblem() ?? '';
     appToolbar.presentationContexts = presentationContexts();
     appToolbar.activeContextIri = app.activePresentationContext() ?? '';
     // Names by presentation: the same audiences, the chosen one marked.
@@ -3279,14 +3605,21 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   /**
    * File › Settings…: one dialog, a tab per part, applied at once (Req 19.5);
-   * opened at the part `open` names (its section id), else at the first.
+   * opened at the part `open` names (its section id), else at the first — and,
+   * with `focus`, at that part's field, scrolled to and marked (Req 6.13).
    */
-  const openSettings = async (open?: string): Promise<void> => {
+  const openSettings = async (open?: string, focus?: string): Promise<void> => {
     const sections = [...settingsSections.values(), ...[modulesSection()].filter((s): s is SettingsSection => !!s)];
     if (sections.length === 0) return;
     const fields: FormField[] = [];
     for (const section of sections) {
-      fields.push({ name: section.id, label: section.title, type: 'section', ...(section.detail ? { hint: section.detail } : {}) });
+      fields.push({
+        name: section.id,
+        label: section.title,
+        type: 'section',
+        ...(section.detail ? { hint: section.detail } : {}),
+        ...(section.filter ? { filter: section.filter } : {}),
+      });
       for (const field of await section.fields()) fields.push({ ...field, name: `${section.id}.${field.name}` });
     }
     const own = (values: FormValues, id: string): FormValues =>
@@ -3300,6 +3633,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       confirmLabel: 'Apply',
       tabs: true,
       ...(open && sections.some((s) => s.id === open) ? { openSection: open } : {}),
+      ...(open && focus ? { focusField: `${open}.${focus}` } : {}),
       // A part's problem opens its tab, marked.
       validate: (v) => {
         for (const section of sections) {
@@ -3314,36 +3648,109 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     for (const section of sections) await section.apply(own(values, section.id));
   };
 
-  // ── File › Settings… › Metamodels: which ones the Metamodels menu offers ──
-  // Kept as the entries hidden, so a metamodel the catalogue gains later is offered.
+  // ── File › Settings… › Metamodels: which ones the Metamodels menu offers (Req 19.8) ──
+  // By default the deployment's list, else la-gram's own (key design decision 68); over it, each user's choices, kept
+  // as the entries shown and those hidden where they differ from the default.
   const personalSettings = new PersonalSettings();
-  const hiddenMetamodels = (): string[] => {
-    const hidden = personalSettings.get<{ hidden: unknown }>('metamodels').hidden;
-    return Array.isArray(hidden) ? hidden.filter((iri): iri is string => typeof iri === 'string') : [];
+  let offeredDefault: OfferedMetamodels = DEFAULT_OFFERED_METAMODELS;
+  const iris = (value: unknown): string[] => (Array.isArray(value) ? value.filter((iri): iri is string => typeof iri === 'string') : []);
+  const metamodelChoices = (): MetamodelChoices => {
+    const kept = personalSettings.get<{ shown: unknown; hidden: unknown }>('metamodels');
+    return { shown: iris(kept.shown), hidden: iris(kept.hidden) };
   };
-  appToolbar.hiddenCatalogue = new Set(hiddenMetamodels());
+  const refreshOffered = (): void => {
+    const choices = metamodelChoices();
+    appToolbar.hiddenCatalogue = new Set(appToolbar.catalogue.filter((e) => !isOffered(e.iri, offeredDefault, choices)).map((e) => e.iri));
+  };
+  catalogueArrived = (entries) => {
+    appToolbar.catalogue = entries;
+    refreshOffered();
+  };
+  refreshOffered();
+  const setOfferedMetamodels = (offered: OfferedMetamodels): void => {
+    offeredDefault = offered;
+    refreshOffered();
+  };
   addSettingsSection({
     id: 'metamodels',
     title: 'Metamodels',
     detail: 'Which metamodels the Metamodels menu offers. One that is loaded is listed there anyway, and Load by IRI… reaches any.',
     fields: () => {
-      const hidden = new Set(hiddenMetamodels());
+      const choices = metamodelChoices();
       const entries = appToolbar.catalogue;
       const kinds = (['core', 'language', 'framework', 'extension'] as const).filter((kind) => entries.some((e) => e.kind === kind));
       return kinds.flatMap((kind): FormField[] => [
         { name: `kind:${kind}`, label: CATALOGUE_KIND_LABELS[kind], type: 'group' },
         ...entries
           .filter((e) => e.kind === kind)
-          .map((e): FormField => ({ name: e.iri, label: e.label, type: 'checkbox', value: !hidden.has(e.iri) })),
+          .map((e): FormField => ({ name: e.iri, label: e.label, type: 'checkbox', value: isOffered(e.iri, offeredDefault, choices) })),
       ]);
     },
     apply: (values) => {
-      const entries = appToolbar.catalogue;
-      // Hidden from a catalogue not reached this time (offline) stays hidden.
-      const unseen = hiddenMetamodels().filter((iri) => !entries.some((e) => e.iri === iri));
-      const hidden = [...unseen, ...entries.filter((e) => values[e.iri] === false).map((e) => e.iri)];
-      personalSettings.set('metamodels', { hidden: hidden.length > 0 ? hidden : undefined });
-      appToolbar.hiddenCatalogue = new Set(hidden);
+      const entries = appToolbar.catalogue.map((e) => e.iri);
+      const { shown, hidden } = choicesAfter(entries, (iri) => values[iri] === true, offeredDefault, metamodelChoices());
+      personalSettings.set('metamodels', {
+        shown: shown.length > 0 ? shown : undefined,
+        hidden: hidden.length > 0 ? hidden : undefined,
+      });
+      refreshOffered();
+    },
+  });
+
+  // ── File › Settings… › Validation: the advice validation leaves out (Req 6.13) ──
+  // Kept as what is switched off: a document whole — and so the advice it gains later — or single shapes. Only
+  // advice is offered (the kernel's KD-20): a rule always runs.
+  const strings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+  const keptSwitches = (): { documents: string[]; shapes: string[] } => {
+    const kept = personalSettings.get<{ documents: unknown; shapes: unknown }>('validation');
+    return { documents: strings(kept.documents), shapes: strings(kept.shapes) };
+  };
+  app.setShapesSwitchedOff(keptSwitches());
+  addSettingsSection({
+    id: 'validation',
+    title: 'Validation',
+    filter: 'Filter by name, message or IRI',
+    detail:
+      'The advice validation gives — the shapes that report Warnings or Infos — by document. Untick a shape to leave it out; None leaves out its document, and the advice it gains later. Rules, which report Violations, always run. Kept in this browser: la-gram-git and other tools check everything.',
+    fields: () => {
+      const { documents, shapes } = keptSwitches();
+      const offDocuments = new Set(documents);
+      const offShapes = new Set(shapes);
+      // A list: each shape with what it checks, what its findings say — their values left as … — and its page.
+      const said = (message: string) => `“${message.replace(/\{[$?][A-Za-z_][\w]*\}/g, '…')}”`;
+      return app.shapeDocuments().flatMap((doc): FormField[] => [
+        { name: `document:${doc.iri}`, label: doc.title, type: 'group', layout: 'list' },
+        ...doc.shapes.map(
+          (s): FormField => ({
+            name: s.iri,
+            label: `${s.label} (${s.severity})`,
+            type: 'checkbox',
+            value: !offDocuments.has(doc.iri) && !offShapes.has(s.iri),
+            ...(s.definition ? { hint: s.definition } : {}),
+            ...(s.messages.length > 0 ? { notes: s.messages.map(said) } : {}),
+            link: s.iri,
+          }),
+        ),
+      ]);
+    },
+    apply: (values) => {
+      const loaded = app.shapeDocuments();
+      const before = keptSwitches();
+      // What was switched off in a document not loaded now stays switched off.
+      const shown = new Set(loaded.flatMap((doc) => [doc.iri, ...doc.shapes.map((s) => s.iri)]));
+      const documents = before.documents.filter((iri) => !shown.has(iri));
+      const shapes = before.shapes.filter((iri) => !shown.has(iri));
+      for (const doc of loaded) {
+        const off = doc.shapes.filter((s) => values[s.iri] === false).map((s) => s.iri);
+        if (off.length === doc.shapes.length) documents.push(doc.iri);
+        else shapes.push(...off);
+      }
+      personalSettings.set('validation', {
+        documents: documents.length > 0 ? documents : undefined,
+        shapes: shapes.length > 0 ? shapes : undefined,
+      });
+      app.setShapesSwitchedOff({ documents, shapes });
     },
   });
 
@@ -3458,6 +3865,54 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     eventBus.emit('notify', { level, message });
   };
 
+  /**
+   * Take an upload — several files or a folder, chosen or dropped (Req 1.15–1.17) — under the loader, and say what it
+   * did in one message. The entries may still be being read from a dropped folder.
+   */
+  const uploadEntries = async (pending: Promise<UploadEntry[]> | UploadEntry[]): Promise<void> => {
+    try {
+      const outcome = await busy.while('Uploading…', async () => {
+        const entries = await pending;
+        if (entries.length === 0) return null;
+        return app.loadAssetFiles(await readUploadFiles(entries));
+      });
+      if (!outcome) {
+        report('Nothing to upload: no file in it.', 'warning');
+        return;
+      }
+      const { message, level } = describeUpload(outcome);
+      report(message, level);
+    } catch (err: unknown) {
+      report(`Could not upload: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    } finally {
+      refreshToolbar();
+    }
+  };
+
+  // Files or a folder dropped on the window are uploaded as the menu's dialog takes them (Req 1.15). Only a drag that
+  // carries files: the palette's drag onto the canvas carries none.
+  const onFilesOver = (e: DragEvent): void => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    root.classList.add('la-drop-target');
+  };
+  const onFilesLeave = (e: DragEvent): void => {
+    if (!root.contains(e.relatedTarget as Node | null)) root.classList.remove('la-drop-target');
+  };
+  const onFilesDrop = (e: DragEvent): void => {
+    root.classList.remove('la-drop-target');
+    if (!carriesFiles(e) || !e.dataTransfer) return;
+    e.preventDefault();
+    // Taken from the drop now: the browser empties it once this handler returns.
+    void uploadEntries(entriesFromDrop(e.dataTransfer));
+  };
+  if (!options.editingSession) {
+    root.addEventListener('dragover', onFilesOver);
+    root.addEventListener('dragleave', onFilesLeave);
+    root.addEventListener('drop', onFilesDrop);
+  }
+
   /** Open a model file's text as File › Open does, and say what it did — under the loader (Req 11.13). */
   const openModelText = async (text: string, fileName: string): Promise<void> => {
     let gridOnly = '';
@@ -3553,6 +4008,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const runCommand = async (detail: ToolbarCommandDetail): Promise<void> => {
     const { command, value } = detail;
+    if (options.editingSession && sessionFileCommands.has(command)) return;
     try {
       switch (command) {
         case 'view-back':
@@ -3597,12 +4053,27 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
             return imported;
           });
+          // The folders too, when the file has them (AX-9).
+          const folders = result.folderCount > 0 ? `, ${result.folderCount} folders` : '';
           report(
-            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views.`,
+            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}.`,
           );
           if (result.unrecognizedTypes.length > 0) {
             report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
           }
+          return;
+        }
+        case 'export-archimate': {
+          // Greyed out for another metamodel's model; said, should it be asked for anyway (AX-12).
+          const problem = app.archimateExportProblem();
+          if (problem) {
+            report(problem, 'warning');
+            return;
+          }
+          const exported = await busy.while(`Exporting ${session.modelLabel()}…`, async () => app.exportArchiMate());
+          await Promise.resolve(saveFile(exported.text, exported.fileName, exported.mediaType));
+          // What was written, and what the format could not hold (AX-17).
+          report(exportMessage(exported.report, exported.fileName), leftOutAnything(exported.report.leftOut) ? 'warning' : 'info');
           return;
         }
         case 'save':
@@ -3610,7 +4081,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           save('trig');
           return;
         case 'save-as':
-          save((value as ModelFormat) ?? 'turtle');
+          save((value as ModelFormat) ?? 'trig');
           return;
         case 'save-no-geometry':
           save('turtle', 'no-geometry');
@@ -3697,10 +4168,25 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           return runCommand({ command: 'add-metamodel', value: iri });
         }
         case 'upload-asset': {
-          const file = await pickFile('.ttl,.trig,.jsonld,.json,.rdf,.owl,.nt,.nq');
-          if (!file) return;
-          const result = await app.loadAssetFile(file.text, file.name);
-          report(result.kind === 'metamodel' ? `Loaded metamodel ${result.iri}` : `Added ${result.iri}`);
+          // One dialog for files and a folder, chosen or dropped (Req 1.15).
+          const entries = dialogs.upload
+            ? await dialogs.upload('Upload metamodel or asset files')
+            : await pickUploadEntries(false);
+          if (!entries) return;
+          await uploadEntries(entries);
+          return;
+        }
+        case 'forget-uploads': {
+          const count = app.uploads.files().length;
+          const confirmed = await dialogs.confirm(
+            'Forget uploaded files',
+            `Remove the ${count === 1 ? 'uploaded file' : `${count} uploaded files`} from this browser? What is loaded stays loaded until it is unloaded or la-gram is reloaded.`,
+            { confirmLabel: 'Forget', danger: true },
+          );
+          if (!confirmed) return;
+          await app.forgetUploads();
+          refreshToolbar();
+          report('The uploaded files are forgotten.');
           return;
         }
         case 'show-assets': {
@@ -3712,10 +4198,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
               lines.push(`   ⚠ Incomplete: ${finding.message}${finding.types?.length ? `: ${finding.types.join(', ')}` : ''}.`);
             }
             for (const a of m.assets) {
-              lines.push(`   ${a.outcome.padEnd(14)} ${a.role ?? ''} ${a.documentIri}${a.origin ? ` (${a.origin})` : ''}${a.quadCount ? ` · ${a.quadCount} triples` : ''}`);
+              // An uploaded document with its file (Req 1.16).
+              const origin = a.origin ? ` (${a.origin}${a.location ? `: ${a.location}` : ''})` : '';
+              lines.push(`   ${a.outcome.padEnd(14)} ${a.role ?? ''} ${a.documentIri}${origin}${a.quadCount ? ` · ${a.quadCount} triples` : ''}`);
             }
           }
-          if (app.uploaded.list().length > 0) lines.push('■ Uploaded', ...app.uploaded.list().map((d) => `   ${d}`));
+          const uploadedFiles = app.uploads.files();
+          const named = new Set(uploadedFiles.map((f) => f.documentIri));
+          const uploadedLines = [
+            ...uploadedFiles.map((f) => `   ${f.path} → ${f.documentIri ?? '(names nothing)'}`),
+            ...app.uploaded.list().filter((iri) => !named.has(iri)).map((iri) => `   ${iri}`),
+          ];
+          if (uploadedLines.length > 0) lines.push('■ Uploaded', ...uploadedLines);
           await dialogs.info('Loaded semantic assets', lines.length > 0 ? lines : ['Nothing loaded.']);
           return;
         }
@@ -3786,6 +4280,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.conforms = detail?.conforms ?? true;
     validationPanel.results = results;
     validationPanel.validating = false;
+    // What the report leaves out, said beside it, and the findings whose shape may be switched off (Req 6.13).
+    validationPanel.switchedOff = app.switchedOffCount();
+    validationPanel.switchable = app.switchableShapeIris();
+    // The selected concept's show on its properties' rows (Req 3.32).
+    propertyPanel.findings = results;
     // The violations show on the Validation tab, which may not be the open one.
     scopeValidation();
     markViolations();
@@ -3941,6 +4440,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       validationPanel.results = [];
       validationPanel.conforms = true;
       validationPanel.validating = true;
+      propertyPanel.findings = [];
     }
     // The model checks were the last model's; its languages' are offered.
     validationPanel.checks = undefined;
@@ -4112,8 +4612,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const dispose = (): void => {
     if (globalThis.document) document.title = pageTitle;
+    setUploadedIcons(null);
+    root.removeEventListener('dragover', onFilesOver);
+    root.removeEventListener('dragleave', onFilesLeave);
+    root.removeEventListener('drop', onFilesDrop);
+    root.classList.remove('la-drop-target');
     if (iconRepair) clearTimeout(iconRepair);
     stopIndexing?.();
+    stopPanelWatch?.();
+    stopPictureWatch?.();
     eventBus.off('validation-updated', onValidationUpdated);
     eventBus.off('metamodel-loaded', onMetamodelLoaded);
     eventBus.off('model-loaded', onModelLoaded);
@@ -4139,6 +4646,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     graphPanel.removeEventListener('graph-new-view', onGraphNewView);
     shell.removeEventListener('guide-panel-changed', onGuidePanelChanged);
     shell.removeEventListener('rdf-panel-changed', onRdfPanelChanged);
+    shell.removeEventListener('shell-narrow', onShellNarrow);
     globalThis.removeEventListener?.('keydown', onHistoryKey);
     globalThis.removeEventListener?.('keydown', onFileKey);
     globalThis.removeEventListener?.('keydown', onFindKey);
@@ -4170,6 +4678,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     canvasToolbar.removeEventListener('arrange-view', onArrangeView);
     canvasToolbar.removeEventListener('arrange-dialog', onArrangeDialog);
     canvasToolbar.removeEventListener('arrange-quick', onArrangeQuick);
+    canvasToolbar.removeEventListener('fit-to-text', onFitToText);
     canvasToolbar.removeEventListener('line-shape', onLineShape);
     canvasToolbar.removeEventListener('drawing-order', onDrawingOrder);
     eventBus.off('selection-changed', onArrangeSelection);
@@ -4185,9 +4694,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.removeEventListener('validation-navigate', onValidationNavigate);
     validationPanel.removeEventListener('validation-scope-change', onValidationScopeChange);
     validationPanel.removeEventListener('model-checks-request', onModelChecksEvent);
+    validationPanel.removeEventListener('validation-switches-request', onValidationSwitchesRequest);
     propertyPanel.removeEventListener('property-edit', onPropertyEdit);
     propertyPanel.removeEventListener('property-add', onPropertyAdd);
     propertyPanel.removeEventListener('property-remove', onPropertyRemove);
+    propertyPanel.removeEventListener('property-rename', onPropertyRename);
+    propertyPanel.removeEventListener('property-set', onPropertySet);
+    propertyPanel.removeEventListener('property-convert', onPropertyConvert);
+    propertyPanel.removeEventListener('property-make-custom', onPropertyMakeCustom);
     propertyPanel.removeEventListener('panel-navigate', onPanelNavigate);
     propertyPanel.removeEventListener('confirm-derivation', onConfirmDerivation);
     propertyPanel.removeEventListener('panel-open-view', onPanelOpenView);
@@ -4266,6 +4780,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     busy: (message, work) => busy.while(message, work),
     addFileMenu,
     setModuleSwitches,
+    setOfferedMetamodels,
     addSettingsSection,
     addNamespaceCheck,
     addModelSettingsInfo,

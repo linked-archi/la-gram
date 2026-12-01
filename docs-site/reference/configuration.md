@@ -75,15 +75,16 @@ ls dist/web | grep config    # la-gram.config.json
 
 ## `modules` {#modules}
 
-`modules.<id>` says how a deployment offers a module. The one module today is Git storage, `git`.
+`modules.<id>` says how a deployment offers a module: Git storage, `git`, and *Suggested properties*,
+`suggestions`, which is off unless the deployment or a user switches it on.
 
 | Value | The module is |
 |---|---|
 | **`on`** | on, until a user switches it off in *File › Settings…* |
 | `off` | off, until a user switches it on in *File › Settings…*; the choice is then kept |
-| `unavailable` | not offered: no Git entries, nothing in *Settings*, and `?git=<link>` does nothing |
+| `unavailable` | not offered: nothing of it, nothing in *Settings* — for Git storage, no Git entries, and `?git=<link>` does nothing |
 
-- **Default:** `on` for every module the build has.
+- **Default:** `on` for Git storage, when the build has it; `off` for *Suggested properties*.
 - **Values:** exactly `on`, `off` or `unavailable`. Any other value fails the check, for example
   `la-gram.config.json: modules.git must be "on", "off" or "unavailable", not "yes".`
 - **Any id is accepted**, also one for a module la-gram does not have, and without a word: a misspelt
@@ -102,10 +103,54 @@ Git storage not offered at all:
 { "modules": { "git": "unavailable" } }
 ```
 
+*Suggested for ‹type›* on for everyone, until a user switches it off:
+
+```json title="la-gram.config.json"
+{ "modules": { "suggestions": "on" } }
+```
+
 A misspelt id, accepted, with Git storage still on:
 
 ```json title="la-gram.config.json"
 { "modules": { "gti": "off" } }
+```
+
+## `metamodels` {#metamodels}
+
+`metamodels.offered` says which of the catalogue's metamodels the *Metamodels* menu offers, until a user changes
+it in *File › Settings… › Metamodels*:
+
+| Value | The menu offers |
+|---|---|
+| a list of metamodel IRIs | those, as the catalogue names them (`https://meta.linked.archi/c4/metamodel#C4Model`) |
+| `"all"` | every entry of the catalogue, and one it gains later |
+
+- **Default:** la-gram's own fourteen: ArchiMate 4.0 and 3.2, C4 Model, EDGY 23, UML 2.5.1, ADMIT, ATAM,
+  DoDAF 2.02, EA on a Page, TOGAF, UAF 1.2, Architecture Decisions, Architecture Processes and Reference
+  Architecture.
+- **Values:** `"all"`, or a list of `https://` IRIs. Anything else fails the check, for example
+  `la-gram.config.json: metamodels.offered must be "all" or a list of metamodel IRIs, not ["C4"].`
+- **A user's choice wins** over it, entry by entry; an entry the user left as it was follows the list. A
+  metamodel that is loaded is in the menu anyway, and *Load by IRI…* reaches any.
+
+ArchiMate and C4 alone:
+
+```json title="la-gram.config.json"
+{
+  "metamodels": {
+    "offered": [
+      "https://meta.linked.archi/archimate4/metamodel#ArchiMate4",
+      "https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2",
+      "https://meta.linked.archi/c4/metamodel#C4Model"
+    ]
+  }
+}
+```
+
+Every metamodel of the catalogue:
+
+```json title="la-gram.config.json"
+{ "metamodels": { "offered": "all" } }
 ```
 
 ## `git.hosts` {#git-hosts}

@@ -11,7 +11,8 @@ and ArchiMate 4.0 loaded: nothing to install, no account.
 
 la-gram runs in a current desktop browser: its RDF store is [Oxigraph](https://github.com/oxigraph/oxigraph)
 compiled to WebAssembly, and validation runs in a Web Worker. Its own browser tests run in Google Chrome.
-The toolbar fits from a window 1100 px wide.
+In a window narrower than 1100 px, the toolbar moves what it has no room for into ⋯ and the side panels lie over
+the canvas ([Narrow windows](../guide/index.md#narrow-windows)).
 
 *About la-gram*, in la-gram's menu (the icon and name at the top left), says which browser and version it
 is running in, and *Copy version info* copies that line for a problem report.

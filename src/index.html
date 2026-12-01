@@ -64,9 +64,14 @@
       overflow: auto;
     }
 
-    /* The model tree fills the left column and scrolls inside; the palette
-       fills the right one (its column scrolls, see app-shell). */
+    /* The model tree fills the left column; its rows scroll inside, under its
+       header and filter, which stay in sight (Req 10.25) — a column of its own,
+       not the block that scrolls above, which took them up with the rows. The
+       palette fills the right one (its column scrolls, see app-shell). */
     model-explorer {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       height: 100%;
     }
     palette-panel {
@@ -498,6 +503,15 @@
       max-width: calc(100% - 16px);
     }
 
+    /* Linked.Archi's mark (Req 15.16): the diagram's bottom right, by its pane as the find bar is — over the
+       diagram, under the find bar. */
+    .la-diagram-host > linked-archi-mark {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      z-index: 10;
+    }
+
     app-toolbar {
       display: flex;
     }
@@ -625,6 +639,45 @@
     }
     .la-form-group-body > .la-form-row:not(.check) {
       grid-column: 1 / -1;
+    }
+    /* A list: one field to a row, each ruled off, its hint, notes and link under its label. */
+    .la-form-group-body.list {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .la-form-group-body.list > .la-form-row {
+      margin-bottom: 0;
+      padding: 6px 4px;
+      border-bottom: 1px solid #f1f3f4;
+    }
+    .la-form-group-body.list > .la-form-row.check > .la-dialog-hint,
+    .la-form-group-body.list > .la-form-row.check > .la-form-note,
+    .la-form-group-body.list > .la-form-row.check > .la-form-link {
+      margin-left: 22px;
+    }
+    .la-form-note {
+      flex-basis: 100%;
+      font-size: 12px;
+      color: #5f6368;
+      font-style: italic;
+      margin-top: 2px;
+    }
+    .la-form-link {
+      flex-basis: 100%;
+      font-size: 11px;
+      color: #1a73e8;
+      overflow-wrap: anywhere;
+      margin-top: 2px;
+    }
+    /* A tab's filter box (Settings › Validation), over its list. */
+    .la-form-filter {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 0 0 8px;
+    }
+    /* The field a dialog was opened for. */
+    .la-form-row.focused {
+      background: #fef7e0;
+      box-shadow: inset 3px 0 0 #f9ab00;
     }
 
     /* A form of several parts (Settings): its sections as tabs down the side;
@@ -800,6 +853,35 @@
       border-radius: 4px;
       background: #f8f9fa;
       color: #202124;
+    }
+    /* Metamodels › Upload metamodel or asset files…: a drop zone with its two choosers. */
+    .la-drop-zone {
+      border: 2px dashed #dadce0;
+      border-radius: 8px;
+      padding: 24px 16px;
+      text-align: center;
+      color: #5f6368;
+      margin-bottom: 8px;
+    }
+    .la-drop-zone.over {
+      border-color: #1a73e8;
+      background: #e8f0fe;
+      color: #1a73e8;
+    }
+    .la-drop-zone-text {
+      font-size: 15px;
+      margin-bottom: 12px;
+    }
+    .la-upload-choose {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+    /* Files dragged over the window: dropping them uploads them. */
+    .la-drop-target {
+      outline: 3px dashed #1a73e8;
+      outline-offset: -6px;
     }
     .la-dialog-footer {
       display: flex;

@@ -28,8 +28,8 @@
  * All three versions are read the same way — the model through its own
  * serialization — so a difference of form is never taken for a change.
  */
-import type { MergeConflict, MergeOptions, MergeResult } from '@linked-archi/kernel/model-manager/model-merge.js';
-import { NamespaceConflict, mergeSnapshots, snapshotModel, snapshotOfText } from '@linked-archi/kernel/model-manager/model-merge.js';
+import type { MergeConflict, MergeOptions, MergeResult } from '@linked.archi/kernel/model-manager/model-merge.js';
+import { NamespaceConflict, mergeSnapshots, snapshotModel, snapshotOfText } from '@linked.archi/kernel/model-manager/model-merge.js';
 import type { GitBinding } from './bindings.js';
 import { GitError } from './errors.js';
 import type { CommitResult, GitHostProvider } from './providers/provider.js';
@@ -331,7 +331,7 @@ export async function updateFromBranch(ctx: GitSaveContext): Promise<CommitResul
   if (token === null) return undefined;
   const provider = ctx.provider(link, token);
   const { branch, path } = bound;
-  const format = formatOfPath(path) ?? 'turtle';
+  const format = formatOfPath(path) ?? 'trig';
   const read = async (ref: string) => {
     const file = await provider.readFile(ref, path);
     return file ? { file, snapshot: snapshotOfText(file.text, path) } : undefined;

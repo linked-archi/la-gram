@@ -1,11 +1,11 @@
 ---
 title: Building
-description: How to build la-gram's web app, desktop app and la-gram-git from source, with every npm script, build switch and output folder.
+description: Build the la-gram apps, embedded preview and editor, and la-gram-git from source.
 ---
 # Building
 
-One TypeScript source tree, built by webpack into four things: the web app, the desktop app (Electron),
-the la-gram-git command line, and, with MkDocs, these pages ([Writing the documentation](documentation.md)).
+The TypeScript source builds the web app, the desktop app (Electron), the la-gram-git command line and the
+embedded preview and editor. MkDocs builds these pages ([Writing the documentation](documentation.md)).
 Every command runs from the checkout's top folder.
 
 ```sh
@@ -56,6 +56,46 @@ $ npm run build
 The two warnings are webpack's size hints, against its 244 KiB recommendation: one names the assets
 over it, the WebAssembly (3.86 MiB), the main bundle (2.12 MiB) and ArchiMate 3.2's relationship
 shapes (1.24 MiB); the other the entry point (2.12 MiB). Expected, and harmless.
+
+### `npm run build:canvas` {#npm-run-build-canvas}
+
+Builds the read-only `@linked.archi/la-gram-canvas` package into `dist/canvas/`. Use the host application's
+existing kernel store and palette to draw a saved diagram. Pass the host's asset resolver when bundled assets
+are served under a custom base. The browser host can style the SVG through the component's `canvas` part.
+
+```sh
+npm run build:canvas
+npm pack ./dist/canvas --pack-destination dist
+```
+
+Import `renderDiagramPreview` in the consuming app's browser build and call it with a connected host element
+and the model options. The package resolves `@linked.archi/kernel` and `n3` through the consumer.
+
+```ts
+renderDiagramPreview(container, {
+  store,
+  modelIri,
+  viewIri,
+  palette,
+  label: diagramLabel,
+  language: 'en',
+  resolveAsset: path => new URL(`assets/${path}`, assetBase).href,
+});
+```
+
+### `npm run build:session` {#npm-run-build-session}
+
+Builds the `@linked.archi/la-gram-session` package into `dist/session/`.
+
+```sh
+npm run build:session
+npm pack ./dist/session --pack-destination dist
+```
+
+Serve the package's `site/` directory on the host's origin. The TypeScript exports describe the messages.
+The host transfers a message port with the opening snapshot, selected view and pinned metamodel documents.
+It can then collect the edited RDF and apply it to its own draft. The editor uses the normal editing tools
+and session history, including File's TriG download for recovering staged work.
 
 ### `npm run build:web` {#npm-run-build-web}
 
@@ -190,7 +230,7 @@ What the packager is told, every time:
 | icon | `src/icons/app-icon.icns` (macOS), `.ico` (Windows); the window's icon on Linux |
 | macOS bundle id and category | `archi.linked.la-gram`, `public.app-category.developer-tools` |
 | Windows metadata | company *Linked.Archi*, product *la-gram*, description *la-gram — Semantic Modeller for Enterprise and IT Architecture* |
-| signing | none: the macOS app keeps Electron's ad-hoc signature; the release re-signs it ad hoc ([Releasing](releasing.md#desktop-apps)) |
+| signing | none: the macOS app keeps Electron's ad-hoc signature; the release re-signs it ad hoc ([Releasing](https://github.com/linked-archi/la-gram/blob/main/RELEASING.md#desktop-apps)) |
 
 The Electron runtime for the target comes from the cache `npm ci` filled, or is downloaded once. Another
 platform's app is built the same way, off that platform.
@@ -254,7 +294,7 @@ identical.
 
 ### `__LA_GRAM_ASSETS_VERSION__` {#assets-version}
 
-A digest of every file under `node_modules/@linked-archi/kernel/assets/` (names and contents), 12 hex digits, made at build time. la-gram
+A digest of every file under `node_modules/@linked.archi/kernel/assets/` (names and contents), 12 hex digits, made at build time. la-gram
 adds it to every bundled asset's address as `?v=`, so that a browser never draws a cached icon or
 metamodel after the bundle changed, and keeps them while it did not. *About la-gram* shows it as
 *Bundled metamodels snapshot …*, and *Copy version info* includes it.

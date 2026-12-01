@@ -24,20 +24,21 @@
  * | Exchange                              | RDF                                            |
  * |---------------------------------------|------------------------------------------------|
  * | `<element xsi:type="BusinessActor">`  | `am3:BusinessActor` (`AndJunction` → `am3:Junction_And`) |
- * | `<relationship xsi:type="Serving">`   | `am3:Serving` + `source am3:serves target`     |
+ * | `<relationship xsi:type="Serving">`   | `am3:Serving` + `source am3:serves target` (`ServingRelationship` too: the suffix dropped, as the converter drops it) |
  * | `<relationship xsi:type="Access" accessType="Read">` | `am3:ReadAccess` (`Write`, the default → `am3:WriteAccess`; `ReadWrite` → `am3:ReadWriteAccess`; `Access` → `am3:Access`) |
  * | `<relationship xsi:type="Association" isDirected="true">` | `am3:DirectedAssociation` |
- * | `<name>` / `<documentation>`          | `skos:prefLabel` / `skos:definition`, language-tagged |
- * | `<property propertyDefinitionRef>`    | `<model>/property/<slug>` with the value       |
- * | `<view xsi:type="Diagram">`           | `arch:Diagram` (+ viewpoint when it resolves)   |
+ * | each `<name>` / `<documentation>` of the model, a concept or a view | a `skos:prefLabel` / `skos:definition` in its own language (`xml:lang`; else the model's name's, else English): the first in each language |
+ * | `<property propertyDefinitionRef>` on the model, an element, a relationship or a view | a custom property: a `schema:PropertyValue`, its `schema:propertyID` the definition's id, `schema:name` its name, `schema:value` the value, named `{concept}/property/{digest}` as the ArchiMate converter names it (Req 13.7) |
+ * | `<view xsi:type="Diagram" viewpoint="Layered">` | `arch:Diagram`, conforming to ArchiMate 3.2's viewpoint of that name, as the converter resolves it ({@link exchangeViewpointIri}) |
  * | `<node elementRef x y w h>`           | `arch-vis:ArchNode` with bounds                 |
  * | `<node xsi:type="Container">`         | a group: `arch-vis:ContainerNode`, its `<label>` its text |
  * | `<node xsi:type="Label">`             | a note: `arch-vis:LabelNode`, its `<label>` its text |
  * | `<node xsi:type="Label">` with a `<viewRef>` naming a view of the file | a reference to that view: `arch-vis:ViewReferenceNode`, `arch-vis:referencesView` the view, which is `arch:inView` this one |
  * | a `<node>` inside another             | `arch-vis:inNode` to it                         |
- * | `<connection relationshipRef>`        | `arch-vis:Link`, bendpoints as its route        |
- * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about |
+ * | `<connection relationshipRef>`        | `arch-vis:Link`; its route the bendpoints, with the ends placed where its neighbouring points put them (`line-ends.ts`) |
+ * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about —, its first `<label>` its text |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
+ * | `<organizations>`: an `<item>` with a `<label>`, and the items in it naming elements, relationships and views | an `arch:Folder` in its folder, each concept and view in it, written as the ArchiMate converter writes them (AX-9, AX-10) |
  *
  * Types the loaded ontology does not define are reported, not invented. An
  * element placed more than once in a view is placed so in the editor too, each
@@ -46,12 +47,17 @@
  */
 
 import { DataFactory } from 'n3';
-import type { Term } from '@rdfjs/types';
-import type { ElementManager, Point, RelationshipManager, ViewManager } from '@linked-archi/kernel/model-manager/interfaces.js';
-import { NAMESPACES } from '@linked-archi/kernel/rdf-engine/namespaces.js';
-import { ensureNamespace, pathSegment } from '@linked-archi/kernel/rdf-engine/iri.js';
-import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@linked-archi/kernel/model-manager/appearance.js';
-import { derivedNamespace } from '@linked-archi/kernel/model-manager/model-namespace.js';
+import type { NamedNode, Quad, Term } from '@rdfjs/types';
+import type { ElementManager, Point, RelationshipManager, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { ensureNamespace, pathSegment } from '@linked.archi/kernel/rdf-engine/iri.js';
+import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
+import { derivedNamespace } from '@linked.archi/kernel/model-manager/model-namespace.js';
+import { customPropertyQuads } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
+import { dedupe, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { routeWithEnds } from './line-ends.js';
 
 /** The ArchiMate 3.2 ontology namespace exchange types map into. */
 export const ARCHIMATE_NS = 'https://meta.linked.archi/archimate3/onto#';
@@ -80,19 +86,37 @@ const ACCESS_KINDS: Record<string, string> = {
 
 // ── Parsed structure ──────────────────────────────────────────────────────
 
-/** A property value on an element, relationship or the model. */
+/**
+ * A property on an element, a relationship or a view, as the ArchiMate converter reads it: the definition it names
+ * (`propertyDefinitionRef`), its name — a `key` or `name` attribute, else the definition's — and its value, trimmed;
+ * whichever the file lacks, absent.
+ */
 export interface ExchangeProperty {
-  name: string;
+  propertyId?: string;
+  name?: string;
+  value?: string;
+}
+
+/** A text and its language (`xml:lang`), as a `<name>` or a `<documentation>` holds it. */
+export interface LangText {
   value: string;
+  lang?: string;
 }
 
 /** An element or relationship from the exchange file. */
 export interface ExchangeConcept {
   id: string;
   type: string;
+  /** Its first name's text. */
   name?: string;
+  /** Its first documentation's text. */
   documentation?: string;
+  /** Its first name's language. */
   lang?: string;
+  /** Each of its names, in its language: the first in each language, in the file's order (AX-13). */
+  names?: LangText[];
+  /** Each of its documentation's texts, likewise. */
+  documentations?: LangText[];
   properties: ExchangeProperty[];
 }
 
@@ -136,25 +160,66 @@ export interface ExchangeConnection {
   bendpoints: Point[];
   /** Its `<style>`, as its look. */
   style?: Appearance;
+  /** A line standing for no relationship: its first `<label>`, its text. */
+  label?: string;
 }
 
 /** A diagram. */
 export interface ExchangeView {
   id: string;
   name?: string;
+  /** Each of its names and its documentation's texts, in their languages ({@link ExchangeConcept.names}). */
+  names?: LangText[];
+  documentations?: LangText[];
   viewpoint?: string;
+  properties?: ExchangeProperty[];
   nodes: ExchangeNode[];
   connections: ExchangeConnection[];
 }
 
+/**
+ * A folder of the file's `<organizations>` (AX-9): an `<item>` with a `<label>`, read as the ArchiMate converter reads
+ * one (`ExchangeParser.parseFolders`).
+ */
+export interface ExchangeFolder {
+  /** Its path as the converter names it: the labels from the top folder down, each {@link folderSlug}, joined with `--`. */
+  id: string;
+  /** Its first `<label>`, trimmed. */
+  name: string;
+  /** The folders in it, in the file's order. */
+  folders: ExchangeFolder[];
+  /** The identifiers its items name — elements, relationships, views — in the file's order. */
+  members: string[];
+}
+
+/** A `<propertyDefinition>`: what a property's `propertyDefinitionRef` names. */
+export interface ExchangePropertyDefinition {
+  id: string;
+  /** Its name; none written empty. */
+  name?: string;
+  /** The format's data type: `string`, `boolean`, `currency`, `date`, `time`, `number`. */
+  type: string;
+}
+
 /** Everything read from one exchange file. */
 export interface ExchangeModel {
+  /** The model's `identifier`: written by the export, not read. */
+  identifier?: string;
   name?: string;
   documentation?: string;
   lang?: string;
+  /** Each of its names and its documentation's texts, in their languages ({@link ExchangeConcept.names}). */
+  names?: LangText[];
+  documentations?: LangText[];
+  /** Its own properties. */
+  properties?: ExchangeProperty[];
   elements: ExchangeConcept[];
   relationships: ExchangeRelationship[];
   views: ExchangeView[];
+  /** The folders at the top of its `<organizations>`, when it has any. */
+  folders?: ExchangeFolder[];
+  /** The property definitions its properties name, as the export writes them: by them, each property's `propertyId`. */
+  propertyDefinitions?: ExchangePropertyDefinition[];
 }
 
 // ── XML helpers ───────────────────────────────────────────────────────────
@@ -223,9 +288,71 @@ function langOf(el: Element | undefined): string | undefined {
   return el.getAttributeNS(XML_NS, 'lang') || el.getAttribute('xml:lang') || undefined;
 }
 
+/**
+ * The texts of `parent`'s `localName` children, each trimmed with its language: the first with text in each language
+ * (none being one), in the file's order (AX-13).
+ */
+export function langTexts(parent: Element, localName: string): LangText[] {
+  const seen = new Set<string>();
+  const texts: LangText[] = [];
+  for (const child of getChildElements(parent, localName)) {
+    const value = child.textContent?.trim();
+    const lang = langOf(child);
+    if (!value || seen.has(lang?.toLowerCase() ?? '')) continue;
+    seen.add(lang?.toLowerCase() ?? '');
+    texts.push({ value, ...(lang ? { lang } : {}) });
+  }
+  return texts;
+}
+
+/** `{ [key]: texts }`, or nothing when there are none. */
+function textsOf<K extends string>(key: K, texts: LangText[]): { [P in K]?: LangText[] } {
+  return (texts.length > 0 ? { [key]: texts } : {}) as { [P in K]?: LangText[] };
+}
+
 function num(el: Element, attribute: string): number {
   const n = Number(el.getAttribute(attribute));
   return Number.isFinite(n) ? n : 0;
+}
+
+/**
+ * A folder's label as the ArchiMate converter puts it in the folder's IRI: in lower case, each run of anything but
+ * `a`–`z` and `0`–`9` a `-`, none at either end. *Technology & Physical* is `technology-physical`.
+ */
+export function folderSlug(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * The folders of `<organizations>` (`<organization>` in ArchiMate 2.1), read as the converter reads them (AX-9). An
+ * item naming something (`identifierRef`, `identifierref` in 2.1) puts it in the folder the item is in — none, at the
+ * top — and holds nothing itself. An item with a label is a folder named by its first label; one with neither is
+ * none, and nor is anything in it.
+ */
+function readFolders(root: Element): ExchangeFolder[] {
+  const top: ExchangeFolder[] = [];
+  const read = (parent: Element, path: string[], folder?: ExchangeFolder): void => {
+    for (const item of getChildElements(parent, 'item')) {
+      const ref = (item.getAttribute('identifierRef') ?? item.getAttribute('identifierref'))?.trim();
+      if (ref) {
+        folder?.members.push(ref);
+        continue;
+      }
+      const name = getChildText(item, 'label');
+      if (!name) continue;
+      const inner: ExchangeFolder = { id: [...path, name].map(folderSlug).join('--'), name, folders: [], members: [] };
+      read(item, [...path, name], inner);
+      (folder ? folder.folders : top).push(inner);
+    }
+  };
+  for (const organizations of [...root.children].filter((child) => child.localName === 'organizations' || child.localName === 'organization')) {
+    read(organizations, []);
+  }
+  return top;
 }
 
 // ── Parse ─────────────────────────────────────────────────────────────────
@@ -245,23 +372,37 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
     throw new Error(`Not an ArchiMate exchange file (root element <${root.localName}>)`);
   }
 
-  // Property definitions: id → name.
+  // Property definitions: id → name. Read as the ArchiMate converter reads them, so that a property's pair is named
+  // as it names it: the last of a definition's names (one a language), trimmed.
+  const trimmed = (text: string | null | undefined) => text?.trim() || undefined;
   const propertyNames = new Map<string, string>();
   for (const defs of getChildElements(root, 'propertyDefinitions')) {
     for (const def of getChildElements(defs, 'propertyDefinition')) {
-      const id = def.getAttribute('identifier');
-      const name = getChildText(def, 'name');
+      const id = def.getAttribute('identifier') ?? def.getAttribute('id');
+      const name = trimmed(getChildElements(def, 'name').at(-1)?.textContent);
       if (id && name) propertyNames.set(id, name);
     }
   }
   const propertiesOf = (el: Element): ExchangeProperty[] => {
     const out: ExchangeProperty[] = [];
-    for (const block of getChildElements(el, 'properties')) {
-      for (const prop of getChildElements(block, 'property')) {
-        const ref = prop.getAttribute('propertyDefinitionRef') ?? '';
-        const value = getChildText(prop, 'value');
-        const name = propertyNames.get(ref) ?? ref;
-        if (name && value !== null) out.push({ name, value });
+    // In a <properties> block, as the format has them, or — as some tools write them — straight in the element.
+    const props = [...el.children].flatMap((child) =>
+      child.localName === 'properties' ? getChildElements(child, 'property') : child.localName === 'property' ? [child] : [],
+    );
+    {
+      for (const prop of props) {
+        const ref =
+          prop.getAttribute('propertyDefinitionRef') ??
+          prop.getAttribute('propertydefinitionref') ??
+          prop.getAttribute('propertyDefinition') ??
+          prop.getAttribute('propertyDefinitionId') ??
+          undefined;
+        const name = prop.getAttribute('key') ?? prop.getAttribute('name') ?? (ref ? propertyNames.get(ref) : undefined);
+        // Its last <value> (one a language), else its value attribute, else the text written in it.
+        const values = getChildElements(prop, 'value');
+        const own = [...prop.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').find((t) => t.trim());
+        const value = trimmed(values.length > 0 ? values.at(-1)!.textContent : (prop.getAttribute('value') ?? own));
+        out.push({ ...(ref ? { propertyId: ref } : {}), ...(name ? { name } : {}), ...(value !== undefined ? { value } : {}) });
       }
     }
     return out;
@@ -275,6 +416,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
       ...(getChildText(el, 'name') ? { name: getChildText(el, 'name') as string } : {}),
       ...(getChildText(el, 'documentation') ? { documentation: getChildText(el, 'documentation') as string } : {}),
       ...(lang ? { lang } : {}),
+      ...textsOf('names', langTexts(el, 'name')),
+      ...textsOf('documentations', langTexts(el, 'documentation')),
       properties: propertiesOf(el),
     };
   };
@@ -286,6 +429,10 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   if (modelDoc) model.documentation = modelDoc;
   const modelLang = langOf(getChildElements(root, 'name')[0]);
   if (modelLang) model.lang = modelLang;
+  Object.assign(model, textsOf('names', langTexts(root, 'name')), textsOf('documentations', langTexts(root, 'documentation')));
+  // Its own properties: in its <properties> block alone — a <property> straight in it would be no one's.
+  const modelProperties = getChildElements(root, 'properties').length > 0 ? propertiesOf(root) : [];
+  if (modelProperties.length > 0) model.properties = modelProperties;
 
   for (const block of getChildElements(root, 'elements')) {
     for (const el of getChildElements(block, 'element')) model.elements.push(concept(el));
@@ -313,8 +460,11 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
         };
         const name = getChildText(viewEl, 'name');
         if (name) view.name = name;
+        Object.assign(view, textsOf('names', langTexts(viewEl, 'name')), textsOf('documentations', langTexts(viewEl, 'documentation')));
         const viewpoint = viewEl.getAttribute('viewpoint');
         if (viewpoint) view.viewpoint = viewpoint;
+        const properties = propertiesOf(viewEl);
+        if (properties.length > 0) view.properties = properties;
 
         const walk = (parent: Element, parentId?: string): void => {
           for (const nodeEl of getChildElements(parent, 'node')) {
@@ -349,12 +499,16 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
             target: connEl.getAttribute('target') ?? '',
             bendpoints: getChildElements(connEl, 'bendpoint').map((bp) => ({ x: num(bp, 'x'), y: num(bp, 'y') })),
             ...styleOf(connEl),
+            ...(getChildText(connEl, 'label') ? { label: getChildText(connEl, 'label') as string } : {}),
           });
         }
         model.views.push(view);
       }
     }
   }
+
+  const folders = readFolders(root);
+  if (folders.length > 0) model.folders = folders;
   return model;
 }
 
@@ -376,14 +530,79 @@ export function exchangeRelationshipTypeIri(
   namespace = ARCHIMATE_NS,
   known: (iri: string) => boolean = () => true,
 ): string {
+  // `ServingRelationship`, as ArchiMate 2.1's files and some tools spell it, is `Serving`: the converter drops the
+  // suffix too.
+  const type = rel.type.replace(/(.)Relationship$/, '$1');
   const kind =
-    rel.type === 'Access'
+    type === 'Access'
       ? ACCESS_KINDS[rel.accessType ?? 'Write']
-      : rel.type === 'Association' && rel.isDirected
+      : type === 'Association' && rel.isDirected
         ? 'DirectedAssociation'
         : undefined;
   const specific = kind ? namespace + kind : undefined;
-  return specific && known(specific) ? specific : exchangeTypeIri(rel.type, namespace);
+  return specific && known(specific) ? specific : exchangeTypeIri(type, namespace);
+}
+
+/** ArchiMate 3.2's viewpoint catalogue, the namespace the converter resolves the format's viewpoint names into. */
+export const ARCHIMATE3_VIEWPOINTS_NS = 'https://meta.linked.archi/archimate3/viewpoints#';
+
+/**
+ * The format's viewpoint names (its `ViewpointsEnum`) that ArchiMate 3.2 has, each with its viewpoint's local name in
+ * {@link ARCHIMATE3_VIEWPOINTS_NS} — the converter's table (`ARCHIMATE_VIEWPOINTS`). The format's *Application
+ * Platform*, *Goal Contribution* and *Principles* are ArchiMate 3.0's, which 3.2 does not have.
+ */
+const EXCHANGE_VIEWPOINTS: ReadonlyArray<readonly [name: string, local: string]> = [
+  ['Organization', 'OrganizationViewpoint'],
+  ['Application Structure', 'ApplicationStructureViewpoint'],
+  ['Information Structure', 'InformationStructureViewpoint'],
+  ['Technology', 'TechnologyViewpoint'],
+  ['Layered', 'LayeredViewpoint'],
+  ['Physical', 'PhysicalViewpoint'],
+  ['Product', 'ProductViewpoint'],
+  ['Application Usage', 'ApplicationUsageViewpoint'],
+  ['Technology Usage', 'TechnologyUsageViewpoint'],
+  ['Business Process Cooperation', 'BusinessProcessCooperationViewpoint'],
+  ['Application Cooperation', 'ApplicationCooperationViewpoint'],
+  ['Service Realization', 'ServiceRealizationViewpoint'],
+  ['Implementation and Deployment', 'ImplementationAndDeploymentViewpoint'],
+  ['Stakeholder', 'StakeholderViewpoint'],
+  ['Goal Realization', 'GoalRealizationViewpoint'],
+  ['Requirements Realization', 'RequirementsRealizationViewpoint'],
+  ['Motivation', 'MotivationViewpoint'],
+  ['Strategy', 'StrategyViewpoint'],
+  ['Capability Map', 'CapabilityMapViewpoint'],
+  ['Value Stream', 'ValueStreamViewpoint'],
+  ['Outcome Realization', 'OutcomeRealizationViewpoint'],
+  ['Resource Map', 'ResourceMapViewpoint'],
+  ['Project', 'ProjectViewpoint'],
+  ['Migration', 'MigrationViewpoint'],
+  ['Implementation and Migration', 'ImplementationAndMigrationViewpoint'],
+];
+
+/** A viewpoint name as the converter keys it: its letters and digits in lower case, without a closing `viewpoint`. */
+const viewpointKey = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .replace(/viewpoint$/, '');
+
+/**
+ * The ArchiMate 3.2 viewpoint an exchange file's `viewpoint` names, as the converter resolves it: by its letters and
+ * digits, in any case, *Viewpoint* after them or not (`Application Cooperation` is
+ * `archimate3/viewpoints#ApplicationCooperationViewpoint`); `undefined` for a name ArchiMate 3.2 has no viewpoint of
+ * (ArchiMate 2.1's *Introductory*).
+ */
+export function exchangeViewpointIri(name: string): string | undefined {
+  const key = viewpointKey(name);
+  const found = key ? EXCHANGE_VIEWPOINTS.find(([n]) => viewpointKey(n) === key) : undefined;
+  return found ? ARCHIMATE3_VIEWPOINTS_NS + found[1] : undefined;
+}
+
+/** The format's name of an ArchiMate 3.2 viewpoint ({@link exchangeViewpointIri} reversed); `undefined` for any other. */
+export function exchangeViewpointName(viewpointIri: string): string | undefined {
+  if (!viewpointIri.startsWith(ARCHIMATE3_VIEWPOINTS_NS)) return undefined;
+  const local = viewpointIri.slice(ARCHIMATE3_VIEWPOINTS_NS.length);
+  return EXCHANGE_VIEWPOINTS.find(([, l]) => l === local)?.[0];
 }
 
 /** Dependencies of {@link applyExchangeModel}: the editor's own managers. */
@@ -391,10 +610,12 @@ export interface ApplyExchangeDeps {
   elements: ElementManager;
   relationships: RelationshipManager;
   views: ViewManager;
+  /** The store the managers write to: a property's pair is written to it (Req 13.7). */
+  store: RdfStore;
   modelIri: string;
   /** Whether the loaded ontology defines a class; unknown types are reported. */
   knownClass?: (iri: string) => boolean;
-  /** Resolve an exchange viewpoint name (`Layered`) to a viewpoint IRI. */
+  /** Resolve an exchange viewpoint name (`Layered`) to a viewpoint IRI; {@link exchangeViewpointIri} when absent. */
   viewpointFor?: (name: string) => string | undefined;
   /** Namespace of the ArchiMate vocabulary the exchange types map into. */
   namespace?: string;
@@ -418,6 +639,8 @@ export interface ImportReport {
   skippedNodes: number;
   /** Visual groups and notes, drawn as figures. */
   figureCount: number;
+  /** The folders written: one for two of the file's that the converter names alike. */
+  folderCount: number;
 }
 
 /** An exchange identifier as one path segment, encoded as the converters encode it (`pathSegment`). */
@@ -427,28 +650,6 @@ function safeId(id: string): string {
 
 /** A shape id that is another id followed by a shape part's name (`-style`, `-point-0`), and that other id. */
 const SHAPE_PART = /^(.*)-(?:(?:style|label-expression)(?:-[0-9a-f]{8})?|label|points-\d+|point-\d+)$/;
-
-/** A property-name slug. */
-function slug(name: string): string {
-  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'property';
-}
-
-/**
- * Where a line from a rectangle's centre towards `toward` leaves the
- * rectangle — so an imported route docks on the shape's edge rather than
- * starting inside it.
- */
-function clipToRect(rect: { x: number; y: number; w: number; h: number }, toward: Point): Point {
-  const cx = rect.x + rect.w / 2;
-  const cy = rect.y + rect.h / 2;
-  const dx = toward.x - cx;
-  const dy = toward.y - cy;
-  if (dx === 0 && dy === 0) return { x: cx, y: cy };
-  const sx = dx === 0 ? Infinity : rect.w / 2 / Math.abs(dx);
-  const sy = dy === 0 ? Infinity : rect.h / 2 / Math.abs(dy);
-  const s = Math.min(sx, sy);
-  return { x: Math.round(cx + dx * s), y: Math.round(cy + dy * s) };
-}
 
 /**
  * Write a parsed exchange model into the store as a Linked.Archi model.
@@ -468,6 +669,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     unrecognizedTypes: [],
     skippedNodes: 0,
     figureCount: 0,
+    folderCount: 0,
   };
   const unrecognized = new Set<string>();
   const iriOf = new Map<string, string>();
@@ -487,14 +689,45 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   const literal = (value: string, lang?: string) =>
     DataFactory.literal(value, lang ?? model.lang ?? 'en') as unknown as Term;
 
-  const writeExtras = (iri: string, concept: ExchangeConcept) => {
-    if (concept.documentation) {
-      deps.elements.updateProperty(iri, NAMESPACES.skos + 'definition', literal(concept.documentation, concept.lang));
-    }
-    for (const prop of concept.properties) {
-      deps.elements.updateProperty(iri, `${base}property-${slug(prop.name)}`, DataFactory.literal(prop.value) as unknown as Term);
-    }
+  // Each property a custom property, as the ArchiMate converter writes it: its pair named by what it says, so a
+  // property imported and the same one converted are one resource; two of one name are two values (Req 13.7).
+  const writeProperties = (iri: string, properties: readonly ExchangeProperty[]) => {
+    for (const prop of properties) deps.store.addQuads(customPropertyQuads(deps.store, iri, prop.name, prop.value, prop.propertyId));
   };
+  /**
+   * `iri`'s values of `predicate` made the file's texts, each in its own language — the managers write a name in
+   * English — one a language, the first (AX-13). None leaves what is there.
+   */
+  const writeTexts = (iri: string, predicate: string, texts: readonly LangText[] | undefined) => {
+    if (!texts?.length) return;
+    const subject = nn(iri);
+    const p = nn(predicate);
+    deps.store.removeQuads(deps.store.getQuads(subject, p, null, DataFactory.defaultGraph() as unknown as NamedNode));
+    const languages = new Set<string>();
+    const quads: Quad[] = [];
+    for (const text of texts) {
+      const value = literal(text.value, text.lang);
+      const language = (value as unknown as { language: string }).language.toLowerCase();
+      if (languages.has(language)) continue;
+      languages.add(language);
+      quads.push(triple(subject, p, value));
+    }
+    deps.store.addQuads(quads);
+  };
+  /** Its names and its documentation, each in its language: `concept.documentation` in its name's when no texts say. */
+  const writeNamesAndDocumentation = (iri: string, concept: Pick<ExchangeConcept, 'names' | 'documentations' | 'documentation' | 'lang'>) => {
+    writeTexts(iri, NAMESPACES.skos + 'prefLabel', concept.names);
+    const documentation = concept.documentations ?? (concept.documentation ? [{ value: concept.documentation, ...(concept.lang ? { lang: concept.lang } : {}) }] : []);
+    writeTexts(iri, NAMESPACES.skos + 'definition', documentation);
+  };
+  const writeExtras = (iri: string, concept: ExchangeConcept) => {
+    writeNamesAndDocumentation(iri, concept);
+    writeProperties(iri, concept.properties);
+  };
+
+  // The model's own names, documentation and properties (AX-13), on the model the caller made.
+  writeNamesAndDocumentation(deps.modelIri, model);
+  writeProperties(deps.modelIri, model.properties ?? []);
 
   for (const el of model.elements) {
     const typeIri = exchangeTypeIri(el.type, ns);
@@ -552,13 +785,19 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
 
   /** The views a diagram model reference may open: those of the file. */
   const viewIds = new Set(model.views.map((view) => view.id));
+  /** The views written, by IRI: what a folder may list. */
+  const writtenViews: string[] = [];
+  const viewpointFor = deps.viewpointFor ?? exchangeViewpointIri;
   for (const view of model.views) {
-    const viewIri = deps.views.createView('Diagram', view.viewpoint ? deps.viewpointFor?.(view.viewpoint) : undefined, {
+    const viewIri = deps.views.createView('Diagram', view.viewpoint ? viewpointFor(view.viewpoint) : undefined, {
       iri: `${base}view/${safeId(view.id)}`,
       label: view.name ?? 'View',
       modelIri: deps.modelIri,
     }).value;
+    writtenViews.push(viewIri);
     report.viewCount += 1;
+    writeNamesAndDocumentation(viewIri, view);
+    writeProperties(viewIri, view.properties ?? []);
 
     const nodeRect = new Map<string, ExchangeNode>();
     /** Each node drawn, by its id: the view's node for it — a placement of its element, or a figure. */
@@ -651,16 +890,14 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         if (!conn.relationshipRef) {
           const sourceNodeIri = nodeElement.get(conn.source);
           const targetNodeIri = nodeElement.get(conn.target);
-          const src = byId.get(conn.source);
-          const tgt = byId.get(conn.target);
-          if (!sourceNodeIri || !targetNodeIri || !src || !tgt || !deps.views.addConnector) return false;
-          const first = conn.bendpoints[0];
-          const last = conn.bendpoints[conn.bendpoints.length - 1];
-          const route = first && last ? [clipToRect(src, first), ...conn.bendpoints, clipToRect(tgt, last)] : undefined;
+          if (!sourceNodeIri || !targetNodeIri || !byId.has(conn.source) || !byId.has(conn.target) || !deps.views.addConnector) return false;
+          const route = routeWithEnds(box(conn.source), box(conn.target), conn.bendpoints);
           const line = deps.views.addConnector(viewIri, { sourceNodeIri, targetNodeIri }, route, shapeIri(viewIri, 'link', conn.id, linkIds));
           if (line) {
             report.connectionCount += 1;
             if (conn.style) deps.views.setAppearance?.(viewIri, line, conn.style);
+            // What it says (AX-13).
+            if (conn.label) deps.views.setConnectorText?.(viewIri, line, conn.label);
           }
           return false;
         }
@@ -670,12 +907,9 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         const srcReady = src || drawnConnections.has(conn.source);
         const tgtReady = tgt || drawnConnections.has(conn.target);
         if (!relIri || !srcReady || !tgtReady) return true;
-        const first = conn.bendpoints[0];
-        const last = conn.bendpoints[conn.bendpoints.length - 1];
-        const route =
-          first && last
-            ? [...(src ? [clipToRect(src, first)] : []), ...conn.bendpoints, ...(tgt ? [clipToRect(tgt, last)] : [])]
-            : undefined;
+        // Its ends where the tool that wrote the file drew them (AX-1–AX-5): an end on a connection has no box,
+        // and is docked on that line when drawn.
+        const route = routeWithEnds(src ? box(conn.source) : undefined, tgt ? box(conn.target) : undefined, conn.bendpoints);
         // Between the placements the connection joins.
         const ends = {
           ...(nodeElement.get(conn.source) ? { sourceNodeIri: nodeElement.get(conn.source) } : {}),
@@ -699,6 +933,86 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     }
   }
 
+  // The folders, now that every concept and view has its IRI.
+  report.folderCount = writeFolders(model, deps.store, deps.modelIri, base, new Set([...iriOf.values(), ...writtenViews]));
   report.unrecognizedTypes = [...unrecognized].sort();
   return report;
+}
+
+const RDF_TYPE = NAMESPACES.rdf + 'type';
+const ARCH_FOLDER = NAMESPACES.arch + 'Folder';
+const SCHEMA_NAME = NAMESPACES.schema + 'name';
+const SCHEMA_ITEM_LIST_ELEMENT = NAMESPACES.schema + 'itemListElement';
+const SCHEMA_LIST_ITEM = NAMESPACES.schema + 'ListItem';
+const SCHEMA_POSITION = NAMESPACES.schema + 'position';
+const SCHEMA_ITEM = NAMESPACES.schema + 'item';
+const SKOS_NOTATION = NAMESPACES.skos + 'notation';
+const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+const XSD_INTEGER = NAMESPACES.xsd + 'integer';
+
+/**
+ * Write the file's folders as the ArchiMate converter writes them (AX-10), so that a file imported and the same file
+ * converted hold the same folders — the same IRIs, the same statements (key design decision 72):
+ *
+ * - each folder `{ns}folder/{id}`, an `arch:Folder` with its name and its id (`skos:notation`) as plain text, in the
+ *   folder it is in or, at the top, in the model;
+ * - one list entry for each thing it holds, named by the kernel's `folderEntryIri`, with its position from 1: the
+ *   folders in it first, then what its items name, in the file's order, each once, at its first place;
+ * - each concept and view in the folder whose item names it — the last, in the file's order, when several do.
+ *
+ * An item names its member as the converter resolves it: an element, a relationship or a view of the file, else an
+ * element. What la-gram did not write — an element of a type the ontology lacks — is listed nowhere, its place kept,
+ * so that the positions are the converter's. Two folders the converter names alike, side by side, are one, as there.
+ *
+ * @returns how many folders were written
+ */
+function writeFolders(model: ExchangeModel, store: RdfStore, modelIri: string, base: string, written: ReadonlySet<string>): number {
+  if (!model.folders?.length) return 0;
+  const inFile = new Map<string, string>();
+  for (const el of model.elements) inFile.set(el.id.trim(), `${base}element/${safeId(el.id)}`);
+  for (const rel of model.relationships) inFile.set(rel.id.trim(), `${base}relationship/${safeId(rel.id)}`);
+  for (const view of model.views) inFile.set(view.id.trim(), `${base}view/${safeId(view.id)}`);
+  const memberIri = (ref: string) => inFile.get(ref) ?? `${base}element/${safeId(ref)}`;
+  const folderIri = (folder: ExchangeFolder) => `${base}folder/${folder.id}`;
+
+  const quads: Quad[] = [];
+  const add = (subject: string, predicate: string, object: Term) => quads.push(triple(nn(subject), nn(predicate), object));
+  const folders = new Set<string>();
+  /** Each member's folder: the last, in the file's order, that names it. */
+  const placed = new Map<string, string>();
+  const place = (folder: ExchangeFolder): void => {
+    for (const ref of folder.members) placed.set(memberIri(ref), folderIri(folder));
+    folder.folders.forEach(place);
+  };
+  model.folders.forEach(place);
+
+  const write = (folder: ExchangeFolder, parentIri: string): void => {
+    const iri = folderIri(folder);
+    folders.add(iri);
+    add(iri, RDF_TYPE, nn(ARCH_FOLDER));
+    add(iri, SCHEMA_NAME, DataFactory.literal(folder.name) as unknown as Term);
+    add(iri, SKOS_NOTATION, DataFactory.literal(folder.id) as unknown as Term);
+    add(iri, IS_PART_OF, nn(parentIri));
+    let position = 1;
+    const listed = new Set<string>();
+    /** The member listed at the next position, the first time it is named; written when la-gram has it. */
+    const list = (member: string, has: boolean): void => {
+      if (listed.has(member)) return;
+      listed.add(member);
+      const at = position++;
+      if (!has) return;
+      const entry = folderEntryIri(iri, member);
+      add(iri, SCHEMA_ITEM_LIST_ELEMENT, nn(entry));
+      add(entry, RDF_TYPE, nn(SCHEMA_LIST_ITEM));
+      add(entry, SCHEMA_POSITION, DataFactory.literal(String(at), nn(XSD_INTEGER)) as unknown as Term);
+      add(entry, SCHEMA_ITEM, nn(member));
+    };
+    for (const inner of folder.folders) list(folderIri(inner), true);
+    for (const ref of folder.members) list(memberIri(ref), written.has(memberIri(ref)));
+    for (const inner of folder.folders) write(inner, iri);
+  };
+  for (const folder of model.folders) write(folder, modelIri);
+  for (const [member, folder] of placed) if (written.has(member)) add(member, IS_PART_OF, nn(folder));
+  store.addQuads(dedupe(quads));
+  return folders.size;
 }

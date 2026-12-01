@@ -1,5 +1,5 @@
 {
-  "name": "@linked-archi/la-gram-git",
+  "name": "@linked.archi/la-gram-git",
   "version": "0.1.0",
   "description": "la-gram's architecture models in Git: checked, rewritten as la-gram writes them, compared by element, merged — on the command line and in CI",
   "license": "Apache-2.0",
@@ -12,6 +12,7 @@
     "assets/",
     "ci/",
     "LICENSE",
+    "NOTICE",
     "README.md"
   ],
   "engines": {

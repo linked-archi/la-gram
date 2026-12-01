@@ -9,8 +9,8 @@ waits for it. The *Validation* tab, under the canvas, lists what it finds, and i
 violations. Violations are marked on the canvas too.
 
 <figure markdown="span">
-  ![The Validation tab for the example's diagram: 1 warning(s), 2 info(s); under Warnings, Gift wrapping, a Service, is not realized by anything, from ServiceWithoutRealizationShape; under Info, Card payment is realized by only one application component.](../assets/screenshots/guide/validation/validation-tab.png)
-  <figcaption>The example's findings: the planted warning on "Gift wrapping", and the first of two Info findings.</figcaption>
+  ![The Validation tab for the example's diagram: Model checks and Advice… beside its title, 1 warning(s), 2 info(s), and the button 1 more in the model; under Warnings, Gift wrapping, a Service, is not realized by anything, from ServiceWithoutRealizationShape, with Switch off… beside it; under Info, Web shop, an Application Component, is deployed on only one node or device, Shop server.](../assets/screenshots/guide/validation/validation-tab.png)
+  <figcaption>The example's findings: the planted warning on "Gift wrapping", and the first of two Info findings in the view.</figcaption>
 </figure>
 
 ## Scope {#scope}
@@ -27,8 +27,9 @@ button after the summary says how many more there are (*… more in the model*),
 With no view open, *View* cannot be chosen.
 
 1. Open the example model, and the *Validation* tab.
-2. *Findings of* is **View**: the summary reads "✗ 1 warning(s), 2 info(s)".
-3. Choose **Model** in *Findings of* to see the whole model's.
+2. *Findings of* is **View**: the summary reads "✗ 1 warning(s), 2 info(s)", and the button after it
+   *1 more in the model*: the finding on "Hosting", which no view presents.
+3. Choose **Model** in *Findings of* to see the whole model's: "✗ 1 warning(s), 3 info(s)".
 
 ## Findings {#findings}
 
@@ -40,23 +41,49 @@ shows:
 - the message: *Service Gift wrapping is not realized by anything.*;
 - the property it is about, when there is one (*Property: View conforms to viewpoint*);
 - the shape it comes from, *Shape: ServiceWithoutRealizationShape*, a link to the shape on the
-  metamodel's documentation, or for a model check, *Check:* and the question.
+  metamodel's documentation, or for a model check, *Check:* and the question;
+- for advice, *Switch off…*: the shape's switch, in [*Settings*](#switching-advice-off).
 
 Click a finding (or press ++enter++ on it) to **show the concept**: it is selected, on the canvas when
 the view shows it. Click the shape's name to open its documentation in a new tab.
 
-The example has one finding planted on purpose, and two that come with it:
+The example has one finding planted on purpose, and three that its "Shop server" brings: the one node
+both components run on, and the only provider of "Hosting". Neither is in a view; *Model* lists all four:
 
 | Severity | About | Message | Shape |
 |---|---|---|---|
 | Warning | Gift wrapping (Service) | *Service Gift wrapping is not realized by anything.* | [`ServiceWithoutRealizationShape`](https://meta.linked.archi/archimate4/principle-shapes#ServiceWithoutRealizationShape) |
-| Info | Card payment (Service) | *Service Card payment is realized by only one application component (Payments). Consider redundancy for critical services.* | [`SinglePointOfFailureShape`](https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape) |
-| Info | Online ordering (Service) | *Service Online ordering is realized by only one application component (Web shop). Consider redundancy for critical services.* | `SinglePointOfFailureShape` |
+| Info | Payments (Application Component) | *Application component Payments is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience.* | [`CriticalNodeSingleDeploymentShape`](https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape) |
+| Info | Web shop (Application Component) | *Application component Web shop is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience.* | `CriticalNodeSingleDeploymentShape` |
+| Info | Hosting (Service) | *Service Hosting is provided by only one technology element (Shop server). Consider redundancy for critical infrastructure services.* | [`SinglePointOfFailureShape`](https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape) |
 
 1. Click the "Gift wrapping" finding: "Gift wrapping" is selected on the diagram.
 2. In the palette, click **Realization**, then "Payments", then "Gift wrapping".
-3. The warning goes. An Info finding takes its place: "Gift wrapping" is now realized by only one
-   application component.
+3. The warning goes, and nothing takes its place: one application component realizing a service is no
+   single point of failure. One node, device or system software alone providing it is, as for "Hosting".
+
+## Switching advice off {#switching-advice-off}
+
+A finding is a rule's or advice. A **rule** reports a Violation: the model does not conform, as with a
+relationship the tables forbid. **Advice** reports a Warning or an Info: a principle, such as a single point
+of failure, or a viewpoint's completeness. Advice that does not fit how you work can be left out, in
+[*File › Settings… › Validation*](settings.md#validation-tab): a shape at a time, or a document of them
+whole. Rules cannot be.
+
+A finding of advice has *Switch off…* after its shape: it opens those settings at that shape's switch,
+scrolled to, marked and focused, with what the shape checks, what its findings say and a link to its page,
+so a finding's message tells you which switch is its. *Advice…*, in the tab's header beside *Model
+checks*, opens them at *Validation*. What is left out is said after the summary, *2 shapes switched off*,
+in either scope; click it to open them too. It is kept in this browser:
+[la-gram-git](../reference/la-gram-git.md), another browser and other tools still report it.
+
+1. Open the example, and the *Validation* tab: "✗ 1 warning(s), 2 info(s)", and *1 more in the model*,
+   Hosting's single point of failure. Click *1 more in the model*.
+2. On Hosting's finding, click *Switch off…*. *Settings* opens at *Single Point of Failure (Info)*, marked:
+   *“Service … is provided by only one technology element (…). Consider redundancy for critical
+   infrastructure services.”* Untick it, and *Apply*.
+3. Hosting's finding goes, and the summary says *1 shape switched off*.
+4. Click *1 shape switched off*, or *Advice…*: *Settings* opens at *Validation*. Tick it again, and *Apply*.
 
 ## Model checks {#model-checks}
 
@@ -76,12 +103,14 @@ edit, the line says *the model has changed since they ran*.
 
 ## What is checked {#what-is-checked}
 
-Validation runs in a Web Worker, 300 ms after the last change, so that a burst of edits is checked once:
+Validation runs in a Web Worker, 300 ms after the last change, so that a burst of edits is checked once. On opening a
+model, and when the metamodels change, it checks the whole model; after an edit, only what the edit can change. It
+checks:
 
 - **SHACL** against the loaded metamodels' shapes and the core shapes: types, cardinalities, values;
 - relationships against the metamodel's **relationship tables**: which types may join which;
 - the shapes' **SPARQL-based rules** (`sh:sparql`), run with Oxigraph: ArchiMate's self-loops and
-  principles, core's viewpoint rules;
+  principles, core's viewpoint rules, and how a relationship's [multiplicity](canvas.md#multiplicity) is written;
 - references to anything the model does not have: a relationship whose end is not in the model, say.
 
 The planted warning is one of the SPARQL-based rules. The same question, asked of the example in the
@@ -108,10 +137,11 @@ and in CI, and reports the SPARQL-based rules' findings as advisory:
 ```text
 $ la-gram-git check docs-site/examples
 ✓ docs-site/examples/shop.ttl
-  · 3 from the shapes' SPARQL-based rules (advisory):
+  · 4 from the shapes' SPARQL-based rules (advisory):
   ·   warning: Gift wrapping (Service) · Service Gift wrapping is not realized by anything. (https://meta.linked.archi/archimate4/principle-shapes#ServiceWithoutRealizationShape)
-  ·   info: Online ordering (Service) · Service Online ordering is realized by only one application component (Web shop). Consider redundancy for critical services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
-  ·   info: Card payment (Service) · Service Card payment is realized by only one application component (Payments). Consider redundancy for critical services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
+  ·   info: Payments (Application Component) · Application component Payments is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience. (https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape)
+  ·   info: Web shop (Application Component) · Application component Web shop is deployed on only one node or device (Shop server). Consider multi-node deployment for resilience. (https://meta.linked.archi/archimate4/principle-shapes#CriticalNodeSingleDeploymentShape)
+  ·   info: Hosting (Service) · Service Hosting is provided by only one technology element (Shop server). Consider redundancy for critical infrastructure services. (https://meta.linked.archi/archimate4/principle-shapes#SinglePointOfFailureShape)
   · IRI layout (DD-41), advisory:
   …
 

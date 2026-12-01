@@ -9,7 +9,7 @@ view or none, as a graph around it. It follows the selection while it is open, a
 is not.
 
 <figure markdown="span">
-  ![The Graph tab for Web shop: Depth 2, Layout Force, Fit, Forces folded under Layout, 6 elements · 6 relationships, the Query and Graph buttons, the Elements filter's heading, 4/4, and on the right the graph laid out by Force, each relationship's type on its line.](../assets/screenshots/guide/graph/graph-tab.png)
+  ![The Graph tab for Web shop: Depth 2, Layout Force, Fit, Forces folded under Layout, 8 elements · 11 relationships, the Query and Graph buttons, the Elements filter's heading, 5/5, and on the right the graph laid out by Force, each relationship's type on its line, Shop server and Hosting among the elements.](../assets/screenshots/guide/graph/graph-tab.png)
   <figcaption>The relationships around "Web shop", two hops out.</figcaption>
 </figure>
 
@@ -17,7 +17,7 @@ is not.
 
 *Depth* is how many hops out the graph reaches: **1** to **5**, **2** by default, remembered in this
 browser. Every relationship within that many hops of the element is drawn, either way round, with its
-ends; the line over the graph counts them, *6 elements · 6 relationships*.
+ends; the line over the graph counts them, *8 elements · 11 relationships*.
 
 1. Select "Web shop", and open *Graph*.
 2. Click *Depth* **1**: only what "Web shop" is directly related to.

@@ -2,12 +2,12 @@ import { createRequire } from 'node:module';
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
-import { BUNDLED_ASSETS } from '@linked-archi/kernel/metamodel-manager/bundled-assets.js';
+import { BUNDLED_ASSETS } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
 import configurations from '../../webpack.config.js';
 import CopyWebpackPlugin from 'copy-webpack-plugin';
 
 const require = createRequire(import.meta.url);
-const kernel = require.resolve('@linked-archi/kernel/package.json');
+const kernel = require.resolve('@linked.archi/kernel/package.json');
 const assets = join(dirname(kernel), 'assets');
 
 it('resolves a single copy of every RDF runtime library (KM-3)', () => {

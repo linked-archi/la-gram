@@ -21,7 +21,7 @@ the driver runs only for a "non-trivial merge conflict".
 Each Gitaly node needs Node.js 20 or later, and the same version of la-gram-git:
 
 ```sh
-sudo npm install --global @linked-archi/la-gram-git@0.1.0
+sudo npm install --global @linked.archi/la-gram-git@0.1.0
 ```
 
 npm fetches the package and its three dependencies (`n3`, `oxigraph`, `rdf-validate-shacl`) from the
@@ -32,14 +32,14 @@ given by absolute paths: Node.js's, and the tool's script.
 
 ```sh
 command -v node                       # e.g. /usr/bin/node
-echo "$(npm root --global)/@linked-archi/la-gram-git/dist/la-gram-git.js"
-                                      # e.g. /usr/lib/node_modules/@linked-archi/la-gram-git/dist/la-gram-git.js
+echo "$(npm root --global)/@linked.archi/la-gram-git/dist/la-gram-git.js"
+                                      # e.g. /usr/lib/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js
 ```
 
 Check that the user Gitaly runs as (`git` on a Linux package installation) can run it:
 
 ```sh
-sudo -u git /usr/bin/node /usr/lib/node_modules/@linked-archi/la-gram-git/dist/la-gram-git.js --version
+sudo -u git /usr/bin/node /usr/lib/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js --version
 ```
 
 ## 2. Define the driver in Gitaly's Git configuration
@@ -57,7 +57,7 @@ gitaly['configuration'] = {
     config: [
       # ...
       { key: "merge.la-gram-git.name", value: "la-gram models, merged by element" },
-      { key: "merge.la-gram-git.driver", value: "/usr/bin/node /usr/lib/node_modules/@linked-archi/la-gram-git/dist/la-gram-git.js merge %O %A %B %P" },
+      { key: "merge.la-gram-git.driver", value: "/usr/bin/node /usr/lib/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js merge %O %A %B %P" },
     ],
   },
 }
@@ -72,7 +72,7 @@ value = "la-gram models, merged by element"
 
 [[git.config]]
 key = "merge.la-gram-git.driver"
-value = "/usr/bin/node /usr/lib/node_modules/@linked-archi/la-gram-git/dist/la-gram-git.js merge %O %A %B %P"
+value = "/usr/bin/node /usr/lib/node_modules/@linked.archi/la-gram-git/dist/la-gram-git.js merge %O %A %B %P"
 ```
 
 **Helm chart** — GitLab's documentation gives the same keys under `gitlab.gitaly.git.config` in the chart's

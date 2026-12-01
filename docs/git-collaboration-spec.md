@@ -93,8 +93,8 @@ This section is the factual basis for the gap analysis. Each row cites the sourc
 | **Single-valued property resolution** | `rdf-yjs-binding.ts → normalize` + `SINGLE_VALUED` set | After each remote change, keeps greatest key, retracts others — deterministic across clients. This is the runtime equivalent of conflict class C1/C5 |
 | Presence + soft locks | `src/collab/start.ts` | Yjs awareness: cursors, selection; a peer's selection is **locked** on other canvases |
 | Transport | `@hocuspocus/*` | `server/collab-server.mjs` |
-| **Room persistence** | `collab-server.mjs → onStoreDocument` | Writes `data/rooms/<room>.nt` (authoritative, sorted) + `<room>.ttl` (pretty). Atomic write. Debounced 1.5s / max 10s |
-| **HTTP serving of the live model** | `collab-server.mjs → onRequest` | `GET /rooms`, `GET /rooms/<room>.ttl`, `GET /rooms/<room>.nt` — for tools that don't speak Yjs |
+| **Room persistence** | `collab-server.mjs → onStoreDocument` | Writes `data/rooms/<room>.nt` (authoritative, sorted) + `<room>.trig` (as la-gram's Save writes the model: TriG in its graphs, by the kernel's `ModelIO` — `src/collab/room-snapshot.ts`). Atomic write. Debounced 1.5s / max 10s |
+| **HTTP serving of the live model** | `collab-server.mjs → onRequest` | `GET /rooms`, `GET /rooms/<room>.trig`, `GET /rooms/<room>.ttl`, `GET /rooms/<room>.nt` — for tools that don't speak Yjs |
 | Seed policies | `rdf-yjs-binding.ts → SeedPolicy` | `prefer-room` / `push-local` |
 
 ### 3.4 Git client
@@ -153,7 +153,7 @@ Two cooperating tiers. **Tier 2 already largely exists**; the project mostly add
         │  • single-valued normalize = runtime C1/C5      │
         │  • presence + soft locks  (start.ts)            │
         │  • Hocuspocus server, .nt/.ttl persistence,     │
-        │    HTTP GET /rooms/<r>.ttl  (collab-server.mjs) │
+        │    HTTP GET /rooms/<r>.trig (collab-server.mjs) │
         └───────────────┬─────────────────▲──────────────┘
           checkpoint →  │                 │  ← rebase (main moved)
           (flatten to   │                 │   diff & apply into Y.Doc
@@ -548,7 +548,7 @@ Full added/removed triple sets go in a per-commit named graph `history/<sha>.tri
 - `materialize <sha>` reconstructs an old commit by replaying `history/` deltas along first-parent ancestry and serves it as its own named graph (opaque IRI, like Flexo).
 - Query scoped by `--commit` injects a `FROM <commit:sha>` clause.
 
-**Note.** la-gram already embeds oxigraph and runs SPARQL in-browser (SPARQL tab). For *current-branch* queries you may not need a server at all — point the SPARQL tab at the room server's `GET /rooms/<room>.ttl`. The serving layer is specifically for **historical** commits and for external tools.
+**Note.** la-gram already embeds oxigraph and runs SPARQL in-browser (SPARQL tab). For *current-branch* queries you may not need a server at all — point the SPARQL tab at the room server's `GET /rooms/<room>.trig`. The serving layer is specifically for **historical** commits and for external tools.
 
 **Reference impl.** `docs/git-collaboration/reference/sparql_serving.py`.
 
@@ -572,7 +572,7 @@ Full added/removed triple sets go in a per-commit named graph `history/<sha>.tri
 **Flows.**
 1. **Open/Hydrate.** Room created for `session/<room>` branch → server checks out/reads the branch model → seeds the Y.Doc (`onLoadDocument` already hydrates from `.nt`; extend to hydrate from the Git branch on first creation).
 2. **Edit.** Unchanged — Yjs convergence + presence (exists).
-3. **Checkpoint.** On the existing debounce (1.5s/10s) or an explicit "Checkpoint" button, flatten the Y.Doc to canonical TTL (reuse `linesOf` → `toTurtle`, already in `collab-server.mjs`) and commit to `session/<room>` with `expectedVersion` = last room commit. Record a C6 commit object.
+3. **Checkpoint.** On the existing debounce (1.5s/10s) or an explicit "Checkpoint" button, flatten the Y.Doc to the model as la-gram writes it (reuse `linesOf` → `RoomWriter.write`, already in `collab-server.mjs`) and commit to `session/<room>` with `expectedVersion` = last room commit. Record a C6 commit object.
 4. **Rebase (main moved).** Server polls/webhooks `main`; on change, compute the triple delta base→main and **apply it into the Y.Doc** as a `remote`-origin transaction (so it flows to every client via the existing binding). True conflicts (C2 sidecar) are published as awareness markers → architects resolve in-room.
 5. **Publish.** "Open PR" action creates a GitLab MR from `session/<room>` → `main`, through C5 gates.
 

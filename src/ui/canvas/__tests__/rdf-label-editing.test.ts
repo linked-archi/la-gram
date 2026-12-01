@@ -3,8 +3,8 @@
 import { describe, it, expect } from 'vitest';
 import { DataFactory } from 'n3';
 import type { Quad } from '@rdfjs/types';
-import { OxigraphRdfStore } from '@linked-archi/kernel/rdf-engine/rdf-store.js';
-import { ObservableRdfStore } from '@linked-archi/kernel/rdf-engine/observable-store.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { RdfLabelEditingProvider, RelabelElementHandler, isRenamable, isViewReference, normalizeLabel, type RelabelContext } from '../rdf-label-editing.js';
 import { NOTATION_DEFAULTS } from '../notation-shapes.js';
 import type { RdfChangeContext } from '../rdf-modeling.js';
@@ -256,6 +256,13 @@ describe('the box a name is typed in, set as the name is drawn', () => {
     const icon = providerWith({ mode: 'IconCentric' }).provider.activate(shape())!;
     expect(icon.bounds.y).toBeGreaterThan(40);
     expect(icon.bounds.y + icon.bounds.height).toBe(80);
+  });
+
+  it('at the bottom of a tall box, a long name starts as high as its lines reach — more than three (Req 22.14)', () => {
+    const long = 'Customer onboarding and verification desk of the retail and business banking branches';
+    const bottom = providerWith({ look: { textPosition: 'bottom' } }).provider.activate(shape({ label: long }, { width: 160, height: 200 }))!;
+    // Six lines of 13 px between the badges at 160 px: the first at 200 − 4 − 6 × 13, not where three would start.
+    expect(parseFloat(bottom.style!.paddingTop!)).toBe(200 - 4 - 6 * 13);
   });
 
   it('a group’s in its tab, a note’s from its top left', () => {
