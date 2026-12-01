@@ -462,7 +462,7 @@ Agreed order; relationship visuals come first.
 - [ ] **Docking a line whose first turn is a short step** — recorded (2026-11-16), not started: a line that steps a few pixels one way and then turns the other is placed by the step, and may cross a line it could have docked beside (1 case in 242 of one tall element's lines to four others; known limitation 14). Placing it by its first turn longer than the spacing would do.
 - [x] **Copy and paste on the canvas** — done (2026-11-12): copy, cut, paste by the context, *Paste as copies*, *Paste as references* and *Duplicate* on a diagram, and *Copy* in the model tree (Req 3.22, 10.17; key design decision 19; `.agents/tasks/copy-paste/`). See the change log.
 - [x] **Pictures and looks per presentation context** — done (2026-11-08); follow-ups in the task's checklist. The Image tab per presentation context (a placement's style per context: `arch-vis:style` several, each for one context or for all) and an element's pictures per audience (`arch:prefVisNotation`, `arch:altVisNotation` → `schema:ImageObject` with `arch:inPresentationContext`), drawn as the icon where the element is drawn as its icon. Requirements, design and the checklist — to continue from — are in `.agents/tasks/pictures-per-presentation/`.
-- [ ] **Git collaboration: merge, review, CI** — recorded (2026-11-05); Phase 1 done (2026-11-05): the merge, *Merge with the newer version*, the Conflicts tab, *Update from main…*; Phase 2 done (2026-11-05): the diff by element, the History tab's Git history (Task 21), *Open merge request…*; Phase 3 part 1 done (2026-11-06): the shapes' SPARQL-based rules and missing references in validation, and la-gram-git — check, fix, diff, merge, init — see the change log. Phase 3 part 2 done (2026-11-06): the release pipeline (the npm package and the image), the Dockerfile, the package's, templates' and Gitaly docs. la-gram-git is not yet released: it is released by a tag of its own, `la-gram-git-v<version>` (`packages/la-gram-git/package.json`, 0.1.0), and la-gram's `la-gram-v0.2.0` tag does not release it. Phase 4, shared rooms and branches, is not started. On GitHub, GitLab.com and self-managed GitLab:
+- [ ] **Git collaboration: merge, review, CI** — recorded (2026-11-05); Phase 1 done (2026-11-05): the merge, *Merge with the newer version*, the Conflicts tab, *Update from main…*; Phase 2 done (2026-11-05): the diff by element, the History tab's Git history (Task 21), *Open merge request…*; Phase 3 part 1 done (2026-11-06): the shapes' SPARQL-based rules and missing references in validation, and la-gram-git — check, fix, diff, merge, init — see the change log. Phase 3 part 2 done (2026-11-06): the release pipeline (the npm package and the image), the Dockerfile, the package's, templates' and Gitaly docs. la-gram-git 0.1.0 is on npm (2026-12-01), published by hand, without provenance and without the image; it is released by a tag of its own, `la-gram-git-v<version>` (`packages/la-gram-git/package.json`), and its next release, through the workflow by trusted publishing, publishes the image too; la-gram's `la-gram-v*` tags do not release it. Phase 4, shared rooms and branches, is not started. On GitHub, GitLab.com and self-managed GitLab:
   - la-gram merges a conflicting save with the newer version, triple by triple (*Merge with the newer version*, *Update from main*), and shows the conflicts that need a choice;
   - an element-level diff for review, and *Open merge request*;
   - a CI tool built from la-gram's engine, for parsing, the canonical form, SHACL including `sh:sparql`, and dangling references;
@@ -525,6 +525,17 @@ Agreed order; relationship visuals come first.
   folders and diagrams as they were (`.agents/tasks/archimate-exchange/`, *Acceptance, by hand*). The tests read every
   export back with la-gram's import, and the files validate against the Open Group's schema; no tool but la-gram has
   read one yet.
+- [ ] **An ArchiMate 4.0 model exported in the exchange format** — recorded (2026-12-01), for 0.6, not started. The
+  export is offered for an ArchiMate 3.2 model only (Req 13.12), and a model made in la-gram is ArchiMate 4.0 unless
+  3.2 is loaded first, so a model made here, saved and opened again, cannot be exported. Of ArchiMate 4.0's 44
+  element types, 38 have the format's names, and its 11 relationship types all do, with the kinds of access and the
+  directed association; Process, Function, Event, Service, Role and Collaboration are one type each where 3.x has
+  one a layer (Business, Application, Technology Process…; Business Role). To decide when it starts: the rule giving
+  each its layer — recommended (2026-12-01): from what is assigned to it, an application component for
+  *Application …*, a node, device or system software for *Technology …*, else *Business …*, Role *Business Role*,
+  counted in the message — and the viewpoints, 4.0's by the format's names where 3.x has one of that name. Read
+  back, such a file is an ArchiMate 3.2 model: one way, not a 4.0 round trip. The ArchiMate 4 specification names
+  the exchange format of 3.1 (C19C); no 4.0 schema yet. `.agents/tasks/archimate-exchange/`, *Later*.
 - [ ] **The converter reads what the import now reads** — recorded (2026-12-01), not started, in the converters:
   `archimate2linkedarchi` keeps a concept's last `<name>` (the import: the first in each language, each in its
   language) and does not read the model's `<documentation>` and properties or a `Line`'s `<label>`. A file with
@@ -675,6 +686,46 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-01 — The kernel from the public npm registry
+
+- `@linked.archi/kernel` is installed from npm, pinned to `0.1.5` exactly, in place of the archive in `vendor/`, which
+  is gone: the published tarball is the same bytes (SHA-256 `a2b0665e…`, the lockfile's integrity unchanged), so
+  la-gram runs the same kernel. `npm ci` takes it from `registry.npmjs.org`, CI too, with no token: the package is
+  public. *kernel-package.test* keeps the pin — an exact version, resolved from the registry, the canvas and
+  session packages' peers the same. `DEVELOPING.md` says how to take a new release, and how to try a kernel change
+  before it is published.
+- la-gram-git 0.1.0 is on npm, published by hand: the docs say so (the home page, the la-gram-git reference, the
+  container image, whose first tag comes with the next release); `RELEASING.md` records it.
+- `npm audit fix`: `cross-spawn` 7.0.6 → 7.1.2, a critical advisory (command injection on Windows when spawning batch
+  files), reached through the build's `webpack-cli` and the desktop packager's `@electron/packager` only; `npm audit`
+  finds nothing now.
+- *kernel-package.test*.
+
+### 2026-12-01 — Documentation for 0.5: the site for people who use la-gram; Git storage set up
+
+- The documentation site is for people who use la-gram and la-gram-git. What is for whoever builds, releases or
+  hosts it is kept beside the code: hosting the web app and running the collaboration server in `HOSTING.md`;
+  the architecture, building, testing and benchmarks, the bundled assets, writing the documentation and the
+  specifications in `DEVELOPING.md`; releasing in `RELEASING.md`, which gains the commands of a release to copy.
+  *la-gram-git in CI* and the container image — what it holds, how to run it, its tags — moved to *Reference*;
+  building the image went to `DEVELOPING.md`; the Gitaly merge driver's guide stays with its package. The site's
+  links to what moved go to the files on GitHub, and the agents' files and the conventions point there.
+- *Git storage* › *Set up*: what it needs, and the tokens step by step — on GitHub a fine-grained token,
+  *Contents: Read and write* (Read-only to open, pull and read the history), *Pull requests: Read and write*,
+  *Metadata* as GitHub adds it and nothing else, or a classic token's `repo`; on GitLab a personal, project or
+  group token with `api` (`read_api` to read only), a project or group token's role for a protected branch; a
+  self-hosted host and cross-origin requests; what a deployment sets. *When something fails* gives each error as
+  la-gram says it, and what to do.
+- **Fixed** (Req 18.4): the token asked for to open a private GitLab project, and the documentation, named
+  `read_repository`, which reaches the Repository Files API alone — opening reads the project, its branches and
+  commits too, which `read_api` does. *git-open.test* (fails without the fix).
+- The example model in the alpha (`/la-gram-alpha/?model=docs/examples/shop.ttl`): a button on the documentation's
+  home page, beside the release's, with what the alpha is; an entry under *Getting started*; a link in the README.
+- The README, lean: what la-gram is and does, each with its documentation page; where to try it; la-gram-git;
+  Linked.Archi's sites and repositories; how to start developing; the repository's folders; the licence. The
+  checklist for finishing a change says what goes where (`.agents/conventions.md`).
+- *git-open.test*, *pull-deploy.test*.
 
 ### 2026-12-01 — Palette icon fallback tests
 

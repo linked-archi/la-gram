@@ -126,7 +126,7 @@ same model. *Share*, in the toolbar, puts the parameter into the address for you
 - **The server** is the one [`ws`](#ws) names, `ws://localhost:1234` by default. Your name is
   [`user`](#user)'s.
 - What collaboration does is in [Collaboration](../guide/collaboration.md). How to run a server is in
-  [Collaboration server](../operating/collaboration-server.md).
+  [Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server).
 
 ```text
 https://app.linked.archi/la-gram/?room=acme-review
@@ -145,7 +145,7 @@ The collaboration server's WebSocket address, used when a room is joined, by [`r
 - **Default:** `ws://localhost:1234`, the address `npm run collab` listens on.
 - **On app.linked.archi** and any site served over HTTPS, use `wss://`. The site's
   Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page.
-  [Hosting the web app](../operating/web-app.md#behind-tls) says how to put the server behind TLS.
+  [Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls) says how to put the server behind TLS.
 - The desktop app may connect to `ws:` and `wss:` addresses, but it reads no URL parameters: it always
   uses the default.
 

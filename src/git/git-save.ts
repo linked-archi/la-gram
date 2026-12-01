@@ -466,7 +466,7 @@ export async function tokenFor(
     purpose === 'open'
       ? link.provider === 'github'
         ? 'The repository is private, or not there. A fine-grained personal access token with Contents: read on it opens it (read and write saves too).'
-        : 'The project is private, or not there. An access token with read_repository opens it (api saves too).'
+        : 'The project is private, or not there. An access token with read_api opens it (api saves too).'
       : link.provider === 'github'
         ? 'A fine-grained personal access token with Contents: read and write on this repository — and Pull requests: read and write, to open pull requests.'
         : 'A personal, project or group access token with the api scope.';

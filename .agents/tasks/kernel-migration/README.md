@@ -1,13 +1,13 @@
-# la-gram on @linked-archi/kernel (L01)
+# la-gram on @linked.archi/kernel (L01)
 
-Recorded 2026-11-20. **Not started.** It starts when the kernel repository's K01 tests pass. Files here:
+Recorded 2026-11-20. The installed package migration is complete. Files here:
 `requirements.md` (KM-n), `design.md` (KM-DD-n) and `tasks.md`, the checklist.
 
 The current release scope and integration checks are under [Public npm scope](tasks.md#public-npm-scope).
 
 ## Goal
 
-la-gram builds and runs on `@linked-archi/kernel`, the package its model logic moved to, and keeps no copy of that
+la-gram builds and runs on `@linked.archi/kernel`, the package its model logic moved to, and keeps no copy of that
 logic. Nothing la-gram does changes: the same screens, files, findings and commands.
 
 ## Why
@@ -51,7 +51,7 @@ The kernel repository's `.agents/tasks/import-from-la-gram/copy-manifest.json` l
    la-gram's copy and the kernel's must be identical when la-gram starts using the package (KM-1).
 2. **Switch mechanically.** Import paths change, and nothing else. The kernel's provisional exports reach every
    module file by its path, so `../model-manager/model-diff.js` becomes
-   `@linked-archi/kernel/model-manager/model-diff.js` (KM-DD-1).
+   `@linked.archi/kernel/model-manager/model-diff.js` (KM-DD-1).
 3. **Consume it as an installed package, not a linked folder** (KM-DD-2): a packed tarball until K02 publishes, then
    a registry version.
 4. **Delete the copies**, `assets/` included, in the same branch, once every build and test passes on the package.

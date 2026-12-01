@@ -17,6 +17,17 @@ it('resolves a single copy of every RDF runtime library (KM-3)', () => {
   expect(pkg.dependencies.n3).toBe(JSON.parse(readFileSync('package.json', 'utf8')).dependencies.n3);
 });
 
+it('pins the kernel to one exact version, installed from the public npm registry, which the packages name as their peer', () => {
+  const version = JSON.parse(readFileSync('package.json', 'utf8')).dependencies['@linked.archi/kernel'];
+  expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+  const locked = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages['node_modules/@linked.archi/kernel'];
+  expect([locked.version, locked.resolved]).toEqual([version, `https://registry.npmjs.org/@linked.archi/kernel/-/kernel-${version}.tgz`]);
+  expect(JSON.parse(readFileSync(kernel, 'utf8')).version).toBe(version);
+  for (const name of ['la-gram-canvas', 'la-gram-session']) {
+    expect(JSON.parse(readFileSync(`packages/${name}/package.json`, 'utf8')).peerDependencies['@linked.archi/kernel']).toBe(version);
+  }
+});
+
 it('ships the kernel asset registry in every model-reading build (KM-7)', () => {
   for (const asset of BUNDLED_ASSETS) expect(existsSync(join(assets, asset.path)), asset.path).toBe(true);
   for (const config of configurations({}, { mode: 'production' }).filter((c: {name:string}) => ['web','electron-renderer','la-gram-git'].includes(c.name))) {

@@ -1,6 +1,6 @@
 ---
 title: Reference
-description: Look-up pages for la-gram's URL parameters, configuration file, keys, file formats, stored data, desktop app and la-gram-git.
+description: Look-up pages for la-gram's URL parameters, configuration file, keys, file formats, stored data, desktop app, and la-gram-git with its CI templates and image.
 ---
 # Reference
 
@@ -16,6 +16,8 @@ These pages list every option la-gram has, each with its values, its default and
 | [Data kept on your machine](stored-data.md) | each `localStorage` key, the History database, the desktop app's secrets file, and what is not kept |
 | [Desktop app internals](desktop.md) | the desktop window, its `app://` scheme, its Content-Security-Policy, links and the bridge to the system |
 | [la-gram-git command line](la-gram-git.md) | every command, option, environment variable and exit code of the command-line tool |
+| [la-gram-git in CI](la-gram-git-ci.md) | the GitHub Actions and GitLab CI templates that check a model repository's requests and comment on them |
+| [la-gram-git container image](container-image.md) | the image with la-gram-git, Node.js and Git: what it holds, how to run it, its tags |
 
 Where la-gram's README or its specifications say something else, these pages follow the code.
 
@@ -24,7 +26,7 @@ Where la-gram's README or its specifications say something else, these pages fol
 A setting can come from several places. The first one that applies wins:
 
 1. **The build.** A build made with `LA_GRAM_GIT=off` has no Git storage at all
-   ([Building](../developing/building.md#env-la-gram-git)).
+   ([Building](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#la_gram_git)).
 2. **The deployment.** `la-gram.config.json` can make a module `unavailable`, and its policies (the Git
    hosts, `rememberTokens`) bind every user ([configuration](configuration.md#precedence)).
 3. **The address.** `?git=off` switches Git storage off for one session ([URL parameters](url-parameters.md#module-off)).

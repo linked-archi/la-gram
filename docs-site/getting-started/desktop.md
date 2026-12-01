@@ -40,7 +40,7 @@ are on the project's
 
 The apps are not signed by a developer, so the system stops one downloaded from the web the first time
 it is opened. Allow it once; after that it opens as any other app. An app you package yourself
-([Building](../developing/building.md)) opens as it is.
+([Building](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#building)) opens as it is.
 
 === "macOS"
 

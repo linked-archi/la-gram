@@ -5,8 +5,8 @@
 site_name: la-gram
 site_url: https://app.linked.archi/la-gram/docs/
 site_description: >-
-  How to use, configure, run and build la-gram, the semantic modeller for
-  enterprise and IT architecture, built on Linked.Archi metamodels.
+  How to use and configure la-gram, the semantic modeller for enterprise and
+  IT architecture, built on Linked.Archi metamodels.
 site_author: Linked.Archi
 copyright: >-
   la-gram is licensed under the
@@ -132,6 +132,7 @@ nav:
     - In the browser: getting-started/web.md
     - Desktop app: getting-started/desktop.md
     - Your first model: getting-started/first-model.md
+    - The example in the alpha: https://app.linked.archi/la-gram-alpha/?model=docs/examples/shop.ttl
   - User guide:
     - guide/index.md
     - Models and views: guide/models-and-views.md
@@ -160,18 +161,6 @@ nav:
     - Data kept on your machine: reference/stored-data.md
     - Desktop app internals: reference/desktop.md
     - la-gram-git command line: reference/la-gram-git.md
-  - Operating:
-    - operating/index.md
-    - Hosting the web app: operating/web-app.md
-    - Collaboration server: operating/collaboration-server.md
-    - la-gram-git in CI: operating/ci.md
-    - Container image: operating/container-image.md
-    - Merge driver on Gitaly: operating/gitaly.md
-  - Developing:
-    - developing/index.md
-    - Building: developing/building.md
-    - Testing and benchmarks: developing/testing.md
-    - Bundled metamodels and icons: developing/assets.md
-    - Writing the documentation: developing/documentation.md
-    - Specifications: developing/specifications.md
+    - la-gram-git in CI: reference/la-gram-git-ci.md
+    - la-gram-git container image: reference/container-image.md
   - Troubleshooting and FAQ: troubleshooting.md

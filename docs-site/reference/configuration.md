@@ -39,7 +39,7 @@ Two ways to put it in place:
    `npm run build:web`. It is fetched with `cache: no-store`, so a change applies at the next reload.
 2. **Build it in** with `LA_GRAM_CONFIG=<file>`, which copies the file beside `index.html` in the web
    build and in the desktop app's renderer, and so into `npm run package`'s app
-   ([Building](../developing/building.md#env-la-gram-config)).
+   ([Building](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#la_gram_config)).
 
 The desktop app reads it from its own `app://la-gram/la-gram.config.json`, which only a build with
 `LA_GRAM_CONFIG` puts there.

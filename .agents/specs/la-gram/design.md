@@ -719,7 +719,7 @@ assets resolve against `document.baseURI`. The host's site for app.linked.archi
 `/la-gram/` (its exact name taking the host over from the `*.linked.archi`
 catch-all), the page and the metamodels revalidated, the content-named scripts
 and WebAssembly kept, and the desktop app's Content-Security-Policy with
-`https:` and `wss:` connections; *Hosting the web app* says what la-gram needs of it.
+`https:` and `wss:` connections; `HOSTING.md` › *Hosting the web app* says what la-gram needs of it.
 The version's page names la-gram's repository as the menu does (`REPOSITORY` in
 `help-links.ts`, `webpack.config.js`), and the commit from GitHub's `GITHUB_SHA`,
 none when `GITHUB_REF_TYPE` is `tag`.
@@ -3980,7 +3980,8 @@ dialog; the modules' section).
 25. **One qualified asset snapshot, owned by the kernel** (Req 1.9; L01, updated 2026-11-24).
     The kernel owns the synchronizer and bundled assets. la-gram copies and digests the installed package's
     snapshot for web, Electron and CLI; it performs no implicit refresh during builds. Both editing tools
-    install the same qualified archive. This removes independently refreshable snapshots and duplicate model
+    install the same kernel version, from the public npm registry since 0.1.5 (2026-12-01), pinned exactly; before
+    it was published, the same qualified archive, vendored. This removes independently refreshable snapshots and duplicate model
     implementations. TypeScript in the installed package is compiled by webpack; the CLI bundles it while
     leaving its RDF runtime dependencies external. The migration task inventories imports for K02.
 

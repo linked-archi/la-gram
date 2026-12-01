@@ -125,8 +125,8 @@ describe('la-gram released on GitHub, installed by app.linked.archi itself', () 
     expect(job('web')).not.toContain('CI_COMMIT_');
   });
 
-  it('is served as the operating page’s nginx rules say: the alpha beside the release, the downloads folder sending visitors to the documentation', () => {
-    const web = read('docs-site/operating/web-app.md');
+  it('is served as HOSTING.md’s nginx rules say: the alpha beside the release, the downloads folder sending visitors to the documentation', () => {
+    const web = read('HOSTING.md');
     expect(web).toContain('location ^~ /la-gram-alpha/ {');
     expect(web).toContain(
       'location = /la-gram/downloads/ {\n        absolute_redirect off;\n        return 302 /la-gram/docs/getting-started/desktop/#download;',

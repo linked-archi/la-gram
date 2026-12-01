@@ -11,9 +11,9 @@ what la-gram would.
 
 It needs Node.js 20 or later, and Git for the commands that read history. It runs as:
 
-- **the npm package** `@linked.archi/la-gram-git`, once released: `npx @linked.archi/la-gram-git <command>`,
+- **the npm package** [`@linked.archi/la-gram-git`](https://www.npmjs.com/package/@linked.archi/la-gram-git): `npx @linked.archi/la-gram-git <command>`,
   or `npm install --global @linked.archi/la-gram-git` and then `la-gram-git <command>`;
-- **the container image**, with Node.js and Git inside ([Container image](../operating/container-image.md));
+- **the container image**, with Node.js and Git inside ([Container image](container-image.md));
 - **from a la-gram checkout**, after `npm run build:cli`: `node packages/la-gram-git/dist/la-gram-git.js <command>`.
 
 The examples below were run that last way, from a la-gram checkout, on its smoke model
@@ -354,7 +354,7 @@ with exit code 0.
 
 Writes the GitHub Actions workflow, `.github/workflows/la-gram-git.yml`, at the top of the repository it
 runs in: pull requests then have their models checked and get a comment with their changes. It
-overwrites nothing. The workflow is described in [la-gram-git in CI](../operating/ci.md#github-actions).
+overwrites nothing. The workflow is described in [la-gram-git in CI](la-gram-git-ci.md#github-actions).
 
 ```console
 $ la-gram-git init github
@@ -367,7 +367,7 @@ $ la-gram-git init github
 
 Writes the GitLab CI job: into a new `.gitlab-ci.yml`, or, when the repository has one, into
 `la-gram-git.gitlab-ci.yml` beside it, to `include:`. It overwrites nothing, and says which token the
-comment needs ([la-gram-git in CI](../operating/ci.md#gitlab-ci)).
+comment needs ([la-gram-git in CI](la-gram-git-ci.md#gitlab-ci)).
 
 ```console
 $ la-gram-git init gitlab
@@ -393,7 +393,7 @@ Routes the model files to la-gram-git's merge, in two places:
   `la-gram-git init merge-driver` once, with la-gram-git installed globally.
 
 GitHub and gitlab.com cannot run a merge driver when they merge a request; a self-managed GitLab can, set
-up by its administrator ([Merge driver on Gitaly](../operating/gitaly.md)).
+up by its administrator ([Merge driver on Gitaly](https://github.com/linked-archi/la-gram/blob/main/packages/la-gram-git/docs/gitaly.md)).
 
 ```console
 $ la-gram-git init merge-driver
