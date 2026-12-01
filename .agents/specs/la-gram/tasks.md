@@ -676,6 +676,11 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-12-01 — Palette icon fallback tests
+
+- The palette icon fallback tests advance the image probe and the batched SVG replacement on the same simulated
+  clock (Req 2.26). This keeps the checks reliable when CI is busy — *mount-ui.test*.
+
 ### 2026-12-01 — Loader test fixture
 
 - The loader test opens and draws 500 placements of one concept, then opens a single-placement diagram immediately

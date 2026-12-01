@@ -192,6 +192,21 @@ function slotted(ui: MountedUi, slot: string): Element[] {
   return [...ui.shell.children].filter((el) => el.getAttribute('slot') === slot);
 }
 
+/** Use one clock for the image probe and the batched icon replacement. */
+function stubIconProbes(missing: string): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  vi.stubGlobal(
+    'Image',
+    class {
+      onerror: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      set src(value: string) {
+        setTimeout(() => (value === missing ? this.onerror?.() : this.onload?.()), 0);
+      }
+    },
+  );
+}
+
 describe('mountUi', () => {
   let root: HTMLElement;
   let app: App;
@@ -383,19 +398,10 @@ describe('mountUi', () => {
       expect(shown.elementGroups[0]!.elements[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/);
     });
 
-    it('draws the figure of an element type whose named icon does not load, and keeps the one that does', async () => {
+    it('draws the figure of an element type whose named icon does not load, and keeps the one that does', () => {
       const missing = 'https://example.org/icons/glyphs/application.svg';
       const published = 'https://example.org/icons/glyphs/actor.svg';
-      vi.stubGlobal(
-        'Image',
-        class {
-          onerror: (() => void) | null = null;
-          onload: (() => void) | null = null;
-          set src(value: string) {
-            setTimeout(() => (value === missing ? this.onerror?.() : this.onload?.()), 0);
-          }
-        },
-      );
+      stubIconProbes(missing);
       vi.mocked(app.components.paletteGenerator.generatePalette).mockReturnValue({
         elementGroups: [
           {
@@ -412,31 +418,23 @@ describe('mountUi', () => {
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         const icons = () => ui.palettePanel.palette.elementGroups[0]!.elements.map((e) => e.iconUrl);
         expect(icons()).toEqual([missing, published]);
-        await vi.waitFor(() => expect(icons()[0]).toMatch(/^data:image\/svg\+xml/));
+        vi.runAllTimers();
+        expect(icons()[0]).toMatch(/^data:image\/svg\+xml/);
         expect(decodeURIComponent(icons()[0]!)).toContain('fill="#E8F5E9"');
         expect(icons()[1]).toBe(published);
         // Known not to load: the next palette draws it at once.
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         expect(icons()[0]).toMatch(/^data:image\/svg\+xml/);
       } finally {
+        vi.useRealTimers();
         vi.unstubAllGlobals();
       }
     });
 
-    it('draws the icon of a relationship type whose named icon does not load, and keeps the one that does', async () => {
+    it('draws the icon of a relationship type whose named icon does not load, and keeps the one that does', () => {
       const missing = 'https://example.org/img/rel_serving.svg';
       const published = 'https://example.org/img/rel_flow.svg';
-      // The page's images: the missing one fails, as an unpublished link does.
-      vi.stubGlobal(
-        'Image',
-        class {
-          onerror: (() => void) | null = null;
-          onload: (() => void) | null = null;
-          set src(value: string) {
-            setTimeout(() => (value === missing ? this.onerror?.() : this.onload?.()), 0);
-          }
-        },
-      );
+      stubIconProbes(missing);
       vi.mocked(app.components.paletteGenerator.generatePalette).mockReturnValue({
         ...SAMPLE_PALETTE,
         relationshipTypes: [
@@ -447,12 +445,14 @@ describe('mountUi', () => {
       try {
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         expect(ui.palettePanel.palette.relationshipTypes.map((r) => r.iconUrl)).toEqual([missing, published]);
-        await vi.waitFor(() => expect(ui.palettePanel.palette.relationshipTypes[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/));
+        vi.runAllTimers();
+        expect(ui.palettePanel.palette.relationshipTypes[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/);
         expect(ui.palettePanel.palette.relationshipTypes[1]!.iconUrl).toBe(published);
         // Known not to load: the next palette draws it at once.
         app.components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
         expect(ui.palettePanel.palette.relationshipTypes[0]!.iconUrl).toMatch(/^data:image\/svg\+xml/);
       } finally {
+        vi.useRealTimers();
         vi.unstubAllGlobals();
       }
     });
