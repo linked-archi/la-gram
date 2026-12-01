@@ -2643,13 +2643,14 @@ describe('the workbench', () => {
     const els = app.components.elementManager;
     const large = app.session.createView('Diagram', { label: 'Large landscape', open: false });
     const small = app.session.createView('Diagram', { label: 'Small landscape', open: false });
-    const made: string[] = [];
+    // Req 11.13 counts placements. Reuse one concept to keep the Validation panel's fixture small.
+    const element = els.createElement(`${AM4}ApplicationComponent`, model, { label: 'Component' }).value;
     for (let i = 0; i < 500; i++) {
-      const iri = els.createElement(`${AM4}ApplicationComponent`, model, { label: `Component ${i}` }).value;
-      made.push(iri);
-      views.addElementToView(large, iri, { x: (i % 25) * 140, y: Math.floor(i / 25) * 80, width: 120, height: 55 });
+      views.addElementToView(
+        large, element, { x: (i % 25) * 140, y: Math.floor(i / 25) * 80, width: 120, height: 55 }, { another: true },
+      );
     }
-    views.addElementToView(small, made[0], { x: 0, y: 0, width: 120, height: 55 });
+    views.addElementToView(small, element, { x: 0, y: 0, width: 120, height: 55 });
     app.session.openView(view);
     const loaders: string[] = [];
     const watch = new MutationObserver(() => {
@@ -2661,6 +2662,7 @@ describe('the workbench', () => {
       await ui.runCommand({ command: 'open-view', value: large });
       expect(app.session.activeViewIri).toBe(large);
       expect(loaders).toEqual(['Opening Large landscape (500 shapes)…']);
+      expect(ui.canvasHost.querySelectorAll('.djs-shape')).toHaveLength(500);
       expect(document.querySelector('.la-busy')).toBeNull();
       // Small: at once, as before — opened before the call returns.
       const opening = ui.runCommand({ command: 'open-view', value: small });
@@ -2671,11 +2673,10 @@ describe('the workbench', () => {
       watch.disconnect();
       app.session.openView(view);
       for (const v of [large, small]) app.session.deleteView(v);
-      for (const iri of made) els.deleteElement(iri);
+      els.deleteElement(element);
       app.components.eventBus.emit('model-changed', { origin: 'test' });
     }
-    // Making 500 elements, each validated, takes 15–19 s alone and more beside the other test files.
-  }, 60_000);
+  });
 
   it('deletes an element from the model through the tree, after confirming', async () => {
     const el = contents().elements.find((e) => e.label === 'Web Shop')!;

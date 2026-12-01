@@ -411,10 +411,8 @@ Agreed order; relationship visuals come first.
 
 - [x] **The DD-15 graphs as the converters write them** — recorded (2026-11-30), done (2026-11-30): see the change
   log.
-- [ ] **A slow workbench test** — recorded (2026-11-30): *opens a large diagram under the loader* (*workbench.test*)
-  makes 500 elements, each validated at once by its event (`validationDelayMs: 0`) — 15–19 s alone, and past its
-  20 s limit beside the other test files. Given 60 s (2026-11-30). Not started: an event's validation once per
-  turn, as a change to the store's is now.
+- [x] **A slow workbench test** — recorded (2026-11-30), done (2026-12-01): the loader test draws 500 placements
+  of one concept to exercise the threshold with few validation findings (Req 11.13, *workbench.test*).
 - [x] **la-gram consumes `@linked-archi/kernel` (L01 implementation)** — 2026-11-24: shared modules/assets come from the installed archive, with app-specific tests retained. Web/Electron/CLI builds and browser conformance pass. Full closure criteria and remaining packaging/history checks are recorded in `.agents/tasks/kernel-migration/tasks.md`; no independent model copies are maintained here.
 - [x] **The Linked.Archi IRI layout, part 4** (DD-41) — done (2026-11-18): a merge follows a namespace move, la-gram asks before moving a model saved to Git and keeps it bound, `la-gram-git check` reports the layout. Parts 1–4 done 2026-11-18, see the change log. `.agents/tasks/iri-layout/`.
 - [x] **la-gram follows a namespace move made on the other side of a merge** — recorded (2026-11-18), done (2026-11-19): *Pull from Git*, *Merge with the newer version*, *Update from main…* and *Open this version* (after a second question) move the open model to the IRI the other version has it under, its session, binding and History tab with it; automatic checks and auto-commit stop and say that Pull follows (Req 18.28; key design decision 34). See the change log.
@@ -677,6 +675,12 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-01 — Loader test fixture
+
+- The loader test opens and draws 500 placements of one concept, then opens a single-placement diagram immediately
+  (Req 11.13). This keeps the Validation panel's findings small and lets the test use the default timeout again
+  — *workbench.test*.
 
 ### 2026-12-01 — A metamodel uploaded as several files or a folder
 
