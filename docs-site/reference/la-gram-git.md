@@ -11,7 +11,7 @@ what la-gram would.
 
 It needs Node.js 20 or later, and Git for the commands that read history. It runs as:
 
-- **the npm package** `@linked.archi/la-gram-git`, once released: `npx @linked.archi/la-gram-git <command>`,
+- **the npm package** [`@linked.archi/la-gram-git`](https://www.npmjs.com/package/@linked.archi/la-gram-git): `npx @linked.archi/la-gram-git <command>`,
   or `npm install --global @linked.archi/la-gram-git` and then `la-gram-git <command>`;
 - **the container image**, with Node.js and Git inside ([Container image](container-image.md));
 - **from a la-gram checkout**, after `npm run build:cli`: `node packages/la-gram-git/dist/la-gram-git.js <command>`.

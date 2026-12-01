@@ -462,7 +462,7 @@ Agreed order; relationship visuals come first.
 - [ ] **Docking a line whose first turn is a short step** — recorded (2026-11-16), not started: a line that steps a few pixels one way and then turns the other is placed by the step, and may cross a line it could have docked beside (1 case in 242 of one tall element's lines to four others; known limitation 14). Placing it by its first turn longer than the spacing would do.
 - [x] **Copy and paste on the canvas** — done (2026-11-12): copy, cut, paste by the context, *Paste as copies*, *Paste as references* and *Duplicate* on a diagram, and *Copy* in the model tree (Req 3.22, 10.17; key design decision 19; `.agents/tasks/copy-paste/`). See the change log.
 - [x] **Pictures and looks per presentation context** — done (2026-11-08); follow-ups in the task's checklist. The Image tab per presentation context (a placement's style per context: `arch-vis:style` several, each for one context or for all) and an element's pictures per audience (`arch:prefVisNotation`, `arch:altVisNotation` → `schema:ImageObject` with `arch:inPresentationContext`), drawn as the icon where the element is drawn as its icon. Requirements, design and the checklist — to continue from — are in `.agents/tasks/pictures-per-presentation/`.
-- [ ] **Git collaboration: merge, review, CI** — recorded (2026-11-05); Phase 1 done (2026-11-05): the merge, *Merge with the newer version*, the Conflicts tab, *Update from main…*; Phase 2 done (2026-11-05): the diff by element, the History tab's Git history (Task 21), *Open merge request…*; Phase 3 part 1 done (2026-11-06): the shapes' SPARQL-based rules and missing references in validation, and la-gram-git — check, fix, diff, merge, init — see the change log. Phase 3 part 2 done (2026-11-06): the release pipeline (the npm package and the image), the Dockerfile, the package's, templates' and Gitaly docs. la-gram-git is not yet released: it is released by a tag of its own, `la-gram-git-v<version>` (`packages/la-gram-git/package.json`, 0.1.0), and la-gram's `la-gram-v0.2.0` tag does not release it. Phase 4, shared rooms and branches, is not started. On GitHub, GitLab.com and self-managed GitLab:
+- [ ] **Git collaboration: merge, review, CI** — recorded (2026-11-05); Phase 1 done (2026-11-05): the merge, *Merge with the newer version*, the Conflicts tab, *Update from main…*; Phase 2 done (2026-11-05): the diff by element, the History tab's Git history (Task 21), *Open merge request…*; Phase 3 part 1 done (2026-11-06): the shapes' SPARQL-based rules and missing references in validation, and la-gram-git — check, fix, diff, merge, init — see the change log. Phase 3 part 2 done (2026-11-06): the release pipeline (the npm package and the image), the Dockerfile, the package's, templates' and Gitaly docs. la-gram-git 0.1.0 is on npm (2026-12-01), published by hand, without provenance and without the image; it is released by a tag of its own, `la-gram-git-v<version>` (`packages/la-gram-git/package.json`), and its next release, through the workflow by trusted publishing, publishes the image too; la-gram's `la-gram-v*` tags do not release it. Phase 4, shared rooms and branches, is not started. On GitHub, GitLab.com and self-managed GitLab:
   - la-gram merges a conflicting save with the newer version, triple by triple (*Merge with the newer version*, *Update from main*), and shows the conflicts that need a choice;
   - an element-level diff for review, and *Open merge request*;
   - a CI tool built from la-gram's engine, for parsing, the canonical form, SHACL including `sh:sparql`, and dangling references;
@@ -686,6 +686,21 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-01 — The kernel from the public npm registry
+
+- `@linked.archi/kernel` is installed from npm, pinned to `0.1.5` exactly, in place of the archive in `vendor/`, which
+  is gone: the published tarball is the same bytes (SHA-256 `a2b0665e…`, the lockfile's integrity unchanged), so
+  la-gram runs the same kernel. `npm ci` takes it from `registry.npmjs.org`, CI too, with no token: the package is
+  public. *kernel-package.test* keeps the pin — an exact version, resolved from the registry, the canvas and
+  session packages' peers the same. `DEVELOPING.md` says how to take a new release, and how to try a kernel change
+  before it is published.
+- la-gram-git 0.1.0 is on npm, published by hand: the docs say so (the home page, the la-gram-git reference, the
+  container image, whose first tag comes with the next release); `RELEASING.md` records it.
+- `npm audit fix`: `cross-spawn` 7.0.6 → 7.1.2, a critical advisory (command injection on Windows when spawning batch
+  files), reached through the build's `webpack-cli` and the desktop packager's `@electron/packager` only; `npm audit`
+  finds nothing now.
+- *kernel-package.test*.
 
 ### 2026-12-01 — Documentation for 0.5: the site for people who use la-gram; Git storage set up
 

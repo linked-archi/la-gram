@@ -917,21 +917,27 @@ Refresh and qualify assets in the **linked-archi-kernel repository**, following 
 Its asset synchronizer is the only implementation. la-gram takes an updated kernel package; it does
 not maintain or edit a second source snapshot.
 
-Until registry publication, put the kernel's packed archive in `vendor/` and install it as a file
-package. For the current package:
+la-gram installs the kernel from the public npm registry,
+[`@linked.archi/kernel`](https://www.npmjs.com/package/@linked.archi/kernel), pinned to one exact version. To
+take a new release, `0.1.6` say:
 
 ```sh
-npm install ./vendor/linked.archi-kernel-0.1.5.tgz
+npm install --save-exact @linked.archi/kernel@0.1.6
 npm run typecheck
 npm test
 npm run build
 npm run test:browser
 ```
 
-Commit the archive, dependency manifest and lockfile together. The workspace must use the same qualified
-archive for the two-tool gate. Install the archive, not a link to the kernel checkout: a linked checkout
-can resolve a second instance of n3 or Oxigraph. `kernel-package.test.ts` checks dependency identity and
-asset ownership.
+Give `packages/la-gram-canvas` and `packages/la-gram-session` the same version as their peer dependency, and
+commit the manifests and the lockfile together. The workspace takes the same version, for the two-tool gate.
+`kernel-package.test.ts` checks the pin — an exact version, resolved from `registry.npmjs.org`, the packages'
+peers the same — dependency identity and asset ownership.
+
+To try a kernel change before it is published, `npm pack` it in the kernel's checkout and install that
+archive for the time being (`npm install ../../platform/linked-archi-kernel/linked.archi-kernel-0.1.6.tgz`),
+not a link to the checkout, which can resolve a second instance of n3 or Oxigraph. Commit nothing of it: the
+test above fails until the dependency is the registry's again.
 
 #### Building the snapshot
 

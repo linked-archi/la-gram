@@ -304,6 +304,9 @@ published cannot be taken back.
 - **The first release**, before the package exists on npm to set trusted publishing up on, takes
   `NPM_TOKEN`, a secret of the environment `la-gram-git`, written to `.npmrc` as a reference that npm
   resolves, never as its value. It is deleted after ([Before the first release](#before-the-first-release)).
+  la-gram-git's first release, 0.1.0, was published by hand on 2026-12-01 instead, without provenance and without
+  the image; its tag `la-gram-git-v0.1.0`, on the commit it was built from, is a record, its run not approved. The
+  next release goes through the workflow, by trusted publishing, and publishes the image too.
 
 ```yaml
     environment:
@@ -372,6 +375,7 @@ For the first CLI release, create a short-lived npm granular token. Grant it pub
 to `@linked.archi` in *Packages and scopes* and enable *Bypass 2FA* for the automated upload.
 Store it as `NPM_TOKEN` in the `la-gram-git` GitHub environment. After that release, delete the
 secret and revoke the token. [npm access tokens](https://docs.npmjs.com/creating-and-viewing-access-tokens/)
+(Done otherwise: 0.1.0 was published by hand, so the package exists and trusted publishing is what is left.)
 
 Before the next release, open the published package's *Settings › Trusted publishing* on npm.
 Select GitHub Actions and enter the GitHub organization `linked-archi`, repository `la-gram`,

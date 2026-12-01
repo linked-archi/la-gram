@@ -84,8 +84,7 @@ src/
   platform/               web vs. Electron file access
 server/collab-server.mjs  Hocuspocus server with RDF persistence
 server/typescript-hooks.mjs  lets the server run the kernel's TypeScript (key design decision 69)
-vendor/                   pinned kernel archive, installed by npm
-node_modules/@linked.archi/kernel/
+node_modules/@linked.archi/kernel/   from the public npm registry, an exact version pinned in package.json
   src/rdf-engine/          store, IRIs, serialization and validation
   src/metamodel-manager/   loaders, palette, notation, taxonomy and viewpoints
   src/model-manager/       model operations, diff, merge, session and provenance
@@ -106,7 +105,7 @@ docs/                     broader tool specification
 - Specs are living documents, not gates: a change and the documents that describe
   it go in together.
 - Model logic and bundled semantic assets are maintained in `linked-archi-kernel` (https://github.com/linked-archi/kernel). Fix and test them there,
-  then install the same qualified archive in la-gram and the workspace. Never edit `node_modules` or maintain
+  then publish the kernel and pin its version in la-gram and the workspace (`DEVELOPING.md` › *Updating the snapshot*). Never edit `node_modules` or maintain
   a parallel copy here. The kernel-migration task records package integration and its reasons.
 - A piece of work another person or agent may have to continue gets a folder,
   `.agents/tasks/<name>/`, written before the work: its README (goal, what was
@@ -136,8 +135,8 @@ A change is finished when each of these says what la-gram does now:
    *Writing the documentation* says (`DEVELOPING.md`): UI
    labels exactly as la-gram shows them, each option with its values, its default
    in bold and an example. A new page goes into `mkdocs.yml`'s `nav`.
-7. **Bundled assets**, when meta changes: qualify an updated kernel package and install it with the lockfile
-   and vendored archive together (`DEVELOPING.md` › *Bundled metamodels and icons*).
+7. **Bundled assets**, when meta changes: take the kernel release that has them — its exact version in
+   `package.json` and the packages' peers, with the lockfile (`DEVELOPING.md` › *Bundled metamodels and icons*).
 8. **Build.** `npm run build`, then `npm run docs:build` — strict, a warning fails
    it — after the app's build, which empties `dist/web/`, where the site is built.
 
