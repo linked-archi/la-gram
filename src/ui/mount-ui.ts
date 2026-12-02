@@ -577,7 +577,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // with its language — the one place that knows the shapes want it.
   const propertyPanel = document.createElement('property-panel');
   propertyPanel.slot = 'properties';
-  // *Suggested for ‹type›* is a module, off unless switched on (Req 3.35): the app's switchboard turns it on.
+  // *Suggested for ‹type›* is a module, off unless switched on (Req 3.36): the app's switchboard turns it on.
   propertyPanel.suggestions = false;
   propertyPanel.rdfStore = store;
   propertyPanel.nameOf = (iri) => (hasLabel(store, iri) ? labelOf(store, iri) : undefined);
@@ -1732,7 +1732,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   modelExplorer.addEventListener('explorer-drag-start', onExplorerDrag);
   modelExplorer.addEventListener('explorer-activate', onExplorerActivate);
   modelExplorer.addEventListener('explorer-action', onExplorerAction);
-  // Ctrl/⌘+C in the model tree: its selected elements and relationships, to paste into a diagram (R14).
+  // Ctrl/⌘+C in the model tree: its selected elements and relationships, to paste into a diagram (Req 10.17).
   const onTreeCopy = (e: ClipboardEvent): void => {
     if (e.defaultPrevented || !e.composedPath().includes(modelExplorer) || fromTextField(e)) return;
     if (diagramCanvas.copyConcepts(modelExplorer.selectedConcepts(), e.clipboardData)) e.preventDefault();
@@ -1857,7 +1857,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       case 'delete-folder':
         return deleteFolderAsked(iri);
       case 'copy': {
-        // Copied to paste into a diagram (copy-paste task, R14).
+        // Copied to paste into a diagram (Req 10.17).
         const iris = detail.iris ?? [iri];
         if (diagramCanvas.copyConceptsFromMenu(iris)) {
           const one = iris.length === 1;
@@ -2936,7 +2936,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * drawn when `centres` places them all (the Graph tab), else as a tree;
    * following `viewpoint` when given (a question's).
    */
-  // ── Automatic layout (ELK task) ──────────────────────────────────────
+  // ── Automatic layout (Req 21) ──────────────────────────────────────
   const layoutDeps = (): ArrangeDeps => ({
     store,
     views: viewManager,
@@ -2980,7 +2980,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return withRouterRoutes(result, nodes, input.edges.map((e) => ({ id: e.id, source: e.source, target: e.target })));
   };
   /**
-   * A model opened with no geometry — placed in the grid by the session — laid out by ELK (R9): written as
+   * A model opened with no geometry — placed in the grid by the session — laid out by ELK (Req 21.9): written as
    * part of the load, not as a step to undo. What la-gram says when the grid stays.
    */
   const layoutLoaded = async (viewIri: string | undefined): Promise<string> => {
@@ -2991,7 +2991,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     diagramCanvas.syncFromStore();
     return '';
   };
-  /** *Arrange view…* (R11): the open diagram, or what is selected, laid out as asked — one step to undo. */
+  /** *Arrange view…* (Req 21.11): the open diagram, or what is selected, laid out as asked — one step to undo. */
   const arrangeView = async (): Promise<void> => {
     const viewIri = session.activeViewIri;
     if (!viewIri || viewManager.getView(viewIri)?.type !== 'Diagram') {
@@ -3274,7 +3274,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (label === null) return;
     const drawn = !!options.centres && plan.elements.every((iri) => options.centres!.has(iri));
     // As drawn in the Graph tab — whose boxes are smaller, closer together, than a diagram's — else laid out
-    // by ELK, with its routes (ELK task, R10).
+    // by ELK, with its routes (Req 21.10).
     const laidOut = drawn ? undefined : await layoutPlan(plan.elements, plan.relationships);
     const bounds = laidOut?.bounds ?? placeNodes(plan.elements, options.centres!, sizeOf, { spread: 1.3 });
     session.createViewWith(

@@ -358,7 +358,7 @@ export interface DiagramCanvasOptions {
    */
   canMoveToFolder?: () => boolean;
   /**
-   * Copy, cut, paste and duplicate on the canvas (copy-paste task): where a copy comes from, and how to
+   * Copy, cut, paste and duplicate on the canvas (Req 3.22): where a copy comes from, and how to
    * ask. Without it, the canvas copies and pastes nothing.
    */
   clipboard?: CanvasClipboardOptions;

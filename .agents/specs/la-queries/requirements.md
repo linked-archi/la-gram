@@ -1,8 +1,9 @@
 # Requirements — Questions: stakeholder questions as executable, concern-bound SPARQL
 
-**Scope:** `linked-archi-meta` (core and ArchiMate 4.0) and `la-gram`. Starting point: [PROPOSAL.md](PROPOSAL.md)
-and its drafts, as reviewed (see [design.md](design.md) § Review). Related but not in scope: document generation
-(`la-generate`), the `linked-archi-query` catalogue, and the converters.
+The requirements cover the core vocabulary, the core and ArchiMate question sets, and how la-gram
+loads and runs model questions. The later requirements cover the related work in the converters,
+the query catalogue and deliverable generation. See the [design](design.md) and
+[implementation record](tasks.md).
 
 A *model question* (`arch:ModelQuestion`) is a question the model answers, with the SPARQL that answers it, bound
 to the concerns it informs, the stakeholders who ask it and the viewpoints it fits. It is not a concern: a concern is
@@ -95,7 +96,8 @@ architecture state.
 
 #### Acceptance Criteria
 
-1. The 15 core questions of the proposal and "Which views follow a viewpoint the loaded metamodels do not define?", written to Requirement 3, in `core/core-questions.ttl` (`archq:`)
+1. The core questions are written to Requirement 3 and published in `core/core-questions.ttl`
+   (`archq:`). The set includes "Which views follow a viewpoint the loaded metamodels do not define?"
 2. On a converted model (each concept also typed `arch:Element`, `arch:ModelConcept`) each lists each concept once and
    reports no finding that comes from those types
 
@@ -107,7 +109,8 @@ show where a concern is not met.
 
 #### Acceptance Criteria
 
-1. The 20 ArchiMate 4.0 questions of the proposal, written to Requirement 3, in `archimate4-questions.ttl` (`am4q:`), linked from the ArchiMate 4.0 metamodel
+1. The ArchiMate 4.0 questions are written to Requirement 3 and published in `archimate4-questions.ttl`
+   (`am4q:`), linked from the ArchiMate 4.0 metamodel
 2. `viewpoint-scope` answers without a per-row anchor search (it grew with the square of the model: 24 s at 70 000
    triples); `applications-without-technology`, `unrealised-requirements` and `application-dependencies` look up
    their type sets once
@@ -124,7 +127,7 @@ show where a concern is not met.
    example model — each ArchiMate version's, with the core questions — with all its parameters and with its required ones, in named graphs and merged, as written and with
    the inferable core and abstract types added: the four answers agree, and each finding question catches exactly its
    culprits and none of its near misses
-3. The speed budget is checked where it matters, in la-gram (Requirement 12)
+3. The kernel's query benchmark checks performance for la-gram (Requirement 12)
 
 ### Requirement 7: la-gram loads the questions
 
@@ -200,7 +203,7 @@ the ArchiMate questions too, not only the core ones.
 
 #### Acceptance Criteria
 
-1. The ArchiMate 4.0 questions that hold in 3.2, 19, written to Requirement 3, in `archimate3.2-questions.ttl`
+1. The ArchiMate 4.0 questions that apply to 3.2 are adapted to Requirement 3 in `archimate3.2-questions.ttl`
    (`amq:`), linked from the ArchiMate 3.2 metamodel: layers where 4.0 has domains; what belongs in a view of a
    viewpoint is the core question, each 3.2 type having a layer; concerns, stakeholders and viewpoints 3.2's own
 2. Checked as the ArchiMate 4.0 set is (Requirement 6), on a 3.2 example model with the core questions

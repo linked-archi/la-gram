@@ -1,5 +1,5 @@
 /**
- * ELK's result as la-gram's geometry (ELK task, R1, R2, R6): each node's top-left bounds and each edge's
+ * ELK's result as la-gram's geometry (Req 21.1, 21.2, 21.6): each node's top-left bounds and each edge's
  * route — its start, its bends, its end, as la-gram's routes hold them; the docking re-crops the ends
  * against the notation's outline. Rounded to whole units, and moved so the drawing's top-left is at
  * `origin`. ELK was asked for root-relative coordinates, so nested nodes need no adding up.

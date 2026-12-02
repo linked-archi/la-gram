@@ -152,7 +152,6 @@ These are not available in la-gram today. Some are planned; none is promised for
 
 - **Running derivation rules.** la-gram shows the derived relationships a file brings, and confirms one
   into the model on request; it does not derive them itself.
-- **Decision modelling.**
 - **Validation on a server.** Validation runs in your browser, and in `la-gram-git check`.
 - **Collaborators' cursors.** Their selections show, and lock what they selected; their pointers do not.
 - **Working offline across reloads** in a collaboration room: changes made while disconnected are kept
@@ -161,9 +160,9 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **Shared uploads.** Files uploaded with *Metamodels › Upload metamodel or asset files…* are kept in your
   browser only, not shared with a collaboration room ([Kept](guide/metamodels.md#upload-kept)).
 - **A file with several models.** A file holds one model.
-- **A collaboration room bound to a Git branch.**
-- **Automatic Git commits.** Regular checks and optional automatic pull are available; use
-  *Save to Git* to commit local changes.
+- **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
+  works on a bound model outside a shared room. Enable it for the model and destination in
+  *File › Settings… › Git storage*.
 - **More than two panes**, dragging an element from one pane into the other, and the split kept over a
   reload ([Two views at once](guide/models-and-views.md#split-view)).
 

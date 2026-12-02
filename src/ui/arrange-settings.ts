@@ -1,6 +1,6 @@
 /**
  * The arrange options' settings, remembered per browser as the canvas toolbar's switches are
- * (`notation-only.ts`): *Arrange view…*'s direction, spacing and bands (ELK task, R11); *Align to grid…*'s grid
+ * (`notation-only.ts`): *Arrange view…*'s direction, spacing and bands (Req 21.11); *Align to grid…*'s grid
  * and axis, and *Sizes…*'s reference and dimension, and what its fit to text changes (Req 22), which the toolbar's
  * quick actions use too.
  */

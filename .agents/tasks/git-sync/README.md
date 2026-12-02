@@ -15,7 +15,7 @@ conflicts are resolved with the existing merge engine and Conflicts tab.
 - Tasks 20 and 21: settings and Git history are implemented. Req 18.23 currently says that History is
   never polled. This work introduces a separate check of the bound model file, not polling its history.
 - [Git collaboration, Phases 1–3](../git-collaboration/tasks.md): reuse merging, review and the CI/CLI
-  infrastructure. This work does not depend on the recorded pending CLI release.
+  infrastructure.
 - Git collaboration Phase 4, shared rooms and branches, remains pending. The original
   [C8 proposal](../../../docs/git-collaboration-spec.md) described room polling and server commits;
   the adapted plan defers server committing until room authentication exists.

@@ -300,7 +300,7 @@ describe('mountUi', () => {
       expect(ui.catalogView.elementManager).toBe(app.components.elementManager);
     });
 
-    it('Suggested for ‹type› is off at first: the app’s switchboard turns it on (Req 3.35)', () => {
+    it('Suggested for ‹type› is off at first: the app’s switchboard turns it on (Req 3.36)', () => {
       expect(ui.propertyPanel.suggestions).toBe(false);
     });
 

@@ -108,7 +108,7 @@ async function bootstrap(): Promise<void> {
       },
     });
   }
-  // *Suggested for ‹type›* (Req 3.24) as a module (Req 3.35), off unless switched on: with it on, every selection asks
+  // *Suggested for ‹type›* (Req 3.24) as a module (Req 3.36), off unless switched on: with it on, every selection asks
   // what to suggest, which on a large model is felt. Its code is the Properties tab's own, so there is nothing to load.
   modules.register({
     id: 'suggestions',

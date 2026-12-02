@@ -8,9 +8,10 @@ collaboration document are all projections of it, and every change to the model
 is a change to triples first. Metamodels are published Linked.Archi assets loaded
 at runtime; nothing about any modelling language is compiled in.
 
-This is the design as implemented. The behaviour it serves is in
-`requirements.md`; the plan is `tasks.md`; the implementation-independent tool
-specification is `docs/linked-archi-tool-spec.md`.
+The [requirements](requirements.md) describe la-gram's behaviour and the
+[task list](tasks.md) records work and known limitations. The
+[Linked.Archi tool specification](../../../docs/linked-archi-tool-spec.md)
+describes the broader modelling requirements.
 
 ---
 
@@ -40,7 +41,7 @@ graph TB
         Collab["collab/ — RdfYjsBinding + awareness"]
     end
     Server["server/collab-server.mjs<br/>Hocuspocus · rooms as .nt/.trig · HTTP /rooms"]
-    Meta["meta.linked.archi<br/>(and bundled copies under assets/)"]
+    Meta["Linked.Archi assets<br/>published at meta.linked.archi and bundled from @linked.archi/kernel"]
 
     UI --> Mount --> Core --> Store
     Canvas -- "recorded, undoable changes" --> Store
@@ -56,10 +57,13 @@ graph TB
 | RDF engine | `@linked.archi/kernel/rdf-engine` | Oxigraph store (native bulk load), observable wrapper (change feed, recording), IRI minting, parser/serializer, SHACL validator |
 | Metamodel manager | `@linked.archi/kernel/metamodel-manager` | Asset sources, manifest-driven loader, catalogue, palette generation (dual classification, axes, notation), viewpoints |
 | Model manager | `@linked.archi/kernel/model-manager` | Session, model namespace (minting, moving), element/relationship/view managers, cascade rules, queries, property catalog (what to offer when adding a property), legacy migration, shared vocabulary |
-| Import/export | `src/import-export` | Model I/O (six formats, DD-15 partition, profiles), ArchiMate exchange import, SVG/PNG |
+| Import/export | `@linked.archi/kernel/import-export`, `src/import-export` | Complete RDF model I/O and save profiles in the kernel. ArchiMate Exchange import and export, plus SVG and PNG export, in la-gram |
 | UI | `src/ui` | Shell (layout, side panels, bottom tabs), panels, canvas, dialogs, mounting |
 | Collaboration | `src/collab`, `server/` | Y.Doc binding, presence and locks, Hocuspocus server |
 | Platform | `src/platform` | Web vs. Electron file access |
+| Switchable modules | `src/modules.ts`, `src/git/` | Per-user and deployment switches, including the Git storage module loaded on demand |
+| Command line | `src/cli/`, `packages/la-gram-git/` | Model checks, merge and related commands using the same kernel |
+| Embedded preview and editing | `packages/la-gram-canvas/`, `packages/la-gram-session/` | Saved-diagram rendering and draft editing for hosts using the kernel |
 
 ---
 
@@ -231,7 +235,7 @@ and `owl:imports` a level at a time in parallel, and asks an **asset source
 chain** for each document IRI:
 
 ```
-uploaded  →  bundled (assets/, mirrors meta.linked.archi)  →  remote (Accept: text/turtle)
+uploaded  →  bundled (the kernel's asset snapshot)  →  remote (Accept: text/turtle)
 ```
 
 (`bundled-first`, the browser default; `remote-first` and `offline` reorder or
@@ -243,13 +247,14 @@ pictures are loaded by the browser as images, which no fetch option reaches:
 (`?v=…`, `__LA_GRAM_ASSETS_VERSION__`, worked out in `webpack.config.js` from
 the files' names and contents), so a build with other assets gives them other
 addresses and the same ones keep theirs; the servers, and the desktop app's
-`app://` handler, read the path alone. `assets/` is
-copied from the installed kernel package. Asset refresh and qualification belong in that repository;
-la-gram installs its new archive/version with the lockfile. Every discovered document gets a status (loaded,
+`app://` handler, read the path alone. The build copies the installed kernel's
+`assets/` directory. Asset refresh and qualification belong in the kernel repository.
+la-gram takes a new pinned version and updates its lockfile. Every discovered document gets a status (loaded,
 already-loaded, skipped, unavailable, error) and an origin. Documents are bulk
 loaded natively into Oxigraph — 110 ms for the 72 740-quad ArchiMate 3.2
-relationship shapes, against 1.4 s quad by quad. Derivation rules, deliverable
-templates, reference models and the framework document are skipped. A document
+relationship shapes, against 1.4 s quad by quad. The manifest loader records
+derivation rules, deliverable templates, reference models and the framework document
+as skipped (Req 1.19). A document
 imported by its `owl:versionIRI` (meta's relationship tables import
 `…/archimate4/onto/4.0#`) resolves to the bundled document it versions. Reference
 data is loaded (and bundled for both ArchiMate versions): its `skos:prefLabel`s
@@ -3605,16 +3610,15 @@ dialog; the modules' section).
 
 ## Key design decisions
 
-1. **Store first.** The canvas never holds state the store does not; it is
-   rebuilt from the store on every view switch and reconciled on every external
-   change. (The alternative — semantic data in canvas elements, RDF at export —
-   is what `la-modeller-excalidraw` does, and what makes integrity a post-hoc
-   fix-up there.)
-2. **The published vocabulary, exactly.** `arch:inModel`, `arch:inView`,
+1. **Store first.** The canvas projects model state from the store. It is
+   rebuilt on each view switch and reconciled on each external change.
+   Edits preserve RDF integrity as they happen, including between exports.
+2. **The published vocabulary, exactly.** The pinned kernel provides core and
+   core-vis, including `arch:inModel`, `arch:inView`,
    `arch:modelConformsToMetamodel`, `arch:viewConformsToViewpoint`,
-   `arch:source`/`arch:target`, `arch-vis:ArchNode`/`Link` — core 0.4.0 and
-   core-vis, validated by `core-shapes` and `core-vis-shapes`. Retired terms are
-   migrated on load, never written.
+   `arch:source`, `arch:target`, `arch-vis:ArchNode` and `arch-vis:Link`.
+   The core and core-vis shapes validate these terms. The loader migrates retired
+   terms to the current vocabulary.
 3. **Both relationship forms** (DD-10): the qualified resource is what views
    draw and properties hang off; the unqualified triple is what SPARQL walks;
    the resource `rdf:reifies` the triple (RDF 1.2), so a consumer that goes by
@@ -4590,7 +4594,7 @@ dialog; the modules' section).
     *Suggested for ‹type›*, folded — held a click to the next frame at 160 ms with the panel's Properties tab open,
     against 120 ms with any other; reading the shapes graph at every selection cost every tab about 20 ms. Now 80–90
     ms whatever is open; the first click on a type not shown since asks once. Decision confirmed on 2026-11-30.
-65. **Suggested properties is a module** (Req 3.35; 2026-11-30). Registered as Git storage is (`index.ts`, id
+65. **Suggested properties is a module** (Req 3.36; 2026-11-30). Registered as Git storage is (`index.ts`, id
     `suggestions`), so that it is switched in *File › Settings… › Modules* and by `?suggestions=off`, and the cost of
     *Suggested for ‹type›* on a large model can be seen with it off. Unlike Git storage it has no code of its own to
     leave unloaded: its start and stop set the property panel's `suggestions`. Off, the panel asks the catalog nothing

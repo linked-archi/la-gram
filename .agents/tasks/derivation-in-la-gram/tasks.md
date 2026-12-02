@@ -1,7 +1,7 @@
 # Pending: derivation in la-gram, and derived relationships in the matrix
 
-Recorded 2026-11-05. Nothing here has been started. la-gram was at `dc48eca` and
-linked-archi-meta at `fa3e69e`.
+Recorded 2026-11-05. The implementation is queued. The original probe used
+la-gram at `dc48eca` and linked-archi-meta at `fa3e69e`.
 
 **The case.** A matrix of applications against applications shows only the relationships drawn directly
 between two applications. It doesn't show those that run through what each application is assigned to or
@@ -22,42 +22,32 @@ Valid derivations hold in any model, so a matrix may show them, as long as they'
 **Derivation runs only when the modeller explicitly asks for it.** This means:
 - **No derivation on its own:** never when a model opens, never after an edit, and never because a view or
   matrix opens.
-- **Rules not fetched until asked:** the rules file isn't even fetched until then. la-gram's Req 2.12 records
+- **Rules not fetched until asked:** the rules file isn't even fetched until then. la-gram's Req 1.19 records
   derivation rules as skipped when a metamodel loads, and that stays so.
 - **Out-of-date results stay as they are:** after a change to the model, results from an earlier run aren't
   silently re-run. They're marked out of date and offer *Derive again*.
 - **Results are not saved unless asked:** they're kept apart from the model, as meta's DD-28 keeps them in a
   graph of their own. They're saved, beside the model, only when the modeller asks.
 
-Neither la-gram's requirements and design nor meta's design decisions say this today. It goes into
-`.agents/specs/la-gram/requirements.md` as an acceptance criterion when the feature is built.
-
-## Hard constraints
-
-- Never commit, stage, stash or push. Run `git status` first, and never revert changes you didn't make.
-- Don't touch the real company model: no timing, copying or quoting it unless the user asks. The timings
-  below come from made-up models in the reserved example namespace.
-- Changing meta's rules or their generator is the user's decision. The approach below needs no change in
-  meta.
-- Finish a change with tests, then docs (`README.md`, and the requirements, design and tasks in
-  `.agents/specs/la-gram/`, including the change log), then `npm run build`, then tell the user to reload.
+Record the explicit invocation in [la-gram's requirements](../../specs/la-gram/requirements.md)
+when the feature ships. The probe uses synthetic models in the reserved example namespace.
+Its query rewrites are applied to a working copy of the published rules.
 
 ## What la-gram does today
 
-- **Not deriving:** la-gram doesn't derive (`.agents/specs/la-gram/design.md`, around line 1710: "the rules
-  need a server-side engine"). This feature reverses that note, which must be rewritten.
-- **Derivations from a file:** it shows those a file brings (Req 4.7, `src/model-manager/derivations.ts`):
+- **Rule execution:** la-gram can open precomputed derivations. Executing the rules is queued.
+- **Derivations from a file:** it shows those a file brings (Req 4.7, `@linked.archi/kernel/model-manager/derivations.js`):
   - listed under *Derived relationships* in the tree;
   - drawn faded with a D or P badge;
   - rule and premises shown in the properties panel;
   - *Confirm* for a potential one.
-- **The matrix** (`src/ui/views/matrix-view.ts`, `buildMatrixData`, line 139):
+- **The matrix** (`src/ui/views/matrix-view.ts`, `buildMatrixData`):
   - **Derivations not marked:** it treats every resource with `arch:source` and `arch:target` as a
     relationship, so a loaded derivation fills a cell like a stated one.
   - **Potential ones look stated:** an unconfirmed potential derivation shows as if the model stated it.
   - **One per cell:** it keeps one relationship per cell, the last one found.
-- **The rules aren't bundled:** neither 4.0's nor 3.2's are in `assets/`. ArchiMate 4's manifest declares
-  them (`arch:derivationRules`, `archimate4-metamodel.ttl:135`).
+- **Rule sources:** the kernel's bundled snapshot omits the derivation rules. ArchiMate 4.0's
+  manifest declares them with `arch:derivationRules`.
 
 ## What the probe found (2026-11-05)
 
@@ -101,8 +91,8 @@ not the potential rules.
 
 ## What to build
 
-1. **The rules:** bundle meta's derivation rules for 4.0 and 3.2 in `assets/`, laid out as on the site. Load
-   them only when derivation is asked for.
+1. **The rules:** package the published ArchiMate 4.0 and 3.2 derivation rules through the shared
+   kernel's asset pipeline and load them on request. See [Updating the snapshot](../../../DEVELOPING.md#updating-the-snapshot).
 2. **A runner:** in a background worker, over a copy of the model and its metamodel in one working store.
    - It reads each rule, its order and its prefixes, and applies the two rewrites.
    - It runs `:Qualification` once, then the valid rules until nothing new appears.
@@ -139,5 +129,4 @@ not the potential rules.
   without the switch.
 - la-gram's results match meta's run on both derivation examples.
 - The matrix shows the application case derived and marked D, and shows several relationships per cell.
-- Tests pass, the docs are updated, `npm run build` has run, and the user has been told to reload. Nothing is
-  committed.
+- The tests, documentation and build describe the shipped feature.

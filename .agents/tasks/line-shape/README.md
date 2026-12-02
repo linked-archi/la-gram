@@ -35,6 +35,9 @@ they are and are avoided. Before, with only a line selected, it routed every lin
 
 Recorded 2026-11-26, not started. A release after 0.4.0, with the next core-vis and kernel.
 
+The [rounded bends and line jumps](../line-curves-and-jumps/README.md) task covers
+how an existing route is drawn. This follow-up covers a routing choice stored on the line.
+
 - **What:** a line's shape as a property of the line, not only its route. A line set to *Right angles* is routed
   again whenever an element it touches moves, or one moves into its way. A line set to *Curved* is drawn as a curve
   through its bends. Other tools keep reading the route, which la-gram writes as before.

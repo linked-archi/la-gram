@@ -8,7 +8,8 @@
 - [x] Typecheck, 2,159 unit tests and 102 browser tests passed on 2026-11-28. Web, Electron and la-gram-git
   builds passed. la-gram-git `check` accepted the bundled smoke model with its existing advisory findings.
   The strict docs build passed. The canvas package resolves the same kernel `0.1.5` and N3 as the workspace.
-- [ ] Add editing to the shared session and history in the full L02 component.
+- [x] Qualify editing through the [embedded editing session](../embedded-editing-session/tasks.md).
+  It uses a private draft and native undo/redo before applying one edit to the workspace.
 
 ## File changes
 
@@ -29,7 +30,7 @@
 | `package.json` | Expose the opt-in canvas build command. |
 | `webpack.config.js` | Build the browser ES module and package its types and licences. |
 | `README.md` | Make the preview and its build instructions discoverable. |
-| `docs-site/developing/building.md` | Document how to build, pack and mount the component. |
+| [Building the canvas package](../../../DEVELOPING.md#npm-run-buildcanvas) | Document how to build, pack and mount the component. |
 | `.agents/specs/la-gram/requirements.md` | Add the browser preview acceptance criteria. |
 | `.agents/specs/la-gram/design.md` | Record the shared renderer and read-only store design. |
 | `.agents/specs/la-gram/tasks.md` | Record the preview deliverable and its verified checks. |

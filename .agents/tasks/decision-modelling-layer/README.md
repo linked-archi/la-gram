@@ -1,15 +1,12 @@
-# Pointer: making architecture decisions drawable
+# Architecture Decisions extension
 
-The task list is kept in linked-archi-meta, since meta's work comes first:
-[`linked-archi-meta/.agents/tasks/decision-modelling-layer/tasks.md`](../../../../../../linked-archi-meta/.agents/tasks/decision-modelling-layer/tasks.md).
+la-gram ships the Architecture Decisions metamodel through the kernel package.
+The [metamodel guide](../../../docs-site/guide/metamodels.md) shows how to load it
+and draw a decision or its links in the standard workbench. Requirements 1.13
+and 4.22 in the [la-gram spec](../../specs/la-gram/requirements.md) describe the
+bundled extension and the qualification of bare triples.
 
-la-gram's part is tasks L1–L6 in that list:
-
-- **L1 Bare triples:** make relationship resources for direct triples.
-- **L2 Suggestions:** suggest object properties in the properties panel.
-- **L3 Incoming links:** list them in the properties panel (optional).
-- **L4 Fallback notation:** check it.
-- **L5 Assets:** bundle them or fetch them.
-- **L6 Test.**
-
-They depend on decisions D5 and D6 in the same file, and they start after meta's tasks M1–M8.
+The [linked-archi-meta task](https://gitlab.com/linked-archi/linked-archi-meta/-/blob/3749c7bdc1ce1ed3bef5394ea5982e8163dbc4a8/.agents/tasks/decision-modelling-layer/tasks.md)
+records the vocabulary decisions and the completed la-gram work (L1–L6).
+Follow-ups for additional links, a decision-map viewpoint and custom notation
+belong with the extension in linked-archi-meta.

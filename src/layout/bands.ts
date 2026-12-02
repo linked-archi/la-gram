@@ -1,5 +1,5 @@
 /**
- * Bands (ELK task, R4): the groups a loaded metamodel's diagrams keep in bands, top band first — the
+ * Bands (Req 21.4): the groups a loaded metamodel's diagrams keep in bands, top band first — the
  * `skos:OrderedCollection` its manifest names with `arch:diagramGroupOrder` (meta's DD-36), in its taxonomy.
  * The groups may come from different classification axes: ArchiMate 3.2's lists the Motivation aspect above
  * the layers. An element type takes the band of the first listed group that classifies it, at any depth. A

@@ -1,5 +1,5 @@
 /**
- * Lay out a diagram view (ELK task, R1–R12): its placements, or those selected and what is nested in them,
+ * Lay out a diagram view (Req 21.1–21.12): its placements, or those selected and what is nested in them,
  * by ELK — bands from the loaded metamodels, an element of no band taking its neighbours' — kept where the
  * drawing's top-left was. The caller writes the result (`applyViewLayout`): as one recorded change for
  * *Arrange view…*, as part of the load for a model opened without geometry.

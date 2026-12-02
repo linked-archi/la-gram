@@ -1081,7 +1081,7 @@ describe('PropertyPanel', () => {
         }
       });
 
-      it('Suggested properties switched off: nothing asked at a selection; adding a property still asks (Req 3.35)', async () => {
+      it('Suggested properties switched off: nothing asked at a selection; adding a property still asks (Req 3.36)', async () => {
         const store = await OxigraphRdfStore.create();
         store.addQuads(new Parser().parse(TTL) as unknown as Quad[]);
         const owner = { iri: `${M}owner`, label: 'Owner', curie: 'm:owner', group: 'model', groupLabel: 'Used in this model', usage: { count: 1, of: 2 } };

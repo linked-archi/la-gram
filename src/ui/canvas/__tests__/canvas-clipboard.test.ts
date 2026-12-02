@@ -1,5 +1,5 @@
 /**
- * Copy and paste on the canvas (`canvas-clipboard.ts`; the copy-paste task's R1–R13): the copy, cut and paste
+ * Copy and paste on the canvas (`canvas-clipboard.ts`, Req 3.22): the copy, cut and paste
  * events, the forced modes, duplicate, where a paste goes, and what it says.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -91,7 +91,7 @@ beforeEach(() => {
   });
 });
 
-describe('copy and cut (R1–R4)', () => {
+describe('copy and cut', () => {
   it("writes la-gram's copy and its Turtle to the copy event, and keeps it in the window", () => {
     const event = clipboardEvent();
     clipboard.onCopyEvent(event);
@@ -126,7 +126,7 @@ describe('copy and cut (R1–R4)', () => {
   });
 });
 
-describe('paste (R5, R6, R10, R12)', () => {
+describe('paste', () => {
   it('a paste event with la-gram\'s copy pastes it by the context: the same elements into another view', async () => {
     const source = { modelIri: MODEL, viewIri: v1, metamodelIris: [] };
     const data = new FakeData();
@@ -177,7 +177,7 @@ describe('paste (R5, R6, R10, R12)', () => {
   });
 });
 
-describe('duplicate (R11)', () => {
+describe('duplicate', () => {
   it('copies in this view, 20 px right and down, leaving the clipboard as it was', async () => {
     const result = (await clipboard.duplicate())!;
     expect(result).toMatchObject({ mode: 'copies', elementsCopied: 2, relationshipsCopied: 1 });
@@ -212,7 +212,7 @@ describe('duplicate (R11)', () => {
   });
 });
 
-describe('into another model (R9)', () => {
+describe('into another model', () => {
   it('asks about types no metamodel defines, and pastes nothing when the question is cancelled', async () => {
     const other = 'https://model.example.com/n/model';
     const otherView = views.createView('Diagram', undefined, { modelIri: other }).value;
@@ -230,7 +230,7 @@ describe('into another model (R9)', () => {
   });
 });
 
-describe('what a paste says (R12)', () => {
+describe('what a paste says', () => {
   const result = (over: Partial<PasteResult>): PasteResult => ({
     mode: 'copies',
     referencesImpossible: false,
@@ -272,7 +272,7 @@ describe('the copy keeps a concept\'s names', () => {
   });
 });
 
-describe('from the model tree (R14)', () => {
+describe('from the model tree (Req 10.17)', () => {
   it('copies the concepts chosen and pastes them in sight, each at its notation\'s size, with the relationship between them', async () => {
     const sized = new CanvasClipboard(
       { ...host, sizeOf: () => ({ width: 150, height: 70 }), viewport: () => ({ x: 1000, y: 800, width: 900, height: 600 }) },
