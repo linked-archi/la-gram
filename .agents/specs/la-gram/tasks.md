@@ -698,6 +698,25 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-12-02 — Large models: faster rules, Oxigraph for SPARQL alone, the import as one change
+
+Before this, a 527 000-triple model opened in the desktop app held the renderer at 4.8 GiB, with its findings 51 s
+after opening. A 365 000-triple exchange import held the page for 12 s. On Linux, a machine short of memory killed
+that renderer. The work, its numbers and what is left are in `.agents/tasks/large-model-footprint/`. Tried on the
+kernel packed from its checkout, not yet released.
+
+- **meta**, in its working copy, not yet published.
+  - core-vis-shapes 0.6.1's `NestedNodeShape` joins inside each branch; it took 112 s.
+  - The two `SinglePointOfFailureShape`s count the providers; they took up to 11 s.
+  - The SPARQL-based rules went from 111 s to 12 s, with the same findings.
+- **The kernel** (KD-28, KD-29).
+  - Oxigraph is given the model when SPARQL asks, in one native load.
+  - A whole-model change is applied in the validation worker as a reload, its Oxigraph copy built natively.
+- **la-gram.** The exchange import is one change, in bulk (key design decision 75) — *exchange-import-store.test*.
+- **Measured in the desktop app.**
+  - The TriG model: renderer peak 4.8 → 3.4–3.7 GiB, findings 51 → 27 s, the UI held at most 2.1 s.
+  - The exchange import: the UI held 12 → 5 s, findings 43 → 27 s.
+
 ### 2026-12-02 — Shared project notes
 
 - Give asset loading (Req 1.19) and the Suggested properties module (Req 3.36) distinct IDs in the

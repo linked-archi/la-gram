@@ -712,6 +712,18 @@ export class App {
     return typeof store.withoutStamps === 'function' ? store.withoutStamps(fn) : fn();
   }
 
+  /** Run `fn` as one change for the store's subscribers (`ObservableRdfStore.batch`). */
+  private batched<T>(fn: () => T): T {
+    const store = this.components.store as Partial<ObservableRdfStore>;
+    return typeof store.batch === 'function' ? store.batch(fn) : fn();
+  }
+
+  /** Run `fn`, writing the model in many small steps, to the store's copy alone (`ObservableRdfStore.inBulk`, KD-28). */
+  private inBulk<T>(fn: () => T): T {
+    const store = this.components.store as Partial<ObservableRdfStore>;
+    return typeof store.inBulk === 'function' ? store.inBulk(fn) : fn();
+  }
+
   /**
    * Who is editing, as recorded with the edits and as the author of commits and checkpoints (Req 9.16, 18.29):
    * the name from *Settings › You*, else the Git account's, else the collaboration name; the address from
@@ -787,17 +799,35 @@ export class App {
       const emptyDefault = this.session.activeViewIri;
       const RDF_TYPE = namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode;
       const OWL_CLASS = namedNode(NAMESPACES.owl + 'Class') as unknown as NamedNode;
-      const report = applyExchangeModel(parsed, {
-        store,
-        elements: this.components.elementManager,
-        relationships: this.components.relationshipManager,
-        views: this.components.viewManager,
-        modelIri,
-        ...(this.session.namespace() ? { modelNamespace: this.session.namespace()!.namespace } : {}),
-        knownClass: (iri) => store.getQuads(namedNode(iri) as unknown as NamedNode, RDF_TYPE, OWL_CLASS).length > 0,
-        // A view's viewpoint: ArchiMate 3.2's of the name the file gives, as the converter resolves it.
-      });
-      if (report.viewCount > 0 && emptyDefault) this.components.viewManager.deleteView(emptyDefault);
+      // A few dozen types, asked about for each of thousands of concepts.
+      const known = new Map<string, boolean>();
+      const knownClass = (iri: string): boolean => {
+        let is = known.get(iri);
+        if (is === undefined) {
+          is = store.getQuads(namedNode(iri) as unknown as NamedNode, RDF_TYPE, OWL_CLASS).length > 0;
+          known.set(iri, is);
+        }
+        return is;
+      };
+      // One change for whoever follows the store — the validation worker one message, not one a write — and the
+      // model written to the store's copy alone, given to Oxigraph when SPARQL asks (key design decision 75; the
+      // kernel's KD-28): written quad by quad, it held the page for 8 of the 12 s a large file took.
+      const report = this.inBulk(() =>
+        this.batched(() => {
+          const imported = applyExchangeModel(parsed, {
+            store,
+            elements: this.components.elementManager,
+            relationships: this.components.relationshipManager,
+            views: this.components.viewManager,
+            modelIri,
+            ...(this.session.namespace() ? { modelNamespace: this.session.namespace()!.namespace } : {}),
+            knownClass,
+            // A view's viewpoint: ArchiMate 3.2's of the name the file gives, as the converter resolves it.
+          });
+          if (imported.viewCount > 0 && emptyDefault) this.components.viewManager.deleteView(emptyDefault);
+          return imported;
+        }),
+      );
       const adopted = this.session.adopt({ metamodelIris: [ARCHIMATE3_METAMODEL] });
       this.scheduleValidation();
       return { ...report, modelIri: adopted.modelIri, viewIri: adopted.viewIri, autoPlaced: adopted.autoPlaced };

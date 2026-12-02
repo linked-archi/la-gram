@@ -4694,6 +4694,19 @@ dialog; the modules' section).
     none: its documents are the host's. With a manifest, the upload's files no manifest reaches are not loaded — the
     manifest says what the metamodel is, and a folder may hold an example model or a draft; without one, each file is
     added to the first loaded metamodel, as a single file always was, except a file that declares an `arch:Model`.
+75. **An exchange import is one change, written to the store's copy alone** (`.agents/tasks/large-model-footprint/`,
+    LM-DD-5; the kernel's KD-28, KD-29; 2026-12-02).
+    - **How.** `App.importArchiMate` runs `applyExchangeModel`, and the removal of the fresh model's empty view,
+      inside `store.batch` and `store.inBulk`. Subscribers are told one change: the validation worker gets one
+      message, which it applies as a reload. Oxigraph is given the model when SPARQL next asks, in one native load.
+    - **Adopting the model.** `adopt` runs after the batch, as before, so that its events (`model-loaded`) find the
+      model tree's index told of the import.
+    - **`knownClass`** is remembered for the import.
+    - **Why.** A file of 3 484 elements wrote 137 000 changes, a message to the worker each, and wrote the model into
+      Oxigraph quad by quad: 8 of the import's 12 s on the UI thread. Now the UI is held at most 5 s, and the findings
+      come after 27 s instead of 43 s.
+    - **Why no undo is lost.** An import is no edit: it has no stamps and no undo step, so nothing needs its steps
+      apart.
 
 ## Running
 

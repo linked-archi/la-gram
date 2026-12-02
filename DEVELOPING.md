@@ -940,10 +940,37 @@ commit the manifests and the lockfile together. The workspace takes the same ver
 `kernel-package.test.ts` checks the pin — an exact version, resolved from `registry.npmjs.org`, the packages'
 peers the same — dependency identity and asset ownership.
 
-To try a kernel change before it is published, `npm pack` it in the kernel's checkout and install that
-archive for the time being (`npm install ../../platform/linked-archi-kernel/linked.archi-kernel-0.1.6.tgz`),
-not a link to the checkout, which can resolve a second instance of n3 or Oxigraph. Commit nothing of it: the
-test above fails until the dependency is the registry's again.
+#### Trying a change before it is published
+
+A change to meta's assets or to the kernel is tried in la-gram before either is published. It uses the three
+checkouts side by side (here `linked-archi-meta/`, `tools/platform/kernel/` and `tools/modeller/la-gram/`), and
+nothing is committed in la-gram:
+
+1. **meta.** Make the change and run its checks: `.scripts/validate.sh`, which needs Java 25.
+2. **The kernel** takes meta's working copy into `assets/`. Run `--check` first: only the files changed in meta
+   should differ. Skip the two `sync-assets` lines for a kernel change without assets.
+
+   ```sh
+   npm run sync-assets -- --meta ../../../linked-archi-meta --check
+   npm run sync-assets -- --meta ../../../linked-archi-meta
+   npm run typecheck && npm test
+   npm pack --ignore-scripts --pack-destination dist/npm
+   ```
+
+3. **la-gram** installs that archive without saving it, and builds on it. `package.json` and the lockfile keep
+   the registry's version, so `kernel-package.test.ts` still passes and nothing is left to commit. Use an
+   archive, not a link to the checkout, which can resolve a second instance of n3 or Oxigraph.
+
+   ```sh
+   npm install --no-save ../../platform/kernel/dist/npm/linked.archi-kernel-<version>.tgz
+   npm run typecheck && npm test
+   npm run build
+   npm run test:browser
+   npm run serve        # or npm run electron
+   ```
+
+4. **Back** to the registry's kernel: `npm ci`. The kernel's `assets/` keep meta's working copy until meta
+   publishes. `npm run sync-assets -- --check` then shows whether the site serves the same bytes.
 
 #### Building the snapshot
 
