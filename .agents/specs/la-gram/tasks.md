@@ -694,6 +694,17 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-12-02 — la-gram-git 0.1.1 and its image
+
+- la-gram-git 0.1.1, released on 2026-12-01, is the first release through the workflow: staged on npm by
+  trusted publishing, approved there, with provenance; and the first image, `ghcr.io/linked-archi/la-gram-git` —
+  `0.1.1`, `0` and `latest`, each for `linux/amd64` and `linux/arm64` — made public once the organization allowed
+  public packages (*Settings › Packages*, *Package Creation*), and pulled anonymously.
+- The docs say so: the home page's la-gram-git row names the image; *Container image* takes 0.1.1 for its
+  example tags and says 0.1.0 is on npm only; la-gram-git's README pulls and copies `0.1.1`, 0.1.0 having no
+  image (npm shows the README with the next release); `RELEASING.md` records the first releases and how the
+  image was made public.
+
 ### 2026-12-01 — la-gram-git staged on npm, approved there
 
 - The workflow's `npm` job stages la-gram-git (`npm stage publish`, the same packed file, `--access public`,
