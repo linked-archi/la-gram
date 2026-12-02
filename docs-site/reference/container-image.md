@@ -71,18 +71,17 @@ $ docker run --rm -i la-gram-git:docs-example sh -c 'cat > /repo/shop.ttl && la-
 Each la-gram-git release publishes the image to GitHub's container registry, as
 `ghcr.io/linked-archi/la-gram-git`:
 
-| Tag | For release `0.1.0` | For a pre-release `0.2.0-rc.1` |
+| Tag | For release `0.1.1` | For a pre-release `0.2.0-rc.1` |
 |---|---|---|
-| the version | `:0.1.0` | `:0.2.0-rc.1` |
+| the version | `:0.1.1` | `:0.2.0-rc.1` |
 | the major version | `:0` | — |
 | `latest` | `:latest` | — |
-| per platform | `:0.1.0-amd64`, `:0.1.0-arm64` | `:0.2.0-rc.1-amd64`, `:0.2.0-rc.1-arm64` |
+| per platform | `:0.1.1-amd64`, `:0.1.1-arm64` | `:0.2.0-rc.1-amd64`, `:0.2.0-rc.1-arm64` |
 
 The version, major and `latest` tags each cover `linux/amd64` and `linux/arm64`, so x86 and Arm runners
 take the image for their platform; each is tried on its own platform before it is tagged. The CI templates'
-variations use `:0` ([la-gram-git in CI](la-gram-git-ci.md#variations)). la-gram-git 0.1.0 is on npm without an
-image: the image comes with its next release. Until then the registry has no tag, and a pull fails: use the npm
-package, or build the image yourself, as the end of this page says.
+variations use `:0` ([la-gram-git in CI](la-gram-git-ci.md#variations)). The first image is 0.1.1's: 0.1.0 is on
+npm only.
 
 To copy the published image into your own registry, pull its tag and push it under your name, or copy
 the multi-platform list with `docker buildx imagetools create --tag <your-registry>/la-gram-git:0

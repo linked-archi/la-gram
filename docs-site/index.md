@@ -29,7 +29,7 @@ stays apart from the release's ([Data kept on your machine](reference/stored-dat
 |---|---|---|
 | The web app | la-gram in the browser: nothing to install, models opened from and saved to files or Git | [app.linked.archi/la-gram](https://app.linked.archi/la-gram/) |
 | The desktop app | the same app for macOS, Windows and Linux, working offline with everything bundled | [Download](getting-started/desktop.md#download), or *Download the desktop app…* in la-gram's menu; every release on the project's [Releases page](https://github.com/linked-archi/la-gram/releases) |
-| la-gram-git | the command line for model files in Git: check, fix, diff and merge them, in CI too | [`@linked.archi/la-gram-git` on npm](https://www.npmjs.com/package/@linked.archi/la-gram-git); a [container image](reference/container-image.md#tags) from its next release |
+| la-gram-git | the command line for model files in Git: check, fix, diff and merge them, in CI too | [`@linked.archi/la-gram-git` on npm](https://www.npmjs.com/package/@linked.archi/la-gram-git); the [container image](reference/container-image.md#tags) `ghcr.io/linked-archi/la-gram-git` |
 | The collaboration server | a small Node server for real-time rooms that share a model | `server/collab-server.mjs` in the [source](https://github.com/linked-archi/la-gram) |
 
 la-gram-git is built from la-gram's own engine, so it says of a model file what la-gram would. Its
