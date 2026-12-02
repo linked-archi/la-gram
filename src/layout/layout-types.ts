@@ -1,5 +1,5 @@
 /**
- * Automatic layout (ELK task, `.agents/tasks/elk-auto-layout/`): what is laid out, how, and what comes back.
+ * Automatic layout (`.agents/tasks/elk-auto-layout/`): what is laid out, how, and what comes back.
  * DOM-free: the same in the browser, the desktop app and Node.
  */
 

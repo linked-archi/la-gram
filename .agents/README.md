@@ -1,18 +1,22 @@
 # .agents
 
-What the people and the agents working on la-gram write down besides the code.
+Shared engineering notes for people and agents working on la-gram.
 
 | Path | Holds |
 |---|---|
-| `specs/la-gram/` | la-gram's specification: `requirements.md` (numbered requirements, cited by the code), `design.md`, and `tasks.md` — the task list by phase, known limitations and the change log, newest first |
-| `specs/la-queries/` | the proposal, requirements and design of model questions, with its example queries |
-| `specs/_archive/` | specifications that are no longer followed, kept for their history |
-| `conventions.md` | principles and code conventions for working on la-gram |
-| `tasks/<name>/` | one folder per piece of work — its plan, requirements, design, checklist and report — to read, and to continue from. Ignored by Git unless added: add one that others should be able to pick up |
+| [`specs/la-gram/`](specs/la-gram/) | numbered requirements, design decisions, backlog, known limitations and change log |
+| [`specs/la-queries/`](specs/la-queries/) | requirements, design and implementation record for model questions |
+| [`conventions.md`](conventions.md) | principles, code conventions and workflow |
+| [`tasks/`](tasks/) | handoffs with decisions, verification and outstanding work |
 
-Finishing a change — tests, the README, `specs/la-gram/` (requirements, design, and an entry in the change
-log in `tasks.md`), and the documentation site in `docs-site/` — is a checklist in `conventions.md`,
-which `AGENTS.md` and `CLAUDE.md`, at the repository's root, point coding agents to.
+Use [la-gram's requirements](specs/la-gram/requirements.md) and [design](specs/la-gram/design.md)
+for current behaviour and decisions. For completed work, carry forward the details a later change
+needs, then use Git history to retrieve earlier drafts. Keep local reviews, logs, screenshots and
+other temporary outputs under `.agents/local/`. The existing MkDocs and Force graph working
+artifacts are ignored at their original paths.
+
+[AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) point to the finishing checklist in
+[conventions.md](conventions.md).
 
 **Kiro** reads `.kiro/specs/` and `.kiro/steering/`: there, `.kiro/specs` and
 `.kiro/steering/project-conventions.md` are links to `specs/` and `conventions.md` here, so a spec

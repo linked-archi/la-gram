@@ -1,5 +1,5 @@
 /**
- * Automatic layout (ELK task, R1–R8): the ELK graph, its result, the service's fallbacks, the grid, and a
+ * Automatic layout (Req 21.1–21.8): the ELK graph, its result, the service's fallbacks, the grid, and a
  * view laid out and written back.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -76,7 +76,7 @@ describe('the ELK graph', () => {
     expect(toElkGraph(banded, options({ bands: false })).layoutOptions!['elk.partitioning.activate']).toBeUndefined();
   });
 
-  it("spends ELK's effort by the diagram's size: the given order kept up to 150 elements, banded layers by longest path above, less crossing effort above 500 (R13)", () => {
+  it("spends ELK's effort by the diagram's size: the given order kept up to 150 elements, banded layers by longest path above, less crossing effort above 500 (Req 21.13)", () => {
     const nodes = (n: number, band?: number) =>
       Array.from({ length: n }, (_, i) => ({ id: `n${String(i).padStart(4, '0')}`, width: 120, height: 55, ...(band !== undefined ? { band: i % band } : {}) }));
     const opts = (n: number, bands: boolean) => toElkGraph({ nodes: nodes(n, bands ? 3 : undefined), edges: [] }, options({ bands })).layoutOptions!;
@@ -131,14 +131,14 @@ describe('the layout, with ELK', () => {
     expect(Math.min(...top.map((id) => b(id).y))).toBe(DEFAULT_LAYOUT_OPTIONS.origin.y);
   });
 
-  it('gives the same result for the same input (R6)', async () => {
+  it('gives the same result for the same input (Req 21.6)', async () => {
     const one = await layout(input, options(), bundledEngine);
     const two = await layout({ nodes: [...input.nodes].reverse(), edges: [...input.edges].reverse() }, options(), bundledEngine);
     expect([...two.bounds].sort()).toEqual([...one.bounds].sort());
     expect([...two.routes].sort()).toEqual([...one.routes].sort());
   });
 
-  it('keeps bands in order, down the page (R4)', async () => {
+  it('keeps bands in order, down the page (Req 21.4)', async () => {
     const banded: LayoutInput = {
       nodes: [
         { id: 'tech', width: 120, height: 55, band: 2 },
@@ -156,7 +156,7 @@ describe('the layout, with ELK', () => {
     expect(y('app')).toBeLessThan(y('tech'));
   });
 
-  it('lays out a large banded diagram the faster way — bands in order, nothing over anything, every edge routed (R4, R13)', async () => {
+  it('lays out a large banded diagram the faster way — bands in order, nothing over anything, every edge routed (Req 21.4, 21.13)', async () => {
     const count = THOROUGH_MAX_NODES + 20;
     const nodes = Array.from({ length: count }, (_, i) => ({ id: `n${String(i).padStart(4, '0')}`, width: 120, height: 55, band: i % 4 }));
     // Each to two others a fixed stride away: a graph as tangled as the benchmark's, the same every run.
@@ -174,7 +174,7 @@ describe('the layout, with ELK', () => {
   }, 60_000);
 });
 
-describe('the grid instead (R8)', () => {
+describe('the grid instead (Req 21.8)', () => {
   it('when ELK fails, takes too long — stopped — or there are too many nodes, unless forced', async () => {
     const failing: LayoutEngine = { layout: () => Promise.reject(new Error('no')) };
     expect(await layout(input, options(), failing)).toMatchObject({ engine: 'grid', reason: 'failed' });

@@ -1,8 +1,8 @@
 # View references — tasks
 
-Recorded 2026-11-21. **Done** (2026-11-21): every item below, checks passed; the changes are uncommitted in the
-working trees (la-gram and `linked-archi-kernel`). Criteria refer to [requirements.md](requirements.md); the choices
-are in [design.md](design.md).
+The initial implementation was verified on 2026-11-21. Its acceptance criteria are in
+[requirements.md](requirements.md) and its decisions in [design.md](design.md).
+The [next handoff](../views-as-concepts/README.md) records the changes to the first implementation.
 
 ## Documentation before implementation
 

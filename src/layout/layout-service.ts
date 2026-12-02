@@ -1,5 +1,5 @@
 /**
- * Lay out (ELK task, R1–R8): ELK's layered layout, or the grid when there are too many nodes, or ELK fails
+ * Lay out (Req 21.1–21.8): ELK's layered layout, or the grid when there are too many nodes, or ELK fails
  * or takes too long — never half of one. DOM-free; the engine says where ELK runs.
  */
 

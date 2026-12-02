@@ -1,5 +1,5 @@
 /**
- * Copy, cut, paste and duplicate on the canvas (copy-paste task, R1–R13, R15): what is selected becomes a
+ * Copy, cut, paste and duplicate on the canvas (Req 3.22): what is selected becomes a
  * copy (`model-manager/clipboard.ts`), and a paste goes into the open diagram as one undoable step.
  *
  * ## The clipboard
@@ -16,7 +16,7 @@
  * ## Where
  *
  * At the pointer when it is over the diagram; otherwise where it was copied from, 20 px further right and
- * down for each paste of the same copy (R10). *Duplicate* is 20 px right and down of the original (R11).
+ * down for each paste of the same copy. *Duplicate* is 20 px right and down of the original.
  */
 
 import {
@@ -36,7 +36,7 @@ import {
 import type { Point } from '@linked.archi/kernel/model-manager/interfaces.js';
 import type { PrefixMap } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 
-/** How far each paste of the same copy, and a duplicate, moves from the original (R10, R11). */
+/** How far each paste of the same copy, and a duplicate, moves from the original. */
 export const PASTE_STEP = 20;
 
 /** What the app gives the canvas's clipboard: where a copy comes from, and how to ask. */
@@ -115,7 +115,7 @@ export class CanvasClipboard {
     return copyFromView(target.deps.store, target.deps.views, source, nodes);
   }
 
-  /** Copy what is selected (R1, R3, R4): kept in this window, and written to `data`, a copy event's. */
+  /** Copy what is selected: kept in this window, and written to `data`, a copy event's. */
   copy(data?: DataTransfer | null): boolean {
     const fragment = this.copySelection();
     if (!fragment) return false;
@@ -127,7 +127,7 @@ export class CanvasClipboard {
     return true;
   }
 
-  /** Copy concepts chosen in the model tree, without placements (R14): kept in this window, and written to `data`. */
+  /** Copy concepts chosen in the model tree, without placements (Req 10.17): kept in this window, and written to `data`. */
   copyConcepts(iris: readonly string[], data?: DataTransfer | null): boolean {
     const target = this.host.target();
     if (!target || iris.length === 0) return false;
@@ -161,7 +161,7 @@ export class CanvasClipboard {
     return this.pending !== undefined;
   }
 
-  /** Copy, then remove from the view (R2). */
+  /** Copy, then remove from the view. */
   cut(data?: DataTransfer | null): boolean {
     if (!this.copy(data)) return false;
     this.host.removeSelectionFromView();
@@ -200,7 +200,7 @@ export class CanvasClipboard {
   }
 
   /**
-   * The browser's `paste` event (R5): la-gram's copy — from this window or another — pasted by the context.
+   * The browser's `paste` event: la-gram's copy — from this window or another — pasted by the context.
    * Anything else on the clipboard is left to whatever else wants it.
    */
   onPasteEvent(event: ClipboardEvent): void {
@@ -221,7 +221,7 @@ export class CanvasClipboard {
     void this.paste('auto');
   }
 
-  /** Paste what was copied last (R5, R6, R10, R12) — at `at`, a menu's place, or at the pointer. */
+  /** Paste what was copied last — at `at`, a menu's place, or at the pointer. */
   async paste(mode: PasteMode, at: Point | undefined = this.host.pointer()): Promise<PasteResult | undefined> {
     const last = this.last;
     if (!this.host.target()) return undefined;
@@ -238,7 +238,7 @@ export class CanvasClipboard {
     return result;
   }
 
-  /** Duplicate what is selected: copies, in this view, 20 px right and down (R11). The clipboard is left as it is. */
+  /** Duplicate what is selected: copies, in this view, 20 px right and down. The clipboard is left as it is. */
   async duplicate(): Promise<PasteResult | undefined> {
     const fragment = this.copySelection();
     if (!fragment) return undefined;
@@ -291,7 +291,7 @@ function sentence(parts: string[]): string {
   return parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
-/** What a paste says it did (R12), and whether it is a warning: something left out, or pasted otherwise than asked. */
+/** What a paste says it did, and whether it is a warning: something left out, or pasted otherwise than asked. */
 export function pasteMessage(result: PasteResult): { message: string; warning: boolean } {
   const figures = result.nodes.length - result.elementsPlaced;
   const placed: string[] = [];

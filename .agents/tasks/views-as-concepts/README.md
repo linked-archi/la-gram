@@ -1,8 +1,9 @@
 # Views as model concepts on a diagram (VC)
 
-Recorded 2026-11-21. **Done** (2026-11-21; Has Part by nesting, 2026-11-22): la-gram's Req 3.23, DD-42 and change
-log say what it does now; the core notation waits to be published with linked-archi-meta. Files here: `requirements.md` (VC-n), `design.md` (VC-DD-n)
-and `tasks.md`, the checklist.
+Implemented 2026-11-21, with Has Part by nesting on 2026-11-22. Requirement 3.23
+and design decision 42 describe the current behaviour. The kernel ships the
+core notation. See [requirements](requirements.md), [design](design.md) and
+[verification](tasks.md) for this change.
 
 ## Goal
 
@@ -36,13 +37,8 @@ panel shows a figure, nesting it means nothing — was not what was meant. This 
 
 ## Where the work is
 
-- **linked-archi-meta**: `core/core-notation.ttl` (new), its registrations and guides; published by the user.
-- **la-gram**: `src/model-manager/view-manager.ts`, `interfaces.ts`; `src/metamodel-manager/bundled-assets.ts`,
-  `notation-resolver.ts`; `src/ui/canvas/` (`diagram-canvas.ts`, `rdf-rule-provider.ts`, `rdf-modeling.ts`,
+- **linked-archi-meta**: `core/core-notation.ttl`, its registrations and guides.
+- **la-gram**: `src/ui/canvas/` (`diagram-canvas.ts`, `rdf-rule-provider.ts`, `rdf-modeling.ts`,
   `rdf-label-editing.ts`, `rdf-context-pad-provider.ts`, `nesting.ts`, a zoom menu); `src/ui/mount-ui.ts`,
-  `src/ui/panels/property-panel.ts`, `model-explorer.ts`; `assets/core/core-notation.ttl` (synced from the checkout).
-- **linked-archi-kernel**: the same model-manager and metamodel-manager files, file for file, and the asset; its
-  change log. It has no Git; its checks are `npm run typecheck` and `npm test`.
-- **Rules**: describe behaviour, never by comparison with another tool. Do not commit, stage or push.
-- **Checks (la-gram)**: `npm run typecheck`, `npm test`, `npm run test:browser:build`, `npm run build`,
-  `npm run docs:build`.
+  `src/ui/panels/property-panel.ts`, `model-explorer.ts`.
+- **Kernel**: the shared model manager, notation resolver and bundled core notation.

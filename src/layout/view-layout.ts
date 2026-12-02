@@ -1,5 +1,5 @@
 /**
- * A diagram view as a layout's input, and a layout's result written back to it (ELK task, R1–R3, R6, R11).
+ * A diagram view as a layout's input, and a layout's result written back to it (Req 21.1–21.3, 21.6, 21.11).
  *
  * Each placement is a node — an element placed twice is two — at its current size, inside the placement it
  * is nested in; figures too. Each line between two laid-out placements is an edge; a line ending on a line,

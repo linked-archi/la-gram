@@ -1,5 +1,5 @@
 /**
- * The grid (ELK task, R8): where elements go when ELK is not used — too many, failed or too slow. The top
+ * The grid (Req 21.8): where elements go when ELK is not used — too many, failed or too slow. The top
  * level in rows of six; what is inside a node in rows of three inside it, below its padding, the node grown
  * to hold them. Routes are left straight.
  */

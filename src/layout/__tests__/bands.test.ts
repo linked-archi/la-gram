@@ -1,5 +1,5 @@
 /**
- * Bands (ELK task, R4): read from the list a loaded metamodel's manifest names with
+ * Bands (Req 21.4): read from the list a loaded metamodel's manifest names with
  * `arch:diagramGroupOrder`, and given to elements of no band from what they hold or are related to; and
  * *Arrange view…*'s remembered settings.
  */

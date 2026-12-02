@@ -2305,7 +2305,7 @@ export class PropertyPanel extends LitElement {
 
   /**
    * Whether *Suggested for ‹type›* is shown (Req 3.24): a module that may be switched off (*Suggested properties*,
-   * Req 3.35). Off, nothing is suggested when a concept is selected; *Add a property…* and a value's proposals still
+   * Req 3.36). Off, nothing is suggested when a concept is selected; *Add a property…* and a value's proposals still
    * ask the catalog, when they open.
    */
   @property({ type: Boolean })
@@ -5255,7 +5255,7 @@ export class PropertyPanel extends LitElement {
    * type's, then the most used.
    */
   private _suggested(): PropertySuggestion[] {
-    // Switched off (Req 3.35): nothing to count, so nothing is asked of the catalog at a selection.
+    // Switched off (Req 3.36): nothing to count, so nothing is asked of the catalog at a selection.
     if (this.suggestions === false) return [];
     const rank = (s: PropertySuggestion) => (s.required ? 0 : s.group === 'type' ? 1 : 2);
     return this._notPresent()
@@ -5294,7 +5294,7 @@ export class PropertyPanel extends LitElement {
    * up into the list.
    */
   private _renderSuggested() {
-    // Several selected: what to suggest is each one's (Req 3.34). Switched off (Req 3.35): nothing.
+    // Several selected: what to suggest is each one's (Req 3.34). Switched off (Req 3.36): nothing.
     if (this._multiple() || this.suggestions === false) return nothing;
     const suggested = this._suggested().filter((s) => this._suggestionMatches(s));
     const elsewhere = this._outsideElsewhere().length;

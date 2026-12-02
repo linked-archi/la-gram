@@ -1,5 +1,5 @@
 /**
- * A layout input as ELK's JSON graph (ELK task, R1–R7): nodes nested under their parents, in a fixed order;
+ * A layout input as ELK's JSON graph (Req 21.1–21.7): nodes nested under their parents, in a fixed order;
  * edges at the root, coordinates asked for relative to the root — so the result is the diagram's
  * coordinates, nested nodes included.
  */
@@ -7,7 +7,7 @@
 import type { ElkExtendedEdge, ElkNode, LayoutOptions as ElkOptions } from 'elkjs/lib/elk-api.js';
 import type { LayoutEdge, LayoutInput, LayoutNode, LayoutOptions, LayoutSpacing } from './layout-types.js';
 
-/** Between nodes, and between the layered layout's layers (R7). */
+/** Between nodes, and between the layered layout's layers (Req 21.7). */
 const SPACING: Record<LayoutSpacing, { node: number; layer: number }> = {
   compact: { node: 30, layer: 50 },
   normal: { node: 50, layer: 80 },
@@ -15,13 +15,13 @@ const SPACING: Record<LayoutSpacing, { node: number; layer: number }> = {
 };
 
 /**
- * ELK's effort by the diagram's size (ELK task, R13; the benchmark, `npm run bench -- --layout`). Keeping the
+ * ELK's effort by the diagram's size (Req 21.13; the benchmark, `npm run bench -- --layout`). Keeping the
  * given order inside each layer (`considerModelOrder`) costs most, and more with bands: on a diagram of
  * random relationships, 0.3 s at 100 elements, 1.1 s at 200, 4.8 s at 300, 14.5 s at 500 (Node, Apple M4
  * Pro). So it is kept up to {@link MODEL_ORDER_MAX_NODES} elements, where the layout is read most closely;
  * above, banded layers are made by longest path (network simplex costs several times more within bands), and
  * above {@link THOROUGH_MAX_NODES} crossings are minimised with less effort — 500 elements 0.9 s, 2 000
- * elements 4.4 s. The same diagram still gets the same options, so the same geometry (R6).
+ * elements 4.4 s. The same diagram still gets the same options, so the same geometry (Req 21.6).
  */
 export const MODEL_ORDER_MAX_NODES = 150;
 export const THOROUGH_MAX_NODES = 500;

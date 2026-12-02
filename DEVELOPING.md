@@ -1335,9 +1335,9 @@ them and the site disagree, the site follows the code; the notes below say where
 | [`.agents/specs/la-gram/requirements.md`](.agents/specs/la-gram/requirements.md) | la-gram's requirements, numbered (Req 18 is the switchable modules and Git storage, Req 19 the deployment configuration) | current; the code cites it |
 | [`.agents/specs/la-gram/design.md`](.agents/specs/la-gram/design.md) | the design: layers, data model, decisions | current |
 | [`.agents/specs/la-gram/tasks.md`](.agents/specs/la-gram/tasks.md) | the task list by phase, what is done and next, known limitations, and a change log, newest first | current; read its known limitations with [Not yet in la-gram](https://app.linked.archi/la-gram/docs/troubleshooting/#not-yet-in-la-gram) |
-| [`.agents/conventions.md`](.agents/conventions.md) | principles and code conventions for working on la-gram | partly out of date: it names Oxigraph 0.4 (la-gram uses 0.5), its file structure leaves out `src/git/`, `src/cli/`, `config.ts`, `modules.ts`, `settings.ts`, `packages/`, `ci/` and `scripts/`, and its *Running* section leaves out Python |
-| `.agents/tasks/` | one folder per piece of work: its plan, requirements, design and report, kept while it is done | working notes; the specs above say what was decided |
-| [`.agents/specs/la-queries/`](https://github.com/linked-archi/la-gram/tree/main/.agents/specs/la-queries) | the proposal and design of model questions, the SPARQL queries metamodels publish | the questions are in la-gram ([SPARQL and model questions](https://app.linked.archi/la-gram/docs/guide/sparql/)) |
+| [`.agents/conventions.md`](.agents/conventions.md) | principles, code conventions and workflow for working on la-gram | current |
+| [`.agents/tasks/`](.agents/tasks/) | shared handoffs with decisions, verification and outstanding work | the numbered specs describe current behaviour |
+| [`.agents/specs/la-queries/`](.agents/specs/la-queries/) | requirements, design and implementation record for model questions | the kernel ships the question sets that la-gram offers ([SPARQL and model questions](https://app.linked.archi/la-gram/docs/guide/sparql/)) |
 | [`docs/linked-archi-tool-spec.md`](docs/linked-archi-tool-spec.md) | the broader Linked.Archi modelling tool specification, independent of la-gram; its Appendix D says what la-gram implements of it | Appendix D is out of date: it leaves SPARQL-based constraints to a server, which la-gram now runs itself, in the Validation tab and in `la-gram-git check`, and it predates Git storage's merge and review, folders, figures and appearance |
 | [`docs/git-collaboration-spec.md`](docs/git-collaboration-spec.md) | the specification of Git-native collaboration on models | ahead of the code: the clean filter (C3), the commit-graph sidecar (C6), SPARQL at any commit (C7) and a room bound to a branch (C8) are not built. Of its Git plumbing, the merge driver is ([`init merge-driver`](https://app.linked.archi/la-gram/docs/reference/la-gram-git/#init-merge-driver)); what la-gram does with Git is in [Git storage](https://app.linked.archi/la-gram/docs/guide/git/) |
 | [`docs/git-collaboration/reference/`](https://github.com/linked-archi/la-gram/tree/main/docs/git-collaboration/reference) | Python prototypes of the merge, the semantic diff and the commit objects, written for that specification | prototypes, not la-gram's code |
@@ -1359,7 +1359,7 @@ own, beside its package.
    and the top of this file, for the shape of the code.
 2. Read `requirements.md` for what is asked, and the parts of `design.md` for the layer you change.
 3. Check `tasks.md`'s known limitations and change log for what moved lately.
-4. Follow `conventions.md`'s principles, and the code over its file list.
+4. Follow the principles and workflow in [conventions.md](.agents/conventions.md).
 
 ## la-gram-git's container image
 

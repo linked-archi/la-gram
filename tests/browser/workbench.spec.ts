@@ -459,7 +459,7 @@ describe('the layout and the property panel', () => {
 
   beforeAll(async () => {
     ({ page, session } = await openPage());
-    // *Suggested for ‹type›* is off unless switched on (Req 3.35): on here, as the property panel's tests use it.
+    // *Suggested for ‹type›* is off unless switched on (Req 3.36): on here, as the property panel's tests use it.
     await page.waitForFunction(() => Boolean((window as any).__LA_GRAM_MODULES__));
     await page.evaluate(() => (window as any).__LA_GRAM_MODULES__.set('suggestions', true));
   }, 120_000);
@@ -3719,7 +3719,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     findings.push('git: ?git=off → no entries, no chunk fetched: ok');
   });
 
-  it('Suggested properties is off at first: no Suggested for ‹type›; switched on in Settings › Modules, it shows (Req 3.35)', async () => {
+  it('Suggested properties is off at first: no Suggested for ‹type›; switched on in Settings › Modules, it shows (Req 3.36)', async () => {
     const { page } = await openPage();
     const M = 'https://example.org/suggest/';
     await page.evaluate(
