@@ -4,12 +4,22 @@
  * la-gram writes a model — elements, qualified relationships with their direct
  * triples (`rdf:reifies`), diagrams with laid-out nodes and links.
  *
- *   node scripts/bench-model.mjs --triples 100000 [--view-size 40] [--seed 1] [--language 3.2] [--out file.ttl]
+ *   node scripts/bench-model.mjs --triples 100000 [--view-size 40] [--seed 1] [--language 3.2] [--nesting 0.5] [--out file.ttl]
  *
  * `--language 3.2` writes the same model in ArchiMate 3.2: each type its 3.2
  * counterpart (a role a business role, a process a business process, a service
  * an application service …), for timing what is asked of a 3.2 model. Not every
  * relationship is then one 3.2 permits.
+ *
+ * `--nesting <share>` draws that share of each view's other nodes inside a
+ * container node of the same view (`arch-vis:inNode`), as the converters and
+ * the exchange import write a model drawn with nesting. The container is the
+ * view's first Location, which may aggregate any element in both languages, or
+ * its first node when it shows none. It is made large enough to hold them, in
+ * the diagram's coordinates, and the view's other nodes are laid out beside it.
+ * Off (0) by default, which writes the model as before. A rule about nesting
+ * finds nothing to read in a model without it: core-vis-shapes 0.6.0's
+ * `NestedNodeShape` took 112 s on a client's model, and no benchmark showed it.
  *
  * Elements are of 30 types across the layers; each has two relationships the
  * ArchiMate 4.0 relationship tables permit, to elements of the type they name,
@@ -118,15 +128,56 @@ function random(seed) {
 }
 
 /**
+ * Where each of a view's members is drawn, in the diagram's coordinates: 120 × 55, in a grid of columns 180 apart
+ * and rows 100 apart. With `nesting`, the container (`container`, an index into `members`) comes first, at the top
+ * left; `nesting` of the other members, spread evenly, are drawn inside it (`inside`), in a grid of their own below
+ * its label; the rest in a grid beside it.
+ */
+function layout(members, nesting) {
+  const grid = (count, left, top, across, down) => {
+    const columns = Math.max(1, Math.ceil(Math.sqrt(count)));
+    return (i) => ({ x: left + (i % columns) * across, y: top + Math.floor(i / columns) * down, w: 120, h: 55, inside: false });
+  };
+  if (nesting === 0) {
+    const at = grid(members.length, 20, 20, 180, 100);
+    return { bounds: members.map((_, k) => at(k)), container: -1 };
+  }
+  const location = members.findIndex((e) => e.type === 'Location');
+  const container = Math.max(0, location);
+  const others = members.map((_, k) => k).filter((k) => k !== container);
+  // The j-th of the others is inside when the running count of the share steps up there: floor(share × others).
+  const inside = others.filter((_, j) => Math.floor((j + 1) * nesting) > Math.floor(j * nesting));
+  const outside = others.filter((k) => !inside.includes(k));
+  const columns = Math.max(1, Math.ceil(Math.sqrt(inside.length)));
+  // 20 around what is inside, 40 above it for the container's label; 140 × 75 a node there.
+  const box = {
+    x: 20,
+    y: 20,
+    w: Math.max(120, 20 + columns * 140),
+    h: Math.max(55, 40 + Math.ceil(inside.length / columns) * 75),
+    inside: false,
+  };
+  const bounds = [];
+  bounds[container] = box;
+  const within = grid(inside.length, box.x + 20, box.y + 40, 140, 75);
+  inside.forEach((k, j) => (bounds[k] = { ...within(j), inside: true }));
+  const beside = grid(outside.length, box.x + box.w + 60, 20, 180, 100);
+  outside.forEach((k, j) => (bounds[k] = beside(j)));
+  return { bounds, container };
+}
+
+/**
  * The model, as Turtle text, and what it holds.
  *
- * @param {{ triples?: number, elements?: number, viewSize?: number, seed?: number, language?: '4.0' | '3.2' }} options
+ * @param {{ triples?: number, elements?: number, viewSize?: number, seed?: number, language?: '4.0' | '3.2', nesting?: number }} options
  *   `triples`: about how many (or `elements`: exactly how many elements);
  *   `viewSize`: elements a view shows (40); `seed` (1); `language`: ArchiMate
- *   4.0 (the default) or 3.2.
+ *   4.0 (the default) or 3.2; `nesting`: the share of a view's other nodes
+ *   drawn inside its container, from 0 (the default: none) to 1.
  */
 export function generateModel(options = {}) {
   const viewSize = Math.max(1, options.viewSize ?? 40);
+  const nesting = Math.min(1, Math.max(0, options.nesting ?? 0));
   const count = options.elements ?? Math.max(TYPES.length, Math.round((options.triples ?? 10000) / TRIPLES_PER_ELEMENT));
   const next = random(options.seed ?? 1);
   const pick = (list) => list[Math.floor(next() * list.length)];
@@ -210,25 +261,32 @@ export function generateModel(options = {}) {
     }
   }
 
-  // Views: their nodes laid out in a grid, the relationships between them drawn.
+  // Views: their nodes laid out, a share of them inside the view's container with `nesting`; the relationships
+  // between them drawn.
   let nodes = 0;
+  let nested = 0;
   let links = 0;
   for (const view of views) {
     add(view.iri, rdfType, namedNode(ARCH + 'Diagram'));
     add(view.iri, rdfType, namedNode(ARCH + 'View'));
     add(view.iri, prefLabel, label(`View ${view.index}`));
     add(view.iri, inModel, model);
-    const columns = Math.ceil(Math.sqrt(view.members.length));
+    const { bounds, container } = layout(view.members, nesting);
     view.members.forEach((e, k) => {
       const node = m(`view-${view.index}/node-${k}`);
       view.nodeOf.set(e, node);
       add(node, rdfType, namedNode(VIS + 'ArchNode'));
       add(node, namedNode(VIS + 'archElement'), e.iri);
       add(node, namedNode(VIS + 'view'), view.iri);
-      add(node, namedNode(VIS + 'bounds-x'), double(20 + (k % columns) * 180));
-      add(node, namedNode(VIS + 'bounds-y'), double(20 + Math.floor(k / columns) * 100));
-      add(node, namedNode(VIS + 'bounds-w'), double(120));
-      add(node, namedNode(VIS + 'bounds-h'), double(55));
+      const { x, y, w, h, inside } = bounds[k];
+      add(node, namedNode(VIS + 'bounds-x'), double(x));
+      add(node, namedNode(VIS + 'bounds-y'), double(y));
+      add(node, namedNode(VIS + 'bounds-w'), double(w));
+      add(node, namedNode(VIS + 'bounds-h'), double(h));
+      if (inside) {
+        add(node, namedNode(VIS + 'inNode'), m(`view-${view.index}/node-${container}`));
+        nested++;
+      }
       nodes++;
     });
   }
@@ -260,6 +318,8 @@ export function generateModel(options = {}) {
     relationships: relationships.length,
     views: views.length,
     nodes,
+    /** Nodes drawn inside their view's container (`arch-vis:inNode`): none without `nesting`. */
+    nested,
     links,
     /** The faults planted: elements without a name, relationships not permitted (and their sources). */
     faults: {
@@ -377,8 +437,12 @@ function main(argv) {
   const viewSize = Number(arg('view-size', '40'));
   const seed = Number(arg('seed', '1'));
   const language = arg('language', '4.0');
-  const out = arg('out', `model-${triples}${viewSize === 40 ? '' : `-view${viewSize}`}${language === '3.2' ? '-am3' : ''}.ttl`);
-  const { text, faults, ...facts } = generateModel({ triples, viewSize, seed, language });
+  const nesting = Number(arg('nesting', '0'));
+  const out = arg(
+    'out',
+    `model-${triples}${viewSize === 40 ? '' : `-view${viewSize}`}${language === '3.2' ? '-am3' : ''}${nesting > 0 ? `-nest${nesting}` : ''}.ttl`,
+  );
+  const { text, faults, ...facts } = generateModel({ triples, viewSize, seed, language, nesting });
   writeFileSync(out, text);
   console.log(JSON.stringify({ out, ...facts, unnamed: faults.unnamed.length, notPermitted: faults.notPermitted.length }));
 }

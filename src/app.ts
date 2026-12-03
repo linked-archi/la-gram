@@ -788,6 +788,9 @@ export class App {
   async importArchiMate(xml: string, fileName = 'model.xml'): Promise<ImportReport & { modelIri: string; viewIri: string; autoPlaced: number }> {
     const parsed = parseArchiMateExchange(xml);
     await this.loadMetamodel(ARCHIMATE3_METAMODEL);
+    // The import in a task of its own. Loading the metamodel ends with the palette and the panels made again, about a
+    // second; in the same task as the import, a large file held the page for 5.5 s at once (LM-5).
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     const store = this.components.store;
     // An import is no edit: what the file says is not stamped (a layout made after it is).
     return this.withoutStamps(() => {
@@ -1150,7 +1153,9 @@ export class App {
 
 /**
  * What the console is told of a validation in the worker that took more than a second, by part — the SPARQL-based
- * rules and the references too, which can take the longest on a large model — or `undefined` for a quick one.
+ * rules and the references too, which can take the longest on a large model — and the rules that took half a
+ * second or more, by name, slowest first (the kernel's KD-30: two published rules once took 111 of 120 s, and the
+ * note could not say which); or `undefined` for a quick one.
  */
 export function slowValidationNote(t: PlainReport['timing']): string | undefined {
   const sparql = t.sparql ?? 0;
@@ -1158,7 +1163,9 @@ export function slowValidationNote(t: PlainReport['timing']): string | undefined
   const total = t.shacl + t.tables + sparql + references;
   if (total <= 1000) return undefined;
   const what = t.nodes === 'all' ? 'the whole model' : `${t.nodes} nodes`;
-  return `[app] Validated ${what} in the worker in ${total} ms: SHACL ${t.shacl} ms, tables ${t.tables} ms, SPARQL-based rules ${sparql} ms, references ${references} ms`;
+  const local = (iri: string) => iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1) || iri;
+  const slowest = t.slowRules?.length ? `; slowest: ${t.slowRules.map((r) => `${local(r.shape)} ${r.ms} ms`).join(', ')}` : '';
+  return `[app] Validated ${what} in the worker in ${total} ms: SHACL ${t.shacl} ms, tables ${t.tables} ms, SPARQL-based rules ${sparql} ms, references ${references} ms${slowest}`;
 }
 
 /** Options for {@link createApp}. */

@@ -1,19 +1,34 @@
 # Tasks: large models
 
-Recorded 2026-12-02. Done the same day, not yet published or released: parts A, B1, B2, B5 and C1, tried in la-gram
-on the kernel packed from its checkout. The rest are not started. `LM-n` is in `requirements.md`, `LM-DD-n` and the
-part letters in `design.md`.
+Recorded 2026-12-02. Done 2026-12-02 and 2026-12-03, not yet published or released: parts 0, A, B, C (but C5, not
+needed), E and F, tried in la-gram on the kernel packed from its checkout. Left: D's desktop measurement and
+release. `LM-n` is in `requirements.md`, `LM-DD-n` and the part letters in `design.md`.
 
 Parts A, B and C can go side by side. D needs A and B; F only runs if D's measurement misses LM-7.
 
 ## 0. Baseline
 
-- [ ] `scripts/bench.mjs` takes exchange files and reports the renderer's peak resident memory, the longest hold of
-      the UI thread and the validation's timing (C4, LM-9).
-- [ ] Measure the client's files and generated models of 100 000 and 300 000 triples, with nesting once B4 has it.
-      The numbers go here; the files stay out of the repository.
-- [ ] Confirm or revise LM-2, LM-5 and LM-7 in `requirements.md` from the numbers.
-- Measured so far in the desktop build (`npm run electron`'s `dist/electron`) with `.agents/local/measure-electron.mjs`
+- [x] `scripts/bench.mjs` takes exchange files and reports the renderer's peak resident memory, the longest hold of
+      the UI thread and the validation's timing (C4, LM-9; 2026-12-03).
+- [x] Measure the client's files and generated models of 100 000 and 300 000 triples, with nesting (2026-12-03).
+      The files stay out of the repository.
+- [x] Confirm or revise LM-2, LM-5 and LM-7 in `requirements.md` from the numbers (2026-12-03): LM-2 and LM-5 are
+      met; LM-7 is revised.
+- Measured in Chrome with `npm run bench` (models only, `npm run build:web` on the trial kernel: parts A–C, the
+  yield, Oxigraph 0.5.13; 2026-12-03). *Held* is the longest gap between two ticks of a 50 ms timer.
+
+  | Model | Open | Longest task, held | Findings after | Validated in the worker: all (SHACL, SPARQL) | Renderer peak: opening, in all; after |
+  |---|--:|--:|--:|--:|--:|
+  | generated, 100 000 triples, nesting 0.5 (113 242) | 2.9 s | 0.9, 1.0 s | 8.2 s (789) | 5.1 s (3.5, 1.5 s) | 1.2, 1.2; 0.8 GiB |
+  | generated, 300 000 triples, nesting 0.5 (339 691) | 4.2 s | 2.3, 2.6 s | 21.6 s (2 404) | 16.1 s (10.4, 5.4 s) | 1.9, 2.2; 1.3 GiB |
+  | the client's TriG (527 724), opened | 6.2 s | 2.0, 2.2 s | 25.5 s (3 218) | 16.9 s (7.3, 9.1 s) | 3.6, 3.8; 1.8 GiB |
+  | the large exchange file (365 126), imported | 6.1 s | 3.1, 4.6 s | 23.4 s (3 013) | 15.0 s (8.7, 5.9 s) | 2.9, 3.1; 1.5 GiB |
+
+  - The 100 000-triple row is from the run before the yield and Oxigraph 0.5.13 (2026-12-02).
+  - The import holds the page 5.6 s in all, 3.1 s at most in one task. Before the yield, it was 6.2 s and 5.1 s.
+  - Before the changes, in Chrome, the import held the page 14 s and its findings came after 146 s; the renderer
+    peaked at 3.27 GiB.
+- Measured in the desktop build (`npm run electron`'s `dist/electron`) with `.agents/local/measure-electron.mjs`
   (2026-12-02):
   - Electron prints `vaInitialize failed: unknown libva error` at start. That is Chromium probing hardware video
     decoding, which la-gram does not use.
@@ -44,11 +59,19 @@ Parts A, B and C can go side by side. D needs A and B; F only runs if D's measur
   - The principles examples' expected results cover one provider, two, and one through behaviour (LM-1).
   - The published rule crashes Node with a segmentation fault on the client's TriG, so it was compared with the
     reordered form there instead.
+- [x] `TechnologyServingBusinessDirectlyShape`, 4.0: what makes the served element the business's is tested in a
+      `FILTER EXISTS` (2026-12-02, after B4 found it).
+  - 18 s → 0.2 s on the generated 300 000-triple model with nesting, with the same 70 results. The 3.2 rule has no
+    union and takes 0.2 s.
+  - Moving the join into each branch, as for `NestedNodeShape`, made it slower: 44 s.
+  - The 4.0 principles example gains the one branch it did not cover: a function a business actor performs itself.
+    The published rule reports it too (LM-1).
+  - Not yet committed in meta.
 - [x] The history notes, and *A SPARQL-based rule starts from `$this`* in `doc/guide/validation.md`, with the profile
       and the example in its tables (2026-12-02).
-- [x] Checked with RDF4J 6.1 on JDK 25 (2026-12-02), the counted rule included:
-  - `--syntax` on the five files;
-  - `--shacl core-vis`, `core-vis-nesting`, `archimate-principles` (26), `archimate4-principles` (24);
+- [x] Checked with RDF4J 6.1 on JDK 25 (2026-12-02), the counted rule and the third rule included:
+  - `--syntax` on the five files and the 4.0 principles example;
+  - `--shacl core-vis`, `core-vis-nesting`, `archimate-principles` (26), `archimate4-principles` (25), `archimate4`;
   - `--shapes-documents`, `--registration`, `--references`;
   - `--ci`: 25 profiles, 0 errors. Its 6 syntax errors are WIDOCO output in the untracked `.out/` and `.pub/`.
 - [x] Checked with Oxigraph against the published rules (`.agents/local/verify-rules.mjs`, `spof-variants.mjs`). All
@@ -60,19 +83,31 @@ Parts A, B and C can go side by side. D needs A and B; F only runs if D's measur
 - [x] Tried in la-gram before publishing, as `DEVELOPING.md` › *Trying a change before it is published* says
       (2026-12-02). Validation of the large exchange file dropped from 120 s to 20 s; the UI's hold and the memory did
       not change until part B.
-- [ ] Committed and published on meta.linked.archi.
+- [x] Committed and pushed to meta's `main` (`5eb8e32`, 2026-12-02), all but the third rule.
+- [ ] Published on meta.linked.archi. At 20:25 that day the kernel's `sync-assets --check` still found the site's
+      `core-vis-shapes.ttl` and both principle-shapes files different.
 
 ## B. The kernel (`kernel/.agents/tasks/large-model-footprint/tasks.md`)
 
-- [ ] B4: `--nesting`, and the budget test, failing on the registry's assets (LM-3).
-- [ ] B3: slow rules in the report (LM-4).
+- [x] B4: `--nesting`, and the budget test, failing on the registry's assets (LM-3; 2026-12-02) —
+      *bench-sparql-rules.test* in the kernel, *bench-model.test* here.
+  - On `0.1.5`'s assets, 4.0's `NestedNodeShape` takes 269 s, and 3.2's `SinglePointOfFailureShape` crashes the
+    test's worker.
+  - It found a third slow rule, 4.0's `TechnologyServingBusinessDirectlyShape`, at 20 s (part A).
+- [x] B3: slow rules in the report's timing, 500 ms or more (LM-4; KReq 6.7, KD-30; 2026-12-02) —
+      *sparql-constraints.test*, *validation-engine.test*.
 - [x] B1 and B2: the worker's copy in one native load and freed, and a large change applied as a reload (LM-2, LM-7;
       KReq 6.6, KD-29; 2026-12-02) — *validation-engine.test*.
 - [x] B5: the model given to Oxigraph when SPARQL asks, `inBulk`, and the question sets listed through
       `queryMetamodels` (LM-6; KReq 1.7, KD-28; 2026-12-02) — *rdf-store.test*, *observable-store.property.test*.
-  - Not done, not needed so far: term checks remembered, and `giveInBackground()`.
-- [ ] Assets synced from meta once A is published, and B4's test passing.
-- [x] Specs: KReq 1.7 and 6.6, KD-28 and KD-29, and the change log. KReq 6.7 and KD-30 come with B3.
+  - Term checks remembered (2026-12-03, the kernel's KD-31): `check` took 0.75 s of the import's longest task.
+  - Not done, not needed so far: `giveInBackground()`.
+- [x] Oxigraph 0.5.13 in the kernel, where it was 0.5.11 (2026-12-03, KD-31). 0.5.11 corrupted its memory now and
+      then under heavy use: segmentation faults in Node, and one crashed renderer in Chrome while it validated the
+      generated 300 000-triple model. la-gram takes 0.5.13 with the kernel (its own `^0.5.11` admits it): one copy.
+- [x] B4's test passes on the assets synced from meta's working copy (2026-12-02).
+- [ ] Assets synced from the site once A is published: `sync-assets --check` shows the same bytes.
+- [x] Specs: KReq 1.7, 6.6 and 6.7, KD-28, KD-29 and KD-30, and the change log.
 
 ## C. la-gram
 
@@ -82,45 +117,72 @@ Parts A, B and C can go side by side. D needs A and B; F only runs if D's measur
   - The test: one change for the file's statements, and none of them written to Oxigraph until SPARQL asks, which
     then sees them all — *exchange-import-store.test*. It fails without the batch (51 changes) and without the bulk
     scope (311 quads written).
-- [ ] C2: the lost window (LM-8, LM-DD-6, key design decision 76).
-  - `src/platform/renderer-gone.ts` — *renderer-gone.test*.
-  - *electron.spec*: `dialog.showMessageBox` stubbed in the main process, `forcefullyCrashRenderer()`, then the stub
-    asked with the reason, and *Reload* showing an empty workbench.
-  - Measure when Electron 44 fires `unresponsive` on Linux. If under 15 s, a test holds the thread past it with the
-    delay shortened through the environment; otherwise it is a manual check, recorded here.
-- [ ] C3: the console note names the slow rules (LM-4) — *app.test*.
+- [x] C1 follow-up: the import starts in a task after the one that loaded ArchiMate 3.2 (LM-5; 2026-12-03).
+  - Profiled in Chrome (`.agents/local/profile-open.mjs … import`), the longest task was 5.5 s: the metamodel's end
+    (1.1 s: the palette, the relationship table), then the import's batch (2.4 s, `check` 0.75 s of it) and `adopt`.
+  - The test: a task queued as the metamodel loads runs before the import writes — *exchange-import-store.test*. It
+    fails without the yield.
+- [x] C2: the lost window (LM-8, LM-DD-6, key design decision 76; 2026-12-03).
+  - `src/platform/renderer-gone.ts`: the dialogs' words and `RendererWatch`, without Electron — *renderer-gone.test*,
+    eight tests, the timing on fake timers.
+  - `electron-main.ts` hands the window to it.
+  - *electron.spec*: `dialog.showMessageBox` stubbed in the main process, the renderer stopped — `SIGKILL` on Linux,
+    as the system stops it when memory runs out, `forcefullyCrashRenderer()` elsewhere — then the stub asked with
+    the reason, the log line, and *Reload* starting la-gram again without the model.
+  - Checked by hand: Electron 44 on Linux did not fire `unresponsive` for a page held 60 s, with or without input
+    sent by `webContents.sendInputEvent` (`.agents/local/unresponsive-timing.mjs`). No test drives the *Wait* or
+    *Reload* box; *renderer-gone.test* covers its timing.
+- [x] C4: `scripts/bench.mjs` takes exchange files, imported with *File › Import ArchiMate exchange…*, and
+      `--nesting`; it reports the longest hold of the UI thread, the worker's timing with its slowest rules, and the
+      renderer's peak resident memory (LM-9; 2026-12-03). `DEVELOPING.md` › `npm run bench`.
+- [x] C3: the console note names the slow rules, by local name, slowest first (LM-4; 2026-12-02) —
+      *create-app.test*.
 - [ ] C5: only if the first SPARQL query's wait (about 2 s on the TriG model) matters. The SPARQL tab, the Graph tab
       and the model checks call `giveInBackground()` when opened (LM-6) — *mount-ui.test*.
-- Qualified on the trial kernel (2026-12-02): typecheck, 2 360 unit tests, `npm run build`, and 111 of 113 browser
-  tests. The two failures are a narrow-window timing flake, which passes alone, and the Git test *automatic conflicts
-  leave the active tab alone…*, which fails the same on the registry's kernel.
+- Qualified on the trial kernel (2026-12-03, Oxigraph 0.5.13): typecheck, 2 371 unit tests, `npm run build:web`,
+  and 109 of 111 browser tests without *electron.spec*. The two failures are known: the About test reads the icon
+  before it is decoded now and then (it passed two of three times alone), and the Git test *automatic conflicts
+  leave the active tab alone…* fails the same on the registry's kernel.
 
 ## D. Release, pin, measure
 
 - [ ] Kernel `0.1.6` released (the kernel's `RELEASING.md`). la-gram pins it exactly, with the lockfile and the
       packages' peers. The workspace and Metamodel Studio install it and run their conformance checks.
-- [ ] `npm run typecheck`, `npm test`, `npm run test:browser:build`, `npm run build`, then `npm run docs:build`.
-- [ ] Measure again, as in 0: LM-2, LM-5, LM-6 and LM-7. The numbers go here, against the baseline.
+- [x] On the trial kernel (2026-12-03): `npm run typecheck`, `npm test` (2 371), `npm run build:web`, the browser
+      suite without *electron.spec* (109 of 111, the two known failures), `npm run docs:build` (strict, clean).
+- [ ] `npm run build:electron` and *electron.spec*, once no desktop app runs from `dist/electron`: a build replaces
+      the renderer's files under it.
+- [x] Measured again in Chrome, as in 0 (2026-12-03): LM-2 and LM-5 met, LM-7 revised. LM-6: the TriG opened, Oxigraph
+      on the page is given the model only when SPARQL asks (*rdf-store.test*).
+- [ ] Measured again in the desktop build, with `.agents/local/measure-electron.mjs`.
 
 ## E. Documents (la-gram)
 
-- [ ] `requirements.md`: Req 6.14 (LM-4), 6.15 (LM-2), 13.18 (LM-5) and 15.18 (LM-8).
-- [x] `design.md`: key design decision 75 (2026-12-02). Key design decision 76 comes with C2; the validation worker's
-      and the store's sections are updated when the kernel is released.
-- [ ] `tasks.md`:
-  - [x] the change log (2026-12-02);
-  - [ ] this work under a task of its own after Task 22, with its tests;
-  - [ ] under *Queued next*: *A local recovery copy after a crash*, recorded (2026-12-02), not started.
-- [ ] `docs-site/troubleshooting.md`: *A large model closes the tab or the window* (`{#large-model-memory}`).
-  - The memory a model of that size needs, as measured in D.
-  - Why Linux closes the largest renderer when memory runs out.
-  - What helps: save or make a checkpoint first, close other large programs, swap or zram.
-  - The desktop dialog.
-- [ ] `docs-site/reference/desktop.md`: the two dialogs, their buttons and what each does.
+- [x] `requirements.md`: Req 6.14 (LM-4), 6.15 (LM-2, LM-3), 13.18 (LM-5) and 15.18 (LM-8) (2026-12-03).
+- [x] `design.md`: key design decisions 75 (2026-12-02) and 76 (2026-12-03), the benchmark's row in *Running*. The
+      validation worker's and the store's sections are updated when the kernel is released.
+- [x] `tasks.md` (2026-12-03):
+  - [x] the change log, 2026-12-02 and 2026-12-03;
+  - [x] Task 23, after Task 22, with its tests;
+  - [x] under *Queued next*: *A local recovery copy after a crash* and *`CapabilityWithoutBehaviorRealizationShape`
+        on a large model*, recorded, not started; the known limitation of memory.
+- [x] `docs-site/troubleshooting.md`: *A large model closes the tab or the window* (`{#large-model-memory}`): the
+      memory each size needs, measured; why Linux stops the largest program; what helps; the system's log line; the
+      desktop dialog (2026-12-03).
+- [x] `docs-site/reference/desktop.md`: *When the window stops* (`{#window-stops}`), the two dialogs, their buttons and
+      what each does (2026-12-03).
+- [x] `DEVELOPING.md`: `npm run bench` (exchange files, `--nesting`, the table's columns) and `npm run bench:model`
+      (`--nesting`).
 
 ## F. Spike, only if D misses LM-7
 
-- [ ] SHACL over the worker's Oxigraph store through a `DatasetCore` adapter, with the n3 copy dropped. Measure
-      SHACL's time and the renderer's memory on the large model.
-- [ ] Taken if SHACL takes at most twice as long (18 s) and the renderer stays under 2.0 GiB. Otherwise, why not is
-      recorded here.
+D missed LM-7: importing the large exchange file peaks the renderer at 2.9 GiB in Chrome.
+
+- [x] SHACL over the worker's Oxigraph store through a `DatasetCore` adapter, with the n3 copy dropped
+      (`.agents/local/spike-shacl-oxigraph.mjs`, 2026-12-02). On the client's TriG, in Node:
+  - rdf-validate-shacl over the worker's n3 copy: 35 s;
+  - over Oxigraph's copy of the same data graph: unfinished after 23 minutes. Each `match` is a call into
+    WebAssembly, and its results are made into JavaScript objects again;
+  - the n3 copy, with the engine's indexes, takes 491 MiB of heap.
+- [x] Not taken (2026-12-02). SHACL takes more than 40 times as long, where twice was the limit. Even without the n3
+      copy, the renderer would stay over 2.0 GiB: about 2.4 GiB on the import.

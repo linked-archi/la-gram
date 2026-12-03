@@ -41,4 +41,21 @@ describe('an exchange file imported', () => {
     expect(rows.type === 'bindings' ? Number((rows.results[0] as Record<string, { value: string }>)['n']!.value) : NaN).toBe(size);
     expect(store.behind).toBe(false);
   });
+
+  it('is written in a task after the one that loaded ArchiMate 3.2, so that the page is not held for both (LM-5)', async () => {
+    const app = await createApp();
+    const store = app.components.store as ObservableRdfStore;
+    const order: string[] = [];
+    // A task queued as the metamodel's loading ends runs before the import's writing starts.
+    app.components.eventBus.on('metamodel-loaded', () => setTimeout(() => order.push('the next task'), 0));
+    const batch = store.batch.bind(store);
+    vi.spyOn(store, 'batch').mockImplementation((fn) => {
+      order.push('the import');
+      return batch(fn);
+    });
+
+    await app.importArchiMate(fixture('archimate-folders.xml'), 'archimate-folders.xml');
+
+    expect(order.slice(0, 2)).toEqual(['the next task', 'the import']);
+  });
 });

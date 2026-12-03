@@ -305,6 +305,34 @@ Measured in Chrome on the built app with three models — 34 000 triples (Archis
 - [x] **8. The model given to Oxigraph in the background; the palette read without a copy of the model** (2026-10-25): opening a model spent most of its time converting every quad into Oxigraph (4 s of 10 at 353 000 triples). A large addition (5 000 quads or more) now reaches the model's copy at once and Oxigraph in slices of 12 ms between frames, its terms checked at once as Oxigraph would (`RdfStore.check`: an IRI that is not one, a bad language tag — the opening fails as before); a removal of a quad not yet given passes it over. Until Oxigraph has the whole model, a read of every graph is the copy's model and Oxigraph's named graphs; SPARQL over the model, an update, a bulk load and the size wait for it (`giveAll`); SPARQL about the metamodels (`graphScope`: viewpoints, relationship tables, permitted relationships) does not (`queryMetamodels`). The palette reads the metamodel graphs into a store and the model through its copy, not copied too (keeping the metamodels' store between palettes cost 100 MB, so it is not kept). In Chrome — opening 106 000 / 265 000 / 529 000 triples 2.83 → 1.62 / 5.88 → 2.67 / 12.2 → 4.88 s, the longest freeze 1.94 → 0.73 / 4.78 → 1.70 / 10.6 → 3.69 s; Archisurance 3.23 → 2.86 s; the findings follow sooner (5.3 → 4.2 s at 106 000) — *rdf-store.test, palette-snapshot.test*
 - [x] **9. The first move, and opening, again** (2026-10-25): moving a shape on the 347 000-triple model froze the UI for 8.4 s the first time. Not the move: the shape is selected after it, and its context pad asks which element types can be appended — a relationship lookup for each of 40 types, each enumerating the named graphs by a SPARQL scan of every metamodel quad (`GRAPH ?g { ?s ?p ?o }`, 80–160 ms) and reading the relationship types and class closures again. Now `ObservableRdfStore.namedGraphs()` keeps the list (Oxigraph's `GRAPH ?g {}`, no scan) until a named graph is written to, and `graphScope` uses it; the relationship manager keeps what one task reads of the metamodels (scope, relationship types, closures) until the task ends or the store is written to; the relationship tables, permissions and proposal orders are read while the browser is idle after a model or metamodel loads. In a large view, a move no longer re-reads the view for the model tree or for writing a link's route (`ViewManager.placedIn`: what a view shows, kept as its shapes move), and only what changed is re-stacked (diagram-js re-inserted every sibling's graphics). Opening: a converter's `"132.0"^^xsd:double` and `"9"^^xsd:int` are rewritten as Oxigraph keeps them in JavaScript (checked against Oxigraph on thousands of values), not through Oxigraph; the opening checks (`migrateLegacyModel`, `ensureReifies`) look up their predicates by index rather than scan the model. In Chrome — the first move on the 347 000-triple model 8.4 s → 0.11 s; a move in a view of 10 000 shapes 400–500 → 150–180 ms; opening it 5.9 → 4.7 s, the 529 000-triple model 4.9 → 3.4 s. The browser tests now wait out diagram-js's 400 ms click trap after a drop, which the faster drop no longer did. And opening a model over one open — as File › Open does, which the benchmark had not measured — removed the old one from Oxigraph a quad at a time (3.8 s of a 6 s freeze at 347 000 triples): the whole model removed is now cleared there in one go (`CLEAR SILENT DEFAULT`), what it was still to be given dropped; 6.1 → 1.8 s. The benchmark measures it (*Open again, over it*). Development and production builds measure the same — *relationship-lookup-memo.test, rdf-store.test, view-manager.test, connection-docking.test*
 
+### Task 23: Large models — memory, validation time, a lost window (recorded 2026-12-02)
+On Ubuntu, a client's model of 365 000 triples (and its 527 000-triple TriG) closed the tab and froze the desktop
+window: the machine ran out of memory and Linux stopped the largest program, la-gram's renderer at 3–4 GB. Validation
+took 120 s, 111 of them two published rules, and an import held the page 14 s. The goal, the numbers, the decisions
+and what is left: `.agents/tasks/large-model-footprint/` (LM-n).
+- [x] **The slow rules, fixed in meta** (2026-12-02): `NestedNodeShape` (core-vis-shapes 0.6.1), the two
+  `SinglePointOfFailureShape`s, and 4.0's `TechnologyServingBusinessDirectlyShape`, with the same findings (LM-1)
+- [x] **Oxigraph for SPARQL alone** (2026-12-02, Req 6.15; the kernel's KD-28, KD-29): the model given to the page's
+  Oxigraph when SPARQL asks, in one load; a whole-model change applied in the worker as a reload, its copy built
+  in one load and the one it replaces freed — the kernel's *rdf-store.test*, *observable-store.property.test*,
+  *validation-engine.test*
+- [x] **The import as one change, in bulk, in a task of its own** (2026-12-02, 2026-12-03; Req 13.18, key design
+  decision 75) — *exchange-import-store.test*
+- [x] **Slow rules named** (2026-12-02, Req 6.14; the kernel's KD-30) — *create-app.test*
+- [x] **A budget for the rules** (2026-12-02): every bundled SPARQL-based rule under 10 s on 300 000 generated
+  triples with nested nodes (`npm run bench:model -- --nesting`), in the kernel's timing tests — *bench-model.test*;
+  the kernel's *bench-sparql-rules.test*
+- [x] **Oxigraph 0.5.13, the terms checked once** (2026-12-03; the kernel's KD-31): 0.5.11 corrupted its memory now
+  and then under heavy use — the kernel's *rdf-store-check.test*
+- [x] **The lost window** (2026-12-03, Req 15.18, key design decision 76): *la-gram stopped* and *la-gram is not
+  responding*, in the desktop app — *renderer-gone.test*, *electron.spec*
+- [x] **The benchmark** (2026-12-03): exchange files, `--nesting`, the longest hold, the worker's timing, the
+  renderer's peak memory — `DEVELOPING.md` › `npm run bench`
+- Measured in Chrome (2026-12-03): the import holds the page 3.1 s at most (14 s before), its findings come after
+  23 s (146 s), validated in 15 s (120 s); the renderer peaks at 3.0 GB (3.27 GB). The memory target of 2.6 GB is
+  revised (LM-7): part F's spike, SHACL over Oxigraph, was more than 40 times as slow.
+- [ ] The kernel released with these, and la-gram on it (`DEVELOPING.md` › *Updating the snapshot*)
+
 ### Task 20: Configuration (Req 19, Req 18.13–18.17)
 In parts, each reviewed before the next.
 - [x] **1. Document** (2026-10-19): Req 18.13–18.17, Req 19; design — *Configuration*
@@ -581,6 +609,12 @@ Agreed order; relationship visuals come first.
 - [ ] **The core's viewpoint rules on a large model** — recorded (2026-11-30), not started, in meta:
   `ViewElementConformanceShape` and `RelationshipEndpointConformanceShape` evaluate a `MINUS` over the whole model,
   about 0.7 s each at 350 000 triples whatever the nodes validated (known limitation 1).
+- [ ] **A local recovery copy after a crash** — recorded (2026-12-02), not started: a renderer the system stops
+  takes the changes not saved with it (Req 15.18). A copy kept as the model changes, in IndexedDB, offered when la-gram
+  starts again. `.agents/tasks/large-model-footprint/` (LM-DD-7).
+- [ ] **`CapabilityWithoutBehaviorRealizationShape` on a large model** — recorded (2026-12-03), not started, in
+  meta: the slowest rule left, 2.5–4.3 s of a whole validation on the large models (its `FILTER NOT EXISTS` per
+  capability), in 3.2 and in 4.0.
 
 ---
 
@@ -589,9 +623,11 @@ Agreed order; relationship visuals come first.
   in about 16 s. After an edit only what it can change is validated again, but the core's viewpoint rules take about
   0.7 s each whenever a view is among those nodes — an edit in a diagram, a relationship drawn — whatever else
   changed (queued, in meta).
-- Memory on a large model: with a model of 350 000 triples open, the browser's processes hold about 3 GB, 2.5 GB of
-  it the page's — the model is held in Oxigraph on the page and again in the validation worker for the SPARQL-based
-  rules, beside a copy in script on each (Task 22). It holds steady while editing.
+- Memory on a large model (Task 23): importing an exchange file of 365 000 triples peaks the page's process at about
+  3 GB while it is validated, 1.5 GB after; a TriG file of 527 000 triples, at 3.6 GB. The page keeps the model in
+  script, and the validation worker keeps it in script for SHACL and in Oxigraph for the SPARQL-based rules; Oxigraph
+  on the page holds it only once SPARQL asks. On Linux, a machine that runs out of memory stops the largest program,
+  which may be la-gram's tab or window: the desktop app then says so (Req 15.18). It holds steady while editing.
 - An exchange file's line ends (Req 13.8): placed once, on import or conversion. Once an element moves, the line
   is edited by la-gram's rules — a right-angled route stays right-angled, another route's end moves with its
   element — and not placed by the rule again. A model converted before `--emit-line-ends` keeps routes of bends
@@ -698,6 +734,30 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-12-03 — Large models: a lost window said, the import in a task of its own, Oxigraph 0.5.13
+
+Task 23, after the entry below. Tried on the kernel packed from its checkout, not yet released.
+
+- **The desktop app says when its window's renderer goes** (Req 15.18, key design decision 76). *la-gram stopped*
+  says why — on Linux, a renderer the system stopped is said to be what it does when memory runs out — that changes
+  not saved are lost and History checkpoints are kept, with *Reload* (no model reopened) and *Close*. A window still
+  unresponsive 20 s after Electron says so gets *Wait* and *Reload*. *renderer-gone.test*, *electron.spec* (the
+  renderer killed with `SIGKILL`, as the system does).
+- **The import in a task of its own** (Req 13.18): loading ArchiMate 3.2 ends with the palette and the panels made
+  again, about a second, and in the same task as the import it held the page 5.5 s at once. Now 3.1 s.
+  *exchange-import-store.test*.
+- **The kernel** (KD-31): Oxigraph 0.5.13, where 0.5.11 corrupted its memory now and then under heavy use — a
+  segmentation fault in Node, a crashed renderer in Chrome while validating a generated 300 000-triple model; and the
+  terms of a write checked once (0.75 s of the import).
+- **meta**: ArchiMate 4.0's `TechnologyServingBusinessDirectlyShape`, found at 20 s by the kernel's new budget test,
+  now 0.2 s.
+- **The benchmark** (`DEVELOPING.md` › `npm run bench`): exchange files, imported; `--nesting`; the longest hold of
+  the UI thread, the worker's timing with its slowest rules, the renderer's peak memory. *bench-model.test* (nesting).
+- **Measured in Chrome**: the large exchange file's import holds the page 3.1 s at most, its 3 013 findings come
+  after 23 s, validated in 15 s (SHACL 8.7 s, the rules 5.9 s); the renderer peaks at 3.0 GB, where 2.6 GB was the
+  target. Part F's spike — SHACL over the worker's Oxigraph copy, to drop its n3 copy — took more than 40 times as
+  long, and was not taken.
+
 ### 2026-12-02 — Large models: faster rules, Oxigraph for SPARQL alone, the import as one change
 
 Before this, a 527 000-triple model opened in the desktop app held the renderer at 4.8 GiB, with its findings 51 s
@@ -705,14 +765,24 @@ after opening. A 365 000-triple exchange import held the page for 12 s. On Linux
 that renderer. The work, its numbers and what is left are in `.agents/tasks/large-model-footprint/`. Tried on the
 kernel packed from its checkout, not yet released.
 
-- **meta**, in its working copy, not yet published.
+- **meta**, not yet on meta.linked.archi.
   - core-vis-shapes 0.6.1's `NestedNodeShape` joins inside each branch; it took 112 s.
   - The two `SinglePointOfFailureShape`s count the providers; they took up to 11 s.
   - The SPARQL-based rules went from 111 s to 12 s, with the same findings.
-- **The kernel** (KD-28, KD-29).
+  - ArchiMate 4.0's `TechnologyServingBusinessDirectlyShape` tests the served element in a `FILTER EXISTS`; it took
+    20 s on a generated model. This one is not yet committed.
+- **The kernel** (KD-28, KD-29, KD-30).
   - Oxigraph is given the model when SPARQL asks, in one native load.
   - A whole-model change is applied in the validation worker as a reload, its Oxigraph copy built natively.
-- **la-gram.** The exchange import is one change, in bulk (key design decision 75) — *exchange-import-store.test*.
+  - The validation's timing names the SPARQL-based rules that took 500 ms or more.
+  - A timing test runs each bundled SPARQL-based rule on 300 000 generated triples with nested nodes and fails over
+    10 s. It fails on `0.1.5`'s assets. It also found ArchiMate 4.0's `TechnologyServingBusinessDirectlyShape` at
+    20 s, which meta rewrote (0.2 s).
+- **la-gram.**
+  - The exchange import is one change, in bulk (key design decision 75) — *exchange-import-store.test*.
+  - The console note of a slow validation names its slowest rules — *create-app.test*.
+  - `npm run bench:model -- --nesting <share>` draws that share of each view's nodes inside a container, as the
+    kernel's copy of the script does — *bench-model.test*.
 - **Measured in the desktop app.**
   - The TriG model: renderer peak 4.8 → 3.4–3.7 GiB, findings 51 → 27 s, the UI held at most 2.1 s.
   - The exchange import: the UI held 12 → 5 s, findings 43 → 27 s.

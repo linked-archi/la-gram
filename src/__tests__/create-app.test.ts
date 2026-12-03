@@ -184,4 +184,15 @@ describe('a slow validation, told in the console', () => {
     expect(slowValidationNote({ shacl: 7, tables: 0, sparql: 134, references: 0, nodes: 11 })).toBeUndefined();
     expect(slowValidationNote({ shacl: 900, tables: 50, nodes: 'all' })).toBeUndefined();
   });
+
+  it('names the rules that took half a second or more, slowest first (the kernel\'s KD-30)', () => {
+    const slowRules = [
+      { shape: 'https://meta.linked.archi/core-vis-shapes#NestedNodeShape', ms: 110901 },
+      { shape: 'https://meta.linked.archi/archimate3/principle-shapes#SinglePointOfFailureShape', ms: 2800 },
+    ];
+    expect(slowValidationNote({ shacl: 9030, tables: 131, sparql: 113701, references: 284, nodes: 'all', slowRules })).toBe(
+      '[app] Validated the whole model in the worker in 123146 ms: SHACL 9030 ms, tables 131 ms, SPARQL-based rules 113701 ms, ' +
+        'references 284 ms; slowest: NestedNodeShape 110901 ms, SinglePointOfFailureShape 2800 ms',
+    );
+  });
 });

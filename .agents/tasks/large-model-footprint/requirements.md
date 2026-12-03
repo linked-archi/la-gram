@@ -26,9 +26,13 @@ s), and the import itself takes at most 6 s on it (now 13.6 s).
 - Reads and writes before then give what they give today.
 - The first SPARQL query on the large model, the model given then, answers within 3 s.
 
-**LM-7. Memory.** The renderer, page and worker, stays under 2.6 GiB while the large model is imported and validated (now
-3.27 GiB). Opening and closing it three times grows it by less than 300 MiB after the first. Below 2.0 GiB is the
-spike's question (part F), not a requirement.
+**LM-7. Memory** (revised 2026-12-03 from part 0's numbers). The renderer, page and worker, peaks at about 3 GiB
+while the large model is imported and validated (it peaked at 3.27 GiB in Chrome, 4 GiB in the desktop app), and
+holds about 1.5 GiB once it is validated. Opened again over itself, it peaks at most 0.3 GiB higher. What a model of
+each size needs is on the documentation site, before Linux stops a window for want of it.
+- **Why not 2.6 GiB, the first target.** The page keeps the model in n3, and the worker keeps it in n3 for SHACL and
+  in Oxigraph for the SPARQL-based rules. Dropping the worker's n3 copy was part F's spike: SHACL over Oxigraph took
+  more than 40 times as long, and the renderer would still have been near 2.4 GiB.
 
 **LM-8. A lost window, said.**
 - The desktop app whose renderer goes, killed, crashed or out of memory, shows why in a dialog.

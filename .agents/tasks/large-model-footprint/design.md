@@ -92,18 +92,19 @@ way.
 - `SparqlRunner.run` times each constraint.
 - `PlainReport.timing.slowRules` lists those that took 500 ms or more, `{ shape, ms }`, slowest first, for a whole
   validation and an incremental one alike.
-- `fromPlainReport` keeps it.
+- The worker posts the whole report, so `onTiming` receives it with the rest of the timing (done 2026-12-02; the
+  kernel's KD-30).
 
-**B4. Nesting in the generated model, and a budget.**
-- `scripts/bench-model.mjs` gets `--nesting <share>`: in each view, one node of a type that may contain others is made
-  large, and that share of the view's other nodes is drawn inside it with `arch-vis:inNode`, as the converters write
-  it. It is off by default, so Task 22's numbers stay comparable. la-gram's copy of the script is the same file today
-  and stays so.
+**B4. Nesting in the generated model, and a budget** (done 2026-12-02).
+- `scripts/bench-model.mjs` gets `--nesting <share>`. In each view, the first Location, which may aggregate any
+  element, is made large, and that share of the view's other nodes is drawn inside it with `arch-vis:inNode`, as the
+  converters write it. It is off by default and the model is then the same, so Task 22's numbers stay comparable.
+  la-gram's copy of the script is the same file.
 - `src/rdf-engine/__tests__/bench-sparql-rules.test.ts` is in the kernel's `timing` project:
-  - for 4.0 and 3.2, it generates 300 000 triples with nesting and loads them natively with the hierarchy and the
-    SPARQL context;
+  - for 4.0 and 3.2, it generates 300 000 triples with half of each view's nodes nested and loads them natively,
+    beside every metamodel graph, as the worker's copy holds them;
   - it runs each bundled constraint alone and prints the times;
-  - it fails when one takes more than 10 s, longer on CI, as la-gram's timeouts allow.
+  - it fails when one takes more than 10 s. Like the kernel's other timing tests it runs locally, not on CI.
 
 **B5. The model given to Oxigraph when SPARQL asks for it** (done 2026-12-02; the kernel's KD-28). In
 `ObservableRdfStore`:

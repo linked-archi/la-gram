@@ -83,27 +83,33 @@ Cause 1 alone accounts for 110 of the 120 s, so it comes first. The parts are in
 
 ## Where it stands
 
-Nothing is committed, published or released yet. Each change was tried in la-gram on the kernel packed from its
-checkout, installed with `--no-save`, as `DEVELOPING.md` › *Trying a change before it is published* describes for
-every change to meta or the kernel. la-gram is left on that archive (`npm ci` goes back), and the kernel's `assets/`
-on meta's working copy.
+The first part is committed in the three repositories (2026-12-02): meta's part A, the kernel's B1, B2 and B5,
+la-gram's C1. The rest is not committed yet (2026-12-03), and nothing is published or released. Each change was
+tried in la-gram on the kernel packed from its checkout, installed with `--no-save` with Oxigraph 0.5.13, as
+`DEVELOPING.md` › *Trying a change before it is published* describes for every change to meta or the kernel.
+la-gram is left on that archive (`npm ci` goes back), and the kernel's `assets/` on meta's working copy.
 
 - **meta, part A**: done 2026-12-02 in the `linked-archi-meta/` checkout
   (`linked-archi-meta/.agents/tasks/large-model-footprint/`).
-  - core-vis-shapes 0.6.1, and both principle-shapes files.
-  - The `core-vis-nesting` profile and its example.
+  - core-vis-shapes 0.6.1, both principle-shapes files, and then 4.0's `TechnologyServingBusinessDirectlyShape`,
+    which B4's test found.
+  - The `core-vis-nesting` profile and its example; a case added to the 4.0 principles example.
   - *A SPARQL-based rule starts from `$this`* in `doc/guide/validation.md`.
   - Meta's checks pass with RDF4J 6.1 (`--ci`: 25 profiles, 0 errors). The findings are the same as the published
     rules' in RDF4J and in Oxigraph.
-- **The kernel, B1, B2 and B5**: done 2026-12-02 (KD-28, KD-29; the kernel's
-  `.agents/tasks/large-model-footprint/`).
-- **la-gram, C1**: done 2026-12-02 (key design decision 75).
+- **The kernel, B1–B5**: done 2026-12-02 (KD-28, KD-29, KD-30; the kernel's
+  `.agents/tasks/large-model-footprint/`). Then Oxigraph 0.5.13 and the terms checked once (KD-31, 2026-12-03).
+- **la-gram, C1–C4**: done 2026-12-02 and 2026-12-03 (key design decisions 75 and 76).
+- **Part 0 and D measured in Chrome** (2026-12-03, `tasks.md` 0): LM-2 and LM-5 met, LM-7 revised. **F** done: not
+  taken.
+- **Left**: the desktop build measured again and *electron.spec* run on it, once no desktop app runs from
+  `dist/electron`; then committing, publishing meta, releasing the kernel and pinning it (D).
 - **Measured in the desktop app** (`tasks.md` 0). On the client's TriG (527 724 triples) as *File › Open…* opens it:
   - the renderer peak is 4.75 → 3.4–3.7 GiB;
   - the findings come after 51 → 27 s;
   - the UI is held at most 2.1 s.
   On the large exchange file, the UI is held 12 → 5 s.
-- **Not started**: part 0's benchmark, B3, B4, C2, C3, C5 (if needed), D, E's pages, F.
+- **Not started**: C5 (if needed), and D's release.
 - **Scripts**, kept in the untracked `.agents/local/` for parts 0, B4 and D; `tasks.md` 0 makes a benchmark of them:
   - `verify-rules.mjs`: each changed rule against meta's `HEAD`, on Oxigraph;
   - `time-all-rules.mjs`: every rule la-gram runs for a 3.2 model, timed;
@@ -112,7 +118,14 @@ on meta's working copy.
     longest hold and the validation's timing;
   - `measure-electron.mjs`: the same in the desktop build, for *Import…* or *Open…*, a file of any size;
   - `profile-open.mjs`: a CPU profile of *Open…* in Chrome, by source;
-  - `spof-variants.mjs`, `count-trig.mjs`: one rule's forms timed; a TriG file's quads by graph.
+  - `spof-variants.mjs`, `tsbd-variants.mjs`, `tsbd-branches.mjs`, `cwbr-variants.mjs`: one rule's forms timed and
+    compared;
+  - `profile-open.mjs … import`: also the longest stretch without idle, and who calls a function (`CALLERS=`);
+  - `open-watch.mjs`: a model opened in Chrome, with what the page says and the renderer's memory;
+  - `stress-oob.mjs`: the rule budget's work again and again in one process (KD-31);
+  - `unresponsive-timing.mjs`: when Electron says a held window is unresponsive;
+  - `spike-shacl-oxigraph.mjs`: part F;
+  - `count-trig.mjs`: a TriG file's quads by graph.
 
 ## Files
 

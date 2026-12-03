@@ -4707,6 +4707,23 @@ dialog; the modules' section).
       come after 27 s instead of 43 s.
     - **Why no undo is lost.** An import is no edit: it has no stamps and no undo step, so nothing needs its steps
       apart.
+76. **The desktop app says when its window's renderer goes or stops responding** (Req 15.18;
+    `.agents/tasks/large-model-footprint/`, LM-DD-6; 2026-12-02).
+    - **How.** `electron-main.ts` hands the window to `RendererWatch` (`src/platform/renderer-gone.ts`, which has no
+      Electron in it). A renderer gone, but for a clean exit, is logged with its reason and exit code. A message box
+      then says why and offers *Reload* and *Close*. On Linux, *killed* is said to be what the system usually does
+      when memory runs out. The box also says that changes not saved are lost and History checkpoints are kept.
+    - **Hung.** A window still unresponsive 20 s after Electron says so gets a box with *Wait* and *Reload*. The box
+      closes when the window responds; *Wait* asks again after as long.
+    - **Reload opens no model.** la-gram starts as at launch, so a model that took the renderer down cannot do it
+      again by itself.
+    - **A stop la-gram makes is no news.** *Reload* on a hung window calls `forcefullyCrashRenderer()`, then
+      `reload()`, Electron's way out of a hung renderer. That renderer's going is logged, not asked about.
+    - **Why.** On Linux, the system stops the largest program when memory runs out, and that was the renderer holding
+      a large model. The window was left blank and dead, with nothing said, where Chrome shows *Aw, Snap!*.
+    - **Checked by hand.** Electron 44 on Linux did not report a page held for 60 s as unresponsive when input came
+      from `webContents.sendInputEvent`, so no test drives the *Wait* or *Reload* box; *renderer-gone.test* covers its
+      timing.
 
 ## Running
 
@@ -4717,5 +4734,5 @@ dialog; the modules' section).
 | Unit tests | `npm test` |
 | Browser tests (builds first) | `npm run test:browser:build` |
 | Type-check | `npm run typecheck` |
-| Benchmark (builds nothing: `npm run build:web` first) | `npm run bench` — generated models of 10 000 to 500 000 triples (`scripts/bench-model.mjs`: the same model for the same options, with faults planted), or `-- <files>`; `--sizes`, `--view-size`. Opening, the largest view, a rename, the findings, opening again over the open model, and the heap, in Chrome; the Graph tab at depths 1–5 on every model, and the graph model's sweep (`test-results/bench/graph.ttl`), animated and under reduced motion, unthrottled and at 4× CPU, which measures and checks the force layout's limits (key design decision 17); `--graph` for the sweep alone; `test-results/bench/` (Task 22) |
+| Benchmark (builds nothing: `npm run build:web` first) | `npm run bench` — generated models of 10 000 to 500 000 triples (`scripts/bench-model.mjs`: the same model for the same options, with faults planted), or `-- <files>`, an ArchiMate exchange file imported; `--sizes`, `--view-size`, `--nesting`. Opening, the longest task and the longest the UI thread was held, the findings and the worker's timing, the renderer's resident memory at its peak, the largest view, a rename, opening again over the open model, and the heap, in Chrome; the Graph tab at depths 1–5 on every model, and the graph model's sweep (`test-results/bench/graph.ttl`), animated and under reduced motion, unthrottled and at 4× CPU, which measures and checks the force layout's limits (key design decision 17); `--graph` for the sweep alone; `test-results/bench/` (Task 22) |
 | Desktop | `npm run build:electron && npm run electron`; package the app with `npm run package` (`scripts/package-electron.mjs`: `@electron/packager`, `dist/electron` and `package.json` only, in an asar; `dist/packages/`) |
