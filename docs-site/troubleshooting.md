@@ -110,15 +110,18 @@ A large model needs memory in la-gram's own process — the tab's in the browser
 most of all while it opens and is validated: the page holds the model, and validation, which runs beside it, holds
 copies of its own. Measured on Linux, in Chrome:
 
-| Model | While it opens and is validated | Once validated |
+| Model | While it opens and is validated | Afterwards, the garbage collected |
 |---|---|---|
 | 100 000 triples | about 1.2 GB | about 0.8 GB |
 | 300 000 triples | about 2 GB | about 1.3 GB |
 | 365 000 triples, imported from an ArchiMate exchange file | about 3 GB | about 1.5 GB |
 | 527 000 triples, opened from TriG | about 3.6 GB | about 1.8 GB |
 
-Opening the same model again over itself takes up to 0.3 GB more. Validating a model of that size takes 15–20 s,
-and the Validation tab says it is validating until then.
+The desktop app needs about as much: 2.5–2.8 GB importing the 365 000-triple file, 3.4 GB opening the 527 000-triple
+one. Opening the same model again over itself takes up to 0.3 GB more. Validating a model of that size takes 15–20 s,
+and the Validation tab says it is validating until then. The last three rows are with the models validated: past
+200 000 triples, la-gram validates a model only when asked ([A large model, not validated by
+itself](guide/validation.md#size-limit)).
 
 When a Linux machine runs out of memory, the system stops a program to free some: the one using the most, which
 may be la-gram's tab or window. The browser then shows its own error page in place of la-gram (*Aw, Snap!* in
@@ -130,6 +133,11 @@ What helps:
 
 - **Save first**: *File › Save*, or a checkpoint in the History tab ([History](guide/history.md)), before opening
   or importing a large model, and as you work.
+- **Leave validation to when you want it**: a model over 200 000 triples is not validated by itself
+  ([A large model, not validated by itself](guide/validation.md#size-limit)), and validation can be switched off
+  altogether ([Switching validation off](guide/validation.md#switching-validation-off)). Unvalidated, the
+  527 000-triple model opens in about 1.7 GB and holds about 0.75 GB afterwards. *Validate anyway*, in the
+  Validation tab, when you want its findings.
 - **Leave it memory**: close other large programs while a large model opens — browsers with many tabs, virtual
   machines, other modelling tools.
 - **Give the system room**: swap, or compressed memory such as zram on Linux, lets the system set aside what is idle
@@ -144,8 +152,8 @@ $ journalctl -k | grep -i 'out of memory'
 `(la-gram)` is the desktop app's window, `(chrome)` a Chrome tab; `anon-rss` is the memory it held, 3.8 GB here.
 
 1. Before importing a large exchange file, choose *File › Save*.
-2. Choose *File › Import ArchiMate exchange…* and the file. The Validation tab says it is validating, and its
-   findings come within half a minute.
+2. Choose *File › Import ArchiMate exchange…* and the file. Over 200 000 triples, the Validation tab says it
+   is not validated; choose *Validate anyway* there, and its findings come within half a minute.
 3. If the window stops, choose *Reload* in *la-gram stopped*, then open the saved file with *File › Open…*.
 
 ## Undo does not undo it {#undo}

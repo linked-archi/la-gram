@@ -331,7 +331,15 @@ and what is left: `.agents/tasks/large-model-footprint/` (LM-n).
 - Measured in Chrome (2026-12-03): the import holds the page 3.1 s at most (14 s before), its findings come after
   23 s (146 s), validated in 15 s (120 s); the renderer peaks at 3.0 GB (3.27 GB). The memory target of 2.6 GB is
   revised (LM-7): part F's spike, SHACL over Oxigraph, was more than 40 times as slow.
-- [ ] The kernel released with these, and la-gram on it (`DEVELOPING.md` › *Updating the snapshot*)
+- [x] **Validation, a module** (2026-12-03, Req 6.16, key design decision 77): off in *File › Settings… › Modules*
+  or by `?validation=off`, a large model opens with half the peak memory — *create-app.test*, *modules.test*,
+  *mount-ui.test*, *validation-panel.test*, *workbench.spec*
+- [x] **A large model, not validated by itself** (2026-12-03, Req 6.17, key design decision 78): past 200 000 triples
+  unless chosen otherwise, the tab saying why, *Validate anyway* — *create-app.test*, *mount-ui.test*,
+  *validation-panel.test*, *workbench.spec*
+- [x] la-gram on kernel `0.1.6`, pinned exactly with the lockfile and the packages' peers (2026-12-03,
+  `DEVELOPING.md` › *Updating the snapshot*)
+- [ ] Kernel `0.1.6` published (the kernel's `RELEASING.md`)
 
 ### Task 20: Configuration (Req 19, Req 18.13–18.17)
 In parts, each reviewed before the next.
@@ -736,7 +744,8 @@ Agreed order; relationship visuals come first.
 
 ### 2026-12-03 — Large models: a lost window said, the import in a task of its own, Oxigraph 0.5.13
 
-Task 23, after the entry below. Tried on the kernel packed from its checkout, not yet released.
+Task 23, after the entry below. On kernel `0.1.6`, pinned exactly with the lockfile and the packages' peers, and
+`oxigraph` `^0.5.13` in la-gram and la-gram-git; the kernel packed, not yet published.
 
 - **The desktop app says when its window's renderer goes** (Req 15.18, key design decision 76). *la-gram stopped*
   says why — on Linux, a renderer the system stopped is said to be what it does when memory runs out — that changes
@@ -757,6 +766,22 @@ Task 23, after the entry below. Tried on the kernel packed from its checkout, no
   after 23 s, validated in 15 s (SHACL 8.7 s, the rules 5.9 s); the renderer peaks at 3.0 GB, where 2.6 GB was the
   target. Part F's spike — SHACL over the worker's Oxigraph copy, to drop its n3 copy — took more than 40 times as
   long, and was not taken.
+- **Measured in the desktop app**: the client's TriG opens in 2.1 s, its findings after 24 s, the renderer at
+  3.4 GB at most; the large exchange file imports in 5.2 s, its findings after 23 s, at 2.5–2.8 GB.
+- **Validation, a module** (Req 6.16, key design decision 77). *File › Settings… › Modules › Validation*, on unless
+  switched off, `?validation=off`, and a deployment's `modules.validation`. Off, nothing is copied, kept or run for
+  validation — no worker — and the Validation tab says so, with *Switch on*; the model checks still run on request.
+  The client's TriG in Chrome: the renderer at 1.7 GB at most and 0.75 GB afterwards, against 3.5–3.7 GB and
+  1.9–2.3 GB with validation on. *create-app.test, modules.test, mount-ui.test, validation-panel.test, workbench.spec*
+- **A large model, not validated by itself** (Req 6.17, key design decision 78). Past *Settings › Validation › Validate
+  by itself, models up to* — 200 000 triples by default — a model that opens, is imported or grows past it is not
+  validated, none of it copied for validation; the Validation tab says how large it is, with *Validate anyway* (until
+  another model opens) and *Limit…*, and a note says it once. The client's TriG then opens as with validation off.
+  *create-app.test, mount-ui.test, validation-panel.test, workbench.spec*
+- **Docs**: *Settings* (*Modules tab*, *Validation tab*), *Validation* (*Switching validation off*, *A large model,
+  not validated by itself*), *Configuration* (`modules`), *URL parameters* (`<module-id>=off`), *Troubleshooting*
+  (*A large model closes the tab or the window*).
+- **Design**: the store's section and *Off the UI thread* describe the kernel as it is now.
 
 ### 2026-12-02 — Large models: faster rules, Oxigraph for SPARQL alone, the import as one change
 

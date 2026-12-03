@@ -22,6 +22,8 @@ export type ModelEventType =
   | 'palette-drag'
   | 'property-edited'
   | 'validation-updated'
+  /** Validation was switched on or off (`{ on }`, Req 6.16): off, the model is not validated and has no findings. */
+  | 'validation-switched'
   /** The canvas switched to another view (`{ viewIri }`). */
   | 'view-opened'
   /**

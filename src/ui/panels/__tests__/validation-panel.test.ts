@@ -79,9 +79,13 @@ function makeCtx(overrides: Record<string, any> = {}) {
     '_renderResultItem',
     '_renderSeverityGroup',
     '_renderSummary',
+    '_renderOff',
+    '_renderHeld',
     '_renderChecksStatus',
     'requestChecks',
     'requestSwitches',
+    'requestOn',
+    'requestAnyway',
     'willUpdate',
     'render',
   ]) {
@@ -270,6 +274,45 @@ describe('validation scope', () => {
     expect(o).not.toContain('conforms');
     // Findings that came — an edit's, while the next validation runs — are shown.
     expect(flat(makeCtx({ validating: true, results: results(), conforms: false, _scope: 'model' }).render())).toContain('✗ 2 violation(s)');
+  });
+
+  it('says validation is off, not that the model conforms, and offers Switch on where it can (Req 6.16)', () => {
+    const o = flat(makeCtx({ off: true, viewIris: new Set(['urn:view']) }).render());
+    expect(o).toContain('Validation is off: the model is not checked against its metamodels’ shapes.');
+    expect(o).not.toContain('conforms');
+    expect(o).not.toContain('Switch on');
+    const ctx = makeCtx({ off: true, canSwitchOn: true });
+    expect(flat(ctx.render())).toContain('Switch on');
+    ctx.requestOn();
+    const event = ctx.dispatchEvent.mock.calls[0][0] as CustomEvent;
+    expect(event.type).toBe('validation-on-request');
+    expect(event.bubbles && event.composed).toBe(true);
+    // The model checks still run on request, and their findings show.
+    const checked = makeCtx({
+      off: true,
+      _scope: 'model',
+      checks: { results: [makeResult('Warning', 'urn:a', 'an orphan')], ran: 3, failed: [], capped: [] },
+    });
+    const withChecks = flat(checked.render());
+    expect(withChecks).toContain('Model checks: 3 run, 1 finding');
+    expect(withChecks).toContain('an orphan');
+  });
+
+  it('says the model is too large to validate by itself, with Validate anyway and Limit… (Req 6.17)', () => {
+    const ctx = makeCtx({ held: { triples: 527724, limit: 200000 }, viewIris: new Set(['urn:view']) });
+    const o = flat(ctx.render());
+    expect(o).toContain('Not validated: the model has 527,724 triples, more than the 200,000 la-gram validates by itself.');
+    expect(o).toContain('Validate anyway');
+    expect(o).toContain('Limit…');
+    expect(o).not.toContain('conforms');
+    ctx.requestAnyway();
+    expect((ctx.dispatchEvent.mock.calls[0][0] as CustomEvent).type).toBe('validation-anyway-request');
+    // Limit… opens Settings › Validation at the limit.
+    ctx.requestSwitches('limit');
+    const limit = ctx.dispatchEvent.mock.calls[1][0] as CustomEvent;
+    expect([limit.type, limit.detail]).toEqual(['validation-switches-request', { shape: 'limit' }]);
+    // Switched off, the module's word wins.
+    expect(flat(makeCtx({ off: true, held: { triples: 527724, limit: 200000 } }).render())).not.toContain('Not validated');
   });
 
   it('announces another scope, and only another', () => {

@@ -11,7 +11,12 @@
  * its diagram, with how many more the rest of the model has — or the whole
  * **model**. The host says what the open view covers (`viewIris`); with no view
  * open, the panel shows the model. While another model's first findings are
- * awaited (`validating`), it says so rather than conform.
+ * awaited (`validating`), it says so rather than conform. While validation is
+ * switched off (`off`, Req 6.16) it says that, and offers to switch it on
+ * (`validation-on-request`) where the host can (`canSwitchOn`). While the model
+ * is past the size validated by itself (`held`, Req 6.17), it says how large
+ * it is, and offers to validate it anyway (`validation-anyway-request`) or to
+ * change the limit.
  *
  * Beside the SHACL results, the **model checks** (`checks`): the findings of
  * the loaded languages' finding questions, asked on request
@@ -122,6 +127,11 @@ export function groupBySeverity(results: ValidationResult[]): GroupedResults {
     }
   }
   return { violations, warnings, infos };
+}
+
+/** What the Validation tab says of a model past the size validated by itself (Req 6.17). */
+export function validationHeldNote(held: { triples: number; limit: number }): string {
+  return `Not validated: the model has ${held.triples.toLocaleString('en')} triples, more than the ${held.limit.toLocaleString('en')} la-gram validates by itself.`;
 }
 
 /** Builds the summary header text from a ValidationReport; `subject` says what conforms. */
@@ -419,6 +429,18 @@ export class ValidationPanel extends LitElement {
   @property({ type: Boolean })
   validating = false;
 
+  /** Whether validation is switched off (Req 6.16): the model is not validated, and nothing of it is said to conform. */
+  @property({ type: Boolean })
+  off = false;
+
+  /** Whether *Switch on* is offered while validation is off: the host has the *Validation* module to switch. */
+  @property({ type: Boolean })
+  canSwitchOn = false;
+
+  /** The open model's size and the limit it is past, while it is not validated for its size (Req 6.17). */
+  @property({ attribute: false })
+  held?: { triples: number; limit: number };
+
   /** What the open view covers, by IRI (`viewMembers`); none when no view is open. */
   @property({ attribute: false })
   viewIris?: ReadonlySet<string>;
@@ -682,13 +704,67 @@ export class ValidationPanel extends LitElement {
           )}
         </select>
       </div>
-      ${this.validating && this.results.length === 0
-        ? html`<div class="summary validating">Validating…</div>`
-        : this._renderSummary(conforms, summary, rest)}
+      ${this.off
+        ? this._renderOff()
+        : this.held
+          ? this._renderHeld(this.held)
+          : this.validating && this.results.length === 0
+            ? html`<div class="summary validating">Validating…</div>`
+            : this._renderSummary(conforms, summary, rest)}
       ${this._renderChecksStatus()}
       ${this._renderSeverityGroup('Violations', 'Violation', grouped.violations)}
       ${this._renderSeverityGroup('Warnings', 'Warning', grouped.warnings)}
       ${this._renderSeverityGroup('Info', 'Info', grouped.infos)}
+    `;
+  }
+
+  /** Ask for validation to be switched on (Req 6.16): *Switch on*. */
+  requestOn(): void {
+    this.dispatchEvent(new CustomEvent('validation-on-request', { bubbles: true, composed: true }));
+  }
+
+  /** Ask for the model past the limit to be validated anyway (Req 6.17): *Validate anyway*. */
+  requestAnyway(): void {
+    this.dispatchEvent(new CustomEvent('validation-anyway-request', { bubbles: true, composed: true }));
+  }
+
+  /**
+   * The model is past the size validated by itself (Req 6.17): said in place of the summary, with *Validate anyway*
+   * and *Limit…*, which opens *File › Settings… › Validation* at the limit. The model checks still run.
+   */
+  private _renderHeld(held: { triples: number; limit: number }): unknown {
+    return html`
+      <div class="summary validating held">
+        ${validationHeldNote(held)}
+        <button class="rest validate-anyway" title="Validate this model, until another opens" @click=${() => this.requestAnyway()}>
+          Validate anyway
+        </button>
+        <button
+          class="rest validation-limit"
+          title="The largest model validated by itself: File › Settings… › Validation"
+          @click=${() => this.requestSwitches('limit')}
+        >
+          Limit…
+        </button>
+      </div>
+    `;
+  }
+
+  /** Validation is off: said in place of the summary, with *Switch on* where it can be. The model checks still run. */
+  private _renderOff(): unknown {
+    return html`
+      <div class="summary validating off">
+        Validation is off: the model is not checked against its metamodels’ shapes.
+        ${this.canSwitchOn
+          ? html`<button
+              class="rest switch-on"
+              title="Validate the model as it changes again: File › Settings… › Modules › Validation"
+              @click=${() => this.requestOn()}
+            >
+              Switch on
+            </button>`
+          : nothing}
+      </div>
     `;
   }
 

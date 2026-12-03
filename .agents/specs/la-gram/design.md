@@ -191,7 +191,7 @@ from the copy — `modelQuads()`, and any pattern with the default graph but a
 literal object, which Oxigraph matches in any of its forms; a read of
 everything is the copy and Oxigraph's named graphs one by one
 (`RdfStore.namedGraphs`); other reads, SPARQL and the metamodel graphs stay
-with Oxigraph, which keeps the model too. n3 tells as it adds or removes a quad
+with Oxigraph, which is given the model for SPARQL (below). n3 tells as it adds or removes a quad
 whether the model had it, which is what makes a change effective; a write
 Oxigraph refuses part-way reads the copy again from it. What reads model
 resources reads them from the default graph: the view manager (views, nodes,
@@ -199,19 +199,24 @@ links, routes), and names and types (`labelOf`, `hasLabel`, `statementsOf`) —
 there first, every graph after. On a 347 000-triple model the copy holds
 ~100 MB of heap; opening went from 47 s to 11 s.
 
-A large addition to the model — 5 000 quads or more, as opening one is — reaches
-the copy at once and Oxigraph in the background, in slices of 12 ms between
-frames: converting every quad into Oxigraph was 4 s of opening 353 000 triples.
-Its terms are checked at once, each distinct one made with Oxigraph's own
-constructors (`RdfStore.check`), so a model Oxigraph cannot hold fails to open
-as before; a quad removed before it is given is passed over. The whole model
-removed — as opening another does — is cleared from Oxigraph in one go
-(`CLEAR SILENT DEFAULT`), and what it was still to be given dropped: deleting it
-a quad at a time, each converted first, was a 6-second freeze. Until Oxigraph has
-the whole model (`behind`), a read of every graph is the copy's model and
-Oxigraph's quads outside the default graph. SPARQL over everything, an update,
-a bulk load into the default graph and `size` give it the rest first
-(`giveAll`); SPARQL about the metamodels — `graphScope`'s viewpoints,
+Oxigraph holds the model for SPARQL alone, given it when SPARQL asks (the
+kernel's KReq 1.7, KD-28). A write of the model reaches the copy alone while Oxigraph
+is behind (`behind`), within `inBulk` — as an exchange import writes — or when
+it has 5 000 quads or more, as opening a model does; a small write once
+Oxigraph holds the model reaches both, so SPARQL after an edit does not wait.
+The terms are checked at once, each distinct one made once with Oxigraph's own
+constructors and remembered (`RdfStore.check`, the kernel's KD-31), so a model
+Oxigraph cannot hold fails to open as before. SPARQL over everything, an update,
+a bulk load into the default graph and `size` give Oxigraph the model first
+(`giveAll`): its default graph cleared, the copy given in one native load of
+N-Triples — about 2 s for 527 000 triples, which the first such query waits.
+Writing the model into Oxigraph quad by quad took 8 of a large import's 12 s,
+and an opened model was given in background slices that cost as much, for
+SPARQL most sessions never run. The whole model removed — as opening another
+does — clears Oxigraph's default graph in one go (`CLEAR SILENT DEFAULT`):
+deleting it a quad at a time, each converted first, was a 6-second freeze.
+While Oxigraph is behind, a read of every graph is the copy's model and
+Oxigraph's quads outside the default graph. SPARQL about the metamodels — `graphScope`'s viewpoints,
 relationship tables and permitted relationships, which read the default graph
 only for metamodel data loaded there — goes through `queryMetamodels`, which
 does not wait; it takes the list of named graphs the store keeps
@@ -2238,7 +2243,15 @@ Worker in the browser and the desktop app, so the UI never waits for it; in
 Node and the tests it runs on the calling thread and answers at once. Both run a
 `ValidationEngine`, which keeps its own copy of the model in an n3 store: given
 whole once, then each change from the store's change feed — so a validation
-copies nothing out of Oxigraph on the UI thread. What it needs of the
+copies nothing out of Oxigraph on the UI thread. A change past the engine's
+incremental limit — a model opened or imported whole is one change — is applied
+as a reload (Req 6.15, the kernel's KD-29): the n3 copy updated as ever, the
+whole model due, and the Oxigraph copy the SPARQL-based rules read built again
+at the end in one native load, the copy it replaces freed; built quad by quad,
+it took 55 s and 570 MiB for 365 000 triples in Node, against 2.1 s and
+402 MiB. A validation that takes more than a second is timed by part in the
+console, its SPARQL-based rules of 500 ms or more named, slowest first
+(Req 6.14, the kernel's KD-30). What it needs of the
 metamodels — the shapes graph, the `rdfs:subClassOf` axioms, the types of
 resources outside the model, each relationship class's `arch:unqualifiedForm`,
 the tables as plain data — is posted again whenever the metamodels change; the
@@ -3065,8 +3078,9 @@ switchboard starts a registered module unless `?git=off` (the session) or the
 setting kept in `localStorage` (`la-gram:modules`) says off; *File ›
 Settings…*'s Modules section switches it, starting or stopping it at once. Started, the module adds its entries through `MountedUi.addFileMenu`,
 asked each time the menu opens so they name the model's binding; stopped, it
-removes them and forgets the session's tokens. It is la-gram's first
-switchable module; collaboration could be the second.
+removes them and forgets the session's tokens. It was la-gram's first
+switchable module; *Suggested properties* (key design decision 65) and
+*Validation* (key design decision 77) followed, and collaboration could be another.
 
 **Tokens.** Kept per host (lower case, with its port), sent only to it, in the
 `Authorization` header — no cookie (`credentials: 'omit'`), never in a URL,
@@ -4724,6 +4738,43 @@ dialog; the modules' section).
     - **Checked by hand.** Electron 44 on Linux did not report a page held for 60 s as unresponsive when input came
       from `webContents.sendInputEvent`, so no test drives the *Wait* or *Reload* box; *renderer-gone.test* covers its
       timing.
+77. **Validation is a module** (Req 6.16; `.agents/tasks/large-model-footprint/`; 2026-12-03). Registered in
+    `index.ts` as *Suggested properties* is (id `validation`, on by default), so it is switched in *File › Settings… ›
+    Modules*, by `?validation=off` and by a deployment's `modules.validation`.
+    - **How.** The App holds the service or none: `setValidationOn(false)` drops what is due, disposes of the service
+      — the worker goes, and with it its copies of the model and the WebAssembly memory they took — and says so
+      (`validation-switched`, then an empty `validation-updated`). `setValidationOn(true)` makes a new service
+      (`createValidation`, from `createApp`), gives it the model as it is and validates it: a terminated worker cannot be
+      started again. While off, the store's changes are not encoded, and `scheduleValidation`, `runValidation` and
+      `validationPending` do nothing.
+    - **Started with the app.** Its code is the app's own, so there is nothing to load. `index.ts` creates the App with
+      validation off only when the user had it off (`moduleChosen`: `?validation=off`, else the choice kept here), so
+      the model opened at start is validated as soon as before, and a user who has it off never has a worker. The
+      deployment's file comes later; when it has the module `off`, with no choice of the user's, or `unavailable`, the
+      module is not started and validation stops then.
+    - **The tab stays.** Off, the Validation tab says so, with *Switch on* (the module switched on, as in *Settings*),
+      and still runs the model checks on request: they are questions asked when wanted, not validation.
+    - **Why.** On a model of 527 000 triples opened in Chrome, validation's copies doubled the renderer's peak — 3.5–3.7
+      GB against 1.7 GB off — and tripled what it held afterwards, 1.9–2.3 GB against 0.75 GB; on a machine short of
+      memory, that is the difference between a tab that stays and one the system stops. And of the renderer crashes
+      on Linux since 2026-11-17 that were not for memory, 12 of 16 were in a worker thread, where validation runs
+      (`.agents/tasks/large-model-footprint/tasks.md`, *Open*). Decision confirmed on 2026-12-03.
+78. **A large model is not validated by itself** (Req 6.17; `.agents/tasks/large-model-footprint/`; 2026-12-03).
+    - **How.** The App holds validation for the model's size as decision 77's switch holds it: `setValidationLimit`
+      (from *Settings › Validation*, 200 000 triples unless chosen otherwise, `mount-ui.ts`), and `validationHeld` says
+      why — `off`, or `size` with the model's triples and the limit. The store's subscription asks before it encodes a
+      change: the model past the limit (`modelSize`, the copy's count), it holds validation and passes the change
+      over, so the worker is given none of a large model. `model-loaded` asks again, so a smaller model is validated
+      by itself and a larger one held whichever way it came (a collaborator's).
+    - **Validate anyway** is for the open model: `validateAnyway` names it, and `newModel`, `openModel` and
+      `importArchiMate` forget it before they write, while the session still names the model before.
+    - **The App has no limit of its own.** Tools and tests validate any size; the limit is the app's, in its settings,
+      kept absent for the default so that a new default reaches those who never chose.
+    - **The note says it once** per model: an opening holds as the file is read and says it again, with the size then,
+      as the model is adopted.
+    - **Why 200 000.** The maintainer's choice, on 2026-12-03, between the models measured: one of 100 000 triples
+      opens validated at about 1.2 GB; the client's of 365 000 and 527 000 took 15–16 s to validate in the worker,
+      and validation doubled the renderer's peak. Decision confirmed on 2026-12-03.
 
 ## Running
 

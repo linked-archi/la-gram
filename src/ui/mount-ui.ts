@@ -189,6 +189,7 @@ import type {
   TreeTypeIcon,
 } from './panels/model-explorer.js';
 import type { ValidationPanel, ValidationNavigateDetail, ValidationSwitchesDetail, FocusDescription } from './panels/validation-panel.js';
+import { validationHeldNote } from './panels/validation-panel.js';
 import type { SparqlEditor } from './panels/sparql-editor.js';
 import type { TypeGuidePanel } from './panels/type-guide-panel.js';
 import type { CatalogView, CatalogSelectDetail } from './views/catalog-view.js';
@@ -239,6 +240,10 @@ const KIND_PLURALS: Record<FolderKind, string> = { view: 'views', element: 'elem
 
 /** CSS marker on shapes with SHACL violations. */
 export const VIOLATION_MARKER = 'la-violation';
+/** The largest model validated by itself, in triples, unless chosen otherwise in Settings › Validation (Req 6.17). */
+export const DEFAULT_VALIDATION_LIMIT = 200_000;
+/** The limits Settings › Validation offers, besides any size. */
+const VALIDATION_LIMITS = [100_000, 200_000, 500_000, 1_000_000];
 
 /** The page's title with a model open: its name, marked "•" while it has unsaved changes. */
 export function modelTitle(modelName: string, dirty: boolean): string {
@@ -824,6 +829,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // No data graph: the panel shows the app's reports (`validation-updated`), and
   // a copy of every graph would only be held in memory (Task 22).
   validationPanel.shapesGraph = app.shapesGraph();
+  // An app started with validation off says so (Req 6.16), or one whose model is past the limit (Req 6.17).
+  const heldAtStart = app.validationHeld;
+  validationPanel.off = heldAtStart?.why === 'off';
+  if (heldAtStart?.why === 'size') validationPanel.held = { triples: heldAtStart.triples, limit: heldAtStart.limit };
 
   const sparqlEditor = document.createElement('sparql-editor');
   sparqlEditor.slot = 'sparql';
@@ -3538,6 +3547,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const setModuleSwitches = (list: () => ModuleSwitch[], toggle: (id: string, on: boolean) => Promise<void>): void => {
     moduleSwitches = { list, toggle };
     updateSettingsMenu();
+    validationPanel.canSwitchOn = validationSwitchable();
   };
   const addBottomTab = ({ id, label, element }: { id: string; label: string; element: HTMLElement }): BottomTabHandle => {
     element.slot = id;
@@ -3707,19 +3717,38 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return { documents: strings(kept.documents), shapes: strings(kept.shapes) };
   };
   app.setShapesSwitchedOff(keptSwitches());
+  // The largest model validated by itself (Req 6.17): 200 000 triples unless chosen otherwise, kept as chosen — `any`
+  // for any size — and absent for the default, so that a new default reaches those who never chose.
+  const keptLimit = (): number | undefined => {
+    const kept = personalSettings.get<{ limit: unknown }>('validation').limit;
+    if (kept === 'any') return undefined;
+    return typeof kept === 'number' && Number.isFinite(kept) && kept > 0 ? kept : DEFAULT_VALIDATION_LIMIT;
+  };
+  app.setValidationLimit?.(keptLimit());
   addSettingsSection({
     id: 'validation',
     title: 'Validation',
     filter: 'Filter by name, message or IRI',
     detail:
-      'The advice validation gives — the shapes that report Warnings or Infos — by document. Untick a shape to leave it out; None leaves out its document, and the advice it gains later. Rules, which report Violations, always run. Kept in this browser: la-gram-git and other tools check everything.',
+      'How large a model is validated by itself, and the advice validation gives — the shapes that report Warnings or Infos — by document. Untick a shape to leave it out; None leaves out its document, and the advice it gains later. Rules, which report Violations, always run. Kept in this browser: la-gram-git and other tools check everything.',
     fields: () => {
       const { documents, shapes } = keptSwitches();
       const offDocuments = new Set(documents);
       const offShapes = new Set(shapes);
       // A list: each shape with what it checks, what its findings say — their values left as … — and its page.
       const said = (message: string) => `“${message.replace(/\{[$?][A-Za-z_][\w]*\}/g, '…')}”`;
-      return app.shapeDocuments().flatMap((doc): FormField[] => [
+      const limit: FormField = {
+        name: 'limit',
+        label: 'Validate by itself, models up to',
+        type: 'select',
+        value: String(keptLimit() ?? 'any'),
+        options: [
+          ...VALIDATION_LIMITS.map((n) => ({ value: String(n), label: `${n.toLocaleString('en')} triples` })),
+          { value: 'any', label: 'any size' },
+        ],
+        hint: 'A larger model, when it opens or grows past it, is not validated until you ask: the Validation tab says so, with Validate anyway.',
+      };
+      return [limit, ...app.shapeDocuments().flatMap((doc): FormField[] => [
         { name: `document:${doc.iri}`, label: doc.title, type: 'group', layout: 'list' },
         ...doc.shapes.map(
           (s): FormField => ({
@@ -3732,9 +3761,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             link: s.iri,
           }),
         ),
-      ]);
+      ])];
     },
     apply: (values) => {
+      const chosen = values.limit === 'any' ? 'any' : typeof values.limit === 'string' ? Number(values.limit) : undefined;
+      const limit = chosen === undefined || (typeof chosen === 'number' && !(chosen > 0)) ? (keptLimit() ?? 'any') : chosen;
       const loaded = app.shapeDocuments();
       const before = keptSwitches();
       // What was switched off in a document not loaded now stays switched off.
@@ -3749,8 +3780,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       personalSettings.set('validation', {
         documents: documents.length > 0 ? documents : undefined,
         shapes: shapes.length > 0 ? shapes : undefined,
+        limit: limit === DEFAULT_VALIDATION_LIMIT ? undefined : limit,
       });
       app.setShapesSwitchedOff({ documents, shapes });
+      app.setValidationLimit(limit === 'any' ? undefined : limit);
     },
   });
 
@@ -4274,6 +4307,50 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onValidationScopeChange = (): void => scopeValidation();
 
+  /** Whether the note that the model is past the limit was given, since the last model opened (Req 6.17). */
+  let heldNoted = false;
+  /** Whether validation can be switched on from the Validation tab: the *Validation* module is offered (Req 6.16). */
+  const validationSwitchable = (): boolean => moduleSwitches?.list().some((m) => m.id === 'validation') ?? false;
+  /**
+   * Validation switched on or off (Req 6.16). Off, the tab says so — the empty report that follows clears the findings,
+   * the badge and the marks; on again, it says it is validating until the model's findings come.
+   */
+  const onValidationSwitched: ModelEventHandler = (event) => {
+    const detail = event.detail as { on?: boolean; why?: string; triples?: number; limit?: number } | undefined;
+    const on = detail?.on === true;
+    validationPanel.off = !on && detail?.why !== 'size';
+    // Past the size validated by itself (Req 6.17): said in the tab, its size as it is now, and once in a note as it
+    // happens — the tab may be closed. An opening says it twice, as the file is read and as the model is adopted.
+    const held =
+      !on && detail?.why === 'size' && typeof detail.triples === 'number' && typeof detail.limit === 'number'
+        ? { triples: detail.triples, limit: detail.limit }
+        : undefined;
+    if (held && !heldNoted) {
+      report(`Not validated: the model has more than the ${held.limit.toLocaleString('en')} triples la-gram validates by itself. The Validation tab can validate it anyway.`);
+      heldNoted = true;
+    }
+    if (!held) heldNoted = false;
+    validationPanel.held = held;
+    validationPanel.canSwitchOn = validationSwitchable();
+    if (on && app.shapesGraph().length > 0) {
+      validationPanel.results = [];
+      validationPanel.conforms = true;
+      validationPanel.validating = true;
+      propertyPanel.findings = [];
+      scopeValidation();
+      markViolations();
+    }
+  };
+  /** *Switch on* in the Validation tab: the module switched on, as in *File › Settings… › Modules*, and kept. */
+  const onValidationOnRequest = (): void => {
+    if (!validationSwitchable() || !moduleSwitches) return;
+    void moduleSwitches.toggle('validation', true).then(() => report('Validation is on.'));
+  };
+  validationPanel.addEventListener('validation-on-request', onValidationOnRequest);
+  /** *Validate anyway*: the model past the limit validated, until another opens (Req 6.17). */
+  const onValidationAnywayRequest = (): void => app.validateAnyway();
+  validationPanel.addEventListener('validation-anyway-request', onValidationAnywayRequest);
+
   const onValidationUpdated: ModelEventHandler = (event) => {
     const detail = event.detail as { conforms?: boolean; results?: ValidationResult[] } | undefined;
     const results = detail?.results ?? [];
@@ -4447,6 +4524,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.checksAvailable = modelChecks().length;
     scopeValidation();
     markViolations();
+    // The next model past the limit is noted again (Req 6.17).
+    heldNoted = false;
   };
 
   const onViewOpened: ModelEventHandler = () => {
@@ -4580,6 +4659,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   validationPanel.checksAvailable = modelChecks().length;
 
   eventBus.on('validation-updated', onValidationUpdated);
+  eventBus.on('validation-switched', onValidationSwitched);
   eventBus.on('metamodel-loaded', onMetamodelLoaded);
   eventBus.on('model-loaded', onModelLoaded);
   eventBus.on('view-opened', onViewOpened);
@@ -4622,6 +4702,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     stopPanelWatch?.();
     stopPictureWatch?.();
     eventBus.off('validation-updated', onValidationUpdated);
+    eventBus.off('validation-switched', onValidationSwitched);
     eventBus.off('metamodel-loaded', onMetamodelLoaded);
     eventBus.off('model-loaded', onModelLoaded);
     eventBus.off('view-opened', onViewOpened);
@@ -4695,6 +4776,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.removeEventListener('validation-scope-change', onValidationScopeChange);
     validationPanel.removeEventListener('model-checks-request', onModelChecksEvent);
     validationPanel.removeEventListener('validation-switches-request', onValidationSwitchesRequest);
+    validationPanel.removeEventListener('validation-on-request', onValidationOnRequest);
+    validationPanel.removeEventListener('validation-anyway-request', onValidationAnywayRequest);
     propertyPanel.removeEventListener('property-edit', onPropertyEdit);
     propertyPanel.removeEventListener('property-add', onPropertyAdd);
     propertyPanel.removeEventListener('property-remove', onPropertyRemove);

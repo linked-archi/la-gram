@@ -3757,6 +3757,105 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     expect(await fold.locator('summary .fold-title').innerText()).toBe('Suggested for Business Actor');
     findings.push('suggestions: off at first → no fold; switched on → Suggested for Business Actor: ok');
   });
+
+  it('Validation switched off in Settings › Modules: no worker, the tab says so; Switch on validates again (Req 6.16)', async () => {
+    const { page, session } = await openPage();
+    await page.locator('app-shell .tab[data-tab="validation"]').click();
+    const summary = page.locator('validation-panel .summary');
+    // A new model's view has no viewpoint: the core's warning.
+    await until(async () => /1 warning/.test(await summary.innerText()), 'the viewpoint warning');
+    await page.locator('app-toolbar button[data-menu="file"]').click();
+    await page.locator('app-toolbar button[data-command="settings"]').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.locator('.la-form-tab', { hasText: 'Modules' }).click();
+    const box = dialog.locator('input[name="modules.validation"]');
+    expect(await box.isChecked()).toBe(true);
+    await box.uncheck();
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => /Validation is off/.test(await summary.innerText()), 'validation said off');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validation)).toBeNull();
+    expect(await page.locator('validation-panel .result-item').count()).toBe(0);
+    await session.screenshot('validation-off');
+    // An element without a name, a violation: nothing found while off.
+    await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#BusinessActor', app.session.modelIri);
+      app.scheduleValidation();
+    });
+    await page.waitForTimeout(500);
+    expect(await page.locator('validation-panel .result-item').count()).toBe(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'))).toEqual({ validation: false });
+
+    // Switch on, in the tab: the model as it is now validated, the choice kept.
+    await page.locator('validation-panel button.switch-on').click();
+    await until(async () => /1 warning/.test(await summary.innerText()) && /more in the model/.test(await summary.innerText()), 'the findings again');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validation?.where)).toBe('worker');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'))).toEqual({ validation: true });
+
+    // ?validation=off: the app starts without validation, for the session.
+    const { page: offPage } = await openPage('?validation=off');
+    expect(await offPage.evaluate(() => (window as any).__LA_GRAM_APP__.validationOn)).toBe(false);
+    await offPage.locator('app-shell .tab[data-tab="validation"]').click();
+    expect(await offPage.locator('validation-panel .summary').innerText()).toContain('Validation is off');
+    findings.push('validation: off in Settings › Modules → no worker, said in the tab; Switch on → findings again; ?validation=off: ok');
+  });
+
+  it('a model past the limit opens unvalidated, the tab saying why; Validate anyway; Limit… opens the setting (Req 6.17)', async () => {
+    const { page, session } = await openPage();
+    await page.locator('app-shell .tab[data-tab="validation"]').click();
+    const summary = page.locator('validation-panel .summary');
+    await until(async () => /1 warning/.test(await summary.innerText()), 'the viewpoint warning');
+    // The default limit, as Settings offers it.
+    await page.locator('app-toolbar button[data-menu="file"]').click();
+    await page.locator('app-toolbar button[data-command="settings"]').click();
+    let dialog = page.locator('.la-dialog');
+    await dialog.locator('.la-form-tab', { hasText: 'Validation' }).click();
+    expect(await dialog.locator('select[name="validation.limit"]').inputValue()).toBe('200000');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+
+    // A limit the test can pass with a small model.
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setValidationLimit(50));
+    const M = 'https://example.org/limit/';
+    const actors = Array.from({ length: 30 }, (_, i) => `<${M}a${i}> a am4:BusinessActor ; skos:prefLabel "Actor ${i}"@en ; arch:inModel <${M}model> .`);
+    const text = `@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am4: <https://meta.linked.archi/archimate4/onto#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+<${M}model> a arch:Model ; skos:prefLabel "Limit"@en ; arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4> .
+${actors.join('\n')}
+`;
+    const open = () => page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'limit.ttl'), text);
+    const held = /Not validated: the model has [\d,]+ triples, more than the 50 la-gram validates by itself/;
+    await open();
+    await until(async () => held.test(await summary.innerText()), 'held for its size');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validation)).toBeNull();
+    await session.screenshot('validation-held');
+
+    // Validate anyway: its findings — each actor relates to nothing — come.
+    await page.locator('validation-panel button.validate-anyway').click();
+    await page.locator('validation-panel select.scope').selectOption('model');
+    await until(async () => /info/.test(await summary.innerText()), 'the findings, validated anyway');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validationHeld)).toBeNull();
+
+    // Opened again, it is held again: validating anyway was for the model open then. Limit… opens Settings at the
+    // limit.
+    await open();
+    await until(async () => held.test(await summary.innerText()), 'held again');
+    await page.locator('validation-panel button.validation-limit').click();
+    dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect((await dialog.locator('.la-form-tab[aria-selected="true"]').innerText()).trim()).toBe('Validation');
+    const limit = dialog.locator('select[name="validation.limit"]');
+    await until(async () => limit.evaluate((select) => select === document.activeElement), 'the limit focused');
+    // Any size, applied: validated by itself again, and kept.
+    await limit.selectOption('any');
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => !/Not validated/.test(await summary.innerText()), 'validated, any size');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:settings') ?? '{}').validation)).toEqual({ limit: 'any' });
+    findings.push('validation limit: held past it, said in the tab; Validate anyway; Limit… → Settings at the limit; any size kept: ok');
+  });
 });
 
 describe('figures from the toolbar: groups, notes, shapes', () => {

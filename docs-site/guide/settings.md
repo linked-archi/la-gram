@@ -49,9 +49,22 @@ installation's choice, and one the catalogue gains later is hidden until you tic
 
 ## Validation tab {#validation-tab}
 
-*The advice validation gives — the shapes that report Warnings or Infos — by document.* The tab lists each
-loaded shapes document that gives advice, by its title, with *All* and *None*, and under it its shapes, one
-to a row:
+*How large a model is validated by itself, and the advice validation gives — the shapes that report
+Warnings or Infos — by document.*
+
+*Validate by itself, models up to*: a larger model, when it opens or grows past it, is
+[not validated](validation.md#size-limit) until you choose *Validate anyway* in the Validation tab.
+
+| Value | A model is validated by itself |
+|---|---|
+| 100,000 triples | up to 100 000 triples |
+| **200,000 triples** | up to 200 000 triples (the default) |
+| 500,000 triples | up to 500 000 triples |
+| 1,000,000 triples | up to a million triples |
+| any size | whatever its size |
+
+Under it, the tab lists each loaded shapes document that gives advice, by its title, with *All* and
+*None*, and under it its shapes, one to a row:
 
 | In a row | Shows |
 |---|---|
@@ -108,10 +121,11 @@ one.* Each module has its checkbox:
 |---|---|---|
 | *Git storage — open a model from a GitHub or GitLab repository, and save it there as a commit* | **on**, or what the deployment says | switches Git storage on or off, at once and at the next start |
 | *Suggested properties — “Suggested for ‹type›” under the Properties tab: what the type declares and what others of its type have, not filled in yet* | **off**, or what the deployment says | shows or hides [*Suggested for ‹type›*](properties.md#suggested); off, nothing is suggested when a concept is selected |
+| *Validation — the model checked against its metamodels’ shapes as it changes; off, a large model opens without the memory and the time that takes* | **on**, or what the deployment says | validates the model, or [not at all](validation.md#switching-validation-off): off, the Validation tab says so and finds nothing |
 
 A deployment can set a module `on` or `off` (until you switch it here) or `unavailable` (not offered).
-`?git=off` or `?suggestions=off` in the address switches that module off for the session only, and a build can
-leave Git storage out.
+`?git=off`, `?suggestions=off` or `?validation=off` in the address switches that module off for the session only,
+and a build can leave Git storage out.
 
 1. Choose *File › Settings…*, and *Modules*.
 2. Untick the Git storage box, and choose *Apply*. la-gram says "Git storage is off.", and the *File*

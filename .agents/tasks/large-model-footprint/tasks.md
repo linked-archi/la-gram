@@ -41,6 +41,8 @@ Parts A, B and C can go side by side. D needs A and B; F only runs if D's measur
   | the large exchange file, *Import ArchiMate exchange…* | part A's rules | 14.3 s | 12.0 s | 42.7 s (3 013) | 3.99, 3.22 GiB |
   | the same | + B1, B2, B5, C1, rules as now | 5.6 s | 5.1 s | 26.6 s (3 013) | 2.7–3.0, 2.4–2.5 GiB |
   | the converter's Turtle of it (330 518 triples), *Open…* | part A's rules | 11.5 s | 1.7 s | 24.2 s (764) | 2.48 GiB |
+  | the client's TriG, *Open…* (2026-12-03, twice) | + the yield, the terms remembered, Oxigraph 0.5.13 | 2.1 s | 2.2 s | 23.6 s (3 218) | 3.36–3.37, 3.1 GiB |
+  | the large exchange file, *Import…* (2026-12-03, twice) | the same | 5.2 s | 3.3–4.7 s | 22.9 s (3 013) | 2.5–2.8, 2.3–2.4 GiB |
 
   - Validating the TriG model in the worker takes 20 s: SHACL 7 s, SPARQL-based rules 12.5 s. Oxigraph on the page is
     never given the model (`store.behind` stays true).
@@ -104,7 +106,7 @@ Parts A, B and C can go side by side. D needs A and B; F only runs if D's measur
   - Not done, not needed so far: `giveInBackground()`.
 - [x] Oxigraph 0.5.13 in the kernel, where it was 0.5.11 (2026-12-03, KD-31). 0.5.11 corrupted its memory now and
       then under heavy use: segmentation faults in Node, and one crashed renderer in Chrome while it validated the
-      generated 300 000-triple model. la-gram takes 0.5.13 with the kernel (its own `^0.5.11` admits it): one copy.
+      generated 300 000-triple model. la-gram and la-gram-git declare `^0.5.13` with it: one copy.
 - [x] B4's test passes on the assets synced from meta's working copy (2026-12-02).
 - [ ] Assets synced from the site once A is published: `sync-assets --check` shows the same bytes.
 - [x] Specs: KReq 1.7, 6.6 and 6.7, KD-28, KD-29 and KD-30, and the change log.
@@ -139,6 +141,30 @@ Parts A, B and C can go side by side. D needs A and B; F only runs if D's measur
       *create-app.test*.
 - [ ] C5: only if the first SPARQL query's wait (about 2 s on the TriG model) matters. The SPARQL tab, the Graph tab
       and the model checks call `giveInBackground()` when opened (LM-6) — *mount-ui.test*.
+- [x] C6: validation, a module (Req 6.16, key design decision 77; 2026-12-03), asked for after the desktop app
+      crashed on the client's model. On unless switched off — *File › Settings… › Modules*, `?validation=off`, a
+      deployment's `modules.validation`. Off: no worker, nothing copied, kept or run for validation, the Validation
+      tab says so, with *Switch on*.
+  - Measured in Chrome on the client's TriG (`.agents/local/measure-validation-off.mjs`, twice each):
+
+    | Validation | Model in | Renderer at its peak | 5 s after |
+    |---|---|---|---|
+    | on | 6.8–6.9 s, findings after 26–32 s (3 218) | 3 613–3 787 MiB | 1 975–2 371 MiB |
+    | off | 5.7 s | 1 759 MiB | 759–771 MiB |
+  - *create-app.test* (off, on, off again; switched off while due), *modules.test* (`moduleChosen`),
+    *mount-ui.test*, *validation-panel.test*, *workbench.spec* (Settings › Modules, *Switch on*, `?validation=off`).
+  - 2 376 unit tests; 110 of 112 browser tests without *electron.spec*, the same two known failures.
+- [x] C7: a large model, not validated by itself (Req 6.17, key design decision 78; 2026-12-03), asked for with C6.
+      Past *Settings › Validation › Validate by itself, models up to* (200 000 triples by default), a model that opens,
+      is imported or grows past it is held before any of it is encoded for validation; the tab says how large it is,
+      with *Validate anyway* and *Limit…*.
+  - The client's TriG in Chrome, as la-gram now opens it: held, the renderer at 1 762 MiB at most and 745 MiB after,
+    as with validation off.
+  - *create-app.test* (held as it opens, none of it given to validation; validated anyway, held again; a smaller
+    model; no limit), *mount-ui.test*, *validation-panel.test*, *workbench.spec* (held, *Validate anyway*, *Limit…*,
+    any size kept).
+  - 2 379 unit tests; the module browser tests (10) and *electron.spec* (3) on the desktop build made again with C6
+    and C7.
 - Qualified on the trial kernel (2026-12-03, Oxigraph 0.5.13): typecheck, 2 371 unit tests, `npm run build:web`,
   and 109 of 111 browser tests without *electron.spec*. The two failures are known: the About test reads the icon
   before it is decoded now and then (it passed two of three times alone), and the Git test *automatic conflicts
@@ -146,21 +172,28 @@ Parts A, B and C can go side by side. D needs A and B; F only runs if D's measur
 
 ## D. Release, pin, measure
 
-- [ ] Kernel `0.1.6` released (the kernel's `RELEASING.md`). la-gram pins it exactly, with the lockfile and the
-      packages' peers. The workspace and Metamodel Studio install it and run their conformance checks.
+- [x] Kernel `0.1.6` packed and pinned (2026-12-03). la-gram pins it exactly, with the lockfile and the packages'
+      peers; the lockfile names the registry's archive and its integrity. The workspace and Metamodel Studio install
+      the same archive, and their checks pass (the kernel's `specs/kernel/tasks.md`).
+- [x] Pinned (2026-12-03): `npm ci --offline` from the archive, typecheck, 2 371 unit tests, `npm run build`, the
+      browser suite (110 of 111 without *electron.spec*, the Git test failing as on `0.1.5`), *electron.spec*'s three,
+      `npm run docs:build`.
+- [ ] Kernel `0.1.6` published (the kernel's `RELEASING.md`): `npm ci` finds it on the registry only then.
 - [x] On the trial kernel (2026-12-03): `npm run typecheck`, `npm test` (2 371), `npm run build:web`, the browser
       suite without *electron.spec* (109 of 111, the two known failures), `npm run docs:build` (strict, clean).
-- [ ] `npm run build:electron` and *electron.spec*, once no desktop app runs from `dist/electron`: a build replaces
-      the renderer's files under it.
+- [x] `npm run build:electron` and *electron.spec*: three tests, the renderer killed with `SIGKILL` included
+      (2026-12-03).
 - [x] Measured again in Chrome, as in 0 (2026-12-03): LM-2 and LM-5 met, LM-7 revised. LM-6: the TriG opened, Oxigraph
       on the page is given the model only when SPARQL asks (*rdf-store.test*).
-- [ ] Measured again in the desktop build, with `.agents/local/measure-electron.mjs`.
+- [x] Measured again in the desktop build, with `.agents/local/measure-electron.mjs` (2026-12-03; the last rows of
+      0's desktop table). Validation in the worker: 16.4 s for the TriG (SHACL 7.0 s, the rules 8.9 s), 14.7 s for the
+      exchange file (8.6 s, 5.7 s). Oxigraph on the page is never given the model.
 
 ## E. Documents (la-gram)
 
 - [x] `requirements.md`: Req 6.14 (LM-4), 6.15 (LM-2, LM-3), 13.18 (LM-5) and 15.18 (LM-8) (2026-12-03).
 - [x] `design.md`: key design decisions 75 (2026-12-02) and 76 (2026-12-03), the benchmark's row in *Running*. The
-      validation worker's and the store's sections are updated when the kernel is released.
+      store's section and the validation worker's (*Off the UI thread*) describe kernel `0.1.6` (2026-12-03).
 - [x] `tasks.md` (2026-12-03):
   - [x] the change log, 2026-12-02 and 2026-12-03;
   - [x] Task 23, after Task 22, with its tests;
@@ -186,3 +219,28 @@ D missed LM-7: importing the large exchange file peaks the renderer at 2.9 GiB i
   - the n3 copy, with the engine's indexes, takes 491 MiB of heap.
 - [x] Not taken (2026-12-02). SHACL takes more than 40 times as long, where twice was the limit. Even without the n3
       copy, the renderer would stay over 2.0 GiB: about 2.4 GiB on the import.
+
+## Open: renderer crashes that are not for memory
+
+Recorded 2026-12-03, after the desktop app on Oxigraph 0.5.13 crashed (`crashed, exit code 139`) shortly after the
+client's TriG opened. Not explained yet.
+
+- Not memory: the machine had 37 GB free, and the system stopped nothing. The kernel's log says
+  `segfault at 2 … error 6 in electron`: the renderer's main thread wrote to address 2, inside V8, where it makes a
+  handle for a new string — V8's own data was overwritten.
+- Not new: the kernel's log of that machine has 16 such crashes since 2026-11-17 — Chrome tabs and the desktop app,
+  12 of them in a worker thread (`DedicatedWorker`), where validation runs, the others on the page; two on 2026-12-02
+  before any of this work. The memory kills were apart from them (2026-11-17, 2026-11-26 the desktop app at 3.8 GB,
+  2026-12-01).
+- So Oxigraph 0.5.13 (KD-31 in the kernel) did not end them. Node runs of the rule-budget work on 0.5.11, which crashed
+  in four of nine early on 2026-12-03, crashed in one of 18 later that day: alone on one of the fast cores.
+- Of the 14 crashes the kernel's log gives a CPU for, 10 were on one core, one of the CPU's two fastest; the other fast
+  core had one. The CPU, a 13th-generation Intel Core desktop part, is of the family Intel found degrading under
+  elevated voltage (*Vmin shift instability*); the machine's firmware carries a microcode older than Intel's fix, the
+  system loads a newer one at boot.
+- Two causes are left, not told apart: a fault in V8 running Oxigraph's WebAssembly (only V8 programs crashed, but
+  they are the heaviest the machine runs), or that core. To tell them apart: la-gram run without the two fast cores
+  for a while (`taskset -c 0-3,8-31 npm run electron`); the firmware updated; local crash dumps from the desktop app
+  (Electron's `crashReporter`, never uploaded), for a stack.
+- Scripts, in `.agents/local/`: `stress-core.mjs` (every round's results against the first), `stress-version.mjs` and
+  `stress-oob-ox.mjs` (another Oxigraph build, separate or as the only module), `cpu-check.mjs`.
