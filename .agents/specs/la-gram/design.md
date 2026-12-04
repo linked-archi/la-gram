@@ -1205,7 +1205,11 @@ links to. `findings` is set wherever the canvas's violations are marked (`markVi
 and each run of the model checks), and draws the tree again only while *With findings* is ticked. *Filter
 options* is the explorer's own panel, `position: fixed` beside the tree, level with the filter, under it when the
 window has no room; the conditions are the explorer's state, cleared when the model's IRI changes and by the
-search's `focusFilter(query)`.
+search's `focusFilter(query)`. The box's words reach `_filterQuery`, which the tree is filtered by, once typing
+pauses (Req 10.26, key decision 82): `_onFilterInput` restarts a timer of `FILTER_DELAY_MS` (300 ms) on each key,
+`_applyFilter` takes the words at once on Enter, for an emptied box and for `focusFilter(query)`, and clears what
+was waiting; `disconnectedCallback` clears it too. The input's `.value` is bound without `live()`, so a redraw
+meanwhile — a model event — leaves what is typed in the box.
 
 **Folders** (Req 10.10–10.12; key decisions 13, 14). `readFolders` (`model-queries.ts`)
 reads the model's `arch:Folder`s: a folder's name is its `schema:name`, else its
@@ -2477,7 +2481,25 @@ derivation the model does not state), the canvas opens a menu at the target —
 *Use the existing ‹type›* or *Use “‹name›”*, one per such relationship, and *New
 ‹type›* — and nothing is drawn now. Using one draws it (`drawExistingRelationship`,
 undoable); *New* connects again with `RDF_REUSE_ANSWERED_HINT`, which creates as
-before; Esc leaves nothing.
+before; Esc leaves nothing. The question is `DiagramCanvas.askReuse`, what it
+offers `reusable`; both serve the check (`reuseCheck`) and a type picked in the
+menu a connect's drawing opened (`applyRelationshipTypeChoice` →
+`offerReuseOfPick`, key decision 81).
+
+**Drawing what is placed from the tree** (Req 10.28; key decision 80). The tree's
+gestures flag the shape they place (`askToDraw`: `startPlaceExisting`,
+`placeExisting`, `startCreateReference`, `placeReference`, from `mount-ui.ts`'s
+`onExplorerDrag` and its *Add to current view* and *Reference in the open view*).
+At `shape.create.postExecute`, a first placement so flagged, with a host to ask
+(`confirmDrawRelationships`), does not draw: `relationshipsToDraw` lists what
+`drawRelationshipsOf` would draw — the concept's relationships whose other end is
+drawn, then those ending on them, no derivation, none drawn already, none with the
+element it was dropped inside — and `commandStack.changed` asks once the command
+is done (`askToDraw`, the placement's step read then). The host's question is
+`mount-ui.ts`'s `confirmDrawRelationships`, `dialogs.confirm` with a `cancelLabel`.
+Yes draws what is still to draw inside `IN_ONE_STEP_COMMAND` (`undo-steps.ts`),
+joined to the placement's step; the nesting offer (`offerNesting`) follows the
+answer.
 
 ### An element placed more than once
 
@@ -2696,6 +2718,31 @@ A change is an `appearance-change` event; `mount-ui` writes it to every one
 selected inside one `recordChange`, so it is one undo step, and re-reads the
 selection's look — as it does after any model change (undo, redo, a
 collaborator).
+
+**Named styles and an element's own look** (Req 3.38–3.41; key design decisions 83–86). A style's
+`basedOn` is one more `Appearance` value (the kernel's `STYLE_KEYS`), so `setAppearance`, *Duplicate view*,
+paste and the format painter carry it. A node's or link's info brings `basedOnLooks` and `basedOnContextLooks`
+— what the styles it is based on give, for every presentation and for each — and the canvas's `lookFor` and
+`figureFor` are the kernel's `drawnLook` for the presentation chosen: what `appearanceToDraw`, `restyle` and the
+figures draw, over the notation as before. `DrawnLook` keeps what its styles are based on — `base`, for every
+presentation; `baseInContext` and `contextBase`, as drawn for the one chosen (the kernel's `baseLook`) — so
+`selectedAppearance` gives the defaults the fields fall back to and the Style row's `StyleChoices` (`basedOn`,
+`mixed`, the one concept drawn, the look shown); `mount-ui`'s `selectedLook` adds the model's style sets
+(`styleSetsOf`, each style with its looks per presentation), the element's name and saved look (`savedLookOf`,
+`contextLooksOf`) and how many styles are based on the one shown (`stylesBasedOn`). The row's buttons send
+`style-action` (`save`, `detach`, `save-own`, `manage`), which `onStyleAction` carries out after its dialogs as
+one `changeProperties` step; *Detach* rewrites each selected with the kernel's `detachedLooks`, so its styles for
+each presentation keep what the base gave there. `manage` opens *File › Settings… › Styles*
+(`openStyleSettings`): a settings section whose one field is `custom` (`dialogs.ts`), a `style-sets-editor` made
+when the dialog opens, its value the sets as edited (the kernel's `StyleSetEdit[]`, in JSON); the section's
+`apply` writes them with `styleSetsEditChange` as one `changeProperties` step, nothing when nothing changed.
+The editor and the element's own look at the foot of the Appearance tab draw a look's fields with
+`look-fields.ts` (`renderLookFields`, the Appearance tab's own, and `renderLookPreview` for the cells, with
+`lookFieldStyles`); the own look sends `concept-look-change` (`conceptStyleChange`, `removeConceptLookChange`
+for a presentation, `deleteConceptLookChange` for the whole, after asking), its fields falling back to the
+type's notation (`notationLookOf`, the canvas's). Then `lookChanged` redraws every canvas (`refreshLabels`,
+which restyles from fresh nodes) and reloads the panel. The ArchiMate exporter writes `drawnLook` for no
+presentation, a line without a fill.
 
 **Label expressions (the Label tab).** `model-manager/label-expression.ts`
 parses an expression (`parseLabelExpression`: lines of text and placeholders —
@@ -4775,6 +4822,99 @@ dialog; the modules' section).
     - **Why 200 000.** The maintainer's choice, on 2026-12-03, between the models measured: one of 100 000 triples
       opens validated at about 1.2 GB; the client's of 365 000 and 527 000 took 15–16 s to validate in the worker,
       and validation doubled the renderer's peak. Decision confirmed on 2026-12-03.
+79. **Duplicate in the tree copies what an element says of itself** (Req 10.27; 2026-12-04). `elementCopyQuads`
+    (`ui/element-duplicate.ts`) reads the element's own statements and keeps its types, its names with " (copy)"
+    after them, its definitions, its properties and links; a part named under it (DD-41's layout, `{element}/…` or
+    `{element}-…`, and no concept of the model: no `arch:inModel`) is copied as the copy's — a custom property's
+    pair named by `customPropertyIri` for the copy, as its digest covers its owner; any other the same name under
+    the copy, which is DD-41's for a name or a picture of a presentation, their keys not covering the owner. It
+    leaves out what places, files, relates or identifies the original: `arch:inModel` (`createElement` writes the
+    copy's), `arch:inView`, `dcterms:isPartOf` (the copy is filed with the kernel's `moveToFolder`, so either way a
+    converter files a member), the stamps and PROV, the relationship statements (the tests the kernel's clipboard
+    keeps to itself, and a predicate declared the inverse of a type's form), and `dcterms:identifier`,
+    `schema:identifier`, `owl:sameAs`, `schema:sameAs`. `mount-ui.ts`'s `duplicateElement` makes, says and files
+    it in one recorded change, as `newElement` does.
+    - **Not the clipboard's copy** (decision 19), which keeps names and definitions only: a copy pasted may be in
+      another model, a thing that happens to look the same. *Duplicate* in the tree is asked for in the model, to
+      make another like it — a second server, application or team of an as-is model — and what it says of itself
+      is what makes it worth duplicating, as Archi's *Duplicate* copies an element's properties. What identifies
+      the original stays the original's.
+    - **In la-gram.** The kernel has `duplicateView`, and no element duplicate; one beside `copyConcepts`, sharing
+      the clipboard's relationship tests, would need a kernel release, and is recorded under *Queued next*.
+    - Decision taken on 2026-12-04, for the maintainer to confirm.
+80. **Placing from the tree asks after the placement, and the lines join its step** (Req 10.28; 2026-12-04).
+    diagram-js executes a drop's `shape.create` at once, and a question cannot hold a command, so the placement is
+    made first and the question asked once its command is done (the design's *Drawing what is placed from the
+    tree*). The lines then drawn are one command, `IN_ONE_STEP_COMMAND`, whose `preExecute` nests each line's
+    `connection.create`, joined to the placement's step by `joinLastStep`, as Req 4.2's type pick is: one undo
+    takes both back, redo replays both and asks nothing (redo runs no `postExecute`). Asked before the drop
+    instead — `create.end` held — la-gram would make diagram-js's create again after an await, its position, its
+    parent and its hints. Flagged by the tree's gestures: the canvas's own placement, *Existing relationships*,
+    and a canvas with no host to ask (an embedded diagram, tests) draw in the placement's command, as before.
+    Relationships with the element the drop is inside are left out of the question: the nesting shows them
+    (`showByNesting`), and a line drawn after it settled would cross into its container. Decision taken on
+    2026-12-04, for the maintainer to confirm.
+81. **A type picked for a line just drawn asks as a line drawn of that type** (Req 4.20, 4.2; 2026-12-04). The
+    relationship-type menu a connect's drawing opens retyped the line (`changeRelationshipType`), and a retype
+    never asked: the pad's *Connect* draws the best-ranked type, so the question came only when that was the
+    type the model had. A pick there, while the drawing is the last step, now asks (`offerReuseOfPick`):
+    *Use the existing* takes the drawing back with the stack's own undo — the line and the relationship it made,
+    exactly — and draws the existing relationship between the same placements, one step of its own; *New*
+    retypes in the drawing's step. Esc keeps the line. Not the menu's candidates checked at connect time
+    (`RdfReuseCheck` given them): that would ask before anything was picked. Decision taken on 2026-12-04, for the
+    maintainer to confirm.
+82. **The tree's filter waits 0.3 s for typing to pause, whatever the model** (Req 10.26; 2026-12-04). The tree is
+    not virtualized: each letter of a word filtered a large model's tree and drew every row it kept, unfolded,
+    before the next letter could be typed. A fixed pause, not one that grows with the model, is one behaviour to
+    learn and to test; 0.3 s is past most typists' gaps within a word, and Enter, an emptied box and the words set
+    from outside apply at once. Decision taken on 2026-12-04, for the maintainer to confirm.
+83. **A shared look is a named style a diagram element's style is based on, complete for each presentation; the
+    canvas draws what it is based on** (Req 3.38–3.41; linked-archi-meta's DD-47, the kernel's KD-33; 2026-12-04). A
+    named style is a style of a style set the model uses, with a look for every presentation and, where an audience
+    sees it otherwise, one for that presentation — another style of the set based on it — so each presentation has a
+    complete set. A diagram element takes it with `arch-vis:basedOn` on its own style, for every presentation or for
+    one: the style's values where its own sets none — for a presentation, its look there first — followed as the
+    style changes. The canvas draws `drawnLook(node, context)` — the kernel's: the style for the presentation, then
+    what it is based on, for that presentation then for every one; the style for every presentation, then what it is
+    based on, the same way — over the notation, as it drew the two own styles before; the node's info brings what it
+    is based on, and the view's cache is read again at any `arch-vis` write, so a change to a style redraws every
+    diagram element based on it. The Appearance tab shows what its fields fall back to, the style based on included.
+    Rejected: copying a standard's values onto each diagram element — a change to the standard would reach none; a
+    style set for each presentation, which would repeat every style and have a diagram element name one per audience;
+    and a look kept per browser. Decision confirmed by the maintainer on 2026-12-04 (linked, not copied; a complete
+    style for each presentation).
+84. **An element's own look is a style of its own, offered, never drawn by itself** (Req 3.40; 2026-12-04). The
+    maintainer's case: a booking system, an application component drawn blue, keeps a colour of its own; dragged into
+    a view it is still blue, and a placement is given that colour when asked. So its looks — for every presentation
+    and for each — are one style, *‹name›’s look*, which a placement takes by basing its style on it (the Style row);
+    for a presentation, its look there first. A look for one presentation was first drawn wherever the element was
+    shown in it, as names and pictures for an audience are; two rules for one look read as one, so it follows the
+    style's. It sits at the foot of the Appearance tab, under the placement's look, as *Pictures by presentation* sits
+    at the foot of the Image tab: a look is set where looks are set, not among the element's information, and with
+    the Appearance tab's own fields, as a named style's are in Settings. The tree's selection has the tab too, with
+    the fold alone (`_hasConceptLooks`). A look for a presentation comes with the look for every presentation, which
+    a placement is based on, saying nothing until given values. Confirmed by the maintainer on 2026-12-04 (offered,
+    not drawn; in the Appearance tab; the same style as a named one).
+85. **Detached rather than dangling, in every presentation** (Req 3.39, 3.41; 2026-12-04). Deleting a named style,
+    the look of an element as a whole, or a set rewrites each diagram element based on it with what it gave, then
+    drops `basedOn` (the kernel's `detachAllChange` and `detachedLooks`): for a presentation, the base's look there
+    goes to the element's style for that presentation, made where it has none, under what is drawn before it there.
+    What is drawn does not change, for any audience, and no style is based on one that is gone; several deleted
+    together in Settings are detached together. *Detach* in the Style row does the same for the selected. A paste
+    keeps `basedOn` only where the target model uses the set, or the concept drawn has that look, and writes what it
+    gives in otherwise; the format painter likewise (`mayBaseOn`). A set is its styles: deleting its last style
+    deletes it. Decision taken on 2026-12-04, for the maintainer to confirm.
+86. **The model's styles are managed in File › Settings… › Styles; the Style row saves and links there**
+    (Req 3.39; 2026-12-04). Asked for by the maintainer after the first version, which had *Update*, *Rename…* and
+    *Delete…* in the Style row: a style is the model's, shared by every view, and a complete set for each
+    presentation is a grid — styles by presentations — too wide for the row, and edited as a whole, with *Cancel*.
+    The row keeps what is done to the selection — pick, × , *Save as style…*, *Detach*, *Save as ‹name›’s look* — and
+    *Manage styles…*, which opens the tab at the style based on. Settings is otherwise kept on the machine, so the tab
+    and the dialog say the styles are the open model's, saved with it; *Apply* writes them as one undoable step.
+    Model settings was the other place: its fields are the model's name and namespace, and a grid would have made it
+    a different dialog. The Settings dialog takes the editor as a `custom` field, its value a string as a text
+    field's is, so the scripted dialogs of the tests answer it the same way. Decision taken on 2026-12-04, as the
+    maintainer asked.
 
 ## Running
 

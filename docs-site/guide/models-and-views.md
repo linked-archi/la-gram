@@ -248,5 +248,14 @@ is one step to undo there, which brings it back with its references and its rela
 2. Choose *Delete view* to confirm. "Customer" and "Shop team" are still under *Elements*.
 3. Press ++ctrl+z++ (++cmd+z++ on a Mac): "Who is who" is back, as the diagram is still open.
 
-*Duplicate view* (*Duplicate* in the model tree) makes a copy of a view, with the same elements placed
-the same way, and opens it.
+## Duplicate a view {#duplicate-view}
+
+*Duplicate view*, in the canvas's right-click menu, and *Duplicate* in the model tree make a copy of a
+view: *How the shop serves its customers (copy)*, with the same elements and relationships placed the same
+way, with their looks — given the same [styles](appearance.md#styles), which they go on following. The copy is
+in the [folder](model-tree.md#folders) the view is in — in none when it is in none — and is opened and shown in
+the model tree.
+
+1. Right-click "How the shop serves its customers" in the model tree, and choose *Duplicate*.
+2. "How the shop serves its customers (copy)" opens, drawn as the view is, and its row is selected in the
+   tree, under *Views*.

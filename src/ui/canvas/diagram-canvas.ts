@@ -159,7 +159,20 @@ import {
 import { MOVE_LINK_LABEL_COMMAND, rdfLinkLabelModule, type LabelledLine, type LinkLabelWriter } from './rdf-link-label.js';
 import { RdfRuleProvider, rdfRulesModule, type RelationshipRefusal, type RdfConnectionAttrs } from './rdf-rule-provider.js';
 import { humanize } from '@linked.archi/kernel/model-manager/vocabulary.js';
-import { sameAppearance, type Appearance, type AppearanceKey, type LabelAnchor } from '@linked.archi/kernel/model-manager/appearance.js';
+import {
+  appearanceOrNone,
+  baseLook,
+  detachedLook,
+  drawnLook,
+  lookValues,
+  sameAppearance,
+  type Appearance,
+  type AppearanceKey,
+  type LabelAnchor,
+  type LookSources,
+} from '@linked.archi/kernel/model-manager/appearance.js';
+import { mayBaseOn } from '@linked.archi/kernel/model-manager/style-sets.js';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked.archi/kernel/model-manager/label-expression.js';
 import { assetUrl } from '../../bundled-assets.js';
 import { iconHref, shapeGeometry, shapePath } from './notation-shapes.js';
@@ -178,6 +191,7 @@ import {
   type ImageChoices,
   type ImageScope,
   type LabelChoices,
+  type StyleChoices,
 } from '../appearance-selection.js';
 import { isRenamable, rdfLabelEditingModule, type LabelWriter } from './rdf-label-editing.js';
 import { conceptIriOf, isViewReference, viewClassOf } from './view-reference.js';
@@ -228,7 +242,7 @@ import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-man
 
 /** `arch-vis:zOrder` (core-vis 0.10): a node's drawing order. */
 const Z_ORDER = NAMESPACES['arch-vis'] + 'zOrder';
-import { joinLastStep, lastStepId } from './undo-steps.js';
+import { IN_ONE_STEP_COMMAND, InOneStepHandler, joinLastStep, lastStepId } from './undo-steps.js';
 import { CanvasArrange, type ArrangeAvailability, type ArrangeShape, type FittedToText, type ShapedLines } from './canvas-arrange.js';
 import { FIT_TO_TEXT_ACTIONS, type FitToTextAction } from './fit-to-text-actions.js';
 import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
@@ -344,6 +358,12 @@ export interface DiagramCanvasOptions {
    */
   confirmRetypeElement?: (request: RetypeElementRequest) => boolean | Promise<boolean>;
   /**
+   * Asked once an element placed from the model tree — or a reference to a view made from it — is placed, when
+   * it has relationships to what the view shows: whether to draw them all (`true`) or none (Req 10.28). Absent,
+   * they are drawn.
+   */
+  confirmDrawRelationships?: (question: DrawRelationshipsQuestion) => Promise<boolean>;
+  /**
    * The right-click menu's actions that belong to the rest of the app: show
    * the concept's properties, reveal it in the model tree, show its relationship
    * graph, ask the questions about it, copy its IRI.
@@ -415,6 +435,14 @@ interface DrawnLook {
   own: Appearance;
   defaults: Appearance;
   contextOwn?: Appearance;
+  /** The look its style for every presentation is based on (core-vis 0.11: a named style, its element's own look), for every presentation. */
+  base?: Appearance;
+  /** That style as drawn for the presentation chosen: its look for it over its look for every presentation. */
+  baseInContext?: Appearance;
+  /** The look its style for the presentation chosen is based on, as drawn there. */
+  contextBase?: Appearance;
+  /** What it draws: an element, a relationship, a reference's view — none for a figure, or a line from a note. */
+  concept?: string;
 }
 
 export interface ConceptDescription {
@@ -435,6 +463,14 @@ export interface ConceptDescription {
   derivationRule?: string;
   /** How many concepts may be at each end of a relationship, as the model writes it (core 0.8.0). */
   multiplicity?: { source?: string; target?: string };
+}
+
+/** What {@link DiagramCanvasOptions.confirmDrawRelationships} is asked about (Req 10.28). */
+export interface DrawRelationshipsQuestion {
+  /** The element placed — or the view a reference opens. */
+  iri: string;
+  /** Its relationships to what the view shows, then those ending on them, in the order they would be drawn. */
+  relationships: readonly RelationshipInfo[];
 }
 
 /** What {@link DiagramCanvasOptions.confirmDeleteFromModel} is asked about. */
@@ -708,6 +744,9 @@ export class DiagramCanvas {
   private describeElement?: (iri: string) => ConceptDescription | undefined;
   private confirmDeleteFromModel?: (request: DeleteFromModelRequest) => boolean | Promise<boolean>;
   private confirmRetypeElement?: (request: RetypeElementRequest) => boolean | Promise<boolean>;
+  private confirmDrawRelationships?: (question: DrawRelationshipsQuestion) => Promise<boolean>;
+  /** A placement from the tree whose relationships are to be asked about once its command is done (Req 10.28). */
+  private drawQuestion: { shape: DjsShape; relationships: RelationshipInfo[] } | undefined;
   private onContextAction?: (action: CanvasContextAction, iri: string) => void;
   private onSearchUpdated?: (state: CanvasSearchState) => void;
   private canMoveToFolder?: () => boolean;
@@ -836,6 +875,7 @@ export class DiagramCanvas {
     this.describeElement = options.describeElement;
     this.confirmDeleteFromModel = options.confirmDeleteFromModel;
     this.confirmRetypeElement = options.confirmRetypeElement;
+    this.confirmDrawRelationships = options.confirmDrawRelationships;
     this.onContextAction = options.onContextAction;
     this.onSearchUpdated = options.onSearchUpdated;
     this.canMoveToFolder = options.canMoveToFolder;
@@ -1922,29 +1962,32 @@ export class DiagramCanvas {
     return { selected: moving.size, changed: changes.size };
   }
 
-  /**
-   * How a placement looks in the presentation context chosen: its style for
-   * every context, laid over value by value by its style for that context
-   * (core-vis 0.7) — `undefined` when it sets nothing.
-   */
   /** Its own look for the presentation chosen alone — `undefined` with none chosen, or none of its own for it. */
   private contextLookOf(info: Pick<NodeInfo, 'contextAppearances'>): Appearance | undefined {
     const context = this.notationStyles.activePresentationContext;
     return context ? info.contextAppearances?.[context] : undefined;
   }
 
-  /** A figure as it is drawn for the presentation chosen: its look for every one, the chosen one's laid over it. */
-  private figureFor(node: Pick<NodeInfo, 'figure' | 'contextAppearances'>): FigureInfo | undefined {
-    const context = this.notationStyles.activePresentationContext;
-    const forContext = context ? node.contextAppearances?.[context] : undefined;
-    return node.figure && forContext ? { ...node.figure, ...forContext } : node.figure;
+  /**
+   * A figure as it is drawn for the presentation chosen: what it is — its kind, shape, view and text — and its look
+   * there, as {@link lookFor} has it: its style for every presentation, based on what it is based on, under its style
+   * for the one chosen. Never the style it is based on: what it names is in the look already.
+   */
+  private figureFor(node: Pick<NodeInfo, 'figure' | 'contextAppearances' | 'basedOnLooks' | 'basedOnContextLooks'>): FigureInfo | undefined {
+    if (!node.figure) return undefined;
+    const { kind, view, text } = node.figure;
+    const look = drawnLook({ ...node, appearance: node.figure }, this.notationStyles.activePresentationContext);
+    return { kind, ...(view ? { view } : {}), ...(text !== undefined ? { text } : {}), ...(look ?? {}) };
   }
 
-  private lookFor(node: Pick<NodeInfo, 'appearance' | 'contextAppearances'>): Appearance | undefined {
-    const context = this.notationStyles.activePresentationContext;
-    const forContext = context ? node.contextAppearances?.[context] : undefined;
-    if (!forContext) return node.appearance;
-    return { ...(node.appearance ?? {}), ...forContext };
+  /**
+   * How a placement or a line is drawn for the presentation context chosen, over its notation — value by value, the
+   * first that says it (core-vis 0.11, `drawnLook`): its style for that presentation, then the style that one is based
+   * on; its style for every presentation, then the style that one is based on; its element's own look for that
+   * presentation. `undefined` when nothing sets a value.
+   */
+  private lookFor(node: LookSources): Appearance | undefined {
+    return drawnLook(node, this.notationStyles.activePresentationContext);
   }
 
   /** Where label expressions read what they show: the model, its prefixes, names. Set by the workbench. */
@@ -2152,28 +2195,32 @@ export class DiagramCanvas {
   /**
    * Start dragging an element that exists in the model onto the open view — the
    * model tree's gesture. Dropping creates a placement (a node), not a new
-   * element, and draws the element's relationships to anything already placed.
-   * An element already in the view is selected instead. `keepSelection`: see
+   * element, and draws the element's relationships to anything already placed —
+   * with `askToDraw`, once asked (Req 10.28). Dragged in again, an element
+   * already here is placed once more. `keepSelection`: see
    * {@link startCreateKeeping}.
    */
-  startPlaceExisting(iri: string, event: unknown, options: { keepSelection?: boolean } = {}): void {
+  startPlaceExisting(iri: string, event: unknown, options: { keepSelection?: boolean; askToDraw?: boolean } = {}): void {
     const services = this.services();
     if (!services || !event || !this.viewIri) return;
-    // Dragged in again, an element already here is placed once more.
     const shape = this.buildExistingShape(iri);
+    if (shape && options.askToDraw) shape.businessObject!.askToDraw = true;
     if (shape) this.startCreateKeeping(services, event, shape, options.keepSelection === true);
   }
 
   /**
    * Place an element that exists in the model at a position (or at the centre of
-   * the visible area), undoably. The "Add to current view" of the model tree.
+   * the visible area), undoably — the "Add to current view" of the model tree —
+   * its relationships to what is placed drawn, with `askToDraw` once asked
+   * (Req 10.28). An element already in the view is selected instead.
    */
-  placeExisting(iri: string, position?: { x: number; y: number }): boolean {
+  placeExisting(iri: string, position?: { x: number; y: number }, options: { askToDraw?: boolean } = {}): boolean {
     const services = this.services();
     if (!services || !this.viewIri) return false;
     if (this.reveal(iri)) return true;
     const shape = this.buildExistingShape(iri);
     if (!shape) return false;
+    if (options.askToDraw) shape.businessObject!.askToDraw = true;
     const viewbox = services.canvas.viewbox() as { x: number; y: number; width?: number; height?: number };
     const at = position ?? {
       x: Math.round(viewbox.x + (viewbox.width ?? 800) / 2),
@@ -2499,9 +2546,17 @@ export class DiagramCanvas {
     const inScope: 'context' | 'every' = !context ? 'every' : (scope ?? (hasContextLook || !hasEveryLook ? 'context' : 'every'));
     // In the scope of one presentation: its own values; what it is drawn with otherwise, its look for every one.
     const ownOf = (d: DrawnLook): Appearance => (inScope === 'context' ? (d.contextOwn ?? {}) : d.own);
-    const defaultsOf = (d: DrawnLook): Appearance => (inScope === 'context' ? { ...d.defaults, ...d.own } : d.defaults);
+    // What it is drawn with where its style in the scope sets nothing (core-vis 0.11's order): for every presentation,
+    // the style it is based on over its notation's; for the one chosen, the style that one is based on — its look there
+    // first — its look for every presentation, then the style that is based on, the same way — over its notation's.
+    const defaultsOf = (d: DrawnLook): Appearance =>
+      inScope === 'context'
+        ? { ...d.defaults, ...lookValues(d.baseInContext), ...lookValues(d.own), ...lookValues(d.contextBase) }
+        : { ...d.defaults, ...lookValues(d.base) };
     const firstNode = first.target.kind === 'element' ? this.viewManager.getNode(viewIri, first.target.iri) : undefined;
-    const figure = this.figureChoices(selected, { ...first.own, ...(first.contextOwn ?? {}) }, first.defaults, inScope === 'context' ? first.own : undefined);
+    // Its previews in the colours it is drawn with: its own, else what its styles are based on, else its notation's.
+    const drawnDefaults = { ...first.defaults, ...lookValues(first.baseInContext), ...lookValues(first.contextBase) };
+    const figure = this.figureChoices(selected, { ...first.own, ...(first.contextOwn ?? {}) }, drawnDefaults, inScope === 'context' ? first.own : undefined);
     // A picture for elements and figures — every one selected — not for a line.
     const elements = described.every((d) => d.target.kind === 'element');
     // What a style says of the picture: its own icon — drawn as the figure in icon mode, as the badge in box mode
@@ -2544,12 +2599,24 @@ export class DiagramCanvas {
     // What each is drawn with: its own value, else its default — the first one's is not the others'.
     const shown = (d: DrawnLook, key: AppearanceKey) => ownOf(d)[key] ?? defaultsOf(d)[key];
     const mixed = fields.filter((key) => described.some((d) => shown(d, key) !== shown(first, key)));
+    // The Style row (core-vis 0.11): what the first one's style in the scope is based on, whether the others' differ,
+    // the one concept they all draw, and the look shown there — of the tab's fields, its own values over its base's.
+    const basedOn = (d: DrawnLook) => ownOf(d).basedOn;
+    const concepts = new Set(described.map((d) => d.concept ?? ''));
+    const inScopeLook = { ...lookValues(inScope === 'context' ? first.contextBase : first.base), ...lookValues(ownOf(first)) };
+    const style: StyleChoices = {
+      ...(basedOn(first) ? { basedOn: basedOn(first) } : {}),
+      ...(described.some((d) => basedOn(d) !== basedOn(first)) ? { mixed: true } : {}),
+      ...(concepts.size === 1 && first.concept ? { concept: first.concept } : {}),
+      look: Object.fromEntries(fields.filter((key) => inScopeLook[key] !== undefined).map((key) => [key, inScopeLook[key]])) as Appearance,
+    };
     return {
       targets: described.map((d) => d.target),
       own: ownOf(first),
       defaults: defaultsOf(first),
       fields,
       scope: inScope,
+      style,
       ...(context && this.notationStyles.activePresentationContextLabel ? { contextLabel: this.notationStyles.activePresentationContextLabel } : {}),
       ...(mixed.length > 0 ? { mixed } : {}),
       ...(figure ? { figure } : {}),
@@ -2675,18 +2742,22 @@ export class DiagramCanvas {
       if (!node) return undefined;
       const contextOwn = this.contextLookOf(node);
       if (node.figure) {
+        const own = appearanceOfFigure(node.figure);
         return {
           target: { iri: node.nodeIri, kind: node.figure.kind },
-          own: appearanceOfFigure(node.figure),
+          own,
           defaults: figureDefaults(node.figure.kind),
           ...(contextOwn ? { contextOwn } : {}),
+          ...this.inheritedOf(node, own, contextOwn, node.figure.kind === 'reference' ? node.figure.view : undefined),
         };
       }
+      const own = node.appearance ?? {};
       return {
         target: { iri: node.nodeIri, kind: 'element' },
-        own: node.appearance ?? {},
+        own,
         defaults: elementDefaults(this.notationStyles.styleFor(businessObject.typeIri)),
         ...(contextOwn ? { contextOwn } : {}),
+        ...this.inheritedOf(node, own, contextOwn, node.elementIri),
       };
     }
     if (businessObject.kind === 'relationship' || businessObject.kind === 'connector') {
@@ -2696,10 +2767,12 @@ export class DiagramCanvas {
       if (!link) return undefined;
       const connector = businessObject.kind === 'connector';
       const contextOwn = this.contextLookOf(link);
+      const own = link.appearance ?? {};
       return {
         target: { iri: link.linkIri, kind: connector ? 'connector' : 'relationship' },
-        own: link.appearance ?? {},
+        own,
         ...(contextOwn ? { contextOwn } : {}),
+        ...this.inheritedOf(link, own, contextOwn, connector ? undefined : link.relationshipIri),
         defaults: lineDefaults(
           connector
             ? { lineColor: CONNECTOR_STYLE.lineColor, lineStyle: 'DashedLine', sourceDecor: 'NoDecoration', targetDecor: 'NoDecoration' }
@@ -2708,6 +2781,29 @@ export class DiagramCanvas {
       };
     }
     return undefined;
+  }
+
+  /**
+   * What one thing drawn takes from elsewhere (core-vis 0.11), for the Appearance tab's defaults and its Style row:
+   * the looks its styles for every presentation and for the one chosen are based on — for the one chosen, the based-on
+   * style's look for it first (`baseLook`) — and the concept it draws.
+   */
+  private inheritedOf(
+    info: Pick<NodeInfo, 'basedOnLooks' | 'basedOnContextLooks'>,
+    own: Appearance,
+    contextOwn: Appearance | undefined,
+    concept: string | undefined,
+  ): Pick<DrawnLook, 'base' | 'baseInContext' | 'contextBase' | 'concept'> {
+    const context = this.notationStyles.activePresentationContext;
+    const base = own.basedOn ? appearanceOrNone(baseLook(info, own.basedOn)) : undefined;
+    const baseInContext = own.basedOn ? appearanceOrNone(baseLook(info, own.basedOn, context)) : undefined;
+    const contextBase = contextOwn?.basedOn ? appearanceOrNone(baseLook(info, contextOwn.basedOn, context)) : undefined;
+    return {
+      ...(base ? { base } : {}),
+      ...(baseInContext ? { baseInContext } : {}),
+      ...(contextBase ? { contextBase } : {}),
+      ...(concept ? { concept } : {}),
+    };
   }
 
   /**
@@ -2721,6 +2817,15 @@ export class DiagramCanvas {
     const services = this.services();
     if (!services) return;
     for (const element of [...this.shapes(), ...this.connections()]) services.eventBus.fire('element.changed', { element });
+  }
+
+  /**
+   * How a type is drawn where nothing of its own says otherwise: an element type's look in the notation — for the
+   * presentation chosen — or a relationship type's line, over la-gram's; what a concept's own look shows where it sets
+   * nothing (the property panel's).
+   */
+  notationLookOf(typeIri: string | undefined, kind: 'element' | 'relationship'): Appearance {
+    return kind === 'relationship' ? lineDefaults(this.notationStyles.relationshipStyleFor(typeIri)) : elementDefaults(this.notationStyles.styleFor(typeIri));
   }
 
   /** Whether the canvas draws the notation alone. */
@@ -2793,10 +2898,12 @@ export class DiagramCanvas {
    * dragged over it, and said why when let go there. `keepSelection`: see
    * {@link startCreateKeeping}.
    */
-  startCreateReference(viewIri: string, event: unknown, options: { keepSelection?: boolean } = {}): void {
+  startCreateReference(viewIri: string, event: unknown, options: { keepSelection?: boolean; askToDraw?: boolean } = {}): void {
     const services = this.services();
     const shape = this.referenceShape(viewIri);
     if (!services || !shape || !event) return;
+    // The view's relationships to what the diagram shows, asked about as an element's are (VC-4, Req 10.28).
+    if (options.askToDraw) shape.businessObject!.askToDraw = true;
     this.startCreateKeeping(services, event, shape, options.keepSelection === true);
   }
 
@@ -2821,10 +2928,11 @@ export class DiagramCanvas {
    * as one undoable step — the model tree's *Reference in the open view*, as
    * {@link placeExisting} places an element. False for the open view itself.
    */
-  placeReference(viewIri: string): boolean {
+  placeReference(viewIri: string, options: { askToDraw?: boolean } = {}): boolean {
     const services = this.services();
     const shape = viewIri === this.viewIri ? undefined : this.referenceShape(viewIri);
     if (!services || !shape) return false;
+    if (options.askToDraw) shape.businessObject!.askToDraw = true;
     const viewbox = services.canvas.viewbox() as { x: number; y: number; width?: number; height?: number };
     const at = {
       x: Math.round(viewbox.x + (viewbox.width ?? 800) / 2),
@@ -4341,10 +4449,49 @@ export class DiagramCanvas {
    */
   private applyRelationshipTypeChoice(connectionId: string, typeIri: string): void {
     const drawn = this.drawnAwaitingType?.connectionId === connectionId ? this.drawnAwaitingType : undefined;
-    const changed = this.changeRelationshipType(connectionId, typeIri);
     // Picked from the menu the drawing opened: one undo takes the line away, not the type first (Req 4.2).
-    if (changed && drawn) joinLastStep(this.services()?.commandStack, drawn.stepId);
+    const retype = (): void => {
+      const changed = this.changeRelationshipType(connectionId, typeIri);
+      if (changed && drawn) joinLastStep(this.services()?.commandStack, drawn.stepId);
+    };
+    if (drawn && this.offerReuseOfPick(connectionId, typeIri, drawn.stepId, retype)) {
+      this.services()?.popupMenu.close();
+      return;
+    }
+    retype();
     this.services()?.popupMenu.close();
+  }
+
+  /**
+   * A type picked in the menu a line's drawing opened (Req 4.2) that the model already relates the two by, in that
+   * direction, not drawn between them here: asked about as a line drawn of that type is (Req 4.20). The existing
+   * one takes the place of the line drawn — the drawing undone, the existing relationship drawn between the same
+   * placements, one step — or the line is retyped, a new one, in the drawing's step (`retype`). Esc keeps the line
+   * as it was drawn. False, asking nothing, for the type the line has, or when the drawing is no longer the last step.
+   */
+  private offerReuseOfPick(connectionId: string, typeIri: string, stepId: number, retype: () => void): boolean {
+    const services = this.services();
+    const line = services?.elementRegistry.get(connectionId);
+    const source = line?.source as DjsShape | undefined;
+    const target = line?.target as DjsShape | undefined;
+    if (!services || !line || !source || !target || line.businessObject?.typeIri === typeIri) return false;
+    if (lastStepId(services.commandStack) !== stepId) return false;
+    return this.askReuse(
+      source,
+      target,
+      typeIri,
+      {
+        useExisting: (iri) => {
+          const stack = this.services()?.commandStack as { undo(): void } | undefined;
+          // Still the drawing to take back: then the existing one, between the same two placements.
+          if (!stack || lastStepId(stack) !== stepId) return;
+          stack.undo();
+          this.drawExistingRelationship(iri, { source, target });
+        },
+        createNew: retype,
+      },
+      line.businessObject?.iri,
+    );
   }
 
   /** Resolve a diagram-js service, or `undefined` once destroyed. */
@@ -4575,57 +4722,84 @@ export class DiagramCanvas {
    * statements.
    */
   private reuseCheck(): RdfReuseCheck {
-    return ({ source, target, typeIri, createNew }) => {
-      const services = this.services();
-      // The concepts at the ends — a reference's view (VC-DD-1).
-      const sourceIri = conceptIriOf(source);
-      const targetIri = conceptIriOf(target);
-      if (!services || !this.viewIri || !sourceIri || !targetIri) return false;
-      const existing = this.relationshipsBetween(sourceIri, targetIri).filter(
-        (r) =>
-          r.classIri === typeIri &&
-          r.sourceIri === sourceIri &&
-          r.targetIri === targetIri &&
-          // Drawn in this view, but not between these placements: drawn again here.
-          !this.lineBetween(r.iri, source as DjsShape, target as DjsShape) &&
-          !this.describeElement?.(r.iri)?.derivation,
-      );
-      if (existing.length === 0) return false;
-      const typeLabel = this.paletteDefinition.relationshipTypes.find((t) => t.iri === typeIri)?.label ?? localName(typeIri);
-      const close = () => {
-        this.reuseMenuProvider.pending = undefined;
-        this.services()?.popupMenu.close();
-      };
-      this.reuseMenuProvider.pending = {
-        typeIri,
-        typeLabel,
-        sourceLabel: source.businessObject?.label ?? localName(sourceIri),
-        targetLabel: target.businessObject?.label ?? localName(targetIri),
-        existing: existing.map((r) => {
-          const name = this.relationshipNameOf(r.iri).label;
-          return { iri: r.iri, ...(name ? { name } : {}) };
-        }),
-        useExisting: (iri) => {
-          close();
-          // Between the placements the line was drawn between.
-          this.drawExistingRelationship(iri, { source: source as DjsShape, target: target as DjsShape });
-        },
-        createNew: () => {
-          close();
-          createNew();
-        },
-      };
-      const shape = target as DjsShape;
-      queueMicrotask(() => {
-        if (!this.reuseMenuProvider.pending) return;
-        const box = shape ? services.elementRegistry.getGraphics(shape)?.getBoundingClientRect?.() : undefined;
-        services.popupMenu.open(shape ?? {}, REUSE_MENU_ID, box ? { x: box.left, y: box.bottom + 4 } : { x: 0, y: 0 }, {
-          title: 'The model already has this relationship',
-          width: 320,
-        });
+    return ({ source, target, typeIri, createNew }) =>
+      this.askReuse(source as DjsShape, target as DjsShape, typeIri, {
+        // Between the placements the line was drawn between.
+        useExisting: (iri) => this.drawExistingRelationship(iri, { source: source as DjsShape, target: target as DjsShape }),
+        createNew,
       });
-      return true;
+  }
+
+  /**
+   * The relationships of `typeIri` the model has from `source`'s concept to `target`'s, in that direction, that the
+   * view does not draw between these two placements — drawn in another view, in none, or here between others — and
+   * that the model states (not a derivation it does not): what a line of that type between them may be again
+   * (Req 4.20).
+   */
+  private reusable(source: DjsShape, target: DjsShape, typeIri: string, except?: string): RelationshipInfo[] {
+    // The concepts at the ends — a reference's view (VC-DD-1).
+    const sourceIri = conceptIriOf(source);
+    const targetIri = conceptIriOf(target);
+    if (!this.viewIri || !sourceIri || !targetIri) return [];
+    return this.relationshipsBetween(sourceIri, targetIri).filter(
+      (r) =>
+        r.iri !== except &&
+        r.classIri === typeIri &&
+        r.sourceIri === sourceIri &&
+        r.targetIri === targetIri &&
+        !this.lineBetween(r.iri, source, target) &&
+        !this.describeElement?.(r.iri)?.derivation,
+    );
+  }
+
+  /**
+   * Ask whether a line of `typeIri` from `source` to `target` is a relationship the model already has
+   * ({@link reusable}), when it has one: the existing one, drawn here too, or a new one (`reuse-relationship.ts`,
+   * Req 4.20). The question opens once the gesture is over; Esc answers neither. False, asking nothing, when the
+   * model has none.
+   */
+  private askReuse(
+    source: DjsShape,
+    target: DjsShape,
+    typeIri: string,
+    answers: { useExisting: (iri: string) => void; createNew: () => void },
+    except?: string,
+  ): boolean {
+    const services = this.services();
+    const existing = this.reusable(source, target, typeIri, except);
+    if (!services || existing.length === 0) return false;
+    const typeLabel = this.paletteDefinition.relationshipTypes.find((t) => t.iri === typeIri)?.label ?? localName(typeIri);
+    const close = () => {
+      this.reuseMenuProvider.pending = undefined;
+      this.services()?.popupMenu.close();
     };
+    this.reuseMenuProvider.pending = {
+      typeIri,
+      typeLabel,
+      sourceLabel: source.businessObject?.label ?? localName(conceptIriOf(source) ?? ''),
+      targetLabel: target.businessObject?.label ?? localName(conceptIriOf(target) ?? ''),
+      existing: existing.map((r) => {
+        const name = this.relationshipNameOf(r.iri).label;
+        return { iri: r.iri, ...(name ? { name } : {}) };
+      }),
+      useExisting: (iri) => {
+        close();
+        answers.useExisting(iri);
+      },
+      createNew: () => {
+        close();
+        answers.createNew();
+      },
+    };
+    queueMicrotask(() => {
+      if (!this.reuseMenuProvider.pending) return;
+      const box = services.elementRegistry.getGraphics(target)?.getBoundingClientRect?.();
+      services.popupMenu.open(target, REUSE_MENU_ID, box ? { x: box.left, y: box.bottom + 4 } : { x: 0, y: 0 }, {
+        title: 'The model already has this relationship',
+        width: 320,
+      });
+    });
+    return true;
   }
 
   /** The relationship picked for a nesting, created in the model — undoably, and not drawn: the nesting shows it. */
@@ -4782,6 +4956,78 @@ export class DiagramCanvas {
     }
   }
 
+  /**
+   * A first placement's relationships, drawn in its command — or, placed from the model tree (`askToDraw`) with a
+   * host to ask, asked about once the command is done ({@link askToDraw}), when it has any (Req 10.28).
+   */
+  private drawOrAsk(shape: DjsShape, ask: boolean): void {
+    if (!ask || !this.confirmDrawRelationships) {
+      this.drawRelationshipsOf(shape);
+      return;
+    }
+    const relationships = this.relationshipsToDraw(shape);
+    if (relationships.length > 0) this.drawQuestion = { shape, relationships };
+  }
+
+  /**
+   * What {@link drawRelationshipsOf} would draw for `shape`, drawing nothing: its concept's relationships whose other
+   * end is drawn — not a derivation the model does not state, nor one drawn already — then those ending on one of
+   * them, and so on, in that order. Not one with the element `shape` is inside: the nesting shows that one
+   * (`showByNesting`).
+   */
+  private relationshipsToDraw(shape: DjsShape): RelationshipInfo[] {
+    const iri = conceptIriOf(shape);
+    if (!iri || !this.relationshipManager.getRelationshipsOf) return [];
+    const parent = shape.parent as DjsShape | undefined;
+    const container = parent?.businessObject?.kind === 'element' ? parent.businessObject.iri : undefined;
+    const planned = new Set<string>();
+    const there = (end: string) => planned.has(end) || this.drawnOf(end) !== undefined;
+    const out: RelationshipInfo[] = [];
+    const ends = [iri];
+    for (let at = 0; at < ends.length; at++) {
+      for (const rel of this.relationshipManager.getRelationshipsOf(ends[at])) {
+        if (planned.has(rel.iri) || this.findConnection(rel.iri) || this.describeElement?.(rel.iri)?.derivation) continue;
+        if (!there(rel.sourceIri) || !there(rel.targetIri)) continue;
+        const withContainer = container !== undefined && [rel.sourceIri, rel.targetIri].includes(iri) && [rel.sourceIri, rel.targetIri].includes(container);
+        if (withContainer) continue;
+        planned.add(rel.iri);
+        out.push(rel);
+        ends.push(rel.iri);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Ask whether to draw what placing `question.shape` from the tree would draw (Req 10.28): all of it — drawn as one
+   * command that joins the placement's step `stepId`, so one undo takes the placement and its lines back — or none.
+   * Nothing is drawn when the view changed, or the placement went, while the question was open.
+   */
+  private async askToDraw(question: { shape: DjsShape; relationships: RelationshipInfo[] }, stepId: number | undefined): Promise<void> {
+    const ask = this.confirmDrawRelationships;
+    const iri = conceptIriOf(question.shape);
+    const viewIri = this.viewIri;
+    if (!ask || !iri) return;
+    let draw = false;
+    try {
+      draw = await ask({ iri, relationships: question.relationships });
+    } catch {
+      draw = false;
+    }
+    const services = this.services();
+    if (!draw || !services || this.viewIri !== viewIri || services.elementRegistry.get(question.shape.id) !== question.shape) return;
+    // As the view is now: a collaborator may have drawn one meanwhile.
+    const asked = new Set(question.relationships.map((r) => r.iri));
+    const now = this.relationshipsToDraw(question.shape).filter((r) => asked.has(r.iri));
+    if (now.length === 0) return;
+    services.commandStack.execute(IN_ONE_STEP_COMMAND, {
+      run: () => {
+        for (const rel of now) this.drawLine(rel);
+      },
+    });
+    if (stepId !== undefined) joinLastStep(services.commandStack, stepId);
+  }
+
   /** Draw the relationships at one end that both ends allow; note each drawn in `drawn`. */
   private drawRelationshipsAt(iri: string, drawn: string[]): void {
     if (!this.relationshipManager.getRelationshipsOf) return;
@@ -4927,6 +5173,7 @@ export class DiagramCanvas {
     services.popupMenu.registerProvider(ELEMENT_REPLACE_MENU_ID, this.elementReplaceMenuProvider);
     services.popupMenu.registerProvider(CONTEXT_MENU_ID, this.contextMenuProvider);
     services.commandStack.registerHandler(RETYPE_ELEMENT_COMMAND, RetypeElementHandler);
+    services.commandStack.registerHandler(IN_ONE_STEP_COMMAND, InOneStepHandler);
     services.popupMenu.registerProvider(APPEND_TARGET_MENU_ID, this.appendMenuProvider);
     services.popupMenu.registerProvider(APPEND_RELATIONSHIP_MENU_ID, this.appendRelationshipMenuProvider);
     services.popupMenu.registerProvider(NEST_MENU_ID, this.nestMenuProvider);
@@ -5308,18 +5555,21 @@ export class DiagramCanvas {
     );
 
     // An existing element dropped into the view: draw its relationships to what
-    // is already here, in the same undo step.
+    // is already here, in the same undo step — or, placed from the model tree,
+    // ask first, once the placement is made (Req 10.28).
     djs.on('commandStack.shape.create.postExecute', (event: { context?: { shape?: DjsShape } }) => {
       const shape = event.context?.shape;
+      const ask = shape?.businessObject?.askToDraw === true;
+      if (shape?.businessObject) delete shape.businessObject.askToDraw;
       if (shape?.businessObject?.placeExisting && this.hasViewContext()) {
         delete shape.businessObject.placeExisting;
         // Its relationships are drawn with its first placement; a further one gets the lines drawn to it.
-        if (this.shapesOf(shape.businessObject.iri).length <= 1) this.drawRelationshipsOf(shape);
+        if (this.shapesOf(shape.businessObject.iri).length <= 1) this.drawOrAsk(shape, ask);
       }
       // A reference made — dragged from the tree, placed by its menu — is its view's placement: the view's
       // relationships to what the view shows are drawn with the first, as an element's (VC-4).
       const view = shape && isViewReference(shape) && shape.businessObject?.iri ? conceptIriOf(shape) : undefined;
-      if (shape && view && this.hasViewContext() && this.shapesOf(view).length <= 1) this.drawRelationshipsOf(shape);
+      if (shape && view && this.hasViewContext() && this.shapesOf(view).length <= 1) this.drawOrAsk(shape, ask);
     });
 
     // Collaboration locks: deny the edit rules for anything another user holds.
@@ -5510,7 +5760,17 @@ export class DiagramCanvas {
       });
       const pending = nested;
       nested = undefined;
-      if (pending && event.trigger === 'execute') queueMicrotask(() => this.offerNesting(pending.inner, pending.outer));
+      const question = this.drawQuestion;
+      this.drawQuestion = undefined;
+      if (event.trigger !== 'execute') return;
+      const offer = pending ? () => this.offerNesting(pending.inner, pending.outer) : undefined;
+      // A placement from the tree with relationships to draw asks first (Req 10.28), the step it is in read now, so that
+      // the lines join it; what a drop into a container may stand for is offered after the answer, its menu not closed
+      // by the lines' command.
+      if (question) {
+        const stepId = lastStepId(this.services()?.commandStack);
+        void this.askToDraw(question, stepId).then(() => offer?.());
+      } else if (offer) queueMicrotask(offer);
     });
 
     // A shape created *on the canvas* (a palette drag, an append) already has its
@@ -5622,7 +5882,7 @@ export class DiagramCanvas {
    * The format painter: off, picking what to copy the look of, or
    * — a look picked — giving it to what is clicked.
    */
-  private painter: { look?: { own: Appearance } } | undefined;
+  private painter: { look?: { own: Appearance; base?: Appearance } } | undefined;
   /** The drag being started keeps the canvas's selection ({@link startCreateKeeping}). */
   private keepSelectionInDrag = false;
 
@@ -5656,6 +5916,8 @@ export class DiagramCanvas {
    * undoable step — what its kind has of it, a value the picked look leaves
    * unset taken back to the target's default, its figure left as it is — for
    * the presentation chosen (its style for it), or for every one with none.
+   * The style the picked look is based on goes with it where the clicked one may
+   * be based on it, and its values otherwise (core-vis 0.11).
    */
   private paint(element: DjsShape): void {
     const viewIri = this.viewIri;
@@ -5664,14 +5926,24 @@ export class DiagramCanvas {
     const drawn = this.appearanceOfDrawn(viewIri, element);
     if (!drawn) return;
     if (!this.painter.look) {
-      // What it looks like for the presentation chosen: its look for every one, that presentation's laid over it.
-      this.painter.look = { own: { ...drawn.own, ...(drawn.contextOwn ?? {}) } };
+      // What it looks like for the presentation chosen: its look for every one, that presentation's laid over it — and
+      // the style it is based on there (core-vis 0.11), with what that style gives.
+      const base = drawn.contextOwn?.basedOn ? drawn.contextBase : drawn.baseInContext;
+      this.painter.look = { own: { ...drawn.own, ...(drawn.contextOwn ?? {}) }, ...(base ? { base } : {}) };
       this.container.classList.add('la-format-painting');
       this.eventBus.emit('format-painter-changed', { state: 'paint' });
       return;
     }
-    const look = this.painter.look.own;
-    const changes = Object.fromEntries(APPEARANCE_FIELDS[drawn.target.kind].map((key) => [key, look[key] ?? null]));
+    const { own: look, base } = this.painter.look;
+    // Based on a style the clicked one may be based on too — a style set's, the look of the element it draws — it is
+    // based on it as well; otherwise it is given that style's values where the look sets none (meta's DD-47).
+    const store = this.rdfStore as unknown as RdfStore | undefined;
+    const keeps = !!look.basedOn && !!store && mayBaseOn(store, this.modelIri, drawn.concept, look.basedOn);
+    const given = look.basedOn && !keeps ? detachedLook(look, base) : look;
+    const changes = {
+      ...Object.fromEntries(APPEARANCE_FIELDS[drawn.target.kind].map((key) => [key, given[key] ?? null])),
+      basedOn: keeps ? look.basedOn! : null,
+    };
     // Given for the presentation chosen — its style for it — or, with none, for every one.
     const context = this.notationStyles.activePresentationContext;
     this.recordChange(() => viewManager.setAppearance?.(viewIri, drawn.target.iri, changes, context));

@@ -29,10 +29,17 @@ export interface FormField {
    * A line of text (default), lines of text (`textarea`: Enter starts a new
    * line), a checkbox, a secret (typed unseen, never pre-filled or
    * autocompleted), one of `options` — or a section's heading (`label`, with
-   * `hint` under it), or a group's within a section; neither has a value.
+   * `hint` under it), or a group's within a section; neither has a value. A
+   * `custom` field is a control of its own, its {@link element}: what a list of
+   * fields cannot say, such as the model's styles in Settings.
    */
-  type?: 'text' | 'textarea' | 'checkbox' | 'password' | 'select' | 'section' | 'group';
+  type?: 'text' | 'textarea' | 'checkbox' | 'password' | 'select' | 'section' | 'group' | 'custom';
   value?: string | boolean;
+  /**
+   * A `custom` field's control, made when the dialog opens: its `value`, a string, is the field's when the dialog is
+   * accepted. Scripted dialogs in tests answer with that string, as for a text field.
+   */
+  element?: () => HTMLElement & { value: string };
   /** Help shown under the field. */
   hint?: string;
   /** The choices of a `select`. */
@@ -131,8 +138,15 @@ export interface Dialogs {
   prompt(title: string, label: string, initial?: string): Promise<string | null>;
   /** Ask for several values at once; `null` when cancelled. */
   form(title: string, fields: FormField[], options?: FormOptions): Promise<FormValues | null>;
-  /** Ask yes/no. `danger` styles the confirm button as destructive. */
-  confirm(title: string, message: string, options?: { confirmLabel?: string; danger?: boolean; details?: string[] }): Promise<boolean>;
+  /**
+   * Ask yes/no. `danger` styles the confirm button as destructive; `cancelLabel` names the other, where no is a
+   * choice of its own rather than going back (*Draw none*).
+   */
+  confirm(
+    title: string,
+    message: string,
+    options?: { confirmLabel?: string; cancelLabel?: string; danger?: boolean; details?: string[] },
+  ): Promise<boolean>;
   /** Pick one of several options; `null` when cancelled. */
   choose(title: string, options: ChoiceOption[], initial?: string): Promise<string | null>;
   /** Show information (rows of text). */
@@ -278,7 +292,7 @@ export const domDialogs: Dialogs = {
   form(title, fields, options = {}) {
     const body: Node[] = [];
     if (options.message) body.push(el('p', { text: options.message }));
-    const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>();
+    const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | (HTMLElement & { value: string })>();
     const rows = new Map<string, HTMLElement>();
     /** A field's hint, notes and link, under it. */
     const under = (field: FormField, line: HTMLElement): void => {
@@ -292,6 +306,17 @@ export const domDialogs: Dialogs = {
     /** One field's row; its input is kept by name. */
     const row = (field: FormField): HTMLElement => {
       const id = `la-form-${field.name}`;
+      if (field.type === 'custom' && field.element) {
+        // A control of its own, the width of the pane; its value read as a text field's.
+        const control = field.element();
+        control.id = id;
+        control.setAttribute('aria-label', field.label);
+        const line = el('div', { class: 'la-form-row custom' }, control);
+        under(field, line);
+        inputs.set(field.name, control);
+        rows.set(field.name, line);
+        return line;
+      }
       const line = el('div', { class: `la-form-row${field.type === 'checkbox' ? ' check' : ''}${field.disabled || field.readOnly ? ' fixed' : ''}` });
       if (field.type === 'select') {
         const select = el('select', { id, name: field.name, class: 'la-input', 'aria-label': field.label });
@@ -554,7 +579,7 @@ export const domDialogs: Dialogs = {
       title,
       body,
       [
-        { label: 'Cancel', value: () => false },
+        { label: options.cancelLabel ?? 'Cancel', value: () => false },
         { label: options.confirmLabel ?? 'OK', value: () => true, primary: true, danger: options.danger },
       ],
       false,

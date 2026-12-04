@@ -101,6 +101,11 @@ The checklists record work by phase. `(Req n.m)` points to
 - [x] A finding about a custom property's pair under its value (Req 3.32; the kernel's KD-17) — *property-panel.test, validation-engine.test; the kernel's shacl-validator.test*
 - [x] A suggestion's text value in the language beside it (Req 3.33) — *property-panel.test, workbench.spec*
 - [x] No values proposed for a property five or more concepts each have their own of (Req 3.25; the kernel's KD-16) — *the kernel's property-usage.test*
+- [x] A colour by its code: after each swatch of the Appearance tab, its code to type or paste — hex with or without `#`, short or long, with its opacity or keeping it, `rgb()`, `rgba()` — a code that is no colour marked (Req 3.37; 2026-12-04) — *property-panel.test, workbench.test, workbench.spec*
+- [x] Named styles: the Style row — a style of the model's style sets picked, the selected based on it and drawn with it, for a presentation its look there first; *Save as style…*, *Detach*, *Manage styles…*; the fields' defaults the style's (Req 3.38, 3.39; key design decision 83; core-vis 0.11) — *workbench.test, view-canvas.test, workbench.spec*
+- [x] *File › Settings… › Styles*: the model's sets, a look a presentation for each style, opened with the Appearance tab's fields; styles and sets made, renamed and deleted; one undoable step (Req 3.39, 19.5; key design decision 86) — *style-sets-editor.test, dialogs.test, workbench.test, git-module.test, workbench.spec*
+- [x] An element's own look: *Save as ‹name›’s look*, offered to its other placements as *‹name›’s look*; at the foot of the Appearance tab, for a tree pick too, a style of its own, a look for each presentation, drawn only on its placements given it; *Delete ‹name›’s look…*; the look listed as no property (Req 3.40; key design decision 84) — *workbench.test, property-panel.test, workbench.spec*
+- [x] Looks kept by *Duplicate view*, paste and the format painter where they may be, detached otherwise in every presentation; the exchange file with the looks as drawn (Req 3.41; key design decision 85) — *archimate-exporter.test; the kernel's clipboard.test*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -225,12 +230,16 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] Drags shown: the grab cursor on a row something takes; a ghost saying where letting go puts it; the rows that take it outlined; the tree scrolling at its edges; the folds put back after the drag, the folder dropped on flashing, nothing unfolded — nor by *Move to folder…*, which flashes the folder too; a drop taken while the canvas's drag of the element goes on, that drag keeping the canvas's selection so the tree does not go to it after the drop (Req 10.23; 2026-11-30) — *model-explorer.test, view-canvas.test, workbench.test, workbench.spec*
 - [x] The header and the filter at the top of the tree while its rows scroll (Req 10.25; 2026-11-30) — *workbench.spec*
 - [x] Rows by their type, from the notation for the presentation chosen: an element type's colour and glyph, a relationship type's line and ends; the model's folders and the views by marks of their own (Req 10.24; 2026-11-30) — *model-explorer.test, workbench.test*
+- [x] The filter waits 0.3 s for typing to pause; Enter, an emptied box and the words set from outside at once (Req 10.26; key design decision 82; 2026-12-04) — *model-explorer.test, workbench.spec*
+- [x] *Duplicate* on a view files the copy in the view's folder, revealed; a view made in a folder revealed there too; *Duplicate* on an element: another like it, with what it says of itself, in its folder, in no view, one undoable step (Req 10.27; key design decision 79; 2026-12-04) — *element-duplicate.test, model-explorer.test, workbench.test, workbench.spec*
+- [x] Placed from the tree — dragged, *Add to current view*, a view's reference — its relationships to what the view shows drawn once asked, *Draw all N* or *Draw none*, in the placement's undo step (Req 10.28; key design decision 80; 2026-12-04) — *view-canvas.test, workbench.spec*
 
 ### Task 17: View switching — done
 - [x] Toolbar selector and tree; canvas rebuilt from the store; undo history reset per view
 
 ### Task 18: Element reuse across views — done
 - [x] One resource, many placements; drop from the tree; draws relationships to placed elements — *view-canvas.test*
+- [x] A type picked in the menu a connect's drawing opens, which the model already relates the two by, asks to reuse it: the existing one in the new line's place, or the line retyped (Req 4.20, 4.2; key design decision 81; 2026-12-04) — *view-canvas.test, workbench.spec*
 
 ### Task 19: Git storage (Req 18) — an optional module
 - [x] **A model moved to another namespace, in Git** (2026-11-18; DD-41): Model settings asks first for a model saved to Git, naming its file, and the binding follows the model (`movedFrom` until the move is committed) (Req 18.27) — *git-module.test, git-merge.test, git-pull.test, model-namespace.test, git-merge.spec*; a merge moves the other versions after the side that moved it, and la-gram refuses a merge or *Open this version* that would move the open model (Req 18.28, 20.5) — *model-merge.test, git-merge.test, git-pull.test, git-history.test, cli.test*.
@@ -445,6 +454,19 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
+- [x] **A standard set of styles** — recorded (2026-12-04), done (2026-12-04): named styles in the model's style
+  sets, which a diagram element's style is based on and follows (core-vis 0.11; Req 3.38–3.39). See the change log.
+- [x] **A default colour for some elements** — recorded (2026-12-04), done (2026-12-04) as the maintainer chose: an
+  element's own look, offered to its placements, and one for each presentation, drawn (Req 3.40). See the change log.
+- [ ] **Style sets published apart** — recorded (2026-12-04), not started: a set in a document of its own that
+  several models name (`arch-vis:usesStyleSet`) and read with them, as metamodels are; la-gram lists and edits the
+  sets a model holds.
+- [ ] **A named style's label expression** — recorded (2026-12-04), not started: what a label says
+  (`arch-vis:labelExpression`) on a named style is not read through `basedOn`; the Style row saves the look's
+  colours, line and font.
+- [ ] **The element duplicate in the kernel** — recorded (2026-12-04), not started: `elementCopyQuads` (key design
+  decision 79) beside the clipboard's `copyConcepts`, sharing its relationship tests, for other tools to duplicate
+  as la-gram does; a kernel release, then its version pinned here.
 - [x] **The DD-15 graphs as the converters write them** — recorded (2026-11-30), done (2026-11-30): see the change
   log.
 - [x] **A slow workbench test** — recorded (2026-11-30), done (2026-12-01): the loader test draws 500 placements
@@ -647,6 +669,10 @@ Agreed order; relationship visuals come first.
   looked in, reads every concept's properties again after each change to the model, in one pass; on a model of
   many thousands of concepts an edit then takes longer while one is in force. *Show only* lists the types the
   model has: a type ticked whose last concept goes stays ticked, as a chip, until taken away there.
+- The model tree draws every row it shows (Req 10.26): the filter now waits for typing to pause, but on a model of
+  many thousands of concepts, a word of one or two letters still unfolds and draws most of the tree once applied.
+- *Duplicate* in the tree (Req 10.27): one element at a time, never a relationship; the copy has none of the
+  original's relationships, and the canvas's *Duplicate* (Req 3.22) still keeps names and definitions only.
 - A relationship's multiplicity (Req 4.24) is drawn where it is computed to fall, not moved by hand, and is not
   kept clear of a name anchored at the same end (Req 3.15) or of another line's text.
 - View references (Req 3.23): deleting a view is undone, with the references and the relationships that went with
@@ -741,6 +767,98 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-04 — Styles complete for each presentation, managed in File › Settings… › Styles
+
+The maintainer's review of the first version below: changing, renaming and deleting a style belong in Settings,
+with a link from the Style row, and a style should be complete for each presentation — the element's own look
+too, reusing the styles. On linked-archi-meta's branch, changed (a named style's look for a presentation, a style
+of its set based on it; a concept's looks drawn only through its saved look) and the kernel's `0.1.7`, repacked
+(`basedOnContextLooks`, `detachedLooks`, `styleSetsEditChange`).
+
+- **A style per presentation** (Req 3.38, 3.39, key design decision 83): a named style has a look for every
+  presentation and, where an audience sees it otherwise, one for that presentation; what is based on it is drawn,
+  for a presentation, with its look there first. The Style row's pick takes away what the style gives in the
+  scope. *workbench.test, view-canvas.test, workbench.spec*; the kernel's *style-sets.test, appearance.test*
+- **File › Settings… › Styles** (Req 3.39, 19.5, key design decision 86): the model's sets, a grid of looks — a
+  row a style, a column a presentation — a look opened with the Appearance tab's fields (`look-fields.ts`, the
+  tab's own, moved out of the panel), styles and sets made, renamed and deleted, *Apply* one undoable step. The
+  Style row keeps *Save as style…*, *Detach* and *Save as ‹name›’s look*, and links there with *Manage styles…*;
+  *Update*, *Rename…* and *Delete…* are gone from it. The Settings dialog takes the editor as a `custom` field.
+  *style-sets-editor.test, dialogs.test, workbench.test, git-module.test, workbench.spec*
+- **An element's own look is a style of its own** (Req 3.40, key design decision 84): *‹name›’s look* at the foot
+  of the Appearance tab, a preview a presentation, opened with the same fields; drawn only on its placements given
+  it, for a presentation its look there first — a look for one presentation was drawn wherever the element was
+  shown; *Delete ‹name›’s look…* after asking. *workbench.test, workbench.spec*
+- **Detached in every presentation** (Req 3.39–3.41, key design decision 85): a style or a look deleted, *Detach*,
+  and a paste into another model write what the base gave on each presentation's style. *workbench.test*; the
+  kernel's *clipboard.test, concept-styles.test, style-sets.test*
+- **Tests**: 2,407 unit tests pass; *kernel-package.test* fails as before (the `0.1.6` pin against the `0.1.7`
+  archive). The browser suite passes, 119 tests, but *git-merge.spec*'s *automatic conflicts…*, as below.
+- **Docs**: *Appearance* (*Styles*, *An element's own look*, *Per presentation*), *Settings* (*Styles tab*, with
+  its screenshot), *Properties*, *Copy and paste*, *File formats* (the style terms); the Appearance tab's screenshot.
+
+### 2026-12-04 — Named styles to share; an element's own look
+
+Asked for with the colour codes: a standard set of styles, shared, and a colour of its own for one element — the
+maintainer's booking system, drawn blue as an application component, keeping another colour that its placements
+take when asked, and the same per presentation as names and pictures are. On linked-archi-meta's core-vis 0.11
+(DD-47; branch `core-vis-0.11-styles`) and kernel `0.1.7` (KReq 4.16, KD-33), installed from its packed archive
+until it is published.
+
+- **Named styles** (Req 3.38–3.39, key design decision 83): the Appearance tab's Style row picks a named style of
+  the model's style sets — the selected's style based on it, drawn with its values where it sets none, following
+  it — or none; *Save as style…* makes the look shown one, in a set asked for; *Update “‹name›”*, *Rename…*,
+  *Delete…* (what is based on it keeps its look), *Detach*. The fields fall back to the style's values.
+  *workbench.test, view-canvas.test, workbench.spec*
+- **An element's own look** (Req 3.40, key design decision 84): *Save as ‹name›’s look* keeps the look shown as
+  the element's — or a relationship's — own; its other placements are drawn as its type until given *‹name›’s look*
+  from the Style list. *Looks by presentation*, at the foot of the Appearance tab — which an element or a
+  relationship picked in the tree has too, with the fold alone — gives its own fill, line and font colour for every
+  presentation and for each, the latter drawn wherever it is shown there. Its look is no property: neither the
+  information tab nor the Properties tab lists `arch-vis:conceptStyle`, nor a model's `arch-vis:usesStyleSet`. Both
+  as the maintainer asked after trying the first version, which had the fold in the information tab and listed the
+  look among the properties. *workbench.test, property-panel.test*
+- **Copies, paste, the painter and the exchange file** (Req 3.41, key design decision 85): kept based on the style
+  where the target may be — the kernel detaches otherwise — and the exchange file written with the looks as drawn,
+  a line without a fill. *archimate-exporter.test*; the kernel's *clipboard.test*
+- **Tests**: 2,402 unit tests pass; the one that fails, *kernel-package.test*, checks the kernel pinned at `0.1.6`
+  against the `0.1.7` archive installed with `--no-save`, and passes once `0.1.7` is published and pinned. The
+  browser suite passes but for *git-merge.spec*'s *automatic conflicts leave the active tab alone…*, which fails
+  the same at `b85289f` with kernel `0.1.6`: not this change.
+- **Docs**: *Appearance* (*Styles*, *An element's own look*); *Properties* (the tabs of a tree pick).
+
+### 2026-12-04 — The tree's filter waits; Duplicate into folders and for elements; placing asks; reuse after a type pick; colour codes
+
+Asked for together, all in la-gram, on kernel `0.1.6` unchanged.
+
+- **The filter waits for typing to pause** (Req 10.26, key design decision 82): a large model's tree was filtered
+  and drawn again for every letter typed. 0.3 s after the last key, Enter at once, an emptied box and the words
+  set from outside at once. *model-explorer.test, workbench.spec*
+- **Duplicate into the folder** (Req 10.27): a view's copy — from the tree or the canvas's *Duplicate view* — is
+  filed in the folder the view is in, in the same change, and revealed; a view made in a folder of the tree is
+  revealed there too, as Req 10.22 said it was. *workbench.test, workbench.spec*
+- **Duplicate an element in the tree** (Req 10.27, key design decision 79): another of its types, " (copy)" after
+  each of its names, with its definitions, properties, custom properties, and names and pictures for each
+  presentation; not its views, folder membership (filed as the original is), relationships, provenance or
+  identifiers. In no view, selected, one undoable step. *element-duplicate.test, model-explorer.test,
+  workbench.test, workbench.spec*
+- **Placing from the tree asks before drawing** (Req 10.28, key design decision 80): an element dragged from the
+  tree or added with *Add to current view*, and a view's reference made from it, with relationships to what the view
+  shows, asks *Draw relationships* — *Draw all N* or *Draw none* — once placed; the lines join the placement's undo
+  step. *Append*'s *Existing relationships* draws as before. `Dialogs.confirm` takes a `cancelLabel`.
+  *view-canvas.test, workbench.spec*
+- **Reuse after a type pick** (Req 4.20, key design decision 81): a type picked in the menu a connect's drawing
+  opens — the pad's *Connect* arrow — which the model already relates the two by, asks as a line drawn of that type
+  does; *Use the existing* takes the new line's place, one step. Before, only the type drawn first was checked.
+  *view-canvas.test, workbench.spec*
+- **A colour by its code** (Req 3.37): after each colour's swatch in the Appearance tab, its code — typed with
+  Enter, or pasted, set at once: hex with or without `#`, short or long, with an opacity or keeping it, `rgb()`,
+  `rgba()`; anything else marks the box. *property-panel.test, workbench.test, workbench.spec*
+- **Not done here**: a standard set of styles and a default colour for some elements, asked for with the colour
+  codes, waited for the maintainer's choice of design — made the same day, in the entry above.
+- **Docs**: *Model tree and folders* (*Filter*, *Menus*, *Duplicate*), *Drawing on the canvas* (*Its
+  relationships*, *Reuse a relationship*), *Models and views* (*Duplicate a view*), *Appearance* (*Colours*).
 
 ### 2026-12-03 — Large models: a lost window said, the import in a task of its own, Oxigraph 0.5.13
 

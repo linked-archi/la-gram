@@ -443,6 +443,12 @@ export interface RdfBusinessObject {
    */
   placeExisting?: boolean;
   /**
+   * Set on a shape placed from the model tree — an element, or a reference to
+   * a view: its relationships to what the view shows are drawn once the user
+   * says so (Req 10.28). Taken off as the shape is created.
+   */
+  askToDraw?: boolean;
+  /**
    * A relationship derived by a rule that the model does not state: a valid
    * derivation, or a potential one not confirmed. Drawn faded, with a badge.
    */

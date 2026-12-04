@@ -219,7 +219,7 @@ The file holds everything the import reads, so the import reads it back as the s
 | diagram views, their viewpoints | `<view>`s, with the viewpoint's name in the format (*Application Cooperation*) |
 | placements, groups, notes, view references | `<node>`s, nested as drawn, those that overlap in drawing order, in whole units |
 | lines, a line from a note with what it says | `<connection>`s with their bends, not their ends |
-| each placement's, figure's and line's look | its `<style>`: line and fill colours, opacity as a percentage, line width, font |
+| each placement's, figure's and line's look, as it is drawn for every presentation — a [style](appearance.md#styles) it is given included | its `<style>`: line and fill colours (a line's, no fill), opacity as a percentage, line width, font |
 
 Each element, relationship, view, placement and line keeps its identifier, so a file imported and exported has
 its own. One la-gram made is the end of its IRI, with `id-` first where that does not start as an XML identifier
@@ -233,7 +233,8 @@ must: `id-3f2a9c…`. What the format cannot hold is left out:
 | a viewpoint ArchiMate 3.2 does not have | the format names its own |
 
 Other parts of a look — a gradient, text alignment, a picture, a relationship's name moved along its line, a
-look for one presentation — are not written. A view reference to a catalog or a matrix is written as a note with
+look for one presentation — are not written, nor are the model's styles and an element's own look themselves:
+a placement given one is written with its values. A view reference to a catalog or a matrix is written as a note with
 its text. A diagram drawn left of or above its origin is moved right and down, whole: the format's coordinates are
 not negative.
 

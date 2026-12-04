@@ -72,9 +72,8 @@ Elements come from the palette or the model tree:
 
 - **From the palette**, drag an element type onto the canvas, or click it, then click the canvas where
   it goes. The new element is named after its type.
-- **From the model tree**, drag an element's row onto the canvas. It is placed (again, if the view
-  already shows it), and the relationships the model has between it and what the view shows are drawn
-  too.
+- **From the model tree**, drag an element's row onto the canvas, or choose *Add to current view* in its
+  right-click menu. It is placed (again, if the view already shows it).
 
 A relationship type in the palette is placed the same way: click it, then click the source, then the
 target.
@@ -82,6 +81,30 @@ target.
 1. In the palette, click **Business Actor**, then click the canvas: a Business Actor is placed.
 2. From the model tree, drag "Card payment" onto an empty part of the canvas: it is placed a second
    time.
+
+### Its relationships {#draw-relationships}
+
+An element placed from the model tree for the first time on the view, when the model relates it to what
+the view shows, asks *Draw relationships* once it is placed, and lists them, each with its type and its
+ends — the first ten, then *and 3 more*. A relationship ending on one of them, and drawn with it, is in the
+list too.
+
+| Choice | Does |
+|---|---|
+| *Draw all 2*, or *Draw it* for one, or ++enter++ | draws them; the placement and its lines are one step to undo |
+| *Draw none*, or *Don't draw* for one, or ++esc++ | leaves the element placed, with no lines |
+
+A view's row dragged onto the diagram — a [view reference](#view-references) — asks the same about the
+view's relationships. Placing an element again draws no lines, and asks nothing; neither does *Append
+element*'s *Existing relationships* tab, which draws the relationship you click ([Append](#append)). A
+relationship with an element the new one is dropped inside is left to the [nesting](#nesting).
+
+1. Make a new diagram with ＋ › *New diagram*, and drag "Payments" and "Web shop" from the model tree onto
+   it.
+2. Drag "Card payment" onto it: *"Card payment" has 2 relationships with what this view shows. Draw them
+   too?*, with *Realization: Payments → Card payment* and *Serving: Card payment → Web shop*.
+3. Choose *Draw all 2*: both lines are drawn. Press ++ctrl+z++ (++cmd+z++): "Card payment" and its two
+   lines go together.
 
 ## Rename in place {#rename-in-place}
 
@@ -270,18 +293,29 @@ relates it to is offered both as well. Dropped into a group or a shape, nothing 
 
 ## Reuse a relationship {#reuse-a-relationship}
 
-Drawing a relationship the model already has between the two, but this view does not show, asks first:
-*The model already has this relationship*.
+Drawing a relationship the model already has between the two, in the same direction, but this view does
+not show between them, asks first: *The model already has this relationship*. It asks however the type
+was chosen: the type *Connect* draws, a type clicked in the palette first, one picked in *Connect these
+two…*, or a type picked in the *Change relationship type* menu that opens on a line just drawn.
 
 | Choice | Does |
 |---|---|
-| *Use “Its name”*, or *Use the existing Serving* | draws the relationship the model has: one relationship, in both views |
-| *New Serving* | makes another relationship of this type between the two |
+| *Use “Its name”*, or *Use the existing Serving* | draws the relationship the model has: one relationship, in both views. Picked for a line just drawn, it takes that line's place: the line and the relationship it made go |
+| *New Serving* | makes another relationship of this type between the two; for a line just drawn, gives it that type |
+| ++esc++ | draws nothing; for a line just drawn, keeps it as it was drawn |
+
+Each choice is one step to undo: for a line just drawn, with the drawing.
 
 1. Select the line from "Card payment" to "Web shop", and press ++delete++: it is off the view, still
    in the model.
 2. In the palette, click **Serving**, then "Card payment", then "Web shop".
 3. Choose *Use the existing* Serving: the model still has one Serving between them, drawn again.
+4. Click **Serving** in the palette, then "Payments", then "Online ordering". Select the new line, and
+   press ++delete++: the Serving is off the view, still in the model.
+5. Select "Payments", and drag from *Connect* in its pad to "Online ordering": a Realization is drawn,
+   and *Change relationship type* opens on it.
+6. Pick **Serving**, then *Use the existing Serving*: the Realization is gone, and the Serving the model
+   has is drawn in its place.
 
 ## Relationship names {#relationship-names}
 
@@ -748,6 +782,10 @@ its two ends: a relationship with only one end selected is not copied.
 - **Where:** at the pointer when it is over the diagram; otherwise where it was copied from, 20 px right
   and down, and 20 px further for each paste of the same copy. Lines keep their bends and moved names,
   and nesting is kept.
+- **Looks:** each keeps its look and the [style](appearance.md#styles) it is given. Into another model that
+  does not use the style's set, or as a copy of an element whose [own look](appearance.md#element-look) it was
+  given, it takes what the style gives as its own instead — for every presentation and for each — and is drawn
+  as before.
 - **Into another model**, la-gram asks about elements of types the model's metamodels do not define:
   *Paste them, unclassified* or *Leave them out*. A relationship the model's rules do not permit between
   its two ends is left out. What was left out is said.

@@ -364,7 +364,9 @@ export type ExplorerAction =
   | 'rename-folder'
   | 'move-to-folder'
   | 'delete-folder'
-  | 'copy';
+  | 'copy'
+  /** Another element like it, in the model and its folder, in no view (Req 10.27). */
+  | 'duplicate';
 
 /**
  * Detail of `explorer-action`: the row's concept — for a folder row, the
@@ -430,6 +432,12 @@ const SCROLL_EDGE = 28;
 
 /** How long the folder a move went into flashes (Req 10.23). */
 const FLASH_MS = 1400;
+
+/**
+ * How long the filter waits after a key before it narrows the tree (Req 10.26): a large model's tree takes a while
+ * to filter and draw, and each word typed letter by letter would hold the page that long for every letter.
+ */
+export const FILTER_DELAY_MS = 300;
 
 /** Each group's row: what a move to the top of the group flashes. */
 const GROUP_IDS: Record<FolderKind, string> = { view: 'folder:views', element: 'folder:elements', relationship: 'folder:relationships' };
@@ -823,6 +831,7 @@ export function actionsFor(
           : { action: 'add-to-view', label: 'Add to current view' },
         { action: 'rename', label: 'Rename…' },
         ...copy,
+        { action: 'duplicate', label: 'Duplicate' },
         ...move,
         { action: 'delete-from-model', label: 'Delete from model…', danger: true },
       ];
@@ -1446,7 +1455,10 @@ export class ModelExplorer extends LitElement {
   }
 
   @state() private _tree: TreeNode[] = [];
+  /** The words the tree is filtered by: what the box holds once typing pauses (Req 10.26). */
   @state() private _filterQuery = '';
+  /** The box's words waiting for typing to pause (Req 10.26). */
+  private _filterTimer?: ReturnType<typeof setTimeout>;
   /** Where the filter's words are looked for, remembered in this browser (Req 10.18). */
   @state() private _lookIn: ReadonlySet<LookIn> = storedLookIn();
   /** The conditions every concept shown meets — the model's: another model starts without them (Req 10.21). */
@@ -1535,6 +1547,8 @@ export class ModelExplorer extends LitElement {
     document.removeEventListener('keydown', this._onDocumentKey);
     clearTimeout(this._hoverTimer);
     clearTimeout(this._flashTimer);
+    clearTimeout(this._filterTimer);
+    this._filterTimer = undefined;
     this._stopScrolling();
   }
 
@@ -1720,11 +1734,14 @@ export class ModelExplorer extends LitElement {
    */
   async focusFilter(query?: string): Promise<void> {
     if (query !== undefined) {
-      this._filterQuery = query;
+      // At once, over what the box was waiting to filter by.
+      this._applyFilter(query);
       this._conditions = {};
     }
     await this.updateComplete;
     const input = this.renderRoot.querySelector<HTMLInputElement>('.filter-input');
+    // The box may hold words typed since the filter last took them: those are dropped for the query.
+    if (input && query !== undefined) input.value = query;
     input?.focus();
     input?.select();
   }
@@ -1732,6 +1749,32 @@ export class ModelExplorer extends LitElement {
   /** What the tree is filtered by. */
   get filterQuery(): string {
     return this._filterQuery;
+  }
+
+  /** Filter by these words now, over any the box was waiting with. */
+  private _applyFilter(query: string): void {
+    clearTimeout(this._filterTimer);
+    this._filterTimer = undefined;
+    this._filterQuery = query;
+  }
+
+  /**
+   * A key in the box (Req 10.26): the tree is filtered once typing pauses for {@link FILTER_DELAY_MS}; a box emptied —
+   * by hand, or by its × — shows the whole tree at once.
+   */
+  private _onFilterInput(e: Event): void {
+    const query = (e.target as HTMLInputElement).value;
+    if (query === '') {
+      this._applyFilter(query);
+      return;
+    }
+    clearTimeout(this._filterTimer);
+    this._filterTimer = setTimeout(() => this._applyFilter(query), FILTER_DELAY_MS);
+  }
+
+  /** Enter filters by the box's words at once (Req 10.26). */
+  private _onFilterKey(e: KeyboardEvent): void {
+    if (e.key === 'Enter') this._applyFilter((e.target as HTMLInputElement).value);
   }
 
   /** The conditions every concept shown meets (Req 10.19–10.20). */
@@ -2397,7 +2440,8 @@ export class ModelExplorer extends LitElement {
           placeholder=${placeholder}
           aria-label=${placeholder.replace(/…$/, '')}
           .value=${this._filterQuery}
-          @input=${(e: Event) => (this._filterQuery = (e.target as HTMLInputElement).value)}
+          @input=${(e: Event) => this._onFilterInput(e)}
+          @keydown=${(e: KeyboardEvent) => this._onFilterKey(e)}
         />
         <button
           type="button"

@@ -615,9 +615,20 @@ describe('the layout and the property panel', () => {
       'Properties',
       'Analysis',
       'Appears in views',
-      // Its own pictures by presentation, picked in the tree too.
+      // Its own looks and pictures by presentation, picked in the tree too.
+      'Appearance',
       'Image',
     ]);
+    // Its Appearance tab, picked in the tree: its own look, folded, and no placement's fields.
+    await openTab('appearance');
+    const looksFold = panel.locator('.pane .concept-looks .presentation-fold[data-fold="looks"]');
+    await looksFold.waitFor({ state: 'attached' });
+    expect((await looksFold.locator('summary').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^.+’s look 0 of \d+ set$/);
+    expect(await looksFold.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(false);
+    expect(await panel.locator('.pane .appearance-field').count()).toBe(0);
+    await openTab('info');
+    await until(async () => (await labels()).includes('Name'), 'the element’s fields again');
+    expect(await panel.locator('.pane .concept-looks').count()).toBe(0);
     // Its fields, then when it was last changed, by whom and with which la-gram — read-only (Req 9.16) — by their
     // first words; its names for each audience (the metamodel's presentation contexts) folded between them.
     expect(await labels()).toEqual(['ID', 'Type', 'Model', 'Name', 'Definition', 'Last']);
@@ -3565,6 +3576,215 @@ describe('the model tree makes elements and views in a folder (Req 10.16)', () =
   });
 });
 
+describe('the tree filters once typing pauses, duplicates into folders, and asks before drawing what it places (Req 10.7, 10.26, 10.27)', () => {
+  let page: Page;
+  let session: BrowserSession;
+  const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+
+  beforeAll(async () => {
+    ({ page, session } = await openPage());
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+  }, 120_000);
+
+  /** Elements of the model, made through the app's API in the page, by name: their IRIs. */
+  const elements = (type: string, labels: string[]) =>
+    page.evaluate(
+      ([typeIri, names]) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const made = (names as string[]).map((label) => app.components.elementManager.createElement(typeIri, app.session.modelIri, { label }).value as string);
+        app.components.eventBus.emit('model-changed', { origin: 'test' });
+        return made;
+      },
+      [type, labels] as const,
+    );
+  const row = (iri: string) => page.locator(`model-explorer .row[data-iri="${iri}"]`);
+  const treeMenu = async (target: string | ReturnType<Page['locator']>, action: string) => {
+    await (typeof target === 'string' ? row(target) : target).click({ button: 'right' });
+    await page.locator(`model-explorer .menu button[data-action="${action}"]`).click();
+  };
+  const filedIn = (iri: string) =>
+    page.evaluate((member) => {
+      const store = (window as any).__LA_GRAM_APP__.components.store;
+      return store
+        .getQuads({ termType: 'NamedNode', value: member }, { termType: 'NamedNode', value: 'http://purl.org/dc/terms/isPartOf' })
+        .map((q: any) => q.object.value) as string[];
+    }, iri);
+  const linksIn = (view: string) =>
+    page.evaluate((v) => ((window as any).__LA_GRAM_APP__.components.viewManager.getLinks(v) as any[]).map((l) => l.relationshipIri as string), view);
+  const dragFromTree = async (iri: string, dx: number, dy: number) => {
+    const from = (await row(iri).boundingBox())!;
+    const host = (await page.locator('.la-diagram-host').boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(host.x + dx, host.y + dy, { steps: 12 });
+    await page.mouse.up();
+  };
+
+  it('narrows the tree once typing pauses, and at once on Enter', async () => {
+    const [alpha, beta] = await elements(BUSINESS_ACTOR, ['Alpha clerk', 'Beta clerk']);
+    await row(beta!).waitFor({ state: 'visible' });
+    const filter = page.locator('model-explorer .filter-input');
+    await filter.pressSequentially('alpha', { delay: 40 });
+    await row(beta!).waitFor({ state: 'detached' });
+    expect(await row(alpha!).count()).toBe(1);
+    // Emptied, the whole tree at once.
+    await filter.fill('');
+    await row(beta!).waitFor({ state: 'visible' });
+    await filter.fill('beta');
+    await filter.press('Enter');
+    await row(alpha!).waitFor({ state: 'detached' });
+    await filter.fill('');
+    await row(alpha!).waitFor({ state: 'visible' });
+    findings.push('tree: the filter narrows once typing pauses, at once on Enter or emptied: ok');
+  });
+
+  it('Duplicate on a view and on an element of a folder: the copy in the same folder, a view opened, an element selected', async () => {
+    // A folder of views with a view in it, a folder of elements with an element in it, made in the tree.
+    const folderRow = (kind: 'view' | 'element', label: string) =>
+      page.locator(`model-explorer .row[data-kind="folder"][data-id^="folder-iri:${kind}:"]`, { hasText: label });
+    await treeMenu(page.locator('model-explorer .row[data-id="folder:views"]'), 'new-folder');
+    await answerPrompt(page, 'Landscapes');
+    await folderRow('view', 'Landscapes').waitFor({ state: 'visible' });
+    const landscapes = (await folderRow('view', 'Landscapes').getAttribute('data-iri'))!;
+    await treeMenu(folderRow('view', 'Landscapes'), 'new-diagram');
+    await answerPrompt(page, 'Landscape');
+    const chooser = page.locator('.la-dialog .la-choice-list');
+    if (await chooser.isVisible().catch(() => false)) await page.locator('.la-dialog .la-button.primary').click();
+    await until(async () => (await model(page)).views.some((v) => v.label === 'Landscape'), 'the view');
+    const landscape = (await model(page)).views.find((v) => v.label === 'Landscape')!.iri;
+
+    await treeMenu(landscape, 'duplicate-view');
+    await until(async () => (await model(page)).views.some((v) => v.label === 'Landscape (copy)'), 'the copied view');
+    const copiedView = (await model(page)).views.find((v) => v.label === 'Landscape (copy)')!.iri;
+    expect(await filedIn(copiedView)).toEqual([landscapes]);
+    await until(async () => (await model(page)).activeView === copiedView, 'the copy opened');
+    await row(copiedView).waitFor({ state: 'visible' });
+
+    await treeMenu(page.locator('model-explorer .row[data-id="folder:elements"]'), 'new-folder');
+    await answerPrompt(page, 'Systems');
+    await folderRow('element', 'Systems').waitFor({ state: 'visible' });
+    const systems = (await folderRow('element', 'Systems').getAttribute('data-iri'))!;
+    await treeMenu(folderRow('element', 'Systems'), 'new-element');
+    await page.locator(`.la-dialog .la-choice[data-value="${BUSINESS_ACTOR}"]`).click();
+    await page.locator('.la-dialog .la-button.primary').click();
+    await page.locator('.la-dialog .la-choice-list').waitFor({ state: 'detached' });
+    await answerPrompt(page, 'Billing');
+    const billingRow = page.locator('model-explorer .row.element', { has: page.locator('.label', { hasText: /^Billing$/ }) });
+    await billingRow.waitFor({ state: 'visible' });
+    const billing = (await billingRow.getAttribute('data-iri'))!;
+
+    await row(billing).click({ button: 'right' });
+    const entries = await page.locator('model-explorer .menu button').allInnerTexts();
+    expect(entries.map((e) => e.trim()).slice(0, 5)).toEqual(['Add to current view', 'Rename…', 'Copy', 'Duplicate', 'Move to folder…']);
+    await page.locator('model-explorer .menu button[data-action="duplicate"]').click();
+    const copy = page.locator('model-explorer .row.element', { has: page.locator('.label', { hasText: /^Billing \(copy\)$/ }) });
+    await copy.waitFor({ state: 'visible' });
+    const copyIri = (await copy.getAttribute('data-iri'))!;
+    expect(await copy.getAttribute('class')).toContain('selected');
+    expect(await filedIn(copyIri)).toEqual([systems]);
+    // In no view, ready to be dragged onto one.
+    expect(Object.values((await model(page)).nodesIn).flat()).not.toContain(copyIri);
+    await session.screenshot('workbench-tree-duplicate');
+    findings.push('tree: Duplicate a view or an element → the copy in the same folder: ok');
+  });
+
+  it('placing an element from the tree asks whether to draw its relationships to what the view shows: all, or none', async () => {
+    const view = (await model(page)).activeView;
+    const { teller, serves } = await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const m = app.session.modelIri;
+      const clerk = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Front office' }).value as string;
+      const teller = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Back office' }).value as string;
+      c.viewManager.addElementToView(app.session.activeViewIri, clerk, { x: 80, y: 80, width: 120, height: 55 });
+      const serves = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: teller, targetIri: clerk, modelIri: m })
+        .iri as string;
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return { clerk, teller, serves };
+    }, AM4);
+    await page.locator('model-explorer button[data-grouping="types"]').click();
+    await row(teller).waitFor({ state: 'visible' });
+
+    await dragFromTree(teller, 450, 300);
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.locator('.la-dialog-title').innerText()).toBe('Draw relationships');
+    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows.');
+    expect(await dialog.locator('.la-dialog-list li').allInnerTexts()).toEqual(['Serving: Back office → Front office']);
+    expect(await dialog.locator('.la-button').allInnerTexts()).toEqual(["Don't draw", 'Draw it']);
+    // Placed already, under the question.
+    expect((await model(page)).nodesIn[(await model(page)).views.find((v) => v.iri === view)!.label]).toContain(teller);
+    await session.screenshot('workbench-tree-draw-relationships');
+    await dialog.locator('.la-button.primary').click();
+    await until(async () => (await linksIn(view)).includes(serves), 'the line drawn');
+    // One step: undone, the placement and its line go together.
+    await page.locator('.la-diagram-host').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await linksIn(view)).length === 0, 'the line undone');
+    expect(Object.values((await model(page)).nodesIn).flat()).not.toContain(teller);
+
+    // None: placed, nothing drawn.
+    await page.waitForTimeout(450);
+    await dragFromTree(teller, 450, 300);
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.locator('.la-button', { hasText: "Don't draw" }).click();
+    await until(async () => Object.values((await model(page)).nodesIn).flat().includes(teller), 'the placement');
+    expect(await linksIn(view)).toEqual([]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('tree: placing an element with relationships asks to draw all or none, one undo step: ok');
+  });
+});
+
+describe('a type picked for a line just drawn, that the model already has between the two, is asked about (Req 4.2, 4.20)', () => {
+  it('drawn with the pad’s arrow, Serving picked: Use the existing Serving draws it in place of the new line', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+    const { api, web, existing, view } = await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const m = app.session.modelIri;
+      const view = app.session.activeViewIri;
+      const api = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'API' }).value;
+      const web = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Web' }).value;
+      c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
+      c.viewManager.addElementToView(view, web, { x: 500, y: 120, width: 120, height: 55 });
+      const existing = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: m }).iri;
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return { api, web, existing, view };
+    }, AM4);
+    const relationshipsOf = () =>
+      page.evaluate((end) => ((window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationshipsOf(end) as any[]).map((r) => r.iri as string), api);
+
+    await page.locator(`.djs-shape[data-element-id="${api}"]`).click();
+    const connect = page.locator('.djs-context-pad .context-pad-connect');
+    await connect.waitFor({ state: 'visible' });
+    await connect.click();
+    const to = (await page.locator(`.djs-shape[data-element-id="${web}"]`).boundingBox())!;
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await page.mouse.down();
+    await page.mouse.up();
+    // The best-ranked drawn, and the type menu open on it.
+    await until(async () => (await relationshipsOf()).length === 2, 'the line drawn');
+    const entries = page.locator('.djs-popup .entry');
+    await entries.first().waitFor({ state: 'visible' });
+    await entries.filter({ hasText: /^\s*Serving/ }).first().click();
+
+    // Its entries: each existing one, then a new one (the entry's class is on its name).
+    const reuse = page.locator('.djs-popup .entry:has(.la-reuse-entry)');
+    await reuse.first().waitFor({ state: 'visible' });
+    expect((await reuse.allInnerTexts()).map((t) => t.split('\n')[0]!.trim())).toEqual(['Use the existing Serving', 'New Serving']);
+    await session.screenshot('workbench-reuse-after-type-pick');
+    await reuse.first().click();
+    await until(async () => JSON.stringify(await relationshipsOf()) === JSON.stringify([existing]), 'the new one gone');
+    const links = await page.evaluate((v) => ((window as any).__LA_GRAM_APP__.components.viewManager.getLinks(v) as any[]).map((l) => l.relationshipIri), view);
+    expect(links).toEqual([existing]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('connect: a type picked in the menu the drawing opened, which the model has, asks to reuse it: ok');
+  }, 60_000);
+});
+
 describe('Git storage, a switchable module (Req 18.1)', () => {
   it('on: File › Git offers Save to Git…, and File Settings…; the dialog asks for the token unseen', async () => {
     const { page, session } = await openPage();
@@ -3634,7 +3854,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     await page.locator('app-toolbar button[data-command="settings"]').click();
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
-    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Modules']);
+    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Styles', 'Modules']);
     expect(await dialog.locator('input[name="modules.git"]').count()).toBe(0);
     expect(await dialog.locator('input[name="modules.suggestions"]').count()).toBe(1);
     await page.keyboard.press('Escape');
@@ -3687,7 +3907,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
     // A tab per part; Git's fields in its own.
-    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Git storage', 'Modules']);
+    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Styles', 'Git storage', 'Modules']);
     expect(await dialog.locator('input[name="git.folder"]').isVisible()).toBe(false);
     await dialog.locator('.la-form-tab', { hasText: 'Git storage' }).click();
     const hosts = dialog.locator('input[name="git.hosts"]');
@@ -3921,7 +4141,7 @@ describe('figures from the toolbar: groups, notes, shapes', () => {
     expect((await panel.locator('.vtab .vtab-name').allInnerTexts()).map((t) => t.trim())).toEqual(['Note information', 'Appearance', 'Image']);
     await panel.locator('.vtab[data-tab="appearance"]').click();
     expect(await panel.locator('.appearance-field').count()).toBe(11);
-    await panel.locator('.appearance-field[data-field="fillColor"] input').evaluate((input: HTMLInputElement) => {
+    await panel.locator('.appearance-field[data-field="fillColor"] input[type="color"]').evaluate((input: HTMLInputElement) => {
       input.value = '#ffd6e0';
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -4141,7 +4361,7 @@ describe('the Appearance tab', () => {
     // Selected on the canvas — through its selection, as a click selects.
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
     await panel.locator('.vtab[data-tab="appearance"]').click();
-    await setField('.appearance-field[data-field="lineColor"] input', '#d93025');
+    await setField('.appearance-field[data-field="lineColor"] input[type="color"]', '#d93025');
     await until(async () => (await body.getAttribute('stroke')) === '#d93025', 'the element’s outline in its new colour');
     await setField('.appearance-field[data-field="lineWidth"] select', '3');
     await until(async () => (await body.getAttribute('stroke-width')) === '3', 'the element’s outline in its new width');
@@ -4150,7 +4370,7 @@ describe('the Appearance tab', () => {
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), rel);
     const line = page.locator(`.djs-connection[data-element-id="${rel}"] .la-connection`);
     await until(async () => (await panel.locator('.appearance-field[data-field="lineColor"]').count()) === 1, 'the line’s Appearance');
-    await setField('.appearance-field[data-field="lineColor"] input', '#1a73e8');
+    await setField('.appearance-field[data-field="lineColor"] input[type="color"]', '#1a73e8');
     await until(async () => (await line.getAttribute('stroke')) === '#1a73e8', 'the line in its new colour');
     await setField('.appearance-field[data-field="lineWidth"] select', '2');
     await until(async () => (await line.getAttribute('stroke-width')) === '2', 'the line in its new width');
@@ -4175,6 +4395,104 @@ describe('the Appearance tab', () => {
     expect(await notice.count()).toBe(0);
     expect(await page.locator('canvas-toolbar button[data-switch="notation-only"]').getAttribute('aria-pressed')).toBe('false');
     await session.screenshot('appearance-element');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('a colour typed as its code beside the swatch is drawn; one that is no colour is marked (Req 3.37)', async () => {
+    const [, b] = (await model(page)).actors;
+    const panel = page.locator('property-panel');
+    const body = page.locator(`.djs-shape[data-element-id="${b}"] .la-shape-body`);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), b);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    const code = panel.locator('.appearance-field[data-field="fillColor"] input.colour-code');
+    await code.waitFor({ state: 'visible' });
+    expect(await code.inputValue()).toMatch(/^#[0-9a-f]{6}$/);
+    await code.fill('FFD6E0');
+    await code.press('Enter');
+    await until(async () => (await body.getAttribute('fill')) === '#ffd6e0', 'the fill in the colour typed');
+    await until(async () => (await code.inputValue()) === '#ffd6e0', 'the code as la-gram writes it');
+    await code.fill('#12');
+    await code.press('Enter');
+    expect(await code.getAttribute('aria-invalid')).toBe('true');
+    expect(await body.getAttribute('fill')).toBe('#ffd6e0');
+    await session.screenshot('appearance-colour-code');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('a look saved as a style is offered to another element and drawn on it; changed in Settings › Styles, for every presentation and for one, both are drawn so (Req 3.38, 3.39)', async () => {
+    const [first, second] = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const made = ['Ledger service', 'Billing service'].map((label, i) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', app.session.modelIri, { label }).value as string;
+        app.components.viewManager.addElementToView(app.session.activeViewIri, iri, { x: 200 + 220 * i, y: 760, width: 160, height: 80 });
+        return iri;
+      });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return made;
+    });
+    const panel = page.locator('property-panel');
+    const fillOf = (iri: string) => page.locator(`.djs-shape[data-element-id="${iri}"] .la-shape-body`).getAttribute('fill');
+    const selectOnCanvas = (iri: string) => page.evaluate((element) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([element]), iri);
+
+    // The first given a fill, saved as a style: named in a dialog, kept in the model, the first based on it.
+    await selectOnCanvas(first!);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    await setField('.appearance-field[data-field="fillColor"] input[type="color"]', '#ffd600');
+    await until(async () => (await fillOf(first!)) === '#ffd600', 'the first in its fill');
+    await panel.locator('.style-actions .style-save').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.locator('#la-form-name').fill('Strategic');
+    await session.screenshot('appearance-save-as-style');
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => (await panel.locator('.style-choice').inputValue()) !== '', 'the first based on the style');
+
+    // The second picks it from the Style row: drawn with it.
+    await selectOnCanvas(second!);
+    await until(async () => (await panel.locator('.style-choice option').count()) === 2, 'the style offered');
+    const strategic = await panel.locator('.style-choice option').nth(1).getAttribute('value');
+    await setField('.style-choice', strategic!);
+    await until(async () => (await fillOf(second!)) === '#ffd600', 'the second drawn with the style');
+
+    await session.screenshot('appearance-style');
+
+    // Changed in File › Settings… › Styles, from the Style row's *Manage styles…*: open at the style based on.
+    const settings = page.locator('.la-dialog');
+    const editor = settings.locator('style-sets-editor');
+    const openStyles = async () => {
+      await panel.locator('.style-actions .style-manage').click();
+      await settings.waitFor({ state: 'visible' });
+      await until(async () => (await settings.locator('.la-form-tab[aria-selected="true"]').innerText()).trim() === 'Styles', 'the Styles tab open');
+    };
+    const setLook = (field: string, value: string) =>
+      editor.locator(`.style-look-editor .appearance-field[data-field="${field}"] input[type="color"]`).evaluate((input: HTMLInputElement, v) => {
+        input.value = v;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+    const apply = async () => {
+      await settings.locator('.la-button.primary').click();
+      await settings.waitFor({ state: 'detached' });
+    };
+    await openStyles();
+    expect(await editor.locator('.style-look-editor-head strong').innerText()).toBe('Strategic, for every presentation');
+    await setLook('fillColor', '#ff6f00');
+    await apply();
+    await until(async () => (await fillOf(first!)) === '#ff6f00', 'the first following the style');
+    expect(await fillOf(second!)).toBe('#ff6f00');
+
+    // Its look for executives, a column of its own: drawn for them on both, the look for every presentation elsewhere.
+    const PC = 'https://meta.linked.archi/archimate4/presentation-contexts#';
+    await openStyles();
+    await editor.locator(`.style-look[data-context="${PC}ExecutiveContext"]`).first().click();
+    await setLook('fillColor', '#d93025');
+    await session.screenshot('settings-styles');
+    await apply();
+    await page.evaluate((context) => (window as any).__LA_GRAM_APP__.setPresentationContext(context), `${PC}ExecutiveContext`);
+    await until(async () => (await fillOf(first!)) === '#d93025' && (await fillOf(second!)) === '#d93025', 'both red for executives');
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setPresentationContext(undefined));
+    await until(async () => (await fillOf(first!)) === '#ff6f00', 'orange for everyone else');
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 
@@ -4314,7 +4632,7 @@ describe('the Appearance tab', () => {
     await page.evaluate((element) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([element]), iri);
     await panel.locator('.vtab[data-tab="appearance"]').click();
     expect(await panel.locator('.look-scope').textContent()).toContain('Executive / C-Level');
-    await panel.locator('.appearance-field[data-field="fillColor"] input').evaluate((input: HTMLInputElement) => {
+    await panel.locator('.appearance-field[data-field="fillColor"] input[type="color"]').evaluate((input: HTMLInputElement) => {
       input.value = '#ffd6e0';
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -4323,6 +4641,50 @@ describe('the Appearance tab', () => {
     await until(async () => (await body.getAttribute('fill')) === notationFill, 'the notation’s colour for developers');
     await page.evaluate(() => (window as any).__LA_GRAM_APP__.setPresentationContext(undefined));
     await page.locator('.la-diagram-host').click({ position: { x: 700, y: 450 } });
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('an element’s own look, at the foot of its Appearance tab, for every presentation and for executives: drawn on a placement given it (Req 3.40)', async () => {
+    const PC = 'https://meta.linked.archi/archimate4/presentation-contexts#';
+    const iri = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const element = app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#ApplicationComponent', app.session.modelIri, {
+        label: 'Booking System',
+      }).value as string;
+      app.components.viewManager.addElementToView(app.session.activeViewIri, element, { x: 1300, y: 840, width: 160, height: 80 });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return element;
+    });
+    const body = page.locator(`.djs-shape[data-element-id="${iri}"] .la-shape-body`);
+    const notationFill = await body.getAttribute('fill');
+    const panel = page.locator('property-panel');
+    await page.evaluate((element) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([element]), iri);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    // Folded at the foot of the tab, under the placement's look: opened, a preview a presentation.
+    const fold = panel.locator('.concept-looks .presentation-fold[data-fold="looks"]');
+    expect(await fold.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(false);
+    await fold.locator('summary').click();
+    const setLook = (field: string, value: string) =>
+      panel.locator(`.concept-look-editor .appearance-field[data-field="${field}"] input[type="color"]`).evaluate((input: HTMLInputElement, v) => {
+        input.value = v;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+    await panel.locator('.concept-look[data-context="every"]').click();
+    await setLook('fillColor', '#1b5e20');
+    await panel.locator(`.concept-look[data-context="${PC}ExecutiveContext"]`).click();
+    await setLook('fillColor', '#000000');
+    await until(async () => (await fold.locator('summary').innerText()).includes('2 of'), 'two looks given');
+    await session.screenshot('appearance-element-look');
+    // Kept for its placements to take: not drawn by itself, to anyone.
+    expect(await body.getAttribute('fill')).toBe(notationFill);
+    // Given it in Style: drawn with it, and for executives with its look for them.
+    const choice = panel.locator('.style-choice');
+    await choice.selectOption({ label: 'Booking System’s look' });
+    await until(async () => (await body.getAttribute('fill')) === '#1b5e20', 'its own look');
+    await page.evaluate((context) => (window as any).__LA_GRAM_APP__.setPresentationContext(context), `${PC}ExecutiveContext`);
+    await until(async () => (await body.getAttribute('fill')) === '#000000', 'its look for executives');
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setPresentationContext(undefined));
+    await until(async () => (await body.getAttribute('fill')) === '#1b5e20', 'its own look again');
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 

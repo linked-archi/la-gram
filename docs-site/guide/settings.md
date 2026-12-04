@@ -1,31 +1,34 @@
 ---
 title: Settings
-description: la-gram's personal settings, under File › Settings… — the metamodels the menu offers, the advice validation leaves out, the name recorded with your edits, the modules, and Git storage.
+description: la-gram's settings, under File › Settings… — the metamodels the menu offers, the advice validation leaves out, the name recorded with your edits, the open model's styles, the modules, and Git storage.
 ---
 # Settings
 
-*File › Settings…* holds what you set for yourself, kept on this machine. What the installation sets,
-in its [deployment configuration file](../reference/configuration.md), is shown and not offered for
-change.
+*File › Settings…* holds what you set for yourself, kept on this machine — and the open model's
+[styles](#styles-tab), which are the model's. What the installation sets, in its
+[deployment configuration file](../reference/configuration.md), is shown and not offered for change.
 
 ## The dialog {#the-dialog}
 
-*File › Settings…* (*modules, defaults*) opens *Settings*: *Kept on this machine, and applied at once.
-What the deployment sets is shown, not offered for change.* It has a tab for each part:
+*File › Settings…* (*modules, defaults*) opens *Settings*: *Kept on this machine, and applied at once —
+but for Styles, which are the open model’s, saved with it. What the deployment sets is shown, not offered
+for change.* It has a tab for each part:
 
 | Tab | Shown |
 |---|---|
 | *Metamodels* | always |
 | *Validation* | always |
 | *You* | always |
+| *Styles* | always |
 | *Git storage* | while Git storage is on |
 | *Modules* | when there is a module to switch |
 
 *Apply* applies every tab at once; *Cancel*, or ++esc++, changes nothing. ++up++ and ++down++ move
 through the tabs. A field with a problem opens its tab, marked, and *Apply* waits until it is put right.
-*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab, and the Validation tab's
-*Advice…* and *… shapes switched off* at its *Validation* tab. The settings are kept in
-this browser's `localStorage` (in the desktop app, on the computer), not in the model.
+*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab, the Validation tab's
+*Advice…* and *… shapes switched off* at its *Validation* tab, and the Appearance tab's
+*Manage styles…* at its *Styles* tab. The settings are kept in this browser's `localStorage` (in the
+desktop app, on the computer), not in the model; the styles are kept in the model.
 
 1. Choose *File › Settings…*.
 2. Click *Git storage*, change a field, and choose *Apply*.
@@ -111,6 +114,44 @@ refused: *The email address is not one.*
 1. Choose *File › Settings…*, and *You*.
 2. Type `Ada Lovelace` in *Name*, and choose *Apply*.
 3. Rename an element: its *Last changed* says *by Ada Lovelace*.
+
+## Styles tab {#styles-tab}
+
+*The open model’s styles, saved with it for everyone who opens it — not on this machine. A style has a look
+for every presentation and, where an audience sees it otherwise, one for that presentation: click a look to
+change it. Applied as one step, to undo.* The [Appearance tab](appearance.md#styles) gives a style to what is
+selected; this tab changes the styles themselves. Its *Manage styles…* opens it, at the style the selected are
+based on.
+
+Each style set is a section: its name, which you can type over, and *Delete set*. Under it, a grid:
+
+| In the grid | Shows | Does |
+|---|---|---|
+| a row | a style: its name, which you can type over, and × | × deletes the style |
+| *Every presentation* | the style's look for everyone, as a small preview | click it to change that look |
+| a column for each presentation, such as *Executive / C-Level* | the style's look for that audience; **faded** while it has none, drawn as for every presentation | click it to give it a look of its own there |
+
+The look clicked opens under the grid, *‹style›, for ‹presentation›*, with the
+[Appearance tab's fields](appearance.md#appearance-tab). What a look for a presentation does not set is the
+style's look for every presentation; *Same as every presentation* takes it away. *+ New style* adds a style to
+the set, and *+ New style set* a set with one style; a new model has none until you add one, or save a look
+with *Save as style…*.
+
+*Apply* writes every change at once, as one step you can undo. Everything given a style is drawn as it now is,
+in every view. A style deleted, or a set, leaves its look with what was given it, in every presentation, as
+its own; a set left without a style goes. A style or a set without a name is refused: *Every style set and
+every style needs a name.*
+
+<figure markdown="span">
+  ![The Styles tab of Settings: the set Standard styles, its style Strategic in orange for every presentation, faded for most presentations and red for Executive / C-Level, which is open under the grid with its fields: Fill colour #d93025, Line colour, Line width, Icon colour, Text alignment and Font.](../assets/screenshots/guide/settings/styles-tab.png)
+  <figcaption>The Styles tab, a look for executives open.</figcaption>
+</figure>
+
+1. Select "Web shop", set its *Fill colour* to orange, and choose *Save as style…*: name it "Strategic".
+2. Choose *Manage styles…*: *Settings* opens at *Styles*, with *Strategic, for every presentation* open.
+3. Click the *Executive / C-Level* cell of "Strategic", set *Fill colour* to red, and choose *Apply*.
+4. In the toolbar's *Presentation*, choose **Executive / C-Level**: "Web shop" is drawn red; for every other
+   presentation, orange.
 
 ## Modules tab {#modules-tab}
 

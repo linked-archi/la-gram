@@ -234,6 +234,39 @@ const SHOTS = [
     },
   },
   {
+    file: 'guide/settings/styles-tab.png',
+    async take(shot, page) {
+      // Web shop's look saved as "Strategic", then given a look for executives in File › Settings… › Styles, open.
+      const EXECUTIVE = 'https://meta.linked.archi/archimate4/presentation-contexts#ExecutiveContext';
+      const colour = (locator, value) =>
+        locator.evaluate((input, v) => {
+          input.value = v;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }, value);
+      await select(shot, page, 'web-shop');
+      await showTab(shot, page, 'properties');
+      await click(shot, page, 'property-panel .vtab[data-tab="appearance"]');
+      const fill = 'property-panel .appearance-field[data-field="fillColor"] input[type="color"]';
+      await waitFor(shot, page.locator(fill), fill);
+      await colour(page.locator(fill).first(), '#ff6f00');
+      await click(shot, page, 'property-panel .style-actions .style-save');
+      const name = '.la-dialog #la-form-name';
+      await waitFor(shot, page.locator(name), name);
+      await page.locator(name).fill('Strategic');
+      await click(shot, page, '.la-dialog .la-button.primary');
+      await waitFor(shot, page.locator('.la-dialog'), '.la-dialog', 'detached');
+      await click(shot, page, 'property-panel .style-actions .style-manage');
+      const cell = `.la-dialog style-sets-editor .style-look[data-context="${EXECUTIVE}"]`;
+      await waitFor(shot, page.locator(cell), cell);
+      await page.locator(cell).first().click();
+      const field = `.la-dialog style-sets-editor .style-look-editor[data-context="${EXECUTIVE}"] .appearance-field[data-field="fillColor"] input[type="color"]`;
+      await waitFor(shot, page.locator(field), field);
+      await colour(page.locator(field).first(), '#d93025');
+      await waitFor(shot, page.locator(`${cell}[aria-pressed="true"] .look-preview:not([data-unset])`), `${cell} given a look`);
+      return clipOf(shot, page, ['.la-dialog'], 0);
+    },
+  },
+  {
     file: 'guide/validation/validation-tab.png',
     async take(shot, page) {
       await showTab(shot, page, 'validation');

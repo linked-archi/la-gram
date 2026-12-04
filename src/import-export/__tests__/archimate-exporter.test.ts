@@ -7,10 +7,12 @@
 
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { DataFactory } from 'n3';
-import type { NamedNode } from '@rdfjs/types';
+import type { NamedNode, Quad } from '@rdfjs/types';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
+import { newNamedStyleChange, newStyleSetChange } from '@linked.archi/kernel/model-manager/style-sets.js';
+import { conceptStyleChange } from '@linked.archi/kernel/model-manager/concept-styles.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
@@ -378,6 +380,40 @@ describe('the exported file', () => {
     expect(childNames(style)).toEqual(['lineColor', 'fillColor', 'font']);
     expect(style.children[0]!.hasAttribute('a')).toBe(false);
     expect(style.children[1]!.getAttribute('a')).toBe('60');
+  });
+
+  it('a look based on a named style, or an element’s own, written as it is drawn: the format has no style to name', () => {
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element>
+        <element identifier="b" xsi:type="BusinessRole"><name>B</name></element></elements>
+      <relationships><relationship identifier="r" xsi:type="Assignment" source="a" target="b"/></relationships>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+        <node identifier="na" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+        <node identifier="nb" elementRef="b" xsi:type="Element" x="400" y="0" w="120" h="55"/>
+        <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="na" target="nb"/>
+      </view></diagrams></views>`));
+    const views = new OxigraphViewManager(store);
+    const apply = (change: { remove: Quad[]; add: Quad[] }) => {
+      if (change.remove.length > 0) store.removeQuads(change.remove);
+      if (change.add.length > 0) store.addQuads(change.add);
+    };
+    const set = newStyleSetChange(store, MODEL, 'Standard styles');
+    apply(set);
+    const strategic = newNamedStyleChange(set.iri, 'Strategic', { fillColor: '#ffd600', lineWidth: 3 });
+    apply(strategic);
+    const [view] = views.getViews(MODEL);
+    const nodes = views.getNodes(view!.iri);
+    const nodeA = nodes.find((n) => n.elementIri.endsWith('/a'))!.nodeIri;
+    const nodeB = nodes.find((n) => n.elementIri.endsWith('/b'))!;
+    views.setAppearance!(view!.iri, nodeA, { lineWidth: 1, basedOn: strategic.iri });
+    apply(conceptStyleChange(store, nodeB.elementIri, undefined, { fillColor: '#1b5e20' }));
+    views.setAppearance!(view!.iri, nodeB.nodeIri, { basedOn: `${nodeB.elementIri}/style` });
+    const link = views.getLinks(view!.iri)[0]!;
+    views.setAppearance!(view!.iri, link.linkIri, { basedOn: strategic.iri });
+    const { back } = exported();
+    const [written] = back.views;
+    expect(written!.nodes.find((n) => n.id === 'na')!.style).toEqual({ fillColor: '#ffd600', lineWidth: 1 });
+    expect(written!.nodes.find((n) => n.id === 'nb')!.style).toEqual({ fillColor: '#1b5e20' });
+    expect(written!.connections[0]!.style).toEqual({ lineWidth: 3 });
   });
 });
 
