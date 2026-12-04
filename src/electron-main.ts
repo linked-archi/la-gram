@@ -33,6 +33,7 @@ import {
 import { HELP_LINKS, LICENCE, TAGLINE } from './help-links.js';
 import { readFile, rename, writeFile } from 'fs/promises';
 import path from 'path';
+import { RendererWatch } from './platform/renderer-gone.js';
 import { SecretFile } from './platform/secret-file.js';
 
 const SCHEME = 'app';
@@ -223,6 +224,23 @@ function createWindow(): BrowserWindow {
     event.preventDefault();
     if (/^https?:/.test(url)) void shell.openExternal(url);
   });
+
+  // The renderer going — stopped by the system, which on Linux stops the largest
+  // program when memory runs out, or crashed — or hung: said in a dialog, with a
+  // way on, rather than a blank window (Req 15.18, key design decision 76).
+  const watch = new RendererWatch(
+    {
+      ask: async (box, signal) => (await dialog.showMessageBox(win, { ...box, ...(signal ? { signal } : {}) })).response,
+      reload: () => win.webContents.reload(),
+      stop: () => win.webContents.forcefullyCrashRenderer(),
+      close: () => win.destroy(),
+      log: (message) => console.error(message),
+    },
+    process.platform,
+  );
+  win.webContents.on('render-process-gone', (_event, details) => void watch.gone(details));
+  win.on('unresponsive', () => watch.unresponsive());
+  win.on('responsive', () => watch.responsive());
 
   // The renderer guards unsaved changes with `beforeunload`. A browser asks the
   // user; Electron cancels the close without a word, so the window would not

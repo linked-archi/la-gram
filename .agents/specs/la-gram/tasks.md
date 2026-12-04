@@ -101,6 +101,11 @@ The checklists record work by phase. `(Req n.m)` points to
 - [x] A finding about a custom property's pair under its value (Req 3.32; the kernel's KD-17) — *property-panel.test, validation-engine.test; the kernel's shacl-validator.test*
 - [x] A suggestion's text value in the language beside it (Req 3.33) — *property-panel.test, workbench.spec*
 - [x] No values proposed for a property five or more concepts each have their own of (Req 3.25; the kernel's KD-16) — *the kernel's property-usage.test*
+- [x] A colour by its code: after each swatch of the Appearance tab, its code to type or paste — hex with or without `#`, short or long, with its opacity or keeping it, `rgb()`, `rgba()` — a code that is no colour marked (Req 3.37; 2026-12-04) — *property-panel.test, workbench.test, workbench.spec*
+- [x] Named styles: the Style row — a style of the model's style sets picked, the selected based on it and drawn with it, for a presentation its look there first; *Save as style…*, *Detach*, *Manage styles…*; the fields' defaults the style's (Req 3.38, 3.39; key design decision 83; core-vis 0.11) — *workbench.test, view-canvas.test, workbench.spec*
+- [x] *File › Settings… › Styles*: the model's sets, a look a presentation for each style, opened with the Appearance tab's fields; styles and sets made, renamed and deleted; one undoable step (Req 3.39, 19.5; key design decision 86) — *style-sets-editor.test, dialogs.test, workbench.test, git-module.test, workbench.spec*
+- [x] An element's own look: *Save as ‹name›’s look*, offered to its other placements as *‹name›’s look*; at the foot of the Appearance tab, for a tree pick too, a style of its own, a look for each presentation, drawn only on its placements given it; *Delete ‹name›’s look…*; the look listed as no property (Req 3.40; key design decision 84) — *workbench.test, property-panel.test, workbench.spec*
+- [x] Looks kept by *Duplicate view*, paste and the format painter where they may be, detached otherwise in every presentation; the exchange file with the looks as drawn (Req 3.41; key design decision 85) — *archimate-exporter.test; the kernel's clipboard.test*
 
 ### Task 4: Relationships (Req 4)
 - [x] Connect from the context pad or the toolbar; rules from domain/range (closure-aware)
@@ -225,12 +230,19 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] Drags shown: the grab cursor on a row something takes; a ghost saying where letting go puts it; the rows that take it outlined; the tree scrolling at its edges; the folds put back after the drag, the folder dropped on flashing, nothing unfolded — nor by *Move to folder…*, which flashes the folder too; a drop taken while the canvas's drag of the element goes on, that drag keeping the canvas's selection so the tree does not go to it after the drop (Req 10.23; 2026-11-30) — *model-explorer.test, view-canvas.test, workbench.test, workbench.spec*
 - [x] The header and the filter at the top of the tree while its rows scroll (Req 10.25; 2026-11-30) — *workbench.spec*
 - [x] Rows by their type, from the notation for the presentation chosen: an element type's colour and glyph, a relationship type's line and ends; the model's folders and the views by marks of their own (Req 10.24; 2026-11-30) — *model-explorer.test, workbench.test*
+- [x] The filter waits 0.3 s for typing to pause; Enter, an emptied box and the words set from outside at once (Req 10.26; key design decision 82; 2026-12-04) — *model-explorer.test, workbench.spec*
+- [x] *Duplicate* on a view files the copy in the view's folder, revealed; a view made in a folder revealed there too; *Duplicate* on an element: another like it, with what it says of itself, in its folder, in no view, one undoable step (Req 10.27; key design decision 79; 2026-12-04) — *element-duplicate.test, model-explorer.test, workbench.test, workbench.spec*
+- [x] Placed from the tree — dragged, *Add to current view*, a view's reference — its relationships to what the view shows drawn once asked, *Draw all N* or *Draw none*, in the placement's undo step (Req 10.28; key design decision 80; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] Dragged from the tree again, an element the view shows asks of the relationships the view does not draw — no line, no nesting — and draws them to the placement just made (Req 10.28, 3.14; key design decision 87; 2026-12-04) — *view-canvas.test, workbench.spec*
 
 ### Task 17: View switching — done
 - [x] Toolbar selector and tree; canvas rebuilt from the store; undo history reset per view
 
 ### Task 18: Element reuse across views — done
 - [x] One resource, many placements; drop from the tree; draws relationships to placed elements — *view-canvas.test*
+- [x] A type picked in the menu a connect's drawing opens, which the model already relates the two by, asks to reuse it: the existing one in the new line's place, or the line retyped (Req 4.20, 4.2; key design decision 81; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] A connect with no type chosen between two the model relates — any type, either way — draws nothing yet and asks in one menu: *In the model*, each to draw in its own direction, then *New: ‹source› → ‹target›*, every type the pair permits, one the model has asking again (Req 4.20, 4.2; key design decision 88; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] No relationship from a concept to itself: refused by the rules, `connect` and the reconnect; said when let go on another placement; no *Connect these two…* for two placements of one element, nothing offered for a placement nested in another of it (Req 4.25; key design decision 89; 2026-12-04) — *rdf-rule-provider.test, view-canvas.test, workbench.spec*
 
 ### Task 19: Git storage (Req 18) — an optional module
 - [x] **A model moved to another namespace, in Git** (2026-11-18; DD-41): Model settings asks first for a model saved to Git, naming its file, and the binding follows the model (`movedFrom` until the move is committed) (Req 18.27) — *git-module.test, git-merge.test, git-pull.test, model-namespace.test, git-merge.spec*; a merge moves the other versions after the side that moved it, and la-gram refuses a merge or *Open this version* that would move the open model (Req 18.28, 20.5) — *model-merge.test, git-merge.test, git-pull.test, git-history.test, cli.test*.
@@ -304,6 +316,42 @@ Measured in Chrome on the built app with three models — 34 000 triples (Archis
 - [x] **7. The model tree updated by what changed** (2026-10-25): the tree — and the RDF panel's counts, the Graph tab's types — read the whole model after every edit (0.14 s at 353 000 triples). `ModelContentsIndex` keeps the contents, told each change by the store: what a change touched — and the relationships labelled with a renamed end's name — is read again from its own triples and moved in its sorted list; the whole model is read at first, when the metamodels or the class hierarchy change, and when a change touches more than 2 000 concepts. A rename blocks the UI 260 → 0 ms on the 529 000-triple model and 264 → 90 ms in a view of 10 000 shapes — *model-contents-index.test*
 - [x] **8. The model given to Oxigraph in the background; the palette read without a copy of the model** (2026-10-25): opening a model spent most of its time converting every quad into Oxigraph (4 s of 10 at 353 000 triples). A large addition (5 000 quads or more) now reaches the model's copy at once and Oxigraph in slices of 12 ms between frames, its terms checked at once as Oxigraph would (`RdfStore.check`: an IRI that is not one, a bad language tag — the opening fails as before); a removal of a quad not yet given passes it over. Until Oxigraph has the whole model, a read of every graph is the copy's model and Oxigraph's named graphs; SPARQL over the model, an update, a bulk load and the size wait for it (`giveAll`); SPARQL about the metamodels (`graphScope`: viewpoints, relationship tables, permitted relationships) does not (`queryMetamodels`). The palette reads the metamodel graphs into a store and the model through its copy, not copied too (keeping the metamodels' store between palettes cost 100 MB, so it is not kept). In Chrome — opening 106 000 / 265 000 / 529 000 triples 2.83 → 1.62 / 5.88 → 2.67 / 12.2 → 4.88 s, the longest freeze 1.94 → 0.73 / 4.78 → 1.70 / 10.6 → 3.69 s; Archisurance 3.23 → 2.86 s; the findings follow sooner (5.3 → 4.2 s at 106 000) — *rdf-store.test, palette-snapshot.test*
 - [x] **9. The first move, and opening, again** (2026-10-25): moving a shape on the 347 000-triple model froze the UI for 8.4 s the first time. Not the move: the shape is selected after it, and its context pad asks which element types can be appended — a relationship lookup for each of 40 types, each enumerating the named graphs by a SPARQL scan of every metamodel quad (`GRAPH ?g { ?s ?p ?o }`, 80–160 ms) and reading the relationship types and class closures again. Now `ObservableRdfStore.namedGraphs()` keeps the list (Oxigraph's `GRAPH ?g {}`, no scan) until a named graph is written to, and `graphScope` uses it; the relationship manager keeps what one task reads of the metamodels (scope, relationship types, closures) until the task ends or the store is written to; the relationship tables, permissions and proposal orders are read while the browser is idle after a model or metamodel loads. In a large view, a move no longer re-reads the view for the model tree or for writing a link's route (`ViewManager.placedIn`: what a view shows, kept as its shapes move), and only what changed is re-stacked (diagram-js re-inserted every sibling's graphics). Opening: a converter's `"132.0"^^xsd:double` and `"9"^^xsd:int` are rewritten as Oxigraph keeps them in JavaScript (checked against Oxigraph on thousands of values), not through Oxigraph; the opening checks (`migrateLegacyModel`, `ensureReifies`) look up their predicates by index rather than scan the model. In Chrome — the first move on the 347 000-triple model 8.4 s → 0.11 s; a move in a view of 10 000 shapes 400–500 → 150–180 ms; opening it 5.9 → 4.7 s, the 529 000-triple model 4.9 → 3.4 s. The browser tests now wait out diagram-js's 400 ms click trap after a drop, which the faster drop no longer did. And opening a model over one open — as File › Open does, which the benchmark had not measured — removed the old one from Oxigraph a quad at a time (3.8 s of a 6 s freeze at 347 000 triples): the whole model removed is now cleared there in one go (`CLEAR SILENT DEFAULT`), what it was still to be given dropped; 6.1 → 1.8 s. The benchmark measures it (*Open again, over it*). Development and production builds measure the same — *relationship-lookup-memo.test, rdf-store.test, view-manager.test, connection-docking.test*
+
+### Task 23: Large models — memory, validation time, a lost window (recorded 2026-12-02)
+On Ubuntu, a client's model of 365 000 triples (and its 527 000-triple TriG) closed the tab and froze the desktop
+window: the machine ran out of memory and Linux stopped the largest program, la-gram's renderer at 3–4 GB. Validation
+took 120 s, 111 of them two published rules, and an import held the page 14 s. The goal, the numbers, the decisions
+and what is left: `.agents/tasks/large-model-footprint/` (LM-n).
+- [x] **The slow rules, fixed in meta** (2026-12-02): `NestedNodeShape` (core-vis-shapes 0.6.1), the two
+  `SinglePointOfFailureShape`s, and 4.0's `TechnologyServingBusinessDirectlyShape`, with the same findings (LM-1)
+- [x] **Oxigraph for SPARQL alone** (2026-12-02, Req 6.15; the kernel's KD-28, KD-29): the model given to the page's
+  Oxigraph when SPARQL asks, in one load; a whole-model change applied in the worker as a reload, its copy built
+  in one load and the one it replaces freed — the kernel's *rdf-store.test*, *observable-store.property.test*,
+  *validation-engine.test*
+- [x] **The import as one change, in bulk, in a task of its own** (2026-12-02, 2026-12-03; Req 13.18, key design
+  decision 75) — *exchange-import-store.test*
+- [x] **Slow rules named** (2026-12-02, Req 6.14; the kernel's KD-30) — *create-app.test*
+- [x] **A budget for the rules** (2026-12-02): every bundled SPARQL-based rule under 10 s on 300 000 generated
+  triples with nested nodes (`npm run bench:model -- --nesting`), in the kernel's timing tests — *bench-model.test*;
+  the kernel's *bench-sparql-rules.test*
+- [x] **Oxigraph 0.5.13, the terms checked once** (2026-12-03; the kernel's KD-31): 0.5.11 corrupted its memory now
+  and then under heavy use — the kernel's *rdf-store-check.test*
+- [x] **The lost window** (2026-12-03, Req 15.18, key design decision 76): *la-gram stopped* and *la-gram is not
+  responding*, in the desktop app — *renderer-gone.test*, *electron.spec*
+- [x] **The benchmark** (2026-12-03): exchange files, `--nesting`, the longest hold, the worker's timing, the
+  renderer's peak memory — `DEVELOPING.md` › `npm run bench`
+- Measured in Chrome (2026-12-03): the import holds the page 3.1 s at most (14 s before), its findings come after
+  23 s (146 s), validated in 15 s (120 s); the renderer peaks at 3.0 GB (3.27 GB). The memory target of 2.6 GB is
+  revised (LM-7): part F's spike, SHACL over Oxigraph, was more than 40 times as slow.
+- [x] **Validation, a module** (2026-12-03, Req 6.16, key design decision 77): off in *File › Settings… › Modules*
+  or by `?validation=off`, a large model opens with half the peak memory — *create-app.test*, *modules.test*,
+  *mount-ui.test*, *validation-panel.test*, *workbench.spec*
+- [x] **A large model, not validated by itself** (2026-12-03, Req 6.17, key design decision 78): past 200 000 triples
+  unless chosen otherwise, the tab saying why, *Validate anyway* — *create-app.test*, *mount-ui.test*,
+  *validation-panel.test*, *workbench.spec*
+- [x] la-gram on kernel `0.1.6`, pinned exactly with the lockfile and the packages' peers (2026-12-03,
+  `DEVELOPING.md` › *Updating the snapshot*)
+- [ ] Kernel `0.1.6` published (the kernel's `RELEASING.md`)
 
 ### Task 20: Configuration (Req 19, Req 18.13–18.17)
 In parts, each reviewed before the next.
@@ -409,6 +457,19 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
+- [x] **A standard set of styles** — recorded (2026-12-04), done (2026-12-04): named styles in the model's style
+  sets, which a diagram element's style is based on and follows (core-vis 0.11; Req 3.38–3.39). See the change log.
+- [x] **A default colour for some elements** — recorded (2026-12-04), done (2026-12-04) as the maintainer chose: an
+  element's own look, offered to its placements, and one for each presentation, drawn (Req 3.40). See the change log.
+- [ ] **Style sets published apart** — recorded (2026-12-04), not started: a set in a document of its own that
+  several models name (`arch-vis:usesStyleSet`) and read with them, as metamodels are; la-gram lists and edits the
+  sets a model holds.
+- [ ] **A named style's label expression** — recorded (2026-12-04), not started: what a label says
+  (`arch-vis:labelExpression`) on a named style is not read through `basedOn`; the Style row saves the look's
+  colours, line and font.
+- [ ] **The element duplicate in the kernel** — recorded (2026-12-04), not started: `elementCopyQuads` (key design
+  decision 79) beside the clipboard's `copyConcepts`, sharing its relationship tests, for other tools to duplicate
+  as la-gram does; a kernel release, then its version pinned here.
 - [x] **The DD-15 graphs as the converters write them** — recorded (2026-11-30), done (2026-11-30): see the change
   log.
 - [x] **A slow workbench test** — recorded (2026-11-30), done (2026-12-01): the loader test draws 500 placements
@@ -581,6 +642,12 @@ Agreed order; relationship visuals come first.
 - [ ] **The core's viewpoint rules on a large model** — recorded (2026-11-30), not started, in meta:
   `ViewElementConformanceShape` and `RelationshipEndpointConformanceShape` evaluate a `MINUS` over the whole model,
   about 0.7 s each at 350 000 triples whatever the nodes validated (known limitation 1).
+- [ ] **A local recovery copy after a crash** — recorded (2026-12-02), not started: a renderer the system stops
+  takes the changes not saved with it (Req 15.18). A copy kept as the model changes, in IndexedDB, offered when la-gram
+  starts again. `.agents/tasks/large-model-footprint/` (LM-DD-7).
+- [ ] **`CapabilityWithoutBehaviorRealizationShape` on a large model** — recorded (2026-12-03), not started, in
+  meta: the slowest rule left, 2.5–4.3 s of a whole validation on the large models (its `FILTER NOT EXISTS` per
+  capability), in 3.2 and in 4.0.
 
 ---
 
@@ -589,9 +656,11 @@ Agreed order; relationship visuals come first.
   in about 16 s. After an edit only what it can change is validated again, but the core's viewpoint rules take about
   0.7 s each whenever a view is among those nodes — an edit in a diagram, a relationship drawn — whatever else
   changed (queued, in meta).
-- Memory on a large model: with a model of 350 000 triples open, the browser's processes hold about 3 GB, 2.5 GB of
-  it the page's — the model is held in Oxigraph on the page and again in the validation worker for the SPARQL-based
-  rules, beside a copy in script on each (Task 22). It holds steady while editing.
+- Memory on a large model (Task 23): importing an exchange file of 365 000 triples peaks the page's process at about
+  3 GB while it is validated, 1.5 GB after; a TriG file of 527 000 triples, at 3.6 GB. The page keeps the model in
+  script, and the validation worker keeps it in script for SHACL and in Oxigraph for the SPARQL-based rules; Oxigraph
+  on the page holds it only once SPARQL asks. On Linux, a machine that runs out of memory stops the largest program,
+  which may be la-gram's tab or window: the desktop app then says so (Req 15.18). It holds steady while editing.
 - An exchange file's line ends (Req 13.8): placed once, on import or conversion. Once an element moves, the line
   is edited by la-gram's rules — a right-angled route stays right-angled, another route's end moves with its
   element — and not placed by the rule again. A model converted before `--emit-line-ends` keeps routes of bends
@@ -603,6 +672,14 @@ Agreed order; relationship visuals come first.
   looked in, reads every concept's properties again after each change to the model, in one pass; on a model of
   many thousands of concepts an edit then takes longer while one is in force. *Show only* lists the types the
   model has: a type ticked whose last concept goes stays ticked, as a chip, until taken away there.
+- The model tree draws every row it shows (Req 10.26): the filter now waits for typing to pause, but on a model of
+  many thousands of concepts, a word of one or two letters still unfolds and draws most of the tree once applied.
+- *Duplicate* in the tree (Req 10.27): one element at a time, never a relationship; the copy has none of the
+  original's relationships, and the canvas's *Duplicate* (Req 3.22) still keeps names and definitions only.
+- Placing from the tree (Req 10.28): *Add to current view* on an element the view shows selects it and asks
+  nothing, though the view may not draw some of its relationships; dragging its row onto the diagram asks.
+- No relationship from a concept to itself (Req 4.25): one a model already has — read from a file, say — is kept
+  and drawn, and validation does not flag it.
 - A relationship's multiplicity (Req 4.24) is drawn where it is computed to fall, not moved by hand, and is not
   kept clear of a name anchored at the same end (Req 3.15) or of another line's text.
 - View references (Req 3.23): deleting a view is undone, with the references and the relationships that went with
@@ -698,6 +775,212 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-12-04 — Merge verification for `next-alpha-0.6.0`
+
+- Resolved the merge of local `6bc4d9e` with upstream `62e21b6`. Kept the incoming colour and shared styles
+  requirements (Req 3.37–3.41), the incoming change log, and the local video output ignore rule.
+- A clean install resolves kernel `0.1.6` from the lockfile. Typecheck and the web build fail on styles APIs
+  such as `drawnLook` and `style-sets.js`. The unit run had 1,744 passes and 7 failed tests, with 22 failing files
+  including suites that could not load. The strict documentation build passed.
+- In a temporary checkout with kernel `0.1.7` packed from `d7a4b55`, typecheck and the web, Electron, CLI and
+  strict documentation builds passed. All 124 browser and Electron tests passed. The unit run had 2,419 passes,
+  with only the exact-pin test failing because the temporary install uses `0.1.7` and the lockfile names `0.1.6`.
+- A clean build needs the kernel release and the matching pins tracked in the
+  [shared styles task](../../tasks/shared-styles/README.md).
+
+### 2026-12-04 — Placing again asks; one menu for a connect between two already related; no relationship to itself
+
+The maintainer's review of *placing asks* and *reuse after a type pick* (two entries below): dragging an element
+from the tree did not seem to ask; a connect between two related elements offered *Use the existing / New* alone,
+without the types; and a relationship from an element to itself should not be possible. In la-gram only, on the
+kernel's `0.1.7` archive unchanged.
+
+- **Placing again asks** (Req 10.28, 3.14, key design decision 87): a first placement asked already — dropped into
+  a new view, put back after Delete, with *Add to current view*, answered late — but a further placement of an
+  element the view shows, its relationships to what the view shows not drawn, asked nothing. It asks now, of what
+  the view does not show (no line, no nesting), *… that is not drawn. Draw it to this placement?*, and draws them
+  to the placement just made. *view-canvas.test, workbench.spec*
+- **One menu for a connect between two the model relates** (Req 4.20, 4.2, 4.3, key design decision 88): with no
+  type chosen — the pad's *Connect*, the toolbar's — nothing is drawn, and *The model already relates these two*
+  lists what the model has between them, either way, under *In the model*, then every type the pair permits under
+  *New: ‹source› → ‹target›*; a type picked there that the model has asks *Use the existing / New*. Between two it
+  relates by nothing, the best-ranked is drawn with *Change relationship type* open, as before; key design decision
+  81 now serves a relationship made meanwhile. `RdfReuseCheck` says whether the type was chosen
+  (`RDF_TYPE_CHOSEN_HINT`). *view-canvas.test, workbench.spec*
+- **No relationship from a concept to itself** (Req 4.25, key design decision 89): from a placement to itself,
+  to another placement of its element, or between two references to one view — refused by the rules for a line
+  and a moved end, and by `RdfModeling.connect` for every caller; said when let go on another placement; no
+  *Connect these two…* for two placements of one element; no nesting offer inside another placement of itself.
+  One a model has is kept. *rdf-rule-provider.test, view-canvas.test, workbench.spec*
+- **Tests**: 2,419 unit tests pass; *kernel-package.test* fails as before (the `0.1.6` pin against the `0.1.7`
+  archive). Browser suite: 119 pass; *git-merge.spec*'s *automatic conflicts…* fails as before, and *the name, the
+  icon and la-gram's menu* failed once on the About dialog's icon not loaded yet, and passes run again.
+- **Docs**: *The canvas* — *Its relationships*, *Connecting*, *Connect these two*, *Nesting*, *Reuse a
+  relationship*, with a screenshot of the menu (`guide/canvas/connect-existing-or-new.png`); `DEVELOPING.md`'s
+  list of screenshots.
+
+### 2026-12-04 — Styles complete for each presentation, managed in File › Settings… › Styles
+
+The maintainer's review of the first version below: changing, renaming and deleting a style belong in Settings,
+with a link from the Style row, and a style should be complete for each presentation — the element's own look
+too, reusing the styles. On linked-archi-meta's branch, changed (a named style's look for a presentation, a style
+of its set based on it; a concept's looks drawn only through its saved look) and the kernel's `0.1.7`, repacked
+(`basedOnContextLooks`, `detachedLooks`, `styleSetsEditChange`).
+
+- **A style per presentation** (Req 3.38, 3.39, key design decision 83): a named style has a look for every
+  presentation and, where an audience sees it otherwise, one for that presentation; what is based on it is drawn,
+  for a presentation, with its look there first. The Style row's pick takes away what the style gives in the
+  scope. *workbench.test, view-canvas.test, workbench.spec*; the kernel's *style-sets.test, appearance.test*
+- **File › Settings… › Styles** (Req 3.39, 19.5, key design decision 86): the model's sets, a grid of looks — a
+  row a style, a column a presentation — a look opened with the Appearance tab's fields (`look-fields.ts`, the
+  tab's own, moved out of the panel), styles and sets made, renamed and deleted, *Apply* one undoable step. The
+  Style row keeps *Save as style…*, *Detach* and *Save as ‹name›’s look*, and links there with *Manage styles…*;
+  *Update*, *Rename…* and *Delete…* are gone from it. The Settings dialog takes the editor as a `custom` field.
+  *style-sets-editor.test, dialogs.test, workbench.test, git-module.test, workbench.spec*
+- **An element's own look is a style of its own** (Req 3.40, key design decision 84): *‹name›’s look* at the foot
+  of the Appearance tab, a preview a presentation, opened with the same fields; drawn only on its placements given
+  it, for a presentation its look there first — a look for one presentation was drawn wherever the element was
+  shown; *Delete ‹name›’s look…* after asking. *workbench.test, workbench.spec*
+- **Detached in every presentation** (Req 3.39–3.41, key design decision 85): a style or a look deleted, *Detach*,
+  and a paste into another model write what the base gave on each presentation's style. *workbench.test*; the
+  kernel's *clipboard.test, concept-styles.test, style-sets.test*
+- **Tests**: 2,407 unit tests pass; *kernel-package.test* fails as before (the `0.1.6` pin against the `0.1.7`
+  archive). The browser suite passes, 119 tests, but *git-merge.spec*'s *automatic conflicts…*, as below.
+- **Docs**: *Appearance* (*Styles*, *An element's own look*, *Per presentation*), *Settings* (*Styles tab*, with
+  its screenshot), *Properties*, *Copy and paste*, *File formats* (the style terms); the Appearance tab's screenshot.
+
+### 2026-12-04 — Named styles to share; an element's own look
+
+Asked for with the colour codes: a standard set of styles, shared, and a colour of its own for one element — the
+maintainer's booking system, drawn blue as an application component, keeping another colour that its placements
+take when asked, and the same per presentation as names and pictures are. On linked-archi-meta's core-vis 0.11
+(DD-47; branch `core-vis-0.11-styles`) and kernel `0.1.7` (KReq 4.16, KD-33), installed from its packed archive
+until it is published.
+
+- **Named styles** (Req 3.38–3.39, key design decision 83): the Appearance tab's Style row picks a named style of
+  the model's style sets — the selected's style based on it, drawn with its values where it sets none, following
+  it — or none; *Save as style…* makes the look shown one, in a set asked for; *Update “‹name›”*, *Rename…*,
+  *Delete…* (what is based on it keeps its look), *Detach*. The fields fall back to the style's values.
+  *workbench.test, view-canvas.test, workbench.spec*
+- **An element's own look** (Req 3.40, key design decision 84): *Save as ‹name›’s look* keeps the look shown as
+  the element's — or a relationship's — own; its other placements are drawn as its type until given *‹name›’s look*
+  from the Style list. *Looks by presentation*, at the foot of the Appearance tab — which an element or a
+  relationship picked in the tree has too, with the fold alone — gives its own fill, line and font colour for every
+  presentation and for each, the latter drawn wherever it is shown there. Its look is no property: neither the
+  information tab nor the Properties tab lists `arch-vis:conceptStyle`, nor a model's `arch-vis:usesStyleSet`. Both
+  as the maintainer asked after trying the first version, which had the fold in the information tab and listed the
+  look among the properties. *workbench.test, property-panel.test*
+- **Copies, paste, the painter and the exchange file** (Req 3.41, key design decision 85): kept based on the style
+  where the target may be — the kernel detaches otherwise — and the exchange file written with the looks as drawn,
+  a line without a fill. *archimate-exporter.test*; the kernel's *clipboard.test*
+- **Tests**: 2,402 unit tests pass; the one that fails, *kernel-package.test*, checks the kernel pinned at `0.1.6`
+  against the `0.1.7` archive installed with `--no-save`, and passes once `0.1.7` is published and pinned. The
+  browser suite passes but for *git-merge.spec*'s *automatic conflicts leave the active tab alone…*, which fails
+  the same at `b85289f` with kernel `0.1.6`: not this change.
+- **Docs**: *Appearance* (*Styles*, *An element's own look*); *Properties* (the tabs of a tree pick).
+
+### 2026-12-04 — The tree's filter waits; Duplicate into folders and for elements; placing asks; reuse after a type pick; colour codes
+
+Asked for together, all in la-gram, on kernel `0.1.6` unchanged.
+
+- **The filter waits for typing to pause** (Req 10.26, key design decision 82): a large model's tree was filtered
+  and drawn again for every letter typed. 0.3 s after the last key, Enter at once, an emptied box and the words
+  set from outside at once. *model-explorer.test, workbench.spec*
+- **Duplicate into the folder** (Req 10.27): a view's copy — from the tree or the canvas's *Duplicate view* — is
+  filed in the folder the view is in, in the same change, and revealed; a view made in a folder of the tree is
+  revealed there too, as Req 10.22 said it was. *workbench.test, workbench.spec*
+- **Duplicate an element in the tree** (Req 10.27, key design decision 79): another of its types, " (copy)" after
+  each of its names, with its definitions, properties, custom properties, and names and pictures for each
+  presentation; not its views, folder membership (filed as the original is), relationships, provenance or
+  identifiers. In no view, selected, one undoable step. *element-duplicate.test, model-explorer.test,
+  workbench.test, workbench.spec*
+- **Placing from the tree asks before drawing** (Req 10.28, key design decision 80): an element dragged from the
+  tree or added with *Add to current view*, and a view's reference made from it, with relationships to what the view
+  shows, asks *Draw relationships* — *Draw all N* or *Draw none* — once placed; the lines join the placement's undo
+  step. *Append*'s *Existing relationships* draws as before. `Dialogs.confirm` takes a `cancelLabel`.
+  *view-canvas.test, workbench.spec*
+- **Reuse after a type pick** (Req 4.20, key design decision 81): a type picked in the menu a connect's drawing
+  opens — the pad's *Connect* arrow — which the model already relates the two by, asks as a line drawn of that type
+  does; *Use the existing* takes the new line's place, one step. Before, only the type drawn first was checked.
+  *view-canvas.test, workbench.spec*
+- **A colour by its code** (Req 3.37): after each colour's swatch in the Appearance tab, its code — typed with
+  Enter, or pasted, set at once: hex with or without `#`, short or long, with an opacity or keeping it, `rgb()`,
+  `rgba()`; anything else marks the box. *property-panel.test, workbench.test, workbench.spec*
+- **Not done here**: a standard set of styles and a default colour for some elements, asked for with the colour
+  codes, waited for the maintainer's choice of design — made the same day, in the entry above.
+- **Docs**: *Model tree and folders* (*Filter*, *Menus*, *Duplicate*), *Drawing on the canvas* (*Its
+  relationships*, *Reuse a relationship*), *Models and views* (*Duplicate a view*), *Appearance* (*Colours*).
+
+### 2026-12-03 — Large models: a lost window said, the import in a task of its own, Oxigraph 0.5.13
+
+Task 23, after the entry below. On kernel `0.1.6`, pinned exactly with the lockfile and the packages' peers, and
+`oxigraph` `^0.5.13` in la-gram and la-gram-git; the kernel packed, not yet published.
+
+- **The desktop app says when its window's renderer goes** (Req 15.18, key design decision 76). *la-gram stopped*
+  says why — on Linux, a renderer the system stopped is said to be what it does when memory runs out — that changes
+  not saved are lost and History checkpoints are kept, with *Reload* (no model reopened) and *Close*. A window still
+  unresponsive 20 s after Electron says so gets *Wait* and *Reload*. *renderer-gone.test*, *electron.spec* (the
+  renderer killed with `SIGKILL`, as the system does).
+- **The import in a task of its own** (Req 13.18): loading ArchiMate 3.2 ends with the palette and the panels made
+  again, about a second, and in the same task as the import it held the page 5.5 s at once. Now 3.1 s.
+  *exchange-import-store.test*.
+- **The kernel** (KD-31): Oxigraph 0.5.13, where 0.5.11 corrupted its memory now and then under heavy use — a
+  segmentation fault in Node, a crashed renderer in Chrome while validating a generated 300 000-triple model; and the
+  terms of a write checked once (0.75 s of the import).
+- **meta**: ArchiMate 4.0's `TechnologyServingBusinessDirectlyShape`, found at 20 s by the kernel's new budget test,
+  now 0.2 s.
+- **The benchmark** (`DEVELOPING.md` › `npm run bench`): exchange files, imported; `--nesting`; the longest hold of
+  the UI thread, the worker's timing with its slowest rules, the renderer's peak memory. *bench-model.test* (nesting).
+- **Measured in Chrome**: the large exchange file's import holds the page 3.1 s at most, its 3 013 findings come
+  after 23 s, validated in 15 s (SHACL 8.7 s, the rules 5.9 s); the renderer peaks at 3.0 GB, where 2.6 GB was the
+  target. Part F's spike — SHACL over the worker's Oxigraph copy, to drop its n3 copy — took more than 40 times as
+  long, and was not taken.
+- **Measured in the desktop app**: the client's TriG opens in 2.1 s, its findings after 24 s, the renderer at
+  3.4 GB at most; the large exchange file imports in 5.2 s, its findings after 23 s, at 2.5–2.8 GB.
+- **Validation, a module** (Req 6.16, key design decision 77). *File › Settings… › Modules › Validation*, on unless
+  switched off, `?validation=off`, and a deployment's `modules.validation`. Off, nothing is copied, kept or run for
+  validation — no worker — and the Validation tab says so, with *Switch on*; the model checks still run on request.
+  The client's TriG in Chrome: the renderer at 1.7 GB at most and 0.75 GB afterwards, against 3.5–3.7 GB and
+  1.9–2.3 GB with validation on. *create-app.test, modules.test, mount-ui.test, validation-panel.test, workbench.spec*
+- **A large model, not validated by itself** (Req 6.17, key design decision 78). Past *Settings › Validation › Validate
+  by itself, models up to* — 200 000 triples by default — a model that opens, is imported or grows past it is not
+  validated, none of it copied for validation; the Validation tab says how large it is, with *Validate anyway* (until
+  another model opens) and *Limit…*, and a note says it once. The client's TriG then opens as with validation off.
+  *create-app.test, mount-ui.test, validation-panel.test, workbench.spec*
+- **Docs**: *Settings* (*Modules tab*, *Validation tab*), *Validation* (*Switching validation off*, *A large model,
+  not validated by itself*), *Configuration* (`modules`), *URL parameters* (`<module-id>=off`), *Troubleshooting*
+  (*A large model closes the tab or the window*).
+- **Design**: the store's section and *Off the UI thread* describe the kernel as it is now.
+
+### 2026-12-02 — Large models: faster rules, Oxigraph for SPARQL alone, the import as one change
+
+Before this, a 527 000-triple model opened in the desktop app held the renderer at 4.8 GiB, with its findings 51 s
+after opening. A 365 000-triple exchange import held the page for 12 s. On Linux, a machine short of memory killed
+that renderer. The work, its numbers and what is left are in `.agents/tasks/large-model-footprint/`. Tried on the
+kernel packed from its checkout, not yet released.
+
+- **meta**, not yet on meta.linked.archi.
+  - core-vis-shapes 0.6.1's `NestedNodeShape` joins inside each branch; it took 112 s.
+  - The two `SinglePointOfFailureShape`s count the providers; they took up to 11 s.
+  - The SPARQL-based rules went from 111 s to 12 s, with the same findings.
+  - ArchiMate 4.0's `TechnologyServingBusinessDirectlyShape` tests the served element in a `FILTER EXISTS`; it took
+    20 s on a generated model. This one is not yet committed.
+- **The kernel** (KD-28, KD-29, KD-30).
+  - Oxigraph is given the model when SPARQL asks, in one native load.
+  - A whole-model change is applied in the validation worker as a reload, its Oxigraph copy built natively.
+  - The validation's timing names the SPARQL-based rules that took 500 ms or more.
+  - A timing test runs each bundled SPARQL-based rule on 300 000 generated triples with nested nodes and fails over
+    10 s. It fails on `0.1.5`'s assets. It also found ArchiMate 4.0's `TechnologyServingBusinessDirectlyShape` at
+    20 s, which meta rewrote (0.2 s).
+- **la-gram.**
+  - The exchange import is one change, in bulk (key design decision 75) — *exchange-import-store.test*.
+  - The console note of a slow validation names its slowest rules — *create-app.test*.
+  - `npm run bench:model -- --nesting <share>` draws that share of each view's nodes inside a container, as the
+    kernel's copy of the script does — *bench-model.test*.
+- **Measured in the desktop app.**
+  - The TriG model: renderer peak 4.8 → 3.4–3.7 GiB, findings 51 → 27 s, the UI held at most 2.1 s.
+  - The exchange import: the UI held 12 → 5 s, findings 43 → 27 s.
+
 ### 2026-12-02 — Shared project notes
 
 - Give asset loading (Req 1.19) and the Suggested properties module (Req 3.36) distinct IDs in the
@@ -705,6 +988,17 @@ Agreed order; relationship visuals come first.
   assets and the checklist marks ArchiMate folder import complete.
 - Keep unresolved work in the backlog, including taxonomy review and the graph-to-SPARQL check.
   Correct the troubleshooting guide's Git collaboration limits.
+
+### 2026-12-02 — la-gram-git 0.1.1 and its image
+
+- la-gram-git 0.1.1, released on 2026-12-01, is the first release through the workflow: staged on npm by
+  trusted publishing, approved there, with provenance; and the first image, `ghcr.io/linked-archi/la-gram-git` —
+  `0.1.1`, `0` and `latest`, each for `linux/amd64` and `linux/arm64` — made public once the organization allowed
+  public packages (*Settings › Packages*, *Package Creation*), and pulled anonymously.
+- The docs say so: the home page's la-gram-git row names the image; *Container image* takes 0.1.1 for its
+  example tags and says 0.1.0 is on npm only; la-gram-git's README pulls and copies `0.1.1`, 0.1.0 having no
+  image (npm shows the README with the next release); `RELEASING.md` records the first releases and how the
+  image was made public.
 
 ### 2026-12-01 — la-gram-git staged on npm, approved there
 

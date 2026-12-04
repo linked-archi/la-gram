@@ -75,8 +75,9 @@ ls dist/web | grep config    # la-gram.config.json
 
 ## `modules` {#modules}
 
-`modules.<id>` says how a deployment offers a module: Git storage, `git`, and *Suggested properties*,
-`suggestions`, which is off unless the deployment or a user switches it on.
+`modules.<id>` says how a deployment offers a module: Git storage, `git`; *Suggested properties*,
+`suggestions`, which is off unless the deployment or a user switches it on; and *Validation*, `validation`
+([Switching validation off](../guide/validation.md#switching-validation-off)).
 
 | Value | The module is |
 |---|---|
@@ -84,7 +85,8 @@ ls dist/web | grep config    # la-gram.config.json
 | `off` | off, until a user switches it on in *File › Settings…*; the choice is then kept |
 | `unavailable` | not offered: nothing of it, nothing in *Settings* — for Git storage, no Git entries, and `?git=<link>` does nothing |
 
-- **Default:** `on` for Git storage, when the build has it; `off` for *Suggested properties*.
+- **Default:** `on` for Git storage, when the build has it, and for *Validation*; `off` for *Suggested
+  properties*.
 - **Values:** exactly `on`, `off` or `unavailable`. Any other value fails the check, for example
   `la-gram.config.json: modules.git must be "on", "off" or "unavailable", not "yes".`
 - **Any id is accepted**, also one for a module la-gram does not have, and without a word: a misspelt

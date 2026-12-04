@@ -6,18 +6,28 @@
  *
  *   npm run build:web
  *   node scripts/bench.mjs                      generated models of 10 000 … 500 000 triples
- *   node scripts/bench.mjs --sizes 10000,100000 [--view-size 1000]
+ *   node scripts/bench.mjs --sizes 10000,100000 [--view-size 1000] [--nesting 0.5]
  *   node scripts/bench.mjs path/to/model.ttl …  models of your own (Archisurance, say)
+ *   node scripts/bench.mjs path/to/model.xml …  ArchiMate exchange files, imported
  *
  * Generated models (`bench-model.mjs`) are kept in `test-results/bench/`, with
- * the results as JSON; a table is printed. Chrome is the system's, as for the
- * browser tests (`LA_GRAM_CHROME` to name another). Each model gets a browser
- * of its own.
+ * the results as JSON; a table is printed. Model files are read where they are,
+ * never copied. Chrome is the system's, as for the browser tests
+ * (`LA_GRAM_CHROME` to name another). Each model gets a browser of its own.
  *
  * For each phase: how long until it was done — its last long task over, or what
  * it waits for there (the app ready, the view drawn), whichever is later — the
- * UI blocked (the long tasks, summed) and the longest freeze; and when the
- * findings came (validation runs in a worker, so they follow).
+ * UI blocked (the long tasks, summed), the longest task, and the longest the UI
+ * thread was held: the longest gap between two ticks of a 50 ms page timer,
+ * tasks run back to back included. Then when the findings came (validation runs
+ * in a worker, so they follow), the worker's timing as the console note gives
+ * it (`[app] Validated …`, with the slowest rules), and the renderer's resident
+ * memory, page and workers, at its peak: from the process tree of the Chrome
+ * launched, sampled every 200 ms (`ps`: Linux and macOS).
+ *
+ * An exchange file (`.xml`) is imported as *File › Import ArchiMate exchange…*
+ * imports it, into the app opened empty; its *Open* is the import, from the
+ * file chosen. Opened again, over itself, it is imported again.
  *
  * The Graph tab (key decision 17), in four passes — animated and under reduced
  * motion, each at CPU rate 1 and throttled 4× — on every model at depths 1–5
@@ -42,6 +52,7 @@
  * laid out as the limits say, a node limit is above 3 000, or a diagram of up to
  * 2 000 elements was placed in the grid at CPU rate 1.
  */
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -70,7 +81,7 @@ function options(argv) {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   // Options that take a value; --graph and --layout take none.
-  const flags = new Set(['--sizes', '--view-size', '--out']);
+  const flags = new Set(['--sizes', '--view-size', '--nesting', '--out']);
   const files = argv.filter((a, i) => !a.startsWith('--') && !flags.has(argv[i - 1]));
   const graph = argv.includes('--graph');
   const layout = argv.includes('--layout');
@@ -78,6 +89,7 @@ function options(argv) {
     files,
     sizes: value('sizes') ? value('sizes').split(',').map(Number) : files.length > 0 || graph || layout ? [] : DEFAULT_SIZES,
     viewSize: Number(value('view-size') ?? 40),
+    nesting: Number(value('nesting') ?? 0),
     // Alone, each runs only its sweep; together, both sweeps and no models.
     alone: graph || layout,
     graph: graph || !layout,
@@ -86,12 +98,56 @@ function options(argv) {
   };
 }
 
-/** A generated model's file, made when it is not there yet. */
-function generated(triples, viewSize) {
+/** A generated model's file, made when it is not there yet: named as `bench-model.mjs` names it. */
+function generated(triples, viewSize, nesting) {
   mkdirSync(OUT, { recursive: true });
-  const file = path.join(OUT, `model-${triples}${viewSize === 40 ? '' : `-view${viewSize}`}.ttl`);
-  if (!existsSync(file)) writeFileSync(file, generateModel({ triples, viewSize }).text);
+  const file = path.join(OUT, `model-${triples}${viewSize === 40 ? '' : `-view${viewSize}`}${nesting > 0 ? `-nest${nesting}` : ''}.ttl`);
+  if (!existsSync(file)) writeFileSync(file, generateModel({ triples, viewSize, nesting }).text);
   return file;
+}
+
+/**
+ * The resident memory of the largest renderer under this process, in MiB: Chrome is launched as its child, and a
+ * page's workers are threads of its renderer. `null` where `ps` cannot say (Windows).
+ */
+function rendererMiB() {
+  let rows;
+  try {
+    rows = execFileSync('ps', ['-eo', 'pid=,ppid=,rss=,args='], { encoding: 'utf8' }).trim().split('\n');
+  } catch {
+    return null;
+  }
+  const children = new Map();
+  for (const line of rows) {
+    const [pid, ppid, rss, ...args] = line.trim().split(/\s+/);
+    const row = { pid: Number(pid), rss: Number(rss), renderer: args.join(' ').includes('--type=renderer') };
+    if (!children.has(Number(ppid))) children.set(Number(ppid), []);
+    children.get(Number(ppid)).push(row);
+  }
+  let largest = 0;
+  const walk = (pid) => {
+    for (const child of children.get(pid) ?? []) {
+      if (child.renderer) largest = Math.max(largest, child.rss);
+      walk(child.pid);
+    }
+  };
+  walk(process.pid);
+  return Math.round(largest / 1024);
+}
+
+/** What the console note of a validation in the worker says (`slowValidationNote`), as numbers. */
+function validationNote(text) {
+  const m = /Validated (the whole model|\d+ nodes) in the worker in (\d+) ms: SHACL (\d+) ms, tables (\d+) ms, SPARQL-based rules (\d+) ms, references (\d+) ms(?:; slowest: (.*))?/.exec(text);
+  if (!m) return null;
+  return {
+    whole: m[1] === 'the whole model',
+    ms: Number(m[2]),
+    shaclMs: Number(m[3]),
+    tablesMs: Number(m[4]),
+    sparqlMs: Number(m[5]),
+    referencesMs: Number(m[6]),
+    ...(m[7] ? { slowest: m[7] } : {}),
+  };
 }
 
 /** The graph model's file (`bench-model.mjs` `generateGraphModel`), made when it is not there yet. */
@@ -317,13 +373,22 @@ async function serve(modelFile) {
   return { server, base: `http://127.0.0.1:${server.address().port}`, modelPath };
 }
 
-/** In the page, before the app: the long tasks, when the app is ready, and each validation's findings. */
+/**
+ * In the page, before the app: the long tasks, the holds — each gap of more than 100 ms between two ticks of a 50 ms
+ * timer, as `[start, length]` — when the app is ready, and each validation's findings.
+ */
 function instrument() {
-  const bench = { tasks: [], validations: [], ready: null };
+  const bench = { tasks: [], holds: [], validations: [], ready: null };
   window.__bench = bench;
   new PerformanceObserver((list) => {
     for (const e of list.getEntries()) bench.tasks.push([e.startTime, e.duration]);
   }).observe({ type: 'longtask', buffered: true });
+  let tick = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    if (now - tick > 100) bench.holds.push([tick, now - tick]);
+    tick = now;
+  }, 50);
   const poll = setInterval(() => {
     const app = window.__LA_GRAM_APP__;
     if (!app || !window.__LA_GRAM_MODULES__) return;
@@ -334,14 +399,37 @@ function instrument() {
 }
 
 async function measureModel(file) {
+  const exchange = path.extname(file).toLowerCase() === '.xml';
   const { server, base, modelPath } = await serve(file);
   const executablePath = process.env.LA_GRAM_CHROME;
   const browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), args: ['--disable-gpu'] });
+  // The renderer's resident memory: its peak until the model's findings came, and over the whole run.
+  const memory = { peakOpenMiB: null, peakMiB: null, opening: true };
+  const sampler = setInterval(() => {
+    const mib = rendererMiB();
+    if (mib === null) return;
+    memory.peakMiB = Math.max(memory.peakMiB ?? 0, mib);
+    if (memory.opening) memory.peakOpenMiB = Math.max(memory.peakOpenMiB ?? 0, mib);
+  }, 200);
   try {
     const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
     await page.addInitScript(instrument);
+    // The worker's timing, as the console note of a validation that took more than a second gives it.
+    const notes = [];
+    page.on('console', (message) => {
+      const note = validationNote(message.text());
+      if (note) notes.push(note);
+    });
+    page.on('crash', () => process.stderr.write('the page crashed … '));
     const now = () => page.evaluate(() => performance.now());
-    const state = () => page.evaluate(() => ({ now: performance.now(), tasks: window.__bench?.tasks ?? [], validations: window.__bench?.validations ?? [], ready: window.__bench?.ready }));
+    const state = () =>
+      page.evaluate(() => ({
+        now: performance.now(),
+        tasks: window.__bench?.tasks ?? [],
+        holds: window.__bench?.holds ?? [],
+        validations: window.__bench?.validations ?? [],
+        ready: window.__bench?.ready,
+      }));
     const until = async (test, what) => {
       const started = Date.now();
       for (;;) {
@@ -359,7 +447,13 @@ async function measureModel(file) {
       }, 'the UI to settle');
       const tasks = s.tasks.filter(([t]) => t >= start);
       const end = Math.max(doneAt ?? start, ...tasks.map(([t, d]) => t + d));
-      return { ms: Math.round(end - start), blockedMs: Math.round(tasks.reduce((a, [, d]) => a + d, 0)), longestMs: Math.round(Math.max(0, ...tasks.map(([, d]) => d))) };
+      const holds = s.holds.filter(([t, d]) => t + d >= start && t <= end);
+      return {
+        ms: Math.round(end - start),
+        blockedMs: Math.round(tasks.reduce((a, [, d]) => a + d, 0)),
+        longestMs: Math.round(Math.max(0, ...tasks.map(([, d]) => d))),
+        longestHoldMs: Math.round(Math.max(0, ...holds.map(([, d]) => d))),
+      };
     };
     /** The findings of the first validation published after the `seen`th, `start` being when it was asked for. */
     const findings = async (start, seen) => {
@@ -368,10 +462,37 @@ async function measureModel(file) {
       return { findings: v.count, findingsAfterMs: Math.round(v.at - start) };
     };
 
-    // Opening, from navigation (page time 0) to the app ready and settled.
-    await page.goto(`${base}/index.html?model=${encodeURIComponent(base + modelPath)}`, { waitUntil: 'load' });
-    const ready = (await until((s) => s.ready !== null, 'the app')).ready;
-    const open = await phase(0, ready);
+    // Opening, from navigation (page time 0) to the app ready and settled — or, an exchange file, the import into the
+    // app opened empty, from the file chosen to the model in and settled. The file is given by path: Playwright
+    // refuses a buffer over 50 MB.
+    let open;
+    let origin = 0;
+    if (exchange) {
+      await page.goto(`${base}/index.html`, { waitUntil: 'load' });
+      await until((s) => s.ready !== null, 'the app');
+      await page.locator('palette-panel .palette-item').first().waitFor({ state: 'attached', timeout: LIMIT_MS });
+      await phase(0, await now());
+      // The empty model has a view too: the import is in when the session holds another model.
+      const empty = await page.evaluate(() => window.__LA_GRAM_APP__.session.modelIri);
+      origin = await now();
+      await page.locator('app-toolbar button[data-menu="file"]').click();
+      const chooser = page.waitForEvent('filechooser');
+      await page.locator('app-toolbar button[data-command="import-archimate"]').click();
+      await (await chooser).setFiles(file);
+      await page.waitForFunction(
+        (empty) => {
+          const app = window.__LA_GRAM_APP__;
+          return app.session.modelIri && app.session.modelIri !== empty && app.components.viewManager.getViews().length > 0;
+        },
+        empty,
+        { timeout: LIMIT_MS, polling: 200 },
+      );
+      open = await phase(origin, await now());
+    } else {
+      await page.goto(`${base}/index.html?model=${encodeURIComponent(base + modelPath)}`, { waitUntil: 'load' });
+      const ready = (await until((s) => s.ready !== null, 'the app')).ready;
+      open = await phase(0, ready);
+    }
     // The model's findings: the last published once no validation is due or
     // running (the first may be the empty model the app starts with) — or, when
     // they were published before the app could be watched, the Validation
@@ -380,10 +501,13 @@ async function measureModel(file) {
       if (!(await page.evaluate(() => window.__LA_GRAM_APP__.validationPending()))) break;
       await new Promise((r) => setTimeout(r, 100));
     }
+    memory.opening = false;
     const last = (await state()).validations.at(-1);
     const openFindings = last
-      ? { findings: last.count, findingsAfterMs: Math.round(last.at) }
+      ? { findings: last.count, findingsAfterMs: Math.round(last.at - origin) }
       : { findings: await page.evaluate(() => document.querySelector('validation-panel')?.results?.length ?? null), findingsAfterMs: null };
+    // The whole model's validation in the worker, as the console said it: the last such note by now.
+    const validated = notes.filter((n) => n.whole).at(-1) ?? null;
 
     const facts = await page.evaluate(() => {
       const app = window.__LA_GRAM_APP__;
@@ -420,21 +544,40 @@ async function measureModel(file) {
       rename = { ...(await phase(start)), ...(await findings(start, seen)) };
     }
 
-    // Opening it again, over itself — as File › Open over an open model does.
+    // Opening it again, over itself — as File › Open over an open model does; an exchange file imported again.
     const again = await (async () => {
       const start = await now();
-      await page.evaluate(async ([url, name]) => {
-        const text = await (await fetch(url)).text();
-        await window.__LA_GRAM_APP__.openModel(text, name);
-      }, [base + modelPath, path.basename(file)]);
+      await page.evaluate(
+        async ([url, name, exchange]) => {
+          const text = await (await fetch(url)).text();
+          if (exchange) await window.__LA_GRAM_APP__.importArchiMate(text, name);
+          else await window.__LA_GRAM_APP__.openModel(text, name);
+        },
+        [base + modelPath, path.basename(file), exchange],
+      );
       return phase(start, await now());
     })();
 
     // The Graph tab round the most connected element, depth 1 to 5, in each pass.
     const graph = await graphWalk(page);
 
-    return { model: path.basename(file), ...facts, open: { ...open, ...openFindings }, view, rename, again, graph, heapMB: await heaps(browser, page) };
+    const heapMB = await heaps(browser, page);
+    const endMiB = rendererMiB();
+    return {
+      model: path.basename(file),
+      ...(exchange ? { imported: true } : {}),
+      ...facts,
+      open: { ...open, ...openFindings },
+      validated,
+      view,
+      rename,
+      again,
+      graph,
+      heapMB,
+      rendererMiB: { peakOpen: memory.peakOpenMiB, peak: memory.peakMiB, end: endMiB },
+    };
   } finally {
+    clearInterval(sampler);
     await browser.close();
     server.close();
   }
@@ -627,14 +770,18 @@ function graphCell(r) {
 }
 function table(rows) {
   const lines = [
-    '| Model | Triples | Open (s) | Longest freeze (s) | Findings (after opening, s) | Largest view: nodes, open (s) | Rename: UI blocked (ms) | Findings after rename (s) | Open again, over it (s) | Graph, depth 5: elements, laid out, at rest (s), p95 frame (ms) | Heap: UI + worker (MB) |',
-    '|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|',
+    '| Model | Triples | Open (s) | Longest task (s) | UI held at most (s) | Findings (after opening, s) | Validated in the worker: all, SPARQL-based rules (s) | Renderer at its peak: opening, in all (MiB) | Largest view: nodes, open (s) | Rename: UI blocked (ms) | Findings after rename (s) | Open again, over it (s) | Graph, depth 5: elements, laid out, at rest (s), p95 frame (ms) | Heap: UI + worker (MB) |',
+    '|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|',
   ];
   for (const r of rows) {
+    const validated = r.validated ? `${s(r.validated.ms)}, ${s(r.validated.sparqlMs)}` : '–';
+    const renderer = r.rendererMiB.peak === null ? '–' : `${r.rendererMiB.peakOpen}, ${r.rendererMiB.peak}`;
     lines.push(
-      `| ${r.model} | ${r.triples?.toLocaleString('en-GB') ?? '–'} | ${s(r.open.ms)} | ${s(r.open.longestMs)} | ${r.open.findings ?? '–'} (${s(r.open.findingsAfterMs)}) | ${r.view ? `${r.view.nodes}, ${s(r.view.ms)}` : '–'} | ${r.rename?.blockedMs ?? '–'} | ${s(r.rename?.findingsAfterMs)} | ${s(r.again?.ms)} | ${graphCell(r)} | ${r.heapMB.ui} + ${r.heapMB.workers.join(' + ') || 0} |`,
+      `| ${r.model}${r.imported ? ' (imported)' : ''} | ${r.triples?.toLocaleString('en-GB') ?? '–'} | ${s(r.open.ms)} | ${s(r.open.longestMs)} | ${s(r.open.longestHoldMs)} | ${r.open.findings ?? '–'} (${s(r.open.findingsAfterMs)}) | ${validated} | ${renderer} | ${r.view ? `${r.view.nodes}, ${s(r.view.ms)}` : '–'} | ${r.rename?.blockedMs ?? '–'} | ${s(r.rename?.findingsAfterMs)} | ${s(r.again?.ms)} | ${graphCell(r)} | ${r.heapMB.ui} + ${r.heapMB.workers.join(' + ') || 0} |`,
     );
   }
+  const slowest = rows.filter((r) => r.validated?.slowest).map((r) => `- ${r.model}: ${r.validated.slowest}`);
+  if (slowest.length > 0) lines.push('', 'The slowest SPARQL-based rules of each whole validation:', '', ...slowest);
   return lines.join('\n');
 }
 
@@ -715,12 +862,12 @@ async function main() {
     console.error('Build the web app first: npm run build:web');
     process.exit(1);
   }
-  const files = opts.alone ? [] : [...opts.sizes.map((n) => generated(n, opts.viewSize)), ...opts.files.map((f) => path.resolve(f))];
+  const files = opts.alone ? [] : [...opts.sizes.map((n) => generated(n, opts.viewSize, opts.nesting)), ...opts.files.map((f) => path.resolve(f))];
   const rows = [];
   for (const file of files) {
     process.stderr.write(`${path.basename(file)} … `);
     const row = await measureModel(file);
-    process.stderr.write(`opened in ${s(row.open.ms)} s\n`);
+    process.stderr.write(`${row.imported ? 'imported' : 'opened'} in ${s(row.open.ms)} s\n`);
     rows.push(row);
   }
   // The graph model's sweep, after the other models (or alone, with --graph).

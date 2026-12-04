@@ -191,7 +191,7 @@ from the copy — `modelQuads()`, and any pattern with the default graph but a
 literal object, which Oxigraph matches in any of its forms; a read of
 everything is the copy and Oxigraph's named graphs one by one
 (`RdfStore.namedGraphs`); other reads, SPARQL and the metamodel graphs stay
-with Oxigraph, which keeps the model too. n3 tells as it adds or removes a quad
+with Oxigraph, which is given the model for SPARQL (below). n3 tells as it adds or removes a quad
 whether the model had it, which is what makes a change effective; a write
 Oxigraph refuses part-way reads the copy again from it. What reads model
 resources reads them from the default graph: the view manager (views, nodes,
@@ -199,19 +199,24 @@ links, routes), and names and types (`labelOf`, `hasLabel`, `statementsOf`) —
 there first, every graph after. On a 347 000-triple model the copy holds
 ~100 MB of heap; opening went from 47 s to 11 s.
 
-A large addition to the model — 5 000 quads or more, as opening one is — reaches
-the copy at once and Oxigraph in the background, in slices of 12 ms between
-frames: converting every quad into Oxigraph was 4 s of opening 353 000 triples.
-Its terms are checked at once, each distinct one made with Oxigraph's own
-constructors (`RdfStore.check`), so a model Oxigraph cannot hold fails to open
-as before; a quad removed before it is given is passed over. The whole model
-removed — as opening another does — is cleared from Oxigraph in one go
-(`CLEAR SILENT DEFAULT`), and what it was still to be given dropped: deleting it
-a quad at a time, each converted first, was a 6-second freeze. Until Oxigraph has
-the whole model (`behind`), a read of every graph is the copy's model and
-Oxigraph's quads outside the default graph. SPARQL over everything, an update,
-a bulk load into the default graph and `size` give it the rest first
-(`giveAll`); SPARQL about the metamodels — `graphScope`'s viewpoints,
+Oxigraph holds the model for SPARQL alone, given it when SPARQL asks (the
+kernel's KReq 1.7, KD-28). A write of the model reaches the copy alone while Oxigraph
+is behind (`behind`), within `inBulk` — as an exchange import writes — or when
+it has 5 000 quads or more, as opening a model does; a small write once
+Oxigraph holds the model reaches both, so SPARQL after an edit does not wait.
+The terms are checked at once, each distinct one made once with Oxigraph's own
+constructors and remembered (`RdfStore.check`, the kernel's KD-31), so a model
+Oxigraph cannot hold fails to open as before. SPARQL over everything, an update,
+a bulk load into the default graph and `size` give Oxigraph the model first
+(`giveAll`): its default graph cleared, the copy given in one native load of
+N-Triples — about 2 s for 527 000 triples, which the first such query waits.
+Writing the model into Oxigraph quad by quad took 8 of a large import's 12 s,
+and an opened model was given in background slices that cost as much, for
+SPARQL most sessions never run. The whole model removed — as opening another
+does — clears Oxigraph's default graph in one go (`CLEAR SILENT DEFAULT`):
+deleting it a quad at a time, each converted first, was a 6-second freeze.
+While Oxigraph is behind, a read of every graph is the copy's model and
+Oxigraph's quads outside the default graph. SPARQL about the metamodels — `graphScope`'s viewpoints,
 relationship tables and permitted relationships, which read the default graph
 only for metamodel data loaded there — goes through `queryMetamodels`, which
 does not wait; it takes the list of named graphs the store keeps
@@ -1200,7 +1205,11 @@ links to. `findings` is set wherever the canvas's violations are marked (`markVi
 and each run of the model checks), and draws the tree again only while *With findings* is ticked. *Filter
 options* is the explorer's own panel, `position: fixed` beside the tree, level with the filter, under it when the
 window has no room; the conditions are the explorer's state, cleared when the model's IRI changes and by the
-search's `focusFilter(query)`.
+search's `focusFilter(query)`. The box's words reach `_filterQuery`, which the tree is filtered by, once typing
+pauses (Req 10.26, key decision 82): `_onFilterInput` restarts a timer of `FILTER_DELAY_MS` (300 ms) on each key,
+`_applyFilter` takes the words at once on Enter, for an emptied box and for `focusFilter(query)`, and clears what
+was waiting; `disconnectedCallback` clears it too. The input's `.value` is bound without `live()`, so a redraw
+meanwhile — a model event — leaves what is typed in the box.
 
 **Folders** (Req 10.10–10.12; key decisions 13, 14). `readFolders` (`model-queries.ts`)
 reads the model's `arch:Folder`s: a folder's name is its `schema:name`, else its
@@ -2238,7 +2247,15 @@ Worker in the browser and the desktop app, so the UI never waits for it; in
 Node and the tests it runs on the calling thread and answers at once. Both run a
 `ValidationEngine`, which keeps its own copy of the model in an n3 store: given
 whole once, then each change from the store's change feed — so a validation
-copies nothing out of Oxigraph on the UI thread. What it needs of the
+copies nothing out of Oxigraph on the UI thread. A change past the engine's
+incremental limit — a model opened or imported whole is one change — is applied
+as a reload (Req 6.15, the kernel's KD-29): the n3 copy updated as ever, the
+whole model due, and the Oxigraph copy the SPARQL-based rules read built again
+at the end in one native load, the copy it replaces freed; built quad by quad,
+it took 55 s and 570 MiB for 365 000 triples in Node, against 2.1 s and
+402 MiB. A validation that takes more than a second is timed by part in the
+console, its SPARQL-based rules of 500 ms or more named, slowest first
+(Req 6.14, the kernel's KD-30). What it needs of the
 metamodels — the shapes graph, the `rdfs:subClassOf` axioms, the types of
 resources outside the model, each relationship class's `arch:unqualifiedForm`,
 the tables as plain data — is posted again whenever the metamodels change; the
@@ -2458,13 +2475,56 @@ the shape's own command when it is not inside one; redo replays what was done.
 **Drawing a relationship the model already has** (Req 4.20;
 `canvas/reuse-relationship.ts`). `RdfModeling.connect` — every line drawn goes
 through it: a connect drag, the palette's relationship tool, *Connect these
-two…* — asks `RdfReuseCheck` before it creates: when the model already relates
-the two by the type, in that direction, and the view does not draw it (no
+two…* — asks `RdfReuseCheck` before it creates, saying whether the type was
+chosen (`typeChosen`: a palette preference, `RDF_TYPE_CHOSEN_HINT`, or attributes
+given without the rules' `candidates`) and handing over the rules' candidates.
+With a type chosen, when the model already relates the two by it, in that
+direction, and the view does not draw it between the two placements (no
 derivation the model does not state), the canvas opens a menu at the target —
 *Use the existing ‹type›* or *Use “‹name›”*, one per such relationship, and *New
 ‹type›* — and nothing is drawn now. Using one draws it (`drawExistingRelationship`,
 undoable); *New* connects again with `RDF_REUSE_ANSWERED_HINT`, which creates as
-before; Esc leaves nothing.
+before; Esc leaves nothing. The question is `DiagramCanvas.askReuse`, what it
+offers `reusable`. With none chosen — the rules ranked it — the check is
+`askExistingOrNew` (key decision 88): `existingBetween` lists what the model has
+between the two concepts, either way, of any type, not drawn between the two
+placements (no derivation), and when there is any, the same menu id shows it
+under *In the model*, then the candidates under *New: ‹source› → ‹target›*
+(`RdfReuseMenuProvider`, `PendingReuse.types`). An existing one is drawn in its
+own direction; a type connects again with it (`connectAs`, carrying
+`RDF_TYPE_CHOSEN_HINT`), which asks `askReuse` in turn. With nothing between them
+the best-ranked is drawn and the relationship-type menu opens (`connect.end`), a
+pick there asking as a chosen type does (`applyRelationshipTypeChoice` →
+`offerReuseOfPick`, key decision 81) — for a relationship made meanwhile.
+
+**No relationship from a concept to itself** (Req 4.25; key decision 89).
+`isSelfRelationship` (`rdf-rule-provider.ts`) compares the two ends' concepts
+(`conceptIriOf`: an element's, a reference's view); `RdfRules.checkConnect`
+refuses the pair, for `connection.create` and `connection.reconnect` alike, and
+`RdfModeling.connect` refuses it for every caller that gives its own attributes.
+The canvas's `connect.end` handler says why when the line is let go on another
+placement of its start; `resolvePair` gives *Connect these two…* nothing for two
+placements of one concept, and `offerNesting` offers nothing for a placement
+nested in another of its element. Lines for relationships the model has are
+drawn with `createConnection`, which no rule asks.
+
+**Drawing what is placed from the tree** (Req 10.28; key decisions 80, 87). The
+tree's gestures flag the shape they place (`askToDraw`: `startPlaceExisting`,
+`placeExisting`, `startCreateReference`, `placeReference`, from `mount-ui.ts`'s
+`onExplorerDrag` and its *Add to current view* and *Reference in the open view*).
+At `shape.create.postExecute`, a placement so flagged, with a host to ask
+(`confirmDrawRelationships`), does not draw — a further one too: `relationshipsToDraw`
+lists what the view does not show yet — the concept's relationships whose other end
+is drawn, then those ending on them, no derivation, none with a line in the view,
+none between two of which a placement is inside the other's (`nestedTogether`,
+the nesting's) — and `commandStack.changed` asks once the command is done
+(`askToDraw`, the placement's step read then; `again` for a further placement).
+The host's question is `mount-ui.ts`'s `confirmDrawRelationships`, `dialogs.confirm`
+with a `cancelLabel`. Yes draws what is still to draw inside `IN_ONE_STEP_COMMAND`
+(`undo-steps.ts`), joined to the placement's step, the concept's own
+relationships to the placement just made (`drawLine` with that end); the nesting
+offer (`offerNesting`) follows the answer. Unflagged, a placement draws its
+relationships with its first placement only (`drawRelationshipsOf`).
 
 ### An element placed more than once
 
@@ -2490,7 +2550,8 @@ the placements of its ends to the link (`RdfRelationshipRequest.sourceNodeIri`,
 `draw(…, ends)`); a store-led line is drawn between the placements its link
 names. Dragging an element from the tree places it again (the element writer's
 `place` always adds a placement, the behaviour giving a further one its node as
-id); its relationships are drawn with its first placement only. Selecting or
+id); its relationships are drawn with its first placement only — asked, those
+the view does not draw, to the further one (key decision 87). Selecting or
 revealing it selects every placement; a rename and a type change on one
 placement show on all (the relabel and retype commands carry the others, undo
 included); deleting it from the model takes every placement. Lines between a
@@ -2683,6 +2744,31 @@ A change is an `appearance-change` event; `mount-ui` writes it to every one
 selected inside one `recordChange`, so it is one undo step, and re-reads the
 selection's look — as it does after any model change (undo, redo, a
 collaborator).
+
+**Named styles and an element's own look** (Req 3.38–3.41; key design decisions 83–86). A style's
+`basedOn` is one more `Appearance` value (the kernel's `STYLE_KEYS`), so `setAppearance`, *Duplicate view*,
+paste and the format painter carry it. A node's or link's info brings `basedOnLooks` and `basedOnContextLooks`
+— what the styles it is based on give, for every presentation and for each — and the canvas's `lookFor` and
+`figureFor` are the kernel's `drawnLook` for the presentation chosen: what `appearanceToDraw`, `restyle` and the
+figures draw, over the notation as before. `DrawnLook` keeps what its styles are based on — `base`, for every
+presentation; `baseInContext` and `contextBase`, as drawn for the one chosen (the kernel's `baseLook`) — so
+`selectedAppearance` gives the defaults the fields fall back to and the Style row's `StyleChoices` (`basedOn`,
+`mixed`, the one concept drawn, the look shown); `mount-ui`'s `selectedLook` adds the model's style sets
+(`styleSetsOf`, each style with its looks per presentation), the element's name and saved look (`savedLookOf`,
+`contextLooksOf`) and how many styles are based on the one shown (`stylesBasedOn`). The row's buttons send
+`style-action` (`save`, `detach`, `save-own`, `manage`), which `onStyleAction` carries out after its dialogs as
+one `changeProperties` step; *Detach* rewrites each selected with the kernel's `detachedLooks`, so its styles for
+each presentation keep what the base gave there. `manage` opens *File › Settings… › Styles*
+(`openStyleSettings`): a settings section whose one field is `custom` (`dialogs.ts`), a `style-sets-editor` made
+when the dialog opens, its value the sets as edited (the kernel's `StyleSetEdit[]`, in JSON); the section's
+`apply` writes them with `styleSetsEditChange` as one `changeProperties` step, nothing when nothing changed.
+The editor and the element's own look at the foot of the Appearance tab draw a look's fields with
+`look-fields.ts` (`renderLookFields`, the Appearance tab's own, and `renderLookPreview` for the cells, with
+`lookFieldStyles`); the own look sends `concept-look-change` (`conceptStyleChange`, `removeConceptLookChange`
+for a presentation, `deleteConceptLookChange` for the whole, after asking), its fields falling back to the
+type's notation (`notationLookOf`, the canvas's). Then `lookChanged` redraws every canvas (`refreshLabels`,
+which restyles from fresh nodes) and reloads the panel. The ArchiMate exporter writes `drawnLook` for no
+presentation, a line without a fill.
 
 **Label expressions (the Label tab).** `model-manager/label-expression.ts`
 parses an expression (`parseLabelExpression`: lines of text and placeholders —
@@ -3065,8 +3151,9 @@ switchboard starts a registered module unless `?git=off` (the session) or the
 setting kept in `localStorage` (`la-gram:modules`) says off; *File ›
 Settings…*'s Modules section switches it, starting or stopping it at once. Started, the module adds its entries through `MountedUi.addFileMenu`,
 asked each time the menu opens so they name the model's binding; stopped, it
-removes them and forgets the session's tokens. It is la-gram's first
-switchable module; collaboration could be the second.
+removes them and forgets the session's tokens. It was la-gram's first
+switchable module; *Suggested properties* (key design decision 65) and
+*Validation* (key design decision 77) followed, and collaboration could be another.
 
 **Tokens.** Kept per host (lower case, with its port), sent only to it, in the
 `Authorization` header — no cookie (`credentials: 'omit'`), never in a URL,
@@ -4694,6 +4781,198 @@ dialog; the modules' section).
     none: its documents are the host's. With a manifest, the upload's files no manifest reaches are not loaded — the
     manifest says what the metamodel is, and a folder may hold an example model or a draft; without one, each file is
     added to the first loaded metamodel, as a single file always was, except a file that declares an `arch:Model`.
+75. **An exchange import is one change, written to the store's copy alone** (`.agents/tasks/large-model-footprint/`,
+    LM-DD-5; the kernel's KD-28, KD-29; 2026-12-02).
+    - **How.** `App.importArchiMate` runs `applyExchangeModel`, and the removal of the fresh model's empty view,
+      inside `store.batch` and `store.inBulk`. Subscribers are told one change: the validation worker gets one
+      message, which it applies as a reload. Oxigraph is given the model when SPARQL next asks, in one native load.
+    - **Adopting the model.** `adopt` runs after the batch, as before, so that its events (`model-loaded`) find the
+      model tree's index told of the import.
+    - **`knownClass`** is remembered for the import.
+    - **Why.** A file of 3 484 elements wrote 137 000 changes, a message to the worker each, and wrote the model into
+      Oxigraph quad by quad: 8 of the import's 12 s on the UI thread. Now the UI is held at most 5 s, and the findings
+      come after 27 s instead of 43 s.
+    - **Why no undo is lost.** An import is no edit: it has no stamps and no undo step, so nothing needs its steps
+      apart.
+76. **The desktop app says when its window's renderer goes or stops responding** (Req 15.18;
+    `.agents/tasks/large-model-footprint/`, LM-DD-6; 2026-12-02).
+    - **How.** `electron-main.ts` hands the window to `RendererWatch` (`src/platform/renderer-gone.ts`, which has no
+      Electron in it). A renderer gone, but for a clean exit, is logged with its reason and exit code. A message box
+      then says why and offers *Reload* and *Close*. On Linux, *killed* is said to be what the system usually does
+      when memory runs out. The box also says that changes not saved are lost and History checkpoints are kept.
+    - **Hung.** A window still unresponsive 20 s after Electron says so gets a box with *Wait* and *Reload*. The box
+      closes when the window responds; *Wait* asks again after as long.
+    - **Reload opens no model.** la-gram starts as at launch, so a model that took the renderer down cannot do it
+      again by itself.
+    - **A stop la-gram makes is no news.** *Reload* on a hung window calls `forcefullyCrashRenderer()`, then
+      `reload()`, Electron's way out of a hung renderer. That renderer's going is logged, not asked about.
+    - **Why.** On Linux, the system stops the largest program when memory runs out, and that was the renderer holding
+      a large model. The window was left blank and dead, with nothing said, where Chrome shows *Aw, Snap!*.
+    - **Checked by hand.** Electron 44 on Linux did not report a page held for 60 s as unresponsive when input came
+      from `webContents.sendInputEvent`, so no test drives the *Wait* or *Reload* box; *renderer-gone.test* covers its
+      timing.
+77. **Validation is a module** (Req 6.16; `.agents/tasks/large-model-footprint/`; 2026-12-03). Registered in
+    `index.ts` as *Suggested properties* is (id `validation`, on by default), so it is switched in *File › Settings… ›
+    Modules*, by `?validation=off` and by a deployment's `modules.validation`.
+    - **How.** The App holds the service or none: `setValidationOn(false)` drops what is due, disposes of the service
+      — the worker goes, and with it its copies of the model and the WebAssembly memory they took — and says so
+      (`validation-switched`, then an empty `validation-updated`). `setValidationOn(true)` makes a new service
+      (`createValidation`, from `createApp`), gives it the model as it is and validates it: a terminated worker cannot be
+      started again. While off, the store's changes are not encoded, and `scheduleValidation`, `runValidation` and
+      `validationPending` do nothing.
+    - **Started with the app.** Its code is the app's own, so there is nothing to load. `index.ts` creates the App with
+      validation off only when the user had it off (`moduleChosen`: `?validation=off`, else the choice kept here), so
+      the model opened at start is validated as soon as before, and a user who has it off never has a worker. The
+      deployment's file comes later; when it has the module `off`, with no choice of the user's, or `unavailable`, the
+      module is not started and validation stops then.
+    - **The tab stays.** Off, the Validation tab says so, with *Switch on* (the module switched on, as in *Settings*),
+      and still runs the model checks on request: they are questions asked when wanted, not validation.
+    - **Why.** On a model of 527 000 triples opened in Chrome, validation's copies doubled the renderer's peak — 3.5–3.7
+      GB against 1.7 GB off — and tripled what it held afterwards, 1.9–2.3 GB against 0.75 GB; on a machine short of
+      memory, that is the difference between a tab that stays and one the system stops. And of the renderer crashes
+      on Linux since 2026-11-17 that were not for memory, 12 of 16 were in a worker thread, where validation runs
+      (`.agents/tasks/large-model-footprint/tasks.md`, *Open*). Decision confirmed on 2026-12-03.
+78. **A large model is not validated by itself** (Req 6.17; `.agents/tasks/large-model-footprint/`; 2026-12-03).
+    - **How.** The App holds validation for the model's size as decision 77's switch holds it: `setValidationLimit`
+      (from *Settings › Validation*, 200 000 triples unless chosen otherwise, `mount-ui.ts`), and `validationHeld` says
+      why — `off`, or `size` with the model's triples and the limit. The store's subscription asks before it encodes a
+      change: the model past the limit (`modelSize`, the copy's count), it holds validation and passes the change
+      over, so the worker is given none of a large model. `model-loaded` asks again, so a smaller model is validated
+      by itself and a larger one held whichever way it came (a collaborator's).
+    - **Validate anyway** is for the open model: `validateAnyway` names it, and `newModel`, `openModel` and
+      `importArchiMate` forget it before they write, while the session still names the model before.
+    - **The App has no limit of its own.** Tools and tests validate any size; the limit is the app's, in its settings,
+      kept absent for the default so that a new default reaches those who never chose.
+    - **The note says it once** per model: an opening holds as the file is read and says it again, with the size then,
+      as the model is adopted.
+    - **Why 200 000.** The maintainer's choice, on 2026-12-03, between the models measured: one of 100 000 triples
+      opens validated at about 1.2 GB; the client's of 365 000 and 527 000 took 15–16 s to validate in the worker,
+      and validation doubled the renderer's peak. Decision confirmed on 2026-12-03.
+79. **Duplicate in the tree copies what an element says of itself** (Req 10.27; 2026-12-04). `elementCopyQuads`
+    (`ui/element-duplicate.ts`) reads the element's own statements and keeps its types, its names with " (copy)"
+    after them, its definitions, its properties and links; a part named under it (DD-41's layout, `{element}/…` or
+    `{element}-…`, and no concept of the model: no `arch:inModel`) is copied as the copy's — a custom property's
+    pair named by `customPropertyIri` for the copy, as its digest covers its owner; any other the same name under
+    the copy, which is DD-41's for a name or a picture of a presentation, their keys not covering the owner. It
+    leaves out what places, files, relates or identifies the original: `arch:inModel` (`createElement` writes the
+    copy's), `arch:inView`, `dcterms:isPartOf` (the copy is filed with the kernel's `moveToFolder`, so either way a
+    converter files a member), the stamps and PROV, the relationship statements (the tests the kernel's clipboard
+    keeps to itself, and a predicate declared the inverse of a type's form), and `dcterms:identifier`,
+    `schema:identifier`, `owl:sameAs`, `schema:sameAs`. `mount-ui.ts`'s `duplicateElement` makes, says and files
+    it in one recorded change, as `newElement` does.
+    - **Not the clipboard's copy** (decision 19), which keeps names and definitions only: a copy pasted may be in
+      another model, a thing that happens to look the same. *Duplicate* in the tree is asked for in the model, to
+      make another like it — a second server, application or team of an as-is model — and what it says of itself
+      is what makes it worth duplicating, as Archi's *Duplicate* copies an element's properties. What identifies
+      the original stays the original's.
+    - **In la-gram.** The kernel has `duplicateView`, and no element duplicate; one beside `copyConcepts`, sharing
+      the clipboard's relationship tests, would need a kernel release, and is recorded under *Queued next*.
+    - Decision taken on 2026-12-04, for the maintainer to confirm.
+80. **Placing from the tree asks after the placement, and the lines join its step** (Req 10.28; 2026-12-04).
+    diagram-js executes a drop's `shape.create` at once, and a question cannot hold a command, so the placement is
+    made first and the question asked once its command is done (the design's *Drawing what is placed from the
+    tree*). The lines then drawn are one command, `IN_ONE_STEP_COMMAND`, whose `preExecute` nests each line's
+    `connection.create`, joined to the placement's step by `joinLastStep`, as Req 4.2's type pick is: one undo
+    takes both back, redo replays both and asks nothing (redo runs no `postExecute`). Asked before the drop
+    instead — `create.end` held — la-gram would make diagram-js's create again after an await, its position, its
+    parent and its hints. Flagged by the tree's gestures: the canvas's own placement, *Existing relationships*,
+    and a canvas with no host to ask (an embedded diagram, tests) draw in the placement's command, as before.
+    Relationships with the element the drop is inside are left out of the question: the nesting shows them
+    (`showByNesting`), and a line drawn after it settled would cross into its container. Decision taken on
+    2026-12-04, for the maintainer to confirm.
+81. **A type picked for a line just drawn asks as a line drawn of that type** (Req 4.20, 4.2; 2026-12-04). The
+    relationship-type menu a connect's drawing opens retyped the line (`changeRelationshipType`), and a retype
+    never asked: the pad's *Connect* draws the best-ranked type, so the question came only when that was the
+    type the model had. A pick there, while the drawing is the last step, now asks (`offerReuseOfPick`):
+    *Use the existing* takes the drawing back with the stack's own undo — the line and the relationship it made,
+    exactly — and draws the existing relationship between the same placements, one step of its own; *New*
+    retypes in the drawing's step. Esc keeps the line. Not the menu's candidates checked at connect time
+    (`RdfReuseCheck` given them): that would ask before anything was picked. Decision taken on 2026-12-04, for the
+    maintainer to confirm. Narrowed by 88 the same day: between two the model relates, the connect asks before it
+    draws, so this menu opens only between two it relates by nothing — the pick asks for one made meanwhile.
+82. **The tree's filter waits 0.3 s for typing to pause, whatever the model** (Req 10.26; 2026-12-04). The tree is
+    not virtualized: each letter of a word filtered a large model's tree and drew every row it kept, unfolded,
+    before the next letter could be typed. A fixed pause, not one that grows with the model, is one behaviour to
+    learn and to test; 0.3 s is past most typists' gaps within a word, and Enter, an emptied box and the words set
+    from outside apply at once. Decision taken on 2026-12-04, for the maintainer to confirm.
+83. **A shared look is a named style a diagram element's style is based on, complete for each presentation; the
+    canvas draws what it is based on** (Req 3.38–3.41; linked-archi-meta's DD-47, the kernel's KD-33; 2026-12-04). A
+    named style is a style of a style set the model uses, with a look for every presentation and, where an audience
+    sees it otherwise, one for that presentation — another style of the set based on it — so each presentation has a
+    complete set. A diagram element takes it with `arch-vis:basedOn` on its own style, for every presentation or for
+    one: the style's values where its own sets none — for a presentation, its look there first — followed as the
+    style changes. The canvas draws `drawnLook(node, context)` — the kernel's: the style for the presentation, then
+    what it is based on, for that presentation then for every one; the style for every presentation, then what it is
+    based on, the same way — over the notation, as it drew the two own styles before; the node's info brings what it
+    is based on, and the view's cache is read again at any `arch-vis` write, so a change to a style redraws every
+    diagram element based on it. The Appearance tab shows what its fields fall back to, the style based on included.
+    Rejected: copying a standard's values onto each diagram element — a change to the standard would reach none; a
+    style set for each presentation, which would repeat every style and have a diagram element name one per audience;
+    and a look kept per browser. Decision confirmed by the maintainer on 2026-12-04 (linked, not copied; a complete
+    style for each presentation).
+84. **An element's own look is a style of its own, offered, never drawn by itself** (Req 3.40; 2026-12-04). The
+    maintainer's case: a booking system, an application component drawn blue, keeps a colour of its own; dragged into
+    a view it is still blue, and a placement is given that colour when asked. So its looks — for every presentation
+    and for each — are one style, *‹name›’s look*, which a placement takes by basing its style on it (the Style row);
+    for a presentation, its look there first. A look for one presentation was first drawn wherever the element was
+    shown in it, as names and pictures for an audience are; two rules for one look read as one, so it follows the
+    style's. It sits at the foot of the Appearance tab, under the placement's look, as *Pictures by presentation* sits
+    at the foot of the Image tab: a look is set where looks are set, not among the element's information, and with
+    the Appearance tab's own fields, as a named style's are in Settings. The tree's selection has the tab too, with
+    the fold alone (`_hasConceptLooks`). A look for a presentation comes with the look for every presentation, which
+    a placement is based on, saying nothing until given values. Confirmed by the maintainer on 2026-12-04 (offered,
+    not drawn; in the Appearance tab; the same style as a named one).
+85. **Detached rather than dangling, in every presentation** (Req 3.39, 3.41; 2026-12-04). Deleting a named style,
+    the look of an element as a whole, or a set rewrites each diagram element based on it with what it gave, then
+    drops `basedOn` (the kernel's `detachAllChange` and `detachedLooks`): for a presentation, the base's look there
+    goes to the element's style for that presentation, made where it has none, under what is drawn before it there.
+    What is drawn does not change, for any audience, and no style is based on one that is gone; several deleted
+    together in Settings are detached together. *Detach* in the Style row does the same for the selected. A paste
+    keeps `basedOn` only where the target model uses the set, or the concept drawn has that look, and writes what it
+    gives in otherwise; the format painter likewise (`mayBaseOn`). A set is its styles: deleting its last style
+    deletes it. Decision taken on 2026-12-04, for the maintainer to confirm.
+86. **The model's styles are managed in File › Settings… › Styles; the Style row saves and links there**
+    (Req 3.39; 2026-12-04). Asked for by the maintainer after the first version, which had *Update*, *Rename…* and
+    *Delete…* in the Style row: a style is the model's, shared by every view, and a complete set for each
+    presentation is a grid — styles by presentations — too wide for the row, and edited as a whole, with *Cancel*.
+    The row keeps what is done to the selection — pick, × , *Save as style…*, *Detach*, *Save as ‹name›’s look* — and
+    *Manage styles…*, which opens the tab at the style based on. Settings is otherwise kept on the machine, so the tab
+    and the dialog say the styles are the open model's, saved with it; *Apply* writes them as one undoable step.
+    Model settings was the other place: its fields are the model's name and namespace, and a grid would have made it
+    a different dialog. The Settings dialog takes the editor as a `custom` field, its value a string as a text
+    field's is, so the scripted dialogs of the tests answer it the same way. Decision taken on 2026-12-04, as the
+    maintainer asked.
+87. **A further placement from the tree asks too, of what the view does not show, and draws to itself**
+    (Req 10.28, 3.14; 2026-12-04). The maintainer reported that dragging an element from the tree did not ask. A
+    first placement did (80); a further one — an element the view shows already, its relationships to what the view
+    shows not drawn — asked nothing. What a modeller asks of a drop is the element's relationships to what is
+    there; a further placement has the same ones, so it asks of those the view does not show — no line of them in
+    the view, nor a nesting (`nestedTogether`) — and draws them to the placement just made, where the modeller put
+    it, not to the first.
+    Those drawn already are left out, so a second placement draws no line twice unasked. The canvas's own placements
+    and a canvas with no host to ask keep the first-placement rule. *Add to current view* still selects an element
+    the view shows. Decision taken on 2026-12-04, for the maintainer to confirm.
+88. **A connect with no type chosen, between two the model relates, asks before it draws: what the model has, then
+    every type** (Req 4.20, 4.2; 2026-12-04). Asked for by the maintainer: with 81, a connect whose best-ranked type
+    the model had between the two asked only *Use the existing / New* of that type, and the relationship-type menu
+    — every type the pair permits — was gone; they asked for both, the existing relationships on top. So
+    `RdfModeling.connect` tells the check whether the type was chosen, and when it was not — the pad's *Connect*, the
+    toolbar's — and the model relates the two by anything not drawn between the two placements, either way, nothing
+    is drawn and one menu asks: what the model has, under *In the model*, then every permitted type, under *New*. A
+    type picked there that the model has between them asks as a chosen type does, also asked for. Asking before the
+    line rather than over it keeps Esc from leaving a second relationship of a type the model has, and a pick from
+    replacing a line; between two it relates by nothing, the old way stands — the line drawn, the menu on it, Esc
+    keeping it. Either way round, because a modeller drawing from one to the other may mean the one the model has
+    the other way. Decision taken on 2026-12-04, as the maintainer asked.
+89. **No relationship goes from a concept to itself** (Req 4.25; 2026-12-04). Asked for by the maintainer: a line
+    from an element to itself, or to another placement of it, was drawn as a relationship of the element with
+    itself. The rules refuse the pair as an unpermitted one, so the drag shows no target, and
+    `RdfModeling.connect` refuses it for every caller that brings its own type. The concept is compared, not the
+    shape: two placements, or two references to one view, are one concept. Said when let go on another placement,
+    not on the one the drag began on, where a click meant as no drag lands. Kept in la-gram rather than the kernel:
+    the kernel's `getValidRelationships` ranks types for a pair of types, which a pair of one element cannot be told
+    from, and its relationship manager also reads models that have such relationships, which are kept and drawn;
+    validation does not flag them. Decision taken on 2026-12-04, as the maintainer asked.
 
 ## Running
 
@@ -4704,5 +4983,5 @@ dialog; the modules' section).
 | Unit tests | `npm test` |
 | Browser tests (builds first) | `npm run test:browser:build` |
 | Type-check | `npm run typecheck` |
-| Benchmark (builds nothing: `npm run build:web` first) | `npm run bench` — generated models of 10 000 to 500 000 triples (`scripts/bench-model.mjs`: the same model for the same options, with faults planted), or `-- <files>`; `--sizes`, `--view-size`. Opening, the largest view, a rename, the findings, opening again over the open model, and the heap, in Chrome; the Graph tab at depths 1–5 on every model, and the graph model's sweep (`test-results/bench/graph.ttl`), animated and under reduced motion, unthrottled and at 4× CPU, which measures and checks the force layout's limits (key design decision 17); `--graph` for the sweep alone; `test-results/bench/` (Task 22) |
+| Benchmark (builds nothing: `npm run build:web` first) | `npm run bench` — generated models of 10 000 to 500 000 triples (`scripts/bench-model.mjs`: the same model for the same options, with faults planted), or `-- <files>`, an ArchiMate exchange file imported; `--sizes`, `--view-size`, `--nesting`. Opening, the longest task and the longest the UI thread was held, the findings and the worker's timing, the renderer's resident memory at its peak, the largest view, a rename, opening again over the open model, and the heap, in Chrome; the Graph tab at depths 1–5 on every model, and the graph model's sweep (`test-results/bench/graph.ttl`), animated and under reduced motion, unthrottled and at 4× CPU, which measures and checks the force layout's limits (key design decision 17); `--graph` for the sweep alone; `test-results/bench/` (Task 22) |
 | Desktop | `npm run build:electron && npm run electron`; package the app with `npm run package` (`scripts/package-electron.mjs`: `@electron/packager`, `dist/electron` and `package.json` only, in an asar; `dist/packages/`) |

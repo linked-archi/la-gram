@@ -309,8 +309,9 @@ published cannot be taken back.
   `NPM_TOKEN`, a secret of the environment `la-gram-git`, written to `.npmrc` as a reference that npm
   resolves, never as its value. It is deleted after ([Before the first release](#before-the-first-release)).
   la-gram-git's first release, 0.1.0, was published by hand on 2026-12-01 instead, without provenance and without
-  the image; its tag `la-gram-git-v0.1.0`, on the commit it was built from, is a record, its run not approved. The
-  next release goes through the workflow, by trusted publishing, and publishes the image too.
+  the image; its tag `la-gram-git-v0.1.0`, on the commit it was built from, is a record, its run not approved.
+  0.1.1, the same day, was the first through the workflow: staged by trusted publishing, approved on npm, and
+  the first image.
 
 ```yaml
     environment:
@@ -391,9 +392,15 @@ the workflow runs. A configuration no release has used expires 48 hours after it
 before the release, or delete it and add it again.
 [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/),
 [staged publishing](https://docs.npmjs.com/staged-publishing)
+(Done for 0.1.1, on 2026-12-01.)
 
-After the first image, check in the GitHub organization's *Packages* that `la-gram-git`'s
-visibility is *Public*.
+After the first image, make it public: a package the workflow creates in the organization is private.
+The organization has to allow public packages first, in its *Settings › Packages*, under *Package
+Creation*; until it does, the package's *Package settings › Change visibility* says *Setting is disabled by
+organization administrators*. Then *Change visibility › Public*. A public package cannot be made private
+again. Check with an anonymous pull, an empty Docker configuration standing in for your login:
+`DOCKER_CONFIG="$(mktemp -d)" docker pull ghcr.io/linked-archi/la-gram-git:0`.
+(Done for 0.1.1's image, on 2026-12-02.)
 
 ## Each release
 

@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { _electron as electron } from 'playwright';
+import { _electron as electron, type ElectronApplication } from 'playwright';
 import { PROJECT_ROOT } from './harness.js';
 
 const MAIN = path.join(PROJECT_ROOT, 'dist/electron/main.cjs');
@@ -24,6 +24,10 @@ const BINARY_PATH = path.join(PROJECT_ROOT, 'node_modules/electron/path.txt');
 const binaryInstalled =
   existsSync(BINARY_PATH) &&
   existsSync(path.join(PROJECT_ROOT, 'node_modules/electron/dist', readFileSync(BINARY_PATH, 'utf8').trim()));
+
+/** The window's page, by the main process: Playwright's page for it is gone with its renderer. */
+const inWindow = (app: ElectronApplication, script: string) =>
+  app.evaluate(({ BrowserWindow }, script) => BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(script), script);
 
 describe.skipIf(!existsSync(MAIN) || !binaryInstalled)('the desktop build', () => {
   it('starts, loads the bundled ArchiMate 4.0 and shows the workbench', async () => {
@@ -172,4 +176,68 @@ describe.skipIf(!existsSync(MAIN) || !binaryInstalled)('the desktop build', () =
       rmSync(dir, { recursive: true, force: true });
     }
   }, 90_000);
+
+  it('says why when its renderer goes, and Reload starts la-gram again with no model (Req 15.18)', async () => {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name, value]) => name !== 'ELECTRON_RUN_AS_NODE' && value !== undefined),
+    ) as Record<string, string>;
+    const app = await electron.launch({ args: [MAIN], cwd: PROJECT_ROOT, env });
+    const log: string[] = [];
+    app.process().stderr?.on('data', (chunk: Buffer) => log.push(chunk.toString()));
+    try {
+      const page = await app.firstWindow();
+      await page.waitForFunction(() => (window as any).__LA_GRAM_APP__?.loadedMetamodel && (window as any).__LA_GRAM_UI__, undefined, {
+        timeout: 30_000,
+      });
+      // A change not saved, which the reload must not bring back.
+      const CLERK = `[...window.__LA_GRAM_APP__.components.store.getQuads(null, { termType: 'NamedNode', value: 'http://www.w3.org/2004/02/skos/core#prefLabel' }, null)].some((q) => q.object.value === 'Clerk')`;
+      await page.evaluate(() => {
+        const app = (window as any).__LA_GRAM_APP__;
+        app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#BusinessActor', app.session.modelIri, { label: 'Clerk' });
+      });
+      expect(await inWindow(app, CLERK)).toBe(true);
+
+      // The message box answered in the main process, as the user would: Reload.
+      await app.evaluate(({ dialog }) => {
+        const asked: unknown[] = [];
+        (globalThis as any).__asked = asked;
+        dialog.showMessageBox = (async (...args: unknown[]) => {
+          asked.push(args.at(-1));
+          return { response: 0, checkboxChecked: false };
+        }) as typeof dialog.showMessageBox;
+      });
+      // The renderer stopped as the system stops it: on Linux, as the kernel stops a program when memory runs out —
+      // SIGKILL — elsewhere by Electron's own means.
+      if (process.platform === 'linux') {
+        const pid = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.getOSProcessId());
+        process.kill(pid, 'SIGKILL');
+      } else {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.forcefullyCrashRenderer());
+      }
+      await expect.poll(() => app.evaluate(() => (globalThis as any).__asked.length), { timeout: 30_000 }).toBe(1);
+      const asked = (await app.evaluate(() => (globalThis as any).__asked[0])) as { title: string; buttons: string[]; detail: string };
+      expect(asked).toMatchObject({ title: 'la-gram stopped', buttons: ['Reload', 'Close'] });
+      if (process.platform === 'linux') {
+        expect(asked.detail).toMatch(/^The system stopped it\. Linux usually does that when memory runs out/);
+        expect(log.join('')).toMatch(/\[la-gram\] The window's renderer is gone: killed, exit code -?\d+/);
+      } else {
+        expect(asked.detail).toMatch(/^(The system stopped it\.|It crashed\.)/);
+        expect(log.join('')).toMatch(/\[la-gram\] The window's renderer is gone: (killed|crashed), exit code -?\d+/);
+      }
+      expect(asked.detail).toContain('Changes that were not saved are lost. History checkpoints are kept');
+
+      // Reloaded in a new renderer: the workbench again, with no model of before.
+      await expect
+        .poll(() => inWindow(app, `Boolean(window.__LA_GRAM_APP__?.loadedMetamodel && window.__LA_GRAM_UI__)`).catch(() => false), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+      expect(await inWindow(app, CLERK)).toBe(false);
+      // Asked once: the reload is no news.
+      expect(await app.evaluate(() => (globalThis as any).__asked.length)).toBe(1);
+    } finally {
+      await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
+      app.process().kill();
+    }
+  }, 120_000);
 });

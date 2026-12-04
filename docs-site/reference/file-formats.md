@@ -194,6 +194,10 @@ from the metamodel (here ArchiMate 4.0, `am4:`):
 | `arch-vis:view` | a node, a link | the diagram it is in |
 | `arch:prefVisNotation`, `arch:altVisNotation` | an element | its own picture for every presentation; one for a presentation, a `schema:ImageObject` with its `schema:contentUrl` and `arch:inPresentationContext` |
 | `arch-vis:style` | a node, a link | its own look: one for every presentation, and one for each (`arch:inPresentationContext` on the style). Among its values, the pictures: `arch-vis:image` inside it, at `arch-vis:imagePosition`; `arch-vis:iconSymbol`, a picture in place of its glyph, as its figure (`arch-vis:IconCentric`) or its badge (`arch-vis:ShapeWithBadge`); `arch-vis:useElementPicture true`, its element's picture there instead |
+| `arch-vis:StyleSet`, `arch-vis:usesStyleSet` | a style set, `{ns}styleset/{uuid}`; the model | a set of [named styles](../guide/appearance.md#styles) the model's diagrams share, named with `skos:prefLabel`; the model uses it |
+| `arch-vis:inStyleSet` | a named style, `{set}/style/{uuid}`; its look for a presentation, `{style}/{hash}` | a style of the set, named, for every presentation; its look for one presentation another style of the set, with `arch:inPresentationContext` and `arch-vis:basedOn` the style |
+| `arch-vis:basedOn` | a node's or a link's style | the named style, or its element's own look, it takes its values from where it sets none: for a presentation, that style's look for it first |
+| `arch-vis:conceptStyle` | an element, a relationship | its [own look](../guide/appearance.md#element-look): `{concept}/style` for every presentation, `{concept}/style/{hash}` for one, drawn only on its placements based on it |
 
 **Every relationship is written twice**: as the plain triple (`m:card-payment am4:serves m:web-shop`),
 which any RDF tool can query, and as a relationship resource with its type, its ends and its own

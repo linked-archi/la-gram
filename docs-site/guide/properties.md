@@ -23,7 +23,7 @@ meta.linked.archi.
 | *Properties* (with a count) | its properties, adding one, and what its type suggests |
 | *Analysis* (with a count) | its relationships |
 | *Appears in views* (with a count) | the views it is drawn in |
-| *Appearance*, *Label*, *Figure*, *Image* | how this placement is drawn: [Appearance, labels and pictures](appearance.md). An element has an *Image* tab when picked in the model tree too, for its [*Pictures by presentation*](appearance.md#element-picture) |
+| *Appearance*, *Label*, *Figure*, *Image* | how this placement is drawn: [Appearance, labels and pictures](appearance.md). Picked in the model tree too, an element or a relationship has an *Appearance* tab for its [own look](appearance.md#element-look), and an element an *Image* tab for its [*Pictures by presentation*](appearance.md#element-picture) |
 
 ## Information tab {#information-tab}
 
@@ -48,7 +48,8 @@ The first tab is named after what is selected: *Element information*, *Relations
 *Names by presentation* shows when the loaded metamodels define presentation contexts. It is **folded**:
 its title says how many of the presentations have a name (*Names by presentation 1 of 5 set*); click it
 to open it, and again to fold it. It stays as you leave it, open or folded, from one element to the next,
-until la-gram is opened again. The element's own pictures, by presentation, are at the foot of its
+until la-gram is opened again. The element's own looks, by presentation, are at the foot of its
+[*Appearance* tab](appearance.md#element-look), and its own pictures at the foot of its
 [*Image* tab](appearance.md#element-picture).
 
 A name for an audience is written as a SKOS-XL `skosxl:altLabel`, its text also a `skos:altLabel`; the

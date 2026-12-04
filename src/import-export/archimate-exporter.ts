@@ -35,7 +35,7 @@ import type { NamedNode, Term } from '@rdfjs/types';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { Bounds, LinkInfo, NodeInfo, Point, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
-import { parseColour, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
+import { drawnLook, parseColour, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import { customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { classify, labelOf, readFolders, typeClosure, type FolderSummary } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { sortByDrawingOrder } from '@linked.archi/kernel/model-manager/index.js';
@@ -427,7 +427,8 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
           source,
           target,
           bendpoints: bendpointsOf(link, byIri, routes),
-          ...styleOf(link.appearance),
+          // The look it is drawn with, its own over the style it is based on (core-vis 0.11): the format has one per line.
+          ...styleOf(drawnLook(link), LINE_STYLE_KEYS),
           ...(link.connector && link.text?.trim() ? { label: link.text } : {}),
         };
         shapeId.set(link.linkIri, connection.id);
@@ -457,7 +458,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
         kind: figure.kind === 'group' ? 'Container' : 'Label',
         ...(text ? { label: text } : figure.kind === 'reference' && !opens && figure.view ? { label: labelOf(store, figure.view) } : {}),
         ...(opens ? { viewRef: opens } : {}),
-        ...styleOf(figure),
+        ...styleOf(drawnLook({ ...node, appearance: figure })),
         ...bounds,
       };
     }
@@ -465,7 +466,8 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
       leftOut.placements += 1;
       return undefined;
     }
-    return { id: '', kind: 'Element', elementRef: idOf.get(node.elementIri)!, ...styleOf(node.appearance), ...bounds };
+    // The look it is drawn with for every presentation: its own over the style it is based on (core-vis 0.11).
+    return { id: '', kind: 'Element', elementRef: idOf.get(node.elementIri)!, ...styleOf(drawnLook(node)), ...bounds };
   }
 
   // 4. The folders, with what they list that is written.
@@ -542,11 +544,16 @@ function wholeBounds(b: Bounds): Pick<ExchangeNode, 'x' | 'y' | 'w' | 'h'> {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.width)), h: Math.max(1, Math.round(b.height)) };
 }
 
-/** What of a look the format holds: line and fill colours, line width, font. */
-function styleOf(look: Appearance | undefined): { style?: Appearance } {
+/** What of a node's look the format holds: line and fill colours, line width, font. */
+const NODE_STYLE_KEYS = ['fillColor', 'lineColor', 'lineWidth', 'fontName', 'fontSize', 'fontStyle', 'fontColor'] as const;
+/** A line's: no fill — a style it is based on may set one for the nodes based on it (core-vis 0.11), not drawn on a line. */
+const LINE_STYLE_KEYS = NODE_STYLE_KEYS.filter((key) => key !== 'fillColor');
+
+/** What of a look the format holds. */
+function styleOf(look: Appearance | undefined, keys: readonly (keyof Appearance)[] = NODE_STYLE_KEYS): { style?: Appearance } {
   if (!look) return {};
   const style: Appearance = {};
-  for (const key of ['fillColor', 'lineColor', 'lineWidth', 'fontName', 'fontSize', 'fontStyle', 'fontColor'] as const) {
+  for (const key of keys) {
     if (look[key] !== undefined) (style as Record<string, unknown>)[key] = look[key];
   }
   return Object.keys(style).length > 0 ? { style } : {};

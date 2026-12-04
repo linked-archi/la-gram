@@ -16,6 +16,8 @@ import { modelTitle, mountUi, VIOLATION_MARKER, type MountedUi } from '../ui/mou
 import type { DetailBlock, DetailsOptions, Dialogs, FormField, FormOptions, FormValues } from '../ui/dialogs.js';
 import type { NamedPicker } from '../ui/panels/named-picker.js';
 import { labelOf, modelQuads, readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { namedStyleOf, styleSetsOf, type StyleSetEdit } from '@linked.archi/kernel/model-manager/style-sets.js';
+import { savedLookOf } from '@linked.archi/kernel/model-manager/concept-styles.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
@@ -339,7 +341,8 @@ describe('the workbench', () => {
       ['properties', 'Properties', 'false'],
       ['analysis', 'Analysis', 'false'],
       ['views', 'Appears in views', 'false'],
-      // Its own pictures by presentation, picked in the tree too (no placement's look).
+      // Its own looks and pictures by presentation, picked in the tree too (no placement's look).
+      ['appearance', 'Appearance', 'false'],
       ['image', 'Image', 'false'],
     ]);
     expect(root.querySelector('.pane')!.getAttribute('data-tab')).toBe('info');
@@ -356,6 +359,11 @@ describe('the workbench', () => {
 
     // Up / Down move between the tabs, from the last back to the first.
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="views"]')!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
+    );
+    await ui.propertyPanel.updateComplete;
+    expect(ui.propertyPanel.activeTab).toBe('appearance');
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }),
     );
     await ui.propertyPanel.updateComplete;
@@ -386,10 +394,15 @@ describe('the workbench', () => {
     const drawnFill = (iri: string) => document.querySelector(`[data-element-iri="${iri}"] .la-shape-body`)?.getAttribute('fill');
     const notationFill = drawnFill(a);
 
-    // Picked in the tree: the model's concept, not a diagram's — no Appearance.
+    // Picked in the tree: the model's concept, not a diagram's — its Appearance is its own look alone, no placement's.
     ui.selectConcept(a);
     await panel.updateComplete;
-    expect(root.querySelector('.vtab[data-tab="appearance"]')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+    await panel.updateComplete;
+    expect(root.querySelector('.pane')!.getAttribute('data-tab')).toBe('appearance');
+    expect(root.querySelector('.pane .concept-looks')).not.toBeNull();
+    expect(root.querySelector('.pane .appearance')).toBeNull();
+    expect(root.querySelector('.pane .appearance-style')).toBeNull();
 
     // Both selected on the canvas: the tab, with every field an element's placement has — then Figure.
     ui.diagramCanvas.selectIris([a, b]);
@@ -416,7 +429,7 @@ describe('the workbench', () => {
       'font',
       'fontColor',
     ]);
-    expect(root.querySelectorAll('.appearance > *').length).toBe(15); // 7 rows of two, and the footer
+    expect(root.querySelectorAll('.appearance > *').length).toBe(16); // the Style row, 7 rows of two, and the footer
     expect(root.querySelector('.appearance-footer')!.textContent).toContain('Changes apply to the 2 selected.');
     // Where they differ, the field says so — what it shows is the first one's.
     expect(panel.appearance?.mixed).toBeUndefined();
@@ -485,6 +498,64 @@ describe('the workbench', () => {
     ui.diagramCanvas.selectIris([]);
     ui.selectConcept(undefined);
     for (const iri of [a, b]) els.deleteElement(iri);
+  });
+
+  it('takes a colour as its code, typed or pasted, beside its swatch; a code that is no colour is marked (Req 3.37)', async () => {
+    const els = app.components.elementManager;
+    const views = app.components.viewManager;
+    const view = app.session.activeViewIri!;
+    const element = els.createElement(`${AM4}ApplicationComponent`, app.session.modelIri!, { label: 'Coded' }).value;
+    const node = views.addElementToView(view, element, { x: 100, y: 1100, width: 120, height: 55 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const panel = ui.propertyPanel;
+    const root = panel.shadowRoot!;
+    ui.diagramCanvas.selectIris([element]);
+    await panel.updateComplete;
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+    await panel.updateComplete;
+    const code = (field: string) => root.querySelector<HTMLInputElement>(`.appearance-field[data-field="${field}"] input.colour-code`)!;
+    // Each colour has one, after its swatch, showing what it is drawn with.
+    for (const field of ['fillColor', 'lineColor', 'iconColor', 'fontColor']) {
+      expect(root.querySelector(`.appearance-field[data-field="${field}"] input`)!.getAttribute('type'), field).toBe('color');
+      expect(code(field).value, field).toMatch(/^#[0-9a-f]{6}$/);
+    }
+
+    // Typed and committed: set, as la-gram writes it.
+    code('fillColor').value = 'FFD6E0';
+    code('fillColor').dispatchEvent(new Event('change'));
+    expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#ffd6e0' });
+    await panel.updateComplete;
+    expect(code('fillColor').value).toBe('#ffd6e0');
+    // With its opacity: the opacity too.
+    code('fillColor').value = '#ffd6e080';
+    code('fillColor').dispatchEvent(new Event('change'));
+    await panel.updateComplete;
+    expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#ffd6e080' });
+    expect(root.querySelector<HTMLInputElement>('.appearance-field[data-field="fillOpacity"] input')!.value).toBe('50');
+
+    // Pasted: set at once, the opacity kept.
+    const paste = new Event('paste', { cancelable: true }) as Event & { clipboardData: { getData(type: string): string } };
+    paste.clipboardData = { getData: (type: string) => (type === 'text/plain' ? ' #1A73E8 ' : '') };
+    code('fillColor').dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#1a73e880' });
+
+    // No colour: marked, nothing written; a code then, unmarked.
+    code('lineColor').value = '#12';
+    code('lineColor').dispatchEvent(new Event('change'));
+    expect(code('lineColor').getAttribute('aria-invalid')).toBe('true');
+    expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#1a73e880' });
+    code('lineColor').value = 'd93025';
+    code('lineColor').dispatchEvent(new Event('change'));
+    expect(code('lineColor').hasAttribute('aria-invalid')).toBe(false);
+    expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#1a73e880', lineColor: '#d93025' });
+    // One undoable step each.
+    await ui.runCommand({ command: 'undo' });
+    expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#1a73e880' });
+
+    ui.diagramCanvas.selectIris([]);
+    ui.selectConcept(undefined);
+    els.deleteElement(element);
   });
 
   it('copies one thing’s look to others with the format painter, each one undoable step; Esc puts it down', async () => {
@@ -1241,6 +1312,205 @@ describe('the workbench', () => {
     for (const iri of [a!, b!]) els.deleteElement(iri);
   }, SWITCHING_PRESENTATIONS);
 
+  it('keeps standard looks as named styles the selected follow, and an element’s own look to take or not (Req 3.38–3.40)', async () => {
+    const els = app.components.elementManager;
+    const views = app.components.viewManager;
+    const store = app.components.store;
+    const view = app.session.activeViewIri!;
+    const model = app.session.modelIri!;
+    const PC = 'https://meta.linked.archi/archimate4/presentation-contexts#';
+    const EXECUTIVE = `${PC}ExecutiveContext`;
+    const DEVELOPER = `${PC}DeveloperContext`;
+    const [booking, crm, gateway] = ['Booking System', 'CRM', 'Gateway'].map((label) => els.createElement(`${AM4}ApplicationComponent`, model, { label }).value);
+    const first = views.addElementToView(view, booking!, { x: 100, y: 2600, width: 160, height: 80 });
+    const second = views.addElementToView(view, booking!, { x: 400, y: 2600, width: 160, height: 80 }, { another: true });
+    const other = views.addElementToView(view, crm!, { x: 700, y: 2600, width: 160, height: 80 });
+    const gate = views.addElementToView(view, gateway!, { x: 1000, y: 2600, width: 160, height: 80 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const panel = ui.propertyPanel;
+    const root = panel.shadowRoot!;
+    const djs = ui.diagramCanvas.getDiagram() as unknown as { get(n: string): any };
+    const shapeOf = (node: string) => djs.get('elementRegistry').filter((e: any) => !e.waypoints && e.businessObject?.nodeIri === node)[0];
+    const fillOf = (node: string) => djs.get('canvas').getGraphics(shapeOf(node))?.querySelector('.la-shape-body')?.getAttribute('fill');
+    const notationFill = fillOf(first);
+    expect(notationFill).toMatch(/^#[0-9a-f]{6}$/i);
+    const select = async (node: string) => {
+      djs.get('selection').select(shapeOf(node));
+      await panel.updateComplete;
+      root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+      await panel.updateComplete;
+    };
+    const colour = async (field: string, value: string) => {
+      const input = root.querySelector<HTMLInputElement>(`.appearance-field[data-field="${field}"] input`)!;
+      input.value = value;
+      input.dispatchEvent(new Event('change'));
+      await panel.updateComplete;
+    };
+    const pick = async (iri: string) => {
+      const choice = root.querySelector<HTMLSelectElement>('.style-choice')!;
+      choice.value = iri;
+      choice.dispatchEvent(new Event('change'));
+      await panel.updateComplete;
+    };
+    const button = (name: string) => root.querySelector<HTMLButtonElement>(`.style-actions .${name}`);
+    const sets = () => styleSetsOf(store, model);
+
+    // A look given to the CRM, saved as a style: kept in the model's style set, the CRM based on it, drawn as before.
+    await select(other);
+    expect(root.querySelector('.style-choice')!.querySelectorAll('option')).toHaveLength(1); // None, only
+    await colour('fillColor', '#ffd600');
+    script.forms.push({ name: 'Strategic' });
+    button('style-save')!.click();
+    await vi.waitFor(() => expect(sets()).toHaveLength(1));
+    const [set] = sets();
+    expect(set!.name).toBe('Standard styles');
+    const strategic = set!.styles[0]!;
+    expect([strategic.name, strategic.look]).toEqual(['Strategic', { fillColor: '#ffd600' }]);
+    expect(views.getNode(view, other)?.appearance).toEqual({ basedOn: strategic.iri });
+    expect(fillOf(other)).toBe('#ffd600');
+
+    // Picked for the Booking System's first placement: drawn so; the other placement as its type.
+    await select(first);
+    expect([...root.querySelectorAll('.style-choice option')].map((o) => o.textContent!.trim())).toEqual(['None', 'Strategic']);
+    await pick(strategic.iri);
+    expect(views.getNode(view, first)?.appearance).toEqual({ basedOn: strategic.iri });
+    expect([fillOf(first), fillOf(second)]).toEqual(['#ffd600', notationFill]);
+    // Its defaults are the style's: what its own style would take back to.
+    expect(panel.appearance?.defaults.fillColor).toBe('#ffd600');
+
+    // The Style row offers saving, detaching and the model's styles to manage: changing, renaming and deleting a style
+    // are in File › Settings… › Styles, opened at the style based on.
+    expect([...root.querySelectorAll('.style-actions > *')].map((b) => b.className)).toEqual(['style-save', 'style-detach', 'style-save-own', 'style-manage']);
+    const form = vi.mocked(script.dialogs.form);
+    /** File › Settings… › Styles, from the Style row's *Manage styles…*, answered with `edit` made to the sets it shows. */
+    const manage = async (edit: (sets: StyleSetEdit[]) => StyleSetEdit[]) => {
+      const calls = form.mock.calls.length;
+      form.mockImplementationOnce(async (_title, fields, options) => {
+        const field = fields.find((f) => f.name === 'styles.sets')!;
+        expect(field.type).toBe('custom');
+        const edited = JSON.stringify(edit(JSON.parse(String(field.value)) as StyleSetEdit[]));
+        const values = { ...Object.fromEntries(fields.map((f) => [f.name, f.value ?? ''])), 'styles.sets': edited };
+        expect(options?.validate?.(values) ?? null).toBeNull();
+        return values;
+      });
+      root.querySelector<HTMLAnchorElement>('.style-actions .style-manage')!.click();
+      await vi.waitFor(() => expect(form.mock.calls.length).toBe(calls + 1));
+      return form.mock.calls.at(-1)!;
+    };
+
+    // Updated there, for every presentation: every diagram element based on it is drawn so — one step to undo.
+    await select(other);
+    const [title, , options] = await manage((edited) =>
+      edited.map((s) => ({ ...s, styles: s.styles.map((st) => (st.iri === strategic.iri ? { ...st, look: { fillColor: '#ff6f00' } } : st)) })),
+    );
+    expect([title, options?.openSection]).toEqual(['Settings', 'styles']);
+    await vi.waitFor(() => expect(namedStyleOf(store, strategic.iri)?.look).toEqual({ fillColor: '#ff6f00' }));
+    expect([fillOf(first), fillOf(other)]).toEqual(['#ff6f00', '#ff6f00']);
+    await ui.runCommand({ command: 'undo' });
+    expect(namedStyleOf(store, strategic.iri)?.look).toEqual({ fillColor: '#ffd600' });
+    expect(fillOf(first)).toBe('#ffd600');
+    await ui.runCommand({ command: 'redo' });
+    expect(fillOf(first)).toBe('#ff6f00');
+
+    // A look for executives, there too: drawn for them on what is based on the style, its look for every one elsewhere.
+    await manage((edited) =>
+      edited.map((s) => ({
+        ...s,
+        styles: s.styles.map((st) => (st.iri === strategic.iri ? { ...st, contextLooks: { [EXECUTIVE]: { fillColor: '#d93025' } } } : st)),
+      })),
+    );
+    await vi.waitFor(() => expect(namedStyleOf(store, strategic.iri)?.contextLooks).toEqual({ [EXECUTIVE]: { fillColor: '#d93025' } }));
+    app.setPresentationContext(EXECUTIVE);
+    expect([fillOf(first), fillOf(other)]).toEqual(['#d93025', '#d93025']);
+    app.setPresentationContext(DEVELOPER);
+    expect(fillOf(first)).toBe('#ff6f00');
+    app.setPresentationContext(undefined);
+
+    // The Booking System's own look, saved from its first placement: that one takes it; its other one is drawn as its
+    // type until it is given it.
+    await select(first);
+    await colour('fillColor', '#1b5e20');
+    button('style-save-own')!.click();
+    await vi.waitFor(() => expect(savedLookOf(store, booking!)?.look).toEqual({ fillColor: '#1b5e20' }));
+    const saved = savedLookOf(store, booking!)!;
+    expect(views.getNode(view, first)?.appearance).toEqual({ basedOn: saved.iri });
+    expect([fillOf(first), fillOf(second)]).toEqual(['#1b5e20', notationFill]);
+    // Based on it, saving it again is no longer offered: it is changed at the foot of the tab.
+    await vi.waitFor(() => expect(button('style-save-own')).toBeNull());
+    // Its look, not one of its properties: listed in neither the information tab nor the Properties tab.
+    const CONCEPT_STYLE = `${NAMESPACES['arch-vis']}conceptStyle`;
+    for (const tab of ['info', 'properties']) {
+      root.querySelector<HTMLButtonElement>(`.vtab[data-tab="${tab}"]`)!.click();
+      await panel.updateComplete;
+      expect(root.querySelector(`[data-predicate="${CONCEPT_STYLE}"]`), tab).toBeNull();
+    }
+    await select(second);
+    expect([...root.querySelectorAll('.style-choice option')].map((o) => o.textContent!.trim())).toEqual(['None', 'Booking System’s look', 'Strategic']);
+    await pick(saved.iri);
+    expect(fillOf(second)).toBe('#1b5e20');
+    // Detached: the look kept as its own, followed no more.
+    button('style-detach')!.click();
+    await vi.waitFor(() => expect(views.getNode(view, second)?.appearance).toEqual({ fillColor: '#1b5e20' }));
+
+    // Deleted there, the style leaves what it gave with what was based on it — its look for executives too; its set,
+    // left with none, goes.
+    await select(other);
+    await manage((edited) => edited.map((s) => ({ ...s, styles: s.styles.filter((st) => st.iri !== strategic.iri) })));
+    await vi.waitFor(() => expect(namedStyleOf(store, strategic.iri)).toBeUndefined());
+    expect(views.getNode(view, other)?.appearance).toEqual({ fillColor: '#ff6f00' });
+    expect(views.getNode(view, other)?.contextAppearances).toEqual({ [EXECUTIVE]: { fillColor: '#d93025' } });
+    expect(fillOf(other)).toBe('#ff6f00');
+    expect(sets()).toEqual([]);
+
+    // The Gateway's own look for executives, at the foot of its Appearance tab — picked in the tree too: drawn for them
+    // on its diagram elements given its look, and on no other.
+    app.setPresentationContext(EXECUTIVE);
+    const forExecutives = fillOf(gate);
+    app.setPresentationContext(undefined);
+    ui.diagramCanvas.selectIris([]);
+    ui.selectConcept(gateway!);
+    await panel.updateComplete;
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="info"]')!.click();
+    await panel.updateComplete;
+    expect(root.querySelector('.pane .concept-looks')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+    await panel.updateComplete;
+    const fold = root.querySelector<HTMLDetailsElement>('.pane .concept-looks .presentation-fold[data-fold="looks"]')!;
+    expect(fold.querySelector('summary')!.textContent!.replace(/\s+/g, ' ').trim()).toMatch(/^Gateway’s look 0 of \d+ set$/);
+    root.querySelector<HTMLButtonElement>(`.concept-look[data-context="${EXECUTIVE}"]`)!.click();
+    await panel.updateComplete;
+    const executives = root.querySelector<HTMLInputElement>(`.concept-look-editor[data-context="${EXECUTIVE}"] .appearance-field[data-field="fillColor"] input`)!;
+    executives.value = '#000000';
+    executives.dispatchEvent(new Event('change'));
+    // Its look for every presentation made with it, saying nothing: what its diagram elements are based on.
+    expect(savedLookOf(store, gateway!)).toEqual({ iri: `${gateway}/style`, look: {} });
+    app.setPresentationContext(EXECUTIVE);
+    expect(fillOf(gate)).toBe(forExecutives);
+    app.setPresentationContext(undefined);
+    await select(gate);
+    await pick(`${gateway}/style`);
+    expect(fillOf(gate)).toBe(notationFill);
+    app.setPresentationContext(EXECUTIVE);
+    expect(fillOf(gate)).toBe('#000000');
+    app.setPresentationContext(DEVELOPER);
+    expect(fillOf(gate)).toBe(notationFill);
+    app.setPresentationContext(undefined);
+    // Deleted whole, after asking: what was based on it keeps what it gave, for executives too.
+    ui.diagramCanvas.selectIris([]);
+    ui.selectConcept(gateway!);
+    await panel.updateComplete;
+    root.querySelector<HTMLButtonElement>('.concept-look-delete')!.click();
+    await vi.waitFor(() => expect(savedLookOf(store, gateway!)).toBeUndefined());
+    expect(script.confirms.at(-1)).toBe('Delete Gateway’s look');
+    expect(views.getNode(view, gate)?.contextAppearances).toEqual({ [EXECUTIVE]: { fillColor: '#000000' } });
+
+    app.setPresentationContext(undefined);
+    ui.diagramCanvas.selectIris([]);
+    ui.selectConcept(undefined);
+    for (const iri of [booking!, crm!, gateway!]) els.deleteElement(iri);
+    expect(store.getQuads(null, DataFactory.namedNode(NAMESPACES['arch-vis'] + 'conceptStyle') as never, null)).toEqual([]);
+  }, SWITCHING_PRESENTATIONS);
+
   it('draws the relationships around the selected element in the Graph tab, runs its query, exports it, and makes it a view', async () => {
     const els = app.components.elementManager;
     const rels = app.components.relationshipManager;
@@ -1659,6 +1929,7 @@ describe('the workbench', () => {
     const root = ui.propertyPanel.shadowRoot!;
     const typePicker = async (iri: string) => {
       ui.selectConcept(iri);
+      ui.propertyPanel.selectTab('info');
       await ui.propertyPanel.updateComplete;
       const picker = root.querySelector<NamedPicker>('named-picker.type-picker');
       await picker?.updateComplete;
@@ -2329,6 +2600,82 @@ describe('the workbench', () => {
       if (f) act({ action: 'delete-folder', iri: f.iri, kind: 'folder' });
     }
     await vi.waitFor(() => expect(folders().filter((f) => ['Customers', 'Overviews'].includes(f.label))).toEqual([]));
+  });
+
+  it('duplicates a view and an element into the folder each is in, the element with what it says of itself, undoably (Req 10.27)', async () => {
+    const store = app.components.store;
+    const act = (detail: Record<string, unknown>) => ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail }));
+    const folders = () => contents().folders ?? [];
+    const folder = (label: string) => folders().find((f) => f.label === label);
+    const element = (label: string) => contents().elements.find((e) => e.label === label);
+    const views = app.components.viewManager;
+    const view = (label: string) => views.getViews().find((v) => v.label === label);
+    const placedAnywhere = (iri: string) => views.getViews().some((v) => views.getNodes(v.iri).some((n) => n.elementIri === iri));
+    const start = app.session.activeViewIri!;
+    script.answers.push('Landscapes');
+    act({ action: 'new-folder', iri: '', kind: 'folder', folderKind: 'view' });
+    await vi.waitFor(() => expect(folder('Landscapes')).toBeDefined());
+    script.answers.push('Systems');
+    act({ action: 'new-folder', iri: '', kind: 'folder', folderKind: 'element' });
+    await vi.waitFor(() => expect(folder('Systems')).toBeDefined());
+
+    // A view in a folder: its copy in the same folder, opened and shown in the tree.
+    script.answers.push('Landscape', '');
+    act({ action: 'new-diagram', iri: folder('Landscapes')!.iri, kind: 'folder', folderKind: 'view' });
+    await vi.waitFor(() => expect(view('Landscape')).toBeDefined());
+    act({ action: 'duplicate-view', iri: view('Landscape')!.iri, kind: 'view' });
+    await vi.waitFor(() => expect(view('Landscape (copy)')).toBeDefined());
+    const copiedView = view('Landscape (copy)')!.iri;
+    expect(folder('Landscapes')!.members).toContain(copiedView);
+    await vi.waitFor(() => expect(app.session.activeViewIri).toBe(copiedView));
+    expect(ui.modelExplorer.selectedIri).toBe(copiedView);
+    // A view in no folder: its copy in none.
+    act({ action: 'duplicate-view', iri: start, kind: 'view' });
+    await vi.waitFor(() => expect(views.getViews().filter((v) => v.label === `${views.getView(start)!.label} (copy)`)).toHaveLength(1));
+    const looseCopy = views.getViews().find((v) => v.label === `${views.getView(start)!.label} (copy)`)!.iri;
+    expect(folders().some((f) => f.members.includes(looseCopy))).toBe(false);
+
+    // An element in a folder, with a definition and a custom property.
+    script.answers.push(`${AM4}ApplicationComponent`, 'Billing');
+    act({ action: 'new-element', iri: folder('Systems')!.iri, kind: 'folder', folderKind: 'element' });
+    await vi.waitFor(() => expect(element('Billing')).toBeDefined());
+    const billing = element('Billing')!.iri;
+    ui.propertyPanel.dispatchEvent(
+      new CustomEvent('property-add', { detail: { elementIri: billing, predicate: NAMESPACES.skos + 'definition', value: 'Bills customers.', language: 'en' } }),
+    );
+    ui.propertyPanel.dispatchEvent(new CustomEvent('property-add', { detail: { elementIri: billing, customName: 'Owner', value: 'Finance' } }));
+    await vi.waitFor(() => expect(store.getQuads(nn(billing), nn('https://schema.org/additionalProperty'))).toHaveLength(1));
+
+    act({ action: 'duplicate', iri: billing, kind: 'element' });
+    await vi.waitFor(() => expect(element('Billing (copy)')).toBeDefined());
+    const copy = element('Billing (copy)')!;
+    expect(copy.typeIri).toBe(`${AM4}ApplicationComponent`);
+    expect(store.getQuads(nn(copy.iri), nn(NAMESPACES.skos + 'definition')).map((q) => q.object.value)).toEqual(['Bills customers.']);
+    const pair = store.getQuads(nn(copy.iri), nn('https://schema.org/additionalProperty'))[0]!.object.value;
+    expect(pair.startsWith(`${copy.iri}/`)).toBe(true);
+    expect(store.getQuads(nn(pair), nn('https://schema.org/value')).map((q) => q.object.value)).toEqual(['Finance']);
+    expect(folder('Systems')!.members).toContain(copy.iri);
+    expect(placedAnywhere(copy.iri)).toBe(false);
+    expect(ui.propertyPanel.selectedIri).toBe(copy.iri);
+    expect(ui.modelExplorer.selectedIri).toBe(copy.iri);
+    // One undoable step: made, said and filed together.
+    await ui.runCommand({ command: 'undo' });
+    expect(element('Billing (copy)')).toBeUndefined();
+    expect(store.getQuads(nn(pair), null, null)).toHaveLength(0);
+    expect(folder('Systems')!.members).not.toContain(copy.iri);
+    await ui.runCommand({ command: 'redo' });
+    expect(element('Billing (copy)')).toBeDefined();
+    expect(folder('Systems')!.members).toContain(copy.iri);
+
+    // Tidy up for the tests after.
+    await ui.runCommand({ command: 'open-view', value: start });
+    for (const label of ['Billing', 'Billing (copy)']) app.components.elementManager.deleteElement(element(label)!.iri);
+    for (const iri of [view('Landscape')!.iri, copiedView, looseCopy]) app.session.deleteView(iri);
+    for (const label of ['Landscapes', 'Systems', 'Elements', 'Views']) {
+      const f = folder(label);
+      if (f) act({ action: 'delete-folder', iri: f.iri, kind: 'folder' });
+    }
+    await vi.waitFor(() => expect(folders().filter((f) => ['Landscapes', 'Systems'].includes(f.label))).toEqual([]));
   });
 
   it('creates, names and opens a new view from the toolbar', async () => {

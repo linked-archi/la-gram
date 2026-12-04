@@ -45,7 +45,7 @@
     "@codemirror/view": "^6.26.0",
     "@hocuspocus/provider": "^4.7.0",
     "@hocuspocus/server": "^4.7.0",
-    "@linked.archi/kernel": "0.1.5",
+    "@linked.archi/kernel": "0.1.6",
     "cytoscape": "^3.34.3",
     "d3-force": "3.0.1",
     "diagram-js": "^14.0.0",
@@ -53,7 +53,7 @@
     "elkjs": "0.12.1",
     "lit": "^3.1.0",
     "n3": "2.13.12",
-    "oxigraph": "^0.5.11",
+    "oxigraph": "^0.5.13",
     "rdf-validate-shacl": "^0.5.0",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"

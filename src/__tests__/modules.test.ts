@@ -3,7 +3,7 @@
  * machine, or by `?<id>=off` for the session; started and stopped as switched.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { ModuleSwitchboard, type ModuleDescriptor } from '../modules.js';
+import { ModuleSwitchboard, moduleChosen, type ModuleDescriptor } from '../modules.js';
 import { MemoryStorage } from '../git/__tests__/memory-storage.js';
 
 function module(id = 'git') {
@@ -103,6 +103,22 @@ describe('the switchboard', () => {
     expect(storage.length).toBe(0);
     await board.set('git', true);
     expect(m.start).toHaveBeenCalledOnce();
+  });
+
+  it('what the session and this machine say before the deployment is read: what starts with the app asks (Req 6.16)', async () => {
+    const storage = new MemoryStorage();
+    expect(moduleChosen('validation', new URLSearchParams(), storage)).toBeUndefined();
+    expect(moduleChosen('validation', new URLSearchParams('model=shop.ttl&validation=off'), storage)).toBe(false);
+    // As the switchboard keeps a choice.
+    const board = new ModuleSwitchboard(new URLSearchParams(), storage);
+    board.register(module('validation').descriptor);
+    board.register(module('git').descriptor);
+    await board.set('validation', false);
+    await board.set('git', true);
+    expect(moduleChosen('validation', new URLSearchParams(), storage)).toBe(false);
+    expect(moduleChosen('git', new URLSearchParams(), storage)).toBe(true);
+    expect(moduleChosen('git', new URLSearchParams('git=off'), storage)).toBe(false);
+    expect(moduleChosen('validation', new URLSearchParams(), undefined)).toBeUndefined();
   });
 
   it('a build without the module: nothing to switch, nothing on', () => {

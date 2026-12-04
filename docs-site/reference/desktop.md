@@ -8,7 +8,7 @@ The desktop app is the web app in an Electron window, with the browser's limits 
 without Node, isolated from the desktop, and reaches the system only through a narrow bridge. What it
 looks like to use is in [Desktop app](../getting-started/desktop.md); this page says how it is built.
 The browser suite's `tests/browser/electron.spec.ts` checks the window's page, its isolation, its
-Content-Security-Policy and its file access ([Testing](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-testbrowser)).
+Content-Security-Policy, its file access and what it says when its renderer goes ([Testing](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-testbrowser)).
 
 ## The window {#window}
 
@@ -23,6 +23,36 @@ One window, **1280 × 800** at first, with la-gram's icon (the app bundle's on m
 
 Closing a window with unsaved changes asks first: *Close without saving* or *Cancel*, which is the
 default. On macOS the app keeps running when its last window closes, and its Dock icon opens a new one.
+
+## When the window stops {#window-stops}
+
+The window's page runs in a process of its own, its renderer. When the renderer goes, or stops
+answering, the app says so in a dialog instead of leaving the window blank.
+
+| Dialog | When | Buttons |
+|---|---|---|
+| *la-gram stopped* | the renderer went: stopped by the system, crashed, out of memory — not when the window closes | ***Reload***: la-gram starts again, as at launch, with no model open; *Close*: the window closes |
+| *la-gram is not responding* | the page has not answered for 20 s after Electron reported it unresponsive | ***Wait***: the dialog comes back after another 20 s if the page still does not answer; *Reload*: the renderer is stopped and la-gram starts again with no model open |
+
+- **What it says.** *la-gram stopped* says why, by what Electron reports. On Linux, a renderer the
+  system stopped is said to be what Linux usually does when memory runs out
+  ([A large model closes the window](../troubleshooting.md#large-model-memory)).
+- **What is lost.** Both say that changes not saved are lost, and that History checkpoints are kept:
+  open the model again, and its checkpoints are in the History tab.
+- **Closing by itself.** *la-gram is not responding* closes once the page answers again.
+- **The log.** Why the renderer went, and its exit code, go to the app's own log: the terminal it was
+  started from, as with `npm run electron`.
+
+```text
+[la-gram] The window's renderer is gone: killed, exit code 9
+```
+
+1. Start the desktop app from a terminal, with `npm run electron`.
+2. In another terminal, stop la-gram's renderer as the system would: on Linux,
+   `pkill -KILL -f -- '--type=renderer.*--app-path=.*la-gram'`. The pattern names la-gram's own
+   renderer, by its app path: a browser's or an editor's are left alone.
+3. *la-gram stopped* says *The system stopped it. Linux usually does that when memory runs out, to the
+   program using the most.* Choose *Reload*: la-gram starts again with an empty model.
 
 ## The `app://la-gram/` scheme {#app-scheme}
 

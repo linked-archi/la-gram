@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import type { ModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
 import {
+  FILTER_DELAY_MS,
   ModelExplorer,
   actionsFor,
   buildModelTree,
@@ -297,6 +298,22 @@ describe('actionsFor', () => {
     expect(placed.find((a) => a.action === 'delete-from-model')?.danger).toBe(true);
   });
 
+  it('duplicates an element, after Copy — not a relationship, nor several selected (Req 10.27)', () => {
+    const element: TreeNode = { id: 'a', iri: 'a', kind: 'element', label: 'A', children: [] };
+    expect(actionsFor(element, { folders: true }).map((a) => a.action)).toEqual([
+      'add-to-view',
+      'rename',
+      'copy',
+      'duplicate',
+      'move-to-folder',
+      'delete-from-model',
+    ]);
+    expect(actionsFor(element).find((a) => a.action === 'duplicate')?.label).toBe('Duplicate');
+    expect(actionsFor({ ...element, kind: 'unclassified' }).map((a) => a.action)).toContain('duplicate');
+    expect(actionsFor({ ...element, kind: 'relationship' }).map((a) => a.action)).not.toContain('duplicate');
+    expect(actionsFor(element, { folders: true, many: 2 }).map((a) => a.action)).toEqual(['copy', 'move-to-folder']);
+  });
+
   it('offers view management on a view and view creation on the model', () => {
     expect(actionsFor({ id: 'v', iri: 'v', kind: 'view', label: 'V', children: [] }).map((a) => a.action)).toEqual([
       'open-view',
@@ -449,6 +466,68 @@ describe('<model-explorer>', () => {
     expect(el.filterQuery).toBe('cust');
   });
 
+  describe('the filter waits for typing to pause (Req 10.26)', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    const type = (el: ModelExplorer, text: string) => {
+      const input = el.shadowRoot!.querySelector<HTMLInputElement>('.filter-input')!;
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      return input;
+    };
+
+    it('narrows the tree once the keys stop, for the words the box holds then', async () => {
+      const el = await mount();
+      type(el, 'c');
+      await vi.advanceTimersByTimeAsync(FILTER_DELAY_MS - 50);
+      type(el, 'cu');
+      await vi.advanceTimersByTimeAsync(FILTER_DELAY_MS - 50);
+      const input = type(el, 'cust');
+      await el.updateComplete;
+      // Still the whole tree while the keys come.
+      expect(el.filterQuery).toBe('');
+      expect(row(el, `${M}/element/a`)).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(FILTER_DELAY_MS);
+      await el.updateComplete;
+      expect(el.filterQuery).toBe('cust');
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      expect(row(el, `${M}/element/a`)).toBeNull();
+      // The box keeps what was typed through the redraws.
+      expect(input.value).toBe('cust');
+    });
+
+    it('narrows at once on Enter, and shows the whole tree at once when the box is emptied', async () => {
+      const el = await mount();
+      const input = type(el, 'web');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      await el.updateComplete;
+      expect(el.filterQuery).toBe('web');
+      expect(row(el, `${M}/element/c`)).toBeNull();
+      type(el, '');
+      await el.updateComplete;
+      expect(el.filterQuery).toBe('');
+      expect(row(el, `${M}/element/c`)).not.toBeNull();
+      // Nothing waiting is left to narrow it again.
+      await vi.advanceTimersByTimeAsync(FILTER_DELAY_MS * 2);
+      expect(el.filterQuery).toBe('');
+    });
+
+    it('takes words set from outside at once, over those waiting, and waits no more once gone', async () => {
+      const el = await mount();
+      type(el, 'api');
+      await el.focusFilter('cust');
+      await vi.advanceTimersByTimeAsync(FILTER_DELAY_MS * 2);
+      expect(el.filterQuery).toBe('cust');
+      expect(el.shadowRoot!.querySelector<HTMLInputElement>('.filter-input')!.value).toBe('cust');
+      // Removed with words waiting: nothing is filtered after.
+      type(el, 'web');
+      el.remove();
+      await vi.advanceTimersByTimeAsync(FILTER_DELAY_MS * 2);
+      expect(el.filterQuery).toBe('cust');
+    });
+  });
+
   it('renders the tree and selects on click', async () => {
     const el = await mount();
     const seen: ExplorerSelectDetail[] = [];
@@ -584,6 +663,7 @@ describe('<model-explorer>', () => {
       const input = el.shadowRoot!.querySelector<HTMLInputElement>('.filter-input')!;
       input.value = 'cust';
       input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
       await el.updateComplete;
       expect(row(el, `${M}/element/c`)).not.toBeNull();
     });
@@ -1054,6 +1134,7 @@ describe('<model-explorer>', () => {
       // "component" is only in a type's name.
       input.value = 'component';
       input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
       await el.updateComplete;
       expect(row(el, `${M}/element/a`)).toBeNull();
       await tick(el, '[data-look-in="names"]');

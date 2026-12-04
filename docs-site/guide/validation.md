@@ -6,7 +6,8 @@ description: How la-gram validates a model as you work, what it checks, the Vali
 
 la-gram checks the model against the loaded metamodels all the time, in the background: editing never
 waits for it. The *Validation* tab, under the canvas, lists what it finds, and its badge counts the
-violations. Violations are marked on the canvas too.
+violations. Violations are marked on the canvas too. On a large model, validation can be
+[switched off](#switching-validation-off).
 
 <figure markdown="span">
   ![The Validation tab for the example's diagram: Model checks and Advice… beside its title, 1 warning(s), 2 info(s), and the button 1 more in the model; under Warnings, Gift wrapping, a Service, is not realized by anything, from ServiceWithoutRealizationShape, with Switch off… beside it; under Info, Web shop, an Application Component, is deployed on only one node or device, Shop server.](../assets/screenshots/guide/validation/validation-tab.png)
@@ -84,6 +85,59 @@ in either scope; click it to open them too. It is kept in this browser:
    infrastructure services.”* Untick it, and *Apply*.
 3. Hosting's finding goes, and the summary says *1 shape switched off*.
 4. Click *1 shape switched off*, or *Advice…*: *Settings* opens at *Validation*. Tick it again, and *Apply*.
+
+## Switching validation off {#switching-validation-off}
+
+Validation keeps copies of the model of its own, and takes time after each opening: on a model of half a
+million triples, it doubles the memory the tab needs while the model opens, and validating takes 20 s or so.
+*Validation* is a module, **on** unless you switch it off, in
+[*File › Settings… › Modules*](settings.md#modules-tab); the choice is kept in this browser. Off:
+
+- the model is not validated, and nothing is kept for it;
+- the *Validation* tab says *Validation is off: the model is not checked against its metamodels’ shapes.*,
+  with *Switch on*, which switches it on again;
+- the tab's badge, the canvas's marks, the model tree's *With findings* and a concept's properties show no
+  findings but the model checks';
+- [*Model checks*](#model-checks) still run when you ask.
+
+Switched on, the model is validated as it is then. `?validation=off` in the address switches it off for
+the session only ([URL parameters](../reference/url-parameters.md#module-off)), and a deployment can
+offer it `off` or not at all ([configuration](../reference/configuration.md#modules)).
+
+Measured in Chrome, a model of 527 000 triples opened from TriG:
+
+| Validation | The tab's memory while it opens | Afterwards |
+|---|---|---|
+| **on** | about 3.6 GB | about 2 GB |
+| off | about 1.7 GB | about 0.75 GB |
+
+1. Before opening a large model, choose *File › Settings…*, and *Modules*.
+2. Untick *Validation*, and choose *Apply*. la-gram says "Validation is off.", and the *Validation* tab
+   says so.
+3. Open the model. When you want its findings, choose *Switch on* in the *Validation* tab: it says
+   *Validating…* until they come.
+
+## A large model, not validated by itself {#size-limit}
+
+A model larger than **200 000 triples** is not validated by itself: when it opens, is imported, or grows
+past the limit with an edit, validation stops, before any of it is copied for validation. The *Validation*
+tab says why, *Not validated: the model has 527,724 triples, more than the 200,000 la-gram validates by
+itself.*, and a note says so once, in case the tab is closed. In the tab:
+
+| Button | Does |
+|---|---|
+| *Validate anyway* | validates the model, and goes on validating it as it changes, until another model opens |
+| *Limit…* | opens [*File › Settings… › Validation*](settings.md#validation-tab) at *Validate by itself, models up to*: 100 000, **200 000**, 500 000 or a million triples, or any size |
+
+Opened again, the model is held again. A smaller model is validated by itself, as ever. With validation
+[switched off](#switching-validation-off), the tab says that instead. [la-gram-git](../reference/la-gram-git.md)
+validates a model of any size.
+
+1. Open a model of 500 000 triples. The note and the *Validation* tab say it is not validated; it opens with
+   half the memory it would take validated.
+2. Choose *Validate anyway*: the tab says *Validating…*, and its findings come.
+3. To have such models validated by themselves, choose *Limit…*, then *500,000 triples* or *any size*, and
+   *Apply*.
 
 ## Model checks {#model-checks}
 
