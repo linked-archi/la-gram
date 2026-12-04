@@ -84,20 +84,23 @@ target.
 
 ### Its relationships {#draw-relationships}
 
-An element placed from the model tree for the first time on the view, when the model relates it to what
-the view shows, asks *Draw relationships* once it is placed, and lists them, each with its type and its
-ends — the first ten, then *and 3 more*. A relationship ending on one of them, and drawn with it, is in the
-list too.
+An element placed from the model tree, when the model relates it to what the view shows by relationships
+the view does not draw, asks *Draw relationships* once it is placed, and lists them, each with its type and
+its ends — the first ten, then *and 3 more*. A relationship ending on one of them, and drawn with it, is in
+the list too.
 
 | Choice | Does |
 |---|---|
 | *Draw all 2*, or *Draw it* for one, or ++enter++ | draws them; the placement and its lines are one step to undo |
 | *Draw none*, or *Don't draw* for one, or ++esc++ | leaves the element placed, with no lines |
 
-A view's row dragged onto the diagram — a [view reference](#view-references) — asks the same about the
-view's relationships. Placing an element again draws no lines, and asks nothing; neither does *Append
-element*'s *Existing relationships* tab, which draws the relationship you click ([Append](#append)). A
-relationship with an element the new one is dropped inside is left to the [nesting](#nesting).
+An element the view already shows, dragged onto it again, asks the same about the relationships the view
+does not draw — *"Card payment" has 2 relationships with what this view shows that are not drawn. Draw them
+to this placement?* — and draws them to the one just placed. A relationship the view draws already is not
+drawn twice. A view's row dragged onto the diagram — a [view reference](#view-references) — asks the same
+about the view's relationships. *Append element*'s *Existing relationships* tab asks nothing: it draws the
+relationship you click ([Append](#append)). A relationship with an element the new one is dropped inside is
+left to the [nesting](#nesting).
 
 1. Make a new diagram with ＋ › *New diagram*, and drag "Payments" and "Web shop" from the model tree onto
    it.
@@ -105,6 +108,8 @@ relationship with an element the new one is dropped inside is left to the [nesti
    too?*, with *Realization: Payments → Card payment* and *Serving: Card payment → Web shop*.
 3. Choose *Draw all 2*: both lines are drawn. Press ++ctrl+z++ (++cmd+z++): "Card payment" and its two
    lines go together.
+4. Drag "Card payment" onto it again, and choose *Draw none*. Drag it onto the diagram once more: asked
+   about the two again, *Draw all 2* draws them to the second "Card payment".
 
 ## Rename in place {#rename-in-place}
 
@@ -127,10 +132,15 @@ Select an element: its context pad, beside it, has *Connect*. Drag from it to th
 then the target. A blue preview line follows the pointer across empty canvas, including when you move
 away from a target. It meets the target's outline when hovered; completing the connection or pressing
 ++esc++ removes the preview. Only the targets the metamodel permits accept the line, and the relationship
-drawn is the type it ranks first for the two; *Change relationship type* changes it after. A relationship type
-chosen in the palette first is drawn instead, when permitted. A line that is not permitted is refused, and
-the message says which types are: *Realization is not permitted from Application Component to Application
-Component. Permitted: Aggregation, …*
+drawn is the type it ranks first for the two; *Change relationship type* changes it after. Between two the
+model already relates, nothing is drawn yet: la-gram asks first ([Reuse a relationship](#reuse-a-relationship)).
+A relationship type chosen in the palette first is drawn instead, when permitted. A line that is not permitted
+is refused, and the message says which types are: *Realization is not permitted from Application Component to
+Application Component. Permitted: Aggregation, …*
+
+No line goes from an element to itself, nor to another placement of the same element: the element does not
+take it, and let go on another placement, la-gram says *A relationship cannot go from an element to itself.*
+Moving a line's end there is refused the same way.
 
 <figure markdown="span">
   ![Web shop selected on the canvas, with its context pad beside it: delete from view, delete from model, connect, and append.](../assets/screenshots/guide/canvas/context-pad.png)
@@ -251,7 +261,8 @@ With two elements selected, the pad offers *Connect these two…*, which lists t
 between them in both directions (*Customer → Gift wrapping*, then *Gift wrapping → Customer*), each
 saying why it is allowed: *always permitted*, *only by derivation* (the relationship tables permit it as
 the conclusion of a derivation, not drawn directly), or *drawn in the metamodel* (the language's metamodel
-figures draw it). Each direction is in the [order of the types](#relationship-order).
+figures draw it). Each direction is in the [order of the types](#relationship-order). Two placements of the
+same element have no *Connect these two…*.
 
 1. Click "Customer", then ++shift++-click "Online ordering".
 2. Choose *Connect these two…* in the pad.
@@ -273,8 +284,9 @@ can be dragged elsewhere.
 
 Drop or move an element onto another to draw it inside. The drop asks *Which relationship?* the nesting
 stands for: those the notation lets nesting draw and the metamodel permits (composition, aggregation,
-assignment…), or **None** (*Only drawn inside: no relationship in the model*). The container grows to
-hold what is inside, keeps its name at the top, and moves with it.
+assignment…), or **None** (*Only drawn inside: no relationship in the model*). Dropped into another
+placement of itself, an element asks nothing. The container grows to hold what is inside, keeps its name at
+the top, and moves with it.
 
 While nested, no line runs between the element and its container: the nesting shows it. Moved out, the
 relationships the view showed are drawn as lines again. Relationships' lines and names are drawn above
@@ -293,29 +305,42 @@ relates it to is offered both as well. Dropped into a group or a shape, nothing 
 
 ## Reuse a relationship {#reuse-a-relationship}
 
-Drawing a relationship the model already has between the two, in the same direction, but this view does
-not show between them, asks first: *The model already has this relationship*. It asks however the type
-was chosen: the type *Connect* draws, a type clicked in the palette first, one picked in *Connect these
-two…*, or a type picked in the *Change relationship type* menu that opens on a line just drawn.
+A relationship of a type you chose — clicked in the palette first, picked in *Connect these two…*, or picked
+in the menu below — that the model already has between the two, in the same direction, but this view does
+not show between them, asks first: *The model already has this relationship*.
 
 | Choice | Does |
 |---|---|
-| *Use “Its name”*, or *Use the existing Serving* | draws the relationship the model has: one relationship, in both views. Picked for a line just drawn, it takes that line's place: the line and the relationship it made go |
-| *New Serving* | makes another relationship of this type between the two; for a line just drawn, gives it that type |
-| ++esc++ | draws nothing; for a line just drawn, keeps it as it was drawn |
+| *Use “Its name”*, or *Use the existing Serving* | draws the relationship the model has: one relationship, in both views |
+| *New Serving* | makes another relationship of this type between the two |
+| ++esc++ | draws nothing |
 
-Each choice is one step to undo: for a line just drawn, with the drawing.
+*Connect* with no type chosen — from the pad, or the toolbar's — between two the model already relates, by
+any type and either way, draws nothing yet, and asks in one menu, *The model already relates these two*.
+Type to narrow it down.
+
+<figure markdown="span">
+  ![Card payment's Connect let go on Web shop: the menu The model already relates these two, with Use the existing Serving under In the model, then Serving, Triggering, Flow and Association under New: Card payment → Web shop.](../assets/screenshots/guide/canvas/connect-existing-or-new.png)
+  <figcaption>What the model has between the two, then every type they permit.</figcaption>
+</figure>
+
+| Section | Lists |
+|---|---|
+| *In the model* | each relationship the model has between the two that this view does not draw between them, with its direction (*Card payment → Web shop*): picked, it is drawn here, its own way |
+| *New: Card payment → Web shop* | every type the two permit, best first, as *Change relationship type* lists them: picked, a new relationship of that type — asked about first, as above, when the model already has one of that type between them |
+
+++esc++ draws nothing. Between two the model does not relate, the type it ranks first is drawn and *Change
+relationship type* opens on it ([Connecting](#connecting)). Each choice is one step to undo.
 
 1. Select the line from "Card payment" to "Web shop", and press ++delete++: it is off the view, still
    in the model.
 2. In the palette, click **Serving**, then "Card payment", then "Web shop".
 3. Choose *Use the existing* Serving: the model still has one Serving between them, drawn again.
-4. Click **Serving** in the palette, then "Payments", then "Online ordering". Select the new line, and
-   press ++delete++: the Serving is off the view, still in the model.
-5. Select "Payments", and drag from *Connect* in its pad to "Online ordering": a Realization is drawn,
-   and *Change relationship type* opens on it.
-6. Pick **Serving**, then *Use the existing Serving*: the Realization is gone, and the Serving the model
-   has is drawn in its place.
+4. Delete the line from the view again. Select "Card payment", and drag from *Connect* in its pad to
+   "Web shop": *The model already relates these two* opens, with *Use the existing Serving* under *In the
+   model*, and every type under *New: Card payment → Web shop*.
+5. Pick **Serving** under *New*: asked again, choose *Use the existing Serving*. The model still has one
+   Serving between them, drawn again.
 
 ## Relationship names {#relationship-names}
 

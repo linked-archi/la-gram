@@ -2475,31 +2475,56 @@ the shape's own command when it is not inside one; redo replays what was done.
 **Drawing a relationship the model already has** (Req 4.20;
 `canvas/reuse-relationship.ts`). `RdfModeling.connect` — every line drawn goes
 through it: a connect drag, the palette's relationship tool, *Connect these
-two…* — asks `RdfReuseCheck` before it creates: when the model already relates
-the two by the type, in that direction, and the view does not draw it (no
+two…* — asks `RdfReuseCheck` before it creates, saying whether the type was
+chosen (`typeChosen`: a palette preference, `RDF_TYPE_CHOSEN_HINT`, or attributes
+given without the rules' `candidates`) and handing over the rules' candidates.
+With a type chosen, when the model already relates the two by it, in that
+direction, and the view does not draw it between the two placements (no
 derivation the model does not state), the canvas opens a menu at the target —
 *Use the existing ‹type›* or *Use “‹name›”*, one per such relationship, and *New
 ‹type›* — and nothing is drawn now. Using one draws it (`drawExistingRelationship`,
 undoable); *New* connects again with `RDF_REUSE_ANSWERED_HINT`, which creates as
 before; Esc leaves nothing. The question is `DiagramCanvas.askReuse`, what it
-offers `reusable`; both serve the check (`reuseCheck`) and a type picked in the
-menu a connect's drawing opened (`applyRelationshipTypeChoice` →
-`offerReuseOfPick`, key decision 81).
+offers `reusable`. With none chosen — the rules ranked it — the check is
+`askExistingOrNew` (key decision 88): `existingBetween` lists what the model has
+between the two concepts, either way, of any type, not drawn between the two
+placements (no derivation), and when there is any, the same menu id shows it
+under *In the model*, then the candidates under *New: ‹source› → ‹target›*
+(`RdfReuseMenuProvider`, `PendingReuse.types`). An existing one is drawn in its
+own direction; a type connects again with it (`connectAs`, carrying
+`RDF_TYPE_CHOSEN_HINT`), which asks `askReuse` in turn. With nothing between them
+the best-ranked is drawn and the relationship-type menu opens (`connect.end`), a
+pick there asking as a chosen type does (`applyRelationshipTypeChoice` →
+`offerReuseOfPick`, key decision 81) — for a relationship made meanwhile.
 
-**Drawing what is placed from the tree** (Req 10.28; key decision 80). The tree's
-gestures flag the shape they place (`askToDraw`: `startPlaceExisting`,
+**No relationship from a concept to itself** (Req 4.25; key decision 89).
+`isSelfRelationship` (`rdf-rule-provider.ts`) compares the two ends' concepts
+(`conceptIriOf`: an element's, a reference's view); `RdfRules.checkConnect`
+refuses the pair, for `connection.create` and `connection.reconnect` alike, and
+`RdfModeling.connect` refuses it for every caller that gives its own attributes.
+The canvas's `connect.end` handler says why when the line is let go on another
+placement of its start; `resolvePair` gives *Connect these two…* nothing for two
+placements of one concept, and `offerNesting` offers nothing for a placement
+nested in another of its element. Lines for relationships the model has are
+drawn with `createConnection`, which no rule asks.
+
+**Drawing what is placed from the tree** (Req 10.28; key decisions 80, 87). The
+tree's gestures flag the shape they place (`askToDraw`: `startPlaceExisting`,
 `placeExisting`, `startCreateReference`, `placeReference`, from `mount-ui.ts`'s
 `onExplorerDrag` and its *Add to current view* and *Reference in the open view*).
-At `shape.create.postExecute`, a first placement so flagged, with a host to ask
-(`confirmDrawRelationships`), does not draw: `relationshipsToDraw` lists what
-`drawRelationshipsOf` would draw — the concept's relationships whose other end is
-drawn, then those ending on them, no derivation, none drawn already, none with the
-element it was dropped inside — and `commandStack.changed` asks once the command
-is done (`askToDraw`, the placement's step read then). The host's question is
-`mount-ui.ts`'s `confirmDrawRelationships`, `dialogs.confirm` with a `cancelLabel`.
-Yes draws what is still to draw inside `IN_ONE_STEP_COMMAND` (`undo-steps.ts`),
-joined to the placement's step; the nesting offer (`offerNesting`) follows the
-answer.
+At `shape.create.postExecute`, a placement so flagged, with a host to ask
+(`confirmDrawRelationships`), does not draw — a further one too: `relationshipsToDraw`
+lists what the view does not show yet — the concept's relationships whose other end
+is drawn, then those ending on them, no derivation, none with a line in the view,
+none between two of which a placement is inside the other's (`nestedTogether`,
+the nesting's) — and `commandStack.changed` asks once the command is done
+(`askToDraw`, the placement's step read then; `again` for a further placement).
+The host's question is `mount-ui.ts`'s `confirmDrawRelationships`, `dialogs.confirm`
+with a `cancelLabel`. Yes draws what is still to draw inside `IN_ONE_STEP_COMMAND`
+(`undo-steps.ts`), joined to the placement's step, the concept's own
+relationships to the placement just made (`drawLine` with that end); the nesting
+offer (`offerNesting`) follows the answer. Unflagged, a placement draws its
+relationships with its first placement only (`drawRelationshipsOf`).
 
 ### An element placed more than once
 
@@ -2525,7 +2550,8 @@ the placements of its ends to the link (`RdfRelationshipRequest.sourceNodeIri`,
 `draw(…, ends)`); a store-led line is drawn between the placements its link
 names. Dragging an element from the tree places it again (the element writer's
 `place` always adds a placement, the behaviour giving a further one its node as
-id); its relationships are drawn with its first placement only. Selecting or
+id); its relationships are drawn with its first placement only — asked, those
+the view does not draw, to the further one (key decision 87). Selecting or
 revealing it selects every placement; a rename and a type change on one
 placement show on all (the relabel and retype commands carry the others, undo
 included); deleting it from the model takes every placement. Lines between a
@@ -4862,7 +4888,8 @@ dialog; the modules' section).
     exactly — and draws the existing relationship between the same placements, one step of its own; *New*
     retypes in the drawing's step. Esc keeps the line. Not the menu's candidates checked at connect time
     (`RdfReuseCheck` given them): that would ask before anything was picked. Decision taken on 2026-12-04, for the
-    maintainer to confirm.
+    maintainer to confirm. Narrowed by 88 the same day: between two the model relates, the connect asks before it
+    draws, so this menu opens only between two it relates by nothing — the pick asks for one made meanwhile.
 82. **The tree's filter waits 0.3 s for typing to pause, whatever the model** (Req 10.26; 2026-12-04). The tree is
     not virtualized: each letter of a word filtered a large model's tree and drew every row it kept, unfolded,
     before the next letter could be typed. A fixed pause, not one that grows with the model, is one behaviour to
@@ -4915,6 +4942,37 @@ dialog; the modules' section).
     a different dialog. The Settings dialog takes the editor as a `custom` field, its value a string as a text
     field's is, so the scripted dialogs of the tests answer it the same way. Decision taken on 2026-12-04, as the
     maintainer asked.
+87. **A further placement from the tree asks too, of what the view does not show, and draws to itself**
+    (Req 10.28, 3.14; 2026-12-04). The maintainer reported that dragging an element from the tree did not ask. A
+    first placement did (80); a further one — an element the view shows already, its relationships to what the view
+    shows not drawn — asked nothing. What a modeller asks of a drop is the element's relationships to what is
+    there; a further placement has the same ones, so it asks of those the view does not show — no line of them in
+    the view, nor a nesting (`nestedTogether`) — and draws them to the placement just made, where the modeller put
+    it, not to the first.
+    Those drawn already are left out, so a second placement draws no line twice unasked. The canvas's own placements
+    and a canvas with no host to ask keep the first-placement rule. *Add to current view* still selects an element
+    the view shows. Decision taken on 2026-12-04, for the maintainer to confirm.
+88. **A connect with no type chosen, between two the model relates, asks before it draws: what the model has, then
+    every type** (Req 4.20, 4.2; 2026-12-04). Asked for by the maintainer: with 81, a connect whose best-ranked type
+    the model had between the two asked only *Use the existing / New* of that type, and the relationship-type menu
+    — every type the pair permits — was gone; they asked for both, the existing relationships on top. So
+    `RdfModeling.connect` tells the check whether the type was chosen, and when it was not — the pad's *Connect*, the
+    toolbar's — and the model relates the two by anything not drawn between the two placements, either way, nothing
+    is drawn and one menu asks: what the model has, under *In the model*, then every permitted type, under *New*. A
+    type picked there that the model has between them asks as a chosen type does, also asked for. Asking before the
+    line rather than over it keeps Esc from leaving a second relationship of a type the model has, and a pick from
+    replacing a line; between two it relates by nothing, the old way stands — the line drawn, the menu on it, Esc
+    keeping it. Either way round, because a modeller drawing from one to the other may mean the one the model has
+    the other way. Decision taken on 2026-12-04, as the maintainer asked.
+89. **No relationship goes from a concept to itself** (Req 4.25; 2026-12-04). Asked for by the maintainer: a line
+    from an element to itself, or to another placement of it, was drawn as a relationship of the element with
+    itself. The rules refuse the pair as an unpermitted one, so the drag shows no target, and
+    `RdfModeling.connect` refuses it for every caller that brings its own type. The concept is compared, not the
+    shape: two placements, or two references to one view, are one concept. Said when let go on another placement,
+    not on the one the drag began on, where a click meant as no drag lands. Kept in la-gram rather than the kernel:
+    the kernel's `getValidRelationships` ranks types for a pair of types, which a pair of one element cannot be told
+    from, and its relationship manager also reads models that have such relationships, which are kept and drawn;
+    validation does not flag them. Decision taken on 2026-12-04, as the maintainer asked.
 
 ## Running
 

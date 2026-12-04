@@ -3731,57 +3731,114 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
     await dialog.locator('.la-button', { hasText: "Don't draw" }).click();
     await until(async () => Object.values((await model(page)).nodesIn).flat().includes(teller), 'the placement');
     expect(await linksIn(view)).toEqual([]);
+
+    // Placed again: asked about what the view does not draw yet, drawn to the one just placed.
+    await page.waitForTimeout(450);
+    await dragFromTree(teller, 650, 420);
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows that is not drawn. Draw it to this placement?');
+    await dialog.locator('.la-button.primary').click();
+    await until(async () => (await linksIn(view)).includes(serves), 'the line drawn to it');
+    const placed = await page.evaluate(
+      ({ v, iri, rel }) => {
+        const views = (window as any).__LA_GRAM_APP__.components.viewManager;
+        const nodes = (views.getNodes(v) as any[]).filter((n) => n.elementIri === iri);
+        const link = (views.getLinks(v) as any[]).find((l) => l.relationshipIri === rel);
+        return { nodes: nodes.map((n) => ({ node: n.nodeIri as string, x: n.bounds.x as number })), from: link?.sourceNodeIri as string };
+      },
+      { v: view, iri: teller, rel: serves },
+    );
+    expect(placed.nodes).toHaveLength(2);
+    expect(placed.from).toBe(placed.nodes.reduce((a, b) => (b.x > a.x ? b : a)).node);
     expect(session.diagnostics.pageErrors).toEqual([]);
-    findings.push('tree: placing an element with relationships asks to draw all or none, one undo step: ok');
+    findings.push('tree: placing an element with relationships asks to draw all or none, one undo step; placed again, what is not drawn: ok');
   });
 });
 
-describe('a type picked for a line just drawn, that the model already has between the two, is asked about (Req 4.2, 4.20)', () => {
-  it('drawn with the pad’s arrow, Serving picked: Use the existing Serving draws it in place of the new line', async () => {
-    const { page, session } = await openPage();
-    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
-    const AM4 = 'https://meta.linked.archi/archimate4/onto#';
-    const { api, web, existing, view } = await page.evaluate((am4) => {
-      const app = (window as any).__LA_GRAM_APP__;
-      const c = app.components;
-      const m = app.session.modelIri;
-      const view = app.session.activeViewIri;
-      const api = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'API' }).value;
-      const web = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Web' }).value;
-      c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
-      c.viewManager.addElementToView(view, web, { x: 500, y: 120, width: 120, height: 55 });
-      const existing = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: m }).iri;
-      c.eventBus.emit('model-changed', { origin: 'test' });
-      return { api, web, existing, view };
-    }, AM4);
-    const relationshipsOf = () =>
-      page.evaluate((end) => ((window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationshipsOf(end) as any[]).map((r) => r.iri as string), api);
-
-    await page.locator(`.djs-shape[data-element-id="${api}"]`).click();
+describe('a line drawn with no type chosen between two the model relates: what the model has first, then every type (Req 4.2, 4.20, 4.25)', () => {
+  const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+  /** API and Web placed, API serving Web in the model but not in the view; API placed twice when asked. */
+  const scene = async (page: Page, twice = false) =>
+    page.evaluate(
+      ({ am4, twice }) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const c = app.components;
+        const m = app.session.modelIri;
+        const view = app.session.activeViewIri;
+        const api = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'API' }).value;
+        const web = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Web' }).value;
+        c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
+        const again = twice ? c.viewManager.addElementToView(view, api, { x: 100, y: 360, width: 120, height: 55 }, { another: true }) : '';
+        c.viewManager.addElementToView(view, web, { x: 500, y: 120, width: 120, height: 55 });
+        const existing = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: m }).iri;
+        c.eventBus.emit('model-changed', { origin: 'test' });
+        return { api, web, existing, view, again: again as string };
+      },
+      { am4: AM4, twice },
+    );
+  /** The pad's Connect on `from`, clicked, then a click on the box at `to`. */
+  const connectWithPad = async (page: Page, from: string, to: { x: number; y: number; width: number; height: number }) => {
+    await page.locator(`.djs-shape[data-element-id="${from}"]`).click();
     const connect = page.locator('.djs-context-pad .context-pad-connect');
     await connect.waitFor({ state: 'visible' });
     await connect.click();
-    const to = (await page.locator(`.djs-shape[data-element-id="${web}"]`).boundingBox())!;
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
     await page.mouse.down();
     await page.mouse.up();
-    // The best-ranked drawn, and the type menu open on it.
-    await until(async () => (await relationshipsOf()).length === 2, 'the line drawn');
-    const entries = page.locator('.djs-popup .entry');
-    await entries.first().waitFor({ state: 'visible' });
-    await entries.filter({ hasText: /^\s*Serving/ }).first().click();
+  };
 
-    // Its entries: each existing one, then a new one (the entry's class is on its name).
+  it('drawn with the pad’s arrow: nothing drawn until picked; a type the model has, picked, asks again; the existing one drawn', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const { api, web, existing, view } = await scene(page);
+    const relationshipsOf = () =>
+      page.evaluate((end) => ((window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationshipsOf(end) as any[]).map((r) => r.iri as string), api);
+    const linksIn = () =>
+      page.evaluate((v) => ((window as any).__LA_GRAM_APP__.components.viewManager.getLinks(v) as any[]).map((l) => l.relationshipIri as string), view);
+
+    await connectWithPad(page, api, (await page.locator(`.djs-shape[data-element-id="${web}"]`).boundingBox())!);
+    const popup = page.locator('.djs-popup');
+    await popup.waitFor({ state: 'visible' });
+    // Asked before anything is drawn: what the model has between them, then every type the two permit, best first.
+    expect(await popup.locator('.djs-popup-header').innerText()).toContain('The model already relates these two');
+    expect((await popup.locator('.entry-header').allInnerTexts()).map((t) => t.trim())).toEqual(['In the model', 'New: API → Web']);
+    const existingEntries = popup.locator('.entry:has(.la-reuse-entry)');
+    expect((await existingEntries.allInnerTexts()).map((t) => t.split('\n').map((s) => s.trim()).filter(Boolean))).toEqual([['Use the existing Serving', 'API → Web']]);
+    const typeNames = (await popup.locator('.entry:has(.la-reuse-type) .djs-popup-label').allInnerTexts()).map((t) => t.trim());
+    expect(typeNames).toEqual(['Composition', 'Aggregation', 'Specialization', 'Serving', 'Triggering', 'Flow', 'Association', 'Directed Association']);
+    expect(await relationshipsOf()).toEqual([existing]);
+    expect(await linksIn()).toEqual([]);
+    await session.screenshot('workbench-connect-existing-or-new');
+
+    // Serving, picked among the types: asked as a Serving drawn is.
+    await popup.locator('.entry:has(.la-reuse-type)', { hasText: /^\s*Serving/ }).first().click();
     const reuse = page.locator('.djs-popup .entry:has(.la-reuse-entry)');
-    await reuse.first().waitFor({ state: 'visible' });
+    await until(async () => (await reuse.count()) === 2, 'the question for Serving');
     expect((await reuse.allInnerTexts()).map((t) => t.split('\n')[0]!.trim())).toEqual(['Use the existing Serving', 'New Serving']);
     await session.screenshot('workbench-reuse-after-type-pick');
     await reuse.first().click();
-    await until(async () => JSON.stringify(await relationshipsOf()) === JSON.stringify([existing]), 'the new one gone');
-    const links = await page.evaluate((v) => ((window as any).__LA_GRAM_APP__.components.viewManager.getLinks(v) as any[]).map((l) => l.relationshipIri), view);
-    expect(links).toEqual([existing]);
+    await until(async () => JSON.stringify(await linksIn()) === JSON.stringify([existing]), 'the existing one drawn');
+    expect(await relationshipsOf()).toEqual([existing]);
     expect(session.diagnostics.pageErrors).toEqual([]);
-    findings.push('connect: a type picked in the menu the drawing opened, which the model has, asks to reuse it: ok');
+    findings.push('connect: drawn with no type between two the model relates → what it has first, then every type; a type it has asks again: ok');
+  }, 60_000);
+
+  it('drawn from an element to another placement of it: nothing drawn, and said why', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const { api, again } = await scene(page, true);
+    const box = (await page.locator(`.djs-shape[data-element-id="${again}"]`).boundingBox())!;
+    await connectWithPad(page, api, box);
+    const toast = page.locator('.la-toast', { hasText: 'A relationship cannot go from an element to itself.' });
+    await toast.waitFor({ state: 'visible' });
+    const relationships = await page.evaluate(
+      (end) => ((window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationshipsOf(end) as any[]).filter((r) => r.sourceIri === r.targetIri),
+      api,
+    );
+    expect(relationships).toEqual([]);
+    expect(await page.locator('.djs-popup').count()).toBe(0);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('connect: from an element to another placement of it → refused, said: ok');
   }, 60_000);
 });
 

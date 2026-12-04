@@ -19,7 +19,7 @@
  *
  * Chrome is the system's (channel "chrome"), or the one LA_GRAM_CHROME names.
  *
- * Exit 0 when all nine are written; 1 when a shot fails (a wait timed out, the
+ * Exit 0 when all of them are written; 1 when a shot fails (a wait timed out, the
  * page threw) or a file cannot be written; 2 when the build, the model or
  * Chrome is missing.
  */
@@ -220,6 +220,26 @@ const SHOTS = [
       await select(shot, page, 'web-shop');
       await waitFor(shot, page.locator('.djs-context-pad.open'), '.djs-context-pad.open');
       return clipOf(shot, page, [shape('web-shop'), '.djs-context-pad.open'], 24);
+    },
+  },
+  {
+    file: 'guide/canvas/connect-existing-or-new.png',
+    async take(shot, page) {
+      // Card payment's Serving of Web shop taken off the view, then drawn again with the pad's Connect: asked first.
+      const serving = `${SHOP}card-payment-serves-web-shop`;
+      await page.evaluate((iri) => window.__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), serving);
+      await page.keyboard.press('Delete');
+      await waitFor(shot, page.locator(`.la-diagram-host .djs-connection[data-element-id="${serving}"]`), 'the Serving’s line', 'detached');
+      await select(shot, page, 'card-payment');
+      await click(shot, page, '.djs-context-pad.open .context-pad-connect');
+      const target = await page.locator(shape('web-shop')).first().boundingBox();
+      if (!target) throw new ShotError(`${shot}: ${shape('web-shop')} has no box`);
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+      await page.mouse.down();
+      await page.mouse.up();
+      await waitFor(shot, page.locator('.djs-popup .entry-header'), '.djs-popup .entry-header');
+      await waitFor(shot, page.locator('.djs-popup .entry:has(.la-reuse-type)'), '.djs-popup .entry:has(.la-reuse-type)');
+      return clipOf(shot, page, [shape('card-payment'), shape('web-shop'), '.djs-popup'], 24);
     },
   },
   {

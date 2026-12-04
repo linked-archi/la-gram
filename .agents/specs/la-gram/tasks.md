@@ -233,6 +233,7 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] The filter waits 0.3 s for typing to pause; Enter, an emptied box and the words set from outside at once (Req 10.26; key design decision 82; 2026-12-04) — *model-explorer.test, workbench.spec*
 - [x] *Duplicate* on a view files the copy in the view's folder, revealed; a view made in a folder revealed there too; *Duplicate* on an element: another like it, with what it says of itself, in its folder, in no view, one undoable step (Req 10.27; key design decision 79; 2026-12-04) — *element-duplicate.test, model-explorer.test, workbench.test, workbench.spec*
 - [x] Placed from the tree — dragged, *Add to current view*, a view's reference — its relationships to what the view shows drawn once asked, *Draw all N* or *Draw none*, in the placement's undo step (Req 10.28; key design decision 80; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] Dragged from the tree again, an element the view shows asks of the relationships the view does not draw — no line, no nesting — and draws them to the placement just made (Req 10.28, 3.14; key design decision 87; 2026-12-04) — *view-canvas.test, workbench.spec*
 
 ### Task 17: View switching — done
 - [x] Toolbar selector and tree; canvas rebuilt from the store; undo history reset per view
@@ -240,6 +241,8 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 ### Task 18: Element reuse across views — done
 - [x] One resource, many placements; drop from the tree; draws relationships to placed elements — *view-canvas.test*
 - [x] A type picked in the menu a connect's drawing opens, which the model already relates the two by, asks to reuse it: the existing one in the new line's place, or the line retyped (Req 4.20, 4.2; key design decision 81; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] A connect with no type chosen between two the model relates — any type, either way — draws nothing yet and asks in one menu: *In the model*, each to draw in its own direction, then *New: ‹source› → ‹target›*, every type the pair permits, one the model has asking again (Req 4.20, 4.2; key design decision 88; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] No relationship from a concept to itself: refused by the rules, `connect` and the reconnect; said when let go on another placement; no *Connect these two…* for two placements of one element, nothing offered for a placement nested in another of it (Req 4.25; key design decision 89; 2026-12-04) — *rdf-rule-provider.test, view-canvas.test, workbench.spec*
 
 ### Task 19: Git storage (Req 18) — an optional module
 - [x] **A model moved to another namespace, in Git** (2026-11-18; DD-41): Model settings asks first for a model saved to Git, naming its file, and the binding follows the model (`movedFrom` until the move is committed) (Req 18.27) — *git-module.test, git-merge.test, git-pull.test, model-namespace.test, git-merge.spec*; a merge moves the other versions after the side that moved it, and la-gram refuses a merge or *Open this version* that would move the open model (Req 18.28, 20.5) — *model-merge.test, git-merge.test, git-pull.test, git-history.test, cli.test*.
@@ -673,6 +676,10 @@ Agreed order; relationship visuals come first.
   many thousands of concepts, a word of one or two letters still unfolds and draws most of the tree once applied.
 - *Duplicate* in the tree (Req 10.27): one element at a time, never a relationship; the copy has none of the
   original's relationships, and the canvas's *Duplicate* (Req 3.22) still keeps names and definitions only.
+- Placing from the tree (Req 10.28): *Add to current view* on an element the view shows selects it and asks
+  nothing, though the view may not draw some of its relationships; dragging its row onto the diagram asks.
+- No relationship from a concept to itself (Req 4.25): one a model already has — read from a file, say — is kept
+  and drawn, and validation does not flag it.
 - A relationship's multiplicity (Req 4.24) is drawn where it is computed to fall, not moved by hand, and is not
   kept clear of a name anchored at the same end (Req 3.15) or of another line's text.
 - View references (Req 3.23): deleting a view is undone, with the references and the relationships that went with
@@ -767,6 +774,37 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-04 — Placing again asks; one menu for a connect between two already related; no relationship to itself
+
+The maintainer's review of *placing asks* and *reuse after a type pick* (two entries below): dragging an element
+from the tree did not seem to ask; a connect between two related elements offered *Use the existing / New* alone,
+without the types; and a relationship from an element to itself should not be possible. In la-gram only, on the
+kernel's `0.1.7` archive unchanged.
+
+- **Placing again asks** (Req 10.28, 3.14, key design decision 87): a first placement asked already — dropped into
+  a new view, put back after Delete, with *Add to current view*, answered late — but a further placement of an
+  element the view shows, its relationships to what the view shows not drawn, asked nothing. It asks now, of what
+  the view does not show (no line, no nesting), *… that is not drawn. Draw it to this placement?*, and draws them
+  to the placement just made. *view-canvas.test, workbench.spec*
+- **One menu for a connect between two the model relates** (Req 4.20, 4.2, 4.3, key design decision 88): with no
+  type chosen — the pad's *Connect*, the toolbar's — nothing is drawn, and *The model already relates these two*
+  lists what the model has between them, either way, under *In the model*, then every type the pair permits under
+  *New: ‹source› → ‹target›*; a type picked there that the model has asks *Use the existing / New*. Between two it
+  relates by nothing, the best-ranked is drawn with *Change relationship type* open, as before; key design decision
+  81 now serves a relationship made meanwhile. `RdfReuseCheck` says whether the type was chosen
+  (`RDF_TYPE_CHOSEN_HINT`). *view-canvas.test, workbench.spec*
+- **No relationship from a concept to itself** (Req 4.25, key design decision 89): from a placement to itself,
+  to another placement of its element, or between two references to one view — refused by the rules for a line
+  and a moved end, and by `RdfModeling.connect` for every caller; said when let go on another placement; no
+  *Connect these two…* for two placements of one element; no nesting offer inside another placement of itself.
+  One a model has is kept. *rdf-rule-provider.test, view-canvas.test, workbench.spec*
+- **Tests**: 2,419 unit tests pass; *kernel-package.test* fails as before (the `0.1.6` pin against the `0.1.7`
+  archive). Browser suite: 119 pass; *git-merge.spec*'s *automatic conflicts…* fails as before, and *the name, the
+  icon and la-gram's menu* failed once on the About dialog's icon not loaded yet, and passes run again.
+- **Docs**: *The canvas* — *Its relationships*, *Connecting*, *Connect these two*, *Nesting*, *Reuse a
+  relationship*, with a screenshot of the menu (`guide/canvas/connect-existing-or-new.png`); `DEVELOPING.md`'s
+  list of screenshots.
 
 ### 2026-12-04 — Styles complete for each presentation, managed in File › Settings… › Styles
 

@@ -157,7 +157,7 @@ import {
   type RenderOptions,
 } from './rdf-renderer.js';
 import { MOVE_LINK_LABEL_COMMAND, rdfLinkLabelModule, type LabelledLine, type LinkLabelWriter } from './rdf-link-label.js';
-import { RdfRuleProvider, rdfRulesModule, type RelationshipRefusal, type RdfConnectionAttrs } from './rdf-rule-provider.js';
+import { RdfRuleProvider, isSelfRelationship, rdfRulesModule, type RelationshipRefusal, type RdfConnectionAttrs } from './rdf-rule-provider.js';
 import { humanize } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import {
   appearanceOrNone,
@@ -469,8 +469,13 @@ export interface ConceptDescription {
 export interface DrawRelationshipsQuestion {
   /** The element placed — or the view a reference opens. */
   iri: string;
-  /** Its relationships to what the view shows, then those ending on them, in the order they would be drawn. */
+  /**
+   * Its relationships to what the view shows that the view does not show yet, then those ending on them, in the
+   * order they would be drawn.
+   */
   relationships: readonly RelationshipInfo[];
+  /** A further placement of what the view shows already: the lines are drawn to it. */
+  again?: boolean;
 }
 
 /** What {@link DiagramCanvasOptions.confirmDeleteFromModel} is asked about. */
@@ -746,7 +751,7 @@ export class DiagramCanvas {
   private confirmRetypeElement?: (request: RetypeElementRequest) => boolean | Promise<boolean>;
   private confirmDrawRelationships?: (question: DrawRelationshipsQuestion) => Promise<boolean>;
   /** A placement from the tree whose relationships are to be asked about once its command is done (Req 10.28). */
-  private drawQuestion: { shape: DjsShape; relationships: RelationshipInfo[] } | undefined;
+  private drawQuestion: { shape: DjsShape; relationships: RelationshipInfo[]; again?: boolean } | undefined;
   private onContextAction?: (action: CanvasContextAction, iri: string) => void;
   private onSearchUpdated?: (state: CanvasSearchState) => void;
   private canMoveToFolder?: () => boolean;
@@ -4688,7 +4693,8 @@ export class DiagramCanvas {
     // An element, or a reference — its view, of its class: a view nested in an element may refine it (VC-5). A
     // note, a group or a shape stands for nothing.
     const innerIri = innerObject.kind === 'element' || isViewReference(inner) ? conceptIriOf(inner) : undefined;
-    if (!innerIri || outerObject.kind !== 'element') return;
+    // Inside another placement of itself, it can stand for nothing: nothing relates an element to itself (Req 4.25).
+    if (!innerIri || outerObject.kind !== 'element' || innerIri === outerObject.iri) return;
     const innerEnd = { iri: innerIri, typeIri: innerObject.typeIri };
     const outerEnd = { iri: outerObject.iri, typeIri: outerObject.typeIri };
     const existing = (this.relationshipManager.getRelationshipsOf?.(innerEnd.iri) ?? []).filter(
@@ -4722,12 +4728,104 @@ export class DiagramCanvas {
    * statements.
    */
   private reuseCheck(): RdfReuseCheck {
-    return ({ source, target, typeIri, createNew }) =>
-      this.askReuse(source as DjsShape, target as DjsShape, typeIri, {
+    return ({ source, target, typeIri, typeChosen, candidates, createNew, connectAs }) => {
+      const from = source as DjsShape;
+      const to = target as DjsShape;
+      // No type chosen: what the model has between them, of any type, either way, then every type (Req 4.20).
+      if (!typeChosen) return this.askExistingOrNew(from, to, candidates, connectAs);
+      return this.askReuse(from, to, typeIri, {
         // Between the placements the line was drawn between.
-        useExisting: (iri) => this.drawExistingRelationship(iri, { source: source as DjsShape, target: target as DjsShape }),
+        useExisting: (iri) => this.drawExistingRelationship(iri, { source: from, target: to }),
         createNew,
       });
+    };
+  }
+
+  /**
+   * The relationships the model has between the concepts at `a` and `b`, either way, that the view does not draw
+   * between these two placements, and that the model states — what a line drawn between them with no type chosen may
+   * be again (Req 4.20): those from `a` first.
+   */
+  private existingBetween(a: DjsShape, b: DjsShape): RelationshipInfo[] {
+    const aIri = conceptIriOf(a);
+    const bIri = conceptIriOf(b);
+    if (!this.viewIri || !aIri || !bIri || aIri === bIri) return [];
+    const existing = this.relationshipsBetween(aIri, bIri).filter(
+      (r) => !this.lineBetween(r.iri, a, b, true) && !this.describeElement?.(r.iri)?.derivation,
+    );
+    return [...existing.filter((r) => r.sourceIri === aIri), ...existing.filter((r) => r.sourceIri !== aIri)];
+  }
+
+  /**
+   * A line drawn from `source` to `target` with no type chosen — the pad's *Connect*, the toolbar's — between two the
+   * model already relates ({@link existingBetween}): asked before anything is drawn, in one menu (Req 4.20). What the
+   * model has between them first, each drawn here when picked, in its own direction; then `types`, every type the
+   * pair permits, best first, as *Change relationship type* lists them: picked, the line is drawn of that type
+   * (`connectAs`) — asked about first when the model already relates them by it. Esc draws nothing. False, asking
+   * nothing, when the model relates them by none: the best-ranked is drawn, as before.
+   */
+  private askExistingOrNew(
+    source: DjsShape,
+    target: DjsShape,
+    types: readonly RelationshipTypeInfo[],
+    connectAs: (type: RelationshipTypeInfo) => void,
+  ): boolean {
+    const services = this.services();
+    const existing = this.existingBetween(source, target);
+    const sourceIri = conceptIriOf(source);
+    if (!services || !sourceIri || existing.length === 0) return false;
+    const endLabel = (shape: DjsShape) => shape.businessObject?.label ?? localName(conceptIriOf(shape) ?? '');
+    const [sourceLabel, targetLabel] = [endLabel(source), endLabel(target)];
+    const typeLabelOf = (typeIri: string) =>
+      this.paletteDefinition.relationshipTypes.find((t) => t.iri === typeIri)?.label ?? fragmentLabel(typeIri);
+    const close = () => {
+      this.reuseMenuProvider.pending = undefined;
+      this.services()?.popupMenu.close();
+    };
+    const best = types[0];
+    this.reuseMenuProvider.pending = {
+      typeIri: best?.iri ?? '',
+      typeLabel: best?.label ?? '',
+      sourceLabel,
+      targetLabel,
+      existing: existing.map((r) => {
+        const name = this.relationshipNameOf(r.iri).label;
+        const typeIri = this.describeElement?.(r.iri)?.typeIri ?? r.classIri;
+        const forward = r.sourceIri === sourceIri;
+        return {
+          iri: r.iri,
+          ...(name ? { name } : {}),
+          typeIri,
+          typeLabel: typeLabelOf(typeIri),
+          between: forward ? `${sourceLabel} → ${targetLabel}` : `${targetLabel} → ${sourceLabel}`,
+        };
+      }),
+      types,
+      useExisting: (iri) => {
+        close();
+        // Between the two placements, in its own direction.
+        const forward = existing.find((r) => r.iri === iri)?.sourceIri === sourceIri;
+        this.drawExistingRelationship(iri, forward ? { source, target } : { source: target, target: source });
+      },
+      createNew: () => {
+        close();
+        if (best) connectAs(best);
+      },
+      createAs: (type) => {
+        close();
+        connectAs(type);
+      },
+    };
+    queueMicrotask(() => {
+      if (!this.reuseMenuProvider.pending) return;
+      const box = services.elementRegistry.getGraphics(target)?.getBoundingClientRect?.();
+      services.popupMenu.open(target, REUSE_MENU_ID, box ? { x: box.left, y: box.bottom + 4 } : { x: 0, y: 0 }, {
+        title: 'The model already relates these two',
+        width: 320,
+        search: true,
+      });
+    });
+    return true;
   }
 
   /**
@@ -4958,7 +5056,8 @@ export class DiagramCanvas {
 
   /**
    * A first placement's relationships, drawn in its command — or, placed from the model tree (`askToDraw`) with a
-   * host to ask, asked about once the command is done ({@link askToDraw}), when it has any (Req 10.28).
+   * host to ask, asked about once the command is done ({@link askToDraw}), when it has any (Req 10.28): at a further
+   * placement too, of what the view does not show yet.
    */
   private drawOrAsk(shape: DjsShape, ask: boolean): void {
     if (!ask || !this.confirmDrawRelationships) {
@@ -4966,20 +5065,20 @@ export class DiagramCanvas {
       return;
     }
     const relationships = this.relationshipsToDraw(shape);
-    if (relationships.length > 0) this.drawQuestion = { shape, relationships };
+    const iri = conceptIriOf(shape);
+    const again = iri !== undefined && this.shapesOf(iri).length > 1;
+    if (relationships.length > 0) this.drawQuestion = { shape, relationships, ...(again ? { again } : {}) };
   }
 
   /**
-   * What {@link drawRelationshipsOf} would draw for `shape`, drawing nothing: its concept's relationships whose other
-   * end is drawn — not a derivation the model does not state, nor one drawn already — then those ending on one of
-   * them, and so on, in that order. Not one with the element `shape` is inside: the nesting shows that one
-   * (`showByNesting`).
+   * What placing `shape` from the tree draws once asked, drawing nothing: its concept's relationships whose other end
+   * is drawn — not a derivation the model does not state, nor one the view shows already, by a line or by a nesting —
+   * then those ending on one of them, and so on, in that order. One with the element `shape` is put inside is the
+   * nesting's (`showByNesting`), as is one between two of which a placement is inside the other's.
    */
   private relationshipsToDraw(shape: DjsShape): RelationshipInfo[] {
     const iri = conceptIriOf(shape);
     if (!iri || !this.relationshipManager.getRelationshipsOf) return [];
-    const parent = shape.parent as DjsShape | undefined;
-    const container = parent?.businessObject?.kind === 'element' ? parent.businessObject.iri : undefined;
     const planned = new Set<string>();
     const there = (end: string) => planned.has(end) || this.drawnOf(end) !== undefined;
     const out: RelationshipInfo[] = [];
@@ -4988,8 +5087,7 @@ export class DiagramCanvas {
       for (const rel of this.relationshipManager.getRelationshipsOf(ends[at])) {
         if (planned.has(rel.iri) || this.findConnection(rel.iri) || this.describeElement?.(rel.iri)?.derivation) continue;
         if (!there(rel.sourceIri) || !there(rel.targetIri)) continue;
-        const withContainer = container !== undefined && [rel.sourceIri, rel.targetIri].includes(iri) && [rel.sourceIri, rel.targetIri].includes(container);
-        if (withContainer) continue;
+        if (this.nestedTogether(rel.sourceIri, rel.targetIri)) continue;
         planned.add(rel.iri);
         out.push(rel);
         ends.push(rel.iri);
@@ -4999,30 +5097,51 @@ export class DiagramCanvas {
   }
 
   /**
+   * Whether a placement of one of the two concepts is drawn inside a placement of the other — an element's, or a
+   * reference's in an element: the view shows what relates them by the nesting, not by a line (`showByNesting`).
+   */
+  private nestedTogether(a: string, b: string): boolean {
+    const inside = (inner: string, outer: string) =>
+      this.shapesOf(inner).some((shape) => {
+        const parent = shape.parent as DjsShape | undefined;
+        return parent?.businessObject?.kind === 'element' && parent.businessObject.iri === outer;
+      });
+    return a !== b && (inside(a, b) || inside(b, a));
+  }
+
+  /**
    * Ask whether to draw what placing `question.shape` from the tree would draw (Req 10.28): all of it — drawn as one
    * command that joins the placement's step `stepId`, so one undo takes the placement and its lines back — or none.
-   * Nothing is drawn when the view changed, or the placement went, while the question was open.
+   * Its own relationships are drawn to it, the placement made — a further one too — and those ending on them to
+   * their lines. Nothing is drawn when the view changed, or the placement went, while the question was open.
    */
-  private async askToDraw(question: { shape: DjsShape; relationships: RelationshipInfo[] }, stepId: number | undefined): Promise<void> {
+  private async askToDraw(
+    question: { shape: DjsShape; relationships: RelationshipInfo[]; again?: boolean },
+    stepId: number | undefined,
+  ): Promise<void> {
     const ask = this.confirmDrawRelationships;
-    const iri = conceptIriOf(question.shape);
+    const placed = question.shape;
+    const iri = conceptIriOf(placed);
     const viewIri = this.viewIri;
     if (!ask || !iri) return;
     let draw = false;
     try {
-      draw = await ask({ iri, relationships: question.relationships });
+      draw = await ask({ iri, relationships: question.relationships, ...(question.again ? { again: true } : {}) });
     } catch {
       draw = false;
     }
     const services = this.services();
-    if (!draw || !services || this.viewIri !== viewIri || services.elementRegistry.get(question.shape.id) !== question.shape) return;
+    if (!draw || !services || this.viewIri !== viewIri || services.elementRegistry.get(placed.id) !== placed) return;
     // As the view is now: a collaborator may have drawn one meanwhile.
     const asked = new Set(question.relationships.map((r) => r.iri));
-    const now = this.relationshipsToDraw(question.shape).filter((r) => asked.has(r.iri));
+    const now = this.relationshipsToDraw(placed).filter((r) => asked.has(r.iri));
     if (now.length === 0) return;
     services.commandStack.execute(IN_ONE_STEP_COMMAND, {
       run: () => {
-        for (const rel of now) this.drawLine(rel);
+        for (const rel of now) {
+          const ends = rel.sourceIri === iri ? { source: placed } : rel.targetIri === iri ? { target: placed } : {};
+          this.drawLine(rel, ends);
+        }
       },
     });
     if (stepId !== undefined) joinLastStep(services.commandStack, stepId);
@@ -5193,6 +5312,8 @@ export class DiagramCanvas {
       if (!shown || !iri || !shown.typeIri) return undefined;
       ends.push({ shapeId: shape.id, iri, typeIri: shown.typeIri, label: shown.label ?? localName(iri) });
     }
+    // Two placements of one element — or two references to one view — have nothing to connect (Req 4.25).
+    if (ends[0]!.iri === ends[1]!.iri) return undefined;
     return { a: ends[0], b: ends[1] };
   }
 
@@ -5407,6 +5528,12 @@ export class DiagramCanvas {
     djs.on('connect.end', 1500, (event: { context?: RefusedConnectContext }) => {
       const context = event.context;
       if (!context || context.canExecute) return;
+      // Let go on another placement of what it started from: said, as no relationship goes from a concept to itself
+      // (Req 4.25). Not on the one it started from, where a click that meant no drag lands.
+      if (context.hover && context.hover !== context.start && !context.hover.waypoints && isSelfRelationship(context.start, context.hover)) {
+        this.onNotice?.('A relationship cannot go from an element to itself.', 'warning');
+        return;
+      }
       const sourceType = context.start?.businessObject?.typeIri;
       const targetType = context.hover?.businessObject?.typeIri;
       if (!sourceType || !targetType || context.hover?.waypoints) return;
@@ -5561,15 +5688,17 @@ export class DiagramCanvas {
       const shape = event.context?.shape;
       const ask = shape?.businessObject?.askToDraw === true;
       if (shape?.businessObject) delete shape.businessObject.askToDraw;
+      // Placed from the tree with a host to ask, at any placement: what the view does not show yet, drawn to it once
+      // asked. Otherwise its relationships are drawn with its first placement only.
+      const asking = ask && this.confirmDrawRelationships !== undefined;
       if (shape?.businessObject?.placeExisting && this.hasViewContext()) {
         delete shape.businessObject.placeExisting;
-        // Its relationships are drawn with its first placement; a further one gets the lines drawn to it.
-        if (this.shapesOf(shape.businessObject.iri).length <= 1) this.drawOrAsk(shape, ask);
+        if (asking || this.shapesOf(shape.businessObject.iri).length <= 1) this.drawOrAsk(shape, ask);
       }
       // A reference made — dragged from the tree, placed by its menu — is its view's placement: the view's
       // relationships to what the view shows are drawn with the first, as an element's (VC-4).
       const view = shape && isViewReference(shape) && shape.businessObject?.iri ? conceptIriOf(shape) : undefined;
-      if (shape && view && this.hasViewContext() && this.shapesOf(view).length <= 1) this.drawOrAsk(shape, ask);
+      if (shape && view && this.hasViewContext() && (asking || this.shapesOf(view).length <= 1)) this.drawOrAsk(shape, ask);
     });
 
     // Collaboration locks: deny the edit rules for anything another user holds.

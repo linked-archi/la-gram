@@ -2200,9 +2200,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   /**
    * Placed from the tree with relationships to what the view shows: draw them all, or none (Req 10.28) — each named
-   * by its type and its ends, a relationship at an end by its name or its type.
+   * by its type and its ends, a relationship at an end by its name or its type. Placed again, those the view does not
+   * draw, to the new placement.
    */
-  const confirmDrawRelationships = ({ iri, relationships }: DrawRelationshipsQuestion): Promise<boolean> => {
+  const confirmDrawRelationships = ({ iri, relationships, again }: DrawRelationshipsQuestion): Promise<boolean> => {
     const nameOf = (concept: string): string => {
       const rel = relationshipManager.getRelationship?.(concept);
       if (rel && !hasLabel(store, concept)) return labelOf(store, rel.classIri);
@@ -2213,9 +2214,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       .slice(0, DRAW_QUESTION_LISTED)
       .map((r) => `${labelOf(store, r.classIri)}: ${nameOf(r.sourceIri)} → ${nameOf(r.targetIri)}`);
     if (count > DRAW_QUESTION_LISTED) listed.push(`and ${count - DRAW_QUESTION_LISTED} more`);
+    const them = count === 1 ? 'it' : 'them';
+    // Placed again: only what the view does not draw yet, drawn to this placement.
+    const question = again
+      ? `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows that ${count === 1 ? 'is' : 'are'} not drawn. Draw ${them} to this placement?`
+      : `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} too?`;
     return dialogs.confirm(
       'Draw relationships',
-      `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${count === 1 ? 'it' : 'them'} too?`,
+      question,
       { confirmLabel: count === 1 ? 'Draw it' : `Draw all ${count}`, cancelLabel: count === 1 ? "Don't draw" : 'Draw none', details: listed },
     );
   };

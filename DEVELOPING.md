@@ -1199,6 +1199,7 @@ $ npm run build:web && npm run docs:screenshots
 …
 docs-site/assets/screenshots/guide/index/workbench.png  427 KiB
 docs-site/assets/screenshots/guide/canvas/context-pad.png  12 KiB
+docs-site/assets/screenshots/guide/canvas/connect-existing-or-new.png  92 KiB
 docs-site/assets/screenshots/guide/appearance/appearance-tab.png  104 KiB
 docs-site/assets/screenshots/guide/settings/styles-tab.png  173 KiB
 docs-site/assets/screenshots/guide/validation/validation-tab.png  89 KiB
@@ -1207,7 +1208,7 @@ docs-site/assets/screenshots/guide/graph/graph-tab.png  112 KiB
 docs-site/assets/screenshots/guide/rdf-panel/rdf-panel.png  388 KiB
 docs-site/assets/screenshots/guide/metamodels/metamodels-menu.png  146 KiB
 docs-site/assets/screenshots/guide/model-tree/filter-options.png  205 KiB
-10 screenshots, 1.70 MiB, at 1600×1000 × 2
+11 screenshots, 1.79 MiB, at 1600×1000 × 2
 $ LA_GRAM_CHROME=/tmp/la-gram-docs-nowhere/chrome npm run docs:screenshots
 …
 Install Google Chrome, or set LA_GRAM_CHROME to the path of a Chrome or Chromium executable.

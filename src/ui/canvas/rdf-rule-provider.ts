@@ -20,7 +20,7 @@ import type { RelationshipTypeInfo } from '@linked.archi/kernel/metamodel-manage
 import type { RelationshipManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import type { RdfBusinessObject } from './rdf-renderer.js';
 import { labelFitsInside } from './notation-shapes.js';
-import { isDrawingOnly } from './view-reference.js';
+import { conceptIriOf, isDrawingOnly } from './view-reference.js';
 
 /**
  * What a permitted connection *is*, not merely that it is permitted.
@@ -287,6 +287,9 @@ export class RdfRules extends RuleProvider {
     // or another figure. A reference to another view is its view's placement: a relationship may end on the view,
     // its class the reference's type (VC-DD-2).
     if (isDrawingOnly(context.source) || isDrawingOnly(context.target)) return this.checkConnector(context);
+    // Nothing goes from a concept to itself: from a placement to itself, nor to another placement of its element, or of
+    // its view (Req 4.25).
+    if (isSelfRelationship(context.source, context.target)) return false;
     const sourceType = context.source?.businessObject?.typeIri;
     const targetType = context.target?.businessObject?.typeIri;
     if (!sourceType || !targetType) return undefined;
@@ -367,6 +370,15 @@ export class RdfRules extends RuleProvider {
     // that into a refusal.
     return allowed === undefined ? true : !!allowed;
   }
+}
+
+/**
+ * Whether a line from `source` to `target` would be a relationship from a concept to itself: the same placement, or two
+ * of one element — or of one view, each a reference to it (Req 4.25).
+ */
+export function isSelfRelationship(source: unknown, target: unknown): boolean {
+  const concept = conceptIriOf(source);
+  return concept !== undefined && concept === conceptIriOf(target);
 }
 
 /** A shape standing for an element (not the diagram, not a relationship). */

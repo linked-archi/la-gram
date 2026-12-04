@@ -134,6 +134,12 @@ export const RDF_EXISTING_RELATIONSHIP_HINT = 'rdfExistingRelationship';
 /** Hint: the modeller was asked whether to use a relationship the model already has, and answered a new one. */
 export const RDF_REUSE_ANSWERED_HINT = 'rdfReuseAnswered';
 
+/**
+ * Hint: the type was picked — in the menu a line drawn with no type chosen asks with — not ranked first by the rules,
+ * though its attributes carry their candidates.
+ */
+export const RDF_TYPE_CHOSEN_HINT = 'rdfTypeChosen';
+
 /** The relationship a connection stands for, everything needed to (un)write it. */
 export interface RdfRelationship {
   sourceIri: string;
@@ -793,6 +799,10 @@ export class RdfModeling extends ModelingBase {
    * When the model already relates the two by the type, in that direction, and
    * this view does not draw it, the modeller is asked first ({@link RdfReuseCheck}):
    * nothing is drawn now, and the answer draws the existing one or connects again.
+   * With no type chosen — the rules ranked it first — of any it relates them by.
+   *
+   * Never from an element to itself — the same placement, or another of it: the
+   * rules refuse the pair, and this refuses it for every caller.
    */
   connect(
     source: DjsElement,
@@ -817,6 +827,9 @@ export class RdfModeling extends ModelingBase {
       return this.createConnection(source, target, { businessObject: connector }, source.parent, { ...hints });
     }
 
+    // From a concept to itself is no relationship (Req 4.25).
+    if (sourceIri && sourceIri === targetIri) return undefined;
+
     const typeIri = resolved.typeIri ?? resolved.businessObject?.typeIri;
 
     // Only what a connection is allowed to carry: `candidates` belongs on the
@@ -836,6 +849,10 @@ export class RdfModeling extends ModelingBase {
     if (businessObject) connectionAttrs['businessObject'] = businessObject;
 
     const connectHints: Record<string, unknown> = { ...hints };
+    const candidates = resolved.candidates ?? [];
+    // Chosen: in the palette (the rules' preference), picked in a menu, or given without the rules' ranking.
+    const typeChosen =
+      Boolean(this.rdfRuleProvider.getPreferredType()) || Boolean(connectHints[RDF_TYPE_CHOSEN_HINT]) || candidates.length === 0;
     if (
       typeIri &&
       sourceIri &&
@@ -845,7 +862,21 @@ export class RdfModeling extends ModelingBase {
         source,
         target,
         typeIri,
+        typeChosen,
+        candidates,
         createNew: () => this.connect(source, target, resolved, { ...hints, [RDF_REUSE_ANSWERED_HINT]: true }),
+        connectAs: (type) =>
+          this.connect(
+            source,
+            target,
+            {
+              typeIri: type.iri,
+              ...(type.unqualifiedPredicateIri ? { unqualifiedPredicateIri: type.unqualifiedPredicateIri } : {}),
+              typeLabel: type.label,
+              candidates,
+            },
+            { ...hints, [RDF_TYPE_CHOSEN_HINT]: true },
+          ),
       })
     ) {
       return undefined;
