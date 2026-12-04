@@ -8,9 +8,9 @@ Three repositories, in order:
 
 | Part | Where | Branch | State |
 |---|---|---|---|
-| core-vis 0.11, core-vis-shapes 0.7.0, DD-47, the guides | linked-archi-meta | `core-vis-0.11-styles` | done, not merged |
-| `basedOn`, style sets, concept looks, detaching, paste (KReq 4.16, KD-33); version `0.1.7` | kernel | `core-vis-0.11-styles` | done, not released |
-| the canvas, the Style row, *Settings › Styles*, an element's own look, the exporter (Req 3.38–3.41, key design decisions 83–86) | la-gram | `next-alpha-0.6.0` | done, uncommitted |
+| core-vis 0.11, core-vis-shapes 0.7.0, DD-47, the guides | linked-archi-meta | `core-vis-0.11-styles` | merged and published |
+| `basedOn`, style sets, concept looks, detaching, paste (KReq 4.16, KD-33); version `0.1.7` | kernel | `core-vis-0.11-styles` | released as `0.1.7` (2026-12-04) |
+| the canvas, the Style row, *Settings › Styles*, an element's own look, the exporter (Req 3.38–3.41, key design decisions 83–86) | la-gram | `next-alpha-0.6.0` | done, on kernel `0.1.7` |
 
 Decisions the maintainer confirmed: a placement's style is *based on* a named style or its element's own look
 (linked, not copied); the element's look for every presentation is offered, not drawn; style sets are kept in
@@ -37,9 +37,13 @@ The maintainer's review of the first version (2026-12-04):
 
 Remaining:
 
-- [ ] Merge and publish meta's branch, so that the kernel's `npm run sync-assets -- --check --online` lists nothing.
-- [ ] Release the kernel `0.1.7` (its `RELEASING.md`).
-- [ ] Pin `@linked.archi/kernel` `0.1.7` exactly in `package.json`, the packages' peers and the lockfile
-  (`DEVELOPING.md` › *Bundled metamodels and icons*); then Metamodel Studio and the workspace.
+- [x] Merge and publish meta's branch, so that the kernel's `npm run sync-assets -- --check --online` lists nothing
+  (2026-12-04).
+- [x] Release the kernel `0.1.7` (its `RELEASING.md`): published by the workflow on 2026-12-04, with provenance.
+- [x] Pin `@linked.archi/kernel` `0.1.7` exactly in `package.json`, the packages' peers and the lockfile
+  (`DEVELOPING.md` › *Bundled metamodels and icons*): a clean install, typecheck, 2,420 unit tests, the build and
+  124 browser and Electron tests pass (2026-12-04).
+- [x] Metamodel Studio on `0.1.7`: fixtures refreshed, its checks pass (2026-12-04).
+- [ ] The workspace on `0.1.7`, with la-gram's canvas and session rebuilt on it.
 - [ ] Recorded, not started: style sets published apart and read with the models that name them; a named style's
   label expression read through `basedOn` (*Queued next*).

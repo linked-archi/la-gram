@@ -387,7 +387,7 @@ describe('the canvas in view mode', () => {
       dragging.end();
     };
 
-    it('placed again, asks about what the view does not draw yet — drawn to the new placement, in its step', async () => {
+    it('placed again, asks about every relationship with what the view shows, drawn or not — drawn to the new placement, in its step', async () => {
       const ask = vi.fn(async () => true);
       const f = mount({ confirmDrawRelationships: ask });
       const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
@@ -405,19 +405,20 @@ describe('the canvas in view mode', () => {
       const [question] = ask.mock.calls[0] as unknown as [{ iri: string; again?: boolean; relationships: Array<{ iri: string }> }];
       expect(question.iri).toBe(a);
       expect(question.again).toBe(true);
-      expect(question.relationships.map((r) => r.iri)).toEqual([flow]);
-      // The Flow from the one just placed; the Serving where it was.
+      expect(question.relationships.map((r) => r.iri).sort()).toEqual([flow, serving].sort());
+      // Both from the one just placed; the Serving drawn where it was as well.
       const second = placementsOfA().find((n) => n.bounds.x > 300)!;
-      const linkOf = (rel: string) => f.views.getLinks(f.viewIri).find((l) => l.relationshipIri === rel);
-      expect(linkOf(flow)?.sourceNodeIri).toBe(second.nodeIri);
-      expect(linkOf(serving)?.sourceNodeIri).not.toBe(second.nodeIri);
-      // One undo takes the placement and its line back.
+      const linksOf = (rel: string) => f.views.getLinks(f.viewIri).filter((l) => l.relationshipIri === rel);
+      expect(linksOf(flow).map((l) => l.sourceNodeIri)).toEqual([second.nodeIri]);
+      expect(linksOf(serving)).toHaveLength(2);
+      expect(linksOf(serving).map((l) => l.sourceNodeIri)).toContain(second.nodeIri);
+      // One undo takes the placement and its lines back.
       f.commandStack.undo();
       expect(placementsOfA()).toHaveLength(1);
       expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving]);
     });
 
-    it('placed again with everything drawn, asks nothing', async () => {
+    it('placed again with everything drawn, asks still — and draws it once more, to the new placement', async () => {
       const ask = vi.fn(async () => true);
       const f = mount({ confirmDrawRelationships: ask });
       const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
@@ -426,7 +427,28 @@ describe('the canvas in view mode', () => {
       f.canvas.drawExistingRelationship(serving);
       dragFromTree(f, a, { x: 500, y: 200 });
       await settle();
-      expect(ask).not.toHaveBeenCalled();
+      expect(ask).toHaveBeenCalledTimes(1);
+      const [question] = ask.mock.calls[0] as unknown as [{ again?: boolean; relationships: Array<{ iri: string }> }];
+      expect(question.again).toBe(true);
+      expect(question.relationships.map((r) => r.iri)).toEqual([serving]);
+      const placements = f.views.getNodes(f.viewIri).filter((n) => n.elementIri === a);
+      expect(placements).toHaveLength(2);
+      const second = placements.find((n) => n.bounds.x > 300)!;
+      const links = f.views.getLinks(f.viewIri).filter((l) => l.relationshipIri === serving);
+      expect(links).toHaveLength(2);
+      expect(links.map((l) => l.sourceNodeIri)).toContain(second.nodeIri);
+    });
+
+    it('placed again and answered no, the new placement has no lines', async () => {
+      const ask = vi.fn(async () => false);
+      const f = mount({ confirmDrawRelationships: ask });
+      const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+      const b = f.createOnCanvas(COMPONENT, 'B', { x: 100, y: 300 });
+      const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: b }).iri;
+      f.canvas.drawExistingRelationship(serving);
+      dragFromTree(f, a, { x: 500, y: 200 });
+      await settle();
+      expect(ask).toHaveBeenCalledTimes(1);
       expect(f.views.getNodes(f.viewIri).filter((n) => n.elementIri === a)).toHaveLength(2);
       expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving]);
     });

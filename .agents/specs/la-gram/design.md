@@ -4942,16 +4942,16 @@ dialog; the modules' section).
     a different dialog. The Settings dialog takes the editor as a `custom` field, its value a string as a text
     field's is, so the scripted dialogs of the tests answer it the same way. Decision taken on 2026-12-04, as the
     maintainer asked.
-87. **A further placement from the tree asks too, of what the view does not show, and draws to itself**
-    (Req 10.28, 3.14; 2026-12-04). The maintainer reported that dragging an element from the tree did not ask. A
-    first placement did (80); a further one — an element the view shows already, its relationships to what the view
-    shows not drawn — asked nothing. What a modeller asks of a drop is the element's relationships to what is
-    there; a further placement has the same ones, so it asks of those the view does not show — no line of them in
-    the view, nor a nesting (`nestedTogether`) — and draws them to the placement just made, where the modeller put
-    it, not to the first.
-    Those drawn already are left out, so a second placement draws no line twice unasked. The canvas's own placements
-    and a canvas with no host to ask keep the first-placement rule. *Add to current view* still selects an element
-    the view shows. Decision taken on 2026-12-04, for the maintainer to confirm.
+87. **A further placement from the tree asks too, of every relationship with what the view shows, and draws to
+    itself** (Req 10.28, 3.14; 2026-12-04). A first placement asks (80); a further one — an element the view shows
+    already — asks of the same relationships: those with what the view shows, whether its other placements draw
+    them or not. What a drop decides is whether this placement shows them. Drawn, they go to the placement just
+    made, where the modeller put it, not to the first; a relationship drawn at another placement is drawn once more
+    (Req 3.14), and never unasked. Left out are only one drawn to this placement already and one with the element it is
+    dropped inside (`shownAtPlacement`), which the nesting shows; a relationship ending on one of them keeps the
+    first-placement rule. It first asked only of those the view did not draw, so a placement made again with every
+    line drawn asked nothing. The canvas's own placements and a canvas with no host to ask keep the first-placement
+    rule. *Add to current view* still selects an element the view shows. Decision confirmed on 2026-12-04.
 88. **A connect with no type chosen, between two the model relates, asks before it draws: what the model has, then
     every type** (Req 4.20, 4.2; 2026-12-04). Asked for by the maintainer: with 81, a connect whose best-ranked type
     the model had between the two asked only *Use the existing / New* of that type, and the relationship-type menu

@@ -233,7 +233,7 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] The filter waits 0.3 s for typing to pause; Enter, an emptied box and the words set from outside at once (Req 10.26; key design decision 82; 2026-12-04) — *model-explorer.test, workbench.spec*
 - [x] *Duplicate* on a view files the copy in the view's folder, revealed; a view made in a folder revealed there too; *Duplicate* on an element: another like it, with what it says of itself, in its folder, in no view, one undoable step (Req 10.27; key design decision 79; 2026-12-04) — *element-duplicate.test, model-explorer.test, workbench.test, workbench.spec*
 - [x] Placed from the tree — dragged, *Add to current view*, a view's reference — its relationships to what the view shows drawn once asked, *Draw all N* or *Draw none*, in the placement's undo step (Req 10.28; key design decision 80; 2026-12-04) — *view-canvas.test, workbench.spec*
-- [x] Dragged from the tree again, an element the view shows asks of the relationships the view does not draw — no line, no nesting — and draws them to the placement just made (Req 10.28, 3.14; key design decision 87; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] Dragged from the tree again, an element the view shows asks of its relationships with what the view shows, whether its other placements draw them or not, and draws them to the placement just made; only one with the element it is dropped inside is left to the nesting (Req 10.28, 3.14; key design decision 87; 2026-12-04) — *view-canvas.test, workbench.spec*
 
 ### Task 17: View switching — done
 - [x] Toolbar selector and tree; canvas rebuilt from the store; undo history reset per view
@@ -351,7 +351,7 @@ and what is left: `.agents/tasks/large-model-footprint/` (LM-n).
   *validation-panel.test*, *workbench.spec*
 - [x] la-gram on kernel `0.1.6`, pinned exactly with the lockfile and the packages' peers (2026-12-03,
   `DEVELOPING.md` › *Updating the snapshot*)
-- [ ] Kernel `0.1.6` published (the kernel's `RELEASING.md`)
+- [x] Kernel `0.1.6` published (the kernel's `RELEASING.md`): by its workflow, on 2026-12-03
 
 ### Task 20: Configuration (Req 19, Req 18.13–18.17)
 In parts, each reviewed before the next.
@@ -774,6 +774,25 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-04 — Placed again, asked about every relationship with what the view shows
+
+- **Placed again, drawn or not** (Req 10.28, 3.14, key design decision 87): an element the view shows already,
+  dragged in again from the tree, asks about its relationships with what the view shows whether its other
+  placements draw them or not — *"‹name›" has 1 relationship with what this view shows. Draw it to this placement
+  too?* — and draws them to the placement just made, a relationship drawn already once more. It asked first only of
+  those the view did not draw, so with every line drawn it asked nothing. Left out: one drawn to the new placement
+  already, and one with the element it is dropped inside, which the nesting shows. *view-canvas.test,
+  workbench.spec*
+- Typecheck, the unit tests and the browser tests pass.
+
+### 2026-12-04 — Kernel `0.1.7`
+
+- la-gram takes `@linked.archi/kernel` `0.1.7`, the release with the shared styles and core-vis 0.11, pinned exactly
+  in `package.json`, the packages' peers and the lockfile (`DEVELOPING.md` › *Updating the snapshot*). It bundles
+  the assets as meta.linked.archi publishes them.
+- A clean install, typecheck, 2,420 unit tests (*kernel-package.test* among them), the build and 124 browser and
+  Electron tests pass.
 
 ### 2026-12-04 — Merge verification for `next-alpha-0.6.0`
 

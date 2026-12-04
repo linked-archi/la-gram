@@ -84,20 +84,20 @@ target.
 
 ### Its relationships {#draw-relationships}
 
-An element placed from the model tree, when the model relates it to what the view shows by relationships
-the view does not draw, asks *Draw relationships* once it is placed, and lists them, each with its type and
-its ends — the first ten, then *and 3 more*. A relationship ending on one of them, and drawn with it, is in
-the list too.
+An element placed from the model tree, when the model relates it to what the view shows, asks *Draw
+relationships* once it is placed, and lists them, each with its type and its ends — the first ten, then
+*and 3 more*. A relationship ending on one of them, and drawn with it, is in the list too.
 
 | Choice | Does |
 |---|---|
 | *Draw all 2*, or *Draw it* for one, or ++enter++ | draws them; the placement and its lines are one step to undo |
 | *Draw none*, or *Don't draw* for one, or ++esc++ | leaves the element placed, with no lines |
 
-An element the view already shows, dragged onto it again, asks the same about the relationships the view
-does not draw — *"Card payment" has 2 relationships with what this view shows that are not drawn. Draw them
-to this placement?* — and draws them to the one just placed. A relationship the view draws already is not
-drawn twice. A view's row dragged onto the diagram — a [view reference](#view-references) — asks the same
+An element the view already shows, dragged onto it again, asks the same about its relationships with what
+the view shows, whether its other placements draw them or not — *"Card payment" has 2 relationships with
+what this view shows. Draw them to this placement too?* — and draws them to the one just placed. A
+relationship drawn at another placement is then drawn at both. A view's row dragged onto the diagram — a
+[view reference](#view-references) — asks the same
 about the view's relationships. *Append element*'s *Existing relationships* tab asks nothing: it draws the
 relationship you click ([Append](#append)). A relationship with an element the new one is dropped inside is
 left to the [nesting](#nesting).

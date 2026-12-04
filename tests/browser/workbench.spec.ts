@@ -3732,26 +3732,40 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
     await until(async () => Object.values((await model(page)).nodesIn).flat().includes(teller), 'the placement');
     expect(await linksIn(view)).toEqual([]);
 
-    // Placed again: asked about what the view does not draw yet, drawn to the one just placed.
+    // Placed again: asked about its relationships with what the view shows, drawn to the one just placed.
     await page.waitForTimeout(450);
     await dragFromTree(teller, 650, 420);
     await dialog.waitFor({ state: 'visible' });
-    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows that is not drawn. Draw it to this placement?');
+    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows. Draw it to this placement too?');
     await dialog.locator('.la-button.primary').click();
     await until(async () => (await linksIn(view)).includes(serves), 'the line drawn to it');
-    const placed = await page.evaluate(
-      ({ v, iri, rel }) => {
-        const views = (window as any).__LA_GRAM_APP__.components.viewManager;
-        const nodes = (views.getNodes(v) as any[]).filter((n) => n.elementIri === iri);
-        const link = (views.getLinks(v) as any[]).find((l) => l.relationshipIri === rel);
-        return { nodes: nodes.map((n) => ({ node: n.nodeIri as string, x: n.bounds.x as number })), from: link?.sourceNodeIri as string };
-      },
-      { v: view, iri: teller, rel: serves },
-    );
+    const placements = () =>
+      page.evaluate(
+        ({ v, iri, rel }) => {
+          const views = (window as any).__LA_GRAM_APP__.components.viewManager;
+          const nodes = (views.getNodes(v) as any[]).filter((n) => n.elementIri === iri);
+          const links = (views.getLinks(v) as any[]).filter((l) => l.relationshipIri === rel);
+          return { nodes: nodes.map((n) => ({ node: n.nodeIri as string, x: n.bounds.x as number })), from: links.map((l) => l.sourceNodeIri as string) };
+        },
+        { v: view, iri: teller, rel: serves },
+      );
+    const placed = await placements();
     expect(placed.nodes).toHaveLength(2);
-    expect(placed.from).toBe(placed.nodes.reduce((a, b) => (b.x > a.x ? b : a)).node);
+    expect(placed.from).toEqual([placed.nodes.reduce((a, b) => (b.x > a.x ? b : a)).node]);
+
+    // Placed again with its line drawn: asked still, and drawn once more, to the one just placed.
+    await page.waitForTimeout(450);
+    await dragFromTree(teller, 250, 420);
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows. Draw it to this placement too?');
+    await dialog.locator('.la-button.primary').click();
+    await until(async () => (await placements()).from.length === 2, 'the line drawn once more');
+    const again = await placements();
+    expect(again.nodes).toHaveLength(3);
+    const newest = again.nodes.find((n) => !placed.nodes.some((p) => p.node === n.node))!;
+    expect(again.from).toContain(newest.node);
     expect(session.diagnostics.pageErrors).toEqual([]);
-    findings.push('tree: placing an element with relationships asks to draw all or none, one undo step; placed again, what is not drawn: ok');
+    findings.push('tree: placing an element with relationships asks to draw all or none, one undo step; placed again, drawn or not, asked and drawn to it: ok');
   });
 });
 

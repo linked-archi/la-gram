@@ -2200,8 +2200,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   /**
    * Placed from the tree with relationships to what the view shows: draw them all, or none (Req 10.28) — each named
-   * by its type and its ends, a relationship at an end by its name or its type. Placed again, those the view does not
-   * draw, to the new placement.
+   * by its type and its ends, a relationship at an end by its name or its type. Placed again, the same, drawn to the
+   * new placement whether another placement draws them or not.
    */
   const confirmDrawRelationships = ({ iri, relationships, again }: DrawRelationshipsQuestion): Promise<boolean> => {
     const nameOf = (concept: string): string => {
@@ -2215,9 +2215,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       .map((r) => `${labelOf(store, r.classIri)}: ${nameOf(r.sourceIri)} → ${nameOf(r.targetIri)}`);
     if (count > DRAW_QUESTION_LISTED) listed.push(`and ${count - DRAW_QUESTION_LISTED} more`);
     const them = count === 1 ? 'it' : 'them';
-    // Placed again: only what the view does not draw yet, drawn to this placement.
+    // Placed again: drawn to this placement, another placement drawing them or not.
     const question = again
-      ? `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows that ${count === 1 ? 'is' : 'are'} not drawn. Draw ${them} to this placement?`
+      ? `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} to this placement too?`
       : `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} too?`;
     return dialogs.confirm(
       'Draw relationships',

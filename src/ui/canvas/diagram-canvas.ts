@@ -5057,7 +5057,7 @@ export class DiagramCanvas {
   /**
    * A first placement's relationships, drawn in its command — or, placed from the model tree (`askToDraw`) with a
    * host to ask, asked about once the command is done ({@link askToDraw}), when it has any (Req 10.28): at a further
-   * placement too, of what the view does not show yet.
+   * placement too, of its relationships with what the view shows, drawn at another placement or not.
    */
   private drawOrAsk(shape: DjsShape, ask: boolean): void {
     if (!ask || !this.confirmDrawRelationships) {
@@ -5075,25 +5075,44 @@ export class DiagramCanvas {
    * is drawn — not a derivation the model does not state, nor one the view shows already, by a line or by a nesting —
    * then those ending on one of them, and so on, in that order. One with the element `shape` is put inside is the
    * nesting's (`showByNesting`), as is one between two of which a placement is inside the other's.
+   *
+   * A further placement (key design decision 87) asks of its own relationships with what the view shows whether
+   * another placement draws them or not: drawn to this one, a relationship is drawn once more (Req 3.14). Left out
+   * then are only one drawn to `shape` already and one with the element `shape` is put inside.
    */
   private relationshipsToDraw(shape: DjsShape): RelationshipInfo[] {
     const iri = conceptIriOf(shape);
     if (!iri || !this.relationshipManager.getRelationshipsOf) return [];
+    const again = this.shapesOf(iri).length > 1;
     const planned = new Set<string>();
     const there = (end: string) => planned.has(end) || this.drawnOf(end) !== undefined;
     const out: RelationshipInfo[] = [];
     const ends = [iri];
     for (let at = 0; at < ends.length; at++) {
       for (const rel of this.relationshipManager.getRelationshipsOf(ends[at])) {
-        if (planned.has(rel.iri) || this.findConnection(rel.iri) || this.describeElement?.(rel.iri)?.derivation) continue;
+        if (planned.has(rel.iri) || this.describeElement?.(rel.iri)?.derivation) continue;
         if (!there(rel.sourceIri) || !there(rel.targetIri)) continue;
-        if (this.nestedTogether(rel.sourceIri, rel.targetIri)) continue;
+        const own = again && at === 0 && rel.sourceIri !== rel.targetIri;
+        if (own ? this.shownAtPlacement(shape, iri, rel) : this.findConnection(rel.iri) || this.nestedTogether(rel.sourceIri, rel.targetIri)) {
+          continue;
+        }
         planned.add(rel.iri);
         out.push(rel);
         ends.push(rel.iri);
       }
     }
     return out;
+  }
+
+  /**
+   * Whether a placement of the element `iri` shows one of its relationships already: by a line from it to the other
+   * end, or by being drawn inside the other end's placement (`showByNesting`).
+   */
+  private shownAtPlacement(shape: DjsShape, iri: string, rel: RelationshipInfo): boolean {
+    const other = rel.sourceIri === iri ? rel.targetIri : rel.sourceIri;
+    const parent = shape.parent as DjsShape | undefined;
+    if (parent?.businessObject?.kind === 'element' && parent.businessObject.iri === other) return true;
+    return this.linesOf(rel.iri).some((line) => line.source === shape || line.target === shape);
   }
 
   /**
@@ -5688,8 +5707,8 @@ export class DiagramCanvas {
       const shape = event.context?.shape;
       const ask = shape?.businessObject?.askToDraw === true;
       if (shape?.businessObject) delete shape.businessObject.askToDraw;
-      // Placed from the tree with a host to ask, at any placement: what the view does not show yet, drawn to it once
-      // asked. Otherwise its relationships are drawn with its first placement only.
+      // Placed from the tree with a host to ask, at any placement: its relationships with what the view shows, drawn to
+      // it once asked. Otherwise its relationships are drawn with its first placement only.
       const asking = ask && this.confirmDrawRelationships !== undefined;
       if (shape?.businessObject?.placeExisting && this.hasViewContext()) {
         delete shape.businessObject.placeExisting;
