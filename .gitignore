@@ -74,3 +74,5 @@ data/
 /.agents/tasks/graph-force/
 /.agents/tasks/graph-force-controls/
 /.agents/tasks/mkdocs-docs/
+
+/build/video/

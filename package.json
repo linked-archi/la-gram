@@ -33,7 +33,11 @@
     "docs:setup": "node scripts/docs/run.mjs setup",
     "docs:build": "node scripts/docs/run.mjs build",
     "docs:serve": "node scripts/docs/run.mjs serve",
-    "docs:screenshots": "node scripts/docs/screenshots.mjs"
+    "docs:screenshots": "node scripts/docs/screenshots.mjs",
+    "video:narrate": "node scripts/video/narrate.mjs",
+    "video:record": "node scripts/video/record.mjs",
+    "video:assemble": "node scripts/video/assemble.mjs",
+    "video": "npm run video:narrate && npm run video:record && npm run video:assemble"
   },
   "dependencies": {
     "@codemirror/language": "^6.10.0",
