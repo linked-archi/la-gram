@@ -2541,7 +2541,8 @@ copies node by node.
 On the canvas a placement's shape carries its node (`RdfBusinessObject.nodeIri`).
 The first placement of an element keeps the element's IRI as its id — a view
 placing each element once is drawn as before, ids and DOM included — and each
-further one takes its node's. An index kept from diagram-js's `shape.added` /
+further one takes its node's. First is as the kernel reads the view: by node IRI
+(kernel 0.1.8, DD-45), so the same placement whichever store holds the view. An index kept from diagram-js's `shape.added` /
 `shape.removed` finds an element's placements and a node's shape
 (`shapesOf`, `shapeOf`, `shapeOfNode`), so no lookup scans a view. The view is
 synced node by node; layout, nesting and deletion write the placement's node

@@ -128,7 +128,7 @@ On a real Archi model, kept outside the repository:
 
 ## Later
 
-- [ ] An ArchiMate 4.0 model exported in the exchange format, for 0.6: the six generic types (Process, Function,
+- [ ] An ArchiMate 4.0 model exported in the exchange format, for 0.7 (decision confirmed on 2026-12-05): the six generic types (Process, Function,
       Event, Service, Role, Collaboration) given a 3.x layer, the rest by name. Recorded (2026-12-01), not started;
       la-gram's Queued next has the analysis and the recommended rule.
 

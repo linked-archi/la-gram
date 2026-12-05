@@ -2328,14 +2328,16 @@ describe('an element placed more than once in a view', () => {
   };
 
   it('is drawn once a placement, each its node; a line joins the placements its link names', () => {
-    const { f, api, web, second, webNode } = twice();
+    const { f, api, web, first, second, webNode } = twice();
     const serving = f.relationships.createQualifiedRelationship({ typeIri: SERVING, sourceIri: api, targetIri: web }).iri;
     f.views.addRelationshipToView(f.viewIri, serving, undefined, { sourceNodeIri: second, targetNodeIri: webNode });
     f.canvas.syncFromStore();
     const placed = placementsOf(f, api);
     expect(placed.map((p) => p.businessObject?.nodeIri).sort()).toEqual(f.views.getNodes(f.viewIri).filter((n) => n.elementIri === api).map((n) => n.nodeIri).sort());
-    // The element's IRI keys one placement, the other its node.
-    expect(placed.map((p) => p.id).sort()).toEqual([api, second].sort());
+    // The element's IRI keys its first placement as the kernel reads the view — by node IRI (DD-45) — the other its
+    // node: which one that is depends on the nodes' random IRIs, not on the order they were added in.
+    const [, later] = [first, second].sort();
+    expect(placed.map((p) => p.id).sort()).toEqual([api, later].sort());
     expect(registryOf(f).get(serving)?.source?.businessObject?.nodeIri).toBe(second);
   });
 

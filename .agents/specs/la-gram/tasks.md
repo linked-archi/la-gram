@@ -457,6 +457,13 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
+- [ ] **la-gram 0.6.0** — planned (2026-12-05), decision confirmed on 2026-12-05: after kernel 0.1.8, before rdf2docs
+  0.2.0 and the workspace, which take its packages from npm. Done (2026-12-05): kernel `0.1.8` pinned here and as
+  both packages' peer, with the lockfile; the guide's lookup of an uploaded folder's files given the document a name
+  is in; the first placement of an element placed twice is the first by node IRI (*view-canvas.test*, the design).
+  Left: an export opened in Archi, by hand (below); `next-alpha-0.6.0` merged into `main`; the packages' first
+  release (below); then the release (`RELEASING.md` › *Each release*) and the `0.7.0-alpha`. The ArchiMate 4.0
+  export waits for 0.7.
 - [ ] **The packages' first release on npm, with la-gram 0.6.0** — recorded (2026-12-05), not started: each of
   `la-gram-canvas` and `la-gram-session` created on npm by staging the alpha's file by hand, then its trusted
   publisher set up with the environment `production`, just before the release (`RELEASING.md` › *Before the
@@ -479,7 +486,8 @@ Agreed order; relationship visuals come first.
   log.
 - [x] **A slow workbench test** — recorded (2026-11-30), done (2026-12-01): the loader test draws 500 placements
   of one concept to exercise the threshold with few validation findings (Req 11.13, *workbench.test*).
-- [ ] **A presentation switch without a copy of the metamodels** — recorded (2026-12-01), not started. A switch
+- [x] **A presentation switch without a copy of the metamodels** — recorded (2026-12-01), done (2026-12-05) by the
+  kernel's `0.1.8`, pinned: see the change log. A switch
   generates the palette again, and the kernel's palette generator reads every metamodel graph into a new store
   for it (`snapshot()`, not kept between palettes for its 100 MB): about 0.2 s on a developer's machine, and most
   of the CI time of the workbench tests that switch presentation, Node 22 collecting the copy slowly (see the
@@ -606,7 +614,8 @@ Agreed order; relationship visuals come first.
   folders and diagrams as they were (`.agents/tasks/archimate-exchange/`, *Acceptance, by hand*). The tests read every
   export back with la-gram's import, and the files validate against the Open Group's schema; no tool but la-gram has
   read one yet.
-- [ ] **An ArchiMate 4.0 model exported in the exchange format** — recorded (2026-12-01), for 0.6, not started. The
+- [ ] **An ArchiMate 4.0 model exported in the exchange format** — recorded (2026-12-01), for 0.7 (decision confirmed
+  on 2026-12-05), not started. The
   export is offered for an ArchiMate 3.2 model only (Req 13.12), and a model made in la-gram is ArchiMate 4.0 unless
   3.2 is loaded first, so a model made here, saved and opened again, cannot be exported. Of ArchiMate 4.0's 44
   element types, 38 have the format's names, and its 11 relationship types all do, with the kinds of access and the
@@ -783,6 +792,21 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-05 — Kernel 0.1.8
+
+- **The kernel `0.1.8`**, from npm, its exact version in `package.json`, as both packages' peer and in the lockfile
+  (`sha512-0rNwdCEX…`). *kernel-package.test*
+- **A presentation switch reads the metamodels once** (the kernel's KD-34): the palette reads the copy of the
+  metamodel graphs the store keeps until one of them is written to, where each switch copied them all again,
+  about 0.4 s of a palette's 0.56 s on ArchiSurance's metamodels.
+- **An element placed twice keeps its IRI on the placement first by node IRI** (the kernel reads a view in IRI
+  order, linked-archi-meta's DD-45), whichever store holds the view; the test expected the placement added first
+  and failed about half the time on `0.1.8`. Design, *An element placed more than once*. *view-canvas.test*
+- **An uploaded file found by the document its name is in** (Req 3.15; the kernel's KReq 3.6): a manifest naming a
+  part by an individual in it — `arch:presentationContextScheme acme:AcmeContexts` — finds the file that names
+  that scheme, under `https://meta.linked.archi/` too, where only what a file says it is counts. The guide's
+  *Metamodels* lists the lookup's four levels.
 
 ### 2026-12-05 — The packages for other apps, released with la-gram on npm
 
