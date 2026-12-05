@@ -23,7 +23,7 @@ it('passes the installed kernel conformance fixture through the modeller', async
       };
     });
   } finally {
-    app.validation.dispose();
+    app.validation?.dispose();
     app.components.store.dispose?.();
   }
 }, 30_000);
@@ -38,5 +38,5 @@ it('opens canonical interchange RDF unchanged and retains view identity on a mod
     expect(app.components.viewManager.getViews()).toEqual(views);
     const result=app.saveModel('trig').text;
     expect(result).toContain('Modeller addition');expect(result).toContain('https://app.linked.archi/la-gram/');
-  }finally{app.validation.dispose();app.components.store.dispose?.();}
+  }finally{app.validation?.dispose();app.components.store.dispose?.();}
 },30000);

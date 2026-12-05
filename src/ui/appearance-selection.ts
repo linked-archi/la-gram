@@ -6,7 +6,15 @@
  * fields every one of them has, and a change applies to them all.
  */
 
-import { APPEARANCE_KEYS, lookOf, type Appearance, type AppearanceKey, type FigureMode, type ImagePosition } from '@linked.archi/kernel/model-manager/appearance.js';
+import {
+  APPEARANCE_KEYS,
+  STYLE_KEYS,
+  lookOf,
+  type Appearance,
+  type AppearanceKey,
+  type FigureMode,
+  type ImagePosition,
+} from '@linked.archi/kernel/model-manager/appearance.js';
 import type { FigureKind } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { FIGURE_DEFAULT_COLOURS } from './figure-bar.js';
 import { NOTATION_DEFAULTS } from './canvas/notation-shapes.js';
@@ -138,8 +146,45 @@ export interface FigureChoices {
   lineColor: string;
 }
 
+/** A named style the Style row offers (core-vis 0.11): a style set's, or an element's own look. */
+export interface StyleOption {
+  iri: string;
+  name: string;
+  /** What it is for (`skos:definition`). */
+  definition?: string;
+  /** Its look for every presentation. */
+  look: Appearance;
+  /** Its looks for each presentation it looks otherwise in, by the presentation's IRI. */
+  contextLooks?: Record<string, Appearance>;
+}
+
+/**
+ * The Appearance tab's Style row (core-vis 0.11): what the first one's style, in the scope edited, is based on; what
+ * the selected may be based on — the model's style sets, and the element's own look where they all draw one — and
+ * the look a named style is made of or updated from. The canvas says what is drawn; the host adds what the model has.
+ */
+export interface StyleChoices {
+  /** The style the first one's style is based on, by IRI; none when it is based on none. */
+  basedOn?: string;
+  /** Whether the others' styles are based on another, or on none. */
+  mixed?: boolean;
+  /** The concept every one selected draws, where they draw one: an element, a relationship, a view. */
+  concept?: string;
+  /** The look shown in the scope edited, of the tab's fields: its own values over the style they are based on. */
+  look: Appearance;
+  /** The model's style sets, by name, each with its styles by name. */
+  sets?: Array<{ iri: string; name: string; styles: StyleOption[] }>;
+  /** The concept drawn — its name, and its own look for every presentation where it has one: its saved look. */
+  own?: { name: string; saved?: StyleOption };
+  /** The name of the style based on, where it is the model's; and how many diagram elements are based on it. */
+  basedOnName?: string;
+  uses?: number;
+}
+
 export interface AppearanceSelection {
   targets: AppearanceTarget[];
+  /** The Style row's: what the selection is based on, and may be (core-vis 0.11). */
+  style?: StyleChoices;
   /** The Figure tab's choices, for elements with a glyph. */
   figure?: FigureChoices;
   /** The Image tab's, for elements and figures. */
@@ -222,9 +267,9 @@ export function lineDefaults(notation: object | undefined): Appearance {
   return { ...BASE, labelAnchor: 'middle', ...said, lineColor: colour, fontColor: said.fontColor ?? colour };
 }
 
-/** The look a figure's info carries. */
+/** The look a figure's info carries — and the style it is based on (core-vis 0.11). */
 export function appearanceOfFigure(figure: Appearance): Appearance {
   const own: Record<string, unknown> = {};
-  for (const key of APPEARANCE_KEYS) if (figure[key] !== undefined) own[key] = figure[key];
+  for (const key of STYLE_KEYS) if (figure[key] !== undefined) own[key] = figure[key];
   return own as Appearance;
 }

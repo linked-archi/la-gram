@@ -1,12 +1,16 @@
 # la-gram's workflow: its tests, builds and releases, and la-gram-git's (.agents/tasks/pull-deploy/,
 # .agents/tasks/github-move/). The one place either is built for release.
 #
-#   pull request, main        the tests, la-gram-git's package, the web app and its documentation
+#   pull request, main        the tests, la-gram-git's package, la-gram's two packages for other apps, the
+#                             web app and its documentation
 #   main                      and, while package.json says a pre-release (0.4.0-alpha), the alpha: the
 #                             rolling pre-release la-gram-alpha, replaced on each push
 #   tag la-gram-v0.4.0        the desktop apps, and the GitHub Release "la-gram 0.4.0" with them, the web
-#                             app as one file (la-gram-web-0.4.0.tar.gz) and their SHA-256 sums
-#   tag la-gram-v0.4.0-rc.1   the same, as a pre-release, which app.linked.archi never installs
+#                             app as one file (la-gram-web-0.4.0.tar.gz) and their SHA-256 sums; and, staged
+#                             on npm with la-gram's version, its packages for other apps:
+#                             @linked.archi/la-gram-canvas@0.4.0 and @linked.archi/la-gram-session@0.4.0
+#   tag la-gram-v0.4.0-rc.1   the same, as a pre-release, which app.linked.archi never installs; the
+#                             packages under npm's dist-tag next
 #   tag la-gram-git-v0.1.0    la-gram-git, from the one file `npm pack` made: npm
 #                             @linked.archi/la-gram-git@0.1.0 (dist-tag latest), and the image
 #                             ghcr.io/linked-archi/la-gram-git:0.1.0, :0 and :latest, for linux/amd64 and
@@ -166,6 +170,50 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # la-gram's two packages for other apps, as npm will have them (Req 15.19, 25, 26): @linked.archi/la-gram-canvas,
+  # which draws a saved diagram in a host's page, and @linked.archi/la-gram-session, the workbench a host opens
+  # on its draft. Built with la-gram's version, which webpack.config.js writes into each manifest; packed; and
+  # installed into an empty project beside the kernel la-gram pins, from npm, as a host installs them: npm
+  # refuses a peer they name that the kernel is not. On la-gram's tag, the two files embedded-npm stages. Not on
+  # la-gram-git's tag.
+  embedded:
+    needs: version
+    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline
+      - run: npm run build:canvas && npm run build:session
+      - run: |
+          mkdir -p dist/npm
+          npm pack ./dist/canvas ./dist/session --pack-destination dist/npm
+          KERNEL="$(node -p 'require("./package.json").dependencies["@linked.archi/kernel"]')"
+          HOST="$RUNNER_TEMP/host"
+          mkdir -p "$HOST" && cd "$HOST" && npm init --yes > /dev/null
+          npm install --save-exact "@linked.archi/kernel@$KERNEL" \
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-canvas-$VERSION.tgz" \
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-session-$VERSION.tgz"
+          for NAME in la-gram-canvas la-gram-session; do
+            test "$(node -p "require('./node_modules/@linked.archi/$NAME/package.json').version")" = "$VERSION"
+            test -f "node_modules/@linked.archi/$NAME/LICENSE" && test -f "node_modules/@linked.archi/$NAME/NOTICE"
+          done
+          test -f node_modules/@linked.archi/la-gram-canvas/index.js
+          test -f node_modules/@linked.archi/la-gram-session/site/index.html
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: embedded
+          path: dist/npm/linked.archi-la-gram-*.tgz
+          retention-days: 7
+          if-no-files-found: error
+
   # The web app, as app.linked.archi/la-gram/ serves it. On a push to main, built for the alpha's
   # channel, which keeps its browser storage apart from the release's (src/storage-scope.ts).
   # webpack.config.js names the commit on the version's page from GitHub's GITHUB_SHA: the commit on a
@@ -302,9 +350,10 @@ jobs:
   # one file, their sums, and the build record of each. In the environment production, whose deployment
   # rule admits la-gram-v* tags only and whose required reviewer approves the release before it is
   # published: publishing is deploying, as app.linked.archi installs the latest release by itself.
-  # A pre-release (-rc.1) is published as one, which the server never installs.
+  # A pre-release (-rc.1) is published as one, which the server never installs. After embedded too: la-gram is
+  # not released without its packages for other apps.
   release:
-    needs: [version, test, web, docs, desktop]
+    needs: [version, test, web, docs, desktop, embedded]
     if: needs.version.outputs.kind == 'release' || needs.version.outputs.kind == 'prerelease'
     runs-on: ubuntu-latest
     environment:
@@ -361,6 +410,43 @@ jobs:
 
           Each file's build record: `gh attestation verify <file> --repo linked-archi/la-gram`.
           NOTES
+
+  # la-gram's two packages on npm, on la-gram's tag, with its version (Req 15.19, key design decision 90): staged
+  # from the two files the embedded job packed, as job npm stages la-gram-git. npm's trusted publishing takes
+  # the run's OIDC token for this repository, this workflow and the environment production, needs no secret,
+  # and keeps provenance with each package; each version is public once a maintainer approves it on npm, with
+  # two-factor authentication. In the environment production, after the same jobs as release: both wait at
+  # once, and one review in GitHub admits both. Each package exists on npm before its first release here,
+  # staged once by hand (RELEASING.md), so this job holds no token. A pre-release (0.6.0-rc.1) goes under the
+  # dist-tag next. Never for the alpha.
+  embedded-npm:
+    needs: [version, test, web, docs, desktop, embedded]
+    if: needs.version.outputs.kind == 'release' || needs.version.outputs.kind == 'prerelease'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://www.npmjs.com/package/@linked.archi/la-gram-session/v/${{ needs.version.outputs.version }}
+    concurrency:
+      group: la-gram-embedded-npm
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm takes, and signs the provenance with
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: embedded
+      - run: npm install --global npm@11 # staging needs npm 11.15.0 or later
+      - run: |
+          case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
+          for NAME in la-gram-canvas la-gram-session; do
+            npm stage publish "./linked.archi-$NAME-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
+          done
 
   # The alpha, on a push to main while package.json says a pre-release: the web app with its
   # documentation as the rolling pre-release la-gram-alpha, made again on each push, which

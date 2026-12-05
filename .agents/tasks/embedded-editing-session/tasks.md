@@ -38,4 +38,4 @@
 | `.agents/specs/la-gram/design.md` | Describe same-origin workbench reuse as DD-56. |
 | `.agents/specs/la-gram/tasks.md` | Link the L02 evidence from the la-gram spec and change log. |
 | `README.md` | Describe how the workspace uses the workbench package. |
-| `docs-site/developing/building.md` | Document the package build, packing and host use. |
+| [Building the session package](../../../DEVELOPING.md#npm-run-buildsession) | Document the package build, packing and host use. |

@@ -35,8 +35,8 @@ Each links to its page in the documentation.
   finding. [Model tree and folders](https://app.linked.archi/la-gram/docs/guide/model-tree/)
 - **Properties** — what a type's vocabularies and shapes declare, custom properties, values proposed from
   the model. [Properties](https://app.linked.archi/la-gram/docs/guide/properties/)
-- **Appearance per placement and per audience** — colours, fonts, figures, labels and pictures; names and
-  pictures for each presentation context. [Appearance, labels and pictures](https://app.linked.archi/la-gram/docs/guide/appearance/)
+- **Appearance per placement and per audience** — colours, fonts, figures, labels and pictures; styles to
+  share, an element's own look; names, pictures and looks for each presentation context. [Appearance, labels and pictures](https://app.linked.archi/la-gram/docs/guide/appearance/)
 - **Queries and questions** — SPARQL with results drawn as a view, the metamodels' model questions, the
   relationship graph. [SPARQL and model questions](https://app.linked.archi/la-gram/docs/guide/sparql/),
   [Relationship graph](https://app.linked.archi/la-gram/docs/guide/graph/)
@@ -103,7 +103,7 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 |---|---|
 | `src/` | the app: `app.ts` puts it together, `ui/` the workbench, `git/` Git storage, `cli/` la-gram-git |
 | `server/` | the collaboration server |
-| `packages/` | `la-gram-git`, and the embedded preview and editing session other apps build on (`la-gram-canvas`, `la-gram-session`) |
+| `packages/` | `la-gram-git`, and the embedded preview and editing session other apps build on (`la-gram-canvas`, `la-gram-session`, on npm with each la-gram release, under its version) |
 | `ci/` | la-gram-git's CI templates for GitHub Actions and GitLab CI |
 | `docs-site/` | the documentation site's source (MkDocs) |
 | `tests/browser/` | the browser suite (Playwright) |

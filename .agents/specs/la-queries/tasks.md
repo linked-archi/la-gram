@@ -1,6 +1,9 @@
 # Tasks — Questions
 
-See [requirements.md](requirements.md) and [design.md](design.md).
+See [requirements.md](requirements.md) and [design.md](design.md). The dated sections record the
+original implementation. The question engine, bundled sets and query benchmarks now belong to
+`@linked.archi/kernel`. The app-dependent checks are in
+[`src/__tests__/kernel/questions.test.ts`](../../../src/__tests__/kernel/questions.test.ts).
 
 ## 1. Core vocabulary (meta) — done 2026-10-27
 

@@ -95,6 +95,10 @@ pasted, is looked for in the whole IRI. A type or a folder whose own name holds 
 is in it. *Nothing matches.* says when nothing does. ++ctrl+f++ (++cmd+f++ on a Mac) in the tree puts the
 cursor in it, and the diagram's [search](canvas.md#search) sets it with *N more in other views*.
 
+The tree narrows once you stop typing for 0.3 seconds, so that a large model's tree is not filtered and
+drawn again for every letter. ++enter++ narrows it at once, and emptying the box — or its × — shows the
+whole tree at once.
+
 1. Type "pay" in *Filter by name, type or IRI…*. Under *Elements*, the tree shows "Payments" and "Card
    payment" only.
 2. Type "service pay": "Card payment" alone, the one service.
@@ -182,7 +186,7 @@ Right-click a row for its menu.
 | a folder | of views: *New diagram view*, *New catalog view*, *New matrix view*; of elements: *New element…*; then *New folder…*, *Rename…*, *Move to folder…*, *Delete folder (keeps its contents)* |
 | an element type, under *Elements* | *New ‹type›…*: *New Business Actor…* on **Business Actor** |
 | a view | *Open*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Select on canvas* (when the open diagram references it), *Reference in the open view* (while another view, a diagram, is open), *Rename…*, *Set viewpoint…*, *Duplicate*, *Move to folder…*, *Delete view (keeps its elements)* |
-| an element | *Select on canvas* (when the open view shows it) or *Add to current view*, *Rename…*, *Copy*, *Move to folder…*, *Delete from model…* |
+| an element | *Select on canvas* (when the open view shows it) or *Add to current view*, *Rename…*, *Copy*, *Duplicate*, *Move to folder…*, *Delete from model…* |
 | a relationship | *Select on canvas* or *Add to current view*, *Confirm — state it in the model* (a potential derivation), *Show source*, *Show target*, *Rename…*, *Copy*, *Move to folder…*, *Delete from model…* |
 | one of several selected, in the tree or on the canvas | *Copy 2 elements* (or relationships), and *Move 2 elements to folder…* when the model has folders |
 
@@ -190,12 +194,30 @@ Right-click a row for its menu.
 relationships between them — and la-gram says *Copied 2 elements: paste into a diagram to place them.*;
 ++ctrl+c++ (++cmd+c++) does the same for the rows selected. A derived relationship the model does not state
 is not copied. See [Copy and paste](canvas.md#copy-and-paste). *Move to folder…* is offered once the model has a folder. *Add to current view* places the element on the
-open diagram; a relationship, when both its ends are there. *Reference in the open view* makes a [view
-reference](canvas.md#view-references) to the view in the middle of the open diagram.
+open diagram — asking first whether to draw its relationships with what the diagram shows ([Its
+relationships](canvas.md#draw-relationships)) — and a relationship, when both its ends are there.
+*Reference in the open view* makes a [view reference](canvas.md#view-references) to the view in the
+middle of the open diagram. *Duplicate*: [below](#duplicate).
 
 1. Open "Who is who", then right-click "Gift wrapping" under *Elements*.
 2. Choose *Add to current view*: la-gram says *Open a diagram view to place it in.*, as a catalog is not
    one. Open the diagram and choose *Select on canvas* instead.
+
+### Duplicate {#duplicate}
+
+*Duplicate* makes another of a view or an element, named as it is with *(copy)* after it, in the
+[folder](#folders) it is in — in none when it is in none.
+
+| On | The copy |
+|---|---|
+| a view | draws everything the view draws, the same elements and relationships; it is opened and shown in the tree, as [Duplicate view](models-and-views.md#duplicate-view) |
+| an element | is another element of the same type, with what the element says of itself: its definition, its properties and custom properties, its names and pictures for each presentation, each name with *(copy)* after it. Not its relationships, the views it is in, who made or changed it and when, or an identifier a source gave it (`dcterms:identifier`, `schema:identifier`, `owl:sameAs`). It is in no view: selected in the tree, and shown in the Properties tab, to be dragged onto a diagram. One step to undo |
+
+1. Select "Web shop", and add *Owner* "Shop team" with [*+ Add property*](properties.md#properties-tab).
+2. Right-click "Web shop" under *Elements*, and choose *Duplicate*: "Web shop (copy)" is selected, with
+   *Owner* "Shop team" in its Properties tab, and its row has no dot: it is in no view.
+3. Drag it onto the diagram: la-gram asks nothing, as the copy has no relationships.
+4. Press ++ctrl+z++ (++cmd+z++) twice: the placement, then the copy, are gone.
 
 ## Folders {#folders}
 

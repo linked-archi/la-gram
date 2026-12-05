@@ -1,31 +1,34 @@
 ---
 title: Settings
-description: la-gram's personal settings, under File › Settings… — the metamodels the menu offers, the advice validation leaves out, the name recorded with your edits, the modules, and Git storage.
+description: la-gram's settings, under File › Settings… — the metamodels the menu offers, the advice validation leaves out, the name recorded with your edits, the open model's styles, the modules, and Git storage.
 ---
 # Settings
 
-*File › Settings…* holds what you set for yourself, kept on this machine. What the installation sets,
-in its [deployment configuration file](../reference/configuration.md), is shown and not offered for
-change.
+*File › Settings…* holds what you set for yourself, kept on this machine — and the open model's
+[styles](#styles-tab), which are the model's. What the installation sets, in its
+[deployment configuration file](../reference/configuration.md), is shown and not offered for change.
 
 ## The dialog {#the-dialog}
 
-*File › Settings…* (*modules, defaults*) opens *Settings*: *Kept on this machine, and applied at once.
-What the deployment sets is shown, not offered for change.* It has a tab for each part:
+*File › Settings…* (*modules, defaults*) opens *Settings*: *Kept on this machine, and applied at once —
+but for Styles, which are the open model’s, saved with it. What the deployment sets is shown, not offered
+for change.* It has a tab for each part:
 
 | Tab | Shown |
 |---|---|
 | *Metamodels* | always |
 | *Validation* | always |
 | *You* | always |
+| *Styles* | always |
 | *Git storage* | while Git storage is on |
 | *Modules* | when there is a module to switch |
 
 *Apply* applies every tab at once; *Cancel*, or ++esc++, changes nothing. ++up++ and ++down++ move
 through the tabs. A field with a problem opens its tab, marked, and *Apply* waits until it is put right.
-*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab, and the Validation tab's
-*Advice…* and *… shapes switched off* at its *Validation* tab. The settings are kept in
-this browser's `localStorage` (in the desktop app, on the computer), not in the model.
+*Metamodels › Choose which to show…* opens the dialog at its *Metamodels* tab, the Validation tab's
+*Advice…* and *… shapes switched off* at its *Validation* tab, and the Appearance tab's
+*Manage styles…* at its *Styles* tab. The settings are kept in this browser's `localStorage` (in the
+desktop app, on the computer), not in the model; the styles are kept in the model.
 
 1. Choose *File › Settings…*.
 2. Click *Git storage*, change a field, and choose *Apply*.
@@ -49,9 +52,22 @@ installation's choice, and one the catalogue gains later is hidden until you tic
 
 ## Validation tab {#validation-tab}
 
-*The advice validation gives — the shapes that report Warnings or Infos — by document.* The tab lists each
-loaded shapes document that gives advice, by its title, with *All* and *None*, and under it its shapes, one
-to a row:
+*How large a model is validated by itself, and the advice validation gives — the shapes that report
+Warnings or Infos — by document.*
+
+*Validate by itself, models up to*: a larger model, when it opens or grows past it, is
+[not validated](validation.md#size-limit) until you choose *Validate anyway* in the Validation tab.
+
+| Value | A model is validated by itself |
+|---|---|
+| 100,000 triples | up to 100 000 triples |
+| **200,000 triples** | up to 200 000 triples (the default) |
+| 500,000 triples | up to 500 000 triples |
+| 1,000,000 triples | up to a million triples |
+| any size | whatever its size |
+
+Under it, the tab lists each loaded shapes document that gives advice, by its title, with *All* and
+*None*, and under it its shapes, one to a row:
 
 | In a row | Shows |
 |---|---|
@@ -99,6 +115,44 @@ refused: *The email address is not one.*
 2. Type `Ada Lovelace` in *Name*, and choose *Apply*.
 3. Rename an element: its *Last changed* says *by Ada Lovelace*.
 
+## Styles tab {#styles-tab}
+
+*The open model’s styles, saved with it for everyone who opens it — not on this machine. A style has a look
+for every presentation and, where an audience sees it otherwise, one for that presentation: click a look to
+change it. Applied as one step, to undo.* The [Appearance tab](appearance.md#styles) gives a style to what is
+selected; this tab changes the styles themselves. Its *Manage styles…* opens it, at the style the selected are
+based on.
+
+Each style set is a section: its name, which you can type over, and *Delete set*. Under it, a grid:
+
+| In the grid | Shows | Does |
+|---|---|---|
+| a row | a style: its name, which you can type over, and × | × deletes the style |
+| *Every presentation* | the style's look for everyone, as a small preview | click it to change that look |
+| a column for each presentation, such as *Executive / C-Level* | the style's look for that audience; **faded** while it has none, drawn as for every presentation | click it to give it a look of its own there |
+
+The look clicked opens under the grid, *‹style›, for ‹presentation›*, with the
+[Appearance tab's fields](appearance.md#appearance-tab). What a look for a presentation does not set is the
+style's look for every presentation; *Same as every presentation* takes it away. *+ New style* adds a style to
+the set, and *+ New style set* a set with one style; a new model has none until you add one, or save a look
+with *Save as style…*.
+
+*Apply* writes every change at once, as one step you can undo. Everything given a style is drawn as it now is,
+in every view. A style deleted, or a set, leaves its look with what was given it, in every presentation, as
+its own; a set left without a style goes. A style or a set without a name is refused: *Every style set and
+every style needs a name.*
+
+<figure markdown="span">
+  ![The Styles tab of Settings: the set Standard styles, its style Strategic in orange for every presentation, faded for most presentations and red for Executive / C-Level, which is open under the grid with its fields: Fill colour #d93025, Line colour, Line width, Icon colour, Text alignment and Font.](../assets/screenshots/guide/settings/styles-tab.png)
+  <figcaption>The Styles tab, a look for executives open.</figcaption>
+</figure>
+
+1. Select "Web shop", set its *Fill colour* to orange, and choose *Save as style…*: name it "Strategic".
+2. Choose *Manage styles…*: *Settings* opens at *Styles*, with *Strategic, for every presentation* open.
+3. Click the *Executive / C-Level* cell of "Strategic", set *Fill colour* to red, and choose *Apply*.
+4. In the toolbar's *Presentation*, choose **Executive / C-Level**: "Web shop" is drawn red; for every other
+   presentation, orange.
+
 ## Modules tab {#modules-tab}
 
 *Parts of la-gram that can be switched off. Off, a module shows nothing, loads nothing and talks to no
@@ -108,10 +162,11 @@ one.* Each module has its checkbox:
 |---|---|---|
 | *Git storage — open a model from a GitHub or GitLab repository, and save it there as a commit* | **on**, or what the deployment says | switches Git storage on or off, at once and at the next start |
 | *Suggested properties — “Suggested for ‹type›” under the Properties tab: what the type declares and what others of its type have, not filled in yet* | **off**, or what the deployment says | shows or hides [*Suggested for ‹type›*](properties.md#suggested); off, nothing is suggested when a concept is selected |
+| *Validation — the model checked against its metamodels’ shapes as it changes; off, a large model opens without the memory and the time that takes* | **on**, or what the deployment says | validates the model, or [not at all](validation.md#switching-validation-off): off, the Validation tab says so and finds nothing |
 
 A deployment can set a module `on` or `off` (until you switch it here) or `unavailable` (not offered).
-`?git=off` or `?suggestions=off` in the address switches that module off for the session only, and a build can
-leave Git storage out.
+`?git=off`, `?suggestions=off` or `?validation=off` in the address switches that module off for the session only,
+and a build can leave Git storage out.
 
 1. Choose *File › Settings…*, and *Modules*.
 2. Untick the Git storage box, and choose *Apply*. la-gram says "Git storage is off.", and the *File*

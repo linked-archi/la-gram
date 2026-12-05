@@ -18,8 +18,9 @@
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest';
 import { DataFactory } from 'n3';
-import type { NamedNode } from '@rdfjs/types';
+import type { NamedNode, Quad } from '@rdfjs/types';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
+import { namedStyleChange, newNamedStyleChange, newStyleSetChange } from '@linked.archi/kernel/model-manager/style-sets.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamodel-loader.js';
@@ -34,6 +35,9 @@ import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER } from '../diagram-canvas.js';
 import { MOVE_LINK_LABEL_COMMAND } from '../rdf-link-label.js';
+import { relationshipEntryId } from '../rdf-replace-menu-provider.js';
+import { reuseTypeEntryId } from '../reuse-relationship.js';
+import { PAIR_CONNECT_MENU_ID } from '../rdf-pair-connect-menu-provider.js';
 import { buildClassClosure } from '../relationship-resolution.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
@@ -270,6 +274,184 @@ describe('the canvas in view mode', () => {
     expect(f.views.getNode(f.viewIri, b)).toBeUndefined();
     expect(f.views.getLinks(f.viewIri)).toEqual([]);
     expect(f.store.getQuads(nn(rel.iri)).length).toBeGreaterThan(0);
+  });
+
+  describe('placed from the model tree, its relationships drawn once asked (Req 10.28)', () => {
+    /** A, B placed; C in the model, served by A, serving B, and a note's association to that serving. */
+    const scene = (answer: boolean) => {
+      const ask = vi.fn(async () => answer);
+      const f = mount({ confirmDrawRelationships: ask });
+      const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+      const b = f.createOnCanvas(COMPONENT, 'B', { x: 100, y: 300 });
+      const c = f.elements.createElement(COMPONENT, f.modelIri, { label: 'C' }).value;
+      const served = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: c });
+      const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: c, targetIri: b });
+      // Ending on a relationship drawn with it: drawn after it.
+      const onServing = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri: a, targetIri: served.iri });
+      // Its other end in no view: nothing to draw.
+      const lonely = f.elements.createElement(COMPONENT, f.modelIri, { label: 'Lonely' }).value;
+      f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: c, targetIri: lonely });
+      const links = () => f.views.getLinks(f.viewIri).map((l) => l.relationshipIri).sort();
+      return { f, ask, a, b, c, rels: [served.iri, serving.iri, onServing.iri], links };
+    };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it('asks once it is placed, with what would be drawn, and draws all of it in the placement’s undo step', async () => {
+      const { f, ask, c, rels, links } = scene(true);
+      expect(f.canvas.placeExisting(c, { x: 400, y: 200 }, { askToDraw: true })).toBe(true);
+      // Placed, nothing drawn yet: asked first.
+      expect(f.views.getNode(f.viewIri, c)).toBeDefined();
+      expect(links()).toEqual([]);
+      await settle();
+      expect(ask).toHaveBeenCalledTimes(1);
+      const [question] = ask.mock.calls[0] as unknown as [{ iri: string; relationships: Array<{ iri: string }> }];
+      expect(question.iri).toBe(c);
+      // Its own first, then the one ending on one of them.
+      const asked = question.relationships.map((r) => r.iri);
+      expect([...asked].sort()).toEqual([...rels].sort());
+      expect(asked.at(-1)).toBe(rels[2]);
+      expect(links()).toEqual([...rels].sort());
+      // One undo takes the placement and its lines back; one redo brings them all again.
+      f.commandStack.undo();
+      expect(f.views.getNode(f.viewIri, c)).toBeUndefined();
+      expect(links()).toEqual([]);
+      f.commandStack.redo();
+      expect(f.views.getNode(f.viewIri, c)).toBeDefined();
+      expect(links()).toEqual([...rels].sort());
+      // Not asked again on redo.
+      expect(ask).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws none when told so, and leaves the placement as one step', async () => {
+      const { f, ask, c, links } = scene(false);
+      f.canvas.placeExisting(c, { x: 400, y: 200 }, { askToDraw: true });
+      await settle();
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(links()).toEqual([]);
+      f.commandStack.undo();
+      expect(f.views.getNode(f.viewIri, c)).toBeUndefined();
+    });
+
+    it('asks nothing with nothing to draw, or when not placed from the tree', async () => {
+      const { f, ask, c, rels, links } = scene(true);
+      const alone = f.elements.createElement(COMPONENT, f.modelIri, { label: 'Alone' }).value;
+      f.canvas.placeExisting(alone, { x: 600, y: 200 }, { askToDraw: true });
+      await settle();
+      expect(ask).not.toHaveBeenCalled();
+      expect(f.views.getNode(f.viewIri, alone)).toBeDefined();
+      // Placed by the canvas itself — the + menu's Existing relationships — drawn at once.
+      f.canvas.placeExisting(c, { x: 400, y: 200 });
+      expect(links()).toEqual([...rels].sort());
+      await settle();
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('draws nothing when the view changed while asking', async () => {
+      let answer: (yes: boolean) => void = () => undefined;
+      const ask = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+      const f = mount({ confirmDrawRelationships: ask });
+      const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+      const c = f.elements.createElement(COMPONENT, f.modelIri, { label: 'C' }).value;
+      f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: c });
+      f.canvas.placeExisting(c, { x: 400, y: 200 }, { askToDraw: true });
+      await settle();
+      expect(ask).toHaveBeenCalledTimes(1);
+      const other = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+      f.canvas.showView(other);
+      answer(true);
+      await settle();
+      expect(f.views.getLinks(f.viewIri)).toEqual([]);
+      expect(f.views.getLinks(other)).toEqual([]);
+    });
+
+    /** An element's row dragged from the model tree and let go on the diagram at `at`, as the tree hands it over. */
+    const dragFromTree = (f: ReturnType<typeof mount>, iri: string, at: { x: number; y: number }) => {
+      const event = (x: number, y: number, type = 'mousemove') =>
+        f.service<{ createEvent(data: Record<string, unknown>): unknown }>('eventBus').createEvent({
+          type,
+          target: f.container,
+          clientX: x,
+          clientY: y,
+          offsetX: x,
+          offsetY: y,
+          button: 0,
+        });
+      const dragging = f.service<{ setOptions(o: unknown): void; move(e: unknown): void; hover(e: unknown): void; end(): void }>('dragging');
+      const root = f.service<{ getRootElement(): unknown }>('canvas').getRootElement();
+      const registry = f.service<{ getGraphics(e: unknown): unknown }>('elementRegistry');
+      dragging.setOptions({ manual: true });
+      f.canvas.startPlaceExisting(iri, event(5, 5, 'mousedown'), { askToDraw: true });
+      dragging.move(event(at.x - 10, at.y - 10));
+      dragging.hover({ element: root, gfx: registry.getGraphics(root) });
+      dragging.move(event(at.x, at.y));
+      dragging.end();
+    };
+
+    it('placed again, asks about every relationship with what the view shows, drawn or not — drawn to the new placement, in its step', async () => {
+      const ask = vi.fn(async () => true);
+      const f = mount({ confirmDrawRelationships: ask });
+      const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+      const b = f.createOnCanvas(COMPONENT, 'B', { x: 100, y: 300 });
+      // A serves B, drawn; A flows to B, which the view does not draw.
+      const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: b }).iri;
+      expect(f.canvas.drawExistingRelationship(serving)).toBe(true);
+      const flow = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Flow`, sourceIri: a, targetIri: b }).iri;
+      const placementsOfA = () => f.views.getNodes(f.viewIri).filter((n) => n.elementIri === a);
+
+      dragFromTree(f, a, { x: 500, y: 200 });
+      expect(placementsOfA()).toHaveLength(2);
+      await settle();
+      expect(ask).toHaveBeenCalledTimes(1);
+      const [question] = ask.mock.calls[0] as unknown as [{ iri: string; again?: boolean; relationships: Array<{ iri: string }> }];
+      expect(question.iri).toBe(a);
+      expect(question.again).toBe(true);
+      expect(question.relationships.map((r) => r.iri).sort()).toEqual([flow, serving].sort());
+      // Both from the one just placed; the Serving drawn where it was as well.
+      const second = placementsOfA().find((n) => n.bounds.x > 300)!;
+      const linksOf = (rel: string) => f.views.getLinks(f.viewIri).filter((l) => l.relationshipIri === rel);
+      expect(linksOf(flow).map((l) => l.sourceNodeIri)).toEqual([second.nodeIri]);
+      expect(linksOf(serving)).toHaveLength(2);
+      expect(linksOf(serving).map((l) => l.sourceNodeIri)).toContain(second.nodeIri);
+      // One undo takes the placement and its lines back.
+      f.commandStack.undo();
+      expect(placementsOfA()).toHaveLength(1);
+      expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving]);
+    });
+
+    it('placed again with everything drawn, asks still — and draws it once more, to the new placement', async () => {
+      const ask = vi.fn(async () => true);
+      const f = mount({ confirmDrawRelationships: ask });
+      const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+      const b = f.createOnCanvas(COMPONENT, 'B', { x: 100, y: 300 });
+      const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: b }).iri;
+      f.canvas.drawExistingRelationship(serving);
+      dragFromTree(f, a, { x: 500, y: 200 });
+      await settle();
+      expect(ask).toHaveBeenCalledTimes(1);
+      const [question] = ask.mock.calls[0] as unknown as [{ again?: boolean; relationships: Array<{ iri: string }> }];
+      expect(question.again).toBe(true);
+      expect(question.relationships.map((r) => r.iri)).toEqual([serving]);
+      const placements = f.views.getNodes(f.viewIri).filter((n) => n.elementIri === a);
+      expect(placements).toHaveLength(2);
+      const second = placements.find((n) => n.bounds.x > 300)!;
+      const links = f.views.getLinks(f.viewIri).filter((l) => l.relationshipIri === serving);
+      expect(links).toHaveLength(2);
+      expect(links.map((l) => l.sourceNodeIri)).toContain(second.nodeIri);
+    });
+
+    it('placed again and answered no, the new placement has no lines', async () => {
+      const ask = vi.fn(async () => false);
+      const f = mount({ confirmDrawRelationships: ask });
+      const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+      const b = f.createOnCanvas(COMPONENT, 'B', { x: 100, y: 300 });
+      const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: b }).iri;
+      f.canvas.drawExistingRelationship(serving);
+      dragFromTree(f, a, { x: 500, y: 200 });
+      await settle();
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(f.views.getNodes(f.viewIri).filter((n) => n.elementIri === a)).toHaveLength(2);
+      expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving]);
+    });
   });
 
   it('draws an existing relationship into the view when both ends are placed, undoably', () => {
@@ -1169,6 +1351,208 @@ describe('drawing a relationship the model already has', () => {
     expect(draw(f, api, web)).toBeDefined();
     expect(f.canvas.reuseMenuProvider.pending).toBeUndefined();
   });
+
+  describe('drawn with no type chosen — the pad’s Connect — between two the model relates (Req 4.20)', () => {
+    /** A connect drag from the pad's arrow, as a person draws one: no type chosen. */
+    const connect = (f: ReturnType<typeof mount>, from: string, to: string) => {
+      const dragging = f.service<{ setOptions(o: unknown): void; move(e: unknown): void; hover(e: unknown): void; end(): void }>('dragging');
+      const registry = f.service<{ get(id: string): unknown; getGraphics(e: unknown): unknown }>('elementRegistry');
+      const at = (x: number, y: number, type = 'mousemove') =>
+        f.service<{ createEvent(data: Record<string, unknown>): unknown }>('eventBus').createEvent({
+          type,
+          target: f.container,
+          clientX: x,
+          clientY: y,
+          offsetX: x,
+          offsetY: y,
+          button: 0,
+        });
+      dragging.setOptions({ manual: true });
+      f.canvas.startConnect(from, at(160, 127, 'dragstart'), false);
+      dragging.move(at(540, 120));
+      dragging.hover({ element: registry.get(to), gfx: registry.getGraphics(registry.get(to)) });
+      dragging.move(at(560, 127));
+      dragging.end();
+    };
+    type MenuEntries = Record<string, { label: string; description: string; className: string; group?: { id: string; name: string }; action(): void }>;
+    const menu = (f: ReturnType<typeof mount>) => f.canvas.reuseMenuProvider.getPopupMenuEntries(undefined) as unknown as MenuEntries;
+    const lines = (f: ReturnType<typeof mount>) => [...f.canvas.getRelationships().values()];
+
+    it('asks before drawing: what the model has between them first, then every type the pair permits; the existing one, picked, is drawn — one step', async () => {
+      const { f, api, web, existing } = known();
+      connect(f, api, web);
+      // Nothing drawn, nothing made.
+      expect(lines(f)).toEqual([]);
+      expect(servingOf(f, api).map((r) => r.iri)).toEqual([existing]);
+      await Promise.resolve();
+      const entries = Object.values(menu(f));
+      expect(entries[0]).toMatchObject({ label: 'Use the existing Serving', description: 'API → Web', group: { name: 'In the model' } });
+      // Then the types, as Change relationship type lists them, best first.
+      const types = entries.slice(1);
+      expect(types.every((e) => e.group?.name === 'New: API → Web')).toBe(true);
+      const ranked = f.relationships.getValidRelationships(COMPONENT, COMPONENT).map((t) => t.label);
+      expect(types.map((e) => e.label)).toEqual(ranked);
+      expect(ranked.length).toBeGreaterThan(2);
+
+      entries[0]!.action();
+      expect(servingOf(f, api).map((r) => r.iri)).toEqual([existing]);
+      expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([existing]);
+      f.commandStack.undo();
+      expect(f.views.getLinks(f.viewIri)).toEqual([]);
+      expect(f.commandStack.canUndo()).toBe(false);
+    });
+
+    it('a type picked there that the model relates them by asks as a line of it: Use the existing, or New', async () => {
+      const { f, api, web, existing } = known();
+      connect(f, api, web);
+      await Promise.resolve();
+      menu(f)[reuseTypeEntryId(SERVING)]!.action();
+      await Promise.resolve();
+      const asked = Object.values(menu(f));
+      expect(asked.map((e) => [e.label, e.description])).toEqual([
+        ['Use the existing Serving', 'API → Web'],
+        ['New Serving', 'API → Web'],
+      ]);
+      asked[1]!.action();
+      expect(servingOf(f, api)).toHaveLength(2);
+      expect(lines(f).map((l) => l.typeIri)).toEqual([SERVING]);
+      f.commandStack.undo();
+      expect(servingOf(f, api).map((r) => r.iri)).toEqual([existing]);
+      expect(f.commandStack.canUndo()).toBe(false);
+    });
+
+    it('a type picked there that the model does not relate them by is drawn at once, as picked', async () => {
+      const { f, api, web } = known();
+      connect(f, api, web);
+      await Promise.resolve();
+      menu(f)[reuseTypeEntryId(`${AM4}Flow`)]!.action();
+      expect(f.canvas.reuseMenuProvider.pending).toBeUndefined();
+      expect(lines(f).map((l) => l.typeIri)).toEqual([`${AM4}Flow`]);
+      expect(servingOf(f, api)).toHaveLength(1);
+    });
+
+    it('what the model has the other way is offered too, and drawn its own way', async () => {
+      const f = mount();
+      const api = place(f, 'API', 100);
+      const web = place(f, 'Web', 500);
+      const back = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Flow`, sourceIri: web, targetIri: api }).iri;
+      connect(f, api, web);
+      expect(lines(f)).toEqual([]);
+      await Promise.resolve();
+      const first = Object.values(menu(f))[0]!;
+      expect([first.label, first.description]).toEqual(['Use the existing Flow', 'Web → API']);
+      first.action();
+      const [link] = f.views.getLinks(f.viewIri);
+      expect(link).toMatchObject({ relationshipIri: back, sourceElementIri: web, targetElementIri: api });
+    });
+
+    it('closed with Esc, draws nothing', async () => {
+      const { f, api, web } = known();
+      connect(f, api, web);
+      await Promise.resolve();
+      expect(f.service<{ isOpen(): boolean }>('popupMenu').isOpen()).toBe(true);
+      f.service<{ close(): void }>('popupMenu').close();
+      expect(lines(f)).toEqual([]);
+      expect(f.views.getLinks(f.viewIri)).toEqual([]);
+    });
+
+    it('between two the model does not relate, draws the best-ranked and opens Change relationship type on it, as before', () => {
+      const f = mount();
+      const api = place(f, 'API', 100);
+      const web = place(f, 'Web', 500);
+      connect(f, api, web);
+      expect(f.canvas.reuseMenuProvider.pending).toBeUndefined();
+      expect(lines(f)).toHaveLength(1);
+      expect(f.service<{ isOpen(): boolean }>('popupMenu').isOpen()).toBe(true);
+    });
+  });
+
+  describe('a type picked in the menu the drawing opened, which the model came to relate them by meanwhile (Req 4.2, 4.20)', () => {
+    /** A connect drag from the pad's arrow, as a person draws one: no type chosen, the best-ranked drawn. */
+    const connect = (f: ReturnType<typeof mount>, from: string, to: string) => {
+      const dragging = f.service<{ setOptions(o: unknown): void; move(e: unknown): void; hover(e: unknown): void; end(): void }>('dragging');
+      const registry = f.service<{ get(id: string): unknown; getGraphics(e: unknown): unknown }>('elementRegistry');
+      const at = (x: number, y: number, type = 'mousemove') =>
+        f.service<{ createEvent(data: Record<string, unknown>): unknown }>('eventBus').createEvent({
+          type,
+          target: f.container,
+          clientX: x,
+          clientY: y,
+          offsetX: x,
+          offsetY: y,
+          button: 0,
+        });
+      dragging.setOptions({ manual: true });
+      f.canvas.startConnect(from, at(160, 127, 'dragstart'), false);
+      dragging.move(at(540, 120));
+      dragging.hover({ element: registry.get(to), gfx: registry.getGraphics(registry.get(to)) });
+      dragging.move(at(560, 127));
+      dragging.end();
+      const [connectionId, drawn] = [...f.canvas.getRelationships()][0]!;
+      return { connectionId, drawn };
+    };
+    const pick = (f: ReturnType<typeof mount>, connectionId: string, typeIri: string) => {
+      const line = f.service<{ get(id: string): unknown }>('elementRegistry').get(connectionId);
+      (f.canvas.replaceMenuProvider.getPopupMenuEntries(line as never)[relationshipEntryId(typeIri)] as { action(e: unknown): void }).action(undefined);
+    };
+    const menuOpen = (f: ReturnType<typeof mount>) => f.service<{ isOpen(): boolean }>('popupMenu').isOpen();
+    /** API and Web, which the model does not relate, connected; then API serves Web in the model — a collaborator's, say. */
+    const drawnThenRelated = () => {
+      const f = mount();
+      const api = place(f, 'API', 100);
+      const web = place(f, 'Web', 500);
+      const { connectionId, drawn } = connect(f, api, web);
+      const existing = f.relationships.createQualifiedRelationship({ typeIri: SERVING, sourceIri: api, targetIri: web }).iri;
+      return { f, api, web, existing, connectionId, drawn };
+    };
+
+    it('asks when the model relates the two by it: the existing one takes the place of the line drawn, one step', async () => {
+      const { f, api, existing, connectionId, drawn } = drawnThenRelated();
+      // The best-ranked type drawn — not Serving — and the type menu open on it.
+      expect(drawn.typeIri).not.toBe(SERVING);
+      expect(f.canvas.reuseMenuProvider.pending).toBeUndefined();
+      expect(menuOpen(f)).toBe(true);
+
+      pick(f, connectionId, SERVING);
+      await Promise.resolve();
+      const entries = Object.values(f.canvas.reuseMenuProvider.getPopupMenuEntries(undefined) as Entries);
+      expect(entries.map((e) => [e.label, e.description])).toEqual([
+        ['Use the existing Serving', 'API → Web'],
+        ['New Serving', 'API → Web'],
+      ]);
+      expect(menuOpen(f)).toBe(true);
+      entries[0]!.action();
+
+      // The line drawn and the relationship it made, gone; the existing one drawn between the same two.
+      expect(f.relationships.getRelationshipsOf!(api).map((r) => r.iri)).toEqual([existing]);
+      expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([existing]);
+      expect(registryOf(f).get(existing)).toBeDefined();
+      f.commandStack.undo();
+      expect(f.views.getLinks(f.viewIri)).toEqual([]);
+      expect(f.relationships.getRelationshipsOf!(api).map((r) => r.iri)).toEqual([existing]);
+      expect(f.commandStack.canUndo()).toBe(false);
+    });
+
+    it('or a new one: the line retyped, in the drawing’s undo step', async () => {
+      const { f, api, existing, connectionId } = drawnThenRelated();
+      pick(f, connectionId, SERVING);
+      await Promise.resolve();
+      Object.values(f.canvas.reuseMenuProvider.getPopupMenuEntries(undefined) as Entries).find((e) => e.label === 'New Serving')!.action();
+      expect(servingOf(f, api)).toHaveLength(2);
+      expect([...f.canvas.getRelationships().values()][0]!.typeIri).toBe(SERVING);
+      f.commandStack.undo();
+      expect(servingOf(f, api).map((r) => r.iri)).toEqual([existing]);
+      expect(f.views.getLinks(f.viewIri)).toEqual([]);
+      expect(f.commandStack.canUndo()).toBe(false);
+    });
+
+    it('asks nothing for a type the model does not relate them by: retyped at once', () => {
+      const { f, connectionId } = drawnThenRelated();
+      pick(f, connectionId, `${AM4}Flow`);
+      expect(f.canvas.reuseMenuProvider.pending).toBeUndefined();
+      expect([...f.canvas.getRelationships().values()][0]!.typeIri).toBe(`${AM4}Flow`);
+    });
+  });
 });
 
 describe('figures: groups, shapes and notes', () => {
@@ -1243,6 +1627,31 @@ describe('figures: groups, shapes and notes', () => {
     f.canvas.syncFromStore();
     expect([body()?.getAttribute('fill'), body()?.getAttribute('stroke')]).toEqual(['#ffd6e0', '#7a0019']);
     f.views.setFigureColours(f.viewIri, note, { fillColor: null });
+    f.canvas.syncFromStore();
+    expect(body()?.getAttribute('fill')).toBe('#fff7b3');
+  });
+
+  it('based on a named style (core-vis 0.11): drawn with its values where it sets none, and again when the style changes', () => {
+    const f = mount();
+    const apply = (change: { remove: Quad[]; add: Quad[] }) => {
+      if (change.remove.length > 0) f.store.removeQuads(change.remove);
+      if (change.add.length > 0) f.store.addQuads(change.add);
+    };
+    const set = newStyleSetChange(f.store, f.modelIri, 'Standard styles');
+    apply(set);
+    const style = newNamedStyleChange(set.iri, 'Decision', { fillColor: '#e8f0fe', lineColor: '#1a73e8' });
+    apply(style);
+    const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'n', bounds: { x: 0, y: 0, width: 185, height: 80 } });
+    f.views.setAppearance(f.viewIri, note, { lineColor: '#7a0019', basedOn: style.iri });
+    f.canvas.syncFromStore();
+    const body = () => registryOf(f).getGraphics(registryOf(f).get(note)!).querySelector('.la-shape-body');
+    expect([body()?.getAttribute('fill'), body()?.getAttribute('stroke')]).toEqual(['#e8f0fe', '#7a0019']);
+    // The style changed, by a collaborator or in the panel: drawn so, the note's own line colour kept.
+    apply(namedStyleChange(f.store, style.iri, { fillColor: '#fce8e6' }));
+    f.canvas.syncFromStore();
+    expect([body()?.getAttribute('fill'), body()?.getAttribute('stroke')]).toEqual(['#fce8e6', '#7a0019']);
+    // Based on nothing again: its kind's fill.
+    f.views.setAppearance(f.viewIri, note, { basedOn: null });
     f.canvas.syncFromStore();
     expect(body()?.getAttribute('fill')).toBe('#fff7b3');
   });
@@ -1437,10 +1846,10 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
       button: 0,
     });
   /** A view's row dragged from the model tree and let go over `over` — the diagram or a shape — or, none, off the canvas. */
-  const dragView = (f: Fixture, viewIri: string, over: El | undefined, at = { x: 200, y: 450 }) => {
+  const dragView = (f: Fixture, viewIri: string, over: El | undefined, at = { x: 200, y: 450 }, options: { askToDraw?: boolean } = {}) => {
     const dragging = f.service<{ setOptions(o: unknown): void; move(e: unknown): void; hover(e: unknown): void; end(): void }>('dragging');
     dragging.setOptions({ manual: true });
-    f.canvas.startCreateReference(viewIri, pointer(f, 5, 5, 'mousedown'));
+    f.canvas.startCreateReference(viewIri, pointer(f, 5, 5, 'mousedown'), options);
     dragging.move(pointer(f, at.x - 10, at.y - 10));
     if (over) dragging.hover({ element: over, gfx: registryOf(f).getGraphics(over) });
     dragging.move(pointer(f, at.x, at.y));
@@ -1745,6 +2154,28 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     expect(f.relationships.getRelationshipsOf(payments).map((r) => r.iri)).toEqual([refines]);
   });
 
+  it('dragged from the tree, asks first whether to draw its view’s relationships, as an element does (VC-4, Req 10.28)', async () => {
+    const ask = vi.fn(async () => true);
+    const { f, payments, shop } = scene({ confirmDrawRelationships: ask });
+    const refines = f.relationships.createQualifiedRelationship({
+      typeIri: NAMESPACES.arch + 'Refines',
+      predicateIri: NAMESPACES.arch + 'refines',
+      sourceIri: payments,
+      targetIri: shop,
+      modelIri: f.modelIri,
+    }).iri;
+    dragView(f, payments, rootOf(f), undefined, { askToDraw: true });
+    const [made] = references(f);
+    expect(made).toBeDefined();
+    expect(f.views.getLinks(f.viewIri)).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ask).toHaveBeenCalledWith({ iri: payments, relationships: [expect.objectContaining({ iri: refines })] });
+    expect(f.views.getLinks(f.viewIri)).toEqual([expect.objectContaining({ relationshipIri: refines, sourceNodeIri: made!.nodeIri, targetElementIri: shop })]);
+    f.commandStack.undo();
+    expect(references(f)).toEqual([]);
+    expect(f.views.getLinks(f.viewIri)).toEqual([]);
+  });
+
   it('let go in an element’s box, asks what the nesting stands for: Refines, made and shown by it; taken out, drawn as a line (VC-5)', async () => {
     const { f, payments, shop } = scene();
     dragView(f, payments, registryOf(f).get(shop), { x: 550, y: 220 });
@@ -1897,14 +2328,16 @@ describe('an element placed more than once in a view', () => {
   };
 
   it('is drawn once a placement, each its node; a line joins the placements its link names', () => {
-    const { f, api, web, second, webNode } = twice();
+    const { f, api, web, first, second, webNode } = twice();
     const serving = f.relationships.createQualifiedRelationship({ typeIri: SERVING, sourceIri: api, targetIri: web }).iri;
     f.views.addRelationshipToView(f.viewIri, serving, undefined, { sourceNodeIri: second, targetNodeIri: webNode });
     f.canvas.syncFromStore();
     const placed = placementsOf(f, api);
     expect(placed.map((p) => p.businessObject?.nodeIri).sort()).toEqual(f.views.getNodes(f.viewIri).filter((n) => n.elementIri === api).map((n) => n.nodeIri).sort());
-    // The element's IRI keys one placement, the other its node.
-    expect(placed.map((p) => p.id).sort()).toEqual([api, second].sort());
+    // The element's IRI keys its first placement as the kernel reads the view — by node IRI (DD-45) — the other its
+    // node: which one that is depends on the nodes' random IRIs, not on the order they were added in.
+    const [, later] = [first, second].sort();
+    expect(placed.map((p) => p.id).sort()).toEqual([api, later].sort());
     expect(registryOf(f).get(serving)?.source?.businessObject?.nodeIri).toBe(second);
   });
 
@@ -2068,6 +2501,75 @@ describe('a relationship drawn more than once in a view', () => {
     expect(f.service<{ get(): El[] }>('selection').get().filter((e) => e.waypoints)).toHaveLength(2);
     f.service<{ execute(c: string, ctx: unknown): void }>('commandStack').execute('rdf.element.relabel', { element: linesOf(f, serving)[0], label: 'Calls' });
     expect(linesOf(f, serving).map((l) => l.businessObject?.label)).toEqual(['Calls', 'Calls']);
+  });
+});
+
+describe('no relationship from an element to itself (Req 4.25)', () => {
+  const SERVING = `${AM4}Serving`;
+  type El = { id: string; waypoints?: unknown; businessObject?: { iri: string; nodeIri?: string } };
+  const registryOf = (f: ReturnType<typeof mount>) => f.service<{ get(id: string): El | undefined; getAll(): El[] }>('elementRegistry');
+  const placementsOf = (f: ReturnType<typeof mount>, iri: string) =>
+    registryOf(f).getAll().filter((e) => !e.waypoints && e.businessObject?.iri === iri);
+  /** API placed twice — the second big enough to hold the first — and Web once. */
+  const scene = () => {
+    const f = mount();
+    const api = f.elements.createElement(COMPONENT, f.modelIri, { label: 'API' }).value;
+    const web = f.elements.createElement(COMPONENT, f.modelIri, { label: 'Web' }).value;
+    const first = f.views.addElementToView(f.viewIri, api, { x: 100, y: 100, width: 120, height: 55 });
+    const second = f.views.addElementToView(f.viewIri, api, { x: 100, y: 400, width: 320, height: 220 }, { another: true });
+    f.views.addElementToView(f.viewIri, web, { x: 600, y: 100, width: 120, height: 55 });
+    f.canvas.syncFromStore();
+    const at = (node: string) => placementsOf(f, api).find((p) => p.businessObject?.nodeIri === node)!;
+    return { f, api, web, first: at(first), second: at(second), webShape: placementsOf(f, web)[0]! };
+  };
+  const rulesOf = (f: ReturnType<typeof mount>) => f.service<{ allowed(action: string, context: unknown): unknown }>('rules');
+  const modelingOf = (f: ReturnType<typeof mount>) =>
+    f.service<{
+      connect(s: unknown, t: unknown, attrs?: unknown): El | undefined;
+      moveElements(e: unknown[], d: unknown, target?: unknown): void;
+    }>('modeling');
+
+  it('the rules refuse a line from a placement to itself, or to another placement of its element; modeling makes none', () => {
+    const { f, api, first, second, webShape } = scene();
+    expect(rulesOf(f).allowed('connection.create', { source: first, target: first })).toBe(false);
+    expect(rulesOf(f).allowed('connection.create', { source: first, target: second })).toBe(false);
+    expect(rulesOf(f).allowed('connection.create', { source: first, target: webShape })).toBeTruthy();
+    // Asked for with a type, as a menu asks: nothing either.
+    const serving = palette.relationshipTypes.find((t) => t.iri === SERVING)!;
+    expect(modelingOf(f).connect(first, second, { typeIri: serving.iri, unqualifiedPredicateIri: serving.unqualifiedPredicateIri })).toBeUndefined();
+    expect(modelingOf(f).connect(second, second)).toBeUndefined();
+    expect(f.relationships.getRelationshipsOf!(api)).toEqual([]);
+    expect(f.views.getLinks(f.viewIri)).toEqual([]);
+  });
+
+  it('an end moved onto another placement of the element at the other end is refused', () => {
+    const { f, api, web, first, second } = scene();
+    const serving = f.relationships.createQualifiedRelationship({ typeIri: SERVING, sourceIri: api, targetIri: web }).iri;
+    f.canvas.drawExistingRelationship(serving);
+    const line = registryOf(f).getAll().find((e) => e.waypoints && e.businessObject?.iri === serving)!;
+    expect(rulesOf(f).allowed('connection.reconnect', { connection: line, source: first, target: second })).toBe(false);
+  });
+
+  it('two placements of one element selected have no Connect these two…', () => {
+    const { f, first, second, webShape } = scene();
+    const popupMenu = f.service<{ isEmpty(target: unknown, id: string): boolean }>('popupMenu');
+    expect(popupMenu.isEmpty([first, second], PAIR_CONNECT_MENU_ID)).toBe(true);
+    expect(popupMenu.isEmpty([first, webShape], PAIR_CONNECT_MENU_ID)).toBe(false);
+  });
+
+  it('moved into another placement of itself, it offers nothing the nesting may stand for', async () => {
+    const { f, first, second, webShape } = scene();
+    const offered = () => Object.values(f.canvas.nestMenuProvider.getPopupMenuEntries(undefined) as Record<string, { label: string; action(): void }>);
+    // Web moved in: what the nesting may stand for is offered…
+    modelingOf(f).moveElements([webShape], { x: -440, y: 320 }, second);
+    await Promise.resolve();
+    expect(offered().map((e) => e.label)).toContain('Composition');
+    offered().find((e) => e.label === 'None')!.action();
+    // …API, nothing.
+    modelingOf(f).moveElements([first], { x: 60, y: 380 }, second);
+    await Promise.resolve();
+    expect(offered()).toEqual([]);
+    expect(f.service<{ isOpen(): boolean }>('popupMenu').isOpen()).toBe(false);
   });
 });
 

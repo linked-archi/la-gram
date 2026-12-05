@@ -12,9 +12,43 @@ import {
   type PropertyEntry,
   type PropertyEditDetail,
   type ShaclPropertyShape,
+  colourCode,
+  colourFromText,
   extractShaclShapes,
   buildPropertyEntries,
 } from '../property-panel.js';
+
+describe('a colour typed or pasted as its code (Req 3.37)', () => {
+  it('takes a hex code with or without its #, short or long, in any case, as la-gram writes colours', () => {
+    expect(colourFromText('#1A73E8', undefined)).toBe('#1a73e8');
+    expect(colourFromText('  1a73e8 ', undefined)).toBe('#1a73e8');
+    expect(colourFromText('#17e', undefined)).toBe('#1177ee');
+    expect(colourFromText('17E', undefined)).toBe('#1177ee');
+    expect(colourFromText('rgb(26, 115, 232)', undefined)).toBe('#1a73e8');
+  });
+
+  it('keeps the opacity set unless the code gives its own', () => {
+    expect(colourFromText('#1a73e8', '#ff000080')).toBe('#1a73e880');
+    expect(colourFromText('rgb(26, 115, 232)', '#ff000080')).toBe('#1a73e880');
+    expect(colourFromText('#1a73e840', '#ff000080')).toBe('#1a73e840');
+    expect(colourFromText('#17e8', undefined)).toBe('#1177ee88');
+    expect(colourFromText('rgba(26, 115, 232, 0.5)', undefined)).toBe('#1a73e880');
+    // Opaque given: opaque.
+    expect(colourFromText('#1a73e8ff', '#ff000080')).toBe('#1a73e8');
+  });
+
+  it('refuses what is not a colour code', () => {
+    for (const text of ['', 'blue', '#12345', '#1a73e', 'zzz', '#ggg', 'rgb(1, 2)']) expect(colourFromText(text, undefined), text).toBeUndefined();
+  });
+
+  it('shows a colour as its code: #rrggbb, with its opacity when not opaque; nothing for none', () => {
+    expect(colourCode('#1A73E8')).toBe('#1a73e8');
+    expect(colourCode('#1a73e880')).toBe('#1a73e880');
+    expect(colourCode('rgba(26, 115, 232, 50%)')).toBe('#1a73e880');
+    expect(colourCode(undefined)).toBe('');
+    expect(colourCode('red')).toBe('');
+  });
+});
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -357,6 +391,8 @@ describe('PropertyPanel', () => {
         '_renderContextNames',
         '_renderContextPictures',
         '_hasContextPictures',
+        '_renderConceptLooks',
+        '_hasConceptLooks',
         '_renderFold',
         '_valueKind',
         '_renderValue',
@@ -1081,7 +1117,7 @@ describe('PropertyPanel', () => {
         }
       });
 
-      it('Suggested properties switched off: nothing asked at a selection; adding a property still asks (Req 3.35)', async () => {
+      it('Suggested properties switched off: nothing asked at a selection; adding a property still asks (Req 3.36)', async () => {
         const store = await OxigraphRdfStore.create();
         store.addQuads(new Parser().parse(TTL) as unknown as Quad[]);
         const owner = { iri: `${M}owner`, label: 'Owner', curie: 'm:owner', group: 'model', groupLabel: 'Used in this model', usage: { count: 1, of: 2 } };

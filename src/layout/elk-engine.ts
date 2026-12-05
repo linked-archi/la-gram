@@ -1,5 +1,5 @@
 /**
- * Where ELK runs in the browser and the desktop app (ELK task, R13): in a worker, made on the first layout
+ * Where ELK runs in the browser and the desktop app (Req 21.13): in a worker, made on the first layout
  * and kept. In Node — the tests, the command line — `elk-node-engine.ts`, kept apart so the web build does
  * not carry ELK's single-thread build.
  */

@@ -300,7 +300,7 @@ describe('mountUi', () => {
       expect(ui.catalogView.elementManager).toBe(app.components.elementManager);
     });
 
-    it('Suggested for ‹type› is off at first: the app’s switchboard turns it on (Req 3.35)', () => {
+    it('Suggested for ‹type› is off at first: the app’s switchboard turns it on (Req 3.36)', () => {
       expect(ui.propertyPanel.suggestions).toBe(false);
     });
 
@@ -382,6 +382,55 @@ describe('mountUi', () => {
       expect([ui.validationPanel.results, ui.validationPanel.validating, ui.shell.tabBadges]).toEqual([[], true, {}]);
       app.components.eventBus.emit('validation-updated', { conforms: false, resultCount: 1, results: [result] });
       expect([ui.validationPanel.results, ui.validationPanel.validating]).toEqual([[result], false]);
+    });
+
+    it('validation switched off: the tab says so and the findings go; on again: validating; Switch on asks the module (Req 6.16)', () => {
+      const result: ValidationResult = {
+        focusNode: namedNode('urn:e:1') as unknown as NamedNode,
+        resultPath: namedNode('urn:p:1') as unknown as NamedNode,
+        sourceShape: namedNode('urn:s:1') as unknown as NamedNode,
+        message: 'boom',
+        severity: 'Violation',
+      };
+      app.components.eventBus.emit('validation-updated', { conforms: false, resultCount: 1, results: [result] });
+      expect([ui.validationPanel.off, ui.validationPanel.results]).toEqual([false, [result]]);
+      app.setValidationOn(false);
+      expect([ui.validationPanel.off, ui.validationPanel.results, ui.validationPanel.conforms, ui.propertyPanel.findings]).toEqual([true, [], true, []]);
+      // No module to switch: no Switch on.
+      expect(ui.validationPanel.canSwitchOn).toBe(false);
+      // On again, with shapes to validate against: validating until the findings come.
+      vi.spyOn(app, 'scheduleValidation').mockImplementation(() => {});
+      vi.spyOn(app, 'shapesGraph').mockReturnValue([result as never]);
+      app.setValidationOn(true);
+      expect([ui.validationPanel.off, ui.validationPanel.validating]).toEqual([false, true]);
+      // With the Validation module: Switch on is offered, and switches the module on.
+      app.setValidationOn(false);
+      const toggle = vi.fn(async () => {});
+      ui.setModuleSwitches(() => [{ id: 'validation', label: 'Validation', detail: '', enabled: false }], toggle);
+      expect(ui.validationPanel.canSwitchOn).toBe(true);
+      ui.validationPanel.requestOn();
+      expect(toggle).toHaveBeenCalledWith('validation', true);
+    });
+
+    it('a model past the limit: the tab says how large it is, a note says it once; Validate anyway asks the app (Req 6.17)', () => {
+      const held = { triples: 527724, limit: 200000 };
+      const notes: string[] = [];
+      app.components.eventBus.on('notify', (e) => {
+        const message = String(e.detail?.message ?? '');
+        if (/Not validated/.test(message)) notes.push(message);
+      });
+      app.components.eventBus.emit('validation-switched', { on: false, why: 'size', ...held });
+      expect([ui.validationPanel.off, ui.validationPanel.held]).toEqual([false, held]);
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain('more than the 200,000 triples la-gram validates by itself');
+      // Said again, the same: no second note.
+      app.components.eventBus.emit('validation-switched', { on: false, why: 'size', ...held });
+      expect(notes).toHaveLength(1);
+      const anyway = vi.spyOn(app, 'validateAnyway').mockImplementation(() => {});
+      ui.validationPanel.requestAnyway();
+      expect(anyway).toHaveBeenCalledOnce();
+      app.components.eventBus.emit('validation-switched', { on: true });
+      expect(ui.validationPanel.held).toBeUndefined();
     });
 
     it('regenerates the palette when a metamodel is loaded', () => {

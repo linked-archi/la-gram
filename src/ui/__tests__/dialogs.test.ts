@@ -70,6 +70,31 @@ describe('the form dialog', () => {
     ok();
     expect(await answer).toEqual({ token: 'typed', kind: 'gitlab' });
   });
+
+  it('a custom field is a control of its own, made when the dialog opens: its value is the field’s', async () => {
+    let made: (HTMLElement & { value: string }) | undefined;
+    const answer = domDialogs.form('Settings', [
+      { name: 'styles', label: 'Styles', type: 'section' },
+      {
+        name: 'styles.sets',
+        label: 'Style sets',
+        type: 'custom',
+        value: '[]',
+        hint: 'The model’s.',
+        element: () => {
+          const control = Object.assign(document.createElement('div'), { value: '[]' });
+          made = control;
+          return control;
+        },
+      },
+    ]);
+    expect(made?.closest('.la-form-row')?.classList.contains('custom')).toBe(true);
+    expect([made?.id, made?.getAttribute('aria-label')]).toEqual(['la-form-styles.sets', 'Style sets']);
+    expect(made?.closest('.la-form-row')?.querySelector('.la-dialog-hint')?.textContent).toBe('The model’s.');
+    made!.value = '[{"name":"Looks","styles":[]}]';
+    ok();
+    expect(await answer).toEqual({ 'styles.sets': '[{"name":"Looks","styles":[]}]' });
+  });
 });
 
 describe('a form of several parts, as tabs', () => {

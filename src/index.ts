@@ -25,7 +25,7 @@ import { createApp } from './app.js';
 import { mountUi } from './ui/mount-ui.js';
 import { startCollaboration } from './collab/start.js';
 import type { AssetMode } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
-import { ModuleSwitchboard } from './modules.js';
+import { ModuleSwitchboard, moduleChosen } from './modules.js';
 import { loadDeploymentConfig } from './config.js';
 
 async function bootstrap(): Promise<void> {
@@ -46,6 +46,9 @@ async function bootstrap(): Promise<void> {
     ...(assetMode ? { assetMode } : {}),
     ...(params.get('base') ? { base: params.get('base') as string } : {}),
     validationDelayMs: 300,
+    // Validation starts with the app — unless switched off here, by `?validation=off` or in File › Settings… (Req
+    // 6.16): a large model then opens without its copy for validation. The deployment's say comes below.
+    validate: moduleChosen('validation', params) !== false,
     // Who changed a concept, when and with which la-gram, recorded as it is edited (Req 9.16).
     recordEdits: true,
   });
@@ -108,7 +111,7 @@ async function bootstrap(): Promise<void> {
       },
     });
   }
-  // *Suggested for ‹type›* (Req 3.24) as a module (Req 3.35), off unless switched on: with it on, every selection asks
+  // *Suggested for ‹type›* (Req 3.24) as a module (Req 3.36), off unless switched on: with it on, every selection asks
   // what to suggest, which on a large model is felt. Its code is the Properties tab's own, so there is nothing to load.
   modules.register({
     id: 'suggestions',
@@ -125,11 +128,28 @@ async function bootstrap(): Promise<void> {
     },
   });
   ui.propertyPanel.suggestions = modules.enabled('suggestions');
+  // Validation as a module (Req 6.16), on unless switched off: off, the model is not validated, and the memory and the
+  // time that takes on a large model are spared. Its code is the app's own: it started with the app (above) unless the
+  // user had it off, and stops here if the deployment has it off.
+  modules.register({
+    id: 'validation',
+    label: 'Validation',
+    detail: 'the model checked against its metamodels’ shapes as it changes; off, a large model opens without the memory and the time that takes',
+    start: async () => {
+      app.setValidationOn(true);
+      return {
+        stop: () => app.setValidationOn(false),
+      };
+    },
+  });
   ui.setModuleSwitches(
     () => modules.list(),
     (id, on) => modules.set(id, on),
   );
   await modules.startEnabled();
+  // Off by the deployment — `off` with no choice of the user's, or `unavailable` — validation, started with the app,
+  // stops.
+  if (!modules.isRunning('validation')) app.setValidationOn(false);
 
   // Leaving with unsaved changes asks first — unless collaborators hold a copy.
   window.addEventListener('beforeunload', (event) => {

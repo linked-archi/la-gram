@@ -1,15 +1,20 @@
 {
   "name": "@linked.archi/la-gram-session",
-  "version": "0.1.0",
   "description": "La-gram's browser workbench for staging edits to a host's RDF draft.",
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/linked-archi/la-gram.git",
+    "directory": "packages/la-gram-session"
+  },
+  "homepage": "https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-buildsession",
   "files": ["site", "protocol.d.ts", "LICENSE", "NOTICE"],
   "exports": {
     ".": { "types": "./protocol.d.ts" },
     "./package.json": "./package.json"
   },
   "peerDependencies": {
-    "@linked.archi/kernel": "0.1.5"
+    "@linked.archi/kernel": "0.1.8"
   }
 }

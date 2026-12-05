@@ -164,8 +164,9 @@ shapes (1.24 MiB); the other the entry point (2.12 MiB). Expected, and harmless.
 
 #### `npm run build:canvas`
 
-Builds the read-only `@linked.archi/la-gram-canvas` package into `dist/canvas/`. Use the host application's
-existing kernel store and palette to draw a saved diagram. Pass the host's asset resolver when bundled assets
+Builds the read-only `@linked.archi/la-gram-canvas` package into `dist/canvas/`, with la-gram's version: webpack
+writes `package.json`'s into the manifest, which `packages/la-gram-canvas/` leaves without one. Use the host
+application's existing kernel store and palette to draw a saved diagram. Pass the host's asset resolver when bundled assets
 are served under a custom base. The browser host can style the SVG through the component's `canvas` part.
 
 ```sh
@@ -174,7 +175,9 @@ npm pack ./dist/canvas --pack-destination dist
 ```
 
 Import `renderDiagramPreview` in the consuming app's browser build and call it with a connected host element
-and the model options. The package resolves `@linked.archi/kernel` and `n3` through the consumer.
+and the model options. The package resolves `@linked.archi/kernel` and `n3` through the consumer. A host
+installs it from npm, where each la-gram release stages it with la-gram's version
+([The packages on npm](RELEASING.md#the-packages-on-npm)), together with the kernel version it names as its peer.
 
 ```ts
 renderDiagramPreview(container, {
@@ -190,7 +193,9 @@ renderDiagramPreview(container, {
 
 #### `npm run build:session`
 
-Builds the `@linked.archi/la-gram-session` package into `dist/session/`.
+Builds the `@linked.archi/la-gram-session` package into `dist/session/`, with la-gram's version, as
+`build:canvas` does. Each la-gram release stages it on npm with that version
+([The packages on npm](RELEASING.md#the-packages-on-npm)).
 
 ```sh
 npm run build:session
@@ -702,37 +707,69 @@ Then comes the Graph tab's sweep, on a graph model made for it ([below](#the-gra
 |---|---|---|
 | `--sizes <n,n…>` | the sizes of generated models, in triples | **10 000, 50 000, 100 000, 250 000, 500 000**, when no model file is given |
 | `--view-size <n>` | the nodes of each generated model's largest view | **40** |
+| `--nesting <share>` | the share of each generated view's nodes drawn inside a container node ([`npm run bench:model`](#npm-run-benchmodel)) | **0**: none |
 | `--graph` | the Graph tab's sweep alone, without the other models | **off**: the sweep follows the models |
 | `--layout` | *Arrange view* alone, without the other models; with `--graph`, the two without the models | **off**: it follows the Graph tab's sweep |
 | `--out <file>` | where the results go, as JSON | **`test-results/bench/results-<date and time>.json`** |
-| model files | your own models, instead of generated ones: `npm run bench -- path/to/model.ttl …` | — |
+| model files | your own models, instead of generated ones: `npm run bench -- path/to/model.ttl …`; an ArchiMate exchange file (`.xml`) is imported with *File › Import ArchiMate exchange…* into the app opened empty | — |
 
-Generated models are kept in `test-results/bench/`, as `model-<n>.ttl` (or `model-<n>-view<m>.ttl`),
-`graph.ttl` and `layout-<n>.ttl`, and reused when they are there. `--out` names a file, not a folder. All of `test-results/` is
-git-ignored.
+Generated models are kept in `test-results/bench/`, as `model-<n>.ttl` (with `-view<m>` for another view size and
+`-nest<share>` for nesting: `model-300000-nest0.5.ttl`), `graph.ttl` and `layout-<n>.ttl`, and reused when they are
+there. A model file of your own is read where it is,
+never copied. `--out` names a file, not a folder. All of `test-results/` is git-ignored.
+
+The models' table gives, for each model:
+
+- **Open**: until opening was done — for an exchange file, the import, from the file chosen — with the longest
+  task and the longest the UI thread was held, the gap between two ticks of a 50 ms timer, tasks run back to back
+  included;
+- **Findings**: how many, and when they came;
+- **Validated in the worker**: the whole validation and its SPARQL-based rules, from the console note
+  la-gram writes for a validation of more than a second, whose slowest rules are listed under the table;
+- **Renderer at its peak**: the resident memory of the page's process, its workers included, until the findings came
+  and over the whole run, sampled every 200 ms with `ps` (Linux and macOS; *–* elsewhere);
+- the largest view, a rename, opening again over itself, the Graph tab at depth 5, and the heap after a collection.
 
 A small generated model, its largest view ten nodes, the results to a scratch file:
 
 ```console
 $ npm run bench -- --sizes 1000 --view-size 10 --out /tmp/la-gram-docs-bench/sizes.json
 …
-model-1000-view10.ttl … opened in 1.03 s
+model-1000-view10.ttl … opened in 1.99 s
 graph.ttl, the Graph tab's sweep …
 …
-| Model | Triples | Open (s) | Longest freeze (s) | Findings (after opening, s) | Largest view: nodes, open (s) | Rename: UI blocked (ms) | Findings after rename (s) | Open again, over it (s) | Graph, depth 5: elements, laid out, at rest (s), p95 frame (ms) | Heap: UI + worker (MB) |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| model-1000-view10.ttl | 984 | 1.03 | 0.45 | 10 (1.24) | 11, 0.04 | 0 | 0.33 | 0.10 | 30, animated, 1.38, 17 | 26 + 30 |
+| Model | Triples | Open (s) | Longest task (s) | UI held at most (s) | Findings (after opening, s) | Validated in the worker: all, SPARQL-based rules (s) | Renderer at its peak: opening, in all (MiB) | Largest view: nodes, open (s) | Rename: UI blocked (ms) | Findings after rename (s) | Open again, over it (s) | Graph, depth 5: elements, laid out, at rest (s), p95 frame (ms) | Heap: UI + worker (MB) |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| model-1000-view10.ttl | 984 | 1.99 | 0.75 | 0.78 | 10 (2.07) | – | 824, 824 | 11, 0.04 | 0 | 0.31 | 0.09 | 30, animated, 1.38, 17 | 27 + 26 |
 …
 ```
+
+*Validated in the worker* is *–* here: la-gram notes only a validation of more than a second.
 
 A model file of your own:
 
 ```console
 $ npm run bench -- /tmp/la-gram-docs-bench/model.ttl --out /tmp/la-gram-docs-bench/results.json
 …
-model.ttl … opened in 2.97 s
+model.ttl … opened in 4.18 s
 …
-| model.ttl | 958 | 2.97 | 1.21 | 11 (3.46) | 11, 0.10 | 0 | 0.35 | 0.23 | 30, unchanged, 0.00, 17 | 53 + 31 |
+| model.ttl | 958 | 4.18 | 0.98 | 1.22 | 11 (4.18) | – | 1350, 1353 | 11, 0.06 | 0 | 0.32 | 0.12 | 30, unchanged, 0.00, 17 | 36 + 26 |
+…
+```
+
+An exchange file is imported rather than opened, and its row says so. The slowest rules of each validation the
+console noted follow the table. A model of 365 126 triples, for example:
+
+```console
+$ npm run bench -- path/to/large-model.xml
+…
+large-model.xml … imported in 6.13 s
+…
+| large-model.xml (imported) | 365,126 | 6.13 | 3.10 | 4.63 | 3013 (23.4) | 15.0, 5.93 | 3005, 3170 | 293, 0.18 | 60 | 0.66 | 3.67 | 2396, rings, 0.61, 817 | 266 + 208 |
+
+The slowest SPARQL-based rules of each whole validation:
+
+- large-model.xml: CapabilityWithoutBehaviorRealizationShape 2500 ms, BusinessProcessOwnershipShape 1386 ms, SingleBusinessObjectOwnerShape 583 ms, SingleDataWriterShape 583 ms
 …
 ```
 
@@ -868,17 +905,23 @@ validation always finds the same. It prints what it wrote, as JSON.
 | `--view-size <n>` | the nodes in the largest view | **40** |
 | `--seed <n>` | the generator's seed | **1** |
 | `--language <v>` | the ArchiMate version: `4.0` or `3.2` | **`4.0`** |
-| `--out <file>` | the file to write | **`model-<n>[-view<m>][-am3].ttl`**, in the checkout's top folder |
+| `--nesting <share>` | the share of each view's other nodes drawn inside a container node of the view (`arch-vis:inNode`), from 0 to 1: the view's first Location, or its first node when it shows none | **0**: none |
+| `--out <file>` | the file to write | **`model-<n>[-view<m>][-am3][-nest<share>].ttl`**, in the checkout's top folder |
 
-`--view-size`, `--seed` and `--language` are not in the README; they are in the script.
+`--view-size`, `--seed`, `--language` and `--nesting` are not in the README; they are in the script. The
+kernel keeps the same script. Its timing test of the bundled SPARQL-based rules nests half of each view's
+nodes.
 
 ```console
 $ npm run bench:model -- --triples 1000 --view-size 10 --seed 2 --language 3.2 --out /tmp/la-gram-docs-bench/model.ttl
 …
-{"out":"/tmp/la-gram-docs-bench/model.ttl","triples":842,"elements":30,"relationships":60,"views":3,"nodes":32,"links":28,"unnamed":0,"notPermitted":0}
+{"out":"/tmp/la-gram-docs-bench/model.ttl","triples":842,"elements":30,"relationships":60,"views":3,"nodes":32,"nested":0,"links":28,"unnamed":0,"notPermitted":0}
 $ npm run bench:model -- --triples 1000 --out /tmp/la-gram-docs-bench/model-am4.ttl
 …
-{"out":"/tmp/la-gram-docs-bench/model-am4.ttl","triples":1010,"elements":30,"relationships":60,"views":1,"nodes":30,"links":60,"unnamed":0,"notPermitted":0}
+{"out":"/tmp/la-gram-docs-bench/model-am4.ttl","triples":1010,"elements":30,"relationships":60,"views":1,"nodes":30,"nested":0,"links":60,"unnamed":0,"notPermitted":0}
+$ npm run bench:model -- --triples 300000 --nesting 0.5 --out /tmp/la-gram-docs-bench/model-nested.ttl
+…
+{"out":"/tmp/la-gram-docs-bench/model-nested.ttl","triples":305307,"elements":8824,"relationships":17648,"views":221,"nodes":9704,"nested":4631,"links":17418,"unnamed":8,"notPermitted":35}
 ```
 
 ### The merge benchmark
@@ -935,15 +978,43 @@ npm run build
 npm run test:browser
 ```
 
-Give `packages/la-gram-canvas` and `packages/la-gram-session` the same version as their peer dependency, and
-commit the manifests and the lockfile together. The workspace takes the same version, for the two-tool gate.
+Give `packages/la-gram-canvas` and `packages/la-gram-session` that version as their peer dependency, and
+commit the manifests and the lockfile together. A host takes both packages from la-gram's next release, with
+that kernel version; the workspace pins the same kernel, for the two-tool gate.
 `kernel-package.test.ts` checks the pin — an exact version, resolved from `registry.npmjs.org`, the packages'
 peers the same — dependency identity and asset ownership.
 
-To try a kernel change before it is published, `npm pack` it in the kernel's checkout and install that
-archive for the time being (`npm install ../../platform/linked-archi-kernel/linked.archi-kernel-0.1.6.tgz`),
-not a link to the checkout, which can resolve a second instance of n3 or Oxigraph. Commit nothing of it: the
-test above fails until the dependency is the registry's again.
+#### Trying a change before it is published
+
+A change to meta's assets or to the kernel is tried in la-gram before either is published. It uses the three
+checkouts side by side (here `linked-archi-meta/`, `tools/platform/kernel/` and `tools/modeller/la-gram/`), and
+nothing is committed in la-gram:
+
+1. **meta.** Make the change and run its checks: `.scripts/validate.sh`, which needs Java 25.
+2. **The kernel** takes meta's working copy into `assets/`. Run `--check` first: only the files changed in meta
+   should differ. Skip the two `sync-assets` lines for a kernel change without assets.
+
+   ```sh
+   npm run sync-assets -- --meta ../../../linked-archi-meta --check
+   npm run sync-assets -- --meta ../../../linked-archi-meta
+   npm run typecheck && npm test
+   npm pack --ignore-scripts --pack-destination dist/npm
+   ```
+
+3. **la-gram** installs that archive without saving it, and builds on it. `package.json` and the lockfile keep
+   the registry's version, so `kernel-package.test.ts` still passes and nothing is left to commit. Use an
+   archive, not a link to the checkout, which can resolve a second instance of n3 or Oxigraph.
+
+   ```sh
+   npm install --no-save ../../platform/kernel/dist/npm/linked.archi-kernel-<version>.tgz
+   npm run typecheck && npm test
+   npm run build
+   npm run test:browser
+   npm run serve        # or npm run electron
+   ```
+
+4. **Back** to the registry's kernel: `npm ci`. The kernel's `assets/` keep meta's working copy until meta
+   publishes. `npm run sync-assets -- --check` then shows whether the site serves the same bytes.
 
 #### Building the snapshot
 
@@ -1134,14 +1205,16 @@ $ npm run build:web && npm run docs:screenshots
 …
 docs-site/assets/screenshots/guide/index/workbench.png  427 KiB
 docs-site/assets/screenshots/guide/canvas/context-pad.png  12 KiB
-docs-site/assets/screenshots/guide/appearance/appearance-tab.png  95 KiB
+docs-site/assets/screenshots/guide/canvas/connect-existing-or-new.png  92 KiB
+docs-site/assets/screenshots/guide/appearance/appearance-tab.png  104 KiB
+docs-site/assets/screenshots/guide/settings/styles-tab.png  173 KiB
 docs-site/assets/screenshots/guide/validation/validation-tab.png  89 KiB
 docs-site/assets/screenshots/guide/sparql/questions-menu.png  83 KiB
 docs-site/assets/screenshots/guide/graph/graph-tab.png  112 KiB
 docs-site/assets/screenshots/guide/rdf-panel/rdf-panel.png  388 KiB
 docs-site/assets/screenshots/guide/metamodels/metamodels-menu.png  146 KiB
 docs-site/assets/screenshots/guide/model-tree/filter-options.png  205 KiB
-9 screenshots, 1.52 MiB, at 1600×1000 × 2
+11 screenshots, 1.79 MiB, at 1600×1000 × 2
 $ LA_GRAM_CHROME=/tmp/la-gram-docs-nowhere/chrome npm run docs:screenshots
 …
 Install Google Chrome, or set LA_GRAM_CHROME to the path of a Chrome or Chromium executable.
@@ -1335,9 +1408,9 @@ them and the site disagree, the site follows the code; the notes below say where
 | [`.agents/specs/la-gram/requirements.md`](.agents/specs/la-gram/requirements.md) | la-gram's requirements, numbered (Req 18 is the switchable modules and Git storage, Req 19 the deployment configuration) | current; the code cites it |
 | [`.agents/specs/la-gram/design.md`](.agents/specs/la-gram/design.md) | the design: layers, data model, decisions | current |
 | [`.agents/specs/la-gram/tasks.md`](.agents/specs/la-gram/tasks.md) | the task list by phase, what is done and next, known limitations, and a change log, newest first | current; read its known limitations with [Not yet in la-gram](https://app.linked.archi/la-gram/docs/troubleshooting/#not-yet-in-la-gram) |
-| [`.agents/conventions.md`](.agents/conventions.md) | principles and code conventions for working on la-gram | partly out of date: it names Oxigraph 0.4 (la-gram uses 0.5), its file structure leaves out `src/git/`, `src/cli/`, `config.ts`, `modules.ts`, `settings.ts`, `packages/`, `ci/` and `scripts/`, and its *Running* section leaves out Python |
-| `.agents/tasks/` | one folder per piece of work: its plan, requirements, design and report, kept while it is done | working notes; the specs above say what was decided |
-| [`.agents/specs/la-queries/`](https://github.com/linked-archi/la-gram/tree/main/.agents/specs/la-queries) | the proposal and design of model questions, the SPARQL queries metamodels publish | the questions are in la-gram ([SPARQL and model questions](https://app.linked.archi/la-gram/docs/guide/sparql/)) |
+| [`.agents/conventions.md`](.agents/conventions.md) | principles, code conventions and workflow for working on la-gram | current |
+| [`.agents/tasks/`](.agents/tasks/) | shared handoffs with decisions, verification and outstanding work | the numbered specs describe current behaviour |
+| [`.agents/specs/la-queries/`](.agents/specs/la-queries/) | requirements, design and implementation record for model questions | the kernel ships the question sets that la-gram offers ([SPARQL and model questions](https://app.linked.archi/la-gram/docs/guide/sparql/)) |
 | [`docs/linked-archi-tool-spec.md`](docs/linked-archi-tool-spec.md) | the broader Linked.Archi modelling tool specification, independent of la-gram; its Appendix D says what la-gram implements of it | Appendix D is out of date: it leaves SPARQL-based constraints to a server, which la-gram now runs itself, in the Validation tab and in `la-gram-git check`, and it predates Git storage's merge and review, folders, figures and appearance |
 | [`docs/git-collaboration-spec.md`](docs/git-collaboration-spec.md) | the specification of Git-native collaboration on models | ahead of the code: the clean filter (C3), the commit-graph sidecar (C6), SPARQL at any commit (C7) and a room bound to a branch (C8) are not built. Of its Git plumbing, the merge driver is ([`init merge-driver`](https://app.linked.archi/la-gram/docs/reference/la-gram-git/#init-merge-driver)); what la-gram does with Git is in [Git storage](https://app.linked.archi/la-gram/docs/guide/git/) |
 | [`docs/git-collaboration/reference/`](https://github.com/linked-archi/la-gram/tree/main/docs/git-collaboration/reference) | Python prototypes of the merge, the semantic diff and the commit objects, written for that specification | prototypes, not la-gram's code |
@@ -1359,7 +1432,7 @@ own, beside its package.
    and the top of this file, for the shape of the code.
 2. Read `requirements.md` for what is asked, and the parts of `design.md` for the layer you change.
 3. Check `tasks.md`'s known limitations and change log for what moved lately.
-4. Follow `conventions.md`'s principles, and the code over its file list.
+4. Follow the principles and workflow in [conventions.md](.agents/conventions.md).
 
 ## la-gram-git's container image
 

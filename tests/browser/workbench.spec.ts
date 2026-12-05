@@ -459,7 +459,7 @@ describe('the layout and the property panel', () => {
 
   beforeAll(async () => {
     ({ page, session } = await openPage());
-    // *Suggested for ‹type›* is off unless switched on (Req 3.35): on here, as the property panel's tests use it.
+    // *Suggested for ‹type›* is off unless switched on (Req 3.36): on here, as the property panel's tests use it.
     await page.waitForFunction(() => Boolean((window as any).__LA_GRAM_MODULES__));
     await page.evaluate(() => (window as any).__LA_GRAM_MODULES__.set('suggestions', true));
   }, 120_000);
@@ -615,9 +615,20 @@ describe('the layout and the property panel', () => {
       'Properties',
       'Analysis',
       'Appears in views',
-      // Its own pictures by presentation, picked in the tree too.
+      // Its own looks and pictures by presentation, picked in the tree too.
+      'Appearance',
       'Image',
     ]);
+    // Its Appearance tab, picked in the tree: its own look, folded, and no placement's fields.
+    await openTab('appearance');
+    const looksFold = panel.locator('.pane .concept-looks .presentation-fold[data-fold="looks"]');
+    await looksFold.waitFor({ state: 'attached' });
+    expect((await looksFold.locator('summary').innerText()).replace(/\s+/g, ' ').trim()).toMatch(/^.+’s look 0 of \d+ set$/);
+    expect(await looksFold.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(false);
+    expect(await panel.locator('.pane .appearance-field').count()).toBe(0);
+    await openTab('info');
+    await until(async () => (await labels()).includes('Name'), 'the element’s fields again');
+    expect(await panel.locator('.pane .concept-looks').count()).toBe(0);
     // Its fields, then when it was last changed, by whom and with which la-gram — read-only (Req 9.16) — by their
     // first words; its names for each audience (the metamodel's presentation contexts) folded between them.
     expect(await labels()).toEqual(['ID', 'Type', 'Model', 'Name', 'Definition', 'Last']);
@@ -3565,6 +3576,286 @@ describe('the model tree makes elements and views in a folder (Req 10.16)', () =
   });
 });
 
+describe('the tree filters once typing pauses, duplicates into folders, and asks before drawing what it places (Req 10.7, 10.26, 10.27)', () => {
+  let page: Page;
+  let session: BrowserSession;
+  const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+
+  beforeAll(async () => {
+    ({ page, session } = await openPage());
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+  }, 120_000);
+
+  /** Elements of the model, made through the app's API in the page, by name: their IRIs. */
+  const elements = (type: string, labels: string[]) =>
+    page.evaluate(
+      ([typeIri, names]) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const made = (names as string[]).map((label) => app.components.elementManager.createElement(typeIri, app.session.modelIri, { label }).value as string);
+        app.components.eventBus.emit('model-changed', { origin: 'test' });
+        return made;
+      },
+      [type, labels] as const,
+    );
+  const row = (iri: string) => page.locator(`model-explorer .row[data-iri="${iri}"]`);
+  const treeMenu = async (target: string | ReturnType<Page['locator']>, action: string) => {
+    await (typeof target === 'string' ? row(target) : target).click({ button: 'right' });
+    await page.locator(`model-explorer .menu button[data-action="${action}"]`).click();
+  };
+  const filedIn = (iri: string) =>
+    page.evaluate((member) => {
+      const store = (window as any).__LA_GRAM_APP__.components.store;
+      return store
+        .getQuads({ termType: 'NamedNode', value: member }, { termType: 'NamedNode', value: 'http://purl.org/dc/terms/isPartOf' })
+        .map((q: any) => q.object.value) as string[];
+    }, iri);
+  const linksIn = (view: string) =>
+    page.evaluate((v) => ((window as any).__LA_GRAM_APP__.components.viewManager.getLinks(v) as any[]).map((l) => l.relationshipIri as string), view);
+  const dragFromTree = async (iri: string, dx: number, dy: number) => {
+    const from = (await row(iri).boundingBox())!;
+    const host = (await page.locator('.la-diagram-host').boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(host.x + dx, host.y + dy, { steps: 12 });
+    await page.mouse.up();
+  };
+
+  it('narrows the tree once typing pauses, and at once on Enter', async () => {
+    const [alpha, beta] = await elements(BUSINESS_ACTOR, ['Alpha clerk', 'Beta clerk']);
+    await row(beta!).waitFor({ state: 'visible' });
+    const filter = page.locator('model-explorer .filter-input');
+    await filter.pressSequentially('alpha', { delay: 40 });
+    await row(beta!).waitFor({ state: 'detached' });
+    expect(await row(alpha!).count()).toBe(1);
+    // Emptied, the whole tree at once.
+    await filter.fill('');
+    await row(beta!).waitFor({ state: 'visible' });
+    await filter.fill('beta');
+    await filter.press('Enter');
+    await row(alpha!).waitFor({ state: 'detached' });
+    await filter.fill('');
+    await row(alpha!).waitFor({ state: 'visible' });
+    findings.push('tree: the filter narrows once typing pauses, at once on Enter or emptied: ok');
+  });
+
+  it('Duplicate on a view and on an element of a folder: the copy in the same folder, a view opened, an element selected', async () => {
+    // A folder of views with a view in it, a folder of elements with an element in it, made in the tree.
+    const folderRow = (kind: 'view' | 'element', label: string) =>
+      page.locator(`model-explorer .row[data-kind="folder"][data-id^="folder-iri:${kind}:"]`, { hasText: label });
+    await treeMenu(page.locator('model-explorer .row[data-id="folder:views"]'), 'new-folder');
+    await answerPrompt(page, 'Landscapes');
+    await folderRow('view', 'Landscapes').waitFor({ state: 'visible' });
+    const landscapes = (await folderRow('view', 'Landscapes').getAttribute('data-iri'))!;
+    await treeMenu(folderRow('view', 'Landscapes'), 'new-diagram');
+    await answerPrompt(page, 'Landscape');
+    const chooser = page.locator('.la-dialog .la-choice-list');
+    if (await chooser.isVisible().catch(() => false)) await page.locator('.la-dialog .la-button.primary').click();
+    await until(async () => (await model(page)).views.some((v) => v.label === 'Landscape'), 'the view');
+    const landscape = (await model(page)).views.find((v) => v.label === 'Landscape')!.iri;
+
+    await treeMenu(landscape, 'duplicate-view');
+    await until(async () => (await model(page)).views.some((v) => v.label === 'Landscape (copy)'), 'the copied view');
+    const copiedView = (await model(page)).views.find((v) => v.label === 'Landscape (copy)')!.iri;
+    expect(await filedIn(copiedView)).toEqual([landscapes]);
+    await until(async () => (await model(page)).activeView === copiedView, 'the copy opened');
+    await row(copiedView).waitFor({ state: 'visible' });
+
+    await treeMenu(page.locator('model-explorer .row[data-id="folder:elements"]'), 'new-folder');
+    await answerPrompt(page, 'Systems');
+    await folderRow('element', 'Systems').waitFor({ state: 'visible' });
+    const systems = (await folderRow('element', 'Systems').getAttribute('data-iri'))!;
+    await treeMenu(folderRow('element', 'Systems'), 'new-element');
+    await page.locator(`.la-dialog .la-choice[data-value="${BUSINESS_ACTOR}"]`).click();
+    await page.locator('.la-dialog .la-button.primary').click();
+    await page.locator('.la-dialog .la-choice-list').waitFor({ state: 'detached' });
+    await answerPrompt(page, 'Billing');
+    const billingRow = page.locator('model-explorer .row.element', { has: page.locator('.label', { hasText: /^Billing$/ }) });
+    await billingRow.waitFor({ state: 'visible' });
+    const billing = (await billingRow.getAttribute('data-iri'))!;
+
+    await row(billing).click({ button: 'right' });
+    const entries = await page.locator('model-explorer .menu button').allInnerTexts();
+    expect(entries.map((e) => e.trim()).slice(0, 5)).toEqual(['Add to current view', 'Rename…', 'Copy', 'Duplicate', 'Move to folder…']);
+    await page.locator('model-explorer .menu button[data-action="duplicate"]').click();
+    const copy = page.locator('model-explorer .row.element', { has: page.locator('.label', { hasText: /^Billing \(copy\)$/ }) });
+    await copy.waitFor({ state: 'visible' });
+    const copyIri = (await copy.getAttribute('data-iri'))!;
+    expect(await copy.getAttribute('class')).toContain('selected');
+    expect(await filedIn(copyIri)).toEqual([systems]);
+    // In no view, ready to be dragged onto one.
+    expect(Object.values((await model(page)).nodesIn).flat()).not.toContain(copyIri);
+    await session.screenshot('workbench-tree-duplicate');
+    findings.push('tree: Duplicate a view or an element → the copy in the same folder: ok');
+  });
+
+  it('placing an element from the tree asks whether to draw its relationships to what the view shows: all, or none', async () => {
+    const view = (await model(page)).activeView;
+    const { teller, serves } = await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const m = app.session.modelIri;
+      const clerk = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Front office' }).value as string;
+      const teller = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Back office' }).value as string;
+      c.viewManager.addElementToView(app.session.activeViewIri, clerk, { x: 80, y: 80, width: 120, height: 55 });
+      const serves = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: teller, targetIri: clerk, modelIri: m })
+        .iri as string;
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return { clerk, teller, serves };
+    }, AM4);
+    await page.locator('model-explorer button[data-grouping="types"]').click();
+    await row(teller).waitFor({ state: 'visible' });
+
+    await dragFromTree(teller, 450, 300);
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.locator('.la-dialog-title').innerText()).toBe('Draw relationships');
+    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows.');
+    expect(await dialog.locator('.la-dialog-list li').allInnerTexts()).toEqual(['Serving: Back office → Front office']);
+    expect(await dialog.locator('.la-button').allInnerTexts()).toEqual(["Don't draw", 'Draw it']);
+    // Placed already, under the question.
+    expect((await model(page)).nodesIn[(await model(page)).views.find((v) => v.iri === view)!.label]).toContain(teller);
+    await session.screenshot('workbench-tree-draw-relationships');
+    await dialog.locator('.la-button.primary').click();
+    await until(async () => (await linksIn(view)).includes(serves), 'the line drawn');
+    // One step: undone, the placement and its line go together.
+    await page.locator('.la-diagram-host').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await linksIn(view)).length === 0, 'the line undone');
+    expect(Object.values((await model(page)).nodesIn).flat()).not.toContain(teller);
+
+    // None: placed, nothing drawn.
+    await page.waitForTimeout(450);
+    await dragFromTree(teller, 450, 300);
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.locator('.la-button', { hasText: "Don't draw" }).click();
+    await until(async () => Object.values((await model(page)).nodesIn).flat().includes(teller), 'the placement');
+    expect(await linksIn(view)).toEqual([]);
+
+    // Placed again: asked about its relationships with what the view shows, drawn to the one just placed.
+    await page.waitForTimeout(450);
+    await dragFromTree(teller, 650, 420);
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows. Draw it to this placement too?');
+    await dialog.locator('.la-button.primary').click();
+    await until(async () => (await linksIn(view)).includes(serves), 'the line drawn to it');
+    const placements = () =>
+      page.evaluate(
+        ({ v, iri, rel }) => {
+          const views = (window as any).__LA_GRAM_APP__.components.viewManager;
+          const nodes = (views.getNodes(v) as any[]).filter((n) => n.elementIri === iri);
+          const links = (views.getLinks(v) as any[]).filter((l) => l.relationshipIri === rel);
+          return { nodes: nodes.map((n) => ({ node: n.nodeIri as string, x: n.bounds.x as number })), from: links.map((l) => l.sourceNodeIri as string) };
+        },
+        { v: view, iri: teller, rel: serves },
+      );
+    const placed = await placements();
+    expect(placed.nodes).toHaveLength(2);
+    expect(placed.from).toEqual([placed.nodes.reduce((a, b) => (b.x > a.x ? b : a)).node]);
+
+    // Placed again with its line drawn: asked still, and drawn once more, to the one just placed.
+    await page.waitForTimeout(450);
+    await dragFromTree(teller, 250, 420);
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.innerText()).toContain('"Back office" has 1 relationship with what this view shows. Draw it to this placement too?');
+    await dialog.locator('.la-button.primary').click();
+    await until(async () => (await placements()).from.length === 2, 'the line drawn once more');
+    const again = await placements();
+    expect(again.nodes).toHaveLength(3);
+    const newest = again.nodes.find((n) => !placed.nodes.some((p) => p.node === n.node))!;
+    expect(again.from).toContain(newest.node);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('tree: placing an element with relationships asks to draw all or none, one undo step; placed again, drawn or not, asked and drawn to it: ok');
+  });
+});
+
+describe('a line drawn with no type chosen between two the model relates: what the model has first, then every type (Req 4.2, 4.20, 4.25)', () => {
+  const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+  /** API and Web placed, API serving Web in the model but not in the view; API placed twice when asked. */
+  const scene = async (page: Page, twice = false) =>
+    page.evaluate(
+      ({ am4, twice }) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const c = app.components;
+        const m = app.session.modelIri;
+        const view = app.session.activeViewIri;
+        const api = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'API' }).value;
+        const web = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Web' }).value;
+        c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
+        const again = twice ? c.viewManager.addElementToView(view, api, { x: 100, y: 360, width: 120, height: 55 }, { another: true }) : '';
+        c.viewManager.addElementToView(view, web, { x: 500, y: 120, width: 120, height: 55 });
+        const existing = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: m }).iri;
+        c.eventBus.emit('model-changed', { origin: 'test' });
+        return { api, web, existing, view, again: again as string };
+      },
+      { am4: AM4, twice },
+    );
+  /** The pad's Connect on `from`, clicked, then a click on the box at `to`. */
+  const connectWithPad = async (page: Page, from: string, to: { x: number; y: number; width: number; height: number }) => {
+    await page.locator(`.djs-shape[data-element-id="${from}"]`).click();
+    const connect = page.locator('.djs-context-pad .context-pad-connect');
+    await connect.waitFor({ state: 'visible' });
+    await connect.click();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+
+  it('drawn with the pad’s arrow: nothing drawn until picked; a type the model has, picked, asks again; the existing one drawn', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const { api, web, existing, view } = await scene(page);
+    const relationshipsOf = () =>
+      page.evaluate((end) => ((window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationshipsOf(end) as any[]).map((r) => r.iri as string), api);
+    const linksIn = () =>
+      page.evaluate((v) => ((window as any).__LA_GRAM_APP__.components.viewManager.getLinks(v) as any[]).map((l) => l.relationshipIri as string), view);
+
+    await connectWithPad(page, api, (await page.locator(`.djs-shape[data-element-id="${web}"]`).boundingBox())!);
+    const popup = page.locator('.djs-popup');
+    await popup.waitFor({ state: 'visible' });
+    // Asked before anything is drawn: what the model has between them, then every type the two permit, best first.
+    expect(await popup.locator('.djs-popup-header').innerText()).toContain('The model already relates these two');
+    expect((await popup.locator('.entry-header').allInnerTexts()).map((t) => t.trim())).toEqual(['In the model', 'New: API → Web']);
+    const existingEntries = popup.locator('.entry:has(.la-reuse-entry)');
+    expect((await existingEntries.allInnerTexts()).map((t) => t.split('\n').map((s) => s.trim()).filter(Boolean))).toEqual([['Use the existing Serving', 'API → Web']]);
+    const typeNames = (await popup.locator('.entry:has(.la-reuse-type) .djs-popup-label').allInnerTexts()).map((t) => t.trim());
+    expect(typeNames).toEqual(['Composition', 'Aggregation', 'Specialization', 'Serving', 'Triggering', 'Flow', 'Association', 'Directed Association']);
+    expect(await relationshipsOf()).toEqual([existing]);
+    expect(await linksIn()).toEqual([]);
+    await session.screenshot('workbench-connect-existing-or-new');
+
+    // Serving, picked among the types: asked as a Serving drawn is.
+    await popup.locator('.entry:has(.la-reuse-type)', { hasText: /^\s*Serving/ }).first().click();
+    const reuse = page.locator('.djs-popup .entry:has(.la-reuse-entry)');
+    await until(async () => (await reuse.count()) === 2, 'the question for Serving');
+    expect((await reuse.allInnerTexts()).map((t) => t.split('\n')[0]!.trim())).toEqual(['Use the existing Serving', 'New Serving']);
+    await session.screenshot('workbench-reuse-after-type-pick');
+    await reuse.first().click();
+    await until(async () => JSON.stringify(await linksIn()) === JSON.stringify([existing]), 'the existing one drawn');
+    expect(await relationshipsOf()).toEqual([existing]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('connect: drawn with no type between two the model relates → what it has first, then every type; a type it has asks again: ok');
+  }, 60_000);
+
+  it('drawn from an element to another placement of it: nothing drawn, and said why', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const { api, again } = await scene(page, true);
+    const box = (await page.locator(`.djs-shape[data-element-id="${again}"]`).boundingBox())!;
+    await connectWithPad(page, api, box);
+    const toast = page.locator('.la-toast', { hasText: 'A relationship cannot go from an element to itself.' });
+    await toast.waitFor({ state: 'visible' });
+    const relationships = await page.evaluate(
+      (end) => ((window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationshipsOf(end) as any[]).filter((r) => r.sourceIri === r.targetIri),
+      api,
+    );
+    expect(relationships).toEqual([]);
+    expect(await page.locator('.djs-popup').count()).toBe(0);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('connect: from an element to another placement of it → refused, said: ok');
+  }, 60_000);
+});
+
 describe('Git storage, a switchable module (Req 18.1)', () => {
   it('on: File › Git offers Save to Git…, and File Settings…; the dialog asks for the token unseen', async () => {
     const { page, session } = await openPage();
@@ -3634,7 +3925,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     await page.locator('app-toolbar button[data-command="settings"]').click();
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
-    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Modules']);
+    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Styles', 'Modules']);
     expect(await dialog.locator('input[name="modules.git"]').count()).toBe(0);
     expect(await dialog.locator('input[name="modules.suggestions"]').count()).toBe(1);
     await page.keyboard.press('Escape');
@@ -3687,7 +3978,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     const dialog = page.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
     // A tab per part; Git's fields in its own.
-    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Git storage', 'Modules']);
+    expect(await dialog.locator('.la-form-tab').allInnerTexts()).toEqual(['Metamodels', 'Validation', 'You', 'Styles', 'Git storage', 'Modules']);
     expect(await dialog.locator('input[name="git.folder"]').isVisible()).toBe(false);
     await dialog.locator('.la-form-tab', { hasText: 'Git storage' }).click();
     const hosts = dialog.locator('input[name="git.hosts"]');
@@ -3719,7 +4010,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     findings.push('git: ?git=off → no entries, no chunk fetched: ok');
   });
 
-  it('Suggested properties is off at first: no Suggested for ‹type›; switched on in Settings › Modules, it shows (Req 3.35)', async () => {
+  it('Suggested properties is off at first: no Suggested for ‹type›; switched on in Settings › Modules, it shows (Req 3.36)', async () => {
     const { page } = await openPage();
     const M = 'https://example.org/suggest/';
     await page.evaluate(
@@ -3756,6 +4047,105 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     await fold.waitFor();
     expect(await fold.locator('summary .fold-title').innerText()).toBe('Suggested for Business Actor');
     findings.push('suggestions: off at first → no fold; switched on → Suggested for Business Actor: ok');
+  });
+
+  it('Validation switched off in Settings › Modules: no worker, the tab says so; Switch on validates again (Req 6.16)', async () => {
+    const { page, session } = await openPage();
+    await page.locator('app-shell .tab[data-tab="validation"]').click();
+    const summary = page.locator('validation-panel .summary');
+    // A new model's view has no viewpoint: the core's warning.
+    await until(async () => /1 warning/.test(await summary.innerText()), 'the viewpoint warning');
+    await page.locator('app-toolbar button[data-menu="file"]').click();
+    await page.locator('app-toolbar button[data-command="settings"]').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.locator('.la-form-tab', { hasText: 'Modules' }).click();
+    const box = dialog.locator('input[name="modules.validation"]');
+    expect(await box.isChecked()).toBe(true);
+    await box.uncheck();
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => /Validation is off/.test(await summary.innerText()), 'validation said off');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validation)).toBeNull();
+    expect(await page.locator('validation-panel .result-item').count()).toBe(0);
+    await session.screenshot('validation-off');
+    // An element without a name, a violation: nothing found while off.
+    await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#BusinessActor', app.session.modelIri);
+      app.scheduleValidation();
+    });
+    await page.waitForTimeout(500);
+    expect(await page.locator('validation-panel .result-item').count()).toBe(0);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'))).toEqual({ validation: false });
+
+    // Switch on, in the tab: the model as it is now validated, the choice kept.
+    await page.locator('validation-panel button.switch-on').click();
+    await until(async () => /1 warning/.test(await summary.innerText()) && /more in the model/.test(await summary.innerText()), 'the findings again');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validation?.where)).toBe('worker');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'))).toEqual({ validation: true });
+
+    // ?validation=off: the app starts without validation, for the session.
+    const { page: offPage } = await openPage('?validation=off');
+    expect(await offPage.evaluate(() => (window as any).__LA_GRAM_APP__.validationOn)).toBe(false);
+    await offPage.locator('app-shell .tab[data-tab="validation"]').click();
+    expect(await offPage.locator('validation-panel .summary').innerText()).toContain('Validation is off');
+    findings.push('validation: off in Settings › Modules → no worker, said in the tab; Switch on → findings again; ?validation=off: ok');
+  });
+
+  it('a model past the limit opens unvalidated, the tab saying why; Validate anyway; Limit… opens the setting (Req 6.17)', async () => {
+    const { page, session } = await openPage();
+    await page.locator('app-shell .tab[data-tab="validation"]').click();
+    const summary = page.locator('validation-panel .summary');
+    await until(async () => /1 warning/.test(await summary.innerText()), 'the viewpoint warning');
+    // The default limit, as Settings offers it.
+    await page.locator('app-toolbar button[data-menu="file"]').click();
+    await page.locator('app-toolbar button[data-command="settings"]').click();
+    let dialog = page.locator('.la-dialog');
+    await dialog.locator('.la-form-tab', { hasText: 'Validation' }).click();
+    expect(await dialog.locator('select[name="validation.limit"]').inputValue()).toBe('200000');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+
+    // A limit the test can pass with a small model.
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setValidationLimit(50));
+    const M = 'https://example.org/limit/';
+    const actors = Array.from({ length: 30 }, (_, i) => `<${M}a${i}> a am4:BusinessActor ; skos:prefLabel "Actor ${i}"@en ; arch:inModel <${M}model> .`);
+    const text = `@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am4: <https://meta.linked.archi/archimate4/onto#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+<${M}model> a arch:Model ; skos:prefLabel "Limit"@en ; arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4> .
+${actors.join('\n')}
+`;
+    const open = () => page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'limit.ttl'), text);
+    const held = /Not validated: the model has [\d,]+ triples, more than the 50 la-gram validates by itself/;
+    await open();
+    await until(async () => held.test(await summary.innerText()), 'held for its size');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validation)).toBeNull();
+    await session.screenshot('validation-held');
+
+    // Validate anyway: its findings — each actor relates to nothing — come.
+    await page.locator('validation-panel button.validate-anyway').click();
+    await page.locator('validation-panel select.scope').selectOption('model');
+    await until(async () => /info/.test(await summary.innerText()), 'the findings, validated anyway');
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.validationHeld)).toBeNull();
+
+    // Opened again, it is held again: validating anyway was for the model open then. Limit… opens Settings at the
+    // limit.
+    await open();
+    await until(async () => held.test(await summary.innerText()), 'held again');
+    await page.locator('validation-panel button.validation-limit').click();
+    dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect((await dialog.locator('.la-form-tab[aria-selected="true"]').innerText()).trim()).toBe('Validation');
+    const limit = dialog.locator('select[name="validation.limit"]');
+    await until(async () => limit.evaluate((select) => select === document.activeElement), 'the limit focused');
+    // Any size, applied: validated by itself again, and kept.
+    await limit.selectOption('any');
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => !/Not validated/.test(await summary.innerText()), 'validated, any size');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:settings') ?? '{}').validation)).toEqual({ limit: 'any' });
+    findings.push('validation limit: held past it, said in the tab; Validate anyway; Limit… → Settings at the limit; any size kept: ok');
   });
 });
 
@@ -3822,7 +4212,7 @@ describe('figures from the toolbar: groups, notes, shapes', () => {
     expect((await panel.locator('.vtab .vtab-name').allInnerTexts()).map((t) => t.trim())).toEqual(['Note information', 'Appearance', 'Image']);
     await panel.locator('.vtab[data-tab="appearance"]').click();
     expect(await panel.locator('.appearance-field').count()).toBe(11);
-    await panel.locator('.appearance-field[data-field="fillColor"] input').evaluate((input: HTMLInputElement) => {
+    await panel.locator('.appearance-field[data-field="fillColor"] input[type="color"]').evaluate((input: HTMLInputElement) => {
       input.value = '#ffd6e0';
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -4042,7 +4432,7 @@ describe('the Appearance tab', () => {
     // Selected on the canvas — through its selection, as a click selects.
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
     await panel.locator('.vtab[data-tab="appearance"]').click();
-    await setField('.appearance-field[data-field="lineColor"] input', '#d93025');
+    await setField('.appearance-field[data-field="lineColor"] input[type="color"]', '#d93025');
     await until(async () => (await body.getAttribute('stroke')) === '#d93025', 'the element’s outline in its new colour');
     await setField('.appearance-field[data-field="lineWidth"] select', '3');
     await until(async () => (await body.getAttribute('stroke-width')) === '3', 'the element’s outline in its new width');
@@ -4051,7 +4441,7 @@ describe('the Appearance tab', () => {
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), rel);
     const line = page.locator(`.djs-connection[data-element-id="${rel}"] .la-connection`);
     await until(async () => (await panel.locator('.appearance-field[data-field="lineColor"]').count()) === 1, 'the line’s Appearance');
-    await setField('.appearance-field[data-field="lineColor"] input', '#1a73e8');
+    await setField('.appearance-field[data-field="lineColor"] input[type="color"]', '#1a73e8');
     await until(async () => (await line.getAttribute('stroke')) === '#1a73e8', 'the line in its new colour');
     await setField('.appearance-field[data-field="lineWidth"] select', '2');
     await until(async () => (await line.getAttribute('stroke-width')) === '2', 'the line in its new width');
@@ -4076,6 +4466,104 @@ describe('the Appearance tab', () => {
     expect(await notice.count()).toBe(0);
     expect(await page.locator('canvas-toolbar button[data-switch="notation-only"]').getAttribute('aria-pressed')).toBe('false');
     await session.screenshot('appearance-element');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('a colour typed as its code beside the swatch is drawn; one that is no colour is marked (Req 3.37)', async () => {
+    const [, b] = (await model(page)).actors;
+    const panel = page.locator('property-panel');
+    const body = page.locator(`.djs-shape[data-element-id="${b}"] .la-shape-body`);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), b);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    const code = panel.locator('.appearance-field[data-field="fillColor"] input.colour-code');
+    await code.waitFor({ state: 'visible' });
+    expect(await code.inputValue()).toMatch(/^#[0-9a-f]{6}$/);
+    await code.fill('FFD6E0');
+    await code.press('Enter');
+    await until(async () => (await body.getAttribute('fill')) === '#ffd6e0', 'the fill in the colour typed');
+    await until(async () => (await code.inputValue()) === '#ffd6e0', 'the code as la-gram writes it');
+    await code.fill('#12');
+    await code.press('Enter');
+    expect(await code.getAttribute('aria-invalid')).toBe('true');
+    expect(await body.getAttribute('fill')).toBe('#ffd6e0');
+    await session.screenshot('appearance-colour-code');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('a look saved as a style is offered to another element and drawn on it; changed in Settings › Styles, for every presentation and for one, both are drawn so (Req 3.38, 3.39)', async () => {
+    const [first, second] = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const made = ['Ledger service', 'Billing service'].map((label, i) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', app.session.modelIri, { label }).value as string;
+        app.components.viewManager.addElementToView(app.session.activeViewIri, iri, { x: 200 + 220 * i, y: 760, width: 160, height: 80 });
+        return iri;
+      });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return made;
+    });
+    const panel = page.locator('property-panel');
+    const fillOf = (iri: string) => page.locator(`.djs-shape[data-element-id="${iri}"] .la-shape-body`).getAttribute('fill');
+    const selectOnCanvas = (iri: string) => page.evaluate((element) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([element]), iri);
+
+    // The first given a fill, saved as a style: named in a dialog, kept in the model, the first based on it.
+    await selectOnCanvas(first!);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    await setField('.appearance-field[data-field="fillColor"] input[type="color"]', '#ffd600');
+    await until(async () => (await fillOf(first!)) === '#ffd600', 'the first in its fill');
+    await panel.locator('.style-actions .style-save').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.locator('#la-form-name').fill('Strategic');
+    await session.screenshot('appearance-save-as-style');
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => (await panel.locator('.style-choice').inputValue()) !== '', 'the first based on the style');
+
+    // The second picks it from the Style row: drawn with it.
+    await selectOnCanvas(second!);
+    await until(async () => (await panel.locator('.style-choice option').count()) === 2, 'the style offered');
+    const strategic = await panel.locator('.style-choice option').nth(1).getAttribute('value');
+    await setField('.style-choice', strategic!);
+    await until(async () => (await fillOf(second!)) === '#ffd600', 'the second drawn with the style');
+
+    await session.screenshot('appearance-style');
+
+    // Changed in File › Settings… › Styles, from the Style row's *Manage styles…*: open at the style based on.
+    const settings = page.locator('.la-dialog');
+    const editor = settings.locator('style-sets-editor');
+    const openStyles = async () => {
+      await panel.locator('.style-actions .style-manage').click();
+      await settings.waitFor({ state: 'visible' });
+      await until(async () => (await settings.locator('.la-form-tab[aria-selected="true"]').innerText()).trim() === 'Styles', 'the Styles tab open');
+    };
+    const setLook = (field: string, value: string) =>
+      editor.locator(`.style-look-editor .appearance-field[data-field="${field}"] input[type="color"]`).evaluate((input: HTMLInputElement, v) => {
+        input.value = v;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+    const apply = async () => {
+      await settings.locator('.la-button.primary').click();
+      await settings.waitFor({ state: 'detached' });
+    };
+    await openStyles();
+    expect(await editor.locator('.style-look-editor-head strong').innerText()).toBe('Strategic, for every presentation');
+    await setLook('fillColor', '#ff6f00');
+    await apply();
+    await until(async () => (await fillOf(first!)) === '#ff6f00', 'the first following the style');
+    expect(await fillOf(second!)).toBe('#ff6f00');
+
+    // Its look for executives, a column of its own: drawn for them on both, the look for every presentation elsewhere.
+    const PC = 'https://meta.linked.archi/archimate4/presentation-contexts#';
+    await openStyles();
+    await editor.locator(`.style-look[data-context="${PC}ExecutiveContext"]`).first().click();
+    await setLook('fillColor', '#d93025');
+    await session.screenshot('settings-styles');
+    await apply();
+    await page.evaluate((context) => (window as any).__LA_GRAM_APP__.setPresentationContext(context), `${PC}ExecutiveContext`);
+    await until(async () => (await fillOf(first!)) === '#d93025' && (await fillOf(second!)) === '#d93025', 'both red for executives');
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setPresentationContext(undefined));
+    await until(async () => (await fillOf(first!)) === '#ff6f00', 'orange for everyone else');
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 
@@ -4215,7 +4703,7 @@ describe('the Appearance tab', () => {
     await page.evaluate((element) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([element]), iri);
     await panel.locator('.vtab[data-tab="appearance"]').click();
     expect(await panel.locator('.look-scope').textContent()).toContain('Executive / C-Level');
-    await panel.locator('.appearance-field[data-field="fillColor"] input').evaluate((input: HTMLInputElement) => {
+    await panel.locator('.appearance-field[data-field="fillColor"] input[type="color"]').evaluate((input: HTMLInputElement) => {
       input.value = '#ffd6e0';
       input.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -4224,6 +4712,50 @@ describe('the Appearance tab', () => {
     await until(async () => (await body.getAttribute('fill')) === notationFill, 'the notation’s colour for developers');
     await page.evaluate(() => (window as any).__LA_GRAM_APP__.setPresentationContext(undefined));
     await page.locator('.la-diagram-host').click({ position: { x: 700, y: 450 } });
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('an element’s own look, at the foot of its Appearance tab, for every presentation and for executives: drawn on a placement given it (Req 3.40)', async () => {
+    const PC = 'https://meta.linked.archi/archimate4/presentation-contexts#';
+    const iri = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const element = app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#ApplicationComponent', app.session.modelIri, {
+        label: 'Booking System',
+      }).value as string;
+      app.components.viewManager.addElementToView(app.session.activeViewIri, element, { x: 1300, y: 840, width: 160, height: 80 });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return element;
+    });
+    const body = page.locator(`.djs-shape[data-element-id="${iri}"] .la-shape-body`);
+    const notationFill = await body.getAttribute('fill');
+    const panel = page.locator('property-panel');
+    await page.evaluate((element) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([element]), iri);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    // Folded at the foot of the tab, under the placement's look: opened, a preview a presentation.
+    const fold = panel.locator('.concept-looks .presentation-fold[data-fold="looks"]');
+    expect(await fold.evaluate((details) => (details as HTMLDetailsElement).open)).toBe(false);
+    await fold.locator('summary').click();
+    const setLook = (field: string, value: string) =>
+      panel.locator(`.concept-look-editor .appearance-field[data-field="${field}"] input[type="color"]`).evaluate((input: HTMLInputElement, v) => {
+        input.value = v;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+    await panel.locator('.concept-look[data-context="every"]').click();
+    await setLook('fillColor', '#1b5e20');
+    await panel.locator(`.concept-look[data-context="${PC}ExecutiveContext"]`).click();
+    await setLook('fillColor', '#000000');
+    await until(async () => (await fold.locator('summary').innerText()).includes('2 of'), 'two looks given');
+    await session.screenshot('appearance-element-look');
+    // Kept for its placements to take: not drawn by itself, to anyone.
+    expect(await body.getAttribute('fill')).toBe(notationFill);
+    // Given it in Style: drawn with it, and for executives with its look for them.
+    const choice = panel.locator('.style-choice');
+    await choice.selectOption({ label: 'Booking System’s look' });
+    await until(async () => (await body.getAttribute('fill')) === '#1b5e20', 'its own look');
+    await page.evaluate((context) => (window as any).__LA_GRAM_APP__.setPresentationContext(context), `${PC}ExecutiveContext`);
+    await until(async () => (await body.getAttribute('fill')) === '#000000', 'its look for executives');
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setPresentationContext(undefined));
+    await until(async () => (await body.getAttribute('fill')) === '#1b5e20', 'its own look again');
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 

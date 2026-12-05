@@ -1,7 +1,7 @@
 # Design — Questions
 
 See [requirements.md](requirements.md). The vocabulary and its rationale are meta's
-[DD-33 — Model Questions Are SPARQL Executables Bound to Concerns](../../../../../../linked-archi-meta/doc/guide/design-decisions.md#dd-33-model-questions-are-sparql-executables-bound-to-concerns).
+[DD-33 — Model Questions Are SPARQL Executables Bound to Concerns](https://meta.linked.archi/docs/guide/design-decisions/#dd-33-model-questions-are-sparql-executables-bound-to-concerns).
 
 ## Decisions
 
@@ -41,36 +41,19 @@ See [requirements.md](requirements.md). The vocabulary and its rationale are met
 | D32 | What a rule derives follows its certainty: a valid derivation is a statement — the direct triple, the qualified predicate and the resource — and a potential one a proposition, the resource alone. What was stated is told from what holds by the graph (the model and semantic graphs, the union), and in a file by the resource. Derivations across models keep the dataset-wide `{base}graph/derived`, with IRIs in `urn:linked-archi:` (2026-11-02) | Appendix B separates "certainly true in any model where these rules apply" from "potentially true but uncertain", and RDF 1.2 has a form for each; D29's reason was potential relationships returned as stated, which does not hold for valid ones, and `:portal am4:realizes ?x` returned nothing for a relationship the rules call certain. Same derivations as before, only the triple and qualified predicate added: the expected results are unchanged. NordFreight: 35 direct triples, 74 with the valid ones. Cost: a file needs a filter to tell what was stated, and two updates to remove derivations (meta's DD-28). The rules picked either model's namespace with `SAMPLE` when two were loaded, so one derivation got different IRIs across runs; now `urn:linked-archi:`. Open: la-gram's confirm flow and the core questions |
 | D33 | The questions follow relationships along their direct triples, and where they ask what serves, realises, is assigned to or triggers what, along the chains the valid derivation rules follow (DR 2 to DR 8), anchored on the relationship asked about, but for four whose walk is too slow on a large model (application dependencies, technology under applications, requirement traceability, unrealised capabilities), which keep their few fixed steps; a question about the relationship itself reads its resource (`core/reifies-audit`, `data-access`, `data-never-written`, `model-inventory`, `view-contents`), and no question filters derivations. `core/neighbours-qualified` and `core/dependents-qualified` become `core/neighbours` and `core/dependents`, their IRIs unchanged; `core/reifies-audit` does not report a proposition; BPMN and UML publish a direct predicate for the connectors drawn between two elements (2026-11-03) | A valid derivation asserts its triple and a potential one none, so a question reading triples is right with or without derivations and needs no filter: on NordFreight with all of them, `neighbours` gives 148 rows where the resources gave 336, `reifies-audit` 0 where it gave 88; a path in the rules' shape answers without derivations what they would derive (`capability-realisation` 7 where one hop gave 5), and on both question examples the seven that walk give what the old ones give with the rules run, the four that do not once the derivations are loaded. On la-gram's benchmark model (350 000 triples) the walk took 3.6 s to over two minutes for those four, against a limit of 1 s; capped at three steps it was slower still. Cost: the metamodel must be loaded to tell a relationship predicate; two relationships of one type between the same pair count once; a path does not apply Appendix B.4, so a question restricts its ends where one could cross it (`responsibility-assignments` asks only of active structure); `data-access` still lists a potential access, an accepted risk |
 
-**Confirmed:** the question set files and namespaces —
-`core/core-questions.ttl` → `https://meta.linked.archi/core-questions#` (`archq:`) and
-`modelingLanguages/archimate/4.0/archimate4-questions.ttl` → `https://meta.linked.archi/archimate4/questions#`
-(`am4q:`), "questions" rather than the drafts' "queries", after the class.
+The original proposal and its prototype assets are in this directory's Git history. The kernel
+ships the current sets under its `assets/` directory.
 
-## Review of the drafts (2026-10-27)
+| Installed asset | Namespace |
+|---|---|
+| `core/core-questions.ttl` | `https://meta.linked.archi/core-questions#` (`archq:`) |
+| `archimate4/archimate4-questions.ttl` | `https://meta.linked.archi/archimate4/questions#` (`am4q:`) |
+| `archimate3/archimate3.2-questions.ttl` | `https://meta.linked.archi/archimate3/questions#` (`amq:`) |
 
-What was checked, and what it found:
-
-- All four draft Turtle files parse; every `arch:`, `archvp:`, `am4:`, `am4vp:` term they use — in triples and in
-  the query text — is defined in meta.
-- The proposal's own tests (20) pass on la-gram's Oxigraph: all 35 questions parse, pre-bind and run, and each finding
-  catches its culprit on the proposal's fixture.
-- **Types.** The converted ArchiSurance model types its 430 elements 1 290 times. `elements-of-type` returned 1 152
-  rows; all 64 `duplicate-labels` findings came from grouping by `arch:Element` / `arch:ModelConcept` ("Bank" the
-  Business Actor and "Bank" the Business Role); with the view's viewpoint resolved, `viewpoint-conformance` flagged all
-  9 elements of the Organization view, twice each.
-- **Unknown viewpoints.** The converters write viewpoint IRIs meta does not define (`amvp:Organization`,
-  `amvp:InformationStructureVP` for `amvp:OrganizationViewpoint`, …); the viewpoint questions then return nothing,
-  which reads as "conforms". (A converter fix; the questions must also report it — Requirement 3.5.)
-- **Speed** (generated ArchiMate 4.0 model): `am4q:viewpoint-scope` 1.6 s / 6.5 s / 24 s at 17 500 / 35 000 / 70 000
-  triples (quadratic); at 350 000 triples `applications-without-technology` 4–5 s, `unrealised-requirements` 4.6–5.5 s,
-  `application-dependencies` 1.3 s; everything else under 0.5 s. Looking the type set up once,
-  `applications-without-technology` takes 45 ms and `unrealised-requirements` 23 ms, with the same answers.
-- **Conventions.** The drafts declare `owl:Ontology` on question sets and on the reworked templates (D2), and carry
-  history-style wording ("Supersedes", "Replaces", "Split from").
-- **Catalogue.** The 12 core identifiers match `linked-archi-query` templates; the 3 new core ones and all 20
-  `notation/archimate4/*` ones are not in the catalogue yet.
-- **Discovery.** la-gram finds a metamodel's documents through its manifest: bundling the files alone would not offer a
-  fetched metamodel's questions — hence `arch:hasQuestionSet`.
+The October 2026 draft review found three problems that shaped the implementation. Grouping by
+inferable supertypes duplicated results and generated false findings. Undefined viewpoint IRIs
+made a check return no rows, which looked like conformance. Several queries scaled poorly on large
+models. The [question-set decisions](#initial-question-sets-meta-2026-10-27) record the changes and measurements.
 
 ## Vocabulary (meta, done)
 
@@ -121,7 +104,7 @@ MINUS {
 viewpoints name concrete types only (44 in ArchiMate 4.0, 62 in 3.2), so exact matching works for published types;
 specialisations need the closure.
 
-## Question sets (meta, done)
+## Initial question sets (meta, 2026-10-27)
 
 - `core/core-questions.ttl` (`archq:`, 16 questions) and
   `modelingLanguages/archimate/4.0/archimate4-questions.ttl` (`am4q:`, 20), roots `arch:QuestionSet`; the ArchiMate
@@ -148,15 +131,15 @@ specialisations need the closure.
 
 ## la-gram
 
-**Loading.** The metamodel loader follows `arch:hasQuestionSet` like the manifest's other properties (role
-`questions`, a named graph per document, bundled or fetched — not "skipped"); the core set is a core asset with the
-core ontology. `sync-assets` copies the sets from meta.
+**Loading.** The kernel's metamodel loader follows a manifest's `arch:hasQuestionSet` into a named
+graph with role `questions`. The core set loads with the core ontology. la-gram takes bundled assets
+from its installed kernel package. [Bundled metamodels and icons](../../../DEVELOPING.md#bundled-metamodels-and-icons)
 
-**`model-manager/questions.ts`** (from the draft `example-queries.ts`): `listQuestions(store)` reads the questions from
-any graph; `offeredQuestions(questions, loadedOntologies, viewpoint)` filters by `arch:requiresMetamodel` and puts those
-fitting the open view's viewpoint first; `buildQuery(question, bindings, { limit })` adds the prefixes, pre-binds the
-declared parameters (`prebind`, which masks strings, IRIs and comments to find the outermost `WHERE`) and appends
-the limit; a missing required parameter is a `MissingParameterError`.
+**Query engine.** la-gram imports `@linked.archi/kernel/model-manager/questions.js` from the
+kernel's `src/model-manager/questions.ts`. `listQuestions(store)` reads questions from any graph.
+`offeredQuestions` filters by metamodel and puts questions fitting the open view's viewpoint first.
+`buildQuery` adds prefixes, pre-binds declared parameters in the outermost `WHERE`, appends the limit,
+and raises `MissingParameterError` for a missing required parameter.
 
 **Bindings.** `mount-ui` supplies them from the workbench: one selected element → `focus` (on the canvas, else in the
 tree), open model → `model`, open view → `view`, its `arch:viewConformsToViewpoint` → `viewpoint`, the type picked in
@@ -181,10 +164,11 @@ check that stops at its `arch:defaultLimit` is said to; one that cannot run is l
 **Views.** "New view" from a question's result is named after the question and passes its viewpoint when it fits
 exactly one, or else the viewpoint it was asked about (`viewpoint-scope`) — `viewpointOfAnswer`.
 
-**Performance.** Queries run synchronously on the main thread. The budget (500 ms at 350 000 triples) is held by a
-benchmark test over `scripts/bench-model.mjs`; a question that cannot meet it moves to the validation worker (which
-has the model, but not yet the metamodel graphs) or is not offered on large models — except `viewpoint-scope`, 0.66 s,
-which stays (D12). The model checks show "Checking…" before their queries hold the thread.
+**Performance.** The workbench runs these queries synchronously on the main thread. Requirement
+12 describes the response-time target and how to handle questions that exceed it. The kernel's
+`questions-bench.test.ts` exercises both ArchiMate sets at 350 000 triples with regression limits of
+1 s per question and 2 s for ArchiMate 4.0's `viewpoint-scope` (D12). Model checks show
+*Checking…* before running.
 
 ## Converters (phase 5)
 
@@ -311,5 +295,6 @@ viewpoint does not admit.
 
 - meta: the `questions` SHACL profile; a pyoxigraph runner over a tool-written and a converter-written fixture (each
   finding: its culprit, not its near miss); a timing check on a generated 350 000-triple model.
-- la-gram: `questions.test.ts` (the proposal's suite, plus the converter-written fixture), a bench test with the budget,
-  workbench tests for the menu, the right-click entry and model checks, a browser test for the Questions menu.
+- la-gram checks the bundled sets in [`questions.test.ts`](../../../src/__tests__/kernel/questions.test.ts),
+  with workbench and browser tests covering the Questions menu, asking about an element and model checks.
+- The kernel owns the timing suite for the bundled question sets.

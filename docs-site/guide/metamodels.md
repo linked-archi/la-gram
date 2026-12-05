@@ -87,8 +87,12 @@ loaded, so the order of the files does not matter, and each is found by every IR
 1. what it says it is: its `owl:Ontology`, `owl:versionIRI`, `skos:ConceptScheme` and `arch:Metamodel`
    IRIs, each with or without a trailing `#` or `/` — a manifest's `<https://acme.example/ea/onto#>` finds
    the file that says `<https://acme.example/ea/onto> a owl:Ontology`;
-2. failing that, an IRI it gives a type — a notation set it declares;
-3. failing that, the namespace of such an IRI.
+2. failing that, the document such an IRI is in, up to and including its `#`, as a manifest names a part
+   of the metamodel by an individual in it — a manifest's
+   `arch:presentationContextScheme <https://acme.example/ea/contexts#AcmeContexts>` finds the file that says
+   `<https://acme.example/ea/contexts#AcmeContexts> a skos:ConceptScheme`;
+3. failing that, an IRI it gives a type — a notation set it declares;
+4. failing that, the namespace of such an IRI.
 
 The last two count only under the upload's own namespaces, never under `https://meta.linked.archi/`. A
 document is loaded into the graph its file's own IRI names. Uploaded files are asked before any other

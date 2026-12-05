@@ -11,5 +11,8 @@ export interface DiagramPreviewOptions {
   resolveAsset?: (path: string) => string;
 }
 
-/** Mount a read-only `<la-gram-diagram-preview>` in a connected host. Its SVG exposes the `canvas` part. */
-export declare function renderDiagramPreview(host: HTMLElement, options: DiagramPreviewOptions): void;
+/**
+ * Mount a read-only `<la-gram-diagram-preview>` in a connected host. Its SVG exposes the `canvas` part, and is
+ * returned, for a host that writes the drawing out.
+ */
+export declare function renderDiagramPreview(host: HTMLElement, options: DiagramPreviewOptions): SVGSVGElement;

@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { createApp } from '../app.js';
 import type { ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { IRI, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { generateModel, NOT_PERMITTED_EVERY, UNNAMED_EVERY } from '../../scripts/bench-model.mjs';
 
 describe('the benchmark model', () => {
@@ -48,5 +49,47 @@ describe('the benchmark model', () => {
     // Every reference is to something the model has.
     expect(results.filter((r) => r.sourceShape.value === '')).toEqual([]);
     expect(results.some(byRules)).toBe(true);
+  }, 120_000);
+
+  it('with nesting, draws that share of each view\'s other nodes inside its Location, and validation finds the same', async () => {
+    const validated = async (text: string) => {
+      const app = await createApp({ assetMode: 'offline', validationDelayMs: 1e9, validation: 'inline' });
+      await app.openModel(text, 'bench.ttl');
+      let results: ValidationResult[] = [];
+      app.components.eventBus.on('validation-updated', (e) => (results = (e.detail as { results: ValidationResult[] }).results));
+      app.runValidation();
+      // A property shape is a blank node, labelled anew by each app: by its constraint and path instead.
+      const shape = (r: ValidationResult) =>
+        r.sourceShape.value.includes(':') ? r.sourceShape.value : `${r.sourceConstraintComponent?.value} ${r.resultPath?.value}`;
+      return { app, findings: results.map((r) => `${shape(r)} ${r.focusNode.value} ${r.severity}`).sort() };
+    };
+    const plain = generateModel({ elements: 1000 });
+    const model = generateModel({ elements: 1000, nesting: 0.5 });
+    // A triple for each node drawn inside another; nothing else changes.
+    expect(model.triples).toBe(plain.triples + model.nested);
+    expect(model.text).not.toBe(plain.text);
+
+    const { app, findings } = await validated(model.text);
+    const view = app.components.viewManager.getViews().find((v) => v.label === 'View 0');
+    const nodes = app.components.viewManager.getNodes(view!.iri);
+    const inside = nodes.filter((n) => n.parentNodeIri);
+    // Half of the 43 nodes besides the container, rounded down.
+    expect(inside).toHaveLength(21);
+    const container = nodes.find((n) => n.nodeIri === inside[0]!.parentNodeIri)!;
+    expect(app.components.store.getQuads(nn(container.elementIri), nn(IRI.rdfType)).map((q) => q.object.value)).toContain(
+      'https://meta.linked.archi/archimate4/onto#Location',
+    );
+    const box = container.bounds;
+    for (const n of inside) {
+      expect(n.parentNodeIri).toBe(container.nodeIri);
+      expect(n.bounds.x).toBeGreaterThanOrEqual(box.x);
+      expect(n.bounds.y).toBeGreaterThanOrEqual(box.y);
+      expect(n.bounds.x + n.bounds.width).toBeLessThanOrEqual(box.x + box.width);
+      expect(n.bounds.y + n.bounds.height).toBeLessThanOrEqual(box.y + box.height);
+    }
+    // No node outside the container overlaps it.
+    for (const n of nodes.filter((n) => !n.parentNodeIri && n !== container)) expect(n.bounds.x).toBeGreaterThan(box.x + box.width);
+    // Every nested node is in its container's view, and none in itself: what validation finds is what it finds without.
+    expect(findings).toEqual((await validated(plain.text)).findings);
   }, 120_000);
 });

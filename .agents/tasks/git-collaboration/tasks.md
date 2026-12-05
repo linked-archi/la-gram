@@ -1,14 +1,14 @@
-# Pending: Git collaboration (merge, review, CI, shared rooms)
+# Git collaboration
 
-Recorded 2026-11-05. la-gram was at `dc48eca`. Phase 1 done 2026-11-05 (the merge, then its wiring), committed
-as `4c7d2c5`. Phase 2 done 2026-11-05, committed as `a1b1999`. Phase 3 part 1 (the engine and the command) done 2026-11-06,
-committed; part 2 (the release and the templates' docs) done 2026-11-06, not committed, not released.
+The merge, review, CLI, CI templates and individual Git synchronization have shipped.
+See the [Git guide](../../../docs-site/guide/git.md),
+[CLI reference](../../../docs-site/reference/la-gram-git.md) and
+[CI templates](../../../ci/README.md) for usage.
+[Phase 4](#phase-4-shared-rooms-and-branches-c8-reshaped) describes the queued room integration.
 
-**Source:** `docs/git-collaboration-spec.md` and its Python reference scripts in
-`docs/git-collaboration/reference/`. They were copied in by the user and aren't committed yet. This plan
-keeps the spec's ideas where they hold for la-gram, and corrects or reshapes the rest (see *Corrections to
-the spec*). Where the two disagree, this plan applies. The spec's component ids (C1–C8) are cited so the
-two can be compared.
+The dated notes below record how la-gram adapted the [Git collaboration proposal](../../../docs/git-collaboration-spec.md)
+and its Python prototypes. Current behaviour is specified in Requirements 18–20 of the
+[la-gram spec](../../specs/la-gram/requirements.md).
 
 ## Decisions taken (2026-11-05)
 
@@ -87,19 +87,12 @@ two can be compared.
 - **The local merge driver:** part of Phase 3, in the same package.
 - **Impact** (the spec's advisory stage): not now; maybe later, from la-gram's model questions.
 
-## Hard constraints
+## Credential handling
 
-- Never commit, stage, stash or push. Run `git status` first, and never revert changes you didn't make.
-- Tokens:
-  - Tokens follow Req 18.5: sent only to their host, and never in the model, a file, the URL, the room, a log
-    or an error message.
-  - No token is ever configured on the room server.
-  - Tests use no real tokens or real repositories; use mocked providers, as `src/git/__tests__` does.
-- Names of new vocabulary, menus and packages are the user's decisions; ask before choosing them.
-- Finish each change with tests, then docs (`README.md`, and the requirements, design and tasks in
-  `.agents/specs/la-gram/`, including the change log), then `npm run build`, then tell the user to reload.
+- Send a token only to its Git host, as in Req 18.5. Keep it out of the model, URLs, room and diagnostics.
+- Keep personal Git tokens on the client. The mock providers in `src/git/__tests__` cover client operations.
 
-## What exists today (verified 2026-11-05)
+## Baseline on 2026-11-05
 
 - **Identity:** IRIs are minted once and kept: `{ns}element-{uuid}` and the like (`src/rdf-engine/iri.ts`).
 - **Serialisation:**
@@ -253,11 +246,10 @@ Found on the way, to report (2026-11-06):
 - `core/core-vis-onto.ttl` states CC BY-SA 3.0, where meta's README says CC BY 4.0 for the whole.
 - la-gram's public `main` on GitLab is at "sync" (2026-09-24); the work is on the local branch `refine-storage`.
 
-Part 2:
+Part 2, distribution:
 
-- [x] Release from la-gram's GitLab pipeline on a version tag: the npm package, the container image
-  (2026-11-06; `.gitlab-ci.yml`, tag `la-gram-git-v<version>`; `packages/la-gram-git/Dockerfile`). Not run on
-  GitLab yet: the user creates the npm organisation, protects the tags, adds `NPM_TOKEN`, and tags.
+- [x] Release the npm package and container image from a `la-gram-git-v<version>` tag.
+  The [release guide](../../../RELEASING.md) covers the GitHub workflow that replaced the original GitLab pipeline.
 - [x] The templates' docs (`ci/README.md`); the package's README; self-managed GitLab's server-side driver
   (`packages/la-gram-git/docs/gitaly.md`). On the way: the driver merges a file that is not a model as text.
 

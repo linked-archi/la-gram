@@ -97,13 +97,16 @@ describe('a reference to another view: its view’s placement, holding nothing (
   const root = {};
   const shape = (businessObject: Record<string, unknown>, size = { width: 120, height: 55 }) => ({ ...size, parent: root, businessObject });
   // A reference carries its view's class as its type, as the canvas draws it.
-  const figure = (iri: string, kind: string, size?: { width: number; height: number }) =>
+  const figure = (iri: string, kind: string, size?: { width: number; height: number }, view = 'https://example.org/view/2') =>
     shape(
-      { iri, typeIri: kind === 'reference' ? DIAGRAM : '', kind: 'figure', figure: { kind, ...(kind === 'reference' ? { view: 'https://example.org/view/2' } : {}) } },
+      { iri, typeIri: kind === 'reference' ? DIAGRAM : '', kind: 'figure', figure: { kind, ...(kind === 'reference' ? { view } : {}) } },
       size,
     );
   const reference = figure('https://example.org/view/1#node-r', 'reference');
-  const another = figure('https://example.org/view/1#node-s', 'reference');
+  // To another view.
+  const another = figure('https://example.org/view/1#node-s', 'reference', undefined, 'https://example.org/view/3');
+  // To the same view as `reference`: the same concept.
+  const again = figure('https://example.org/view/1#node-t', 'reference');
   const group = figure('https://example.org/view/1#node-g', 'group', { width: 400, height: 260 });
   const note = figure('https://example.org/view/1#node-n', 'note');
   const rectangle = figure('https://example.org/view/1#node-h', 'shape', { width: 200, height: 120 });
@@ -145,6 +148,13 @@ describe('a reference to another view: its view’s placement, holding nothing (
     }
     expect(permitted).toHaveBeenCalledWith('urn:t#App', DIAGRAM);
     expect(permitted).toHaveBeenCalledWith(DIAGRAM, 'urn:t#App');
+    // Not from a view to itself: two references to one view are its placements, as an element's are (Req 4.25).
+    expect(allowed('connection.create', { source: reference, target: again })).toBe(false);
+    expect(allowed('connection.create', { source: reference, target: reference })).toBe(false);
+    const elsewhere = shape({ iri: 'https://example.org/element/a', typeIri: 'urn:t#App', kind: 'element', nodeIri: 'https://example.org/view/1#node-a2' });
+    expect(allowed('connection.create', { source: element, target: element })).toBe(false);
+    expect(allowed('connection.create', { source: element, target: elsewhere })).toBe(false);
+    expect(allowed('connection.reconnect', { connection: line, source: elsewhere, target: element })).toBe(false);
     // A relationship's line moves its end onto a reference, as onto an element's box.
     expect(allowed('connection.reconnect', { connection: line, source: element, target: reference })).toMatchObject({ typeIri: 'urn:t#Serving' });
     // A type picked in the palette is drawn when the pair permits it, and not otherwise.

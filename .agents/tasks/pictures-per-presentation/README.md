@@ -1,8 +1,8 @@
 # Pictures and looks per presentation context
 
-Status: done 2026-11-08 (phases A–F, follow-ups included), released in la-gram 0.2.0 · Repos: `linked-archi-meta` (vocabulary, shapes, docs) and
-`tools/modellers/la-gram` (modeller) · Files here: `requirements.md`, `design.md`, `tasks.md` (the checklist —
-start there).
+Implemented 2026-11-08 and released in la-gram 0.2.0. See
+[requirements](requirements.md), [design](design.md) and [verification](tasks.md)
+for the original change. Requirements 3.20–3.21 describe the current behaviour.
 
 ## Goal
 
@@ -26,33 +26,18 @@ presentation. And an element itself may have a picture per audience, model data 
    placement), in place of the notation's glyph; in box-with-badge mode the badge keeps showing the type. A placement
    can still show any picture inside or as the figure through the Image tab, per context.
 
-Versions: everything new goes into the versions already open and uncommitted — core 0.5.0, core shapes 0.4.0,
-core-vis 0.7, core-vis shapes 0.3.0. The user said earlier changes may stay in 0.7 ("you can leave it at 0.7").
-
-## Rules for whoever continues (the user's standing instructions)
-
-- Never commit, stage, stash or push; `git status` first; never revert changes you did not make.
-- Ask questions in plain text in the reply, not with a question tool. Names and namespaces are the user's call:
-  anything not decided above or in `design.md`, propose and wait.
-- Published docs (`doc/`, literals in published assets) never name `.scripts/` or `.reference/` paths.
-- Run meta's documentation generator only on a scratch copy of meta, never in the repository.
-- Protected: `tools/modellers/excalidraw-linked-archi-yjs-demo`, `linked-archi-meta/.agents/tasks/notation-order-followup/`.
-- Finish each la-gram change with tests, docs (README, `.agents/specs/la-gram/` requirements, design, the change log in
-  `tasks.md`), `npm run build`, and tell the user to reload.
-- Describe behaviour as a requirement, never by comparison with another tool ("as Archi does").
-- la-gram's bundled meta assets are refreshed from a scratch copy of meta: `rsync -a --exclude .git --exclude
-  .onto-docs linked-archi-meta/ <scratch>/meta/`, then `npm run sync-assets -- --meta <scratch>/meta`. When a
-  version or a date in an ontology header changes, regenerate the catalogue first by running the documentation
-  generator in the scratch copy (it writes `.onto-docs/catalog.ttl`, which `sync-assets` copies).
+The vocabulary work shipped with core 0.5.0, core shapes 0.4.0, core-vis 0.7 and
+core-vis shapes 0.3.0. The kernel now supplies these assets. See
+[Updating the snapshot](../../../DEVELOPING.md#updating-the-snapshot) for the current process.
 
 ## Where things are
 
-- Names per audience, label expressions: `la-gram/src/model-manager/context-names.ts`, `label-expression.ts`;
+- Names per audience, label expressions: kernel `model-manager/context-names.ts`, `label-expression.ts`;
   meta `doc/guide/names-and-labels-per-audience.md`, DD-34 in `doc/guide/design-decisions.md`,
   `examples/labels-per-presentation.ttl`.
-- A placement's own style: `la-gram/src/model-manager/view-manager.ts` (`setAppearance`, `ownStyle`,
-  `appearanceOf`, `readNode`), `src/model-manager/appearance.ts`, the canvas `src/ui/canvas/diagram-canvas.ts`
+- A placement's own style: kernel `model-manager/view-manager.ts` (`setAppearance`, `ownStyle`,
+  `appearanceOf`, `readNode`), `model-manager/appearance.ts`, the canvas `src/ui/canvas/diagram-canvas.ts`
   (`syncFromStore`, `restyle`, `selectedAppearance`, `refreshLabelTexts`), the renderer
   `src/ui/canvas/rdf-renderer.ts`, the panel `src/ui/panels/property-panel.ts` (`_renderImage`, `_renderLabelTab`),
   wiring `src/ui/mount-ui.ts`.
-- The cascade on delete: `la-gram/src/model-manager/cascade.ts` (`ownedQuads`).
+- The cascade on delete: kernel `model-manager/cascade.ts` (`ownedQuads`).

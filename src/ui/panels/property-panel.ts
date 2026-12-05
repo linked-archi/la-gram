@@ -28,11 +28,6 @@ import { DataFactory } from 'n3';
 import type { RdfStore, ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { ElementManager, FigureColours, FigureKind, ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
 import {
-  colourAlpha,
-  fontStyleOf,
-  hasFontStyle,
-  hexColour,
-  withAlpha,
   type Appearance,
   type AppearanceChanges,
   type AppearanceKey,
@@ -40,12 +35,15 @@ import {
   type ImagePosition,
   imageUri,
 } from '@linked.archi/kernel/model-manager/appearance.js';
-import type { AppearanceSelection, FigureChoices, ImageChoices, ImageScope, LabelChoices } from '../appearance-selection.js';
+import { APPEARANCE_FIELDS, type AppearanceSelection, type FigureChoices, type ImageChoices, type ImageScope, type LabelChoices } from '../appearance-selection.js';
+import { lookFieldStyles, renderLookFields, renderLookPreview } from './look-fields.js';
+import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { compareProperties, type PropertySuggestion, type ProposedValue, type ResolvedProperty } from '@linked.archi/kernel/model-manager/property-catalog.js';
 import { localName } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { contextNamesOf } from '@linked.archi/kernel/model-manager/context-names.js';
 import { picturesOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
+import { conceptLooksOf } from '@linked.archi/kernel/model-manager/concept-styles.js';
 import { fieldName, type NameOf } from '@linked.archi/kernel/model-manager/field-names.js';
 import { isQualifiedPredicate } from '@linked.archi/kernel/model-manager/cascade.js';
 import { provenanceOf, type ConceptProvenance } from '@linked.archi/kernel/model-manager/provenance.js';
@@ -358,6 +356,37 @@ export interface AppearanceChangeDetail {
 /** The Image tab's keys: what a picture, where it is and how it is drawn are in a style. */
 const IMAGE_SCOPE_KEYS: AppearanceKey[] = ['image', 'imagePosition', 'iconSymbol', 'useElementPicture', 'renderingMode', 'shapeType'];
 
+/**
+ * An action of the Appearance tab's Style row (`style-action`, core-vis 0.11), for the host to carry out on what is
+ * selected as one undoable step, in the scope edited (`context`: the style for it, else the style for every one):
+ *
+ * - `save` — a named style made of `look`, in a style set the host asks for with its name, and the selected based on it;
+ * - `detach` — the selected based on nothing, keeping the look they had, in every presentation;
+ * - `save-own` — `look` made the concept `concept`'s own look for every presentation, and the selected based on it;
+ * - `manage` — *File › Settings… › Styles*, where the model's styles are changed, renamed and deleted: at `style`,
+ *   the named style based on, when there is one.
+ */
+export interface StyleActionDetail {
+  action: 'save' | 'detach' | 'save-own' | 'manage';
+  style?: string;
+  concept?: string;
+  look?: Appearance;
+  context?: string;
+}
+
+/**
+ * A concept's own look changed at the foot of the Appearance tab (`concept-look-change`, core-vis 0.11): its look for
+ * one presentation context, or — `context` null — for every one, its saved look. `changes` as an appearance's.
+ * `remove` takes a look for a context away — what is based on the saved look is drawn there as for every
+ * presentation — or, with `context` null, deletes the look as a whole, what is based on it keeping what it gave.
+ */
+export interface ConceptLookChangeDetail {
+  conceptIri: string;
+  context: string | null;
+  changes?: AppearanceChanges;
+  remove?: boolean;
+}
+
 /** An element's picture for one presentation context, or — `context` null — for every one (`context-picture-change`); `null` takes it away. */
 export interface ContextPictureChangeDetail {
   elementIri: string;
@@ -383,85 +412,6 @@ export interface LabelExpressionChangeDetail {
   everyContext: boolean;
   all?: boolean;
 }
-
-/** The line widths offered. */
-const LINE_WIDTHS: ReadonlyArray<[number, string]> = [
-  [1, 'Normal'],
-  [2, 'Medium'],
-  [3, 'Heavy'],
-];
-
-/** The gradients offered: none, or the side the fill shades from. */
-const GRADIENTS: ReadonlyArray<[string, string]> = [
-  ['', 'None'],
-  ['top', 'Top'],
-  ['left', 'Left'],
-  ['right', 'Right'],
-  ['bottom', 'Bottom'],
-];
-
-/** What a line from a note may be drawn with at an end. */
-const DECORATIONS: ReadonlyArray<[NonNullable<Appearance['targetDecor']>, string]> = [
-  ['NoDecoration', 'None'],
-  ['OpenArrowhead', 'Open arrow'],
-  ['ClosedArrowhead', 'Filled arrow'],
-  ['HollowArrowhead', 'Hollow arrow'],
-  ['HalfArrowhead', 'Half arrow'],
-  ['HollowDiamond', 'Hollow diamond'],
-  ['FilledDiamond', 'Filled diamond'],
-  ['CircleDot', 'Dot'],
-];
-
-/** The Appearance tab's rows, left and right; a line's style beside its opacity, its ends under them. */
-const APPEARANCE_ROWS: ReadonlyArray<[string, string | undefined]> = [
-  ['fillColor', 'gradient'],
-  ['fillOpacity', undefined],
-  ['lineColor', 'lineWidth'],
-  ['lineOpacity', 'borderStyle'],
-  ['sourceDecor', 'targetDecor'],
-  ['labelAnchor', undefined],
-  ['iconColor', undefined],
-  ['textAlignment', 'textPosition'],
-  ['font', 'fontColor'],
-];
-
-const BORDER_STYLES: ReadonlyArray<[NonNullable<Appearance['borderStyle']>, string]> = [
-  ['SolidLine', 'Solid'],
-  ['DashedLine', 'Dashed'],
-  ['DottedLine', 'Dotted'],
-];
-
-/** Fonts offered by name; any other may be typed. */
-const FONT_NAMES = [
-  'Arial',
-  'Helvetica',
-  'Verdana',
-  'Tahoma',
-  'Trebuchet MS',
-  'Segoe UI',
-  'Lucida Grande',
-  'Georgia',
-  'Times New Roman',
-  'Courier New',
-];
-
-/** The alignment buttons: lines set left, centred, right — and high, middle, low in a box. */
-const ALIGNMENTS: ReadonlyArray<[NonNullable<Appearance['textAlignment']>, string, string]> = [
-  ['left', 'Left', 'M2 3h12M2 7h8M2 11h10'],
-  ['center', 'Centre', 'M2 3h12M4 7h8M3 11h10'],
-  ['right', 'Right', 'M2 3h12M6 7h8M4 11h10'],
-];
-const POSITIONS: ReadonlyArray<[NonNullable<Appearance['textPosition']>, string, string]> = [
-  ['top', 'Top', 'M1.5 1.5h13v11h-13zM4 4h8M4 6.5h8'],
-  ['middle', 'Middle', 'M1.5 1.5h13v11h-13zM4 6h8M4 8.5h8'],
-  ['bottom', 'Bottom', 'M1.5 1.5h13v11h-13zM4 9h8M4 11.5h8'],
-];
-/** Where along a line its text sits: a box on the line near its start, at its middle, near its end. */
-const ANCHORS: ReadonlyArray<[NonNullable<Appearance['labelAnchor']>, string, string]> = [
-  ['source', 'Near its source', 'M1 7h14M2 4.5h5v5h-5z'],
-  ['middle', 'At its middle', 'M1 7h14M5.5 4.5h5v5h-5z'],
-  ['target', 'Near its target', 'M1 7h14M9 4.5h5v5h-5z'],
-];
 
 /** The largest file "Choose file…" keeps in the model as a `data:` URI; a larger picture is linked by its address. */
 export const KEPT_PICTURE_LIMIT = 200 * 1024;
@@ -515,14 +465,20 @@ const DEFAULT_FIELD_PLACEHOLDER: Record<string, string> = {
  * Not listed: the views a concept is in are in the toolbar and under
  * "Appears in views", so an `arch:inView` row per view repeats them.
  */
+// A colour's code box: what it shows, and what typed or pasted there sets (Req 3.37) — the look's fields' own.
+export { colourCode, colourFromText } from './look-fields.js';
+
 // A SKOS-XL name's link and a picture's: the names and pictures for each presentation are shown as such
-// (Names by presentation, Pictures by presentation). The model tree's filter leaves them out too (Req 10.20).
+// (Names by presentation, Pictures by presentation). An element's own look and the style sets a model uses are its
+// look, shown in the Appearance tab (core-vis 0.11). The model tree's filter leaves them out too (Req 10.20).
 export const HIDDEN_FIELDS: ReadonlySet<string> = new Set([
   NAMESPACES.arch + 'inView',
   NAMESPACES.rdf + 'reifies',
   'http://www.w3.org/2008/05/skos-xl#altLabel',
   NAMESPACES.arch + 'prefVisNotation',
   NAMESPACES.arch + 'altVisNotation',
+  NAMESPACES['arch-vis'] + 'conceptStyle',
+  NAMESPACES['arch-vis'] + 'usesStyleSet',
 ]);
 
 /** SHACL property constraint extracted from a shapes graph. */
@@ -785,8 +741,11 @@ const ID_ROW = 'id';
 /** The panel's vertical tabs, top to bottom. */
 export type PanelSection = 'info' | 'properties' | 'analysis' | 'views' | 'appearance' | 'label' | 'figure' | 'image';
 
-/** A section folded away until opened: *Names by presentation*, *Pictures by presentation*, *Suggested for ‹type›*. */
-type PanelFold = 'names' | 'pictures' | 'suggested';
+/**
+ * A section folded away until opened: *Names by presentation*, *Pictures by presentation*, an element's own look (*‹name›’s look*),
+ * *Suggested for ‹type›*.
+ */
+type PanelFold = 'names' | 'pictures' | 'looks' | 'suggested';
 
 /** A bin: what removes a value in the Properties tab's list. */
 const BIN_GLYPH = html`<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor"
@@ -848,7 +807,9 @@ function storedTab(): PanelSection {
 
 @customElement('property-panel')
 export class PropertyPanel extends LitElement {
-  static override styles = css`
+  static override styles = [
+    lookFieldStyles,
+    css`
     :host {
       display: block;
       font-family: sans-serif;
@@ -1748,98 +1709,7 @@ export class PropertyPanel extends LitElement {
       padding: 0;
     }
 
-    /* The Appearance tab: two columns of fields; one when narrow. */
-    .appearance {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      max-width: 760px;
-      gap: 4px 24px;
-      padding: 8px 12px;
-    }
-
-    .appearance-field {
-      display: grid;
-      grid-template-columns: 90px 1fr;
-      align-items: center;
-      gap: 8px;
-      min-height: 28px;
-      font-size: 12px;
-    }
-
-    .appearance-field .controls {
-      display: inline-flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px;
-    }
-
-    .appearance-field .controls .remove {
-      margin-left: 0;
-    }
-
-    .appearance-field input[type='color'] {
-      width: 40px;
-      height: 22px;
-      padding: 0;
-      border: 1px solid #dadce0;
-      border-radius: 3px;
-      background: none;
-    }
-
-    .appearance-field input[type='number'] {
-      width: 48px;
-      font: inherit;
-    }
-
-    .appearance-field select,
-    .appearance-field .font-name {
-      font: inherit;
-    }
-
-    .appearance-field .font-name {
-      width: 96px;
-    }
-
-    .segmented {
-      display: inline-flex;
-      border: 1px solid #dadce0;
-      border-radius: 3px;
-      overflow: hidden;
-    }
-
-    .segmented button {
-      border: 0;
-      border-right: 1px solid #dadce0;
-      background: #fff;
-      padding: 3px 6px;
-      cursor: pointer;
-      font: inherit;
-      line-height: 1;
-      min-width: 24px;
-    }
-
-    .segmented button:last-child {
-      border-right: 0;
-    }
-
-    .segmented button[aria-pressed='true'] {
-      background: #e8f0fe;
-    }
-
-    .segmented svg {
-      width: 16px;
-      height: 14px;
-      fill: none;
-      stroke: #3c4043;
-      stroke-width: 1.4;
-      display: block;
-    }
-
-    .appearance-field .mixed {
-      display: block;
-      font-size: 10px;
-      color: #b06000;
-    }
+    /* The Appearance tab's fields: lookFieldStyles (look-fields.ts), which the panel's styles begin with. */
 
     .figure-choices {
       display: flex;
@@ -1904,7 +1774,8 @@ export class PropertyPanel extends LitElement {
     }
 
     .context-name[data-active='true'] .context-label,
-    .context-picture[data-active='true'] .context-label {
+    .context-picture[data-active='true'] .context-label,
+    .concept-look[data-active='true'] .context-label {
       font-weight: 600;
     }
 
@@ -1960,8 +1831,9 @@ export class PropertyPanel extends LitElement {
       color: #80868b;
     }
 
-    /* At the foot of the Image tab: the element's own pictures, apart from its placement's. */
-    .context-pictures {
+    /* At the foot of the Image tab: the element's own pictures, apart from its placement's; of the Appearance tab, its own looks. */
+    .context-pictures,
+    .concept-looks {
       padding: 6px 12px 10px;
       max-width: 736px;
       border-top: 1px solid #f0f0f0;
@@ -2227,6 +2099,132 @@ export class PropertyPanel extends LitElement {
       color: #5f6368;
     }
 
+    /* The Style row: the named style the selected are based on, across both columns, and what can be done with it. */
+    .appearance-style {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: 90px minmax(0, auto) 1fr;
+      align-items: center;
+      gap: 4px 8px;
+      min-height: 28px;
+      padding-bottom: 6px;
+      margin-bottom: 2px;
+      border-bottom: 1px solid #f1f3f4;
+      font-size: 12px;
+    }
+
+    .appearance-style .controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .appearance-style .style-choice {
+      font: inherit;
+      max-width: 220px;
+    }
+
+    .style-actions {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .style-actions button {
+      font: inherit;
+      border: 1px solid #dadce0;
+      background: #fff;
+      border-radius: 3px;
+      cursor: pointer;
+      padding: 2px 8px;
+    }
+
+    .style-actions button:hover {
+      background: #f1f3f4;
+    }
+
+    @media (max-width: 480px) {
+      .appearance-style {
+        grid-template-columns: 90px minmax(0, 1fr);
+      }
+
+      .style-actions {
+        grid-column: 1 / -1;
+      }
+    }
+
+    /* An element's own look: a preview a presentation, the one open edited under them. */
+    .concept-look-cells {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+      gap: 8px;
+      padding: 6px 0 8px;
+    }
+
+    .concept-look {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: none;
+      cursor: pointer;
+      font: inherit;
+      font-size: 11px;
+      text-align: left;
+      color: #3c4043;
+    }
+
+    .concept-look:hover {
+      background: #f8f9fa;
+    }
+
+    .concept-look[aria-pressed='true'] {
+      border-color: #1a73e8;
+      background: #e8f0fe;
+    }
+
+    .concept-look .context-label {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .concept-look-editor {
+      border: 1px solid #dadce0;
+      border-radius: 4px;
+      background: #fafafa;
+      margin-bottom: 8px;
+    }
+
+    .concept-look-editor-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px 0;
+      font-size: 12px;
+    }
+
+    .concept-look-same,
+    .concept-look-delete {
+      font: inherit;
+      font-size: 12px;
+      border: 1px solid #dadce0;
+      background: #fff;
+      border-radius: 3px;
+      cursor: pointer;
+      padding: 2px 8px;
+    }
+
+    .style-manage {
+      align-self: center;
+      color: #1a73e8;
+      font-size: 12px;
+    }
+
     .appearance-footer button {
       font: inherit;
       border: 1px solid #dadce0;
@@ -2242,7 +2240,8 @@ export class PropertyPanel extends LitElement {
       font-style: italic;
     }
 
-  `;
+  `,
+  ];
 
   /** IRI of the currently selected element or relationship. */
   @property({ type: String })
@@ -2305,7 +2304,7 @@ export class PropertyPanel extends LitElement {
 
   /**
    * Whether *Suggested for ‹type›* is shown (Req 3.24): a module that may be switched off (*Suggested properties*,
-   * Req 3.35). Off, nothing is suggested when a concept is selected; *Add a property…* and a value's proposals still
+   * Req 3.36). Off, nothing is suggested when a concept is selected; *Add a property…* and a value's proposals still
    * ask the catalog, when they open.
    */
   @property({ type: Boolean })
@@ -2346,6 +2345,13 @@ export class PropertyPanel extends LitElement {
   /** Whether the canvas draws the notation alone (its toolbar's *Notation only*): the Appearance tab then says so. */
   @property({ type: Boolean, attribute: false })
   notationOnly = false;
+
+  /**
+   * How a type is drawn by its notation, element or relationship — what a concept's own look shows where it sets
+   * nothing; given by the host, which draws the canvas. la-gram's own defaults without it.
+   */
+  @property({ attribute: false })
+  notationLookOf?: (typeIri: string | undefined, kind: 'element' | 'relationship') => Appearance;
 
   @state() private _newValue = '';
 
@@ -2426,6 +2432,8 @@ export class PropertyPanel extends LitElement {
       this._addingValueTo = '';
       this._pickedPredicate = '';
       this._newValue = '';
+      // Another concept: none of its own looks open.
+      this._conceptLookOpen = undefined;
     }
     // Another selection, or another presentation: the Label and Image tabs edit what is in force for it, not the last
     // one's choice.
@@ -3807,218 +3815,9 @@ export class PropertyPanel extends LitElement {
    * so, and offers to draw the look set here.
    */
   private _renderAppearance(selection: AppearanceSelection) {
-    const { own, defaults, fields } = selection;
-    const has = (key: AppearanceKey) => fields.includes(key);
-    const shown = <K extends AppearanceKey>(key: K): Appearance[K] => own[key] ?? defaults[key];
-    const reset = (key: AppearanceKey) =>
-      own[key] !== undefined
-        ? html`<button class="remove" title="Back to the default" @click=${() => this._appearanceChange({ [key]: null })}>×</button>`
-        : nothing;
-    // A field whose value differs among the selected says so: what it shows is the first one's.
-    const mixed = new Set<string>(selection.mixed ?? []);
-    const MIXED_BY: Record<string, string[]> = {
-      fillOpacity: ['fillColor'],
-      lineOpacity: ['lineColor'],
-      font: ['fontName', 'fontSize', 'fontStyle'],
-    };
-    const isMixed = (key: string) => (MIXED_BY[key] ?? [key]).some((k) => mixed.has(k));
-    const field = (key: string, label: string, controls: unknown) =>
-      html`<div class="appearance-field" data-field=${key} data-mixed=${isMixed(key) ? 'true' : nothing}>
-        <span class="field-label"
-          >${label}${isMixed(key)
-            ? html`<span class="mixed" title="The selected differ here: this is the first one's">mixed</span>`
-            : nothing}</span
-        ><span class="controls">${controls}</span>
-      </div>`;
-    const colour = (key: 'fillColor' | 'lineColor' | 'fontColor' | 'iconColor', label: string) =>
-      field(
-        key,
-        label,
-        html`<input
-            type="color"
-            aria-label=${label}
-            .value=${live(hexColour(shown(key)) ?? '#000000')}
-            @change=${(e: Event) =>
-              this._appearanceChange({ [key]: withAlpha((e.target as HTMLInputElement).value, colourAlpha(shown(key))) })}
-          />${reset(key)}`,
-      );
-    const opacity = (key: 'fillColor' | 'lineColor', label: string) =>
-      field(
-        key === 'fillColor' ? 'fillOpacity' : 'lineOpacity',
-        label,
-        html`<input
-            type="number"
-            min="0"
-            max="100"
-            step="5"
-            aria-label=${label}
-            .value=${live(String(Math.round(colourAlpha(shown(key)) * 100)))}
-            @change=${(e: Event) => {
-              const percent = Math.min(100, Math.max(0, Number((e.target as HTMLInputElement).value) || 0));
-              this._appearanceChange({ [key]: withAlpha(hexColour(shown(key)) ?? '#000000', percent / 100) });
-            }}
-          />%`,
-      );
-    const segmented = <V extends string>(
-      key: 'textAlignment' | 'textPosition' | 'labelAnchor',
-      label: string,
-      choices: ReadonlyArray<[V, string, string]>,
-    ) =>
-      field(
-        key,
-        label,
-        html`<span class="segmented" role="group" aria-label=${label}>
-            ${choices.map(
-              ([value, name, path]) => html`<button
-                type="button"
-                title=${name}
-                aria-label=${name}
-                data-value=${value}
-                aria-pressed=${shown(key) === value ? 'true' : 'false'}
-                @click=${() => this._appearanceChange({ [key]: value })}
-              >
-                <svg viewBox="0 0 16 14" aria-hidden="true"><path d=${path}></path></svg>
-              </button>`,
-            )} </span
-          >${reset(key)}`,
-      );
-    const fontStyle = shown('fontStyle');
-    const toggleStyle = (word: 'bold' | 'italic' | 'underline') => {
-      const words = new Set((fontStyle ?? '').split(/\s+/));
-      if (words.has(word)) words.delete(word);
-      else words.add(word);
-      this._appearanceChange({ fontStyle: fontStyleOf([...words].join(' ')) ?? null });
-    };
-    const decoration = (key: 'sourceDecor' | 'targetDecor', label: string) =>
-      field(
-        key,
-        label,
-        html`<select
-            aria-label=${label}
-            @change=${(e: Event) => this._appearanceChange({ [key]: (e.target as HTMLSelectElement).value })}
-          >
-            ${DECORATIONS.map(([value, name]) => html`<option value=${value} ?selected=${(shown(key) ?? 'NoDecoration') === value}>${name}</option>`)}
-          </select>${reset(key)}`,
-      );
-    const lineWidth = shown('lineWidth') ?? 1;
+    const { own, fields } = selection;
     const count = selection.targets.length;
     const ownSet = fields.filter((key) => own[key] !== undefined);
-    const cells: Record<string, unknown> = {
-      fillColor: has('fillColor') ? colour('fillColor', 'Fill colour') : nothing,
-      gradient: has('gradient')
-        ? field(
-            'gradient',
-            'Gradient',
-            html`<select
-                aria-label="Gradient"
-                @change=${(e: Event) =>
-                  this._appearanceChange({ gradient: ((e.target as HTMLSelectElement).value || null) as Appearance['gradient'] | null })}
-              >
-                ${GRADIENTS.map(([value, name]) => html`<option value=${value} ?selected=${(shown('gradient') ?? '') === value}>${name}</option>`)}
-              </select>${reset('gradient')}`,
-          )
-        : nothing,
-      fillOpacity: has('fillColor') ? opacity('fillColor', 'Fill opacity') : nothing,
-      lineColor: has('lineColor') ? colour('lineColor', 'Line colour') : nothing,
-      lineWidth: has('lineWidth')
-        ? field(
-            'lineWidth',
-            'Line width',
-            html`<select
-                aria-label="Line width"
-                @change=${(e: Event) => this._appearanceChange({ lineWidth: Number((e.target as HTMLSelectElement).value) })}
-              >
-                ${LINE_WIDTHS.some(([n]) => n === lineWidth) ? nothing : html`<option value=${lineWidth} selected>${lineWidth}</option>`}
-                ${LINE_WIDTHS.map(([n, name]) => html`<option value=${n} ?selected=${n === lineWidth}>${name}</option>`)}
-              </select>${reset('lineWidth')}`,
-          )
-        : nothing,
-      lineOpacity: has('lineColor') ? opacity('lineColor', 'Line opacity') : nothing,
-      // A shape's outline, or a line from a note's own line, in the same place.
-      borderStyle: has('lineStyle')
-        ? field(
-            'lineStyle',
-            'Line style',
-            html`<select
-                aria-label="Line style"
-                @change=${(e: Event) =>
-                  this._appearanceChange({ lineStyle: (e.target as HTMLSelectElement).value as Appearance['lineStyle'] })}
-              >
-                ${BORDER_STYLES.map(([value, name]) => html`<option value=${value} ?selected=${shown('lineStyle') === value}>${name}</option>`)}
-              </select>${reset('lineStyle')}`,
-          )
-        : has('borderStyle')
-        ? field(
-            'borderStyle',
-            'Line style',
-            html`<select
-                aria-label="Line style"
-                @change=${(e: Event) =>
-                  this._appearanceChange({ borderStyle: (e.target as HTMLSelectElement).value as Appearance['borderStyle'] })}
-              >
-                ${BORDER_STYLES.map(([value, name]) => html`<option value=${value} ?selected=${shown('borderStyle') === value}>${name}</option>`)}
-              </select>${reset('borderStyle')}`,
-          )
-        : nothing,
-      iconColor: has('iconColor') ? colour('iconColor', 'Icon colour') : nothing,
-      sourceDecor: has('sourceDecor') ? decoration('sourceDecor', 'Start arrowhead') : nothing,
-      targetDecor: has('targetDecor') ? decoration('targetDecor', 'End arrowhead') : nothing,
-      textAlignment: has('textAlignment') ? segmented('textAlignment', 'Text alignment', ALIGNMENTS) : nothing,
-      textPosition: has('textPosition') ? segmented('textPosition', 'Text position', POSITIONS) : nothing,
-      labelAnchor: has('labelAnchor') ? segmented('labelAnchor', 'Text position', ANCHORS) : nothing,
-      font: has('fontName')
-        ? field(
-            'font',
-            'Font',
-            html`<input
-                class="font-name"
-                list="font-names"
-                aria-label="Font"
-                placeholder="Default"
-                .value=${live(own.fontName ?? '')}
-                @change=${(e: Event) => this._appearanceChange({ fontName: (e.target as HTMLInputElement).value.trim() || null })}
-              /><datalist id="font-names">${FONT_NAMES.map((name) => html`<option value=${name}></option>`)}</datalist>
-              <input
-                type="number"
-                min="4"
-                max="96"
-                aria-label="Font size"
-                .value=${live(String(shown('fontSize') ?? ''))}
-                @change=${(e: Event) => {
-                  const size = Math.round(Number((e.target as HTMLInputElement).value));
-                  this._appearanceChange({ fontSize: size >= 1 ? size : null });
-                }}
-              />
-              <span class="segmented" role="group" aria-label="Font style">
-                ${(['bold', 'italic', 'underline'] as const).map(
-                  (word) => html`<button
-                    type="button"
-                    title=${word[0]!.toUpperCase() + word.slice(1)}
-                    aria-label=${word}
-                    data-value=${word}
-                    aria-pressed=${hasFontStyle(fontStyle, word) ? 'true' : 'false'}
-                    style=${word === 'bold' ? 'font-weight:bold' : word === 'italic' ? 'font-style:italic' : 'text-decoration:underline'}
-                    @click=${() => toggleStyle(word)}
-                  >
-                    ${word[0]!.toUpperCase()}
-                  </button>`,
-                )}
-              </span>
-              ${own.fontName !== undefined || own.fontSize !== undefined || own.fontStyle !== undefined
-                ? html`<button
-                    class="remove"
-                    title="Back to the default font"
-                    @click=${() => this._appearanceChange({ fontName: null, fontSize: null, fontStyle: null })}
-                  >
-                    ×
-                  </button>`
-                : nothing}`,
-          )
-        : nothing,
-      fontColor: has('fontColor') ? colour('fontColor', 'Font colour') : nothing,
-    };
-    // The rows; one with neither field is left out, a missing one leaves its place empty.
-    const rows = APPEARANCE_ROWS.filter((row) => row.some((key) => key && cells[key] !== nothing));
     const notationOnly = this.notationOnly && selection.targets.some((t) => t.kind === 'element' || t.kind === 'relationship');
     return html`
       ${this._renderLookScope()}
@@ -4032,12 +3831,14 @@ export class PropertyPanel extends LitElement {
           </div>`
         : nothing}
       <div class="appearance">
-        ${rows.map(
-          ([left, right]) =>
-            html`${cells[left!] === nothing ? html`<div class="appearance-gap"></div>` : cells[left!]}${right && cells[right] !== nothing
-              ? cells[right]
-              : html`<div class="appearance-gap"></div>`}`,
-        )}
+        ${this._renderStyleRow(selection)}
+        ${renderLookFields({
+          own,
+          defaults: selection.defaults,
+          fields,
+          ...(selection.mixed ? { mixed: selection.mixed } : {}),
+          change: (changes) => this._appearanceChange(changes),
+        })}
         <div class="appearance-footer">
           ${count > 1 ? html`<span>Changes apply to the ${count} selected.</span>` : nothing}
           ${ownSet.length > 0
@@ -4052,6 +3853,101 @@ export class PropertyPanel extends LitElement {
         </div>
       </div>
     `;
+  }
+
+  /**
+   * The Style row, at the top of the Appearance tab (core-vis 0.11): the named style the selected are based on, in
+   * the scope edited — one of the model's style sets', or the element's own look — picked from a list, or *None*.
+   * Picked, its values show — in a presentation's scope, its look for that presentation too: the selected's own values
+   * for what it sets are taken away. Then what can be done: *Save as style…* the look shown; *Detach*, keeping the
+   * look; for what draws one element or relationship, in the scope of every presentation and not based on it, *Save as
+   * ‹name›'s look* — its own, which its other diagram elements may take; and *Manage styles…*, where the model's
+   * styles are changed, renamed and deleted (*File › Settings… › Styles*). Each a `style-action`, for the host.
+   */
+  private _renderStyleRow(selection: AppearanceSelection) {
+    const style = selection.style;
+    if (!style) return nothing;
+    const context = selection.scope === 'context' ? selection.context : undefined;
+    const act = (action: StyleActionDetail['action'], extra: Partial<StyleActionDetail> = {}) =>
+      this.dispatchEvent(
+        new CustomEvent<StyleActionDetail>('style-action', {
+          detail: { action, look: style.look, ...(context ? { context } : {}), ...extra },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    const sets = style.sets ?? [];
+    const named = sets.flatMap((set) => set.styles);
+    const saved = style.own?.saved;
+    const basedOn = style.basedOn;
+    const namedBase = named.find((option) => option.iri === basedOn);
+    const onSaved = !!saved && basedOn === saved.iri;
+    // Picked: based on it, and its values shown — the selected's own for what it sets taken away.
+    const pick = (iri: string) => {
+      if (!iri) {
+        this._appearanceChange({ basedOn: null });
+        return;
+      }
+      const option = [...named, ...(saved ? [saved] : [])].find((o) => o.iri === iri);
+      // What it gives in the scope: for a presentation, its look there over its look for every one.
+      const gives = { ...option?.look, ...(context ? option?.contextLooks?.[context] : undefined) };
+      const given = selection.fields.filter((key) => gives[key] !== undefined);
+      this._appearanceChange({ ...(Object.fromEntries(given.map((key) => [key, null])) as AppearanceChanges), basedOn: iri });
+    };
+    const ownName = style.own?.name;
+    return html`<div class="appearance-style" data-field="style" data-mixed=${style.mixed ? 'true' : nothing}>
+      <span class="field-label"
+        >Style${style.mixed ? html`<span class="mixed" title="The selected differ here: this is the first one's">mixed</span>` : nothing}</span
+      >
+      <span class="controls">
+        <select class="style-choice" aria-label="Style" @change=${(e: Event) => pick((e.target as HTMLSelectElement).value)}>
+          <option value="" ?selected=${!basedOn}>None</option>
+          ${saved && ownName
+            ? html`<optgroup label="Its own"><option value=${saved.iri} ?selected=${onSaved}>${ownName}’s look</option></optgroup>`
+            : nothing}
+          ${sets.map(
+            (set) =>
+              html`<optgroup label=${set.name}>
+                ${set.styles.map(
+                  (option) => html`<option value=${option.iri} title=${option.definition ?? nothing} ?selected=${option.iri === basedOn}>${option.name}</option>`,
+                )}
+              </optgroup>`,
+          )}
+          ${basedOn && !namedBase && !onSaved
+            ? html`<option value=${basedOn} selected>${style.basedOnName ?? 'A style this model does not have'}</option>`
+            : nothing}
+        </select>
+        ${basedOn ? html`<button class="remove" title="Based on no style" @click=${() => this._appearanceChange({ basedOn: null })}>×</button>` : nothing}
+      </span>
+      <span class="style-actions">
+        <button type="button" class="style-save" title="Make this look a named style the model's diagrams can use" @click=${() => act('save')}>
+          Save as style…
+        </button>
+        ${basedOn
+          ? html`<button type="button" class="style-detach" title="Keep this look, no longer following the style" @click=${() => act('detach')}>Detach</button>`
+          : nothing}
+        ${style.concept && ownName && !context && !onSaved
+          ? html`<button
+              type="button"
+              class="style-save-own"
+              title=${`${ownName}'s own look, in every view: its other diagram elements can take it. Its look for each presentation is at the foot of this tab`}
+              @click=${() => act('save-own', { concept: style.concept! })}
+            >
+              Save as ${ownName}’s look
+            </button>`
+          : nothing}
+        <a
+          href="#"
+          class="style-manage"
+          title="The model's styles, for every presentation and for each: File › Settings… › Styles"
+          @click=${(e: Event) => {
+            e.preventDefault();
+            act('manage', namedBase ? { style: namedBase.iri } : {});
+          }}
+          >Manage styles…</a
+        >
+      </span>
+    </div>`;
   }
 
   /**
@@ -4206,7 +4102,7 @@ export class PropertyPanel extends LitElement {
 
   /**
    * The folds that are open — *Names by presentation*, *Pictures by presentation*,
-   * *Suggested for ‹type›*: closed at first, each kept as it is left while the app
+   * an element's own look, *Suggested for ‹type›*: closed at first, each kept as it is left while the app
    * is open — so it stays open from one element to the next — and closed again
    * after a reload.
    */
@@ -4344,6 +4240,106 @@ export class PropertyPanel extends LitElement {
             ${row(null, 'Every presentation')} ${contexts.map((context) => row(context.iri, context.label))}
           </ul>
           ${this._pictureError ? html`<div class="image-error" role="alert">${this._pictureError}</div>` : nothing}`,
+      )}
+    </div>`;
+  }
+
+  /** Whether the concept shown has a look of its own to give: an element or a relationship, read from the store. */
+  private _hasConceptLooks(): boolean {
+    const kind = this.heading?.kind;
+    return (kind === 'Element' || kind === 'Relationship') && !this.heading?.figure && !this.heading?.line && !!this.rdfStore && !!this.selectedIri;
+  }
+
+  /** Which of the concept's own looks is open to edit: a presentation's IRI, `''` for every presentation; none, `undefined`. */
+  @state() private _conceptLookOpen: string | undefined;
+
+  /**
+   * The concept's own look, at the foot of the Appearance tab — under its diagram element's look, or alone for one
+   * picked in the tree (core-vis 0.11's `arch-vis:conceptStyle`): *‹name›’s look*, a style of its own, for every
+   * presentation and for each, which its diagram elements take where their style is based on it (the Style row above)
+   * — never drawn by itself. A preview a presentation, *Every presentation* first, one not given faded; clicked, its
+   * look opens under them, with the Appearance tab's fields ({@link renderLookFields}); for a presentation, *Same as
+   * every presentation* takes its look away. *Delete ‹name›’s look…* deletes it whole. Folded, closed at first
+   * ({@link _renderFold}). A change is `concept-look-change`, for the host to write.
+   */
+  private _renderConceptLooks() {
+    if (!this._hasConceptLooks()) return nothing;
+    const contexts = this.presentationContexts ?? [];
+    const iri = this.selectedIri;
+    const store = this.rdfStore!;
+    const looks = conceptLooksOf(store, iri);
+    const lookFor = (context: string | null) => looks.find((l) => (l.context ?? null) === context)?.look;
+    const every = lookFor(null) ?? {};
+    const relationship = this.heading?.kind === 'Relationship';
+    const name = modelNameOf(store, iri);
+    const title = name ? `${name}’s look` : 'Its own look';
+    const send = (context: string | null, detail: Pick<ConceptLookChangeDetail, 'changes' | 'remove'>) =>
+      this.dispatchEvent(
+        new CustomEvent<ConceptLookChangeDetail>('concept-look-change', {
+          detail: { conceptIri: iri, context, ...detail },
+          bubbles: true,
+          composed: true,
+        }),
+      );
+    // What a look is drawn with where it sets nothing: its notation's; for a presentation, its look for every one first.
+    const notation = this.notationLookOf?.(this.heading?.typeIri, relationship ? 'relationship' : 'element') ?? {};
+    const given = (look: Appearance | undefined) => !!look && Object.keys(look).length > 0;
+    const open = this._conceptLookOpen;
+    const openContext = open === undefined ? undefined : open || null;
+    const labelOf = (context: string | null) =>
+      context ? (contexts.find((c) => c.iri === context)?.label ?? context) : contexts.length > 0 ? 'Every presentation' : 'Its look';
+    const cell = (context: string | null) => {
+      const key = context ?? '';
+      const look = lookFor(context);
+      const chosen = !!context && context === this.activeContextIri;
+      return html`<button
+        type="button"
+        class="concept-look"
+        data-context=${context ?? 'every'}
+        data-active=${chosen ? 'true' : nothing}
+        aria-pressed=${open === key ? 'true' : 'false'}
+        title=${given(look) ? `${title}, ${context ? `for ${labelOf(context)}` : 'for every presentation'}` : context ? 'As for every presentation' : 'Not given'}
+        @click=${() => (this._conceptLookOpen = open === key ? undefined : key)}
+      >
+        <span class="context-label">${labelOf(context)}${chosen ? html` <span class="muted">(chosen)</span>` : nothing}</span>
+        ${renderLookPreview(look ?? {}, context ? { ...notation, ...every } : notation, !given(look))}
+      </button>`;
+    };
+    const editor =
+      openContext === undefined
+        ? nothing
+        : html`<div class="concept-look-editor" data-context=${openContext ?? 'every'}>
+            <div class="concept-look-editor-head">
+              <strong>${title}, ${openContext ? `for ${labelOf(openContext)}` : 'for every presentation'}</strong>
+              ${openContext && given(lookFor(openContext))
+                ? html`<button type="button" class="concept-look-same" title="Its look for this presentation taken away" @click=${() => send(openContext, { remove: true })}>
+                    Same as every presentation
+                  </button>`
+                : nothing}
+            </div>
+            <div class="appearance">
+              ${renderLookFields({
+                own: lookFor(openContext) ?? {},
+                defaults: openContext ? { ...notation, ...every } : notation,
+                fields: relationship ? APPEARANCE_FIELDS.relationship : APPEARANCE_FIELDS.element,
+                change: (changes) => send(openContext, { changes }),
+              })}
+            </div>
+          </div>`;
+    const count = [null, ...contexts.map((context) => context.iri)].filter((context) => given(lookFor(context))).length;
+    return html`<div class="concept-looks">
+      ${this._renderFold(
+        'looks',
+        title,
+        'Its own style, for every presentation and for each: its diagram elements take it in Style, above',
+        `${count} of ${contexts.length + 1} set`,
+        html`<div class="concept-look-cells">${cell(null)} ${contexts.map((context) => cell(context.iri))}</div>
+          ${editor}
+          ${looks.length > 0
+            ? html`<button type="button" class="concept-look-delete" title="What is based on it keeps the look it has" @click=${() => send(null, { remove: true })}>
+                Delete ${title}…
+              </button>`
+            : nothing}`,
       )}
     </div>`;
   }
@@ -5255,7 +5251,7 @@ export class PropertyPanel extends LitElement {
    * type's, then the most used.
    */
   private _suggested(): PropertySuggestion[] {
-    // Switched off (Req 3.35): nothing to count, so nothing is asked of the catalog at a selection.
+    // Switched off (Req 3.36): nothing to count, so nothing is asked of the catalog at a selection.
     if (this.suggestions === false) return [];
     const rank = (s: PropertySuggestion) => (s.required ? 0 : s.group === 'type' ? 1 : 2);
     return this._notPresent()
@@ -5294,7 +5290,7 @@ export class PropertyPanel extends LitElement {
    * up into the list.
    */
   private _renderSuggested() {
-    // Several selected: what to suggest is each one's (Req 3.34). Switched off (Req 3.35): nothing.
+    // Several selected: what to suggest is each one's (Req 3.34). Switched off (Req 3.36): nothing.
     if (this._multiple() || this.suggestions === false) return nothing;
     const suggested = this._suggested().filter((s) => this._suggestionMatches(s));
     const elsewhere = this._outsideElsewhere().length;
@@ -5507,7 +5503,8 @@ export class PropertyPanel extends LitElement {
                 ]
               : []),
           ]),
-      ...(appearance ? [{ id: 'appearance' as const, title: 'Appearance' }] : []),
+      // Its placement's look; and, for an element or a relationship — picked in the tree too — its own, by presentation.
+      ...(appearance || this._hasConceptLooks() ? [{ id: 'appearance' as const, title: 'Appearance' }] : []),
       ...(appearance?.label ? [{ id: 'label' as const, title: 'Label' }] : []),
       ...(appearance?.figure ? [{ id: 'figure' as const, title: 'Figure' }] : []),
       // Its placement's picture; and, for an element — picked in the tree too — its own, by presentation.
@@ -5539,8 +5536,8 @@ export class PropertyPanel extends LitElement {
           </div>
         </nav>
         <div class="pane" role="tabpanel" data-tab=${active}>
-          ${active === 'appearance' && appearance
-            ? this._renderAppearance(appearance)
+          ${active === 'appearance'
+            ? html`${appearance ? this._renderAppearance(appearance) : nothing} ${this._renderConceptLooks()}`
             : active === 'figure' && appearance?.figure
               ? this._renderFigureChoices(appearance.figure, appearance.targets.length)
             : active === 'image'

@@ -39,7 +39,25 @@ import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestor
 import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { contextNameChange } from '@linked.archi/kernel/model-manager/context-names.js';
 import { pictureChange, pictureOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
-import type { AppearanceChanges } from '@linked.archi/kernel/model-manager/appearance.js';
+import { STYLE_KEYS, detachedLooks, lookValues, type Appearance, type AppearanceChanges } from '@linked.archi/kernel/model-manager/appearance.js';
+import {
+  conceptStyleChange,
+  contextLooksOf,
+  deleteConceptLookChange,
+  removeConceptLookChange,
+  savedLookOf,
+} from '@linked.archi/kernel/model-manager/concept-styles.js';
+import {
+  namedStyleOf,
+  newNamedStyleChange,
+  newStyleSetChange,
+  styleSetsEditChange,
+  styleSetsOf,
+  type StyleSetEdit,
+} from '@linked.archi/kernel/model-manager/style-sets.js';
+import { stylesBasedOn } from '@linked.archi/kernel/model-manager/style-values.js';
+import './panels/style-sets-editor.js';
+import { appearanceOfFigure, type AppearanceSelection } from './appearance-selection.js';
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
@@ -60,7 +78,8 @@ import {
   type FolderKind,
 } from '@linked.archi/kernel/model-manager/folders.js';
 import { confirmationQuads, derivationDetails } from '@linked.archi/kernel/model-manager/derivations.js';
-import { humanize, localName as localNameOf } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { humanize, localName as localNameOf, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import type { LinkInfo, NodeInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { accountText } from '@linked.archi/kernel/model-manager/provenance.js';
 import { fromTextField } from './canvas/canvas-clipboard.js';
 import {
@@ -144,6 +163,7 @@ import './panels/property-panel.js';
 import { fieldName } from './panels/property-panel.js';
 import { hasFolders } from './panels/model-explorer.js';
 import { conceptsInViews, readConceptProperties } from './model-tree-facts.js';
+import { elementCopyQuads } from './element-duplicate.js';
 import './panels/validation-panel.js';
 import './panels/sparql-editor.js';
 import './views/catalog-view.js';
@@ -174,10 +194,12 @@ import type {
   PropertyAnalysis,
   PropertyHeading,
   AppearanceChangeDetail,
+  ConceptLookChangeDetail,
   ContextNameChangeDetail,
   ContextPictureChangeDetail,
   LabelExpressionChangeDetail,
   ReferenceViewChangeDetail,
+  StyleActionDetail,
   TypeChoiceGroup,
 } from './panels/property-panel.js';
 import type {
@@ -189,6 +211,7 @@ import type {
   TreeTypeIcon,
 } from './panels/model-explorer.js';
 import type { ValidationPanel, ValidationNavigateDetail, ValidationSwitchesDetail, FocusDescription } from './panels/validation-panel.js';
+import { validationHeldNote } from './panels/validation-panel.js';
 import type { SparqlEditor } from './panels/sparql-editor.js';
 import type { TypeGuidePanel } from './panels/type-guide-panel.js';
 import type { CatalogView, CatalogSelectDetail } from './views/catalog-view.js';
@@ -220,6 +243,7 @@ import {
   DiagramCanvas,
   type CanvasContextAction,
   type DeleteFromModelRequest,
+  type DrawRelationshipsQuestion,
   type RetypeElementRequest,
 } from './canvas/diagram-canvas.js';
 import { canvasLabelSource, describeCanvasConcept, mainType } from './canvas/canvas-model-readers.js';
@@ -239,6 +263,10 @@ const KIND_PLURALS: Record<FolderKind, string> = { view: 'views', element: 'elem
 
 /** CSS marker on shapes with SHACL violations. */
 export const VIOLATION_MARKER = 'la-violation';
+/** The largest model validated by itself, in triples, unless chosen otherwise in Settings › Validation (Req 6.17). */
+export const DEFAULT_VALIDATION_LIMIT = 200_000;
+/** The limits Settings › Validation offers, besides any size. */
+const VALIDATION_LIMITS = [100_000, 200_000, 500_000, 1_000_000];
 
 /** The page's title with a model open: its name, marked "•" while it has unsaved changes. */
 export function modelTitle(modelName: string, dirty: boolean): string {
@@ -577,7 +605,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // with its language — the one place that knows the shapes want it.
   const propertyPanel = document.createElement('property-panel');
   propertyPanel.slot = 'properties';
-  // *Suggested for ‹type›* is a module, off unless switched on (Req 3.35): the app's switchboard turns it on.
+  // *Suggested for ‹type›* is a module, off unless switched on (Req 3.36): the app's switchboard turns it on.
   propertyPanel.suggestions = false;
   propertyPanel.rdfStore = store;
   propertyPanel.nameOf = (iri) => (hasLabel(store, iri) ? labelOf(store, iri) : undefined);
@@ -721,6 +749,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             : `${request.notPermitted.length} of its relationships are not permitted between a ${request.toLabel} and the other end. They are kept, and validation will flag them until they are changed or deleted.`,
           { confirmLabel: 'Change type', details: request.notPermitted },
         ),
+      confirmDrawRelationships: (question: DrawRelationshipsQuestion) => confirmDrawRelationships(question),
       onContextAction: (action, iri) => onCanvasContextAction(action, iri),
       canMoveToFolder: () => hasFolders(modelContents()),
       onToolChanged: (tool) => {
@@ -824,6 +853,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // No data graph: the panel shows the app's reports (`validation-updated`), and
   // a copy of every graph would only be held in memory (Task 22).
   validationPanel.shapesGraph = app.shapesGraph();
+  // An app started with validation off says so (Req 6.16), or one whose model is past the limit (Req 6.17).
+  const heldAtStart = app.validationHeld;
+  validationPanel.off = heldAtStart?.why === 'off';
+  if (heldAtStart?.why === 'size') validationPanel.held = { triples: heldAtStart.triples, limit: heldAtStart.limit };
 
   const sparqlEditor = document.createElement('sparql-editor');
   sparqlEditor.slot = 'sparql';
@@ -1135,8 +1168,55 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * selection or the presentation changes.
    */
   let lookScope: 'context' | 'every' | undefined;
-  /** The look of what is selected on the canvas, in that scope. */
-  const selectedLook = () => diagramCanvas.selectedAppearance(lookScope);
+  /**
+   * The look of what is selected on the canvas, in that scope — with what the model has for the Style row (core-vis
+   * 0.11): its style sets, and, where the selected draw one element or relationship, its name and its own look.
+   */
+  const selectedLook = (): AppearanceSelection | undefined => {
+    const selection = diagramCanvas.selectedAppearance(lookScope);
+    const style = selection?.style;
+    const modelIri = session.modelIri;
+    if (!selection || !style || !modelIri) return selection;
+    const sets = styleSetsOf(store, modelIri).map((set) => ({
+      iri: set.iri,
+      name: set.name,
+      styles: set.styles.map(({ iri, name, definition, look, contextLooks }) => ({
+        iri,
+        name,
+        ...(definition ? { definition } : {}),
+        look,
+        ...(contextLooks ? { contextLooks } : {}),
+      })),
+    }));
+    // An element's placements, or a relationship's lines — not a view's references, nor figures — of a concept with a
+    // name: an unnamed relationship's would be called by its IRI.
+    const drawsConcept = selection.targets.every((t) => t.kind === 'element' || t.kind === 'relationship');
+    const concept = drawsConcept && style.concept && hasLabel(store, style.concept) ? style.concept : undefined;
+    const name = concept ? labelOf(store, concept) : undefined;
+    const saved = concept ? savedLookOf(store, concept) : undefined;
+    const savedContextLooks = concept && saved ? contextLooksOf(store, concept) : undefined;
+    const basedOn = style.basedOn;
+    const basedOnName = basedOn ? (namedStyleOf(store, basedOn)?.name ?? (saved?.iri === basedOn ? `${name}’s look` : undefined)) : undefined;
+    return {
+      ...selection,
+      style: {
+        ...style,
+        sets,
+        ...(concept && name
+          ? {
+              own: {
+                name,
+                ...(saved
+                  ? { saved: { iri: saved.iri, name: `${name}’s look`, look: saved.look, ...(savedContextLooks ? { contextLooks: savedContextLooks } : {}) } }
+                  : {}),
+              },
+            }
+          : {}),
+        ...(basedOnName ? { basedOnName } : {}),
+        ...(basedOn ? { uses: stylesBasedOn(store, nn(basedOn)).length } : {}),
+      },
+    };
+  };
 
   /** @param options.together The other concepts selected with `iri` on the canvas: the tree marks them too (Req 10.6). */
   const selectConcept = (
@@ -1717,8 +1797,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // A view's row makes a reference to that view where it is let go (Req 3.23); an element's places it. The canvas
     // keeps its selection meanwhile: let go in the tree, nothing is selected again on the canvas, so the tree, which
     // follows the selection, stays where the drop was (Req 10.23).
-    if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent, { keepSelection: true });
-    else diagramCanvas.startPlaceExisting(iri, sourceEvent, { keepSelection: true });
+    // Either way, its relationships to what the diagram shows are drawn once the user says so (Req 10.28).
+    if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent, { keepSelection: true, askToDraw: true });
+    else diagramCanvas.startPlaceExisting(iri, sourceEvent, { keepSelection: true, askToDraw: true });
   };
   const onExplorerActivate = (e: Event): void => {
     const { iri, kind } = (e as CustomEvent<ExplorerSelectDetail>).detail;
@@ -1732,7 +1813,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   modelExplorer.addEventListener('explorer-drag-start', onExplorerDrag);
   modelExplorer.addEventListener('explorer-activate', onExplorerActivate);
   modelExplorer.addEventListener('explorer-action', onExplorerAction);
-  // Ctrl/⌘+C in the model tree: its selected elements and relationships, to paste into a diagram (R14).
+  // Ctrl/⌘+C in the model tree: its selected elements and relationships, to paste into a diagram (Req 10.17).
   const onTreeCopy = (e: ClipboardEvent): void => {
     if (e.defaultPrevented || !e.composedPath().includes(modelExplorer) || fromTextField(e)) return;
     if (diagramCanvas.copyConcepts(modelExplorer.selectedConcepts(), e.clipboardData)) e.preventDefault();
@@ -1776,7 +1857,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       case 'reference-in-view':
         // A reference to it at the centre of the open diagram, selected (VR-2); offered only when one can be made.
-        if (activeKind !== 'diagram' || !diagramCanvas.placeReference(iri)) {
+        if (activeKind !== 'diagram' || !diagramCanvas.placeReference(iri, { askToDraw: true })) {
           dialogs.toast('Open another diagram view to reference this view in.', 'warning');
         }
         return;
@@ -1785,9 +1866,24 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         if (name) session.renameView(iri, name);
         return;
       }
-      case 'duplicate-view':
-        await openView(session.duplicateView(iri));
+      case 'duplicate-view': {
+        // The copy is filed where the view is — in its folder, else in none (Req 10.27) — in the same change as the
+        // copy, which collaborators receive as one update; then opened and shown in the tree.
+        const modelIri = session.modelIri;
+        const folderIri = modelContents().folders?.find((f) => f.members.includes(iri))?.iri;
+        let copy = '';
+        const duplicate = (): void => {
+          copy = session.duplicateView(iri);
+          if (folderIri && modelIri) applyFolderChange(store, moveToFolder(store, copy, folderIri, modelIri));
+        };
+        const batching = store as Partial<ObservableRdfStore>;
+        if (batching.batch) batching.batch(duplicate);
+        else duplicate();
+        modelExplorer.refresh();
+        await openView(copy);
+        modelExplorer.revealIri(copy);
         return;
+      }
       case 'delete-view': {
         const view = viewManager.getView?.(iri);
         // The references to it in other views are deleted with it (`collectViewQuads`): counted, by holder (VR-DD-5) —
@@ -1825,7 +1921,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           if (!diagramCanvas.drawExistingRelationship(iri)) {
             dialogs.toast('Place both of its elements in this view first.', 'warning');
           }
-        } else if (!diagramCanvas.placeExisting(iri)) {
+        } else if (!diagramCanvas.placeExisting(iri, undefined, { askToDraw: true })) {
           dialogs.toast('This element cannot be placed here.', 'warning');
         }
         return;
@@ -1856,8 +1952,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       }
       case 'delete-folder':
         return deleteFolderAsked(iri);
+      case 'duplicate':
+        duplicateElement(iri);
+        return;
       case 'copy': {
-        // Copied to paste into a diagram (copy-paste task, R14).
+        // Copied to paste into a diagram (Req 10.17).
         const iris = detail.iris ?? [iri];
         if (diagramCanvas.copyConceptsFromMenu(iris)) {
           const one = iris.length === 1;
@@ -1878,10 +1977,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // The metamodels expect every view to declare its viewpoint; offer
     // the choice up front (none is allowed, and settable later).
     const viewpoint = viewpointManager.getViewpoints().length > 0 ? await chooseViewpoint() : '';
-    session.createView(kind, { label: name, ...(viewpoint ? { viewpointIri: viewpoint } : {}), ...(folderIri ? { folderIri } : {}) });
+    const viewIri = session.createView(kind, { label: name, ...(viewpoint ? { viewpointIri: viewpoint } : {}), ...(folderIri ? { folderIri } : {}) });
     if (folderIri) {
       usedFolder(folderIri);
       modelExplorer.refresh();
+      // Shown in its folder, folded until now, as an element made in one is (Req 10.22).
+      modelExplorer.revealIri(viewIri);
     }
   };
 
@@ -1920,6 +2021,32 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     modelExplorer.refresh();
     modelExplorer.revealIri(iri);
     selectConcept(iri);
+  };
+
+  /**
+   * Another element like `iri` (Req 10.27): what it says of itself, its names with " (copy)" after them
+   * (`elementCopyQuads`), in the model and in its folder, in no view. The tree reveals and selects it, as a new
+   * element, ready to be dragged onto a diagram. One undoable step.
+   */
+  const duplicateElement = (iri: string): void => {
+    const modelIri = session.modelIri;
+    if (!modelIri) return;
+    const contents = modelContents();
+    const typeIri =
+      [...contents.elements, ...contents.unclassified].find((e) => e.iri === iri)?.typeIri ??
+      store.getQuads(namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode, null)[0]?.object.value;
+    if (!typeIri) return;
+    const folderIri = contents.folders?.find((f) => f.members.includes(iri))?.iri;
+    let copy = '';
+    changeProperties(modelIri, () => {
+      copy = elementManager.createElement(typeIri, modelIri).value;
+      store.addQuads(elementCopyQuads(store, iri, copy));
+      if (folderIri) applyFolderChange(store, moveToFolder(store, copy, folderIri, modelIri));
+    });
+    if (!copy) return;
+    modelExplorer.refresh();
+    modelExplorer.revealIri(copy);
+    selectConcept(copy);
   };
 
   // ── The model's folders (Req 10.13–10.15) ────────────────────────────
@@ -2068,6 +2195,37 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
   };
 
+  /** How many relationships the question about drawing them names, one by one. */
+  const DRAW_QUESTION_LISTED = 10;
+
+  /**
+   * Placed from the tree with relationships to what the view shows: draw them all, or none (Req 10.28) — each named
+   * by its type and its ends, a relationship at an end by its name or its type. Placed again, the same, drawn to the
+   * new placement whether another placement draws them or not.
+   */
+  const confirmDrawRelationships = ({ iri, relationships, again }: DrawRelationshipsQuestion): Promise<boolean> => {
+    const nameOf = (concept: string): string => {
+      const rel = relationshipManager.getRelationship?.(concept);
+      if (rel && !hasLabel(store, concept)) return labelOf(store, rel.classIri);
+      return viewManager.getView?.(concept)?.label || labelOf(store, concept);
+    };
+    const count = relationships.length;
+    const listed = relationships
+      .slice(0, DRAW_QUESTION_LISTED)
+      .map((r) => `${labelOf(store, r.classIri)}: ${nameOf(r.sourceIri)} → ${nameOf(r.targetIri)}`);
+    if (count > DRAW_QUESTION_LISTED) listed.push(`and ${count - DRAW_QUESTION_LISTED} more`);
+    const them = count === 1 ? 'it' : 'them';
+    // Placed again: drawn to this placement, another placement drawing them or not.
+    const question = again
+      ? `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} to this placement too?`
+      : `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} too?`;
+    return dialogs.confirm(
+      'Draw relationships',
+      question,
+      { confirmLabel: count === 1 ? 'Draw it' : `Draw all ${count}`, cancelLabel: count === 1 ? "Don't draw" : 'Draw none', details: listed },
+    );
+  };
+
   const confirmModelDelete = (request: DeleteFromModelRequest): Promise<boolean> => {
     const viewLabels = request.views.map((v) => viewManager.getView?.(v)?.label || v);
     return dialogs.confirm(
@@ -2116,6 +2274,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     eachCanvas((canvas) => canvas.setNotationOnly(on));
   };
   showNotationOnly(notationOnly());
+  // What a concept's own look shows where it sets nothing: its type, as the open view's notation draws it.
+  propertyPanel.notationLookOf = (typeIri, kind) => diagramCanvas.notationLookOf(typeIri, kind);
   const onNotationOnly = (event: Event): void => {
     const on = (event as CustomEvent<{ on: boolean }>).detail?.on === true;
     rememberNotationOnly(on);
@@ -2296,6 +2456,189 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     modelExplorer.requestUpdate();
   };
   propertyPanel.addEventListener('context-picture-change', onContextPictureChange);
+
+  // ── Looks to share, and an element's own (core-vis 0.11) ─────────────
+  const applyChange = (change: { remove: Quad[]; add: Quad[] }): void => {
+    if (change.remove.length > 0) store.removeQuads(change.remove);
+    if (change.add.length > 0) store.addQuads(change.add);
+  };
+  /** What is drawn and what it is drawn with again, and the tabs, after a look changed in the model. */
+  const lookChanged = (): void => {
+    eachCanvas((canvas) => canvas.refreshLabels());
+    if (propertyPanel.appearance) propertyPanel.appearance = selectedLook();
+    propertyPanel.reload();
+  };
+  /** A node's or a link's info in the open view, by its IRI. */
+  const drawnInfo = (viewIri: string, iri: string): NodeInfo | LinkInfo | undefined =>
+    viewManager.getNode(viewIri, iri) ?? viewManager.getLinks(viewIri).find((link) => link.linkIri === iri);
+  /** A node's or a link's own style in a scope: for one presentation context, or for every one — a figure's in it. */
+  const ownIn = (info: NodeInfo | LinkInfo, context: string | undefined): Appearance | undefined =>
+    context ? info.contextAppearances?.[context] : 'figure' in info && info.figure ? appearanceOfFigure(info.figure) : info.appearance;
+
+  /**
+   * The Style row's actions (Req 3.38–3.40): a named style saved from the look shown; the selected detached from what
+   * they are based on; the look saved as their element's own; *Manage styles…*, File › Settings… › Styles at the style
+   * based on. Each one undoable step, after any question asked.
+   */
+  const onStyleAction = async (event: Event): Promise<void> => {
+    const detail = (event as CustomEvent<StyleActionDetail>).detail;
+    const viewIri = session.activeViewIri;
+    const modelIri = session.modelIri;
+    const selection = propertyPanel.appearance;
+    const targets = selection?.targets ?? [];
+    const setAppearance = viewManager.setAppearance?.bind(viewManager);
+    if (!detail || !viewIri || !modelIri || !selection || !setAppearance) return;
+    // The look shown, of the tab's fields: what a named style is made of, or updated from.
+    const look = lookValues(detail.look);
+    /** Every one selected based on `iri`, its own values for what that style sets taken away so the style shows. */
+    const baseOn = (iri: string, given: Appearance): void => {
+      const cleared = Object.fromEntries(Object.keys(lookValues(given)).map((key) => [key, null])) as AppearanceChanges;
+      for (const target of targets) setAppearance(viewIri, target.iri, { ...cleared, basedOn: iri }, detail.context);
+    };
+    /** The named style's look made `look` for the tab's fields: what it set that the look does not, taken away. */
+    const replacing = (current: Appearance): AppearanceChanges =>
+      Object.fromEntries(selection.fields.filter((key) => look[key] !== undefined || current[key] !== undefined).map((key) => [key, look[key] ?? null])) as AppearanceChanges;
+    switch (detail.action) {
+      case 'save': {
+        const sets = styleSetsOf(store, modelIri);
+        const A_NEW_SET = '';
+        const values = await dialogs.form(
+          'Save as style',
+          [
+            { name: 'name', label: 'Name', value: '', hint: 'What it is called wherever a diagram element is given it: "Strategic", "To retire".' },
+            ...(sets.length > 0
+              ? [
+                  {
+                    name: 'set',
+                    label: 'Style set',
+                    type: 'select' as const,
+                    value: sets[0]!.iri,
+                    options: [...sets.map((set) => ({ value: set.iri, label: set.name })), { value: A_NEW_SET, label: 'A new set' }],
+                  },
+                ]
+              : []),
+            {
+              name: 'setName',
+              label: sets.length > 0 ? 'New set' : 'Style set',
+              value: sets.length > 0 ? '' : 'Standard styles',
+              hint: sets.length > 0 ? 'Its name, when A new set is chosen.' : 'The set it is kept in, in the model: a new one.',
+            },
+            { name: 'definition', label: 'What it is for', value: '', hint: 'Optional.' },
+          ],
+          {
+            confirmLabel: 'Save',
+            message: 'The look shown becomes a style the model’s diagrams can use. What is selected is given it, and follows it as it changes.',
+            validate: (v) => {
+              if (!String(v.name ?? '').trim()) return { message: 'A style needs a name.', field: 'name' };
+              const newSet = sets.length === 0 || v.set === A_NEW_SET;
+              return newSet && !String(v.setName ?? '').trim() ? { message: 'A new set needs a name.', field: 'setName' } : null;
+            },
+          },
+        );
+        if (!values) return;
+        changeProperties(modelIri, () => {
+          let setIri = sets.length > 0 ? String(values.set ?? '') : A_NEW_SET;
+          if (setIri === A_NEW_SET) {
+            const made = newStyleSetChange(store, modelIri, String(values.setName));
+            applyChange(made);
+            setIri = made.iri;
+          }
+          const definition = String(values.definition ?? '').trim();
+          const made = newNamedStyleChange(setIri, String(values.name), look, definition ? { definition } : {});
+          applyChange(made);
+          baseOn(made.iri, look);
+        });
+        break;
+      }
+      case 'detach': {
+        // Each keeps the look it had, in every presentation: what it was based on written in where its own style sets
+        // none — for its style for every presentation, that style's looks for each on its style for it (core-vis 0.11).
+        changeProperties(modelIri, () => {
+          for (const target of targets) {
+            const info = drawnInfo(viewIri, target.iri);
+            const own = info ? ownIn(info, detail.context) : undefined;
+            if (!info || !own?.basedOn) continue;
+            const every = ownIn(info, undefined);
+            const before = { ...(every ? { appearance: every } : {}), ...(info.contextAppearances ? { contextAppearances: info.contextAppearances } : {}) };
+            const after = detachedLooks({ ...info, ...before }, (base, context) => base === own.basedOn && context === detail.context);
+            const write = (from: Appearance | undefined, to: Appearance | undefined, context: string | undefined) => {
+              const changes = Object.fromEntries(
+                STYLE_KEYS.filter((key) => from?.[key] !== to?.[key]).map((key) => [key, to?.[key] ?? null]),
+              ) as AppearanceChanges;
+              if (Object.keys(changes).length > 0) setAppearance(viewIri, target.iri, changes, context);
+            };
+            write(before.appearance, after.appearance, undefined);
+            const contexts = new Set([...Object.keys(before.contextAppearances ?? {}), ...Object.keys(after.contextAppearances ?? {})]);
+            for (const context of contexts) write(before.contextAppearances?.[context], after.contextAppearances?.[context], context);
+          }
+        });
+        break;
+      }
+      case 'manage':
+        // Where the model's styles are changed, renamed and deleted, for every presentation and for each.
+        await openStyleSettings(detail.style);
+        return;
+      case 'save-own': {
+        const concept = detail.concept;
+        if (!concept) return;
+        const saved = savedLookOf(store, concept);
+        const name = labelOf(store, concept);
+        // A look of its own the selected are not based on is not replaced unasked.
+        if (saved && selection.style?.basedOn !== saved.iri) {
+          const ok = await dialogs.confirm(
+            `${name}’s look`,
+            `"${name}" has a look of its own. Replace it with the look shown? Its diagram elements based on it are drawn so.`,
+            { confirmLabel: 'Replace' },
+          );
+          if (!ok) return;
+        }
+        changeProperties(concept, () => {
+          applyChange(conceptStyleChange(store, concept, undefined, replacing(saved?.look ?? {})));
+          const now = savedLookOf(store, concept);
+          if (now) baseOn(now.iri, look);
+        });
+        break;
+      }
+    }
+    lookChanged();
+  };
+  propertyPanel.addEventListener('style-action', onStyleAction);
+
+  /**
+   * An element's or a relationship's own look (Req 3.40), at the foot of the Appearance tab: changed for every
+   * presentation or one; a presentation's taken away; or the whole deleted — after asking, what is based on it keeping
+   * what it gave.
+   */
+  const onConceptLookChange = async (event: Event): Promise<void> => {
+    const detail = (event as CustomEvent<ConceptLookChangeDetail>).detail;
+    if (!detail) return;
+    const concept = detail.conceptIri;
+    const context = detail.context ?? undefined;
+    if (detail.remove && !context) {
+      const saved = savedLookOf(store, concept);
+      const uses = saved ? stylesBasedOn(store, nn(saved.iri)).length : 0;
+      const name = labelOf(store, concept);
+      const ok = await dialogs.confirm(
+        `Delete ${name}’s look`,
+        uses > 0
+          ? `Delete the look of its own "${name}" has, for every presentation and for each? ${uses === 1 ? 'The diagram element based on it keeps' : `The ${uses} diagram elements based on it keep`} the look they have, no longer following it.`
+          : `Delete the look of its own "${name}" has, for every presentation and for each? No diagram element is based on it.`,
+        { confirmLabel: 'Delete', danger: true },
+      );
+      if (!ok) return;
+    }
+    changeProperties(concept, () =>
+      applyChange(
+        !detail.remove
+          ? conceptStyleChange(store, concept, context, detail.changes ?? {})
+          : context
+            ? removeConceptLookChange(store, concept, context)
+            : deleteConceptLookChange(store, concept),
+      ),
+    );
+    lookChanged();
+  };
+  propertyPanel.addEventListener('concept-look-change', onConceptLookChange);
 
   // ── Palette generation ───────────────────────────────────────────────
   let currentMetamodelIri: string | undefined;
@@ -2936,7 +3279,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * drawn when `centres` places them all (the Graph tab), else as a tree;
    * following `viewpoint` when given (a question's).
    */
-  // ── Automatic layout (ELK task) ──────────────────────────────────────
+  // ── Automatic layout (Req 21) ──────────────────────────────────────
   const layoutDeps = (): ArrangeDeps => ({
     store,
     views: viewManager,
@@ -2980,7 +3323,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return withRouterRoutes(result, nodes, input.edges.map((e) => ({ id: e.id, source: e.source, target: e.target })));
   };
   /**
-   * A model opened with no geometry — placed in the grid by the session — laid out by ELK (R9): written as
+   * A model opened with no geometry — placed in the grid by the session — laid out by ELK (Req 21.9): written as
    * part of the load, not as a step to undo. What la-gram says when the grid stays.
    */
   const layoutLoaded = async (viewIri: string | undefined): Promise<string> => {
@@ -2991,7 +3334,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     diagramCanvas.syncFromStore();
     return '';
   };
-  /** *Arrange view…* (R11): the open diagram, or what is selected, laid out as asked — one step to undo. */
+  /** *Arrange view…* (Req 21.11): the open diagram, or what is selected, laid out as asked — one step to undo. */
   const arrangeView = async (): Promise<void> => {
     const viewIri = session.activeViewIri;
     if (!viewIri || viewManager.getView(viewIri)?.type !== 'Diagram') {
@@ -3274,7 +3617,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (label === null) return;
     const drawn = !!options.centres && plan.elements.every((iri) => options.centres!.has(iri));
     // As drawn in the Graph tab — whose boxes are smaller, closer together, than a diagram's — else laid out
-    // by ELK, with its routes (ELK task, R10).
+    // by ELK, with its routes (Req 21.10).
     const laidOut = drawn ? undefined : await layoutPlan(plan.elements, plan.relationships);
     const bounds = laidOut?.bounds ?? placeNodes(plan.elements, options.centres!, sizeOf, { spread: 1.3 });
     session.createViewWith(
@@ -3538,6 +3881,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const setModuleSwitches = (list: () => ModuleSwitch[], toggle: (id: string, on: boolean) => Promise<void>): void => {
     moduleSwitches = { list, toggle };
     updateSettingsMenu();
+    validationPanel.canSwitchOn = validationSwitchable();
   };
   const addBottomTab = ({ id, label, element }: { id: string; label: string; element: HTMLElement }): BottomTabHandle => {
     element.slot = id;
@@ -3629,7 +3973,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           .map(([name, v]) => [name.slice(id.length + 1), v]),
       );
     const values = await dialogs.form('Settings', fields, {
-      message: 'Kept on this machine, and applied at once. What the deployment sets is shown, not offered for change.',
+      message:
+        'Kept on this machine, and applied at once — but for Styles, which are the open model’s, saved with it. What the deployment sets is shown, not offered for change.',
       confirmLabel: 'Apply',
       tabs: true,
       ...(open && sections.some((s) => s.id === open) ? { openSection: open } : {}),
@@ -3707,19 +4052,38 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return { documents: strings(kept.documents), shapes: strings(kept.shapes) };
   };
   app.setShapesSwitchedOff(keptSwitches());
+  // The largest model validated by itself (Req 6.17): 200 000 triples unless chosen otherwise, kept as chosen — `any`
+  // for any size — and absent for the default, so that a new default reaches those who never chose.
+  const keptLimit = (): number | undefined => {
+    const kept = personalSettings.get<{ limit: unknown }>('validation').limit;
+    if (kept === 'any') return undefined;
+    return typeof kept === 'number' && Number.isFinite(kept) && kept > 0 ? kept : DEFAULT_VALIDATION_LIMIT;
+  };
+  app.setValidationLimit?.(keptLimit());
   addSettingsSection({
     id: 'validation',
     title: 'Validation',
     filter: 'Filter by name, message or IRI',
     detail:
-      'The advice validation gives — the shapes that report Warnings or Infos — by document. Untick a shape to leave it out; None leaves out its document, and the advice it gains later. Rules, which report Violations, always run. Kept in this browser: la-gram-git and other tools check everything.',
+      'How large a model is validated by itself, and the advice validation gives — the shapes that report Warnings or Infos — by document. Untick a shape to leave it out; None leaves out its document, and the advice it gains later. Rules, which report Violations, always run. Kept in this browser: la-gram-git and other tools check everything.',
     fields: () => {
       const { documents, shapes } = keptSwitches();
       const offDocuments = new Set(documents);
       const offShapes = new Set(shapes);
       // A list: each shape with what it checks, what its findings say — their values left as … — and its page.
       const said = (message: string) => `“${message.replace(/\{[$?][A-Za-z_][\w]*\}/g, '…')}”`;
-      return app.shapeDocuments().flatMap((doc): FormField[] => [
+      const limit: FormField = {
+        name: 'limit',
+        label: 'Validate by itself, models up to',
+        type: 'select',
+        value: String(keptLimit() ?? 'any'),
+        options: [
+          ...VALIDATION_LIMITS.map((n) => ({ value: String(n), label: `${n.toLocaleString('en')} triples` })),
+          { value: 'any', label: 'any size' },
+        ],
+        hint: 'A larger model, when it opens or grows past it, is not validated until you ask: the Validation tab says so, with Validate anyway.',
+      };
+      return [limit, ...app.shapeDocuments().flatMap((doc): FormField[] => [
         { name: `document:${doc.iri}`, label: doc.title, type: 'group', layout: 'list' },
         ...doc.shapes.map(
           (s): FormField => ({
@@ -3732,9 +4096,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             link: s.iri,
           }),
         ),
-      ]);
+      ])];
     },
     apply: (values) => {
+      const chosen = values.limit === 'any' ? 'any' : typeof values.limit === 'string' ? Number(values.limit) : undefined;
+      const limit = chosen === undefined || (typeof chosen === 'number' && !(chosen > 0)) ? (keptLimit() ?? 'any') : chosen;
       const loaded = app.shapeDocuments();
       const before = keptSwitches();
       // What was switched off in a document not loaded now stays switched off.
@@ -3749,8 +4115,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       personalSettings.set('validation', {
         documents: documents.length > 0 ? documents : undefined,
         shapes: shapes.length > 0 ? shapes : undefined,
+        limit: limit === DEFAULT_VALIDATION_LIMIT ? undefined : limit,
       });
       app.setShapesSwitchedOff({ documents, shapes });
+      app.setValidationLimit(limit === 'any' ? undefined : limit);
     },
   });
 
@@ -3816,6 +4184,82 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       applyEditor();
     },
   });
+
+  // ── File › Settings… › Styles: the open model's style sets (Req 3.39) ──
+  // The model's, saved with it — not kept on this machine as the other tabs are — and written as one undoable step.
+  let stylesFocus: string | undefined;
+  const parsedSets = (value: unknown): StyleSetEdit[] | undefined => {
+    try {
+      const parsed: unknown = JSON.parse(String(value ?? ''));
+      return Array.isArray(parsed) ? (parsed as StyleSetEdit[]) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  addSettingsSection({
+    id: 'styles',
+    title: 'Styles',
+    detail:
+      'The open model’s styles, saved with it for everyone who opens it — not on this machine. A style has a look for ' +
+      'every presentation and, where an audience sees it otherwise, one for that presentation: click a look to change it. ' +
+      'Applied as one step, to undo.',
+    fields: () => {
+      const modelIri = session.modelIri;
+      if (!modelIri) return [];
+      const sets: StyleSetEdit[] = styleSetsOf(store, modelIri).map((set) => ({
+        iri: set.iri,
+        name: set.name,
+        styles: set.styles.map(({ iri, name, definition, look, contextLooks }) => ({
+          iri,
+          name,
+          ...(definition ? { definition } : {}),
+          look,
+          ...(contextLooks ? { contextLooks } : {}),
+        })),
+      }));
+      const focus = stylesFocus;
+      return [
+        {
+          name: 'sets',
+          label: 'Style sets',
+          type: 'custom',
+          value: JSON.stringify(sets),
+          element: () => {
+            const editor = document.createElement('style-sets-editor');
+            editor.sets = sets;
+            editor.contexts = propertyPanel.presentationContexts;
+            if (focus) editor.focusStyle = focus;
+            return editor;
+          },
+        },
+      ];
+    },
+    validate: (values) => {
+      const edited = parsedSets(values['sets']);
+      if (!edited) return null;
+      return edited.some((set) => !set.name.trim() || set.styles.some((style) => !style.name.trim()))
+        ? 'Every style set and every style needs a name.'
+        : null;
+    },
+    apply: (values) => {
+      const modelIri = session.modelIri;
+      const edited = parsedSets(values['sets']);
+      if (!modelIri || !edited) return;
+      const change = styleSetsEditChange(store, modelIri, edited);
+      if (change.remove.length === 0 && change.add.length === 0) return;
+      changeProperties(modelIri, () => applyChange(change));
+      lookChanged();
+    },
+  });
+  /** *Manage styles…*: File › Settings… › Styles, open at `style` where it is the model's. */
+  const openStyleSettings = async (style?: string): Promise<void> => {
+    stylesFocus = style;
+    try {
+      await openSettings('styles');
+    } finally {
+      stylesFocus = undefined;
+    }
+  };
 
   // ── Toolbar commands ─────────────────────────────────────────────────
   const onToolbarCommand = (e: Event): void => {
@@ -4274,6 +4718,50 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onValidationScopeChange = (): void => scopeValidation();
 
+  /** Whether the note that the model is past the limit was given, since the last model opened (Req 6.17). */
+  let heldNoted = false;
+  /** Whether validation can be switched on from the Validation tab: the *Validation* module is offered (Req 6.16). */
+  const validationSwitchable = (): boolean => moduleSwitches?.list().some((m) => m.id === 'validation') ?? false;
+  /**
+   * Validation switched on or off (Req 6.16). Off, the tab says so — the empty report that follows clears the findings,
+   * the badge and the marks; on again, it says it is validating until the model's findings come.
+   */
+  const onValidationSwitched: ModelEventHandler = (event) => {
+    const detail = event.detail as { on?: boolean; why?: string; triples?: number; limit?: number } | undefined;
+    const on = detail?.on === true;
+    validationPanel.off = !on && detail?.why !== 'size';
+    // Past the size validated by itself (Req 6.17): said in the tab, its size as it is now, and once in a note as it
+    // happens — the tab may be closed. An opening says it twice, as the file is read and as the model is adopted.
+    const held =
+      !on && detail?.why === 'size' && typeof detail.triples === 'number' && typeof detail.limit === 'number'
+        ? { triples: detail.triples, limit: detail.limit }
+        : undefined;
+    if (held && !heldNoted) {
+      report(`Not validated: the model has more than the ${held.limit.toLocaleString('en')} triples la-gram validates by itself. The Validation tab can validate it anyway.`);
+      heldNoted = true;
+    }
+    if (!held) heldNoted = false;
+    validationPanel.held = held;
+    validationPanel.canSwitchOn = validationSwitchable();
+    if (on && app.shapesGraph().length > 0) {
+      validationPanel.results = [];
+      validationPanel.conforms = true;
+      validationPanel.validating = true;
+      propertyPanel.findings = [];
+      scopeValidation();
+      markViolations();
+    }
+  };
+  /** *Switch on* in the Validation tab: the module switched on, as in *File › Settings… › Modules*, and kept. */
+  const onValidationOnRequest = (): void => {
+    if (!validationSwitchable() || !moduleSwitches) return;
+    void moduleSwitches.toggle('validation', true).then(() => report('Validation is on.'));
+  };
+  validationPanel.addEventListener('validation-on-request', onValidationOnRequest);
+  /** *Validate anyway*: the model past the limit validated, until another opens (Req 6.17). */
+  const onValidationAnywayRequest = (): void => app.validateAnyway();
+  validationPanel.addEventListener('validation-anyway-request', onValidationAnywayRequest);
+
   const onValidationUpdated: ModelEventHandler = (event) => {
     const detail = event.detail as { conforms?: boolean; results?: ValidationResult[] } | undefined;
     const results = detail?.results ?? [];
@@ -4447,6 +4935,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.checksAvailable = modelChecks().length;
     scopeValidation();
     markViolations();
+    // The next model past the limit is noted again (Req 6.17).
+    heldNoted = false;
   };
 
   const onViewOpened: ModelEventHandler = () => {
@@ -4580,6 +5070,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   validationPanel.checksAvailable = modelChecks().length;
 
   eventBus.on('validation-updated', onValidationUpdated);
+  eventBus.on('validation-switched', onValidationSwitched);
   eventBus.on('metamodel-loaded', onMetamodelLoaded);
   eventBus.on('model-loaded', onModelLoaded);
   eventBus.on('view-opened', onViewOpened);
@@ -4622,6 +5113,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     stopPanelWatch?.();
     stopPictureWatch?.();
     eventBus.off('validation-updated', onValidationUpdated);
+    eventBus.off('validation-switched', onValidationSwitched);
     eventBus.off('metamodel-loaded', onMetamodelLoaded);
     eventBus.off('model-loaded', onModelLoaded);
     eventBus.off('view-opened', onViewOpened);
@@ -4673,6 +5165,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('label-expression-change', onLabelExpressionChange);
     propertyPanel.removeEventListener('context-name-change', onContextNameChange);
     propertyPanel.removeEventListener('context-picture-change', onContextPictureChange);
+    propertyPanel.removeEventListener('style-action', onStyleAction);
+    propertyPanel.removeEventListener('concept-look-change', onConceptLookChange);
     canvasToolbar.removeEventListener('notation-only', onNotationOnly);
     canvasToolbar.removeEventListener('format-painter', onFormatPainter);
     canvasToolbar.removeEventListener('arrange-view', onArrangeView);
@@ -4695,6 +5189,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.removeEventListener('validation-scope-change', onValidationScopeChange);
     validationPanel.removeEventListener('model-checks-request', onModelChecksEvent);
     validationPanel.removeEventListener('validation-switches-request', onValidationSwitchesRequest);
+    validationPanel.removeEventListener('validation-on-request', onValidationOnRequest);
+    validationPanel.removeEventListener('validation-anyway-request', onValidationAnywayRequest);
     propertyPanel.removeEventListener('property-edit', onPropertyEdit);
     propertyPanel.removeEventListener('property-add', onPropertyAdd);
     propertyPanel.removeEventListener('property-remove', onPropertyRemove);

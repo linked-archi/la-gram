@@ -19,7 +19,7 @@
  *
  * Chrome is the system's (channel "chrome"), or the one LA_GRAM_CHROME names.
  *
- * Exit 0 when all nine are written; 1 when a shot fails (a wait timed out, the
+ * Exit 0 when all of them are written; 1 when a shot fails (a wait timed out, the
  * page threw) or a file cannot be written; 2 when the build, the model or
  * Chrome is missing.
  */
@@ -223,6 +223,26 @@ const SHOTS = [
     },
   },
   {
+    file: 'guide/canvas/connect-existing-or-new.png',
+    async take(shot, page) {
+      // Card payment's Serving of Web shop taken off the view, then drawn again with the pad's Connect: asked first.
+      const serving = `${SHOP}card-payment-serves-web-shop`;
+      await page.evaluate((iri) => window.__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), serving);
+      await page.keyboard.press('Delete');
+      await waitFor(shot, page.locator(`.la-diagram-host .djs-connection[data-element-id="${serving}"]`), 'the Serving’s line', 'detached');
+      await select(shot, page, 'card-payment');
+      await click(shot, page, '.djs-context-pad.open .context-pad-connect');
+      const target = await page.locator(shape('web-shop')).first().boundingBox();
+      if (!target) throw new ShotError(`${shot}: ${shape('web-shop')} has no box`);
+      await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+      await page.mouse.down();
+      await page.mouse.up();
+      await waitFor(shot, page.locator('.djs-popup .entry-header'), '.djs-popup .entry-header');
+      await waitFor(shot, page.locator('.djs-popup .entry:has(.la-reuse-type)'), '.djs-popup .entry:has(.la-reuse-type)');
+      return clipOf(shot, page, [shape('card-payment'), shape('web-shop'), '.djs-popup'], 24);
+    },
+  },
+  {
     file: 'guide/appearance/appearance-tab.png',
     async take(shot, page) {
       await select(shot, page, 'web-shop');
@@ -231,6 +251,39 @@ const SHOTS = [
       await waitFor(shot, page.locator('property-panel .vtab[data-tab="appearance"][aria-selected="true"]'), 'property-panel .vtab[data-tab="appearance"][aria-selected="true"]');
       await waitFor(shot, page.locator('property-panel .pane[data-tab="appearance"]'), 'property-panel .pane[data-tab="appearance"]');
       return clipOf(shot, page, ['app-shell .panel-bottom'], 0);
+    },
+  },
+  {
+    file: 'guide/settings/styles-tab.png',
+    async take(shot, page) {
+      // Web shop's look saved as "Strategic", then given a look for executives in File › Settings… › Styles, open.
+      const EXECUTIVE = 'https://meta.linked.archi/archimate4/presentation-contexts#ExecutiveContext';
+      const colour = (locator, value) =>
+        locator.evaluate((input, v) => {
+          input.value = v;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }, value);
+      await select(shot, page, 'web-shop');
+      await showTab(shot, page, 'properties');
+      await click(shot, page, 'property-panel .vtab[data-tab="appearance"]');
+      const fill = 'property-panel .appearance-field[data-field="fillColor"] input[type="color"]';
+      await waitFor(shot, page.locator(fill), fill);
+      await colour(page.locator(fill).first(), '#ff6f00');
+      await click(shot, page, 'property-panel .style-actions .style-save');
+      const name = '.la-dialog #la-form-name';
+      await waitFor(shot, page.locator(name), name);
+      await page.locator(name).fill('Strategic');
+      await click(shot, page, '.la-dialog .la-button.primary');
+      await waitFor(shot, page.locator('.la-dialog'), '.la-dialog', 'detached');
+      await click(shot, page, 'property-panel .style-actions .style-manage');
+      const cell = `.la-dialog style-sets-editor .style-look[data-context="${EXECUTIVE}"]`;
+      await waitFor(shot, page.locator(cell), cell);
+      await page.locator(cell).first().click();
+      const field = `.la-dialog style-sets-editor .style-look-editor[data-context="${EXECUTIVE}"] .appearance-field[data-field="fillColor"] input[type="color"]`;
+      await waitFor(shot, page.locator(field), field);
+      await colour(page.locator(field).first(), '#d93025');
+      await waitFor(shot, page.locator(`${cell}[aria-pressed="true"] .look-preview:not([data-unset])`), `${cell} given a look`);
+      return clipOf(shot, page, ['.la-dialog'], 0);
     },
   },
   {

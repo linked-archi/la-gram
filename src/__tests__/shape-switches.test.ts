@@ -17,7 +17,7 @@ beforeAll(async () => {
   await app.openModel(SHOP, 'shop.ttl');
 }, 60_000);
 afterAll(() => {
-  app.validation.dispose();
+  app.validation?.dispose();
   app.components.store.dispose?.();
 });
 

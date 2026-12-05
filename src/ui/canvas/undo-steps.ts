@@ -42,3 +42,25 @@ export function joinLastStep(commandStack: unknown, id: number): boolean {
   for (let i = first; i <= stack._stackIdx; i++) stack._stack[i].id = id;
   return true;
 }
+
+/**
+ * A command whose `run` executes others nested in it, so that they are one step on the stack, and one step to
+ * join to an earlier one with {@link joinLastStep} — the lines of an element placed from the model tree, drawn
+ * once the modeller says so (Req 10.28). It changes nothing itself; undo and redo replay what it nested.
+ */
+export const IN_ONE_STEP_COMMAND = 'la.in-one-step';
+
+/** {@link IN_ONE_STEP_COMMAND}'s handler. */
+export class InOneStepHandler {
+  preExecute(context: { run: () => void }): void {
+    context.run();
+  }
+
+  execute(): unknown[] {
+    return [];
+  }
+
+  revert(): unknown[] {
+    return [];
+  }
+}

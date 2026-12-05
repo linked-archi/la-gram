@@ -1,31 +1,121 @@
 ---
 title: Appearance, labels and pictures
-description: How to set how an element, a line or a figure looks in a view in la-gram, what its label says, its figure and its picture, for every audience or one.
+description: How to set how an element, a line or a figure looks in a view in la-gram — styles to share, an element's own look, its label, figure and picture — for every audience or one.
 ---
 # Appearance, labels and pictures
 
 Select an element, a relationship's line, a figure or a line from a note on the canvas, one or several,
 and the Properties tab has four tabs for how it is drawn: *Appearance*, *Label*, *Figure* and *Image*.
 What they set belongs to that placement alone, in that view: another placement of the same element keeps
-its own. It is stored on the placement's own core-vis style, saved with the model, and undoable.
+its own. It is stored on the placement's own core-vis style, saved with the model, and undoable. A
+[style](#styles) shares a look among placements, and an element can keep [a look of its own](#element-look).
 
 Where a placement sets nothing, its notation's look is drawn: a notation may set the same for a type, and
 a presentation context for everything shown in it.
 
 ## Appearance tab {#appearance-tab}
 
-*Appearance* shows only what applies to what is selected: a box has a fill, a line has ends. Each field
-starts empty, meaning **the notation's**; a value set has a × beside it that takes it back, and *Reset
-all* takes every one back.
+*Appearance* shows only what applies to what is selected: a box has a fill, a line has ends. Its first row,
+*Style*, is the [named style](#styles) it is based on. Each field starts empty, meaning **the notation's**, or
+the style's where it is based on one; a value set has a × beside it that takes it back, and *Reset all* takes
+every one back.
 
 <figure markdown="span">
-  ![The Properties tab's Appearance tab for Web shop: Fill colour, Gradient None, Fill opacity, Line colour, Line width Normal, Line opacity, Line style, Icon colour, Text alignment, Text position, Font with bold, italic and underline, and Font colour.](../assets/screenshots/guide/appearance/appearance-tab.png)
+  ![The Properties tab's Appearance tab for Web shop, for every presentation: Style None, with Save as style…, Save as Web shop’s look and Manage styles…; Fill colour #afffff with its code, Gradient None, Fill opacity 100 %, Line colour #000000, Line width Normal, Line opacity 100 %, Line style Solid, and Icon colour #000000.](../assets/screenshots/guide/appearance/appearance-tab.png)
   <figcaption>The Appearance tab of an element.</figcaption>
 </figure>
 
 1. Select "Web shop", and open *Properties › Appearance*.
 2. Set *Fill colour* to a light green, and *Line width* to **Heavy**.
 3. Choose *Reset all*: it is drawn as its notation says again.
+
+## Colours {#colours}
+
+Each colour — *Fill colour*, *Line colour*, *Icon colour*, *Font colour* — has a swatch, which opens the
+colour picker, and beside it its code: what it is drawn with, `#rrggbb`, or `#rrggbbaa` when it is not
+opaque. Type or paste a code there:
+
+| Code | Example | Sets |
+|---|---|---|
+| a hex code, with or without its `#`, in either case | `#1a73e8`, `1A73E8`, `#17e` | the colour, its opacity kept |
+| a hex code with its opacity | `#1a73e880`, `#17e8` | the colour and its opacity: 50 % for `80` |
+| `rgb()` or `rgba()` | `rgb(26, 115, 232)`, `rgba(26, 115, 232, 0.5)` | the colour; with `rgba()`, its opacity too |
+
+A code pasted is set at once; one typed, with ++enter++ or when you leave the box. A code that is no
+colour, such as `#12`, marks the box red and sets nothing. The × after the code takes the colour back to
+the notation's.
+
+1. Select "Web shop", and open *Properties › Appearance*.
+2. Paste `#ffd6e0` into the code beside *Fill colour*: the box is drawn pink.
+3. Type `#ffd6e080` there, and press ++enter++: *Fill opacity* is 50 %.
+
+## Styles {#styles}
+
+A style is a look with a name, such as "Strategic" or "To retire", kept in the model for its diagrams to share.
+A placement, a figure or a line given a style is drawn with its values wherever it sets none of its own, and
+follows the style as it changes: change "Strategic" once, and everything given it, in every view, is drawn so.
+A style has a look for every presentation and, where an audience sees it otherwise, a look for that
+presentation, so each presentation has its complete set. Styles are kept in style sets, which the model uses;
+they are saved with it, and changed in [*File › Settings… › Styles*](settings.md#styles-tab).
+
+*Style*, the Appearance tab's first row, lists what the selected can be given:
+
+| Choice | Draws the selected with |
+|---|---|
+| **None** | its own look over its notation's: the default |
+| a style, under its style set's name | the style's look for the presentation chosen, then its look for every presentation, where its own look sets none |
+| *‹name›’s look*, for the placements of one element | the element's [own look](#element-look), the same way |
+
+Picking a style takes the selected's own values for what the style gives away, so that it shows; the × after
+the list takes the style away. Beside it, what can be done with the look:
+
+| Button | Does |
+|---|---|
+| *Save as style…* | makes the look shown a new style and gives it to the selected; asks for its *Name*, its *Style set* — one of the model's, or *A new set*, named in *New set* (**Standard styles** for the first) — and *What it is for* (optional) |
+| *Detach* | keeps the look the selected have, as their own, in every presentation, no longer following the style |
+| *Save as ‹name›’s look* | for the placements of one element, for every presentation: makes the look shown the [element's own](#element-look) |
+| *Manage styles…* | opens [*File › Settings… › Styles*](settings.md#styles-tab), at the style the selected are based on, where styles are changed, given a look for each presentation, renamed and deleted |
+
+With a presentation chosen, a style can be given for that presentation alone, as the bar over the tab says
+([Per presentation](#per-presentation)). The format painter gives the style with the look it copies. A copy
+pasted into another model, which does not use the style set, takes what the style gives instead, for every
+presentation and for each ([Copy and paste](canvas.md#copy-and-paste)).
+
+1. Select "Web shop", and set *Fill colour* to a light yellow.
+2. Choose *Save as style…*, type "Strategic" as its *Name*, and choose *Save*: *Style* now says **Strategic**.
+3. Select "Payments", and in *Style* choose **Strategic**: it is drawn light yellow too.
+4. Choose *Manage styles…*, set *Fill colour* to orange, and choose *Apply*: "Web shop" and "Payments" are
+   both drawn orange.
+
+## An element's own look {#element-look}
+
+An element or a relationship can keep a look of its own — a style of its own, model data, kept for its
+placements to take, beside its notation's. It is never drawn by itself: a placement is drawn as its type until
+it is given the look, in *Style*: *‹name›’s look*. *Save as ‹name›’s look*, in the Style row of one of its
+placements, keeps the look shown as its own for every presentation and gives it to that placement.
+
+*‹name›’s look*, at the foot of the Appearance tab — *Its own look* for one without a name — shows and changes
+it. Select a placement on the canvas, and it is under the placement's look; pick the element in the model tree,
+and the Appearance tab has it alone. It is **folded**, and its title says how many of its looks are given:
+
+| Preview | Is | Default |
+|---|---|---|
+| *Every presentation* | the element's look for everyone | **none** |
+| a presentation, such as *Executive / C-Level* | its look for that audience, drawn there before its look for every presentation; **faded** while it has none. The one chosen now is marked *(chosen)* | **none**: as for every presentation |
+
+Click a preview to open that look under them, with the [Appearance tab's fields](#appearance-tab): what it
+does not set is drawn as its notation has it — for a presentation, as its look for every presentation has it
+first. *Same as every presentation* takes a presentation's look away. *Delete ‹name›’s look…* deletes it whole,
+after asking: its placements given it keep the look they have, in every presentation. The element's looks are
+deleted with it, and *Duplicate* in the model tree copies them.
+
+1. Select "Web shop", and set *Fill colour* to a dark green.
+2. Choose *Save as Web shop’s look*. Place "Web shop" again from the model tree: the new placement is drawn as
+   an application component.
+3. Select it, and in *Style* choose *Web shop’s look*: it is drawn dark green.
+4. Open *Web shop’s look* at the foot of the tab, click **Executive / C-Level**, and set its *Fill colour* to
+   red. In the toolbar's *Presentation*, choose **Executive / C-Level**: both placements given its look are
+   drawn red.
 
 ## Fill {#fill}
 
@@ -119,7 +209,8 @@ The format painter, 🖌 in the canvas toolbar, copies a look from one thing to 
 | paint | click each thing to give the look to, one undoable step each |
 
 ++esc++, or the brush again, puts it down. With a presentation chosen, it copies and gives the look for
-that presentation.
+that presentation. A [style](#styles) the look is given goes with it; an element's [own look](#element-look)
+goes to that element's placements only, and to others as its colours.
 
 1. Click 🖌 (*Format painter*) in the canvas toolbar.
 2. Click "Web shop", whose look you set.
@@ -129,7 +220,8 @@ that presentation.
 ## Notation only {#notation-only}
 
 *Notation only* — a box and a paint drop above the canvas, struck through while it is on — draws every element and relationship as
-its notation does, leaving out the colours, fonts and lines set in the view. It is **off** by default, remembered in this browser.
+its notation does, leaving out the colours, fonts and lines set in the view, the styles they are given and
+their own looks. It is **off** by default, remembered in this browser.
 It changes nothing in the model. While it is on, the Appearance tab says so, and what you set there is
 kept but not drawn. A model converted from Archi, or an ArchiMate Exchange file, keeps its diagrams'
 colours and fonts: *Notation only* shows it as the notation draws it.
@@ -286,7 +378,16 @@ chosen, they say *For every presentation*, and set the look for every one.
 
 A look for one presentation is a style of the placement's for that presentation, drawn over its style for
 every one. The format painter copies and gives the look for the presentation chosen, and the model tree
-shows an element's own picture for it as the row's icon.
+shows an element's own picture for it as the row's icon. A [style](#styles), and an element's
+[own look](#element-look), have a look for each presentation too: a placement given one is drawn, in that
+presentation, with that look first.
+
+What a placement is drawn with, value by value, in the presentation chosen — the first that sets it:
+
+1. its look for that presentation, then the style that look is given: the style's look for that
+   presentation, then its look for every presentation;
+2. its look for every presentation, then the style that look is given, the same way;
+3. its notation's look.
 
 1. In the toolbar's *Presentation*, choose **Executive / C-Level**.
 2. Select "Web shop", and in *Image* give it a picture, *as the figure, its name under it*.

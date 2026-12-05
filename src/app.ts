@@ -143,8 +143,13 @@ export interface AppExtras {
   uploads?: Uploads;
   /** Validation debounce; 0 runs synchronously (tests). */
   validationDelayMs?: number;
-  /** Where the model is validated: a worker in the browser, this thread elsewhere (`createValidationService`). */
-  validation?: ValidationService;
+  /**
+   * Makes the service the model is validated by: a worker in the browser, this thread elsewhere
+   * (`createValidationService`) — again each time validation is switched on.
+   */
+  createValidation?: () => ValidationService;
+  /** Whether the model is validated from the start (default true); `setValidationOn` switches it (Req 6.16). */
+  validate?: boolean;
   /** Metamodels loaded at startup after the primary one. */
   additionalMetamodels?: LoadedMetamodel[];
   /** Base new models' namespaces are minted under; `https://example.org/` by default. */
@@ -274,29 +279,147 @@ export class App {
       stamping.setStamper((diff) => provenance.stamp(diff));
       this.provenance = provenance;
     }
-    this.validation = extras.validation ?? createValidationService({ inline: true });
+    this.createValidation = extras.createValidation ?? (() => createValidationService({ inline: true }));
+    this.switchedOn = extras.validate !== false;
+    this.service = this.switchedOn ? this.createValidation() : null;
+    this.validationSaid = JSON.stringify(this.validationHeld);
     this.followModelForValidation();
     this.wireEvents();
   }
 
-  /** Where the model is validated (Task 22). */
-  readonly validation: ValidationService;
+  /** Makes the validation service, each time validation is switched on. */
+  private readonly createValidation: () => ValidationService;
+  /** The validation service; none while validation is off (Req 6.16). */
+  private service: ValidationService | null;
+  /** Where the model is validated (Task 22); `null` while validation is off (Req 6.16). */
+  get validation(): ValidationService | null {
+    return this.service;
+  }
   /** The metamodels changed since the validation service was last set up. */
   private validationSetupDirty = true;
   /** Whether the service follows the store's changes (else it is given the model at each validation). */
   private validationFollowsStore = false;
 
+  /** Whether the model is validated: off, or held for its size, nothing of it is copied, kept or checked. */
+  get validationOn(): boolean {
+    return this.service !== null;
+  }
+
+  /** Whether the *Validation* module has validation on (Req 6.16). */
+  private switchedOn: boolean;
+  /** The largest model validated by itself, in triples; none: any size (Req 6.17). */
+  private validationLimit: number | undefined;
+  /** The model the user had validated anyway, past the limit, until another opens (Req 6.17). */
+  private validatedAnyway: string | null = null;
+  /** The open model's size and the limit it is past, while validation is held for it (Req 6.17). */
+  private heldForSize: { triples: number; limit: number } | null = null;
+  /** What `validation-switched` last said, so that it says a change once. */
+  private validationSaid = '';
+
+  /**
+   * Why the model is not validated: switched off (Req 6.16), or held for its size (Req 6.17) — or `null`, while it
+   * is.
+   */
+  get validationHeld(): { why: 'off' } | { why: 'size'; triples: number; limit: number } | null {
+    if (!this.switchedOn) return { why: 'off' };
+    return this.heldForSize ? { why: 'size', ...this.heldForSize } : null;
+  }
+
+  /**
+   * Switch validation on or off (Req 6.16; the *Validation* module, `index.ts`). Off: what is due is dropped, the
+   * service — the worker, with its copies of the model — is disposed of, and the findings go (`validation-switched`,
+   * then an empty `validation-updated`). On: a new service is given the model as it is, and validates it — unless the
+   * model is past the limit (Req 6.17).
+   */
+  setValidationOn(on: boolean): void {
+    this.switchedOn = on;
+    if (on) this.heldForSize = this.pastLimit();
+    this.settleValidation();
+  }
+
+  /**
+   * The largest model validated by itself, in triples, or none (Req 6.17): a larger one, when it opens or grows past
+   * it, is not validated until the user asks ({@link validateAnyway}). Applies to the open model at once.
+   */
+  setValidationLimit(limit: number | undefined): void {
+    this.validationLimit = limit !== undefined && limit > 0 ? limit : undefined;
+    this.heldForSize = this.pastLimit();
+    this.settleValidation();
+  }
+
+  /** The limit as set: none, any size (Req 6.17). */
+  get validationLimitSet(): number | undefined {
+    return this.validationLimit;
+  }
+
+  /** Validate the open model, past the limit as it is, until another model opens (Req 6.17). */
+  validateAnyway(): void {
+    this.validatedAnyway = this.session.modelIri ?? null;
+    this.heldForSize = null;
+    this.settleValidation();
+  }
+
+  /** The model's size and the limit, when it is past the limit and not validated anyway (Req 6.17). */
+  private pastLimit(): { triples: number; limit: number } | null {
+    const limit = this.validationLimit;
+    if (limit === undefined) return null;
+    const triples = (this.components.store as Partial<ObservableRdfStore>).modelSize?.();
+    if (triples === undefined || triples <= limit) return null;
+    if (this.validatedAnyway !== null && this.validatedAnyway === this.session.modelIri) return null;
+    return { triples, limit };
+  }
+
+  /**
+   * Validate or not, as the switch and the model's size say: start a service and give it the model, or dispose of
+   * it and say why (`validation-switched` with `{ on, why, triples, limit }`, then an empty `validation-updated`).
+   */
+  private settleValidation(): void {
+    const { eventBus } = this.components;
+    const held = this.validationHeld;
+    const said = JSON.stringify(held);
+    if (!held) {
+      if (this.service) return;
+      this.service = this.createValidation();
+      this.validationSetupDirty = true;
+      if (this.validationFollowsStore) this.service.load(encodeQuads(modelQuads(this.components.store)));
+      this.validationSaid = said;
+      eventBus.emit('validation-switched', { on: true });
+      this.scheduleValidation();
+      return;
+    }
+    const service = this.service;
+    if (!service && said === this.validationSaid) return;
+    this.validationSaid = said;
+    if (this.validationTimer) clearTimeout(this.validationTimer);
+    this.validationTimer = null;
+    this.service = null;
+    // A validation running in the worker ends here, its callers answered with nothing: nothing is published.
+    service?.dispose();
+    eventBus.emit('validation-switched', { on: false, ...held });
+    if (service) eventBus.emit('validation-updated', { conforms: true, resultCount: 0, results: [] });
+  }
+
   /**
    * Give the validation service the model, then every change to it as it
-   * happens — so a validation copies nothing out of the store.
+   * happens — so a validation copies nothing out of the store. While
+   * validation is off, the changes are passed over: nothing is encoded.
    */
   private followModelForValidation(): void {
     const store = this.components.store as Partial<ObservableRdfStore>;
     if (typeof store.subscribe !== 'function') return;
-    this.validation.load(encodeQuads(modelQuads(this.components.store)));
+    this.service?.load(encodeQuads(modelQuads(this.components.store)));
     store.subscribe((change) => {
-      if (change.added.length + change.removed.length > 0) {
-        this.validation.apply(encodeQuads(change.added), encodeQuads(change.removed));
+      if (this.service && this.validationLimit !== undefined && change.added.length > 0) {
+        // A model past the limit, opened or grown past it, is held before any of it is encoded (Req 6.17).
+        const past = this.pastLimit();
+        if (past) {
+          this.heldForSize = past;
+          this.settleValidation();
+        }
+      }
+      const service = this.service;
+      if (service && change.added.length + change.removed.length > 0) {
+        service.apply(encodeQuads(change.added), encodeQuads(change.removed));
         // Whatever changed the model is validated (Req 6.3) — a viewpoint chosen, a view renamed — not only what an
         // event announces: a viewpoint chosen once left its view's warning until the next element edit. Outside the
         // store's telling of the change, even when validating at once — and then once for the changes made together:
@@ -610,6 +733,8 @@ export class App {
    *   configured base ({@link suggestNamespace}) when omitted.
    */
   newModel(label?: string, options: { namespace?: string; prefix?: string } = {}): { modelIri: string; viewIri: string } {
+    // Validating anyway was for the model open until now (Req 6.17).
+    this.validatedAnyway = null;
     // A new model is no edit: it says when it was created itself (`dcterms:created`); its first edit is stamped.
     const result = this.withoutStamps(() => this.session.newModel({
       ...(label ? { label } : {}),
@@ -665,6 +790,8 @@ export class App {
    * are unloaded. A file that declares none keeps the metamodels loaded.
    */
   async openModel(text: string, fileName: string): Promise<OpenedModel> {
+    // Validating anyway was for the model open until now (Req 6.17): this one, past the limit, is held as it is read.
+    this.validatedAnyway = null;
     // Opening is no edit: what the file says, and what the repairs on opening add, are not stamped.
     const { quadCount } = this.withoutStamps(() => this.modelIO.load(text, fileName));
     const declared = new Set(
@@ -710,6 +837,18 @@ export class App {
   withoutStamps<T>(fn: () => T): T {
     const store = this.components.store as Partial<ObservableRdfStore>;
     return typeof store.withoutStamps === 'function' ? store.withoutStamps(fn) : fn();
+  }
+
+  /** Run `fn` as one change for the store's subscribers (`ObservableRdfStore.batch`). */
+  private batched<T>(fn: () => T): T {
+    const store = this.components.store as Partial<ObservableRdfStore>;
+    return typeof store.batch === 'function' ? store.batch(fn) : fn();
+  }
+
+  /** Run `fn`, writing the model in many small steps, to the store's copy alone (`ObservableRdfStore.inBulk`, KD-28). */
+  private inBulk<T>(fn: () => T): T {
+    const store = this.components.store as Partial<ObservableRdfStore>;
+    return typeof store.inBulk === 'function' ? store.inBulk(fn) : fn();
   }
 
   /**
@@ -775,7 +914,12 @@ export class App {
    */
   async importArchiMate(xml: string, fileName = 'model.xml'): Promise<ImportReport & { modelIri: string; viewIri: string; autoPlaced: number }> {
     const parsed = parseArchiMateExchange(xml);
+    // Validating anyway was for the model open until now (Req 6.17).
+    this.validatedAnyway = null;
     await this.loadMetamodel(ARCHIMATE3_METAMODEL);
+    // The import in a task of its own. Loading the metamodel ends with the palette and the panels made again, about a
+    // second; in the same task as the import, a large file held the page for 5.5 s at once (LM-5).
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     const store = this.components.store;
     // An import is no edit: what the file says is not stamped (a layout made after it is).
     return this.withoutStamps(() => {
@@ -787,17 +931,35 @@ export class App {
       const emptyDefault = this.session.activeViewIri;
       const RDF_TYPE = namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode;
       const OWL_CLASS = namedNode(NAMESPACES.owl + 'Class') as unknown as NamedNode;
-      const report = applyExchangeModel(parsed, {
-        store,
-        elements: this.components.elementManager,
-        relationships: this.components.relationshipManager,
-        views: this.components.viewManager,
-        modelIri,
-        ...(this.session.namespace() ? { modelNamespace: this.session.namespace()!.namespace } : {}),
-        knownClass: (iri) => store.getQuads(namedNode(iri) as unknown as NamedNode, RDF_TYPE, OWL_CLASS).length > 0,
-        // A view's viewpoint: ArchiMate 3.2's of the name the file gives, as the converter resolves it.
-      });
-      if (report.viewCount > 0 && emptyDefault) this.components.viewManager.deleteView(emptyDefault);
+      // A few dozen types, asked about for each of thousands of concepts.
+      const known = new Map<string, boolean>();
+      const knownClass = (iri: string): boolean => {
+        let is = known.get(iri);
+        if (is === undefined) {
+          is = store.getQuads(namedNode(iri) as unknown as NamedNode, RDF_TYPE, OWL_CLASS).length > 0;
+          known.set(iri, is);
+        }
+        return is;
+      };
+      // One change for whoever follows the store — the validation worker one message, not one a write — and the
+      // model written to the store's copy alone, given to Oxigraph when SPARQL asks (key design decision 75; the
+      // kernel's KD-28): written quad by quad, it held the page for 8 of the 12 s a large file took.
+      const report = this.inBulk(() =>
+        this.batched(() => {
+          const imported = applyExchangeModel(parsed, {
+            store,
+            elements: this.components.elementManager,
+            relationships: this.components.relationshipManager,
+            views: this.components.viewManager,
+            modelIri,
+            ...(this.session.namespace() ? { modelNamespace: this.session.namespace()!.namespace } : {}),
+            knownClass,
+            // A view's viewpoint: ArchiMate 3.2's of the name the file gives, as the converter resolves it.
+          });
+          if (imported.viewCount > 0 && emptyDefault) this.components.viewManager.deleteView(emptyDefault);
+          return imported;
+        }),
+      );
       const adopted = this.session.adopt({ metamodelIris: [ARCHIMATE3_METAMODEL] });
       this.scheduleValidation();
       return { ...report, modelIri: adopted.modelIri, viewIri: adopted.viewIri, autoPlaced: adopted.autoPlaced };
@@ -809,10 +971,12 @@ export class App {
   /** Validate soon (debounced), or now when the delay is 0. */
   /** Whether a validation is due or running — its findings not yet published. */
   validationPending(): boolean {
-    return this.validationTimer !== null || this.validation.busy;
+    return this.validationTimer !== null || (this.service?.busy ?? false);
   }
 
   scheduleValidation(): void {
+    // Off: nothing is validated, nothing is due (Req 6.16).
+    if (!this.service) return;
     if (this.validationDelayMs <= 0) {
       this.runValidation();
       return;
@@ -968,22 +1132,26 @@ export class App {
   /**
    * Validate the model now and publish the report: at once where validation
    * runs on this thread (Node, the tests), when the worker answers in the
-   * browser — a report a later request superseded is not published.
+   * browser — a report a later request superseded is not published, nor one
+   * of a service validation was switched off from meanwhile. Off, nothing
+   * is validated (Req 6.16).
    */
   runValidation(): void | Promise<void> {
+    const service = this.service;
+    if (!service) return;
     const shapes = this.shapesGraph();
     if (shapes.length === 0) return;
     try {
       if (this.validationSetupDirty) {
-        this.validation.setup(this.validationSetup(shapes));
+        service.setup(this.validationSetup(shapes));
         this.validationSetupDirty = false;
       }
-      if (!this.validationFollowsStore) this.validation.load(encodeQuads(modelQuads(this.components.store)));
-      const outcome = this.validation.validate();
+      if (!this.validationFollowsStore) service.load(encodeQuads(modelQuads(this.components.store)));
+      const outcome = service.validate();
       if (outcome instanceof Promise) {
         return outcome.then(
           (report) => {
-            if (report) this.publishValidation(report);
+            if (report && this.service === service) this.publishValidation(report);
           },
           (err: unknown) => console.warn('[app] Validation failed', err),
         );
@@ -1010,6 +1178,13 @@ export class App {
    */
   private wireEvents(): void {
     const { eventBus, elementManager } = this.components;
+
+    // Another model, or the same one replaced: validated, or held for its size, as it is now (Req 6.17) — before the
+    // validation it is due is scheduled, below.
+    eventBus.on('model-loaded', () => {
+      this.heldForSize = this.pastLimit();
+      this.settleValidation();
+    });
 
     for (const type of [
       'element-created',
@@ -1120,7 +1295,9 @@ export class App {
 
 /**
  * What the console is told of a validation in the worker that took more than a second, by part — the SPARQL-based
- * rules and the references too, which can take the longest on a large model — or `undefined` for a quick one.
+ * rules and the references too, which can take the longest on a large model — and the rules that took half a
+ * second or more, by name, slowest first (the kernel's KD-30: two published rules once took 111 of 120 s, and the
+ * note could not say which); or `undefined` for a quick one.
  */
 export function slowValidationNote(t: PlainReport['timing']): string | undefined {
   const sparql = t.sparql ?? 0;
@@ -1128,7 +1305,9 @@ export function slowValidationNote(t: PlainReport['timing']): string | undefined
   const total = t.shacl + t.tables + sparql + references;
   if (total <= 1000) return undefined;
   const what = t.nodes === 'all' ? 'the whole model' : `${t.nodes} nodes`;
-  return `[app] Validated ${what} in the worker in ${total} ms: SHACL ${t.shacl} ms, tables ${t.tables} ms, SPARQL-based rules ${sparql} ms, references ${references} ms`;
+  const local = (iri: string) => iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1) || iri;
+  const slowest = t.slowRules?.length ? `; slowest: ${t.slowRules.map((r) => `${local(r.shape)} ${r.ms} ms`).join(', ')}` : '';
+  return `[app] Validated ${what} in the worker in ${total} ms: SHACL ${t.shacl} ms, tables ${t.tables} ms, SPARQL-based rules ${sparql} ms, references ${references} ms${slowest}`;
 }
 
 /** Options for {@link createApp}. */
@@ -1156,6 +1335,11 @@ export interface CreateAppOptions {
    * otherwise (Node, the tests).
    */
   validation?: 'auto' | 'inline';
+  /**
+   * Whether the model is validated from the start (default true): the app asks the *Validation* module
+   * (`index.ts`, Req 6.16), and {@link App.setValidationOn} switches it afterwards.
+   */
+  validate?: boolean;
   /** Start a new, empty model (default true). */
   newModel?: boolean;
   /** Record the provenance of edits as they are made; the app does (`index.ts`), tools and tests do not unless asked. */
@@ -1260,13 +1444,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       uploads,
       validationDelayMs: options.validationDelayMs ?? 0,
       ...(options.recordEdits ? { recordEdits: true } : {}),
-      validation: createValidationService({
-        inline: options.validation === 'inline',
-        onTiming: (t) => {
-          const note = slowValidationNote(t);
-          if (note) console.info(note);
-        },
-      }),
+      createValidation: () =>
+        createValidationService({
+          inline: options.validation === 'inline',
+          onTiming: (t) => {
+            const note = slowValidationNote(t);
+            if (note) console.info(note);
+          },
+        }),
+      ...(options.validate === false ? { validate: false } : {}),
       additionalMetamodels: loaded.slice(1),
       // The published catalogue is read from meta.linked.archi whatever the mode
       // but offline: bundled-first would always answer from the bundle, and a

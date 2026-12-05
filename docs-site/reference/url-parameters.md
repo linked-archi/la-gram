@@ -223,9 +223,10 @@ https://app.linked.archi/la-gram/?git=off
 ## `<module-id>=off` {#module-off}
 
 Any parameter whose value is `off` switches the module with that id off for this session. Off, a module
-shows nothing, loads none of its code and talks to no one. There are two: Git storage, id `git`, and
+shows nothing, loads none of its code and talks to no one. There are three: Git storage, id `git`;
 *Suggested properties*, id `suggestions` — off at first; once switched on, `?suggestions=off` hides *Suggested for
-‹type›* for the session.
+‹type›* for the session; and *Validation*, id `validation`: `?validation=off` opens la-gram without validation, its
+tab saying so ([Switching validation off](../guide/validation.md#switching-validation-off)).
 
 - **Default:** every module as the deployment and your *File › Settings…* have it, on unless one says
   otherwise.

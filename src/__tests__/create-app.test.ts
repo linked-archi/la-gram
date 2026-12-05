@@ -143,6 +143,108 @@ describe('createApp', () => {
     expect(validations).toBe(1);
   }, 60_000);
 
+  it('validation off: nothing validated, nothing due; on, the model as it is then; off again, the service gone (Req 6.16)', async () => {
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 0, validation: 'inline', validate: false });
+    expect([app.validationOn, app.validation]).toEqual([false, null]);
+    const { viewIri } = app.newModel('Off');
+    const events: string[] = [];
+    let latest: Array<{ focusNode: { value: string }; message: string }> = [];
+    app.components.eventBus.on('validation-updated', (e) => {
+      events.push('updated');
+      latest = (e.detail?.results ?? []) as typeof latest;
+    });
+    app.components.eventBus.on('validation-switched', (e) => events.push(`switched ${String(e.detail?.on)}`));
+    app.scheduleValidation();
+    await app.runValidation();
+    await Promise.resolve();
+    expect([events, app.validationPending()]).toEqual([[], false]);
+
+    // On: given the model as it is — a view without a viewpoint, made while off — and validated.
+    app.setValidationOn(true);
+    expect(events).toEqual(['switched true', 'updated']);
+    const noViewpoint = () => latest.filter((r) => r.focusNode.value === viewIri && /viewConformsToViewpoint/.test(r.message));
+    expect(noViewpoint()).toHaveLength(1);
+
+    // Off again: the service disposed of, the findings gone, and an edit validated no more.
+    const dispose = vi.spyOn(app.validation!, 'dispose');
+    app.setValidationOn(false);
+    expect(dispose).toHaveBeenCalledOnce();
+    expect([app.validation, events.slice(2), latest]).toEqual([null, ['switched false', 'updated'], []]);
+    app.session.setViewpoint(viewIri, app.components.viewpointManager.getViewpoints()[0].iri);
+    await Promise.resolve();
+    expect(events).toHaveLength(4);
+    // Switching to what it is already says nothing.
+    app.setValidationOn(false);
+    expect(events).toHaveLength(4);
+  }, 60_000);
+
+  it('a model past the limit is held as it opens, none of it given to validation; validated anyway until another opens (Req 6.17)', async () => {
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 0, validation: 'inline' });
+    const M = 'https://example.org/large/';
+    const model = (name: string, n: number) => `@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am4: <https://meta.linked.archi/archimate4/onto#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+<${M}${name}> a arch:Model ; skos:prefLabel "${name}"@en ; arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4> .
+${Array.from({ length: n }, (_, i) => `<${M}${name}/e${i}> a am4:BusinessActor ; skos:prefLabel "Actor ${i}"@en ; arch:inModel <${M}${name}> .`).join('\n')}
+`;
+    const events: string[] = [];
+    app.components.eventBus.on('validation-switched', (e) => events.push(`switched ${String(e.detail?.on)} ${String(e.detail?.why ?? '')}`.trim()));
+    app.setValidationLimit(100);
+    expect(app.validationLimitSet).toBe(100);
+    const first = app.validation!;
+    const apply = vi.spyOn(first, 'apply');
+    const dispose = vi.spyOn(first, 'dispose');
+
+    await app.openModel(model('one', 60), 'one.ttl');
+    const held = app.validationHeld;
+    expect(held).toMatchObject({ why: 'size', limit: 100 });
+    expect((held as { triples: number }).triples).toBeGreaterThan(100);
+    expect([app.validationOn, app.validationPending(), dispose.mock.calls.length]).toEqual([false, false, 1]);
+    // Not a quad of the large model was given to validation. Held as the file was read, said again as the model was
+    // adopted, with its size then.
+    expect(apply.mock.calls.every(([added]) => added.length < 100)).toBe(true);
+    expect([...new Set(events)]).toEqual(['switched false size']);
+
+    // Validated anyway: on, and still after an edit.
+    let latest: unknown[] | undefined;
+    app.components.eventBus.on('validation-updated', (e) => {
+      latest = e.detail?.results as unknown[];
+    });
+    app.validateAnyway();
+    expect([app.validationOn, app.validationHeld, events.at(-1)]).toEqual([true, null, 'switched true']);
+    expect(latest).toBeDefined();
+    app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#BusinessActor', app.session.modelIri!);
+    await Promise.resolve();
+    expect(app.validationOn).toBe(true);
+
+    // Another model past it: held again. A small one: validated by itself. No limit: any size.
+    await app.openModel(model('two', 60), 'two.ttl');
+    expect([app.validationOn, app.validationHeld?.why]).toEqual([false, 'size']);
+    app.newModel('Small');
+    expect([app.validationOn, app.validationHeld]).toEqual([true, null]);
+    await app.openModel(model('three', 60), 'three.ttl');
+    expect(app.validationOn).toBe(false);
+    app.setValidationLimit(undefined);
+    expect([app.validationOn, app.validationLimitSet]).toEqual([true, undefined]);
+    // Switched off, the module wins: said as off, not as the size.
+    app.setValidationLimit(100);
+    app.setValidationOn(false);
+    expect(app.validationHeld).toEqual({ why: 'off' });
+    app.setValidationOn(true);
+    expect(app.validationHeld?.why).toBe('size');
+  }, 60_000);
+
+  it('switched off while a validation is due: nothing is due any more (Req 6.16)', async () => {
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 1e9, validation: 'inline' });
+    app.newModel('Due');
+    app.scheduleValidation();
+    expect(app.validationPending()).toBe(true);
+    app.setValidationOn(false);
+    expect(app.validationPending()).toBe(false);
+    app.scheduleValidation();
+    expect(app.validationPending()).toBe(false);
+  }, 60_000);
+
   it('emits metamodel-loaded once the UI has had a chance to subscribe', async () => {
     const app = await createApp();
 
@@ -183,5 +285,16 @@ describe('a slow validation, told in the console', () => {
     );
     expect(slowValidationNote({ shacl: 7, tables: 0, sparql: 134, references: 0, nodes: 11 })).toBeUndefined();
     expect(slowValidationNote({ shacl: 900, tables: 50, nodes: 'all' })).toBeUndefined();
+  });
+
+  it('names the rules that took half a second or more, slowest first (the kernel\'s KD-30)', () => {
+    const slowRules = [
+      { shape: 'https://meta.linked.archi/core-vis-shapes#NestedNodeShape', ms: 110901 },
+      { shape: 'https://meta.linked.archi/archimate3/principle-shapes#SinglePointOfFailureShape', ms: 2800 },
+    ];
+    expect(slowValidationNote({ shacl: 9030, tables: 131, sparql: 113701, references: 284, nodes: 'all', slowRules })).toBe(
+      '[app] Validated the whole model in the worker in 123146 ms: SHACL 9030 ms, tables 131 ms, SPARQL-based rules 113701 ms, ' +
+        'references 284 ms; slowest: NestedNodeShape 110901 ms, SinglePointOfFailureShape 2800 ms',
+    );
   });
 });

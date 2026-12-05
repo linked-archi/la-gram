@@ -1,9 +1,14 @@
 {
   "name": "@linked.archi/la-gram-canvas",
-  "version": "0.1.0",
   "description": "Render a diagram from an open Linked.Archi kernel session with la-gram's canvas.",
   "type": "module",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/linked-archi/la-gram.git",
+    "directory": "packages/la-gram-canvas"
+  },
+  "homepage": "https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-buildcanvas",
   "exports": {
     ".": {
       "types": "./index.d.ts",
@@ -11,7 +16,7 @@
     }
   },
   "peerDependencies": {
-    "@linked.archi/kernel": "0.1.5",
+    "@linked.archi/kernel": "0.1.8",
     "n3": "2.13.12"
   }
 }
