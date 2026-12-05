@@ -103,7 +103,7 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 |---|---|
 | `src/` | the app: `app.ts` puts it together, `ui/` the workbench, `git/` Git storage, `cli/` la-gram-git |
 | `server/` | the collaboration server |
-| `packages/` | `la-gram-git`, and the embedded preview and editing session other apps build on (`la-gram-canvas`, `la-gram-session`) |
+| `packages/` | `la-gram-git`, and the embedded preview and editing session other apps build on (`la-gram-canvas`, `la-gram-session`, on npm with each la-gram release, under its version) |
 | `ci/` | la-gram-git's CI templates for GitHub Actions and GitLab CI |
 | `docs-site/` | the documentation site's source (MkDocs) |
 | `tests/browser/` | the browser suite (Playwright) |

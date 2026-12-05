@@ -1,8 +1,8 @@
 # Releasing
 
-How la-gram and la-gram-git are released: the GitHub workflow, job by job; how app.linked.archi installs
-what it publishes; the one-time setup; and the steps of each release. For maintainers, so kept with the
-code rather than in the documentation site.
+How la-gram, with its two packages for other apps, and la-gram-git are released: the GitHub workflow, job by
+job; how app.linked.archi installs what it publishes; the one-time setup; and the steps of each release. For
+maintainers, so kept with the code rather than in the documentation site.
 
 One workflow, `.github/workflows/la-gram.yml`, tests every pull request and releases two products from
 their own tags:
@@ -10,7 +10,7 @@ their own tags:
 | Tag | Releases |
 |---|---|
 | `la-gram-git-v<version>`, the version in `packages/la-gram-git/package.json` | la-gram-git: the npm package and the container image |
-| `la-gram-v<version>`, the version in `package.json` | la-gram: the GitHub Release, with the desktop apps and the web app with its documentation, which app.linked.archi then installs |
+| `la-gram-v<version>`, the version in `package.json` | la-gram: the GitHub Release, with the desktop apps and the web app with its documentation, which app.linked.archi then installs; and its two packages for other apps on npm, with the same version ([The packages on npm](#the-packages-on-npm)) |
 
 Between releases, each push to `main` publishes the **alpha** — the next release as it is being made —
 which app.linked.archi installs at https://app.linked.archi/la-gram-alpha/ ([The alpha](#the-alpha)).
@@ -25,9 +25,9 @@ The excerpts below are copied from `.github/workflows/la-gram.yml`; `# …` mark
 
 | Event | Jobs |
 |---|---|
-| a pull request | `version`, `test`, `package`, `web`, `docs` |
+| a pull request | `version`, `test`, `package`, `embedded`, `web`, `docs` |
 | a push to `main` | the same, `web` built as the alpha; then `alpha`, while `package.json` says a pre-release |
-| a tag `la-gram-v*` | `version`, `test`, `web`, `docs`, the five `desktop` jobs, then `release` |
+| a tag `la-gram-v*` | `version`, `test`, `embedded`, `web`, `docs`, the five `desktop` jobs, then `release` and `embedded-npm` |
 | a tag `la-gram-git-v*` | `version`, `test`, `package`, then `npm`, the two `image` jobs and `image-tags` |
 | *Run workflow*, by hand | as a pull request; with *desktop* ticked, the five `desktop` jobs too |
 
@@ -138,6 +138,27 @@ The example model's check runs on la-gram-git's release tags too, on purpose: a 
 or findings change fails there until the example is brought up to date
 ([the example model](DEVELOPING.md#the-example-model)).
 
+**`embedded`** (never on `la-gram-git-v*`): la-gram's two packages for other apps as npm will have them —
+`@linked.archi/la-gram-canvas`, which draws a saved diagram in a host's page, and
+`@linked.archi/la-gram-session`, the workbench a host opens on its draft
+([Building](DEVELOPING.md#npm-run-buildcanvas)). It builds both with la-gram's version, which webpack writes
+into each manifest, and packs them. It then installs them into an empty project beside the kernel version
+la-gram pins, from npm, as a host installs them: npm refuses a peer they name that the kernel is not. Last, it
+checks each one's version, licence and notice, and its entry. Its artifact, `embedded`, is the two `.tgz`
+files, kept a week, which `embedded-npm` stages on la-gram's tag.
+
+```yaml
+      - run: npm run build:canvas && npm run build:session
+      - run: |
+          mkdir -p dist/npm
+          npm pack ./dist/canvas ./dist/session --pack-destination dist/npm
+          KERNEL="$(node -p 'require("./package.json").dependencies["@linked.archi/kernel"]')"
+          # …
+          npm install --save-exact "@linked.archi/kernel@$KERNEL" \
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-canvas-$VERSION.tgz" \
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-session-$VERSION.tgz"
+```
+
 **`web`** (never on `la-gram-git-v*`): the web app, `npm run build:web`. It checks that the build has its
 page, its icon, its WebAssembly and its version's page, and keeps `dist/web/` a week as its artifact. On a
 push to `main` it builds the alpha, `LA_GRAM_CHANNEL=alpha` ([The alpha](#the-alpha)). The version's page
@@ -213,8 +234,8 @@ The apps are not signed by a developer: the first open of a downloaded copy asks
 
 ## The Release
 
-**`release`** (on `la-gram-v*`, after `test`, `web`, `docs` and the five `desktop` jobs) makes the GitHub
-Release *la-gram &lt;version&gt;*:
+**`release`** (on `la-gram-v*`, after `test`, `embedded`, `web`, `docs` and the five `desktop` jobs) makes the
+GitHub Release *la-gram &lt;version&gt;*:
 
 - the five desktop apps;
 - the web app with its documentation as one file, `la-gram-web-<version>.tar.gz`, after checking that it
@@ -237,6 +258,41 @@ server never installs.
       contents: write # the Release
       id-token: write # the OIDC token the build record is signed with
       attestations: write # the build record
+```
+
+## The packages on npm
+
+**`embedded-npm`** (on `la-gram-v*`, after the same jobs as `release`) stages la-gram's two packages for other
+apps on npm, from the two files `embedded` packed. They are la-gram's own builds, its renderer and its
+workbench, so they carry its version: `@linked.archi/la-gram-session@0.6.0` is la-gram 0.6.0's workbench. Each
+names the kernel version la-gram pins, exactly, as its peer, so a host installs that kernel with them.
+
+- **Staged, as la-gram-git is** ([npm](#npm)): by trusted publishing, `--access public`, with provenance; a
+  pre-release (`la-gram-v0.6.0-rc.1`) under the dist-tag `next`, any other under `latest`. Each version is
+  public once a maintainer approves it on npm, with two-factor authentication.
+- **In the environment `production`**, as `release` is, and after the same jobs: both wait at once, and one
+  review in GitHub admits both. Each package's trusted publisher names that environment.
+- **No secret:** each package exists on npm before its first release here, staged once by hand
+  ([Before the first release](#before-the-first-release)).
+- **Never for the alpha:** a push to `main` builds and checks both packages, and publishes neither.
+
+```yaml
+  embedded-npm:
+    needs: [version, test, web, docs, desktop, embedded]
+    if: needs.version.outputs.kind == 'release' || needs.version.outputs.kind == 'prerelease'
+    # …
+    environment:
+      name: production
+      # …
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm takes, and signs the provenance with
+    # …
+      - run: |
+          case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
+          for NAME in la-gram-canvas la-gram-session; do
+            npm stage publish "./linked.archi-$NAME-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
+          done
 ```
 
 ## The alpha
@@ -402,6 +458,21 @@ again. Check with an anonymous pull, an empty Docker configuration standing in f
 `DOCKER_CONFIG="$(mktemp -d)" docker pull ghcr.io/linked-archi/la-gram-git:0`.
 (Done for 0.1.1's image, on 2026-12-02.)
 
+For la-gram's two packages, before their first release with la-gram, 0.6.0: trusted publishing is set up on a
+package npm has, so create each first, by staging the alpha's file by hand. From the last run on `main`,
+download the artifact `embedded` (*Actions*, the run, *Artifacts*; or `gh run download <run-id> --name
+embedded`). Stage both from an npm session signed in as a maintainer of `@linked.archi`: staging a package
+npm does not have yet creates it, with a public placeholder version, `0.0.0-stage`. Then approve the staged
+alpha on npm, under `next`, or reject it; the package exists either way.
+
+```bash
+npm stage publish ./linked.archi-la-gram-canvas-0.6.0-alpha.tgz --access public --tag next
+npm stage publish ./linked.archi-la-gram-session-0.6.0-alpha.tgz --access public --tag next
+```
+
+Then, just before the release, set up each package's trusted publisher as la-gram-git's above, with the
+environment `production` in place of `la-gram-git`.
+
 ## Each release
 
 A release is a version set by a pull request, then an annotated tag on the merged commit, pushed by a
@@ -417,9 +488,13 @@ tagged, a pull request sets the next alpha's, `npm version 0.6.0-alpha --no-git-
    run's artifact. Merge when its checks pass.
 2. On `main`, pulled, check the version with `node -p 'require("./package.json").version'`, then tag
    and push: `git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0"` and `git push origin la-gram-v0.5.0`.
-3. In *Actions*, the run waits at `release` for the environment `production`'s reviewer: *Review
-   deployments*, then approve. When it is done, *Releases* lists *la-gram 0.5.0*; within five minutes,
-   https://app.linked.archi/la-gram/, reloaded, says *Version 0.5.0* in *About la-gram*.
+3. In *Actions*, the run waits at `release` and `embedded-npm` for the environment `production`'s reviewer:
+   *Review deployments*, then approve; one review admits both. When it is done, *Releases* lists *la-gram
+   0.5.0*; within five minutes, https://app.linked.archi/la-gram/, reloaded, says *Version 0.5.0* in *About
+   la-gram*.
+4. Approve the two staged packages on npm, with two-factor authentication: each package's *Staged Packages*
+   tab on npmjs.com, *Approve*; or `npm stage list` for each one's id, then `npm stage approve <stage-id>`.
+   Until then `npm install @linked.archi/la-gram-session@0.5.0` finds nothing.
 
 For la-gram-git, the same with its own version: `npm version 0.2.0 --no-git-tag-version` in
 `packages/la-gram-git/`, the tag `la-gram-git-v0.2.0`, and the approval of `npm` in the environment
@@ -450,7 +525,11 @@ git switch main && git pull
 node -p 'require("./package.json").version'   # 0.5.0
 git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0"
 git push origin la-gram-v0.5.0
-# Then approve the release job in Actions (Review deployments); app.linked.archi installs it within five minutes.
+# Then approve release and embedded-npm in Actions (Review deployments, one review); app.linked.archi
+# installs la-gram within five minutes. Then approve the two staged packages on npm, with 2FA:
+npm stage list @linked.archi/la-gram-canvas     # its stage id
+npm stage list @linked.archi/la-gram-session
+npm stage approve <stage-id>                    # each; or npmjs.com › the package › Staged Packages › Approve
 
 # Then the next release's alpha, by a pull request:
 git switch main && git pull && git switch -c next-alpha-0.6.0

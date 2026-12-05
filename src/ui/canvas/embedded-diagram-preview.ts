@@ -25,7 +25,7 @@ function readOnlyStore(source: DiagramPreviewOptions['store']): RdfStore {
 class LaGramDiagramPreview extends HTMLElement {
   private readonly root = this.attachShadow({ mode: 'open' });
 
-  render(options: DiagramPreviewOptions): void {
+  render(options: DiagramPreviewOptions): SVGSVGElement {
     const store = readOnlyStore(options.store);
     const viewManager = new OxigraphViewManager(store);
     if (viewManager.getView(options.viewIri)?.type !== 'Diagram') throw new Error('The requested view is not a diagram.');
@@ -68,15 +68,20 @@ class LaGramDiagramPreview extends HTMLElement {
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', options.label);
     this.root.append(svg);
+    return svg;
   }
 }
 
+/**
+ * Mounts the drawing in the host and gives it back: a host that publishes it, as rdf2docs does while it writes a
+ * site, takes it from here rather than from inside the preview's shadow root.
+ */
 export const renderDiagramPreview: typeof RenderDiagramPreview = (host, options) => {
   if (!customElements.get(TAG_NAME)) customElements.define(TAG_NAME, LaGramDiagramPreview);
   const preview = host.ownerDocument.createElement(TAG_NAME) as LaGramDiagramPreview;
   host.replaceChildren(preview);
   try {
-    preview.render(options);
+    return preview.render(options);
   } catch (error) {
     preview.remove();
     throw error;

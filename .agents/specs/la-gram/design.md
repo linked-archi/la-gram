@@ -63,7 +63,7 @@ graph TB
 | Platform | `src/platform` | Web vs. Electron file access |
 | Switchable modules | `src/modules.ts`, `src/git/` | Per-user and deployment switches, including the Git storage module loaded on demand |
 | Command line | `src/cli/`, `packages/la-gram-git/` | Model checks, merge and related commands using the same kernel |
-| Embedded preview and editing | `packages/la-gram-canvas/`, `packages/la-gram-session/` | Saved-diagram rendering and draft editing for hosts using the kernel |
+| Embedded preview and editing | `packages/la-gram-canvas/`, `packages/la-gram-session/` | Saved-diagram rendering and draft editing for hosts using the kernel; on npm with each la-gram release, under its version (key design decision 90) |
 
 ---
 
@@ -4973,6 +4973,22 @@ dialog; the modules' section).
     the kernel's `getValidRelationships` ranks types for a pair of types, which a pair of one element cannot be told
     from, and its relationship manager also reads models that have such relationships, which are kept and drawn;
     validation does not flag them. Decision taken on 2026-12-04, as the maintainer asked.
+90. **la-gram's packages for other apps are released with it, under its version** (Req 15.19, 25, 26; the
+    platform's PD-19; 2026-12-05). `la-gram-canvas` is la-gram's renderer and `la-gram-session` its whole
+    workbench, each built from la-gram's source by a webpack configuration of its own; their folders in
+    `packages/` hold only a manifest and the types. They had been packed by hand at `0.1.0` and copied into the
+    workspace as archives, rebuilt under the same version after each change, with no commit to name. They are
+    now released as la-gram is, from its tag and its workflow, and carry its version, which webpack writes into
+    each manifest: a host that pins `la-gram-session@0.6.0` embeds la-gram 0.6.0, and npm's provenance names the
+    commit. Set aside: a repository of their own, as the kernel has, which would hold la-gram's renderer and
+    workbench for la-gram to install back as packages, a release and a pin in la-gram for each canvas change,
+    for one consumer; and versions of their own, from tags of their own as la-gram-git has, a second version
+    line for one build that would say less about which la-gram a host embeds. Staged on npm as la-gram-git is
+    (key design decision 43), from the files the `embedded` job built, packed and installed beside the kernel
+    la-gram pins, by `embedded-npm` in the environment `production` and after the same jobs as `release`, so
+    one review in GitHub admits both; `release` waits for `embedded` too, so la-gram is not released without
+    them. The workflow keeps its one secret: each package exists on npm before its first release there,
+    staged once by hand from the alpha's files, which creates it. Decision confirmed on 2026-12-05.
 
 ## Running
 

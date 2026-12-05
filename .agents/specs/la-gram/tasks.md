@@ -457,6 +457,11 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
+- [ ] **The packages' first release on npm, with la-gram 0.6.0** — recorded (2026-12-05), not started: each of
+  `la-gram-canvas` and `la-gram-session` created on npm by staging the alpha's file by hand, then its trusted
+  publisher set up with the environment `production`, just before the release (`RELEASING.md` › *Before the
+  first release*); after the release, the workspace installs both from npm (its
+  `.agents/tasks/la-gram-packages-from-npm/`).
 - [x] **A standard set of styles** — recorded (2026-12-04), done (2026-12-04): named styles in the model's style
   sets, which a diagram element's style is based on and follows (core-vis 0.11; Req 3.38–3.39). See the change log.
 - [x] **A default colour for some elements** — recorded (2026-12-04), done (2026-12-04) as the maintainer chose: an
@@ -587,6 +592,10 @@ Agreed order; relationship visuals come first.
 - [x] **Embedded editing session** (Req 26, DD-56, L02). The browser package opens the workspace's
   live draft and loaded assets in the existing workbench. See the
   [editing session task](../../tasks/embedded-editing-session/tasks.md) for checks and file changes.
+- [x] **Both released with la-gram, under its version** (Req 15.19, key design decision 90; PD-19) — recorded
+  (2026-12-05), done the same day: built with la-gram's version, packed and installed beside the kernel la-gram
+  pins on every run but la-gram-git's tag; staged on npm on la-gram's tag, approved with the Release —
+  *embedded-packages.test, pull-deploy.test*.
 - [x] **An exchange file's line ends** — recorded (2026-11-30), done the same day (Req 13.8–13.9, DD-63;
   `.agents/tasks/archimate-exchange/`, part 1).
 - [x] **Folders from an exchange file, and the exchange export** — recorded (2026-11-30); the folders done
@@ -774,6 +783,25 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-05 — The packages for other apps, released with la-gram on npm
+
+- **la-gram's version** (Req 15.19, key design decision 90; the platform's PD-19): `la-gram-canvas` and
+  `la-gram-session` carry it, webpack writing `package.json`'s into each manifest, which leaves it out; each names
+  la-gram's repository, where npm's provenance looks for it. They had been packed by hand at `0.1.0` and copied
+  into the workspace as archives, rebuilt under that version after each change. *embedded-packages.test*
+- **Built and installed on every run**: the workflow's `embedded` job, but on la-gram-git's tag, builds and packs
+  both, installs them into an empty project beside the kernel la-gram pins, from npm, which refuses a peer that
+  is not the kernel's version, and checks each one's version, licence, notice and entry. *pull-deploy.test*
+- **Staged on la-gram's tag**: `embedded-npm` stages the two files on npm — trusted publishing, provenance, a
+  pre-release under `next`, never for the alpha — in the environment `production`, after the same jobs as
+  `release`, so one review in GitHub admits both; `release` now waits for `embedded`. Each version is public once
+  approved on npm. No token: each package is created on npm before its first release, by staging the alpha's
+  file by hand (queued, with la-gram 0.6.0). *pull-deploy.test*
+- `RELEASING.md` (*The packages on npm*, the first release, each release's approvals), `DEVELOPING.md` and the
+  README say so.
+- Typecheck and the unit tests pass; the job's steps, run by hand, install `0.6.0-alpha` of both beside kernel
+  `0.1.7`, and npm refuses them beside `0.1.6`.
 
 ### 2026-12-04 — Placed again, asked about every relationship with what the view shows
 

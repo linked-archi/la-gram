@@ -4,7 +4,8 @@
  * publishes, only when the build record says this workflow built it (.agents/tasks/pull-deploy/).
  * The two halves name the same files, the same workflow and the same refs; the server's side holds
  * no secret. And la-gram-git's release from the same workflow, on its own tag: npm and the image
- * (.agents/tasks/github-move/). Nothing is built for release anywhere else.
+ * (.agents/tasks/github-move/); la-gram's packages for other apps, on la-gram's (key design decision 90).
+ * Nothing is built for release anywhere else.
  */
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -58,10 +59,10 @@ describe('la-gram released on GitHub, installed by app.linked.archi itself', () 
     expect(npm).toContain(`if [ -n "$NPM_TOKEN" ]; then echo '//registry.npmjs.org/:_authToken=\${NPM_TOKEN}' > "$HOME/.npmrc"; fi`);
     expect(workflow).not.toContain('pull_request_target');
     expect(workflow).toMatch(/^permissions:\n {2}contents: read\n/m);
-    for (const name of ['version', 'test', 'package', 'web', 'docs', 'desktop']) expect(job(name)).not.toContain('permissions:');
+    for (const name of ['version', 'test', 'package', 'embedded', 'web', 'docs', 'desktop']) expect(job(name)).not.toContain('permissions:');
     for (const name of ['release', 'alpha']) expect(job(name)).toMatch(/permissions:\n {6}contents: write/);
-    for (const name of ['npm', 'image', 'image-tags']) expect(job(name)).toMatch(/permissions:\n {6}contents: read\n/);
-    expect(npm).toContain('id-token: write');
+    for (const name of ['npm', 'embedded-npm', 'image', 'image-tags']) expect(job(name)).toMatch(/permissions:\n {6}contents: read\n/);
+    for (const name of ['npm', 'embedded-npm']) expect(job(name)).toContain('id-token: write');
     for (const name of ['image', 'image-tags']) expect(job(name)).toContain('packages: write');
     const uses = [...workflow.matchAll(/^\s+(?:- )?uses: (\S+)(.*)$/gm)];
     expect(uses.length).toBeGreaterThan(0);
@@ -157,6 +158,37 @@ describe('la-gram released on GitHub, installed by app.linked.archi itself', () 
     expect(/^ReadWritePaths=(.+)$/m.exec(unit)![1]).toBe(base);
     expect(conf).toContain(`BASE=${base}`);
     expect(statSync(join(ROOT, 'ops/pull-deploy/la-gram-pull')).mode & 0o111).not.toBe(0);
+  });
+});
+
+describe('la-gram’s packages for other apps, released with it, on its tag (Req 15.19)', () => {
+  const needs = (name: string) => /\n {4}needs: \[([^\]]+)\]\n/.exec(job(name))?.[1];
+
+  it('builds, packs and installs both beside the kernel la-gram pins, on every run but la-gram-git’s tag', () => {
+    const embedded = job('embedded');
+    expect(embedded).toContain("if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}");
+    expect(embedded).toContain('npm run build:canvas && npm run build:session');
+    expect(embedded).toContain('npm pack ./dist/canvas ./dist/session --pack-destination dist/npm');
+    // As a host installs them: npm refuses a peer they name that the kernel is not.
+    expect(embedded).toContain(`KERNEL="$(node -p 'require("./package.json").dependencies["@linked.archi/kernel"]')"`);
+    expect(embedded).toContain('npm install --save-exact "@linked.archi/kernel@$KERNEL"');
+    expect(embedded).toContain('"$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-session-$VERSION.tgz"');
+    expect(embedded).toContain('path: dist/npm/linked.archi-la-gram-*.tgz');
+  });
+
+  it('stages both on npm on la-gram’s tag only, never for the alpha, in the review that admits the Release', () => {
+    const npm = job('embedded-npm');
+    expect(npm).toContain("if: needs.version.outputs.kind == 'release' || needs.version.outputs.kind == 'prerelease'");
+    // After the same jobs as the Release, in its environment: both wait at once, and one review admits both.
+    expect(needs('release')).toContain('embedded');
+    expect(needs('embedded-npm')).toBe(needs('release'));
+    expect(npm).toMatch(/environment:\n {6}name: production\n/);
+    expect(npm).toContain('case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac');
+    expect(npm).toContain('for NAME in la-gram-canvas la-gram-session; do');
+    expect(npm).toContain('npm stage publish "./linked.archi-$NAME-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance');
+    expect(npm).not.toMatch(/^\s*npm publish /m);
+    // No token: each package exists on npm before its first release here (RELEASING.md).
+    expect(npm).not.toContain('secrets.');
   });
 });
 

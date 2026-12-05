@@ -164,8 +164,9 @@ shapes (1.24 MiB); the other the entry point (2.12 MiB). Expected, and harmless.
 
 #### `npm run build:canvas`
 
-Builds the read-only `@linked.archi/la-gram-canvas` package into `dist/canvas/`. Use the host application's
-existing kernel store and palette to draw a saved diagram. Pass the host's asset resolver when bundled assets
+Builds the read-only `@linked.archi/la-gram-canvas` package into `dist/canvas/`, with la-gram's version: webpack
+writes `package.json`'s into the manifest, which `packages/la-gram-canvas/` leaves without one. Use the host
+application's existing kernel store and palette to draw a saved diagram. Pass the host's asset resolver when bundled assets
 are served under a custom base. The browser host can style the SVG through the component's `canvas` part.
 
 ```sh
@@ -174,7 +175,9 @@ npm pack ./dist/canvas --pack-destination dist
 ```
 
 Import `renderDiagramPreview` in the consuming app's browser build and call it with a connected host element
-and the model options. The package resolves `@linked.archi/kernel` and `n3` through the consumer.
+and the model options. The package resolves `@linked.archi/kernel` and `n3` through the consumer. A host
+installs it from npm, where each la-gram release stages it with la-gram's version
+([The packages on npm](RELEASING.md#the-packages-on-npm)), together with the kernel version it names as its peer.
 
 ```ts
 renderDiagramPreview(container, {
@@ -190,7 +193,9 @@ renderDiagramPreview(container, {
 
 #### `npm run build:session`
 
-Builds the `@linked.archi/la-gram-session` package into `dist/session/`.
+Builds the `@linked.archi/la-gram-session` package into `dist/session/`, with la-gram's version, as
+`build:canvas` does. Each la-gram release stages it on npm with that version
+([The packages on npm](RELEASING.md#the-packages-on-npm)).
 
 ```sh
 npm run build:session
@@ -973,8 +978,9 @@ npm run build
 npm run test:browser
 ```
 
-Give `packages/la-gram-canvas` and `packages/la-gram-session` the same version as their peer dependency, and
-commit the manifests and the lockfile together. The workspace takes the same version, for the two-tool gate.
+Give `packages/la-gram-canvas` and `packages/la-gram-session` that version as their peer dependency, and
+commit the manifests and the lockfile together. A host takes both packages from la-gram's next release, with
+that kernel version; the workspace pins the same kernel, for the two-tool gate.
 `kernel-package.test.ts` checks the pin — an exact version, resolved from `registry.npmjs.org`, the packages'
 peers the same — dependency identity and asset ownership.
 

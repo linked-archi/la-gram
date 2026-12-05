@@ -180,6 +180,16 @@ const bundledAssetsPlugin = (svgOnly = false) =>
     ],
   });
 
+/**
+ * A package for other apps as la-gram releases it, with la-gram's version (Req 15.19, key design decision 90):
+ * its manifest in packages/ leaves the version to la-gram's package.json, which this writes in, after the name.
+ */
+function withLaGramVersion(content) {
+  const { version } = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
+  const { name, ...manifest } = JSON.parse(content.toString());
+  return `${JSON.stringify({ name, version, ...manifest }, null, 2)}\n`;
+}
+
 export default (env, argv) => {
   const devtool = argv.mode === 'development' ? 'eval-source-map' : 'source-map';
 
@@ -208,7 +218,7 @@ export default (env, argv) => {
       externals: [/^@linked\.archi\/kernel(?:\/|$)/, 'n3'],
       plugins: [
         new CopyWebpackPlugin({ patterns: [
-          { from: path.join(canvasPackage, 'package.json'), to: 'package.json' },
+          { from: path.join(canvasPackage, 'package.json'), to: 'package.json', transform: withLaGramVersion },
           { from: path.join(canvasPackage, 'index.d.ts'), to: 'index.d.ts' },
           { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
           { from: path.resolve(__dirname, 'NOTICE'), to: 'NOTICE', toType: 'file' },
@@ -276,7 +286,7 @@ export default (env, argv) => {
         buildFlags(),
         new ThirdPartyLicencesPlugin(),
         new CopyWebpackPlugin({ patterns: [
-          { from: 'packages/la-gram-session/package.json', to: '../package.json' },
+          { from: 'packages/la-gram-session/package.json', to: '../package.json', transform: withLaGramVersion },
           { from: 'packages/la-gram-session/protocol.d.ts', to: '../protocol.d.ts' },
           { from: 'LICENSE', to: '../LICENSE', toType: 'file' },
           { from: 'NOTICE', to: '../NOTICE', toType: 'file' },
