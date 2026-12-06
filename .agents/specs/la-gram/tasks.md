@@ -457,18 +457,19 @@ when it starts; what is already recorded elsewhere is named, not repeated.
 
 Agreed order; relationship visuals come first.
 
-- [ ] **la-gram 0.6.0** — planned (2026-12-05), decision confirmed on 2026-12-05: after kernel 0.1.8, before rdf2docs
+- [x] **la-gram 0.6.0** — planned (2026-12-05), decision confirmed on 2026-12-05: after kernel 0.1.8, before rdf2docs
   0.2.0 and the workspace, which take its packages from npm. Done (2026-12-05): kernel `0.1.8` pinned here and as
   both packages' peer, with the lockfile; the guide's lookup of an uploaded folder's files given the document a name
   is in; the first placement of an element placed twice is the first by node IRI (*view-canvas.test*, the design).
-  Left: an export opened in Archi, by hand (below); `next-alpha-0.6.0` merged into `main`; the packages' first
-  release (below); then the release (`RELEASING.md` › *Each release*) and the `0.7.0-alpha`. The ArchiMate 4.0
-  export waits for 0.7.
-- [ ] **The packages' first release on npm, with la-gram 0.6.0** — recorded (2026-12-05), not started: each of
-  `la-gram-canvas` and `la-gram-session` created on npm by staging the alpha's file by hand, then its trusted
-  publisher set up with the environment `production`, just before the release (`RELEASING.md` › *Before the
-  first release*); after the release, the workspace installs both from npm (its
-  `.agents/tasks/la-gram-packages-from-npm/`).
+  Released (2026-12-06): `next-alpha-0.6.0` merged into `main` (#9), the version set by `release-0.6.0` (#10),
+  the tag `la-gram-v0.6.0`, the GitHub Release *la-gram 0.6.0*, and its two packages on npm (below). Released
+  without the export opened in Archi, which stays open (below). The `0.7.0-alpha` follows (`RELEASING.md` › *Each
+  release*); the ArchiMate 4.0 export waits for 0.7.
+- [x] **The packages' first release on npm, with la-gram 0.6.0** — recorded (2026-12-05), done (2026-12-06): each of
+  `la-gram-canvas` and `la-gram-session` created on npm by staging the alpha's file by hand (`0.6.0-alpha`,
+  2026-12-05), then its trusted publisher set up with the environment `production` (`RELEASING.md` › *Before the
+  first release*); `0.6.0` staged by the release and approved on npm, `latest` for both. The workspace installs
+  both from npm (its `.agents/tasks/la-gram-packages-from-npm/`, done 2026-12-06).
 - [x] **A standard set of styles** — recorded (2026-12-04), done (2026-12-04): named styles in the model's style
   sets, which a diagram element's style is based on and follows (core-vis 0.11; Req 3.38–3.39). See the change log.
 - [x] **A default colour for some elements** — recorded (2026-12-04), done (2026-12-04) as the maintainer chose: an
@@ -817,6 +818,22 @@ Agreed order; relationship visuals come first.
 - **Checked as the workflow checks it**: typecheck and the 2,427 unit tests; built (`build:cli`), packed and
   installed, `la-gram-git --version` says `0.1.2`, and `la-gram-git check` finds the smoke model and the
   documentation's example well. Released by its own tag, `la-gram-git-v0.1.2`, in the environment `la-gram-git`.
+
+### 2026-12-06 — la-gram 0.6.0 released
+
+- **Released** by its tag, `la-gram-v0.6.0`, on the version `release-0.6.0` set (#10): the workflow's run passed,
+  `release` and `embedded-npm` approved in the environment `production`. The GitHub Release *la-gram 0.6.0* has the
+  five desktop apps (macOS on Apple silicon and Intel, Windows x64, Linux x64 and arm64), the web app with its
+  documentation (`la-gram-web-0.6.0.tar.gz`), their sums (`SHA256SUMS.txt`) and the build record.
+- **Installed by app.linked.archi**, by itself: the version's page, <https://app.linked.archi/la-gram/v0.6.0>, is
+  served, and `downloads/` has the five desktop apps under names without the version, each with the sum the
+  Release gives.
+- **Its two packages, released with it for the first time**: `@linked.archi/la-gram-canvas` and
+  `@linked.archi/la-gram-session` `0.6.0`, staged by trusted publishing and approved on npm, `latest` for both, with
+  provenance (`sha512-n7tJc2Ho…`, `sha512-Bkcz38sK…`); each asks for the kernel `0.1.8` as its peer. The workspace
+  installs both from npm at that version.
+- **Released without** an export opened in Archi, by hand, which stays queued (*Queued next*). What 0.6.0 adds is
+  in the entries below, back to la-gram 0.5.0 (2026-12-01).
 
 ### 2026-12-05 — Kernel 0.1.8
 
