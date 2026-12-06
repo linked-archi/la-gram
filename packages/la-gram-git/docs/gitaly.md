@@ -21,7 +21,7 @@ the driver runs only for a "non-trivial merge conflict".
 Each Gitaly node needs Node.js 20 or later, and the same version of la-gram-git:
 
 ```sh
-sudo npm install --global @linked.archi/la-gram-git@0.1.0
+sudo npm install --global @linked.archi/la-gram-git@0.1.2
 ```
 
 npm fetches the package and its three dependencies (`n3`, `oxigraph`, `rdf-validate-shacl`) from the
