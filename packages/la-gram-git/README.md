@@ -132,7 +132,7 @@ in a job — are described in
 
 `ghcr.io/linked-archi/la-gram-git` has la-gram-git installed globally on Node.js 22, with Git.
 
-- **Tags:** each version (`0.1.1`), its major version (`0`) and `latest`. A pre-release (`0.2.0-rc.1`) has
+- **Tags:** each version (`0.1.2`), its major version (`0`) and `latest`. A pre-release (`0.2.0-rc.1`) has
   only its own tag. For a build that never changes, pin the digest `docker pull` prints:
   `…/la-gram-git@sha256:…`.
 - **Platforms:** `linux/amd64` and `linux/arm64`, under each tag: Docker takes the one for its machine,
@@ -167,9 +167,9 @@ inside a job instead, the variables have to be passed in with `-e`: on GitLab `G
 into your registry:
 
 ```sh
-docker pull ghcr.io/linked-archi/la-gram-git:0.1.1
-docker tag ghcr.io/linked-archi/la-gram-git:0.1.1 registry.example.com/tools/la-gram-git:0.1.1
-docker push registry.example.com/tools/la-gram-git:0.1.1
+docker pull ghcr.io/linked-archi/la-gram-git:0.1.2
+docker tag ghcr.io/linked-archi/la-gram-git:0.1.2 registry.example.com/tools/la-gram-git:0.1.2
+docker push registry.example.com/tools/la-gram-git:0.1.2
 ```
 
 Or build it yourself: the `Dockerfile` is in la-gram's repository, beside the package.

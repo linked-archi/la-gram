@@ -793,6 +793,20 @@ Agreed order; relationship visuals come first.
 
 ## Change log
 
+### 2026-12-06 — la-gram-git 0.1.2 released, and the docs' examples take it
+
+- **Released** by its tag: on npm as `latest`, staged by trusted publishing and approved there, with provenance
+  (`sha512-oeoUGSAq…`); the image `ghcr.io/linked-archi/la-gram-git` as `0.1.2`, `0` and `latest`, each for
+  `linux/amd64` and `linux/arm64`. The image, pulled anonymously, says `0.1.2` on Node.js 22. Installed from npm
+  on Node.js 20, which its `engines` still allow (the kernel `0.1.8` it is built on asks for 22, but is bundled,
+  not installed), `check` finds the smoke model well and `merge` takes the other side's change; the workflow
+  tests on 22 only.
+- **The docs' examples of a published version take 0.1.2**, on the kernel la-gram 0.6.0 is on: *Container
+  image*'s tags; la-gram-git's README, its tags and the commands that copy the image (npm shows the README with
+  the next release); *la-gram-git in CI*'s pinned version and the Gitaly guide's install, which had named 0.1.0.
+  Console transcripts — the `--version` examples, *Developing la-gram*'s image build — keep the version they were
+  recorded with.
+
 ### 2026-12-06 — la-gram-git 0.1.2
 
 - **The command line on kernel `0.1.8`**, where 0.1.1 was built on `0.1.5`; its own code (`src/cli/`) is unchanged.

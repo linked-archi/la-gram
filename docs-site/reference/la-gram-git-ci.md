@@ -75,10 +75,10 @@ Without the variable the job still checks, and the changes go to the job's log, 
 ## Variations {#variations}
 
 **Pin a version.** The templates run `@linked.archi/la-gram-git@0`, the newest 0.x release. Pin one
-with `@0.1.0`, and update it when you choose:
+with `@0.1.2`, and update it when you choose:
 
 ```yaml
-- npx --yes @linked.archi/la-gram-git@0.1.0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+- npx --yes @linked.archi/la-gram-git@0.1.2 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
 ```
 
 **Your own shapes.** Add `--shapes <folder>` to the `check` line to validate against a folder of your
