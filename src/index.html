@@ -482,6 +482,21 @@
       stroke-dasharray: 5 3;
     }
 
+    /* What is selected, drawn more than once (Req 3.14): its other placements outlined and tinted — not selected, the
+       outline solid where the selection's is dashed — and a relationship's other lines in the accent colour. An export
+       shows neither: it leaves outlines out, and these styles are the page's, not the file's. */
+    .la-diagram-host .djs-element.la-same-concept .djs-outline {
+      visibility: visible;
+      stroke: #1a73e8;
+      stroke-width: 2px;
+      stroke-dasharray: none;
+      fill: rgba(26, 115, 232, 0.1);
+    }
+    .la-diagram-host .djs-connection.la-same-concept .djs-visual > path {
+      stroke: #1a73e8 !important;
+      stroke-width: 2.5px !important;
+    }
+
     /* Search on the canvas (Req 23.3): every match outlined, the current one more strongly — over the selection's
        outline, which the current one also has. Exports leave every outline out. */
     .la-diagram-host .djs-element.la-search-match .djs-outline {

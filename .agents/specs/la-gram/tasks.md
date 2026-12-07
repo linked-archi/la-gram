@@ -241,6 +241,7 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 
 ### Task 18: Element reuse across views — done
 - [x] One resource, many placements; drop from the tree; draws relationships to placed elements — *view-canvas.test*
+- [x] What is selected, drawn more than once, outlined where else the view draws it: an element's other placements, a view's other references, a relationship's other lines in blue — marked, not selected; following the selection and a placement made or gone (Req 3.14; key design decision 93; 2026-12-07) — *view-canvas.test, workbench.spec*
 - [x] A type picked in the menu a connect's drawing opens, which the model already relates the two by, asks to reuse it: the existing one in the new line's place, or the line retyped (Req 4.20, 4.2; key design decision 81; 2026-12-04) — *view-canvas.test, workbench.spec*
 - [x] A connect with no type chosen between two the model relates — any type, either way — draws nothing yet and asks in one menu: *In the model*, each to draw in its own direction, then *New: ‹source› → ‹target›*, every type the pair permits, one the model has asking again (Req 4.20, 4.2; key design decision 88; 2026-12-04) — *view-canvas.test, workbench.spec*
 - [x] No relationship from a concept to itself: refused by the rules, `connect` and the reconnect; said when let go on another placement; no *Connect these two…* for two placements of one element, nothing offered for a placement nested in another of it (Req 4.25; key design decision 89; 2026-12-04) — *rdf-rule-provider.test, view-canvas.test, workbench.spec*
@@ -799,6 +800,18 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-07 — The other placements of what is selected, outlined
+
+- **Outlined, not selected** (Req 3.14; key design decision 93): clicking one placement of an element placed more
+  than once selected that one alone and showed nothing of the others. They are now outlined — solid, in the
+  selection's blue, lightly tinted — and stay unselected, so moving, resizing and deleting still act on the one
+  clicked; a view's other references the same, a relationship's other lines drawn in blue. The outline follows the
+  selection, and a placement made or taken away by an edit, an undo or a collaborator (`markSameConcept`,
+  `la-same-concept`). An export shows none of it. *view-canvas.test, workbench.spec*
+- The guide's *Placed twice* said a click selected every placement, which la-gram did not do: it now says what a
+  click selects and what is outlined, and that *Select on canvas* in the tree selects every placement.
+- Typecheck, the unit tests and the browser tests pass.
 
 ### 2026-12-07 — Draw relationships later, those chosen; Match to the smallest or the median
 

@@ -510,6 +510,12 @@ export interface DeleteFromModelRequest {
 /** CSS marker for a shape whose type the open view's viewpoint does not include. */
 export const OUTSIDE_VIEWPOINT_MARKER = 'la-outside-viewpoint';
 
+/**
+ * On the diagram elements that draw what is selected but are not selected themselves (Req 3.14): an element's other
+ * placements, the other references to a view, a relationship's other lines. A mark, not a selection.
+ */
+export const SAME_CONCEPT_MARKER = 'la-same-concept';
+
 /** CSS marker for a concept another collaborator has selected. */
 export const LOCKED_MARKER = 'la-locked';
 
@@ -1904,6 +1910,42 @@ export class DiagramCanvas {
     this.refreshLabelTexts();
     this.applyDrawingOrder(nodes);
     this.searchAgain();
+    // A placement made or gone elsewhere — a collaborator's, an undo — of what is selected.
+    this.markSameConcept();
+  }
+
+  /** What {@link SAME_CONCEPT_MARKER} is on now. */
+  private sameConceptMarked = new Set<DjsShape>();
+
+  /**
+   * Mark the diagram elements that draw what is selected without being selected (Req 3.14): an element's other
+   * placements, the other references to its view, a relationship's other lines — where else the view shows it. Only
+   * marked: moving, resizing, deleting and arranging act on what is selected.
+   */
+  private markSameConcept(): void {
+    const services = this.services();
+    const selection = this.service<{ get(): DjsShape[] }>('selection');
+    if (!services || !selection) return;
+    const selected = new Set(selection.get());
+    const marked = new Set<DjsShape>();
+    for (const element of selected) {
+      const iri = element.businessObject?.iri;
+      if (!iri) continue;
+      const others = element.waypoints
+        ? element.businessObject?.kind === 'relationship'
+          ? this.linesOf(iri)
+          : []
+        : this.relatesInView(element)
+          ? this.shapesOf(conceptIriOf(element)!)
+          : [];
+      for (const other of others) if (!selected.has(other)) marked.add(other);
+    }
+    for (const shape of this.sameConceptMarked) {
+      // One taken off the canvas has no graphics left to unmark.
+      if (!marked.has(shape) && services.elementRegistry.get(shape.id) === shape) services.canvas.removeMarker(shape, SAME_CONCEPT_MARKER);
+    }
+    for (const shape of marked) if (!this.sameConceptMarked.has(shape)) services.canvas.addMarker(shape, SAME_CONCEPT_MARKER);
+    this.sameConceptMarked = marked;
   }
 
   /**
@@ -6120,6 +6162,10 @@ export class DiagramCanvas {
         .context();
       if (context) context.keepSelection = true;
     });
+
+    // What is selected, drawn more than once: its other diagram elements marked (Req 3.14) — in either pane, each
+    // marking its own selection's; again as a command adds or takes away a placement.
+    djs.on(['selection.changed', 'elements.changed'], () => this.markSameConcept());
 
     djs.on('selection.changed', (event: { newSelection?: DjsShape[] }) => {
       // The other pane's selection is its own, not what the panels show (Req 24).

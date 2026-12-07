@@ -33,7 +33,7 @@ import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.j
 import { labelOf, modelNameOf, modelQuads, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
-import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER } from '../diagram-canvas.js';
+import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER, SAME_CONCEPT_MARKER } from '../diagram-canvas.js';
 import { MOVE_LINK_LABEL_COMMAND } from '../rdf-link-label.js';
 import { relationshipEntryId } from '../rdf-replace-menu-provider.js';
 import { reuseTypeEntryId } from '../reuse-relationship.js';
@@ -1988,6 +1988,16 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
   const placed = (f: Fixture, viewIri: string, y = 450) =>
     f.views.addFigure(f.viewIri, { kind: 'reference', view: viewIri, bounds: { x: 0, y, width: 120, height: 55 } });
 
+  it('one of two references to a view selected, the other is marked: its view drawn twice (Req 3.14, 3.23)', () => {
+    const { f, payments } = scene();
+    const [a, b] = [placed(f, payments, 450), placed(f, payments, 600)];
+    f.canvas.syncFromStore();
+    const [one, two] = [registryOf(f).get(a)!, registryOf(f).get(b)!];
+    const canvas = f.service<{ hasMarker(e: unknown, m: string): boolean }>('canvas');
+    f.service<{ select(e: unknown): void }>('selection').select(one);
+    expect([canvas.hasMarker(one, SAME_CONCEPT_MARKER), canvas.hasMarker(two, SAME_CONCEPT_MARKER)]).toEqual([false, true]);
+  });
+
   it('dragged from the tree onto the diagram, is made where it is let go: 120 × 55, no text of its own, its view presented there, selected; one undo (VR-1, VR-3)', () => {
     const { f, payments } = scene();
     dragView(f, payments, rootOf(f));
@@ -2462,6 +2472,49 @@ describe('an element placed more than once in a view', () => {
     expect(registryOf(f).get(serving)?.source?.businessObject?.nodeIri).toBe(second);
   });
 
+  it('one placement selected, the others are marked, not selected — as the selection, and the placements, change (Req 3.14)', () => {
+    const { f, api, web, first, second } = twice();
+    const third = f.views.addElementToView(f.viewIri, api, { x: 300, y: 250, width: 120, height: 55 }, { another: true });
+    f.canvas.syncFromStore();
+    const at = (node: string) => placementsOf(f, api).find((p) => p.businessObject?.nodeIri === node)!;
+    const [one, two, three] = [at(first), at(second), at(third)];
+    const [webShape] = placementsOf(f, web);
+    const selection = f.service<{ select(e: unknown): void; get(): El[] }>('selection');
+    const canvas = f.service<{ hasMarker(e: unknown, m: string): boolean }>('canvas');
+    const marked = () => [one, two, three, webShape].map((shape) => registryOf(f).get(shape!.id) === shape && canvas.hasMarker(shape, SAME_CONCEPT_MARKER));
+
+    selection.select(one);
+    expect(selection.get()).toEqual([one]);
+    expect(marked()).toEqual([false, true, true, false]);
+    // Two of them selected: the third alone marked.
+    selection.select([one, two]);
+    expect(marked()).toEqual([false, false, true, false]);
+    // Every placement selected, as the tree selects the element: none left to mark.
+    f.canvas.selectIris([api]);
+    expect(marked()).toEqual([false, false, false, false]);
+    // Something else selected, or nothing: no mark.
+    selection.select(one);
+    selection.select(webShape);
+    expect(marked()).toEqual([false, false, false, false]);
+    selection.select(one);
+    selection.select([]);
+    expect(marked()).toEqual([false, false, false, false]);
+
+    // A placement taken away, and given back by undo: marked again.
+    selection.select(one);
+    modelingOf(f).removeElements([three]);
+    expect(placementsOf(f, api)).toHaveLength(2);
+    expect(canvas.hasMarker(two, SAME_CONCEPT_MARKER)).toBe(true);
+    f.commandStack.undo();
+    const back = at(third);
+    expect(canvas.hasMarker(back, SAME_CONCEPT_MARKER)).toBe(true);
+    // One made from the store while one is selected — a collaborator's — is marked too.
+    const fourth = f.views.addElementToView(f.viewIri, api, { x: 700, y: 250, width: 120, height: 55 }, { another: true });
+    f.canvas.syncFromStore();
+    expect(canvas.hasMarker(at(fourth), SAME_CONCEPT_MARKER)).toBe(true);
+    expect(selection.get()).toEqual([one]);
+  });
+
   it('dragged in again, it gets another placement, with no lines of its own; undo takes that one back', () => {
     const f = mount();
     const api = f.elements.createElement(COMPONENT, f.modelIri, { label: 'API' }).value;
@@ -2584,6 +2637,22 @@ describe('a relationship drawn more than once in a view', () => {
     f.commandStack.undo();
     expect(linesOf(f, serving)).toHaveLength(1);
     expect(f.views.getLinks(f.viewIri)).toHaveLength(1);
+  });
+
+  it('one of its lines selected, the others are marked, not selected (Req 3.14)', () => {
+    const { f, web, second, serving } = scene();
+    f.canvas.drawExistingRelationship(serving, {
+      source: placementsOf(f, f.views.getNode(f.viewIri, second)!.elementIri).find((p) => p.businessObject?.nodeIri === second) as never,
+      target: placementsOf(f, web)[0] as never,
+    });
+    const [a, b] = linesOf(f, serving);
+    const selection = f.service<{ select(e: unknown): void; get(): El[] }>('selection');
+    const canvas = f.service<{ hasMarker(e: unknown, m: string): boolean }>('canvas');
+    selection.select(a);
+    expect(selection.get()).toEqual([a]);
+    expect([canvas.hasMarker(a, SAME_CONCEPT_MARKER), canvas.hasMarker(b, SAME_CONCEPT_MARKER)]).toEqual([false, true]);
+    selection.select([]);
+    expect(canvas.hasMarker(b, SAME_CONCEPT_MARKER)).toBe(false);
   });
 
   it('between the same placements again, nothing is asked: that is another relationship', () => {

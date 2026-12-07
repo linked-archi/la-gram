@@ -2225,6 +2225,44 @@ describe('renaming on the canvas', () => {
     findings.push('match to: ▾ beside Match size picks the smallest, nothing resized until Match size, undo: ok');
   }, 60_000);
 
+  it('one placement of an element clicked, its other placements are outlined, not selected (Req 3.14)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const { clerk, nodes } = await page.evaluate((actor) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const view = app.session.activeViewIri;
+      const clerk = c.elementManager.createElement(actor, app.session.modelIri, { label: 'Clerk' }).value as string;
+      const nodes = [120, 300, 480].map((x) => c.viewManager.addElementToView(view, clerk, { x, y: 120, width: 120, height: 55 }, { another: true }) as string);
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return { clerk, nodes };
+    }, BUSINESS_ACTOR);
+    // The placements by where they are: which carries which id depends on the IRIs minted.
+    const shapes = page.locator(`${SHAPE}[data-element-id="${clerk}"], ${nodes.map((n) => `${SHAPE}[data-element-id="${n}"]`).join(', ')}`);
+    await until(async () => (await shapes.count()) === 3, 'three placements');
+    const placed = [];
+    for (let i = 0; i < 3; i++) placed.push({ shape: shapes.nth(i), x: (await shapes.nth(i).boundingBox())!.x });
+    const [left, middle, right] = placed.sort((a, b) => a.x - b.x).map((p) => p.shape);
+    const marked = () => Promise.all([left!, middle!, right!].map(async (shape) => ((await shape.getAttribute('class')) ?? '').includes('la-same-concept')));
+
+    await middle!.click();
+    await until(async () => JSON.stringify(await marked()) === JSON.stringify([true, false, true]), 'the other two outlined');
+    // Outlined, not selected: the outline shows, and the selection is the one clicked.
+    const outline = await left!.locator('.djs-outline').evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { visibility: style.visibility, stroke: style.stroke };
+    });
+    expect(outline).toEqual({ visibility: 'visible', stroke: 'rgb(26, 115, 232)' });
+    expect(((await left!.getAttribute('class')) ?? '').includes('selected')).toBe(false);
+    await session.screenshot('workbench-same-element-outlined');
+
+    // Clicked away: no outline.
+    await page.locator('.la-diagram-host').click({ position: { x: 700, y: 450 } });
+    await until(async () => JSON.stringify(await marked()) === JSON.stringify([false, false, false]), 'none outlined');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('placed more than once: one clicked, the others outlined, not selected; cleared with the selection: ok');
+  }, 60_000);
+
   it('names a relationship on its line, shows names only when switched on, and removes an emptied one, undoably', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });

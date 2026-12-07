@@ -821,11 +821,17 @@ text. ++ctrl+f++ in the model tree focuses its filter instead, and in the RDF pa
 
 As ArchiMate allows, an element can be placed more than once on a view: drag it from the model tree onto
 a view that already shows it. Each placement moves, nests and is deleted on its own, and lines join the
-placements they were drawn between; a relationship can be drawn again from another placement. Clicking
-one placement **selects every placement** of the element.
+placements they were drawn between; a relationship can be drawn again from another placement.
+
+Clicking one placement selects that one alone. The element's other placements are **outlined in blue**, solid
+and lightly tinted, so you can see where else the view shows it; they are not selected, and what you do to the
+selection leaves them as they are. The same goes for a relationship drawn more than once — its other lines are
+drawn in blue — and for a view with more than one [reference](#view-references). The outline goes with the
+selection. *Select on canvas* in the model tree selects every placement.
 
 1. Drag "Customer" from the model tree onto the diagram, apart from the one there.
-2. Click either: both are selected.
+2. Click either: it is selected, and the other is outlined in blue.
+3. Right-click "Customer" in the model tree and choose *Select on canvas*: both are selected.
 
 ## Copy and paste {#copy-and-paste}
 

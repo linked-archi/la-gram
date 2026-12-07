@@ -2580,7 +2580,15 @@ names. Dragging an element from the tree places it again (the element writer's
 `place` always adds a placement, the behaviour giving a further one its node as
 id); its relationships are drawn with its first placement only — asked, those
 the view does not draw, to the further one (key decision 87). Selecting or
-revealing it selects every placement; a rename and a type change on one
+revealing it selects every placement. A placement clicked is selected alone,
+and `markSameConcept` puts `SAME_CONCEPT_MARKER` (`la-same-concept`, styled in
+`index.html`) on the diagram elements drawing what is selected that are not
+selected — an element's other placements, a view's other references
+(`shapesOf` by `conceptIriOf`), a relationship's other lines (`linesOf`) —
+taking it off what no longer qualifies; it runs at `selection.changed`, at
+`elements.changed` and at the end of `syncFromStore`, so a placement made or
+taken away by a command, an undo or a collaborator is marked or unmarked with
+it (key decision 93). A rename and a type change on one
 placement show on all (the relabel and retype commands carry the others, undo
 included); deleting it from the model takes every placement. Lines between a
 nested placement and its container are those between those two shapes.
@@ -5040,6 +5048,18 @@ dialog; the modules' section).
     `reference`), the buttons' tooltips name it, and la-gram says so. One ▾, beside the last of the three, rather
     than one per button: they share it. The median, *Sizes…*'s third choice, is offered too. Decision taken on
     2026-12-07, as the maintainer asked; that a pick resizes nothing is for the maintainer to confirm.
+
+93. **What is selected is outlined wherever else the view draws it, not selected there** (Req 3.14; 2026-12-07).
+    Asked for by the maintainer: with an element placed more than once, selecting one placement should show the
+    others. They are marked, not added to the selection: a click on one placement selects that one so that it moves,
+    resizes, nests and is deleted on its own (Req 3.14), and the arrange options, the format painter and the
+    right-click menu act on what is selected. The mark is a diagram-js marker on the shape's group, styled as an
+    outline — solid where the selection's is dashed, in its blue, lightly tinted — and, for a line, which has no
+    outline when selected, the line itself in that blue. Outlines are left out of an export and the page's styles
+    are not in its file, so no export shows it. The same for a view's references and a relationship's lines, which
+    are drawn more than once in the same way. Set aside: selecting every placement on a click, which the guide said
+    la-gram did and it did not, as a drag would move them all. Decision taken on 2026-12-07, as the maintainer
+    asked; the lines and the references for the maintainer to confirm.
 
 ## Running
 
