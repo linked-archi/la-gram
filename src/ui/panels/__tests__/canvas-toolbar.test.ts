@@ -272,6 +272,44 @@ describe('CanvasToolbar', () => {
     expect(toolbar.fitMenuOpen).toBe(false);
   });
 
+  it('Match size’s ▾: what the match buttons match to, the one they use marked; picked, it resizes nothing (Req 22.15)', async () => {
+    await mount();
+    const toggle = root().querySelector<HTMLButtonElement>('button[data-action="match-menu"]')!;
+    expect(toggle.getAttribute('aria-label')).toBe('Match to');
+    // Beside Match size, and enabled with nothing selected: what to match to is picked before selecting.
+    expect(toggle.previousElementSibling?.getAttribute('data-quick')).toBe('match-size');
+    expect(toggle.disabled).toBe(false);
+    toggle.click();
+    await toolbar.updateComplete;
+    const menus = root().querySelectorAll('.menu');
+    expect([menus.length, menus[0]!.getAttribute('aria-label')]).toEqual([1, 'Match to']);
+    const items = Array.from(root().querySelectorAll<HTMLButtonElement>('.menu button'));
+    expect(items.map((b) => b.textContent?.trim())).toEqual(['To the largest', 'To the smallest', 'To the median']);
+    expect(items.map((b) => b.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false']);
+
+    const picked: string[] = [];
+    const quick: string[] = [];
+    document.body.addEventListener('match-reference', (e) => picked.push((e as CustomEvent<{ reference: string }>).detail.reference));
+    document.body.addEventListener('arrange-quick', (e) => quick.push((e as CustomEvent<{ action: string }>).detail.action));
+    items[1]!.click();
+    await toolbar.updateComplete;
+    expect(picked).toEqual(['smallest']);
+    expect(quick).toEqual([]);
+    expect(root().querySelector('.menu')).toBeNull();
+
+    // The host keeps it: the buttons say so, and the menu marks it.
+    toolbar.sizeReference = 'smallest';
+    await toolbar.updateComplete;
+    expect(root().querySelector('button[data-quick="match-height"]')!.getAttribute('title')).toContain('to the smallest');
+    toggle.click();
+    await toolbar.updateComplete;
+    expect([...root().querySelectorAll('.menu button')].map((b) => b.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false']);
+    // Opening another closes it: one menu at a time.
+    root().querySelector<HTMLButtonElement>('button[data-action="fit-menu"]')!.click();
+    await toolbar.updateComplete;
+    expect([...root().querySelectorAll('.menu')].map((m) => m.getAttribute('aria-label'))).toEqual(['Fit to text']);
+  });
+
   it('Line shape: disabled until a line is selected, then a menu of the four shapes, each picked once (Req 22.9)', async () => {
     await mount();
     const button = root().querySelector<HTMLButtonElement>('button[data-action="line-shape-menu"]')!;
@@ -394,8 +432,15 @@ describe('CanvasToolbar', () => {
       expect(root().querySelector('button[data-action="line-shape-menu"]')).not.toBeNull();
       const menu = await openArrange();
       expect([...menu.querySelectorAll('.menu-group')].map((g) => g.textContent)).toEqual(['Align', 'Distribute', 'Size', 'Grid and relationships']);
-      // Fit to text by its ways, as its own menu has them.
+      // Fit to text by its ways, as its own menu has them; Match size followed by what it matches to.
       expect([...menu.querySelectorAll('button[data-fit]')].map((b) => b.getAttribute('data-fit'))).toEqual(['both', 'width', 'height']);
+      const matchTo = [...menu.querySelectorAll<HTMLButtonElement>('button[data-match]')];
+      expect(matchTo.map((b) => [b.getAttribute('data-match'), b.getAttribute('aria-checked')])).toEqual([
+        ['largest', 'true'],
+        ['smallest', 'false'],
+        ['median', 'false'],
+      ]);
+      expect(matchTo[0]!.previousElementSibling?.getAttribute('data-quick')).toBe('match-size');
       // Enabled as their buttons: two to align, three to distribute.
       const entry = (action: string) => menu.querySelector<HTMLButtonElement>(`button[data-quick="${action}"]`)!;
       expect([entry('align-left').disabled, entry('distribute-horizontal').disabled, entry('default-size').disabled]).toEqual([true, true, false]);

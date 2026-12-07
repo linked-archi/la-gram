@@ -2178,6 +2178,53 @@ describe('renaming on the canvas', () => {
     findings.push('fit to text: "…" on a name cut short, right-click Fit height to text, toolbar Fit to text and its ▾ menu, undo: ok');
   }, 60_000);
 
+  it('Match size’s ▾ picks what the match buttons match to; the smallest picked, Match size makes the selected the smallest (Req 22.15)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const [small, large] = await page.evaluate((actor) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const made = ['Small', 'Large'].map((label) => c.elementManager.createElement(actor, app.session.modelIri, { label }).value as string);
+      c.viewManager.addElementToView(app.session.activeViewIri, made[0], { x: 100, y: 100, width: 120, height: 55 });
+      c.viewManager.addElementToView(app.session.activeViewIri, made[1], { x: 400, y: 100, width: 200, height: 100 });
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return made;
+    }, BUSINESS_ACTOR);
+    const size = (iri: string) =>
+      page.evaluate((element) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const { width, height } = app.components.viewManager.getNode(app.session.activeViewIri, element).bounds;
+        return { width, height } as { width: number; height: number };
+      }, iri);
+    await page.locator(`${SHAPE}[data-element-id="${small}"]`).click();
+    await page.locator(`${SHAPE}[data-element-id="${large}"]`).click({ modifiers: ['Shift'] });
+    const matchSize = page.locator('canvas-toolbar button[data-quick="match-size"]');
+    await until(async () => !(await matchSize.isDisabled()), 'Match size enabled for the two');
+    expect(await matchSize.getAttribute('title')).toContain('to the largest');
+
+    await page.locator('canvas-toolbar button[data-action="match-menu"]').click();
+    const menu = page.locator('canvas-toolbar .menu[aria-label="Match to"]');
+    await menu.waitFor({ state: 'visible' });
+    expect((await menu.locator('button').allInnerTexts()).map((t) => t.trim())).toEqual(['To the largest', 'To the smallest', 'To the median']);
+    expect(await menu.locator('button[aria-checked="true"]').getAttribute('data-match')).toBe('largest');
+    await session.screenshot('workbench-match-to-menu');
+    await menu.locator('button[data-match="smallest"]').click();
+    await menu.waitFor({ state: 'detached' });
+    // Picked, nothing resized: the buttons say what they match to now.
+    expect(await page.locator('.la-toast', { hasText: 'now match to the smallest' }).count()).toBeGreaterThan(0);
+    expect(await size(large)).toEqual({ width: 200, height: 100 });
+    expect(await matchSize.getAttribute('title')).toContain('to the smallest');
+
+    await matchSize.click();
+    await until(async () => JSON.stringify(await size(large)) === JSON.stringify({ width: 120, height: 55 }), 'the large one made the smallest');
+    expect(await size(small)).toEqual({ width: 120, height: 55 });
+    // One step to undo.
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await size(large)).width === 200, 'the large one as it was');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('match to: ▾ beside Match size picks the smallest, nothing resized until Match size, undo: ok');
+  }, 60_000);
+
   it('names a relationship on its line, shows names only when switched on, and removes an emptied one, undoably', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
@@ -2645,8 +2692,9 @@ describe('changing an element’s type', () => {
     await page.mouse.click(host.x + host.width - 80, host.y + host.height - 80, { button: 'right' });
     await menu.waitFor({ state: 'visible' });
     expect(await entries()).toEqual([
-      'Rename view…', 'Set viewpoint…', 'Duplicate view', 'Arrange view…', 'Arrange relationships…', 'Align to grid…', 'Sizes…', 'Select all', 'Zoom to fit', 'View properties', 'Show in model tree',
-      'Copy IRI', 'Copy view as PNG', 'Copy view as SVG', 'Export view as SVG', 'Export view as PNG', 'Delete view…',
+      'Rename view…', 'Set viewpoint…', 'Duplicate view', 'Arrange view…', 'Arrange relationships…', 'Align to grid…', 'Sizes…', 'Draw relationships…',
+      'Select all', 'Zoom to fit', 'View properties', 'Show in model tree', 'Copy IRI', 'Copy view as PNG', 'Copy view as SVG', 'Export view as SVG',
+      'Export view as PNG', 'Delete view…',
     ]);
     // Export from it: the pictures — the notation's glyphs — in the file, and a PNG drawn with them, at twice the size.
     const exported: Record<string, Buffer> = {};
@@ -3767,6 +3815,62 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('tree: placing an element with relationships asks to draw all or none, one undo step; placed again, drawn or not, asked and drawn to it: ok');
   });
+
+  it('declined when placed, its relationships are drawn later from its right-click menu, those ticked (Req 10.29)', async () => {
+    const view = (await model(page)).activeView;
+    const { ledger, serving, flow } = await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const m = app.session.modelIri;
+      const till = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Till' }).value as string;
+      const ledger = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Ledger' }).value as string;
+      c.viewManager.addElementToView(app.session.activeViewIri, till, { x: 80, y: 300, width: 120, height: 55 });
+      const relate = (type: string) =>
+        c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}${type}`, sourceIri: ledger, targetIri: till, modelIri: m }).iri as string;
+      const serving = relate('Serving');
+      const flow = relate('Flow');
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return { ledger, serving, flow };
+    }, AM4);
+    await row(ledger).waitFor({ state: 'visible' });
+    const ours = async () => (await linksIn(view)).filter((rel) => rel === serving || rel === flow);
+
+    // Placed, its two declined: the question says where they are drawn later.
+    await page.waitForTimeout(450);
+    await dragFromTree(ledger, 450, 520);
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.locator('.la-dialog-hint').innerText()).toBe('Later: Draw relationships… on its right-click menu draws those you choose.');
+    await dialog.locator('.la-button', { hasText: 'Draw none' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await ours()).toEqual([]);
+
+    // Later: its right-click menu, each under its type, ticked; the Flow unticked, the Serving drawn.
+    await page.locator(`${SHAPE}[data-element-id="${ledger}"]`).click({ button: 'right' });
+    const contextMenu = page.locator('.djs-popup.la-context-menu');
+    await contextMenu.waitFor({ state: 'visible' });
+    await contextMenu.locator('.entry', { hasText: 'Draw relationships…' }).click();
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.locator('.la-dialog-title').innerText()).toBe('Draw relationships');
+    expect(await dialog.innerText()).toContain('"Ledger" has 2 relationships with what this view shows that the view does not draw.');
+    // Headings shown in capitals: their text as written.
+    expect((await dialog.locator('.la-form-group > span').allTextContents()).sort()).toEqual(['Flow (1)', 'Serving (1)']);
+    expect(await dialog.locator('.la-form-row.check label').allInnerTexts()).toEqual(['Ledger → Till', 'Ledger → Till']);
+    expect(await dialog.locator('.la-form-row.check input:checked').count()).toBe(2);
+    await session.screenshot('workbench-draw-relationships-later');
+    await dialog.locator('.la-form-group', { hasText: 'Flow (1)' }).locator('xpath=following-sibling::div[1]').locator('input[type="checkbox"]').uncheck();
+    await dialog.locator('.la-button.primary', { hasText: 'Draw' }).click();
+    await until(async () => JSON.stringify(await ours()) === JSON.stringify([serving]), 'the Serving drawn');
+    expect(await page.locator('.la-toast', { hasText: 'Drew 1 relationship.' }).count()).toBeGreaterThan(0);
+
+    // One step: undone, the line goes, the placement stays.
+    await page.locator('.la-diagram-host').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await ours()).length === 0, 'the line undone');
+    expect(Object.values((await model(page)).nodesIn).flat()).toContain(ledger);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('tree: relationships declined at placement drawn later from the right-click menu, those ticked, one undo step: ok');
+  });
 });
 
 describe('a line drawn with no type chosen between two the model relates: what the model has first, then every type (Req 4.2, 4.20, 4.25)', () => {
@@ -3781,12 +3885,12 @@ describe('a line drawn with no type chosen between two the model relates: what t
         const view = app.session.activeViewIri;
         const api = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'API' }).value;
         const web = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Web' }).value;
-        c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
+        const first = c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
         const again = twice ? c.viewManager.addElementToView(view, api, { x: 100, y: 360, width: 120, height: 55 }, { another: true }) : '';
         c.viewManager.addElementToView(view, web, { x: 500, y: 120, width: 120, height: 55 });
         const existing = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: m }).iri;
         c.eventBus.emit('model-changed', { origin: 'test' });
-        return { api, web, existing, view, again: again as string };
+        return { api, web, existing, view, first: first as string, again: again as string };
       },
       { am4: AM4, twice },
     );
@@ -3840,9 +3944,17 @@ describe('a line drawn with no type chosen between two the model relates: what t
   it('drawn from an element to another placement of it: nothing drawn, and said why', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
-    const { api, again } = await scene(page, true);
-    const box = (await page.locator(`.djs-shape[data-element-id="${again}"]`).boundingBox())!;
-    await connectWithPad(page, api, box);
+    const { api, first, again } = await scene(page, true);
+    // From the placement above to the one below: the canvas keys the first by node IRI by the element's IRI (Req 3.14),
+    // so which of the two carries which id depends on the IRIs minted.
+    const placed = [];
+    for (const id of [api, first, again]) {
+      const shape = page.locator(`.djs-shape[data-element-id="${id}"]`);
+      if ((await shape.count()) > 0) placed.push({ id, box: (await shape.boundingBox())! });
+    }
+    expect(placed).toHaveLength(2);
+    const [above, below] = placed.sort((a, b) => a.box.y - b.box.y);
+    await connectWithPad(page, above!.id, below!.box);
     const toast = page.locator('.la-toast', { hasText: 'A relationship cannot go from an element to itself.' });
     await toast.waitFor({ state: 'visible' });
     const relationships = await page.evaluate(

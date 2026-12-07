@@ -32,7 +32,7 @@ import type { ValidationResult } from '@linked.archi/kernel/rdf-engine/interface
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked.archi/kernel/rdf-engine/iri.js';
-import type { ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
+import type { RelationshipInfo, ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { MemoryVersionStore, VersionHistory, createVersionStore } from '@linked.archi/kernel/model-manager/version-history.js';
 import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
@@ -94,8 +94,8 @@ import {
   type GridSettings,
   type SizeSettings,
 } from './arrange-settings.js';
-import type { ArrangeDialog, ArrangeQuickAction } from './panels/canvas-toolbar.js';
-import { FIT_LIMIT, type Alignment, type GridAxis, type SizeDimension } from '../layout/arrange-geometry.js';
+import { REFERENCE_WORDS, type ArrangeDialog, type ArrangeQuickAction } from './panels/canvas-toolbar.js';
+import { FIT_LIMIT, type Alignment, type GridAxis, type SizeDimension, type SizeReference } from '../layout/arrange-geometry.js';
 import { gridNote, layoutView, loadedBands, type ArrangeDeps } from './arrange-view.js';
 import { applyViewLayout } from '../layout/view-layout.js';
 import { layout as layOut } from '../layout/layout-service.js';
@@ -1490,6 +1490,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       case 'sizes':
         void sizesDialog();
         return;
+      // Draw relationships… (Req 10.29): the selected's — the one right-clicked, or those selected with it — or the view's.
+      case 'draw-relationships':
+      case 'draw-view-relationships':
+        void drawRelationshipsChosen(action === 'draw-view-relationships' ? 'view' : 'selection');
+        return;
       // Fit to text (Req 22.13), from an element's or a figure's right-click menu: it, or those selected with it.
       case 'fit-text':
       case 'fit-text-width':
@@ -2198,32 +2203,91 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** How many relationships the question about drawing them names, one by one. */
   const DRAW_QUESTION_LISTED = 10;
 
+  /** A concept as the questions about drawing relationships name it: a relationship by its name, else its type. */
+  const drawnName = (concept: string): string => {
+    const rel = relationshipManager.getRelationship?.(concept);
+    if (rel && !hasLabel(store, concept)) return labelOf(store, rel.classIri);
+    return viewManager.getView?.(concept)?.label || labelOf(store, concept);
+  };
+
   /**
    * Placed from the tree with relationships to what the view shows: draw them all, or none (Req 10.28) — each named
    * by its type and its ends, a relationship at an end by its name or its type. Placed again, the same, drawn to the
    * new placement whether another placement draws them or not.
    */
   const confirmDrawRelationships = ({ iri, relationships, again }: DrawRelationshipsQuestion): Promise<boolean> => {
-    const nameOf = (concept: string): string => {
-      const rel = relationshipManager.getRelationship?.(concept);
-      if (rel && !hasLabel(store, concept)) return labelOf(store, rel.classIri);
-      return viewManager.getView?.(concept)?.label || labelOf(store, concept);
-    };
     const count = relationships.length;
     const listed = relationships
       .slice(0, DRAW_QUESTION_LISTED)
-      .map((r) => `${labelOf(store, r.classIri)}: ${nameOf(r.sourceIri)} → ${nameOf(r.targetIri)}`);
+      .map((r) => `${labelOf(store, r.classIri)}: ${drawnName(r.sourceIri)} → ${drawnName(r.targetIri)}`);
     if (count > DRAW_QUESTION_LISTED) listed.push(`and ${count - DRAW_QUESTION_LISTED} more`);
     const them = count === 1 ? 'it' : 'them';
     // Placed again: drawn to this placement, another placement drawing them or not.
     const question = again
-      ? `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} to this placement too?`
-      : `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} too?`;
+      ? `"${drawnName(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} to this placement too?`
+      : `"${drawnName(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} too?`;
     return dialogs.confirm(
       'Draw relationships',
       question,
-      { confirmLabel: count === 1 ? 'Draw it' : `Draw all ${count}`, cancelLabel: count === 1 ? "Don't draw" : 'Draw none', details: listed },
+      {
+        confirmLabel: count === 1 ? 'Draw it' : `Draw all ${count}`,
+        cancelLabel: count === 1 ? "Don't draw" : 'Draw none',
+        details: listed,
+        // Not drawn now, they are drawn later, those chosen (Req 10.29).
+        hint: 'Later: Draw relationships… on its right-click menu draws those you choose.',
+      },
     );
+  };
+
+  /**
+   * *Draw relationships…* (Req 10.29): what the open view does not draw of the relationships of the selected — or,
+   * `view`, of everything it shows — each a switch under its type, all on at first; those left on drawn as one step,
+   * and said. Nothing to draw, it says so.
+   */
+  const drawRelationshipsChosen = async (scope: 'selection' | 'view'): Promise<void> => {
+    if (!diagramOpen()) return;
+    const found = diagramCanvas.relationshipsNotDrawn(scope);
+    if (!found) return;
+    const { relationships, concepts } = found;
+    const count = relationships.length;
+    const whose =
+      scope === 'view' ? 'What this view shows' : concepts.length === 1 ? `"${drawnName(concepts[0]!)}"` : `The ${concepts.length} selected`;
+    const has = scope === 'selection' && concepts.length > 1 ? 'have' : 'has';
+    // A further placement: drawn to it, whether another placement draws them or not (key design decision 87).
+    const drawer = scope === 'view' ? 'it' : found.again ? (concepts.length === 1 ? 'this placement' : 'the selected placements') : 'the view';
+    if (count === 0) {
+      dialogs.toast(
+        scope === 'view'
+          ? 'This view draws every relationship between what it shows.'
+          : `${whose} ${has} no relationship with what this view shows that ${drawer} does not draw.`,
+        'info',
+      );
+      return;
+    }
+    const byType = new Map<string, RelationshipInfo[]>();
+    for (const rel of relationships) {
+      const type = labelOf(store, rel.classIri);
+      byType.set(type, [...(byType.get(type) ?? []), rel]);
+    }
+    const fields: FormField[] = [...byType].flatMap(([type, rels]): FormField[] => [
+      { name: `type:${type}`, label: `${type} (${rels.length})`, type: 'group', layout: 'list' },
+      ...rels.map((rel): FormField => ({ name: rel.iri, label: `${drawnName(rel.sourceIri)} → ${drawnName(rel.targetIri)}`, type: 'checkbox', value: true })),
+    ]);
+    const message =
+      scope === 'view'
+        ? `${whose} has ${plural(count, 'relationship')} it does not draw. Untick those to leave out.`
+        : `${whose} ${has} ${plural(count, 'relationship')} with what this view shows that ${drawer} does not draw. Untick those to leave out.`;
+    const values = await dialogs.form('Draw relationships', fields, {
+      message,
+      confirmLabel: 'Draw',
+      validate: (v) => (relationships.some((rel) => v[rel.iri] === true) ? null : 'Tick a relationship to draw, or Cancel.'),
+    });
+    if (!values) return;
+    const chosen = new Set(relationships.filter((rel) => values[rel.iri] === true).map((rel) => rel.iri));
+    const { drawn, left } = diagramCanvas.drawRelationshipsNotDrawn(found, chosen);
+    const notDrawn = left > 0 ? `${plural(left, 'relationship')} not drawn: ${left === 1 ? 'it ends' : 'they end'} on a relationship left out, or the view changed` : '';
+    if (drawn > 0) dialogs.toast(`Drew ${plural(drawn, 'relationship')}${notDrawn ? `; ${notDrawn}` : ''}.`, 'info');
+    else dialogs.toast(`${notDrawn.charAt(0).toUpperCase()}${notDrawn.slice(1)}.`, 'warning');
   };
 
   const confirmModelDelete = (request: DeleteFromModelRequest): Promise<boolean> => {
@@ -2336,6 +2400,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     fitToText(dimension);
   };
   canvasToolbar.addEventListener('fit-to-text', onFitToText);
+  // Match to (Req 22.15): what the match buttons match to from then on, as *Sizes…* keeps it; nothing resized yet.
+  const onMatchReference = (event: Event): void => {
+    const reference = (event as CustomEvent<{ reference: SizeReference }>).detail?.reference;
+    if (!reference) return;
+    rememberSizeSettings({ ...sizeSettings(), reference });
+    canvasToolbar.sizeReference = reference;
+    dialogs.toast(`Match width, Match height and Match size now match to ${REFERENCE_WORDS[reference]}.`, 'info');
+  };
+  canvasToolbar.addEventListener('match-reference', onMatchReference);
   // Line shape (Req 22.9): the selected lines given the shape picked in the toolbar's menu.
   const onLineShape = (event: Event): void => {
     const shape = (event as CustomEvent<{ shape: LineShape }>).detail?.shape;
@@ -5173,6 +5246,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     canvasToolbar.removeEventListener('arrange-dialog', onArrangeDialog);
     canvasToolbar.removeEventListener('arrange-quick', onArrangeQuick);
     canvasToolbar.removeEventListener('fit-to-text', onFitToText);
+    canvasToolbar.removeEventListener('match-reference', onMatchReference);
     canvasToolbar.removeEventListener('line-shape', onLineShape);
     canvasToolbar.removeEventListener('drawing-order', onDrawingOrder);
     eventBus.off('selection-changed', onArrangeSelection);

@@ -40,7 +40,7 @@ side by side — it moves them into ▾ beside *Arrange view…*, under a headin
 | As it narrows | Into ▾ |
 |---|---|
 | first | *Align* and *Distribute*: the six align buttons and the two distribute buttons |
-| then | *Size* — the match buttons, *Default size*, and *Fit to text* by its three ways — and *Grid and relationships*: *Align to grid* and *Arrange relationships* |
+| then | *Size* — the match buttons, *Match size*'s *To the largest*, *To the smallest* and *To the median*, *Default size*, and *Fit to text* by its three ways — and *Grid and relationships*: *Align to grid* and *Arrange relationships* |
 | last | *Line shape* and *Order*, each with its choices |
 
 An entry in ▾ does what its button does, and is greyed out as the button is until enough is selected. The tools,
@@ -93,6 +93,9 @@ relationships* once it is placed, and lists them, each with its type and its end
 | *Draw all 2*, or *Draw it* for one, or ++enter++ | draws them; the placement and its lines are one step to undo |
 | *Draw none*, or *Don't draw* for one, or ++esc++ | leaves the element placed, with no lines |
 
+Under the list, the question says where to draw them later: *Later: Draw relationships… on its right-click menu
+draws those you choose* ([Draw them later](#draw-relationships-later)).
+
 An element the view already shows, dragged onto it again, asks the same about its relationships with what
 the view shows, whether its other placements draw them or not — *"Card payment" has 2 relationships with
 what this view shows. Draw them to this placement too?* — and draws them to the one just placed. A
@@ -110,6 +113,38 @@ left to the [nesting](#nesting).
    lines go together.
 4. Drag "Card payment" onto it again, and choose *Draw none*. Drag it onto the diagram once more: asked
    about the two again, *Draw all 2* draws them to the second "Card payment".
+
+### Draw them later {#draw-relationships-later}
+
+*Draw relationships…* in the right-click menu draws relationships the view does not draw yet — those declined
+when an element was placed, or added to the model since — choosing which. It lists the same relationships
+the question on placing would: those with what the view shows, with no line in the view and not shown by a
+[nesting](#nesting), then those ending on one of them.
+
+| Right-click | Lists |
+|---|---|
+| an element, or a [view reference](#view-references) | its relationships with what the view shows that the view does not draw; there only while it has some. An element placed more than once lists what is not drawn to the placement right-clicked, as placing it again asks |
+| one of several elements selected | the relationships of every one selected, each once |
+| the empty canvas | every relationship between what the view shows that the view does not draw |
+
+The *Draw relationships* dialog lists them under their types, *Serving (2)*, each by its ends, *Card payment →
+Web shop*. *All* and *None* beside a type tick or untick its relationships.
+
+| Choice | Does |
+|---|---|
+| a relationship's tick box | drawn when ticked: **ticked** at first |
+| *Draw*, or ++enter++ | draws those ticked as one step to undo, and says how many: *Drew 2 relationships.* At least one must be ticked |
+| *Cancel*, or ++esc++ | draws nothing |
+
+A relationship ending on one left unticked is not drawn: its end has no line. With nothing to draw, the empty
+canvas's entry says *This view draws every relationship between what it shows.*
+
+1. Drag "Card payment" from the model tree onto a diagram showing "Payments" and "Web shop", and choose
+   *Draw none*.
+2. Right-click "Card payment" and choose *Draw relationships…*: *Realization (1)* lists *Payments → Card
+   payment*, and *Serving (1)* lists *Card payment → Web shop*, both ticked.
+3. Untick *Payments → Card payment*, and choose *Draw*: the Serving line is drawn. Press ++ctrl+z++ (++cmd+z++):
+   it goes, and "Card payment" stays.
 
 ## Rename in place {#rename-in-place}
 
@@ -559,7 +594,7 @@ selected, using what the dialogs last chose:
 | *Align left*, *Align centre*, *Align right* | moves the selected elements' left edges to the leftmost, their centres to the selection's centre, or their right edges to the rightmost | 2 selected |
 | *Align top*, *Align middle*, *Align bottom* | the same, up and down | 2 selected |
 | *Distribute horizontally*, *Distribute vertically* | makes the gaps between neighbours equal; the first and the last stay where they are | 3 selected |
-| *Match width*, *Match height*, *Match size* | makes them as wide, as high, or both, as what *Sizes…* last chose (**the largest** at first) | 2 selected |
+| *Match width*, *Match height*, *Match size* | makes them as wide, as high, or both, as what was last picked from ▾ beside *Match size* or in *Sizes…* (**the largest** at first) | 2 selected |
 | *Default size* | each its default size | — (the whole view when nothing is selected) |
 | *Fit to text* | each the size that shows all of its text, changing what was last picked from ▾ beside it or in *Sizes…* (**width and height** at first) | — (the whole view when nothing is selected) |
 | *Align to grid* | to the grid *Align to grid…* last chose (**20 px**, across and down, at first) | — (the whole view when nothing is selected) |
@@ -569,6 +604,23 @@ selected, using what the dialogs last chose:
 A button whose selection is too small is greyed out. Its tooltip says the size or grid it uses. What is
 inside a selected element moves with it, and an element another collaborator is editing stays where it
 is.
+
+▾ beside *Match size* picks what the three match buttons match to. Its menu marks the one they use, each
+with a picture of three boxes, small to large, the one matched to filled. Picking one resizes nothing: it
+is what *Match width*, *Match height* and *Match size* use from then on, as *Make them* in
+[*Sizes…*](#sizes) is, and la-gram says so: *Match width, Match height and Match size now match to the
+smallest.*
+
+| Entry | Matches to |
+|---|---|
+| **To the largest** | the widest, the highest, or both, of the selected |
+| *To the smallest* | the narrowest, the lowest, or both |
+| *To the median* | the median of the selected — of an even number, the mean of the middle two |
+
+1. Make "Shop team" larger by dragging a corner, then select it and "Customer".
+2. Choose ▾ beside *Match size* › *To the smallest*: nothing moves, and the buttons' tooltips say *to the
+   smallest*.
+3. Choose *Match size*: "Shop team" is made the size of "Customer". Press ++ctrl+z++ (++cmd+z++) to undo.
 
 ### Arrange relationships… {#arrange-relationships}
 
@@ -890,13 +942,13 @@ Right-click on the canvas for what applies to what is under the pointer.
 
 | On | Entries |
 |---|---|
-| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
+| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Draw relationships…* (while the view does not draw some of its relationships with what it shows: [Draw them later](#draw-relationships-later)), *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a [line from a figure](#lines-from-figures) | *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
 | a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
-| a view reference | *Open view*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
-| the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
-| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
+| a view reference | *Open view*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
+| the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Draw relationships…* ([Draw them later](#draw-relationships-later)), *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
+| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 
 What the entries do beyond the canvas:
 

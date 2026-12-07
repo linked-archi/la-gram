@@ -234,6 +234,7 @@ contexts, metamodel selection/switching/upload, several metamodels at once (Task
 - [x] *Duplicate* on a view files the copy in the view's folder, revealed; a view made in a folder revealed there too; *Duplicate* on an element: another like it, with what it says of itself, in its folder, in no view, one undoable step (Req 10.27; key design decision 79; 2026-12-04) — *element-duplicate.test, model-explorer.test, workbench.test, workbench.spec*
 - [x] Placed from the tree — dragged, *Add to current view*, a view's reference — its relationships to what the view shows drawn once asked, *Draw all N* or *Draw none*, in the placement's undo step (Req 10.28; key design decision 80; 2026-12-04) — *view-canvas.test, workbench.spec*
 - [x] Dragged from the tree again, an element the view shows asks of its relationships with what the view shows, whether its other placements draw them or not, and draws them to the placement just made; only one with the element it is dropped inside is left to the nesting (Req 10.28, 3.14; key design decision 87; 2026-12-04) — *view-canvas.test, workbench.spec*
+- [x] Drawn later, those chosen: *Draw relationships…* in the right-click menu of an element, a view reference, several selected or the empty canvas lists what the view does not draw — what placing would ask, as the view is now — under their types, ticked at first; *Draw* draws those ticked as one step and says how many; the drop question's hint names it (Req 10.29, 10.28, 11.9; key design decision 91; 2026-12-07) — *view-canvas.test, workbench.test, workbench.spec*
 
 ### Task 17: View switching — done
 - [x] Toolbar selector and tree; canvas rebuilt from the store; undo history reset per view
@@ -414,6 +415,7 @@ In parts, each reviewed before the next.
 - [x] The alpha at app.linked.archi/la-gram-alpha/, deployed from each merge to the default branch while `package.json` says a pre-release; its browser storage its own; its version's page naming the commit (Req 15.10; key design decision 40; 2026-11-20) — *release-pipeline.test, storage-scope.test, version-page.test*
 - [x] Line shape (Req 22.9, 22.10, 22.2; key design decision 44; 2026-11-26): the selected lines given a shape, set once as their route — *Straight*, *Right angles*, *Horizontal first*, *Vertical first* — from the toolbar's *Line shape* menu and a line's right-click menu; *Right angles* and *Arrange relationships* on a selection route among the view's other lines, kept where they are (`routeOrthogonal`'s kept lines); the elbows `layout/line-shapes.ts` — *orthogonal-router.test, line-shapes.test, canvas-arrange.test, canvas-toolbar.test, workbench.test, workbench.spec*
 - [x] Fit to text (Req 22.13, 22.14; key design decision 49; 2026-11-27): the selected placements, or the view's, made the size that shows all of their text — width and height in the default's proportions, width, or height — never below the default size, about the centre, one step to undo; from the right-click menu (*Fit to text*, *Fit width to text*, *Fit height to text*), *Sizes…* (*Each fit to its text*) and the toolbar's *Fit to text* with ▾ for the three (the last picked, there or in *Sizes…*); a name inside its shape on the lines its height holds, three at least, and "…" where text is left out (`labelLinesHeld`, `wrapLines`, `RdfRenderer.textFitsAt`, `fittedSize`) — *notation-shapes.test, arrange-geometry.test, canvas-arrange.test, canvas-toolbar.test, rdf-label-editing.test, workbench.test, workbench.spec*
+- [x] Match to (Req 22.15, 22.1, 22.8; key design decision 92; 2026-12-07): ▾ beside *Match size*, *To the largest* (the default), *To the smallest*, *To the median*, the one used marked; a pick is what the three match buttons match to from then on — the reference *Sizes…* sets, remembered, named in their tooltips, said — and resizes nothing; folded into the Arrange menu after *Match size* — *canvas-toolbar.test, workbench.test, workbench.spec*
 - [x] la-gram on GitHub, released from there only (Req 15.8, 15.10–15.12, 20.9; key design decision 43; 2026-11-25): one workflow releases la-gram (the GitHub Release, approved in `production`) and la-gram-git (staged on npm by trusted publishing, public once approved on npm with 2FA, and the image on ghcr.io, approved in `la-gram-git`); `.gitlab-ci.yml` gone; app.linked.archi installs releases itself (`ops/pull-deploy/`); la-gram's menu, version pages, documentation and la-gram-git's package name the GitHub repository — *pull-deploy.test, package.test, version-page.test, help.test*
 
 ## Beyond the reference spec (tool spec phases 3–4)
@@ -696,7 +698,11 @@ Agreed order; relationship visuals come first.
 - *Duplicate* in the tree (Req 10.27): one element at a time, never a relationship; the copy has none of the
   original's relationships, and the canvas's *Duplicate* (Req 3.22) still keeps names and definitions only.
 - Placing from the tree (Req 10.28): *Add to current view* on an element the view shows selects it and asks
-  nothing, though the view may not draw some of its relationships; dragging its row onto the diagram asks.
+  nothing, though the view may not draw some of its relationships; dragging its row onto the diagram asks, and its
+  right-click menu's *Draw relationships…* draws them (Req 10.29).
+- *Draw relationships…* (Req 10.29): its dialog has no filter, so on the empty canvas of a large view every
+  relationship the view leaves out is a tick box of its own, under its type; and the empty canvas's entry is shown
+  whether or not there is anything to draw, which only choosing it finds out.
 - No relationship from a concept to itself (Req 4.25): one a model already has — read from a file, say — is kept
   and drawn, and validation does not flag it.
 - A relationship's multiplicity (Req 4.24) is drawn where it is computed to fall, not moved by hand, and is not
@@ -793,6 +799,29 @@ Agreed order; relationship visuals come first.
 ---
 
 ## Change log
+
+### 2026-12-07 — Draw relationships later, those chosen; Match to the smallest or the median
+
+- **Draw relationships…** (Req 10.29, 10.28, 11.9; key design decision 91): relationships declined when an element
+  was placed from the tree could be drawn again only one at a time, from *Append*'s *Existing relationships* tab. The
+  right-click menu of an element or a view reference — while the view does not draw some of its relationships with
+  what it shows — of several selected, and of the empty canvas, for the whole view, now has *Draw relationships…*:
+  a dialog of what the view does not draw, the same walk the drop question makes (`undrawnAt`), as the view is now,
+  under their types, each ticked at first with *All* and *None* for a type; *Draw* draws those ticked as one undoable
+  step and says how many, and how many it left (one ending on a relationship left out). The drop question, answered
+  as before, names it under its list. *view-canvas.test, workbench.test, workbench.spec*
+- **Match to** (Req 22.15, 22.1, 22.8; key design decision 92): ▾ beside *Match size* picks what *Match width*,
+  *Match height* and *Match size* match to — *To the largest*, as at first, *To the smallest* or *To the median* —
+  the reference *Sizes…* sets, remembered per browser and named in the buttons' tooltips. A pick resizes nothing,
+  since the three buttons share it, and la-gram says what they match to now. Folded into the menu beside *Arrange
+  view*, the three follow *Match size*. *canvas-toolbar.test, workbench.test, workbench.spec*
+- The documentation's canvas guide has *Draw them later* and the *Match to* menu; *Stored data* says when the match
+  reference is written.
+- *workbench.spec*'s connect from an element to another placement of it found the second placement by the node IRI
+  `addElementToView` returned, but the canvas keys the first by node IRI by the element's IRI (0.6.0), so it failed
+  whenever the second node's IRI sorted first — on a copy of `HEAD` too. It now connects from the placement above to
+  the one below, by where they are.
+- Typecheck, the unit tests and the browser tests pass.
 
 ### 2026-12-06 — la-gram-git 0.1.2 released, and the docs' examples take it
 

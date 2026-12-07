@@ -984,6 +984,12 @@ same three entries as the right-click menu (`fit-to-text-actions.ts`, shared by 
 sends `fit-to-text` with the one picked, which is fitted and kept for the button. The right-click menu's entries
 run through the host's context actions (`fit-text`, `fit-text-width`, `fit-text-height`), which say what was done.
 
+The match buttons match to `la-gram:arrange-sizes`'s `reference`, which *Sizes…* writes and the ▾ beside *Match size*
+does too (Req 22.15; key decision 92): its menu, *Match to*, lists `MATCH_REFERENCES` (`canvas-toolbar.ts`), the
+toolbar's `sizeReference` marked, and sends `match-reference` with the one picked; the host keeps it, sets the
+toolbar's `sizeReference` — which the buttons' tooltips name — and says so, resizing nothing. Folded into the
+Arrange menu, the three follow *Match size*'s entry.
+
 What fitting relies on is that a taller box shows more: a name inside its shape is laid out on as many lines as the
 label area holds inside its padding (`labelLinesHeld`), three at least — what a shape of its default height holds —
 and `wrapLines` ends the last line shown in "…" when text is left out, shortened by whole characters until the "…"
@@ -2525,6 +2531,27 @@ with a `cancelLabel`. Yes draws what is still to draw inside `IN_ONE_STEP_COMMAN
 relationships to the placement just made (`drawLine` with that end); the nesting
 offer (`offerNesting`) follows the answer. Unflagged, a placement draws its
 relationships with its first placement only (`drawRelationshipsOf`).
+
+**Drawing them later** (Req 10.29; key decision 91). `relationshipsToDraw` is
+`undrawnAt([shape], true)`: the same walk from several starts — each start's own
+relationships under its rule (a further placement leaves out only what is shown at
+it, `shownAtPlacement`), then those ending on them — so *Draw relationships…* offers
+what the drop would ask, as the view is now. The right-click menu shows the entry on
+an element's placement or a view reference while `undrawnAt` finds something
+(`drawRelationshipsMenuActions`), on one of several selected for the whole
+selection (`selectedToRelate`), and always on the empty canvas, where the walk would
+cost a pass over every concept the view shows. The entry is a host context action
+(`draw-relationships`, `draw-view-relationships`); `mount-ui.ts`'s
+`drawRelationshipsChosen` reads `relationshipsNotDrawn(scope)` — the starts by their
+diagram ids, the view's IRI, the relationships; the whole view's from each concept's
+first placement under the first-placement rule (`firstPlacements`) — asks with
+`dialogs.form`, a `group` per type (`layout: 'list'`, its *All* and *None*) and a
+checkbox per relationship named by its IRI, and hands the ticked IRIs back to
+`drawRelationshipsNotDrawn`. That walks again from the starts still on the canvas,
+keeps what is ticked, and draws inside one `IN_ONE_STEP_COMMAND`, each line between
+the starts of its two ends where there are, `drawLine`'s first placement otherwise;
+one ending on a relationship not drawn has no end and is counted as left. A view
+opened meanwhile draws nothing. The drop question's `hint` names the entry.
 
 ### An element placed more than once
 
@@ -4990,6 +5017,29 @@ dialog; the modules' section).
     one review in GitHub admits both; `release` waits for `embedded` too, so la-gram is not released without
     them. The workflow keeps its one secret: each package exists on npm before its first release there,
     staged once by hand from the alpha's files, which creates it. Decision confirmed on 2026-12-05.
+
+91. ***Draw relationships…* offers what placing would ask, as the view is now, each to tick** (Req 10.29, 10.28;
+    2026-12-07). Asked for by the maintainer: relationships declined when an element is placed from the tree were
+    gone from reach but for *Append*'s *Existing relationships* tab, one at a time; they asked for a way to draw them
+    later and to choose which. The list is the drop question's own walk (`undrawnAt`, which `relationshipsToDraw`
+    now calls), so the two never disagree — a further placement included, of what is not drawn at it (87) — and the
+    canvas walks again when *Draw* is chosen, keeping only what was ticked, as the drop question does with what it
+    asked. The ticks start on, as *Draw all* is the drop question's first answer, with a type's *All* and *None*.
+    The drop question keeps its two answers, which the maintainer found right: Enter and Esc stay one key each, and
+    its hint names where to choose later. The empty canvas has it too, for every relationship the view leaves out —
+    after several placements declined, one dialog — shown whether or not there is any, since finding out walks the
+    whole view; an element's is shown only when there is something, as *Append…* is. Set aside: ticks in the drop
+    question itself, which would turn a yes-or-no into a form on every placement. Decision taken on 2026-12-07, as
+    the maintainer asked; the empty canvas's entry and the ticks starting on for the maintainer to confirm.
+92. **What the match buttons match to is picked from ▾ beside *Match size*, which resizes nothing** (Req 22.15;
+    2026-12-07). Asked for by the maintainer: the match buttons matched to the largest unless *Sizes…* said
+    otherwise, and they asked for the smallest from a ▾, as *Fit to text* has one, the largest staying the default.
+    *Fit to text*'s ▾ fits at once, because what it picks is how its one button fits; the reference serves three
+    buttons, and a pick that acted would have to choose a dimension for them — matching the height too where only
+    the width was meant, to be undone. So the pick sets the reference *Sizes…* sets (`la-gram:arrange-sizes`'s
+    `reference`), the buttons' tooltips name it, and la-gram says so. One ▾, beside the last of the three, rather
+    than one per button: they share it. The median, *Sizes…*'s third choice, is offered too. Decision taken on
+    2026-12-07, as the maintainer asked; that a pick resizes nothing is for the maintainer to confirm.
 
 ## Running
 

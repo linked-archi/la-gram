@@ -415,6 +415,9 @@ export type CanvasContextAction =
   | 'export-png'
   | 'copy-svg'
   | 'copy-png'
+  // Draw relationships… (Req 10.29): the selected's, from an element's or a reference's menu; the view's, from the canvas's.
+  | 'draw-relationships'
+  | 'draw-view-relationships'
   // Fit to text (Req 22.13), from an element's or a figure's right-click menu (`fit-to-text-actions.ts`).
   | FitToTextAction;
 
@@ -476,6 +479,23 @@ export interface DrawRelationshipsQuestion {
   relationships: readonly RelationshipInfo[];
   /** A further placement of what the view shows already: the lines are drawn to it. */
   again?: boolean;
+}
+
+/**
+ * What *Draw relationships…* found the open view not drawing (Req 10.29) — {@link DiagramCanvas.relationshipsNotDrawn}
+ * — handed back to {@link DiagramCanvas.drawRelationshipsNotDrawn} with what is chosen.
+ */
+export interface RelationshipsNotDrawn {
+  /** The view they are of: nothing is drawn once another is open. */
+  viewIri: string;
+  /** The selected placements they are of, by their diagram ids; absent for the whole view's. */
+  placements?: readonly string[];
+  /** The concepts those placements show — every one the view shows, for the whole view. */
+  concepts: readonly string[];
+  /** One of the placements is a further placement of its concept: what is drawn at it, not in the view, counts. */
+  again?: boolean;
+  /** Those the view does not draw, then those ending on them, in the order they would be drawn. */
+  relationships: readonly RelationshipInfo[];
 }
 
 /** What {@link DiagramCanvasOptions.confirmDeleteFromModel} is asked about. */
@@ -3925,6 +3945,8 @@ export class DiagramCanvas {
           : []),
         // Every selected line given the shape.
         ...(lines ? this.lineShapeMenuActions(element, iri) : []),
+        // What the view does not draw of the selected elements' relationships (Req 10.29).
+        ...(this.relatesInView(element) ? this.drawRelationshipsMenuActions(this.selectedToRelate(), iri) : []),
         // Every selected element or figure fitted to its text.
         ...(lines ? [] : this.fitMenuActions(element, iri)),
         // Every selected element or figure brought forward or sent back.
@@ -3954,6 +3976,7 @@ export class DiagramCanvas {
       if (this.canAppend(pad)) {
         actions.push({ id: 'append', label: 'Append…', section: 'relate', run: then(() => this.openAppendMenu(pad, { clientX: at.x, clientY: at.y })) });
       }
+      actions.push(...this.drawRelationshipsMenuActions([element], iri));
       actions.push(...this.fitMenuActions(element, iri));
       actions.push(...this.orderMenuActions(element, iri));
     } else if (shown.kind === 'relationship') {
@@ -4007,6 +4030,8 @@ export class DiagramCanvas {
       }
       // A group, a note, a shape or a reference: cut, copied and duplicated as an element is.
       actions.push(...this.clipboardMenuActions(true));
+      // A reference: its view's relationships with what the view shows (Req 10.29, VC-4).
+      if (isViewReference(element)) actions.push(...this.drawRelationshipsMenuActions([element], iri));
       actions.push(...this.fitMenuActions(element, iri));
       actions.push(...this.orderMenuActions(element, iri));
     }
@@ -4055,6 +4080,18 @@ export class DiagramCanvas {
       actions.push({ id: 'delete-model', label: 'Delete view from model…', section: 'delete', run: () => this.deleteReferencedView(element) });
     }
     return actions;
+  }
+
+  /**
+   * *Draw relationships…* on the right-click menu of an element or a view reference — of one of several selected, for
+   * all of them (Req 10.29): there while the view does not draw some of their relationships with what it shows. The
+   * app asks which, and draws them.
+   */
+  private drawRelationshipsMenuActions(shapes: readonly DjsShape[], iri: string): ContextMenuAction[] {
+    if (!this.onContextAction || !this.hasViewContext()) return [];
+    const placements = shapes.filter((shape) => this.relatesInView(shape));
+    if (placements.length === 0 || this.undrawnAt(placements, true).length === 0) return [];
+    return [{ id: 'draw-relationships', label: 'Draw relationships…', section: 'relate', run: () => this.onContextAction?.('draw-relationships', iri) }];
   }
 
   /**
@@ -4126,6 +4163,8 @@ export class DiagramCanvas {
         { id: 'arrange-relationships', label: 'Arrange relationships…', section: 'edit', run: host('arrange-relationships') },
         { id: 'align-to-grid', label: 'Align to grid…', section: 'edit', run: host('align-to-grid') },
         { id: 'sizes', label: 'Sizes…', section: 'edit', run: host('sizes') },
+        // What the view does not draw of the relationships between what it shows (Req 10.29).
+        { id: 'draw-relationships', label: 'Draw relationships…', section: 'relate', run: host('draw-view-relationships') },
       );
     }
     actions.push(...this.clipboardMenuActions(false));
@@ -5081,19 +5120,37 @@ export class DiagramCanvas {
    * then are only one drawn to `shape` already and one with the element `shape` is put inside.
    */
   private relationshipsToDraw(shape: DjsShape): RelationshipInfo[] {
-    const iri = conceptIriOf(shape);
-    if (!iri || !this.relationshipManager.getRelationshipsOf) return [];
-    const again = this.shapesOf(iri).length > 1;
+    return this.undrawnAt([shape], true);
+  }
+
+  /**
+   * What the view does not draw of the relationships at `starts`, drawing nothing, in the order they would be drawn:
+   * each start's concept's relationships whose other end is drawn — not a derivation the model does not state, nor
+   * one the view shows already, by a line or by a nesting — then those ending on one of them, and so on. With
+   * `further`, a start that is a further placement of its concept leaves out only what is shown at it
+   * ({@link relationshipsToDraw}); without, every start keeps the first-placement rule (the whole view's).
+   */
+  private undrawnAt(starts: readonly DjsShape[], further: boolean): RelationshipInfo[] {
+    if (!this.relationshipManager.getRelationshipsOf) return [];
+    const placed = starts.flatMap((shape) => {
+      const iri = conceptIriOf(shape);
+      return iri ? [{ shape, iri, again: further && this.shapesOf(iri).length > 1 }] : [];
+    });
     const planned = new Set<string>();
     const there = (end: string) => planned.has(end) || this.drawnOf(end) !== undefined;
     const out: RelationshipInfo[] = [];
-    const ends = [iri];
+    const ends = placed.map((start) => start.iri);
     for (let at = 0; at < ends.length; at++) {
+      const start = at < placed.length ? placed[at] : undefined;
       for (const rel of this.relationshipManager.getRelationshipsOf(ends[at])) {
         if (planned.has(rel.iri) || this.describeElement?.(rel.iri)?.derivation) continue;
         if (!there(rel.sourceIri) || !there(rel.targetIri)) continue;
-        const own = again && at === 0 && rel.sourceIri !== rel.targetIri;
-        if (own ? this.shownAtPlacement(shape, iri, rel) : this.findConnection(rel.iri) || this.nestedTogether(rel.sourceIri, rel.targetIri)) {
+        const own = start?.again === true && rel.sourceIri !== rel.targetIri;
+        if (
+          own
+            ? this.shownAtPlacement(start.shape, start.iri, rel)
+            : this.findConnection(rel.iri) || this.nestedTogether(rel.sourceIri, rel.targetIri)
+        ) {
           continue;
         }
         planned.add(rel.iri);
@@ -5102,6 +5159,79 @@ export class DiagramCanvas {
       }
     }
     return out;
+  }
+
+  /** The placements *Draw relationships…* starts from (Req 10.29): an element's, or a reference's, its view's. */
+  private relatesInView(shape: DjsShape): boolean {
+    return shape.businessObject?.kind === 'element' || isViewReference(shape);
+  }
+
+  /** Each concept the view shows, by its first placement: where the whole view's relationships are drawn to. */
+  private firstPlacements(): DjsShape[] {
+    return [...this.placements.keys()].flatMap((iri) => {
+      const shape = this.shapeOf(iri);
+      return shape && this.relatesInView(shape) && conceptIriOf(shape) === iri ? [shape] : [];
+    });
+  }
+
+  /** The selected element placements and view references: what *Draw relationships…* is of, on several (Req 10.29). */
+  private selectedToRelate(): DjsShape[] {
+    const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
+    return selected.filter((shape) => this.relatesInView(shape));
+  }
+
+  /**
+   * *Draw relationships…* (Req 10.29): what the open view does not draw of the relationships of the selected element
+   * placements and view references — each as placing it from the tree asks of it, a further placement of what is
+   * drawn at it — or, `view`, of everything the view shows. Undefined with no view open, or nothing to start from;
+   * handed back to {@link drawRelationshipsNotDrawn} with what is chosen.
+   */
+  relationshipsNotDrawn(scope: 'selection' | 'view'): RelationshipsNotDrawn | undefined {
+    const viewIri = this.viewIri;
+    if (!viewIri || !this.services() || !this.hasViewContext()) return undefined;
+    const starts = scope === 'view' ? this.firstPlacements() : this.selectedToRelate();
+    if (scope === 'selection' && starts.length === 0) return undefined;
+    const concepts = [...new Set(starts.map((shape) => conceptIriOf(shape)!))];
+    const again = scope === 'selection' && starts.some((shape) => this.shapesOf(conceptIriOf(shape)!).length > 1);
+    return {
+      viewIri,
+      ...(scope === 'selection' ? { placements: starts.map((shape) => shape.id) } : {}),
+      concepts,
+      ...(again ? { again: true } : {}),
+      relationships: this.undrawnAt(starts, scope === 'selection'),
+    };
+  }
+
+  /**
+   * Draw those of `found` that are `chosen` (Req 10.29), as the view is now — a collaborator may have drawn one, or
+   * a placement gone, while the question was open — as one undoable step: each to the placement it was found at,
+   * its other end to a placement found with it, else to the first. Not one ending on a relationship left undrawn.
+   * Nothing, once another view is open. Says how many it drew, and how many of those chosen it did not.
+   */
+  drawRelationshipsNotDrawn(found: RelationshipsNotDrawn, chosen: ReadonlySet<string>): { drawn: number; left: number } {
+    const services = this.services();
+    if (!services || this.viewIri !== found.viewIri || chosen.size === 0) return { drawn: 0, left: chosen.size };
+    const starts = found.placements
+      ? found.placements.flatMap((id) => {
+          const shape = services.elementRegistry.get(id) as DjsShape | undefined;
+          return shape && !shape.waypoints && this.relatesInView(shape) ? [shape] : [];
+        })
+      : this.firstPlacements();
+    const now = this.undrawnAt(starts, found.placements !== undefined).filter((rel) => chosen.has(rel.iri));
+    const startOf = (concept: string) => starts.find((shape) => conceptIriOf(shape) === concept);
+    let drawn = 0;
+    if (now.length > 0) {
+      services.commandStack.execute(IN_ONE_STEP_COMMAND, {
+        run: () => {
+          for (const rel of now) {
+            const source = startOf(rel.sourceIri);
+            const target = startOf(rel.targetIri);
+            if (this.drawLine(rel, { ...(source ? { source } : {}), ...(target ? { target } : {}) })) drawn++;
+          }
+        },
+      });
+    }
+    return { drawn, left: chosen.size - drawn };
   }
 
   /**

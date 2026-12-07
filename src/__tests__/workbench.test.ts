@@ -2007,7 +2007,8 @@ describe('the workbench', () => {
     const shape = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry').get(placed);
     const entries = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(shape) as Record<string, { group: string; action: () => void }>;
     expect(Object.keys(entries)).toEqual([
-      'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'fit-text', 'fit-text-width', 'fit-text-height',
+      // The Assignment to Cashier, its line undone: drawn later, from here (Req 10.29).
+      'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'draw-relationships', 'fit-text', 'fit-text-width', 'fit-text-height',
       'order-front', 'order-forward', 'order-backward', 'order-back',
       'properties', 'reveal-tree', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
     ]);
@@ -2040,8 +2041,8 @@ describe('the workbench', () => {
     const canvasRoot = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { getRootElement(): unknown } }).get('canvas').getRootElement();
     const onView = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(canvasRoot) as Record<string, { action: () => void }>;
     expect(Object.keys(onView)).toEqual([
-      'rename-view', 'set-viewpoint', 'duplicate-view', 'arrange-view', 'arrange-relationships', 'align-to-grid', 'sizes', 'select-all', 'zoom-fit', 'properties', 'reveal-tree', 'copy-iri',
-      'copy-png', 'copy-svg', 'export-svg', 'export-png', 'delete-view',
+      'rename-view', 'set-viewpoint', 'duplicate-view', 'arrange-view', 'arrange-relationships', 'align-to-grid', 'sizes', 'draw-relationships',
+      'select-all', 'zoom-fit', 'properties', 'reveal-tree', 'copy-iri', 'copy-png', 'copy-svg', 'export-svg', 'export-png', 'delete-view',
     ]);
     onView['properties']!.action();
     expect([ui.propertyPanel.selectedIri, ui.propertyPanel.heading?.kind]).toEqual([view, 'View']);
@@ -2079,6 +2080,84 @@ describe('the workbench', () => {
 
     ui.selectConcept(undefined);
     for (const iri of [placed, unplaced]) els.deleteElement(iri);
+  });
+
+  it('Draw relationships…: asks which the view does not draw, under their types, and draws those left ticked (Req 10.29)', async () => {
+    const els = app.components.elementManager;
+    const rels = app.components.relationshipManager;
+    const views = app.components.viewManager;
+    const model = app.session.modelIri!;
+    const view = app.session.activeViewIri!;
+    const component = (label: string, x: number) => {
+      const iri = els.createElement(`${AM4}ApplicationComponent`, model, { label }).value;
+      views.addElementToView(view, iri, { x, y: 600, width: 120, height: 55 });
+      return iri;
+    };
+    const pay = component('Card payment', 100);
+    const shop = component('Web shop', 400);
+    const office = component('Back office', 700);
+    const relate = (type: string, sourceIri: string, targetIri: string) =>
+      rels.createQualifiedRelationship!({ typeIri: `${AM4}${type}`, sourceIri, targetIri, modelIri: model }).iri;
+    const serving = relate('Serving', pay, shop);
+    const flow = relate('Flow', pay, shop);
+    const serves = relate('Serving', shop, office);
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const linked = () => views.getLinks(view).map((l) => l.relationshipIri).filter((iri) => [serving, flow, serves].includes(iri)).sort();
+    const toast = () => vi.mocked(script.dialogs.toast).mock.calls.at(-1);
+    const lastForm = () => vi.mocked(script.dialogs.form).mock.calls.at(-1) as [string, FormField[], FormOptions];
+    const diagram = ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown; getRootElement(): unknown } };
+
+    // Card payment's: each under its type, ticked; the Flow unticked, the Serving alone drawn.
+    ui.diagramCanvas.selectIris([pay]);
+    const menu = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(diagram.get('elementRegistry').get(pay)) as Record<string, { action: () => void }>;
+    script.forms.push({ [flow]: false });
+    menu['draw-relationships']!.action();
+    await vi.waitFor(() => expect(linked()).toEqual([serving]));
+    const [title, fields, options] = lastForm();
+    expect(title).toBe('Draw relationships');
+    expect(options.message).toBe('"Card payment" has 2 relationships with what this view shows that the view does not draw. Untick those to leave out.');
+    expect(options.confirmLabel).toBe('Draw');
+    expect(fields.filter((f) => f.type === 'group').map((f) => [f.label, f.layout]).sort()).toEqual([['Flow (1)', 'list'], ['Serving (1)', 'list']]);
+    expect(fields.filter((f) => f.type === 'checkbox').map((f) => [f.label, f.value])).toEqual([['Card payment → Web shop', true], ['Card payment → Web shop', true]]);
+    // None ticked is refused.
+    expect(options.validate!({ [serving]: false, [flow]: false })).toBe('Tick a relationship to draw, or Cancel.');
+    expect(toast()).toEqual(['Drew 1 relationship.', 'info']);
+
+    // The empty canvas: every one the view does not draw — the Flow, and Web shop serving Back office.
+    const onView = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(diagram.get('canvas').getRootElement()) as Record<string, { action: () => void }>;
+    onView['draw-relationships']!.action();
+    await vi.waitFor(() => expect(linked()).toEqual([serving, flow, serves].sort()));
+    expect(lastForm()[1].filter((f) => f.type === 'checkbox').map((f) => f.name).sort()).toEqual([flow, serves].sort());
+    expect(lastForm()[2].message).toMatch(/^What this view shows has \d+ relationships? it does not draw\. Untick those to leave out\.$/);
+    expect(toast()![0]).toMatch(/^Drew \d+ relationships?\.$/);
+    // Nothing left: said, not asked.
+    const asked = vi.mocked(script.dialogs.form).mock.calls.length;
+    onView['draw-relationships']!.action();
+    await vi.waitFor(() => expect(toast()).toEqual(['This view draws every relationship between what it shows.', 'info']));
+    expect(vi.mocked(script.dialogs.form).mock.calls.length).toBe(asked);
+
+    // One step each: undone, the view's lines, then Card payment's.
+    await ui.runCommand({ command: 'undo' });
+    expect(linked()).toEqual([serving]);
+    await ui.runCommand({ command: 'undo' });
+    expect(linked()).toEqual([]);
+    for (const iri of [pay, shop, office]) els.deleteElement(iri);
+  });
+
+  it('Match to, the ▾ beside Match size: what the match buttons match to from then on, said (Req 22.15)', async () => {
+    const toolbar = ui.canvasToolbar.shadowRoot!;
+    toolbar.querySelector<HTMLButtonElement>('button[data-action="match-menu"]')!.click();
+    await ui.canvasToolbar.updateComplete;
+    toolbar.querySelector<HTMLButtonElement>('.menu button[data-match="smallest"]')!.click();
+    await ui.canvasToolbar.updateComplete;
+    expect(ui.canvasToolbar.sizeReference).toBe('smallest');
+    expect(vi.mocked(script.dialogs.toast).mock.calls.at(-1)).toEqual(['Match width, Match height and Match size now match to the smallest.', 'info']);
+    expect(toolbar.querySelector('button[data-quick="match-size"]')!.getAttribute('title')).toContain('to the smallest');
+    // Back to the default, for the tests after.
+    toolbar.querySelector<HTMLButtonElement>('button[data-action="match-menu"]')!.click();
+    await ui.canvasToolbar.updateComplete;
+    toolbar.querySelector<HTMLButtonElement>('.menu button[data-match="largest"]')!.click();
+    expect(ui.canvasToolbar.sizeReference).toBe('largest');
   });
 
   it('shows the open view when nothing is selected on the canvas, as a click on it in the tree does', () => {
