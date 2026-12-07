@@ -35,6 +35,7 @@ import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER, SAME_CONCEPT_MARKER } from '../diagram-canvas.js';
 import { MOVE_LINK_LABEL_COMMAND } from '../rdf-link-label.js';
+import { linePath } from '../line-outline.js';
 import { relationshipEntryId } from '../rdf-replace-menu-provider.js';
 import { reuseTypeEntryId } from '../reuse-relationship.js';
 import { PAIR_CONNECT_MENU_ID } from '../rdf-pair-connect-menu-provider.js';
@@ -2585,6 +2586,41 @@ describe('an element placed more than once in a view', () => {
     expect(placementsOf(f, api).map((p) => p.businessObject?.label)).toEqual(['Edge', 'Edge']);
     f.commandStack.undo();
     expect(placementsOf(f, api).map((p) => p.businessObject?.label)).toEqual(['Gateway', 'Gateway']);
+  });
+});
+
+describe('a line’s outline along the line (Req 11.14)', () => {
+  type El = { id: string; waypoints?: Array<{ x: number; y: number }> };
+
+  it('linePath: through the points in their order', () => {
+    expect(linePath([{ x: 0, y: 0 }, { x: 10, y: 5 }, { x: 10, y: 40 }])).toBe('M 0 0 L 10 5 L 10 40');
+  });
+
+  it('is a path through the line’s waypoints, not the box around them, and follows the line as it changes', () => {
+    const f = mount();
+    const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+    const b = f.createOnCanvas(COMPONENT, 'B', { x: 400, y: 300 });
+    const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: b }).iri;
+    f.canvas.drawExistingRelationship(serving);
+    const registry = f.service<{ get(id: string): El; getGraphics(e: El): SVGElement }>('elementRegistry');
+    const line = registry.get(serving);
+    const outline = () => registry.getGraphics(line).querySelectorAll('.djs-outline');
+    // One outline, a path along the diagonal: no rectangle, nor its sizes.
+    expect(outline()).toHaveLength(1);
+    const path = outline()[0]!;
+    expect(path.localName).toBe('path');
+    expect(path.getAttribute('d')).toBe(linePath(line.waypoints!));
+    expect(['x', 'y', 'width', 'height'].map((name) => path.getAttribute(name))).toEqual([null, null, null, null]);
+    expect(path.getAttribute('fill')).toBe('none');
+
+    // An end moved: the line, and its outline, follow.
+    const before = path.getAttribute('d');
+    f.service<{ moveElements(e: unknown[], d: unknown): void }>('modeling').moveElements([registry.get(b)], { x: 0, y: 120 });
+    expect(outline()).toHaveLength(1);
+    expect(outline()[0]!.getAttribute('d')).toBe(linePath(registry.get(serving).waypoints!));
+    expect(outline()[0]!.getAttribute('d')).not.toBe(before);
+    // An export leaves it out, as every outline.
+    expect(new DOMParser().parseFromString(f.canvas.toSvg(), 'image/svg+xml').querySelectorAll('.djs-outline')).toHaveLength(0);
   });
 });
 

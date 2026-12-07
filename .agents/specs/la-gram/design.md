@@ -2588,7 +2588,9 @@ selected — an element's other placements, a view's other references
 taking it off what no longer qualifies; it runs at `selection.changed`, at
 `elements.changed` and at the end of `syncFromStore`, so a placement made or
 taken away by a command, an undo or a collaborator is marked or unmarked with
-it (key decision 93). A rename and a type change on one
+it (key decision 93); a line marked so is drawn blue (`.la-connection`, the
+renderer's polyline) with its outline's band (`line-outline.ts`, key decision
+94). A rename and a type change on one
 placement show on all (the relabel and retype commands carry the others, undo
 included); deleting it from the model takes every placement. Lines between a
 nested placement and its container are those between those two shapes.
@@ -5060,6 +5062,23 @@ dialog; the modules' section).
     are drawn more than once in the same way. Set aside: selecting every placement on a click, which the guide said
     la-gram did and it did not, as a drag would move them all. Decision taken on 2026-12-07, as the maintainer
     asked; the lines and the references for the maintainer to confirm.
+
+94. **A line's outline is a path along it, shown as a band; a selected line shows it too** (Req 11.14; 2026-12-07).
+    Asked for by the maintainer: a selected line showed only its handles, and a hovered or marked one lit up a box
+    — diagram-js's `Outline` outlines a connection by the rectangle around its waypoints, which on a diagonal line or
+    one bent across both axes covers the diagram beside it. `lineOutlineModule` (`line-outline.ts`), after diagram-js's
+    `OutlineModule`, swaps each line's outline for a `path` through its waypoints at `connection.added` and
+    `connection.changed`, after `Outline` has sized the rectangle (whose attributes it drops), keeping the class
+    `djs-outline`: every rule that lights an outline — the hover, the selection, la-gram's markers — lights the band,
+    and an export's clean-up still removes it. One rule, `.djs-element.djs-connection path.djs-outline` — more
+    specific than the four-class rules that colour an outline — makes it 8 px wide at 0.3 opacity, round-capped, the
+    colour each marker's own rule gives; the other pane's dashes are made longer, square-ended, to show on a band. A
+    selected line's band is shown in the selection's blue, against diagram-js's `display: none`, lightly, under the
+    handles. Set aside: a halo drawn by the renderer, which would redraw every line at each hover and selection, and
+    a stroke on the line itself, which would hide its own colour and dashes. Found on the way: the rules colouring a
+    line with a validation finding, and another line of a relationship selected (93), named a `path` the renderer
+    does not draw — a line is a `polyline`, `.la-connection` — so neither showed; they name it now. Decision taken
+    on 2026-12-07, as the maintainer asked.
 
 ## Running
 

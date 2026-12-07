@@ -91,6 +91,7 @@
  */
 
 import { lineOutlineIntersections, outlineCrossings } from './straight-docking.js';
+import { lineOutlineModule } from './line-outline.js';
 import { closestPointOnPolyline, pointAlong } from './connection-docking.js';
 import Diagram from 'diagram-js';
 import { DataFactory } from 'n3';
@@ -1038,6 +1039,8 @@ export class DiagramCanvas {
         MoveModule,
         ResizeModule,
         OutlineModule,
+        // A line's outline along the line, not the box around it (Req 11.14).
+        lineOutlineModule,
         ConnectModule,
         ConnectionPreviewModule,
         CreateModule,

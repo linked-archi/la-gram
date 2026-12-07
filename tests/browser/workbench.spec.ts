@@ -2263,6 +2263,86 @@ describe('renaming on the canvas', () => {
     findings.push('placed more than once: one clicked, the others outlined, not selected; cleared with the selection: ok');
   }, 60_000);
 
+  it('a diagonal line hovered or selected is highlighted along itself, never by a box around it (Req 11.14)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const serving = await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const view = app.session.activeViewIri;
+      const [web, api] = ['Web', 'API'].map((label) => c.elementManager.createElement(`${am4}ApplicationComponent`, app.session.modelIri, { label }).value as string);
+      c.viewManager.addElementToView(view, web, { x: 120, y: 100, width: 120, height: 55 });
+      c.viewManager.addElementToView(view, api, { x: 520, y: 380, width: 120, height: 55 });
+      const rel = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: app.session.modelIri }).iri as string;
+      c.viewManager.addRelationshipToView(view, rel);
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return rel;
+    }, 'https://meta.linked.archi/archimate4/onto#');
+    const line = page.locator(`.djs-connection[data-element-id="${serving}"]`);
+    await line.waitFor({ state: 'attached' });
+    const outline = line.locator('.djs-outline');
+    const look = () =>
+      outline.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { tag: el.localName, shown: style.visibility === 'visible' && style.display !== 'none', stroke: style.stroke, width: style.strokeWidth };
+      });
+    // A path along the line, at its middle: the line's own path's.
+    expect((await look()).tag).toBe('path');
+    expect(await outline.getAttribute('d')).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/);
+    const box = (await line.locator('.djs-visual .la-connection').boundingBox())!;
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+    // Hovered: a band along the line, in the hover's colour.
+    await page.mouse.move(middle.x, middle.y);
+    await until(async () => (await look()).shown, 'the hovered line highlighted');
+    expect(await look()).toMatchObject({ stroke: 'rgb(123, 170, 247)', width: '8px' });
+    await session.screenshot('workbench-line-hover');
+
+    // Selected: its handles, and the band along it, in the selection's blue.
+    await page.mouse.click(middle.x, middle.y);
+    await until(async () => ((await line.getAttribute('class')) ?? '').includes('selected'), 'the line selected');
+    await page.mouse.move(middle.x + 200, middle.y + 150);
+    await until(async () => JSON.stringify(await look()) === JSON.stringify({ tag: 'path', shown: true, stroke: 'rgb(26, 115, 232)', width: '8px' }), 'the selected line highlighted');
+    expect(await page.locator('.djs-bendpoint').count()).toBeGreaterThan(0);
+
+    // Drawn again from another placement of API: selected here, that line is drawn blue with the band along it.
+    const again = await page.evaluate(
+      ({ rel }) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const c = app.components;
+        const view = app.session.activeViewIri;
+        const api = c.relationshipManager.getRelationship(rel).sourceIri as string;
+        const node = c.viewManager.addElementToView(view, api, { x: 520, y: 100, width: 120, height: 55 }, { another: true }) as string;
+        const web = c.viewManager.getNodes(view).find((n: any) => n.elementIri !== api).nodeIri as string;
+        const link = c.viewManager.addRelationshipToView(view, rel, undefined, { sourceNodeIri: node, targetNodeIri: web }, { another: true }) as string;
+        c.eventBus.emit('model-changed', { origin: 'test' });
+        return link;
+      },
+      { rel: serving },
+    );
+    const other = page.locator(`.djs-connection[data-element-id="${again}"]`);
+    await other.waitFor({ state: 'attached' });
+    // Clicked afresh, a quarter along — clear of the middle, where a selected line's segment handle is.
+    await page.locator('.la-diagram-host').click({ position: { x: 900, y: 600 } });
+    await page.mouse.click(box.x + box.width / 4, box.y + box.height / 4);
+    await until(async () => ((await line.getAttribute('class')) ?? '').includes('selected'), 'the first line selected again');
+    await until(async () => ((await other.getAttribute('class')) ?? '').includes('la-same-concept'), 'the other line marked');
+    expect(
+      await other.evaluate((el) => {
+        const band = getComputedStyle(el.querySelector('.djs-outline')!);
+        return { tag: el.querySelector('.djs-outline')!.localName, band: band.stroke, shown: band.visibility, line: getComputedStyle(el.querySelector('.la-connection')!).stroke };
+      }),
+    ).toEqual({ tag: 'path', band: 'rgb(26, 115, 232)', shown: 'visible', line: 'rgb(26, 115, 232)' });
+    await page.mouse.move(middle.x + 200, middle.y + 150);
+    await session.screenshot('workbench-line-selected');
+
+    // Nothing selected, not hovered: no band.
+    await page.locator('.la-diagram-host').click({ position: { x: 900, y: 600 } });
+    await until(async () => !(await look()).shown, 'no band');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('a diagonal line hovered or selected: a band along it, not a box: ok');
+  }, 60_000);
+
   it('names a relationship on its line, shows names only when switched on, and removes an emptied one, undoably', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });

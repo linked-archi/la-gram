@@ -517,6 +517,12 @@ element follows it, and where it would end up inside an element, the line is rou
 angles. A straight line *Arrange view* drew between elements one above the other stays straight while
 they stay in line, and turns a right angle when one moves aside.
 
+A line under the pointer is shown by a light band along it, and a selected line by a blue one, with its handles:
+its ends, its bendpoints and the middle of each segment. The band follows the line, diagonal or bent, and never
+boxes it in. A line marked for another reason shows the same band in that colour: another line of a relationship
+selected ([Placed twice](#placed-twice)), a [search](#search) match, or a line selected in the other pane or by a
+collaborator.
+
 1. Drag "Gift wrapping" a little to the right: its line follows.
 2. Select it and drag its bottom right handle to make it wider.
 3. Drag the middle of its line to "Customer" sideways: the line bends.

@@ -459,7 +459,7 @@
       stroke: #d93025 !important;
       stroke-width: 2.5px !important;
     }
-    .la-diagram-host .djs-connection.la-violation .djs-visual > path {
+    .la-diagram-host .djs-connection.la-violation .djs-visual > .la-connection {
       stroke: #d93025 !important;
     }
 
@@ -490,9 +490,11 @@
       stroke: #1a73e8;
       stroke-width: 2px;
       stroke-dasharray: none;
+    }
+    .la-diagram-host .djs-shape.la-same-concept .djs-outline {
       fill: rgba(26, 115, 232, 0.1);
     }
-    .la-diagram-host .djs-connection.la-same-concept .djs-visual > path {
+    .la-diagram-host .djs-connection.la-same-concept .djs-visual > .la-connection {
       stroke: #1a73e8 !important;
       stroke-width: 2.5px !important;
     }
@@ -508,6 +510,34 @@
     .la-diagram-host .djs-element.la-search-current .djs-outline {
       stroke: #e37400;
       stroke-width: 3px;
+    }
+
+    /* A line's outline is a path along it (Req 11.14; ui/canvas/line-outline.ts), never a box around it: whatever
+       outlines a line — the hover, the selection, the marks above — shows as a band along the line, in the colour
+       of what it marks, its dashes kept. More specific than the rules above (`.djs-element` and `path` more), so it
+       sets the band's width for all of them. */
+    .la-diagram-host .djs-element.djs-connection path.djs-outline {
+      fill: none;
+      stroke-width: 8px;
+      stroke-opacity: 0.3;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    /* Selected in the other pane: dashed, as on a shape — long enough to show on a band, ends square. */
+    .la-diagram-host .djs-element.djs-connection.la-selected-elsewhere path.djs-outline {
+      stroke-linecap: butt;
+      stroke-dasharray: 10 6;
+    }
+    .la-diagram-host .djs-element.djs-connection.la-search-current path.djs-outline {
+      stroke-width: 10px;
+      stroke-opacity: 0.4;
+    }
+    /* A selected line: its handles and, lightly, the line itself — diagram-js hides a selected line's outline. */
+    .la-diagram-host .djs-element.djs-connection.selected path.djs-outline {
+      display: block;
+      visibility: visible;
+      stroke: #1a73e8;
+      stroke-dasharray: none;
     }
     /* The canvas's find bar, over the diagram's top right. */
     .la-diagram-host > find-bar {
