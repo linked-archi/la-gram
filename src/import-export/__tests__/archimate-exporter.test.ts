@@ -460,7 +460,7 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
     expect(back.elements.map((e) => e.id)).toEqual(['actor']);
     expect(back.relationships).toEqual([]);
     expect(back.views.map((v) => [v.id, v.viewpoint, v.nodes.map((n) => n.id), v.connections.length])).toEqual([['main', undefined, ['n-actor'], 0]]);
-    expect(report.leftOut).toEqual({ elements: 1, relationships: 1, relationshipEnds: 1, placements: 1, lines: 1, shapes: 1, views: 2, viewpoints: 1 });
+    expect(report.leftOut).toEqual({ elements: 1, relationships: 1, relationshipEnds: 1, placements: 1, lines: 1, shapes: 1, views: 2, viewpoints: 1, multiplicities: 0 });
     expect(exportMessage(report, 'shop.xml')).toBe(
       'Exported 1 element, 0 relationships and 1 view to shop.xml. Left out: 1 element and 1 relationship of types the exchange format ' +
         'does not have; 1 relationship to what was left out; 1 placement and 1 line of what was left out; 1 shape, which the format ' +

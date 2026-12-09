@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Synthetic: an ArchiMate 4 model in the draft ArchiMate 4 exchange format, for the ArchiMate 4 exchange tests
+  (.agents/tasks/archimate4-exchange/, AX4-1 to AX4-14). One element of each ArchiMate 4 type, each kind of relationship,
+  and one of each thing the draft adds: multiplicities, an influence's strength, box or icon, text alignment, a moved
+  relationship name, a line's ends, and profiles, which are not imported yet.
+-->
+<model xmlns="http://www.opengroup.org/xsd/archimate/4.0/"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       identifier="id-parcels">
+  <name xml:lang="en">Parcel delivery</name>
+  <name xml:lang="de">Paketzustellung</name>
+  <documentation xml:lang="en">A small delivery business.</documentation>
+  <properties>
+    <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Logistics</value></property>
+  </properties>
+  <elements>
+    <element identifier="id-clerk" xsi:type="Role"><name xml:lang="en">Clerk</name><name xml:lang="de">Sachbearbeiter</name></element>
+    <element identifier="id-team" xsi:type="Collaboration"><name xml:lang="en">Service team</name></element>
+    <element identifier="id-route" xsi:type="Path"><name xml:lang="en">Courier route</name></element>
+    <element identifier="id-intake" xsi:type="Service"><name xml:lang="en">Order intake</name></element>
+    <element identifier="id-handle" xsi:type="Process">
+      <name xml:lang="en">Handle order</name>
+      <documentation xml:lang="en">From order to dispatch.</documentation>
+      <properties>
+        <property propertyDefinitionRef="pd-priority"><value>high</value></property>
+        <property propertyDefinitionRef="pd-cost"><value>12</value></property>
+      </properties>
+      <profiles>
+        <profile profileDefinitionRef="pr-online"/>
+      </profiles>
+    </element>
+    <element identifier="id-return" xsi:type="Process"><name xml:lang="en">Handle return</name></element>
+    <element identifier="id-billing" xsi:type="Function"><name xml:lang="en">Billing</name></element>
+    <element identifier="id-received" xsi:type="Event"><name xml:lang="en">Order received</name></element>
+    <element identifier="id-front" xsi:type="Grouping"><name xml:lang="en">Front office</name></element>
+    <element identifier="id-warehouse" xsi:type="Location"><name xml:lang="en">Main warehouse</name></element>
+    <element identifier="id-owner" xsi:type="Stakeholder"><name xml:lang="en">Owner</name></element>
+    <element identifier="id-growth" xsi:type="Driver"><name xml:lang="en">Growth</name></element>
+    <element identifier="id-slow" xsi:type="Assessment"><name xml:lang="en">Slow delivery</name></element>
+    <element identifier="id-faster" xsi:type="Goal"><name xml:lang="en">Faster delivery</name></element>
+    <element identifier="id-nextday" xsi:type="Outcome"><name xml:lang="en">Next-day delivery</name></element>
+    <element identifier="id-reuse" xsi:type="Principle"><name xml:lang="en">Reuse first</name></element>
+    <element identifier="id-track" xsi:type="Requirement"><name xml:lang="en">Track every parcel</name></element>
+    <element identifier="id-promise" xsi:type="Meaning"><name xml:lang="en">Delivery promise</name></element>
+    <element identifier="id-convenience" xsi:type="Value"><name xml:lang="en">Convenience</name></element>
+    <element identifier="id-vans" xsi:type="Resource"><name xml:lang="en">Delivery vans</name></element>
+    <element identifier="id-fulfilment" xsi:type="Capability"><name xml:lang="en">Fulfilment</name></element>
+    <element identifier="id-deliver" xsi:type="ValueStream"><name xml:lang="en">Deliver order</name></element>
+    <element identifier="id-lastmile" xsi:type="CourseOfAction"><name xml:lang="en">Own the last mile</name></element>
+    <element identifier="id-customer" xsi:type="BusinessActor"><name xml:lang="en">Customer</name></element>
+    <element identifier="id-webshop" xsi:type="BusinessInterface"><name xml:lang="en">Web shop</name></element>
+    <element identifier="id-order" xsi:type="BusinessObject"><name xml:lang="en">Order</name></element>
+    <element identifier="id-standard" xsi:type="Product"><name xml:lang="en">Standard delivery</name></element>
+    <element identifier="id-ordersystem" xsi:type="ApplicationComponent"><name xml:lang="en">Order system</name></element>
+    <element identifier="id-orderapi" xsi:type="ApplicationInterface"><name xml:lang="en">Order API</name></element>
+    <element identifier="id-record" xsi:type="DataObject"><name xml:lang="en">Order record</name></element>
+    <element identifier="id-server" xsi:type="Node"><name xml:lang="en">Order server</name></element>
+    <element identifier="id-https" xsi:type="TechnologyInterface"><name xml:lang="en">HTTPS endpoint</name></element>
+    <element identifier="id-scanner" xsi:type="Device"><name xml:lang="en">Scanner</name></element>
+    <element identifier="id-database" xsi:type="SystemSoftware"><name xml:lang="en">Database</name></element>
+    <element identifier="id-conveyor" xsi:type="Equipment"><name xml:lang="en">Conveyor</name></element>
+    <element identifier="id-depot" xsi:type="Facility"><name xml:lang="en">Depot</name></element>
+    <element identifier="id-lan" xsi:type="CommunicationNetwork"><name xml:lang="en">Depot network</name></element>
+    <element identifier="id-roads" xsi:type="DistributionNetwork"><name xml:lang="en">Road network</name></element>
+    <element identifier="id-jar" xsi:type="Artifact"><name xml:lang="en">order-service.jar</name></element>
+    <element identifier="id-parcel" xsi:type="Material"><name xml:lang="en">Parcel</name></element>
+    <element identifier="id-project" xsi:type="WorkPackage"><name xml:lang="en">Tracking project</name></element>
+    <element identifier="id-release" xsi:type="Deliverable"><name xml:lang="en">Tracking release</name></element>
+    <element identifier="id-tracked" xsi:type="Plateau"><name xml:lang="en">Tracked deliveries</name></element>
+    <element identifier="id-and" xsi:type="AndJunction"/>
+    <element identifier="id-or" xsi:type="OrJunction"/>
+  </elements>
+  <relationships>
+    <relationship identifier="id-assign" source="id-clerk" target="id-handle" sourceMultiplicity="1" targetMultiplicity="1..*" xsi:type="Assignment"/>
+    <relationship identifier="id-realize" source="id-handle" target="id-intake" sourceMultiplicity="2..*" xsi:type="Realization">
+      <name xml:lang="en">realizes</name>
+    </relationship>
+    <relationship identifier="id-serve" source="id-intake" target="id-customer" xsi:type="Serving">
+      <profiles>
+        <profile profileDefinitionRef="pr-online"/>
+      </profiles>
+    </relationship>
+    <relationship identifier="id-read" source="id-handle" target="id-order" accessType="Read" xsi:type="Access"/>
+    <relationship identifier="id-write" source="id-ordersystem" target="id-record" accessType="Write" xsi:type="Access"/>
+    <relationship identifier="id-readwrite" source="id-billing" target="id-record" sourceMultiplicity="0..1" targetMultiplicity="*" accessType="ReadWrite" xsi:type="Access"/>
+    <relationship identifier="id-access" source="id-received" target="id-order" accessType="Access" xsi:type="Access"/>
+    <relationship identifier="id-trigger" source="id-received" target="id-handle" xsi:type="Triggering"/>
+    <relationship identifier="id-flow" source="id-handle" target="id-billing" xsi:type="Flow"/>
+    <relationship identifier="id-compose" source="id-ordersystem" target="id-orderapi" xsi:type="Composition"/>
+    <relationship identifier="id-aggregate" source="id-front" target="id-clerk" xsi:type="Aggregation"/>
+    <relationship identifier="id-worse" source="id-slow" target="id-faster" modifier="-" xsi:type="Influence"/>
+    <relationship identifier="id-better" source="id-nextday" target="id-growth" modifier="+" xsi:type="Influence"/>
+    <relationship identifier="id-specialize" source="id-return" target="id-handle" xsi:type="Specialization"/>
+    <relationship identifier="id-uses" source="id-customer" target="id-webshop" isDirected="true" xsi:type="Association"/>
+    <relationship identifier="id-about" source="id-order" target="id-record" xsi:type="Association"/>
+    <relationship identifier="id-into-and" source="id-received" target="id-and" xsi:type="Triggering"/>
+    <relationship identifier="id-from-and" source="id-and" target="id-billing" xsi:type="Triggering"/>
+    <relationship identifier="id-on-serve" source="id-track" target="id-serve" xsi:type="Association"/>
+  </relationships>
+  <organizations>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item identifierRef="id-customer"/>
+      <item identifierRef="id-handle"/>
+    </item>
+    <item>
+      <label xml:lang="en">Views</label>
+      <item identifierRef="id-v-orders"/>
+      <item identifierRef="id-v-depot"/>
+    </item>
+  </organizations>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-owner" type="string"><name xml:lang="en">Owner</name></propertyDefinition>
+    <propertyDefinition identifier="pd-priority" type="td-priority" profileDefinitionRef="pr-online"><name xml:lang="en">Priority</name></propertyDefinition>
+    <propertyDefinition identifier="pd-cost" type="integer"><name xml:lang="en">Cost</name></propertyDefinition>
+  </propertyDefinitions>
+  <typeDefinitions>
+    <typeDefinition identifier="td-priority" kind="enumeration">
+      <name xml:lang="en">Priority</name>
+      <literal identifier="high"><name xml:lang="en">High</name></literal>
+      <literal identifier="low"><name xml:lang="en">Low</name></literal>
+    </typeDefinition>
+  </typeDefinitions>
+  <profileDefinitions>
+    <profileDefinition identifier="pr-online" specialization="true">
+      <name xml:lang="en">Online order</name>
+      <assignableType>Process</assignableType>
+      <assignableType>Serving</assignableType>
+    </profileDefinition>
+  </profileDefinitions>
+  <views>
+    <diagrams>
+      <view identifier="id-v-orders" xsi:type="Diagram" viewpoint="Process Cooperation">
+        <name xml:lang="en">Orders</name>
+        <node identifier="id-n-front" elementRef="id-front" xsi:type="Element" x="20" y="20" w="400" h="200">
+          <style>
+            <labelAlignment horizontal="left" vertical="top"/>
+          </style>
+          <node identifier="id-n-clerk" elementRef="id-clerk" xsi:type="Element" notation="icon" x="40" y="60" w="120" h="55">
+            <style>
+              <labelAlignment horizontal="center" vertical="bottom"/>
+            </style>
+          </node>
+          <node identifier="id-n-handle" elementRef="id-handle" xsi:type="Element" notation="box" x="240" y="60" w="120" h="55">
+            <style>
+              <fillColor r="255" g="255" b="181"/>
+            </style>
+          </node>
+        </node>
+        <node identifier="id-n-received" elementRef="id-received" xsi:type="Element" x="40" y="300" w="120" h="55"/>
+        <node identifier="id-n-intake" elementRef="id-intake" xsi:type="Element" x="240" y="300" w="120" h="55"/>
+        <node identifier="id-n-customer" elementRef="id-customer" xsi:type="Element" x="480" y="300" w="160" h="55"/>
+        <node identifier="id-n-note" xsi:type="Label" x="480" y="40" w="160" h="60">
+          <label xml:lang="en">Orders arrive by web and phone</label>
+          <style>
+            <labelAlignment horizontal="center" vertical="middle"/>
+          </style>
+        </node>
+        <node identifier="id-n-ref" xsi:type="Label" x="480" y="120" w="160" h="40">
+          <label xml:lang="en">Depot</label>
+          <viewRef ref="id-v-depot"/>
+        </node>
+        <node identifier="id-n-back" xsi:type="Container" x="20" y="420" w="300" h="120">
+          <label xml:lang="en">Back office</label>
+          <node identifier="id-n-billing" elementRef="id-billing" xsi:type="Element" x="40" y="460" w="120" h="55"/>
+        </node>
+        <connection identifier="id-c-assign" relationshipRef="id-assign" xsi:type="Relationship" source="id-n-clerk" target="id-n-handle">
+          <sourceAttachment x="160" y="87"/>
+          <targetAttachment x="240" y="87"/>
+        </connection>
+        <connection identifier="id-c-realize" relationshipRef="id-realize" xsi:type="Relationship" source="id-n-handle" target="id-n-intake">
+          <labelPosition x="310" y="180" w="80" h="20"/>
+          <sourceAttachment x="300" y="115"/>
+          <targetAttachment x="300" y="300"/>
+        </connection>
+        <connection identifier="id-c-serve" relationshipRef="id-serve" xsi:type="Relationship" source="id-n-intake" target="id-n-customer">
+          <sourceAttachment x="360" y="327"/>
+        </connection>
+        <connection identifier="id-c-trigger" relationshipRef="id-trigger" xsi:type="Relationship" source="id-n-received" target="id-n-handle">
+          <style lineWidth="2">
+            <lineColor r="0" g="0" b="128"/>
+          </style>
+          <sourceAttachment x="100" y="300"/>
+          <bendpoint x="100" y="200"/>
+          <bendpoint x="300" y="200"/>
+          <targetAttachment x="300" y="115"/>
+        </connection>
+        <connection identifier="id-c-flow" relationshipRef="id-flow" xsi:type="Relationship" source="id-n-handle" target="id-n-billing">
+          <bendpoint x="380" y="87"/>
+          <bendpoint x="380" y="487"/>
+        </connection>
+        <connection identifier="id-c-note" xsi:type="Line" source="id-n-note" target="id-n-customer">
+          <label xml:lang="en">Mostly online</label>
+          <sourceAttachment x="560" y="100"/>
+          <targetAttachment x="560" y="300"/>
+        </connection>
+      </view>
+      <view identifier="id-v-depot" xsi:type="Diagram" viewpoint="Physical">
+        <name xml:lang="en">Depot</name>
+        <node identifier="id-n-depot" elementRef="id-depot" xsi:type="Element" x="20" y="20" w="200" h="120">
+          <node identifier="id-n-conveyor" elementRef="id-conveyor" xsi:type="Element" notation="icon" x="60" y="60" w="60" h="60"/>
+        </node>
+      </view>
+    </diagrams>
+  </views>
+</model>

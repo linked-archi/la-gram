@@ -86,13 +86,14 @@ import { createPlatformService } from './platform/platform-factory.js';
 // Import/Export
 import { TtlFileIO } from './import-export/ttl-file-io.js';
 import { ModelIO, formatInfo, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
-import {
-  ARCHIMATE3_METAMODEL,
-  applyExchangeModel,
-  parseArchiMateExchange,
-  type ImportReport,
-} from './import-export/archimate-importer.js';
+import { applyExchangeModel, parseArchiMateExchange, type ImportReport } from './import-export/archimate-importer.js';
 import { exportArchiMateExchange, type ExportReport } from './import-export/archimate-exporter.js';
+import {
+  ARCHIMATE3_EXCHANGE,
+  ARCHIMATE4_EXCHANGE,
+  exchangeVersionOfMetamodels,
+  type ExchangeVersion,
+} from './import-export/exchange-versions.js';
 
 // UI
 import { EventBus } from './ui/event-bus.js';
@@ -186,6 +187,11 @@ export interface SavedModel {
 
 /** Why *File › Export ArchiMate exchange…* is greyed out for a model of another metamodel (AX-12). */
 export const ARCHIMATE_EXPORT_ONLY = 'Only an ArchiMate 3.2 model can be exported in the exchange format.';
+/** Why it is greyed out with the ArchiMate 4 exchange (draft) module on (AX4-2). */
+export const ARCHIMATE_EXPORT_ONLY_3_OR_4 = 'Only an ArchiMate 3.2 or ArchiMate 4 model can be exported in the exchange format.';
+/** Why an ArchiMate 4 model is not exported, or an ArchiMate 4 file not imported, with the module off (AX4-2). */
+export const ARCHIMATE4_EXCHANGE_OFF =
+  'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.';
 
 /** What opening a model did. */
 export interface OpenedModel extends AdoptResult {
@@ -311,6 +317,8 @@ export class App {
   private validationLimit: number | undefined;
   /** The model the user had validated anyway, past the limit, until another opens (Req 6.17). */
   private validatedAnyway: string | null = null;
+  /** The ArchiMate 4 draft's exchange format, a test feature (AX4-2): off until its module starts. */
+  private archimate4Exchange = false;
   /** The open model's size and the limit it is past, while validation is held for it (Req 6.17). */
   private heldForSize: { triples: number; limit: number } | null = null;
   /** What `validation-switched` last said, so that it says a change once. */
@@ -331,6 +339,19 @@ export class App {
    * then an empty `validation-updated`). On: a new service is given the model as it is, and validates it — unless the
    * model is past the limit (Req 6.17).
    */
+  /**
+   * Switch the ArchiMate 4 draft's exchange format on or off (AX4-2): a test feature, its module off unless switched on.
+   * Off, an ArchiMate 4 model is not exported, and a file in the draft's namespace not imported.
+   */
+  setArchimate4Exchange(on: boolean): void {
+    this.archimate4Exchange = on;
+  }
+
+  /** Whether the ArchiMate 4 draft's exchange format is on (AX4-2). */
+  archimate4ExchangeOn(): boolean {
+    return this.archimate4Exchange;
+  }
+
   setValidationOn(on: boolean): void {
     this.switchedOn = on;
     if (on) this.heldForSize = this.pastLimit();
@@ -890,33 +911,53 @@ export class App {
     return (this.session.modelLabel() || 'model').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
   }
 
-  /** Why the model cannot be exported as an ArchiMate exchange file — it does not conform to ArchiMate 3.2 — or none (AX-12). */
+  /** The version of the exchange format the open model is exported as (`exchange-versions.ts`), or none. */
+  private exchangeVersion(): ExchangeVersion | undefined {
+    if (!this.session.modelIri) return undefined;
+    return exchangeVersionOfMetamodels(this.session.metamodelIris());
+  }
+
+  /**
+   * Why the model cannot be exported as an ArchiMate exchange file — it conforms to neither ArchiMate 3.2 nor, with its
+   * module on, ArchiMate 4 — or none (AX-12, AX4-2).
+   */
   archimateExportProblem(): string | undefined {
-    return this.session.modelIri && this.session.metamodelIris().includes(ARCHIMATE3_METAMODEL) ? undefined : ARCHIMATE_EXPORT_ONLY;
+    const version = this.exchangeVersion();
+    if (version && (!version.experimental || this.archimate4Exchange)) return undefined;
+    if (version) return ARCHIMATE4_EXCHANGE_OFF;
+    return this.archimate4Exchange ? ARCHIMATE_EXPORT_ONLY_3_OR_4 : ARCHIMATE_EXPORT_ONLY;
   }
 
   /**
    * The model as an ArchiMate Model Exchange File (AX-12–AX-16), named after it (`{model}.xml`), with what was written
-   * and what was left out.
+   * and what was left out: an ArchiMate 4 model in the ArchiMate 4 draft's format (AX4-13).
    *
-   * @throws when it does not conform to ArchiMate 3.2 ({@link archimateExportProblem})
+   * @throws when it conforms to neither ({@link archimateExportProblem})
    */
   exportArchiMate(): SavedModel & { report: ExportReport } {
     const problem = this.archimateExportProblem();
     if (problem) throw new Error(problem);
-    const { xml, report } = exportArchiMateExchange(this.components.store, this.session.modelIri!, { views: this.components.viewManager });
+    const { xml, report } = exportArchiMateExchange(this.components.store, this.session.modelIri!, {
+      views: this.components.viewManager,
+      version: this.exchangeVersion() ?? ARCHIMATE3_EXCHANGE,
+    });
     return { text: xml, fileName: `${this.fileBase()}.xml`, mediaType: 'application/xml', report };
   }
 
   /**
-   * Import an ArchiMate exchange file as a new model. Loads the ArchiMate 3.2
-   * metamodel (bundled) first, because the exchange format is 3.x.
+   * Import an ArchiMate exchange file as a new model. Loads the metamodel of its version (bundled) first: ArchiMate 3.2
+   * for a 3.x file, ArchiMate 4 for one in the ArchiMate 4 draft's namespace, with its module on (AX4-2, AX4-4).
+   *
+   * @throws when the file is the ArchiMate 4 draft's and its module is off
    */
   async importArchiMate(xml: string, fileName = 'model.xml'): Promise<ImportReport & { modelIri: string; viewIri: string; autoPlaced: number }> {
     const parsed = parseArchiMateExchange(xml);
+    const version = parsed.version === ARCHIMATE4_EXCHANGE.id ? ARCHIMATE4_EXCHANGE : ARCHIMATE3_EXCHANGE;
+    if (version.experimental && !this.archimate4Exchange) throw new Error(ARCHIMATE4_EXCHANGE_OFF);
+    const metamodel = version.metamodel;
     // Validating anyway was for the model open until now (Req 6.17).
     this.validatedAnyway = null;
-    await this.loadMetamodel(ARCHIMATE3_METAMODEL);
+    await this.loadMetamodel(metamodel);
     // The import in a task of its own. Loading the metamodel ends with the palette and the panels made again, about a
     // second; in the same task as the import, a large file held the page for 5.5 s at once (LM-5).
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -925,7 +966,7 @@ export class App {
     return this.withoutStamps(() => {
       const { modelIri } = this.session.newModel({
         label: parsed.name ?? fileName.replace(/\.[^.]+$/, ''),
-        metamodelIris: [ARCHIMATE3_METAMODEL],
+        metamodelIris: [metamodel],
       });
       // The fresh model's empty default view is not wanted: the file brings views.
       const emptyDefault = this.session.activeViewIri;
@@ -954,13 +995,15 @@ export class App {
             modelIri,
             ...(this.session.namespace() ? { modelNamespace: this.session.namespace()!.namespace } : {}),
             knownClass,
-            // A view's viewpoint: ArchiMate 3.2's of the name the file gives, as the converter resolves it.
+            // Its types and a view's viewpoint the version's, the viewpoint of the name the file gives as the converter
+            // resolves it.
+            version,
           });
           if (imported.viewCount > 0 && emptyDefault) this.components.viewManager.deleteView(emptyDefault);
           return imported;
         }),
       );
-      const adopted = this.session.adopt({ metamodelIris: [ARCHIMATE3_METAMODEL] });
+      const adopted = this.session.adopt({ metamodelIris: [metamodel] });
       this.scheduleValidation();
       return { ...report, modelIri: adopted.modelIri, viewIri: adopted.viewIri, autoPlaced: adopted.autoPlaced };
     });

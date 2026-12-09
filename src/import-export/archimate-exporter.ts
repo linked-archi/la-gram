@@ -28,6 +28,11 @@
  *
  * Each element, relationship, view, node and line is identified by the last part of its IRI, where the import kept
  * the file's identifier (AX-15, AX-DD-7), so a file imported and exported keeps its identifiers.
+ *
+ * An ArchiMate 4 model is written in the ArchiMate 4 draft's format (`exchange-versions.ts`, AX4-13): the same code,
+ * ArchiMate 4's types and viewpoints, and what the draft adds — each relationship's multiplicities and an influence's
+ * strength, an element node drawn as its icon (`notation="icon"`), a node's text alignment (`<labelAlignment>`), where
+ * a line's name was moved to (`<labelPosition>`), and a line's ends (`<sourceAttachment>`, `<targetAttachment>`).
  */
 
 import { DataFactory } from 'n3';
@@ -37,12 +42,21 @@ import type { Bounds, LinkInfo, NodeInfo, Point, ViewManager } from '@linked.arc
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { drawnLook, parseColour, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import { customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { multiplicityOf, multiplicityProperties } from '@linked.archi/kernel/model-manager/multiplicity.js';
 import { classify, labelOf, readFolders, typeClosure, type FolderSummary } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { sortByDrawingOrder } from '@linked.archi/kernel/model-manager/index.js';
 import {
-  ARCHIMATE_NS,
-  exchangeViewpointName,
+  ARCHIMATE3_EXCHANGE,
+  ARCHIMATE4_EXCHANGE,
+  EXCHANGE3_XMLNS,
+  MULTIPLICITY,
+  elementTypeOfClasses,
+  viewpointNameOf,
+  type ExchangeVersion,
+} from './exchange-versions.js';
+import {
   folderSlug,
+  type ExchangeBox,
   type ExchangeConcept,
   type ExchangeConnection,
   type ExchangeFolder,
@@ -55,32 +69,9 @@ import {
   type LangText,
 } from './archimate-importer.js';
 
-/** The exchange format's namespace, as Archi and every 3.x file write it. */
-export const EXCHANGE_XMLNS = 'http://www.opengroup.org/xsd/archimate/3.0/';
+/** The 3.x format's namespace, as Archi and every 3.x file write it. */
+export const EXCHANGE_XMLNS = EXCHANGE3_XMLNS;
 const XSI_NS = 'http://www.w3.org/2001/XMLSchema-instance';
-/** The schema a file names: the 3.1 diagram schema, which holds the model's. */
-const SCHEMA_LOCATION = 'http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd';
-
-/**
- * The format's element types (its schema's), in its specification's order: the layers, then the other elements and
- * the junctions. The order the file lists elements in.
- */
-const ELEMENT_TYPES: readonly string[] = [
-  'BusinessActor', 'BusinessRole', 'BusinessCollaboration', 'BusinessInterface', 'BusinessProcess', 'BusinessFunction',
-  'BusinessInteraction', 'BusinessEvent', 'BusinessService', 'BusinessObject', 'Contract', 'Representation', 'Product',
-  'ApplicationComponent', 'ApplicationCollaboration', 'ApplicationInterface', 'ApplicationFunction',
-  'ApplicationInteraction', 'ApplicationProcess', 'ApplicationEvent', 'ApplicationService', 'DataObject',
-  'Node', 'Device', 'SystemSoftware', 'TechnologyCollaboration', 'TechnologyInterface', 'Path', 'CommunicationNetwork',
-  'TechnologyFunction', 'TechnologyProcess', 'TechnologyInteraction', 'TechnologyEvent', 'TechnologyService', 'Artifact',
-  'Equipment', 'Facility', 'DistributionNetwork', 'Material',
-  'Stakeholder', 'Driver', 'Assessment', 'Goal', 'Outcome', 'Principle', 'Requirement', 'Constraint', 'Meaning', 'Value',
-  'Resource', 'Capability', 'CourseOfAction', 'ValueStream',
-  'WorkPackage', 'Deliverable', 'ImplementationEvent', 'Plateau', 'Gap',
-  'Grouping', 'Location', 'AndJunction', 'OrJunction',
-];
-
-/** The ontology's element classes the format spells differently (the import's `TYPE_ALIASES` reversed). */
-const ELEMENT_TYPE_OF_CLASS: Readonly<Record<string, string>> = { Junction_And: 'AndJunction', Junction_Or: 'OrJunction' };
 
 /** A relationship's type in the format, from its class: the kinds of access and the directed association by attributes. */
 interface RelationshipType {
@@ -144,6 +135,8 @@ export interface ExportLeftOut {
   views: number;
   /** Viewpoints the format does not name: the views are written without theirs. */
   viewpoints: number;
+  /** Multiplicities the ArchiMate 4 draft cannot hold — more than one at an end, or not in its notation (AX4-13). */
+  multiplicities: number;
 }
 
 /** What {@link readExchangeModel} read. */
@@ -210,6 +203,8 @@ class Identifiers {
 /** Dependencies of {@link readExchangeModel}: the editor's view manager, which reads the diagrams. */
 export interface ExportDeps {
   views: ViewManager;
+  /** The version of the format to write (`exchange-versions.ts`): 3.x when absent. */
+  version?: ExchangeVersion;
 }
 
 /** A concept to write: its IRI, its type in the format, its name for ordering. */
@@ -225,7 +220,18 @@ interface Candidate {
  * in the report (AX-16).
  */
 export function readExchangeModel(store: RdfStore, modelIri: string, deps: ExportDeps): { model: ExchangeModel; report: ExportReport } {
-  const leftOut: ExportLeftOut = { elements: 0, relationships: 0, relationshipEnds: 0, placements: 0, lines: 0, shapes: 0, views: 0, viewpoints: 0 };
+  const version = deps.version ?? ARCHIMATE3_EXCHANGE;
+  const leftOut: ExportLeftOut = {
+    elements: 0,
+    relationships: 0,
+    relationshipEnds: 0,
+    placements: 0,
+    lines: 0,
+    shapes: 0,
+    views: 0,
+    viewpoints: 0,
+    multiplicities: 0,
+  };
   const objects = (iri: string, predicate: string): Term[] => store.getQuads(nn(iri), nn(predicate), null, MODEL_GRAPH).map((q) => q.object);
   /** Its texts of `predicate`, each with its language: English first, then without one, then by language. */
   const texts = (iri: string, predicate: string): LangText[] =>
@@ -256,6 +262,10 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
 
   // 1. The concepts: what is in the model, by the format's type; what it has no type for, left out.
   const closure = typeClosure(store);
+  /** The properties a multiplicity is read under (`multiplicity.ts`), for the ArchiMate 4 draft. */
+  const multiplicities = multiplicityProperties(store);
+  /** What of a node's look the format holds: in the ArchiMate 4 draft, its text's alignment and position too (AX4-8). */
+  const nodeKeys = version.additions ? [...NODE_STYLE_KEYS, 'textAlignment', 'textPosition'] as const : NODE_STYLE_KEYS;
   const elements: Array<Candidate & { type: string }> = [];
   const relationships: Array<Candidate & RelationshipType & { source: string; target: string }> = [];
   const members = [...new Set(store.getQuads(null, nn(IN_MODEL), nn(modelIri), MODEL_GRAPH).filter((q) => q.subject.termType === 'NamedNode').map((q) => q.subject.value))].sort();
@@ -263,16 +273,16 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     const types = objects(iri, RDF_TYPE).map((t) => t.value);
     const kind = classify(types, closure, true);
     if (kind === 'view' || kind === 'model' || kind === 'geometry') continue;
-    const relationship = relationshipTypeOf(types);
+    const relationship = relationshipTypeOf(version, types);
     const source = objects(iri, SOURCE)[0]?.value;
     const target = objects(iri, TARGET)[0]?.value;
     if (relationship && source && target) {
       relationships.push({ iri, ...relationship, source, target, order: RELATIONSHIP_ORDER.indexOf(relationship.type), name: firstName(iri) });
       continue;
     }
-    const type = elementTypeOf(types);
+    const type = elementTypeOfClasses(version, types);
     if (type && !relationship) {
-      elements.push({ iri, type, order: ELEMENT_TYPES.indexOf(type), name: firstName(iri) });
+      elements.push({ iri, type, order: version.elementTypes.indexOf(type), name: firstName(iri) });
       continue;
     }
     if (kind === 'relationship' || relationship) leftOut.relationships += 1;
@@ -318,7 +328,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   for (const r of kept) idOf.set(r.iri, ids.take(identifierOf(r.iri)));
   for (const v of views) idOf.set(v.iri, ids.take(identifierOf(v.iri)));
 
-  const model: ExchangeModel = { elements: [], relationships: [], views: [] };
+  const model: ExchangeModel = { version: version.id, elements: [], relationships: [], views: [] };
   for (const e of elements) {
     const concept: ExchangeConcept = { id: idOf.get(e.iri)!, type: e.type, ...described(e.iri) };
     // The format wants a name for each element but a junction: the type's, as the import names one without.
@@ -336,6 +346,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
       target: idOf.get(r.target)!,
       ...(r.accessType ? { accessType: r.accessType } : {}),
       ...(r.isDirected ? { isDirected: true } : {}),
+      ...(version.additions ? relationshipAdditions(r.iri) : {}),
     };
     model.relationships.push(relationship);
   }
@@ -352,7 +363,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     if (text.documentations) view.documentations = text.documentations;
     if (text.properties.length > 0) view.properties = text.properties;
     if (info.viewpointIri) {
-      const viewpoint = exchangeViewpointName(info.viewpointIri);
+      const viewpoint = viewpointNameOf(version, info.viewpointIri);
       if (viewpoint) view.viewpoint = viewpoint;
       else leftOut.viewpoints += 1;
     }
@@ -421,15 +432,20 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
           leftOut.lines += 1;
           continue;
         }
+        const route = routeParts(link, byIri, routes);
         const connection: ExchangeConnection = {
           id: ids.take(identifierOf(link.linkIri, 'link')),
           ...(relationshipId ? { relationshipRef: relationshipId } : {}),
           source,
           target,
-          bendpoints: bendpointsOf(link, byIri, routes),
+          bendpoints: route.bends,
           // The look it is drawn with, its own over the style it is based on (core-vis 0.11): the format has one per line.
           ...styleOf(drawnLook(link), LINE_STYLE_KEYS),
           ...(link.connector && link.text?.trim() ? { label: link.text } : {}),
+          // The ArchiMate 4 draft's: its ends (AX4-10), and where its name was moved to (AX4-9).
+          ...(version.additions && route.start ? { sourceAttachment: route.start } : {}),
+          ...(version.additions && route.end ? { targetAttachment: route.end } : {}),
+          ...(version.additions && link.label ? { labelPosition: wholeBox(link.label) } : {}),
         };
         shapeId.set(link.linkIri, connection.id);
         view.connections.push(connection);
@@ -458,7 +474,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
         kind: figure.kind === 'group' ? 'Container' : 'Label',
         ...(text ? { label: text } : figure.kind === 'reference' && !opens && figure.view ? { label: labelOf(store, figure.view) } : {}),
         ...(opens ? { viewRef: opens } : {}),
-        ...styleOf(drawnLook({ ...node, appearance: figure })),
+        ...styleOf(drawnLook({ ...node, appearance: figure }), nodeKeys),
         ...bounds,
       };
     }
@@ -466,8 +482,33 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
       leftOut.placements += 1;
       return undefined;
     }
-    // The look it is drawn with for every presentation: its own over the style it is based on (core-vis 0.11).
-    return { id: '', kind: 'Element', elementRef: idOf.get(node.elementIri)!, ...styleOf(drawnLook(node)), ...bounds };
+    // The look it is drawn with for every presentation: its own over the style it is based on (core-vis 0.11); in the
+    // ArchiMate 4 draft, drawn as its icon where it is (AX4-7).
+    const look = drawnLook(node);
+    const icon = version.additions && look?.renderingMode === 'IconCentric';
+    return { id: '', kind: 'Element', elementRef: idOf.get(node.elementIri)!, ...styleOf(look, nodeKeys), ...(icon ? { notation: 'icon' } : {}), ...bounds };
+  }
+
+  /**
+   * What the ArchiMate 4 draft says of a relationship (AX4-13): how many at each end — one value an end in the draft's
+   * notation, else left out and counted — and an influence's strength.
+   */
+  function relationshipAdditions(iri: string): Pick<ExchangeRelationship, 'sourceMultiplicity' | 'targetMultiplicity' | 'modifier'> {
+    const said = multiplicityOf(store, iri, multiplicities);
+    const held = (value: string | undefined) => {
+      if (value === undefined) return undefined;
+      if (MULTIPLICITY.test(value)) return value;
+      leftOut.multiplicities += 1;
+      return undefined;
+    };
+    const sourceMultiplicity = held(said.source);
+    const targetMultiplicity = held(said.target);
+    const modifier = objects(iri, version.ontology + 'influenceStrength').find((o) => o.termType === 'Literal')?.value.trim();
+    return {
+      ...(sourceMultiplicity ? { sourceMultiplicity } : {}),
+      ...(targetMultiplicity ? { targetMultiplicity } : {}),
+      ...(modifier ? { modifier } : {}),
+    };
   }
 
   // 4. The folders, with what they list that is written.
@@ -521,20 +562,9 @@ function inFileOrder(siblings: readonly NodeInfo[]): NodeInfo[] {
   return [...siblings].sort((a, b) => byCodePoints(writtenIdentifier(a.nodeIri, 'node'), writtenIdentifier(b.nodeIri, 'node')));
 }
 
-/** The format's type of an element, from its classes: an ArchiMate 3.2 element class it has. */
-function elementTypeOf(types: readonly string[]): string | undefined {
-  for (const type of types) {
-    if (!type.startsWith(ARCHIMATE_NS)) continue;
-    const local = type.slice(ARCHIMATE_NS.length);
-    const name = ELEMENT_TYPE_OF_CLASS[local] ?? local;
-    if (ELEMENT_TYPES.includes(name)) return name;
-  }
-  return undefined;
-}
-
-/** The format's type of a relationship, from its classes: the most specific ArchiMate 3.2 relationship class it has. */
-function relationshipTypeOf(types: readonly string[]): RelationshipType | undefined {
-  const locals = new Set(types.filter((t) => t.startsWith(ARCHIMATE_NS)).map((t) => t.slice(ARCHIMATE_NS.length)));
+/** The format's type of a relationship, from its classes: the most specific relationship class of the version's ontology it has. */
+function relationshipTypeOf(version: ExchangeVersion, types: readonly string[]): RelationshipType | undefined {
+  const locals = new Set(types.filter((t) => t.startsWith(version.ontology)).map((t) => t.slice(version.ontology.length)));
   const found = RELATIONSHIP_CLASSES.find((c) => locals.has(c));
   return found ? RELATIONSHIP_TYPES[found] : undefined;
 }
@@ -543,6 +573,9 @@ function relationshipTypeOf(types: readonly string[]): RelationshipType | undefi
 function wholeBounds(b: Bounds): Pick<ExchangeNode, 'x' | 'y' | 'w' | 'h'> {
   return { x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.width)), h: Math.max(1, Math.round(b.height)) };
 }
+
+/** A box in whole units, as {@link wholeBounds}. */
+const wholeBox = (b: Bounds): ExchangeBox => wholeBounds(b);
 
 /** What of a node's look the format holds: line and fill colours, line width, font. */
 const NODE_STYLE_KEYS = ['fillColor', 'lineColor', 'lineWidth', 'fontName', 'fontSize', 'fontStyle', 'fontColor'] as const;
@@ -560,10 +593,15 @@ function styleOf(look: Appearance | undefined, keys: readonly (keyof Appearance)
 }
 
 /**
- * A line's bendpoints (AX-14): its route without its ends — a first or last point on or inside its node's bounds,
- * within {@link END_TOLERANCE}, or, where the line ends on another line, on that line's route — in whole units.
+ * A line's route as the format has it, in whole units: its bendpoints (AX-14) — its route without its ends, a first or
+ * last point on or inside its node's bounds, within {@link END_TOLERANCE}, or, where the line ends on another line, on
+ * that line's route — and those ends, which the ArchiMate 4 draft writes as its attachments (AX4-10).
  */
-function bendpointsOf(link: LinkInfo, nodes: ReadonlyMap<string, NodeInfo>, routes: ReadonlyMap<string, Point[]>): Point[] {
+function routeParts(
+  link: LinkInfo,
+  nodes: ReadonlyMap<string, NodeInfo>,
+  routes: ReadonlyMap<string, Point[]>,
+): { bends: Point[]; start?: Point; end?: Point } {
   let points = link.waypoints;
   const isEnd = (point: Point, end: string): boolean => {
     const node = nodes.get(end);
@@ -571,9 +609,18 @@ function bendpointsOf(link: LinkInfo, nodes: ReadonlyMap<string, NodeInfo>, rout
     const route = routes.get(end);
     return route ? onRoute(point, route) : false;
   };
-  if (points.length > 0 && isEnd(points[0]!, link.sourceNodeIri)) points = points.slice(1);
-  if (points.length > 0 && isEnd(points[points.length - 1]!, link.targetNodeIri)) points = points.slice(0, -1);
-  return points.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+  const whole = (p: Point) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+  let start: Point | undefined;
+  let end: Point | undefined;
+  if (points.length > 0 && isEnd(points[0]!, link.sourceNodeIri)) {
+    start = whole(points[0]!);
+    points = points.slice(1);
+  }
+  if (points.length > 0 && isEnd(points[points.length - 1]!, link.targetNodeIri)) {
+    end = whole(points[points.length - 1]!);
+    points = points.slice(0, -1);
+  }
+  return { bends: points.map(whole), ...(start ? { start } : {}), ...(end ? { end } : {}) };
 }
 
 function onBounds(p: Point, b: Bounds): boolean {
@@ -600,13 +647,26 @@ function distanceToSegment(p: Point, a: Point, b: Point): number {
  * negative. A view with none is as it was.
  */
 function withinTheSchema(view: ExchangeView): void {
-  const xs = [...view.nodes.map((n) => n.x), ...view.connections.flatMap((c) => c.bendpoints.map((p) => p.x))];
-  const ys = [...view.nodes.map((n) => n.y), ...view.connections.flatMap((c) => c.bendpoints.map((p) => p.y))];
+  /** Every point a connection places: its bendpoints, its ends and its name's box. */
+  const placed = (c: ExchangeConnection): Point[] => [
+    ...c.bendpoints,
+    ...(c.sourceAttachment ? [c.sourceAttachment] : []),
+    ...(c.targetAttachment ? [c.targetAttachment] : []),
+    ...(c.labelPosition ? [c.labelPosition] : []),
+  ];
+  const xs = [...view.nodes.map((n) => n.x), ...view.connections.flatMap((c) => placed(c).map((p) => p.x))];
+  const ys = [...view.nodes.map((n) => n.y), ...view.connections.flatMap((c) => placed(c).map((p) => p.y))];
   const dx = Math.max(0, -Math.min(0, ...xs));
   const dy = Math.max(0, -Math.min(0, ...ys));
   if (dx === 0 && dy === 0) return;
+  const moved = <P extends Point>(p: P): P => ({ ...p, x: p.x + dx, y: p.y + dy });
   for (const node of view.nodes) Object.assign(node, { x: node.x + dx, y: node.y + dy });
-  for (const connection of view.connections) connection.bendpoints = connection.bendpoints.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+  for (const connection of view.connections) {
+    connection.bendpoints = connection.bendpoints.map(moved);
+    if (connection.sourceAttachment) connection.sourceAttachment = moved(connection.sourceAttachment);
+    if (connection.targetAttachment) connection.targetAttachment = moved(connection.targetAttachment);
+    if (connection.labelPosition) connection.labelPosition = moved(connection.labelPosition);
+  }
 }
 
 /**
@@ -772,9 +832,10 @@ function colourAttributes(colour: string | undefined): Attributes | undefined {
 /**
  * An exchange model as the text of an ArchiMate Model Exchange File (3.x), in the order the format's schema gives
  * (AX-13): the model's names, documentation and properties, its elements, relationships, folders, property definitions
- * and views.
+ * and views. A model of the ArchiMate 4 draft (`ExchangeModel.version`) in its namespace, with what it adds (AX4-13).
  */
 export function writeArchiMateExchange(model: ExchangeModel): string {
+  const version = model.version === ARCHIMATE4_EXCHANGE.id ? ARCHIMATE4_EXCHANGE : ARCHIMATE3_EXCHANGE;
   const xml = new XmlWriter();
   const texts = (name: string, all: readonly LangText[] | undefined, first?: string, lang?: string, always = false) => {
     const list = all?.length ? all : first ? [{ value: first, ...(lang ? { lang } : {}) }] : always ? [{ value: '' }] : [];
@@ -788,12 +849,18 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
       }
     });
   };
-  const style = (look: Appearance | undefined) => {
+  /**
+   * A node's or a line's `<style>`. Its text's alignment and position, when its look sets either, as the ArchiMate 4
+   * draft's `<labelAlignment>` (AX4-8), which wants both: the one not set as la-gram draws it — an element's name
+   * `center` and `middle`, a group's and a note's text `left` and `top`.
+   */
+  const style = (look: Appearance | undefined, kind?: string) => {
     if (!look) return;
     const line = colourAttributes(look.lineColor);
     const fill = colourAttributes(look.fillColor);
     const font = look.fontName || look.fontSize || look.fontStyle || look.fontColor;
-    if (!line && !fill && !font && !look.lineWidth) return;
+    const aligned = version.additions && (look.textAlignment || look.textPosition);
+    if (!line && !fill && !font && !look.lineWidth && !aligned) return;
     xml.element('style', { lineWidth: look.lineWidth ? Math.max(1, Math.round(look.lineWidth)) : undefined }, () => {
       if (line) xml.element('lineColor', line);
       if (fill) xml.element('fillColor', fill);
@@ -807,15 +874,22 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
           },
         );
       }
+      if (aligned) {
+        const figure = kind === 'Container' || kind === 'Label';
+        xml.element('labelAlignment', {
+          horizontal: look.textAlignment ?? (figure ? 'left' : 'center'),
+          vertical: look.textPosition ?? (figure ? 'top' : 'middle'),
+        });
+      }
     });
   };
 
   xml.element(
     'model',
     {
-      xmlns: EXCHANGE_XMLNS,
+      xmlns: version.xmlns,
       'xmlns:xsi': XSI_NS,
-      'xsi:schemaLocation': `${EXCHANGE_XMLNS} ${SCHEMA_LOCATION}`,
+      'xsi:schemaLocation': version.schemaLocation ? `${version.xmlns} ${version.schemaLocation}` : undefined,
       identifier: model.identifier ?? 'id-model',
     },
     () => {
@@ -845,6 +919,9 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
                 'xsi:type': r.type,
                 accessType: r.accessType,
                 isDirected: r.isDirected ? 'true' : undefined,
+                sourceMultiplicity: r.sourceMultiplicity,
+                targetMultiplicity: r.targetMultiplicity,
+                modifier: r.modifier,
               },
               () => {
                 texts('name', r.names, r.name, r.lang);
@@ -889,10 +966,10 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
                 const node = (n: ExchangeNode): void => {
                   xml.element(
                     'node',
-                    { identifier: n.id, elementRef: n.elementRef, 'xsi:type': n.kind, x: n.x, y: n.y, w: n.w, h: n.h },
+                    { identifier: n.id, elementRef: n.elementRef, 'xsi:type': n.kind, notation: n.notation, x: n.x, y: n.y, w: n.w, h: n.h },
                     () => {
                       if (n.label !== undefined && n.kind !== 'Element') xml.text('label', {}, n.label);
-                      style(n.style);
+                      style(n.style, n.kind);
                       if (n.viewRef) xml.element('viewRef', { ref: n.viewRef });
                       for (const child of inside.get(n.id) ?? []) node(child);
                     },
@@ -912,7 +989,11 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
                     () => {
                       if (c.label && !c.relationshipRef) xml.text('label', {}, c.label);
                       style(c.style);
+                      const at = c.labelPosition;
+                      if (at) xml.element('labelPosition', { x: at.x, y: at.y, w: at.w, h: at.h });
+                      if (c.sourceAttachment) xml.element('sourceAttachment', { x: c.sourceAttachment.x, y: c.sourceAttachment.y });
                       for (const p of c.bendpoints) xml.element('bendpoint', { x: p.x, y: p.y });
+                      if (c.targetAttachment) xml.element('targetAttachment', { x: c.targetAttachment.x, y: c.targetAttachment.y });
                     },
                   );
                 }
@@ -954,5 +1035,6 @@ export function exportMessage(report: ExportReport, fileName: string): string {
   if (l.shapes) parts.push(`${count(l.shapes, 'shape')}, which the format does not draw`);
   if (l.views) parts.push(`${count(l.views, 'view')} that ${l.views === 1 ? 'is not a diagram' : 'are not diagrams'}`);
   if (l.viewpoints) parts.push(`the viewpoint of ${count(l.viewpoints, 'view')}, which the format does not name`);
+  if (l.multiplicities) parts.push(`${count(l.multiplicities, 'multiplicity', 'multiplicities')} the format cannot hold`);
   return parts.length > 0 ? `${said} Left out: ${parts.join('; ')}.` : said;
 }

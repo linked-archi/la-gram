@@ -128,6 +128,28 @@ async function bootstrap(): Promise<void> {
     },
   });
   ui.propertyPanel.suggestions = modules.enabled('suggestions');
+  // The ArchiMate 4 draft's exchange format as a module (AX4-2), off unless switched on: a test feature that follows the
+  // draft as it changes. Its code is the import's and the export's own, so there is nothing to load; switched, the
+  // File menu's *Export ArchiMate exchange…* says at once whether the open model can be exported.
+  const showExportProblem = (): void => {
+    ui.appToolbar.archimateExportProblem = app.archimateExportProblem() ?? '';
+  };
+  modules.register({
+    id: 'archimate4-exchange',
+    label: 'ArchiMate 4 exchange (draft)',
+    defaultOn: false,
+    detail: 'import and export ArchiMate 4 models in the draft ArchiMate 4 exchange format: a test feature, which follows the draft as it changes',
+    start: async () => {
+      app.setArchimate4Exchange(true);
+      showExportProblem();
+      return {
+        stop: () => {
+          app.setArchimate4Exchange(false);
+          showExportProblem();
+        },
+      };
+    },
+  });
   // Validation as a module (Req 6.16), on unless switched off: off, the model is not validated, and the memory and the
   // time that takes on a large model are spared. Its code is the app's own: it started with the app (above) unless the
   // user had it off, and stops here if the deployment has it off.

@@ -1186,6 +1186,26 @@ fixtures, exports and imports them, and compares the triples, the structures and
 validate against the Open Group's 3.1 schema, checked by hand (`xmllint --schema`), the schema not being in the
 repository.
 
+**The draft ArchiMate 4 exchange format** (`src/import-export/exchange-versions.ts`, Req 13.19–13.21; key design
+decision 95; `.agents/tasks/archimate4-exchange/`). A test feature, off by default. The import and the export are the
+3.x ones, each given an `ExchangeVersion`: the namespace, the schema location (none for the draft), the ontology,
+metamodel and viewpoints mapped to, the element types in the format's order, the types the ontology spells
+differently (3.x's junctions) and `additions`, whether the version holds what the draft adds.
+`parseArchiMateExchange` takes the version from the root's namespace (`exchangeVersionOfNamespace`) and sets
+`ExchangeModel.version`; `applyExchangeModel` maps the types into that version's ontology and its viewpoints, and
+`readExchangeModel` is given the version of the model's metamodel (`exchangeVersionOfMetamodels`). With `additions`,
+the parser reads a relationship's multiplicities and an influence's `modifier`, an element node's `notation`, a style's
+`<labelAlignment>`, a connection's `<labelPosition>` and its attachments, and counts the profiles assigned;
+`applyExchangeModel` writes them as the ArchiMate 4 ontology's `sourceMultiplicity`, `targetMultiplicity` and
+`influenceStrength`, the look's `renderingMode`, `textAlignment` and `textPosition`, the line's label box
+(`setLinkLabel`), and the route's ends (`routeWithEnds`, given ends winning over those worked out). The export reads
+them back — the multiplicities through the kernel's `multiplicityOf`, those of no form the format takes counted in
+`leftOut.multiplicities` — and writes each in the place the draft's order gives. *App* gates it
+(`setArchimate4Exchange`, from the module's start and stop): `importArchiMate` refuses a draft file and
+`archimateExportProblem` greys out an ArchiMate 4 model's export while it is off. *archimate4-exchange.test* reads
+`fixtures/archimate4-roundtrip.xml` — made up, one element of each type — and its export; *exchange-archimate4.test*
+the gate.
+
 The model tree reads the model once after the events of one task (opening a
 model fires several), in one pass for each concept's types, names and ends;
 another active view only re-marks the tree it has (Task 22). What it reads is
@@ -5079,6 +5099,20 @@ dialog; the modules' section).
     line with a validation finding, and another line of a relationship selected (93), named a `path` the renderer
     does not draw — a line is a `polyline`, `.la-connection` — so neither showed; they name it now. Decision taken
     on 2026-12-07, as the maintainer asked.
+
+95. **The draft ArchiMate 4 exchange format is a version of the 3.x import and export, behind a module that is off**
+    (Req 13.19–13.21; `.agents/tasks/archimate4-exchange/`; 2026-12-09). The draft is work in progress and changes;
+    it keeps the 3.x format's structure and adds to it. So one import and one export serve both, and what differs is
+    data in one table (`exchange-versions.ts`), which a new draft changes without touching the code that reads and
+    writes; every 3.x caller and file works as before, 3.x being the default. The draft's additions are read only
+    from a file in its namespace, so a 3.x file reads as it did, though 3.1 has a connection's attachments and an
+    influence's `modifier` too. A test feature is a module (Req 19.2), off by default, as a file written to a draft
+    may not be read by the format once published; the messages say how to switch it on. The draft's file is written
+    without a schema location, the draft's schemas having no fixed published place. Profiles and type definitions
+    are not imported, only counted: how a concept's profile is held in RDF is core's to decide. Set aside: a second
+    import and export for ArchiMate 4, which would double what the 3.x work tested (line ends, folders, identifiers,
+    read back); and exporting an ArchiMate 4 model into the 3.x format, a one-way mapping still recorded under
+    *Queued next*. Decision taken on 2026-12-09, as the maintainer asked.
 
 ## Running
 

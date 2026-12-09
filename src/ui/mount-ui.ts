@@ -4578,6 +4578,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           if (result.unrecognizedTypes.length > 0) {
             report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
           }
+          // The ArchiMate 4 draft's profiles and specializations, not imported yet (AX4-12).
+          if (result.profileCount > 0) {
+            const n = result.profileCount;
+            report(`Skipped ${n} ${n === 1 ? 'profile' : 'profiles'} assigned to concepts: profiles and specializations are not imported yet.`, 'warning');
+          }
           return;
         }
         case 'export-archimate': {

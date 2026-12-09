@@ -93,9 +93,20 @@ export function lineEnds(source: Box | undefined, target: Box | undefined, bends
   return { start: endOnBounds(source, reference), end: endOnBounds(target, reference) };
 }
 
-/** A connection's route to store: its ends, where it has them, around its bends; `undefined` for none. */
-export function routeWithEnds(source: Box | undefined, target: Box | undefined, bends: readonly Point[]): Point[] | undefined {
-  const { start, end } = lineEnds(source, target, bends);
+/**
+ * A connection's route to store: its ends, where it has them, around its bends; `undefined` for none. An end the file
+ * gives — the ArchiMate 4 draft's `sourceAttachment` and `targetAttachment` (AX4-10) — is that end, as given; another
+ * is worked out as {@link lineEnds} works it out.
+ */
+export function routeWithEnds(
+  source: Box | undefined,
+  target: Box | undefined,
+  bends: readonly Point[],
+  given: LineEnds = {},
+): Point[] | undefined {
+  const worked = lineEnds(source, target, bends);
+  const start = given.start ?? worked.start;
+  const end = given.end ?? worked.end;
   const route = [...(start ? [start] : []), ...bends.map(({ x, y }) => ({ x, y })), ...(end ? [end] : [])];
   return route.length > 0 ? route : undefined;
 }
