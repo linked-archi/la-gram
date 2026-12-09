@@ -128,11 +128,10 @@ async function bootstrap(): Promise<void> {
     },
   });
   ui.propertyPanel.suggestions = modules.enabled('suggestions');
-  // The ArchiMate 4 draft's exchange format as a module (AX4-2), off unless switched on: a test feature that follows the
-  // draft as it changes. Not offered unless the deployment names it or the address asks for it
-  // (`?archimate4-exchange=on`), so that a public deployment shows nothing of the draft. Its code is the import's and
-  // the export's own, so there is nothing to load; switched, the File menu's *Export ArchiMate exchange…* says at once
-  // whether the open model can be exported.
+  // The ArchiMate 4 draft's exchange format as a module (AX4-2), listed in File › Settings… and off unless switched on: a
+  // test feature that follows the draft as it changes. Its code is the import's and the export's own, so there is
+  // nothing to load; switched, the File menu's *Export ArchiMate exchange…* says at once whether the open model can be
+  // exported. A deployment that makes it unavailable shows nothing of the draft.
   const showExportProblem = (): void => {
     ui.appToolbar.archimateExportProblem = app.archimateExportProblem() ?? '';
   };
@@ -140,7 +139,6 @@ async function bootstrap(): Promise<void> {
     id: 'archimate4-exchange',
     label: 'ArchiMate 4 exchange (draft)',
     defaultOn: false,
-    offered: false,
     detail: 'import and export ArchiMate 4 models in the draft ArchiMate 4 exchange format: a test feature, which follows the draft as it changes',
     start: async () => {
       app.setArchimate4Exchange(true);

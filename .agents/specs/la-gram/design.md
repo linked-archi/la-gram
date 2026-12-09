@@ -1165,9 +1165,12 @@ lacks; *exchange-folders.test* opens both in the app and compares the model tree
 73; `.agents/tasks/archimate-exchange/`, part 3). The import's mirror, in the same two steps, through the same
 `ExchangeModel`: `readExchangeModel(store, model, { views })` reads the model, `writeArchiMateExchange(model)` writes
 the text, with no DOM, so it runs alike in the browser, the desktop app and Vitest. The concepts are what is
-`arch:inModel` the model, each by the ArchiMate 3.2 class it has — the format's type, its kinds of access and the
-directed association by attributes — and its names, definitions and custom properties (`customPropertiesOf`); a
-relationship is written once both its ends are, in passes, for those that end on relationships. The diagrams come
+`arch:inModel` the model, each by the ArchiMate 3.2 class it has or is under — the format's type, its kinds of access
+and the directed association by attributes — and its names, definitions and custom properties (`customPropertiesOf`);
+a relationship is written once both its ends are, in passes, for those that end on relationships. Of a concept's
+classes and their superclasses (the kernel's `typeClosure`, over every graph), `exchangeClassOf` takes the most
+specific the format has a type for, and gives the concept's classes under it, its specializations, which are counted
+(key design decision 97). The diagrams come
 from the view manager — `getNodes` and `getLinks`, as the canvas reads them — each node nested in the nearest node
 written around it; a line's bendpoints are its route less the points on or within 3 units of its ends' bounds, or on
 the route of the line it ends on. The folders are `readFolders`', each listing what it holds by `schema:position`.
@@ -1203,12 +1206,10 @@ those worked out). The export reads them back — the multiplicities through the
 form the format takes, and every one in 3.x, counted in `leftOut.multiplicities` — and writes each in the place the
 format's order gives; a route's ends are written where its bends do not give them (`withoutWorkedOutEnds`, key design
 decision 96). *App* gates it: `setArchimate4Exchange` from the module's start and stop, `setArchimate4ExchangeOffered`
-once the modules are registered; `importArchiMate` refuses a draft file and `archimateExportProblem` greys out an
-ArchiMate 4 model's export while it is off, naming the module only where it is offered. The module is registered
-`offered: false` (`modules.ts`): listed only where the deployment names it, the address asks for it
-(`?archimate4-exchange=on`, kept as the user's choice) or a choice is kept on this machine. *archimate4-exchange.test*
-reads `fixtures/archimate4-roundtrip.xml` — made up, one element of each type — and its export; *exchange-archimate4.test*
-the gate; *modules.test* a module offered only where asked for.
+once the modules are registered — false where the deployment makes the module unavailable; `importArchiMate` refuses a
+draft file and `archimateExportProblem` greys out an ArchiMate 4 model's export while it is off, naming the module only
+where it is offered. *archimate4-exchange.test* reads `fixtures/archimate4-roundtrip.xml` — made up, one element of each
+type — and its export; *exchange-archimate4.test* the gate.
 
 The model tree reads the model once after the events of one task (opening a
 model fires several), in one pass for each concept's types, names and ends;
@@ -5110,17 +5111,17 @@ dialog; the modules' section).
     data in one table (`exchange-versions.ts`), which a new draft changes without touching the code that reads and
     writes; every 3.x caller and file works as before, 3.x being the default. What only the draft has is read only
     from a file in its namespace; what 3.1 has too — a connection's attachments, an influence's `modifier` — from
-    either (Req 13.22). A test feature is a module (Req 19.2), off by default, as a file written to a draft may not be
-    read by the format once published; and offered only where a deployment, the address or an earlier choice asks for
-    it, so that a public deployment shows nothing of a draft that is not public — not offered, an ArchiMate 4 model
-    is one of another metamodel, and a draft file a version not read; offered, the messages say how to switch it on.
+    either (Req 13.22). A test feature is a module (Req 19.2), listed and off by default, as a file written to a draft
+    may not be read by the format once published; the messages say how to switch it on — but where the deployment
+    makes it unavailable, where an ArchiMate 4 model is one of another metamodel and a draft file a version not read.
     The draft's file is written
     without a schema location, the draft's schemas having no fixed published place. Profiles and type definitions
     are not imported, only counted: how a concept's profile is held in RDF is core's to decide. Set aside: a second
     import and export for ArchiMate 4, which would double what the 3.x work tested (line ends, folders, identifiers,
     read back); and exporting an ArchiMate 4 model into the 3.x format, a one-way mapping still recorded under
-    *Queued next*. Decision taken on 2026-12-09, as the maintainer asked; the module hidden unless asked for, and
-    3.1's attachments and `modifier` read from 3.x files, confirmed the same day.
+    *Queued next*. Decision taken on 2026-12-09, as the maintainer asked; 3.1's attachments and `modifier` read from
+    3.x files, confirmed the same day. The module was hidden unless asked for (`?archimate4-exchange=on`) for part of
+    that day, then listed again, off, as the maintainer asked.
 
 96. **A line's end is exported where its bends do not give it** (Req 13.22; `.agents/tasks/archimate-exchange/`,
     AX-22; 2026-12-09). Once the import reads a connection's attachments, a route's ends must be written for a file
@@ -5134,6 +5135,23 @@ dialog; the modules' section).
     for the ArchiMate 4 draft (AX4-10). Set aside: an attachment on every line, faithful for any reader but larger
     and unlike the original; none at all, which would lose a file's given ends on the way back. Decision taken on
     2026-12-09.
+
+97. **A concept of a class under one of the format's types is written as the most specific of them, its
+    specialization counted** (Req 13.13, 13.16, 13.21; `.agents/tasks/archimate4-exchange/profiles.md`, gap X1;
+    2026-12-09). An ArchiMate specialization is a subclass of its type (meta's AM-DD-2), declared in a custom
+    metamodel's document or in the model's own graph. The export read only a concept's own classes, so a concept of
+    `ex:Microservice`, under Application Component, was left out with its relationships, placements and lines, and
+    one typed with both lost its specialization without a word. Now `exchangeClassOf` walks the kernel's
+    `typeClosure`, which reads `rdfs:subClassOf` in every graph, so both places are found alike. The most specific
+    candidate is taken, not the first: ArchiMate's own classes are under each other — 3.2's Contract under Business
+    Object, ArchiMate 4's Composition under Aggregation, the kinds of access under Access — and a class under Contract
+    is a Contract. Of two candidates neither under the other, the format's order decides. The specialization is
+    counted once for each concept written (*Left out: the specialization of 1 element, written as its ArchiMate
+    type.*), a relationship left out for its ends counted as that alone. 3.x has no place for one; the draft's
+    profiles are written only with their import, so that a file reads back the same (Req 13.21), and until then the
+    draft counts it too. Set aside: leaving such a concept out, as before, which loses more than its specialization;
+    writing the draft's profile now, which the import would not read back. Decision taken on 2026-12-09, the
+    maintainer having asked for this fix first.
 
 ## Running
 

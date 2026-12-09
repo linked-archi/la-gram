@@ -5454,13 +5454,13 @@ describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
     const bar = page.locator('app-toolbar');
     const file = () => bar.locator('button[data-menu="file"]').click();
 
-    // The ArchiMate 4.0 model it starts with: greyed out, saying why — the draft ArchiMate 4 exchange format's module
-    // not offered, nothing of the draft (Req 13.12, 13.19; AX4-2).
+    // The ArchiMate 4.0 model it starts with: greyed out, saying how to switch on the draft ArchiMate 4 exchange
+    // format's module, off by default (Req 13.12, 13.19; AX4-2).
     await file();
     const entry = bar.locator('button[data-command="export-archimate"]');
     expect([await entry.isDisabled(), await entry.getAttribute('title')]).toEqual([
       true,
-      'Only an ArchiMate 3.2 model can be exported in the exchange format.',
+      'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.',
     ]);
     await page.keyboard.press('Escape');
 

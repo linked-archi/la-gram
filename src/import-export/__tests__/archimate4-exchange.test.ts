@@ -321,6 +321,37 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
     );
   });
 
+  it('writes a concept of a class under one of ArchiMate 4’s as that type, its specialization counted (gap X1)', () => {
+    const EX = 'https://example.org/la/custom/';
+    const SUBCLASS_OF = NAMESPACES.rdfs + 'subClassOf';
+    // In the model's graph. ArchiMate 4's Composition is under its Aggregation: a class under Composition is a Composition.
+    store.addQuads([
+      DataFactory.quad(nn(`${EX}Microservice`), nn(SUBCLASS_OF), nn(`${AM4}ApplicationComponent`)),
+      DataFactory.quad(nn(`${EX}Containment`), nn(SUBCLASS_OF), nn(`${AM4}Composition`)),
+    ] as never);
+    const elements = new OxigraphElementManager(store);
+    const tracking = elements.createElement(`${EX}Microservice`, MODEL, { iri: `${NS}element/tracking`, label: 'Tracking' }).value;
+    const labels = elements.createElement(`${AM4}ApplicationComponent`, MODEL, { iri: `${NS}element/labels`, label: 'Labels' }).value;
+    new OxigraphRelationshipManager(store).createQualifiedRelationship!({
+      typeIri: `${EX}Containment`,
+      sourceIri: tracking,
+      targetIri: labels,
+      modelIri: MODEL,
+      iri: `${NS}relationship/holds`,
+    });
+    const { model, report } = exportModel();
+    expect(model.elements.map((e) => [e.id, e.type])).toEqual([
+      ['labels', 'ApplicationComponent'],
+      ['tracking', 'ApplicationComponent'],
+    ]);
+    expect(model.relationships.map((r) => [r.id, r.type, r.source, r.target])).toEqual([['holds', 'Composition', 'tracking', 'labels']]);
+    expect([report.leftOut.specializedElements, report.leftOut.specializedRelationships]).toEqual([1, 1]);
+    expect(exportMessage(report, 'parcels.xml')).toBe(
+      'Exported 2 elements, 1 relationship and 0 views to parcels.xml. Left out: the specializations of 1 element and 1 relationship, ' +
+        'written as their ArchiMate types.',
+    );
+  });
+
   it('writes only what 3.1 has of it for a 3.x export of the same file: an influence’s strength (AX-21)', () => {
     importXml(DRAFT.replace(EXCHANGE4_XMLNS, EXCHANGE3_XMLNS));
     const xml = writeArchiMateExchange(readExchangeModel(store, MODEL, { views: views() }).model);

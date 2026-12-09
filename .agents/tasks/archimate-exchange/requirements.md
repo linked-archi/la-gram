@@ -114,7 +114,9 @@ theirs first.
 
 **AX-16. Left out, and said.** What the format cannot hold is left out and counted in the message: concepts of
 types ArchiMate 3.2 does not have, the relationships that end on them, and lines or placements that need them;
-shapes; catalog and matrix views; a viewpoint ArchiMate 3.2 does not have. Other parts of a look are not written
+shapes; catalog and matrix views; a viewpoint ArchiMate 3.2 does not have; a concept's specialization, the concept
+written as the most specific ArchiMate 3.2 type above its class (since 2026-12-09:
+`.agents/tasks/archimate4-exchange/profiles.md`, gap X1). Other parts of a look are not written
 (a gradient, text alignment, a picture, a moved relationship name, a look per presentation). A view drawn left of or
 above its origin is moved, whole: the schema's coordinates are not negative.
 

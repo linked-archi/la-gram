@@ -189,13 +189,10 @@ export interface SavedModel {
 export const ARCHIMATE_EXPORT_ONLY = 'Only an ArchiMate 3.2 model can be exported in the exchange format.';
 /** Why it is greyed out with the ArchiMate 4 exchange (draft) module on (AX4-2). */
 export const ARCHIMATE_EXPORT_ONLY_3_OR_4 = 'Only an ArchiMate 3.2 or ArchiMate 4 model can be exported in the exchange format.';
-/**
- * Why an ArchiMate 4 model is not exported, or an ArchiMate 4 file not imported, with the module offered and off
- * (AX4-2).
- */
+/** Why an ArchiMate 4 model is not exported, or an ArchiMate 4 file not imported, with the module off (AX4-2). */
 export const ARCHIMATE4_EXCHANGE_OFF =
   'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.';
-/** Why a file in the ArchiMate 4 draft's namespace is not imported where its module is not offered (AX4-2). */
+/** Why a file in the ArchiMate 4 draft's namespace is not imported where the deployment makes its module unavailable (AX4-2). */
 export const EXCHANGE_VERSION_NOT_READ = 'This version of the ArchiMate exchange format cannot be imported.';
 
 /** What opening a model did. */
@@ -324,8 +321,8 @@ export class App {
   private validatedAnyway: string | null = null;
   /** The ArchiMate 4 draft's exchange format, a test feature (AX4-2): off until its module starts. */
   private archimate4Exchange = false;
-  /** Whether its module is offered here (AX4-2): not unless the deployment or the address asks for it. */
-  private archimate4ExchangeOffered = false;
+  /** Whether its module is offered here (AX4-2): listed in File › Settings…, unless the deployment makes it unavailable. */
+  private archimate4ExchangeOffered = true;
   /** The open model's size and the limit it is past, while validation is held for it (Req 6.17). */
   private heldForSize: { triples: number; limit: number } | null = null;
   /** What `validation-switched` last said, so that it says a change once. */
@@ -349,8 +346,8 @@ export class App {
   }
 
   /**
-   * Whether the ArchiMate 4 draft's module is offered — in *File › Settings… › Modules* — here (AX4-2): only then do the
-   * messages name it, so that nothing a public deployment shows speaks of the draft.
+   * Whether the ArchiMate 4 draft's module is offered — in *File › Settings… › Modules* — here (AX4-2): it is, unless the
+   * deployment makes it unavailable; only then do the messages name it.
    */
   setArchimate4ExchangeOffered(offered: boolean): void {
     this.archimate4ExchangeOffered = offered;
@@ -939,7 +936,7 @@ export class App {
   archimateExportProblem(): string | undefined {
     const version = this.exchangeVersion();
     if (version && (!version.experimental || this.archimate4Exchange)) return undefined;
-    // The module not offered, an ArchiMate 4 model is a model of another metamodel, as it was before the draft.
+    // The module unavailable, an ArchiMate 4 model is a model of another metamodel, as it was before the draft.
     if (version && this.archimate4ExchangeOffered) return ARCHIMATE4_EXCHANGE_OFF;
     return this.archimate4Exchange ? ARCHIMATE_EXPORT_ONLY_3_OR_4 : ARCHIMATE_EXPORT_ONLY;
   }

@@ -83,8 +83,9 @@ The checklists record work by phase. `(Req n.m)` points to
 - [x] An exchange file's line ends, placed where the file's author drew them and stored with the route, the converter's routes for the same file; an end on the bounding box drawn on the outline (Req 13.8–13.9, DD-63; `.agents/tasks/archimate-exchange/`, part 1) — *line-ends.test, archimate-importer.test, connection-docking.test, workbench.spec*
 - [x] The draft ArchiMate 4 exchange format, a test feature: the module *ArchiMate 4 exchange (draft)*, off by default; a draft file imported as an ArchiMate 4 model and an ArchiMate 4 model exported in the draft format by the 3.x import and export, given a version (`exchange-versions.ts`); off, the import refused and the export greyed out, saying how to switch it on (Req 13.12, 13.19, key design decision 95; `.agents/tasks/archimate4-exchange/`) — *exchange-archimate4.test, archimate4-exchange.test, workbench.test, workbench.spec*
 - [x] What the draft adds, read from a draft file only and written back: multiplicities, an influence's strength, box or icon, text alignment, where a relationship's name was moved to, a line's ends; ArchiMate 4's types and viewpoints; profiles counted, not imported; read back as the same triples and exported again as the same file (Req 13.20–13.21) — *archimate4-exchange.test*
-- [x] *ArchiMate 4 exchange (draft)* offered only where asked for — the deployment naming it, `?archimate4-exchange=on` (kept as a choice), a choice kept on this machine; not offered, nothing of the draft is shown: an ArchiMate 4 model's export greyed out as another metamodel's, a draft file *This version of the ArchiMate exchange format cannot be imported.* (Req 13.12, 13.19, key design decision 95) — *modules.test, exchange-archimate4.test, workbench.test, workbench.spec*
+- [x] *ArchiMate 4 exchange (draft)* made unavailable by the deployment: nothing of the draft shown — an ArchiMate 4 model's export greyed out as another metamodel's, a draft file *This version of the ArchiMate exchange format cannot be imported.* (Req 13.12, 13.19, key design decision 95) — *exchange-archimate4.test*
 - [x] An influence's strength and a line's given ends from a 3.x file: `modifier` as `am:influenceStrength`, as the converter writes it; `sourceAttachment` and `targetAttachment` as the route's ends; written back, an end only where its bends do not give it, so an imported file exports as before (Req 13.22, key design decision 96; `.agents/tasks/archimate-exchange/`, AX-21, AX-22) — *archimate-exchange-roundtrip.test, archimate4-exchange.test*
+- [x] A concept of a class under one of the format's types — a specialization, a custom metamodel's or the model's own — exported as the most specific of those types, with its relationships, placements and lines; its specialization left out and counted, in the draft too until profiles are written (Req 13.13, 13.16, 13.21, key design decision 97; `.agents/tasks/archimate4-exchange/profiles.md`, gap X1; 2026-12-09) — *archimate-exporter.test, archimate4-exchange.test*
 - [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property across the model, as a choice beside its name shown when others have it: *Only here* or *Across the model (n)* (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
@@ -638,12 +639,23 @@ Agreed order; relationship visuals come first.
   exported in the draft ArchiMate 4 exchange format (2026-12-09, Req 13.19–13.21, key design decision 95); this
   item is the 3.x format's, for a tool that reads no other. `.agents/tasks/archimate-exchange/`, *Later*.
 - [ ] **The draft ArchiMate 4 exchange: profiles, the converter, multiplicity labels** — recorded (2026-12-09), not
-  started (`.agents/tasks/archimate4-exchange/`, *Remaining*): a concept's profiles and the draft's type definitions,
-  once core says how a profile is held in RDF — the next to work on, proposed in
-  `.agents/tasks/archimate4-exchange/profiles.md`, awaiting decision; `archimate2linkedarchi` reading a draft file as
+  started (`.agents/tasks/archimate4-exchange/`, *Remaining*): a concept's profiles and the draft's type definitions —
+  the next to work on, decided on 2026-12-09 (`.agents/tasks/archimate4-exchange/profiles.md`, *Decisions*: a
+  specialization a subclass of its type, as meta's AM-DD-2 has it; a profile a mixin class the concept is also typed
+  with; a model's own profiles in its own graph; a descriptor based on its parent's), after meta's `arch-vis:basedOn`
+  for descriptors and the kernel's reading of a model's own profiles; `archimate2linkedarchi` reading a draft file as
   the import does, later (decided on 2026-12-09); a connection's `sourceMultiplicityLabel` and
   `targetMultiplicityLabel`, once la-gram draws a relationship's multiplicities. Each new version of the draft:
   `exchange-versions.ts`, the fixture, a check by hand.
+- [x] **A concept of a subclass exported as its ArchiMate type** — recorded (2026-12-09), done (2026-12-09): see the
+  change log. The type is the most specific of the version's types above the concept's classes; the specialization
+  is left out and counted, in the draft too until its profiles are imported and exported
+  (`.agents/tasks/archimate4-exchange/profiles.md`, gap X1).
+- [ ] **The exchange export for a model of a custom metamodel built on ArchiMate** — recorded (2026-12-09), not
+  started; from reading the code, not tried: *Export ArchiMate exchange…* is offered by the metamodels the model says
+  it conforms to (`exchangeVersionOfMetamodels`), so a model that conforms only to a custom metamodel importing
+  ArchiMate 3.2 or 4 (meta's AM-DD-2) would be greyed out as another metamodel's, though its concepts are now written
+  as their ArchiMate types (key design decision 97). The version could be found through the metamodels' imports too.
 - [ ] **The converter reads what the import now reads** — recorded (2026-12-01), not started, in the converters:
   `archimate2linkedarchi` keeps a concept's last `<name>` (the import: the first in each language, each in its
   language) and does not read the model's `<documentation>` and properties, a `Line`'s `<label>`, or a connection's
@@ -811,17 +823,68 @@ Agreed order; relationship visuals come first.
     memory until reload after a later one stands for it, though it is no longer kept. Re-uploading files added
     without a manifest replaces each document's graph, but an ontology dropped from the new upload stays loaded
     until reload.
-24. **The draft ArchiMate 4 exchange format** (Req 13.19–13.21), a test feature, off by default and offered only
-    where asked for (`?archimate4-exchange=on`, a deployment naming it), which follows the draft as it changes: a file
-    written to one draft may not be read once the format is published. Profiles and type definitions are not
-    imported, only counted; a connection's multiplicity labels are neither read nor written. The documentation site
-    does not describe it, as a public deployment does not offer it.
+24. **The draft ArchiMate 4 exchange format** (Req 13.19–13.21), a test feature, listed in *Settings* and off by
+    default, which follows the draft as it changes: a file written to one draft may not be read once the format is
+    published. Profiles and type definitions are not imported, only counted; a connection's multiplicity labels are
+    neither read nor written. The documentation site lists the module, its switch and its messages, not the draft
+    format itself.
 25. **A line's given ends** (Req 13.22): the converter does not read a connection's attachments yet, so a file that
     gives ends where its bends would give others, imported and converted, differs there (Queued next).
+26. **A concept's specialization in the exchange export** (Req 13.13, 13.16, 13.21): the concept is written as its
+    ArchiMate type and the specialization left out, counted — in 3.x, which has no place for one, and in the draft
+    until its profiles are imported and exported (Queued next). A class a concept is also typed with that is not
+    under its type, such as a profile that is no specialization, is left out without being counted.
 
 ---
 
 ## Change log
+
+### 2026-12-09 — A concept of a specialization exported as its ArchiMate type
+
+- **A concept of a class under one of the format's types** (Req 13.13, 13.16, 13.21; key design decision 97;
+  `.agents/tasks/archimate4-exchange/profiles.md`, gap X1): the export read only a concept's own classes, so a
+  concept of a subclass of an ArchiMate type, a custom metamodel's or the model's own (`ex:Microservice`, under
+  Application Component), was left out of the file with its relationships, placements and lines, in 3.x and in the
+  draft alike; one typed with both lost its specialization without a word. Now its type is the most specific of the
+  format's types above its classes, read in every graph: a class under Contract is a Contract, not a Business
+  Object; under ArchiMate 4's Composition, a Composition, not an Aggregation. The specialization is left out and
+  counted for each concept written — *Left out: the specializations of 2 elements, written as their ArchiMate
+  types.* — in the draft too, until its profiles are imported and exported together.
+  *archimate-exporter.test, archimate4-exchange.test*
+- Typecheck and the unit tests pass; the app and the documentation build. The browser suite was not run: nothing
+  drawn or clicked changed.
+
+### 2026-12-09 — The draft's module in the documentation; how profiles are held, decided
+
+- **The module in the documentation** (Req 13.19): the Modules tab lists *ArchiMate 4 exchange (draft)*, off by
+  default, what it does and what la-gram says with it off (`docs-site/guide/settings.md`); its id,
+  `archimate4-exchange`, is with the others in `reference/configuration.md` (what `unavailable` shows) and
+  `reference/url-parameters.md`; *Import ArchiMate exchange…* and *Export ArchiMate exchange…* say what each does
+  with it on and off, and the export's message for an ArchiMate 4 model, which the module changed
+  (`guide/files.md`). The draft format itself is not described. Decision confirmed on 2026-12-09.
+- **Profiles and specializations, decided** (`.agents/tasks/archimate4-exchange/profiles.md`, *Decisions*): a
+  specialization is a subclass of its type (meta's AM-DD-2); a profile that is not one is a mixin class the concept
+  is also typed with, the types it may be assigned to a shape; a model's own profiles are in the model's own graph,
+  unless a custom metamodel the model conforms to declares them; a specialization's descriptor is based on its
+  parent's (`arch-vis:basedOn` widened to descriptors, in meta). In the draft's XML a specialization is a profile,
+  `specialization="true"`. Nothing built yet: meta, then the kernel, then la-gram. Recorded beside it: a concept of a
+  subclass is left out of the exchange export today (Queued next; known limitation 26).
+- The documentation builds.
+
+### 2026-12-09 — The draft's module listed again, off
+
+- **Listed in *Settings*, off by default** (Req 13.19; key design decision 95), as the maintainer asked: the module
+  is offered everywhere again, unticked, and the messages say how to switch it on. The way to offer a module only
+  where asked for (`offered: false`, `?<id>=on`) is gone. A deployment that makes it `unavailable` still shows
+  nothing of the draft. *exchange-archimate4.test, workbench.test, workbench.spec*
+- **Profiles and specializations, explored with what Linked.Archi has** (`.agents/tasks/archimate4-exchange/profiles.md`,
+  rewritten): meta's AM-DD-2 already makes a specialization a subclass of its type, so the proposal recorded earlier the
+  same day (a profile a resource of the model, with terms of its own in core) is withdrawn. A profile that is not a
+  specialization would be a class the concept is also typed with, its attributes properties with a shape; a
+  specialization's look a descriptor of its own, its stereotype a label expression, `«{type}»`, for each presentation
+  context. Gaps recorded: a subclass's descriptor replaces its parent's; the export leaves out a concept typed with a
+  subclass only. Awaiting decision; nothing changed in meta, the kernel or la-gram's code.
+- Typecheck, the unit tests and the browser tests pass.
 
 ### 2026-12-09 — The draft's module shown only where asked for; an influence's strength and a line's ends in 3.x
 

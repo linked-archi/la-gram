@@ -2789,12 +2789,12 @@ describe('the workbench', () => {
         'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-as ▸', 'module-git ▸', 'export ▸', 'model-settings',
         ...(ui.appToolbar.settingsMenu ? ['settings'] : []),
       ]);
-      // An ArchiMate 4.0 model, the ArchiMate 4 exchange (draft) module not offered: *Export ArchiMate exchange…* greyed
-      // out, saying why, as for a model of any other metamodel — nothing of the draft (AX-12, AX4-2).
+      // An ArchiMate 4.0 model, the ArchiMate 4 exchange (draft) module off: *Export ArchiMate exchange…* greyed out,
+      // saying how to switch it on (AX-12, AX4-2).
       const exchange = bar.querySelector<HTMLButtonElement>('.dropdown.file [data-command="export-archimate"]')!;
       expect([exchange.disabled, exchange.title, exchange.querySelector('.hint')!.textContent]).toEqual([
         true,
-        'Only an ArchiMate 3.2 model can be exported in the exchange format.',
+        'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.',
         '.xml',
       ]);
       // Each with its icon; Open and Save with their keys; Save says what it saves as.

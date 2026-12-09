@@ -60,6 +60,9 @@
   - `Junction_And` and `Junction_Or` become `AndJunction` and `OrJunction`;
   - a kind of access is `Access` with its `accessType`, `Write` included;
   - `DirectedAssociation` is `Association` with `isDirected="true"`;
+  - a class under one of those, a specialization (`ex:Microservice` under `ApplicationComponent`), is the most
+    specific of them above it — under `Contract`, a `Contract` — and the specialization is counted (`exchangeClassOf`
+    over the kernel's `typeClosure`; since 2026-12-09, la-gram's key design decision 97);
   - a viewpoint in `archimate3/viewpoints#` is the format's name the converter's table gives it (AX-20).
 - **Styles**: `parseExchangeStyle` reversed, in the schema's order (`lineColor`, `fillColor`, `font`). Each colour is
   `r`, `g`, `b`, and `a` as a percentage where it is not opaque.

@@ -16,6 +16,7 @@
  * |---|---|
  * | an `am3:` element class (`am3:Junction_And`) | `<element xsi:type>` (`AndJunction`) |
  * | an `am3:` relationship class, with `arch:source` and `arch:target` | `<relationship xsi:type source target>`; a kind of access as `Access` with its `accessType` (`Write` too, which schemas default differently); `am3:DirectedAssociation` as `Association` with `isDirected="true"` |
+ * | a class under one of those, a specialization (`ex:Microservice`, under `am3:ApplicationComponent`) | the most specific of those types above it; the specialization left out and counted (gap X1) |
  * | each `skos:prefLabel` / `skos:definition` | a `<name>` / `<documentation>` with its `xml:lang` |
  * | a custom property (`schema:additionalProperty`) | a `<property>` naming a `<propertyDefinition>`: one for each property identifier, or for each name where a property has none |
  * | an `arch:Folder`, nested, and what it lists | an `<organizations>` `<item>` with its `<label>`, and an `<item identifierRef>` for each concept or view in it, by position |
@@ -52,8 +53,10 @@ import {
   EXCHANGE3_XMLNS,
   MULTIPLICITY,
   elementTypeOfClasses,
+  exchangeClassOf,
   viewpointNameOf,
   type ExchangeVersion,
+  type SuperclassesOf,
 } from './exchange-versions.js';
 import { lineEnds } from './line-ends.js';
 import {
@@ -125,6 +128,10 @@ export interface ExportLeftOut {
   elements: number;
   /** Relationships of types the format does not have. */
   relationships: number;
+  /** Elements written as the version's type their class is under, their specialization left out (gap X1). */
+  specializedElements: number;
+  /** Relationships written as the version's type their class is under, their specialization left out (gap X1). */
+  specializedRelationships: number;
   /** Relationships with an end left out. */
   relationshipEnds: number;
   /** Placements of the elements left out. */
@@ -214,6 +221,8 @@ interface Candidate {
   iri: string;
   order: number;
   name: string;
+  /** Of a class under its type in the format: its specialization left out (gap X1). */
+  specialized: boolean;
 }
 
 /**
@@ -226,6 +235,8 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   const leftOut: ExportLeftOut = {
     elements: 0,
     relationships: 0,
+    specializedElements: 0,
+    specializedRelationships: 0,
     relationshipEnds: 0,
     placements: 0,
     lines: 0,
@@ -262,7 +273,8 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     };
   };
 
-  // 1. The concepts: what is in the model, by the format's type; what it has no type for, left out.
+  // 1. The concepts: what is in the model, by the format's type — a class under one of its types, as that type (gap
+  // X1), its specialization left out and counted —; what it has no type for, left out.
   const closure = typeClosure(store);
   /** The properties a multiplicity is read under (`multiplicity.ts`), for the ArchiMate 4 draft. */
   const multiplicities = multiplicityProperties(store);
@@ -275,16 +287,18 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     const types = objects(iri, RDF_TYPE).map((t) => t.value);
     const kind = classify(types, closure, true);
     if (kind === 'view' || kind === 'model' || kind === 'geometry') continue;
-    const relationship = relationshipTypeOf(version, types);
+    const relationship = relationshipTypeOf(version, types, closure);
     const source = objects(iri, SOURCE)[0]?.value;
     const target = objects(iri, TARGET)[0]?.value;
     if (relationship && source && target) {
-      relationships.push({ iri, ...relationship, source, target, order: RELATIONSHIP_ORDER.indexOf(relationship.type), name: firstName(iri) });
+      const { specializations, ...type } = relationship;
+      relationships.push({ iri, ...type, source, target, order: RELATIONSHIP_ORDER.indexOf(type.type), name: firstName(iri), specialized: specializations.length > 0 });
       continue;
     }
-    const type = elementTypeOfClasses(version, types);
-    if (type && !relationship) {
-      elements.push({ iri, type, order: version.elementTypes.indexOf(type), name: firstName(iri) });
+    const element = elementTypeOfClasses(version, types, closure);
+    if (element && !relationship) {
+      const { type, specializations } = element;
+      elements.push({ iri, type, order: version.elementTypes.indexOf(type), name: firstName(iri), specialized: specializations.length > 0 });
       continue;
     }
     if (kind === 'relationship' || relationship) leftOut.relationships += 1;
@@ -305,6 +319,9 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   }
   leftOut.relationshipEnds += pending.length;
   const kept = relationships.filter((r) => written.has(r.iri));
+  // A specialization counted where its concept is written: a relationship left out is counted as that alone.
+  leftOut.specializedElements = elements.filter((e) => e.specialized).length;
+  leftOut.specializedRelationships = kept.filter((r) => r.specialized).length;
   // By type, then name, then the identifier written: an order a model exported, imported and exported again keeps.
   const byOrder = (a: Candidate, b: Candidate) =>
     a.order - b.order || a.name.localeCompare(b.name) || byCodePoints(writtenIdentifier(a.iri), writtenIdentifier(b.iri)) || byCodePoints(a.iri, b.iri);
@@ -567,11 +584,18 @@ function inFileOrder(siblings: readonly NodeInfo[]): NodeInfo[] {
   return [...siblings].sort((a, b) => byCodePoints(writtenIdentifier(a.nodeIri, 'node'), writtenIdentifier(b.nodeIri, 'node')));
 }
 
-/** The format's type of a relationship, from its classes: the most specific relationship class of the version's ontology it has. */
-function relationshipTypeOf(version: ExchangeVersion, types: readonly string[]): RelationshipType | undefined {
-  const locals = new Set(types.filter((t) => t.startsWith(version.ontology)).map((t) => t.slice(version.ontology.length)));
-  const found = RELATIONSHIP_CLASSES.find((c) => locals.has(c));
-  return found ? RELATIONSHIP_TYPES[found] : undefined;
+/**
+ * The format's type of a relationship, from its classes and their superclasses: the most specific relationship class
+ * of the version's ontology it is or is under ({@link exchangeClassOf}, gap X1), with its classes under that one.
+ */
+function relationshipTypeOf(
+  version: ExchangeVersion,
+  types: readonly string[],
+  superclasses: SuperclassesOf,
+): (RelationshipType & { specializations: string[] }) | undefined {
+  const localOf = (cls: string) => (cls.startsWith(version.ontology) ? cls.slice(version.ontology.length) : '');
+  const found = exchangeClassOf(types, superclasses, (cls) => RELATIONSHIP_CLASSES.indexOf(localOf(cls)));
+  return found ? { ...RELATIONSHIP_TYPES[localOf(found.cls)]!, specializations: found.specializations } : undefined;
 }
 
 /** Bounds in whole units: a width and a height of at least 1 (the format's). */
@@ -1051,6 +1075,14 @@ export function exportMessage(report: ExportReport, fileName: string): string {
   const parts: string[] = [];
   const types = [l.elements ? count(l.elements, 'element') : '', l.relationships ? count(l.relationships, 'relationship') : ''].filter(Boolean);
   if (types.length > 0) parts.push(`${list(types)} of types the exchange format does not have`);
+  const specialized = [
+    l.specializedElements ? count(l.specializedElements, 'element') : '',
+    l.specializedRelationships ? count(l.specializedRelationships, 'relationship') : '',
+  ].filter(Boolean);
+  if (specialized.length > 0) {
+    const one = l.specializedElements + l.specializedRelationships === 1;
+    parts.push(`the ${one ? 'specialization' : 'specializations'} of ${list(specialized)}, written as ${one ? 'its ArchiMate type' : 'their ArchiMate types'}`);
+  }
   if (l.relationshipEnds) parts.push(`${count(l.relationshipEnds, 'relationship')} to what was left out`);
   const drawn = [l.placements ? count(l.placements, 'placement') : '', l.lines ? count(l.lines, 'line') : ''].filter(Boolean);
   if (drawn.length > 0) parts.push(`${list(drawn)} of what was left out`);

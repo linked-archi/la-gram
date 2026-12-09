@@ -235,16 +235,61 @@ export function elementClassOf(version: ExchangeVersion, type: string): string {
   return version.ontology + (version.classOfType[type] ?? type);
 }
 
-/** The version's element type of a class, from its classes: one of the version's element types; `undefined` for none. */
-export function elementTypeOfClasses(version: ExchangeVersion, classes: readonly string[]): string | undefined {
+/** A class's superclasses, itself first, as the kernel's `typeClosure` gives them. */
+export type SuperclassesOf = (cls: string) => readonly string[];
+
+/** A class and none above it: what a concept's classes are where nothing says what is above them. */
+const ONLY_ITSELF: SuperclassesOf = (cls) => [cls];
+
+/** What a concept is written as, of a version's classes, and its specializations. */
+export interface ExchangeClass {
+  /** The version's class it is written as. */
+  cls: string;
+  /**
+   * Its classes under that one, its specializations — `ex:Microservice` for a concept of a subclass of
+   * `am4:ApplicationComponent` — which the export leaves out and counts (`.agents/tasks/archimate4-exchange/profiles.md`,
+   * gap X1): 3.x has no place for them, and the draft's profiles are not written yet.
+   */
+  specializations: string[];
+}
+
+/**
+ * The version's class a concept is written as, of its classes and their superclasses (`superclasses`): the most
+ * specific of those `rank` gives a place, as a metamodel's own class under one of the version's is written as that
+ * one (gap X1) — `ex:Microservice`, a subclass of `am4:ApplicationComponent`, as `am4:ApplicationComponent`;
+ * `am3:Contract`, under `am3:BusinessObject`, as itself. Of two as specific, the one `rank` puts first; `undefined`
+ * where none has a place.
+ */
+export function exchangeClassOf(classes: readonly string[], superclasses: SuperclassesOf, rank: (cls: string) => number): ExchangeClass | undefined {
+  const candidates = [...new Set(classes.flatMap((c) => superclasses(c)))].filter((c) => rank(c) >= 0);
+  // Those no other candidate is under; all of them where each is under another (classes said to be equivalent).
+  const nearest = candidates.filter((c) => !candidates.some((d) => d !== c && superclasses(d).includes(c)));
+  const cls = (nearest.length > 0 ? nearest : candidates).sort((a, b) => rank(a) - rank(b))[0];
+  if (cls === undefined) return undefined;
+  return { cls, specializations: classes.filter((c) => c !== cls && superclasses(c).includes(cls)) };
+}
+
+/**
+ * The version's element type of a concept, from its classes and their superclasses ({@link exchangeClassOf}): one of
+ * the version's element types, and the concept's classes under it; `undefined` for none.
+ */
+export function elementTypeOfClasses(
+  version: ExchangeVersion,
+  classes: readonly string[],
+  superclasses: SuperclassesOf = ONLY_ITSELF,
+): { type: string; specializations: string[] } | undefined {
   const typeOfClass = Object.fromEntries(Object.entries(version.classOfType).map(([type, local]) => [local, type]));
-  for (const cls of classes) {
-    if (!cls.startsWith(version.ontology)) continue;
+  const typeOf = (cls: string): string | undefined => {
+    if (!cls.startsWith(version.ontology)) return undefined;
     const local = cls.slice(version.ontology.length);
     const name = typeOfClass[local] ?? local;
-    if (version.elementTypes.includes(name)) return name;
-  }
-  return undefined;
+    return version.elementTypes.includes(name) ? name : undefined;
+  };
+  const found = exchangeClassOf(classes, superclasses, (cls) => {
+    const type = typeOf(cls);
+    return type === undefined ? -1 : version.elementTypes.indexOf(type);
+  });
+  return found ? { type: typeOf(found.cls)!, specializations: found.specializations } : undefined;
 }
 
 /** A multiplicity the draft holds (AX4-5), as ArchiMate 4 writes one: a whole number, `*`, `n..m` or `n..*`. */

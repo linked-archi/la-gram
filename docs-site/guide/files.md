@@ -132,7 +132,11 @@ reasons over the architecture and has no use for layout. Opened again, its diagr
 
 *File › Import ArchiMate exchange…* reads an ArchiMate Model Exchange File (`.xml`), the format every
 ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x format, so it is read as
-**ArchiMate 3.2**, which la-gram bundles for this, and replaces the open model after asking.
+**ArchiMate 3.2**, which la-gram bundles for this, and replaces the open model after asking. A file in the draft
+ArchiMate 4 exchange format is read as an ArchiMate 4 model while
+[*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) is switched on; with it off, la-gram says *The ArchiMate 4
+exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File ›
+Settings… › Modules.*
 
 | In the exchange file | In la-gram |
 |---|---|
@@ -206,8 +210,12 @@ direction, meets the shape.
 ## Export ArchiMate exchange {#export-archimate-exchange}
 
 *File › Export ArchiMate exchange…* saves the model as an ArchiMate Model Exchange File, named after the model:
-`Acme-online-shop.xml`. It is there for an **ArchiMate 3.2** model, the version the format is written for; for
-another model it is greyed out, and pointing at it says why: *Only an ArchiMate 3.2 model can be exported in the
+`Acme-online-shop.xml`. It is there for an **ArchiMate 3.2** model, the version the format is written for, and,
+while [*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) is switched on, for an ArchiMate 4 model, written in
+the draft ArchiMate 4 exchange format. Otherwise it is greyed out, and pointing at it says why — for an ArchiMate 4
+model, *The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4
+exchange (draft)” in File › Settings… › Modules.*; for another model, *Only an ArchiMate 3.2 model can be exported
+in the exchange format.*, or, with the module on, *Only an ArchiMate 3.2 or ArchiMate 4 model can be exported in the
 exchange format.* In the browser the file is a download.
 
 The file holds everything the import reads, so the import reads it back as the same model:
@@ -215,7 +223,7 @@ The file holds everything the import reads, so the import reads it back as the s
 | In la-gram | In the exchange file |
 |---|---|
 | the model's names, definitions and custom properties | its `<name>`s, `<documentation>` and `<properties>` |
-| elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, an influence with its strength (`modifier`), junctions as `AndJunction` and `OrJunction` |
+| elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, an influence with its strength (`modifier`), junctions as `AndJunction` and `OrJunction`; one of a type that specializes an ArchiMate type, from a metamodel of your own or the model's own, as the most specific ArchiMate type it specializes: a *Microservice* that specializes *Application Component* as an `ApplicationComponent` |
 | names and definitions | a `<name>` and a `<documentation>` for each language |
 | custom properties | `<property>` values, each naming a property definition: one for each property identifier, or for each name where a property has none |
 | the model's folders | `<organizations>`, nested, each listing its folders, then what it holds in its order |
@@ -234,6 +242,7 @@ must: `id-3f2a9c…`. What the format cannot hold is left out:
 | shapes, figures drawn as a core-vis shape | the format draws none |
 | catalog and matrix views | the format has diagrams only |
 | a viewpoint ArchiMate 3.2 does not have | the format names its own |
+| a specialization: the type of an element or a relationship that specializes an ArchiMate 3.2 type, written as that type | the format has no place for one |
 | how many may be at a relationship's ends (its multiplicities) | the format has no place for them |
 
 Other parts of a look — a gradient, text alignment, a picture, a relationship's name moved along its line, a
@@ -243,8 +252,9 @@ its text. A diagram drawn left of or above its origin is moved right and down, w
 not negative.
 
 While a large model is written, a spinner says so (*Exporting Shop…*). It says what it exported, *Exported 120
-elements, 340 relationships and 12 views to shop.xml.*, and, when something was left out, what: *Left out: 3
-elements of types the exchange format does not have.*
+elements, 340 relationships and 12 views to shop.xml.*, and, when something was left out, what, such as *Left
+out: 3 elements of types the exchange format does not have.* or *Left out: the specializations of 2 elements, written
+as their ArchiMate types.*
 
 For example, a model imported from an Archi exchange file and exported again holds the same elements,
 relationships, folders and diagrams, under the identifiers Archi gave them; its lines have no
