@@ -23,16 +23,17 @@
  * | a placement (`arch-vis:ArchNode`), nested as drawn, in drawing order | `<node xsi:type="Element" elementRef x y w h>`, inside the node it is drawn in |
  * | a group, a note, a reference to a diagram | `<node xsi:type="Container">`, `<node xsi:type="Label">`, a `Label` with a `<viewRef>` |
  * | a relationship's line, a line standing for no relationship | `<connection xsi:type="Relationship" relationshipRef>`, `<connection xsi:type="Line">` |
- * | a line's route | its bendpoints: the route without its ends (AX-14) |
+ * | a line's route | its bendpoints: the route without its ends (AX-14); an end its bends do not give, its `<sourceAttachment>` or `<targetAttachment>` (AX-22) |
+ * | an influence's strength (`am:influenceStrength`) | its `modifier` (AX-21) |
  * | a node's or a line's own look | its `<style>`: line and fill colours (the alpha a percentage), line width, font |
  *
  * Each element, relationship, view, node and line is identified by the last part of its IRI, where the import kept
  * the file's identifier (AX-15, AX-DD-7), so a file imported and exported keeps its identifiers.
  *
  * An ArchiMate 4 model is written in the ArchiMate 4 draft's format (`exchange-versions.ts`, AX4-13): the same code,
- * ArchiMate 4's types and viewpoints, and what the draft adds — each relationship's multiplicities and an influence's
- * strength, an element node drawn as its icon (`notation="icon"`), a node's text alignment (`<labelAlignment>`), where
- * a line's name was moved to (`<labelPosition>`), and a line's ends (`<sourceAttachment>`, `<targetAttachment>`).
+ * ArchiMate 4's types and viewpoints, and what the draft adds — each relationship's multiplicities, an element node
+ * drawn as its icon (`notation="icon"`), a node's text alignment (`<labelAlignment>`) and where a line's name was moved
+ * to (`<labelPosition>`).
  */
 
 import { DataFactory } from 'n3';
@@ -54,6 +55,7 @@ import {
   viewpointNameOf,
   type ExchangeVersion,
 } from './exchange-versions.js';
+import { lineEnds } from './line-ends.js';
 import {
   folderSlug,
   type ExchangeBox,
@@ -346,7 +348,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
       target: idOf.get(r.target)!,
       ...(r.accessType ? { accessType: r.accessType } : {}),
       ...(r.isDirected ? { isDirected: true } : {}),
-      ...(version.additions ? relationshipAdditions(r.iri) : {}),
+      ...relationshipAdditions(r.iri),
     };
     model.relationships.push(relationship);
   }
@@ -442,9 +444,10 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
           // The look it is drawn with, its own over the style it is based on (core-vis 0.11): the format has one per line.
           ...styleOf(drawnLook(link), LINE_STYLE_KEYS),
           ...(link.connector && link.text?.trim() ? { label: link.text } : {}),
-          // The ArchiMate 4 draft's: its ends (AX4-10), and where its name was moved to (AX4-9).
-          ...(version.additions && route.start ? { sourceAttachment: route.start } : {}),
-          ...(version.additions && route.end ? { targetAttachment: route.end } : {}),
+          // Its ends, where its route has them (AX-22, AX4-10) — those its bends give left out once the view is placed
+          // (`withoutWorkedOutEnds`). The ArchiMate 4 draft's: where its name was moved to (AX4-9).
+          ...(route.start ? { sourceAttachment: route.start } : {}),
+          ...(route.end ? { targetAttachment: route.end } : {}),
           ...(version.additions && link.label ? { labelPosition: wholeBox(link.label) } : {}),
         };
         shapeId.set(link.linkIri, connection.id);
@@ -455,6 +458,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     leftOut.lines += links.length - decided.size;
     connectionCount += view.connections.length;
     withinTheSchema(view);
+    withoutWorkedOutEnds(view);
     model.views.push(view);
   }
 
@@ -490,14 +494,15 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   }
 
   /**
-   * What the ArchiMate 4 draft says of a relationship (AX4-13): how many at each end — one value an end in the draft's
-   * notation, else left out and counted — and an influence's strength.
+   * What the file says of a relationship beyond its type: an influence's strength (AX-21, AX4-6) and, in the ArchiMate 4
+   * draft (AX4-13), how many at each end — one value an end in the draft's notation, else left out and counted, as is
+   * every multiplicity in 3.x, which has no place for one.
    */
   function relationshipAdditions(iri: string): Pick<ExchangeRelationship, 'sourceMultiplicity' | 'targetMultiplicity' | 'modifier'> {
     const said = multiplicityOf(store, iri, multiplicities);
     const held = (value: string | undefined) => {
       if (value === undefined) return undefined;
-      if (MULTIPLICITY.test(value)) return value;
+      if (version.additions && MULTIPLICITY.test(value)) return value;
       leftOut.multiplicities += 1;
       return undefined;
     };
@@ -595,7 +600,7 @@ function styleOf(look: Appearance | undefined, keys: readonly (keyof Appearance)
 /**
  * A line's route as the format has it, in whole units: its bendpoints (AX-14) — its route without its ends, a first or
  * last point on or inside its node's bounds, within {@link END_TOLERANCE}, or, where the line ends on another line, on
- * that line's route — and those ends, which the ArchiMate 4 draft writes as its attachments (AX4-10).
+ * that line's route — and those ends, written as its attachments (AX-22, AX4-10).
  */
 function routeParts(
   link: LinkInfo,
@@ -666,6 +671,23 @@ function withinTheSchema(view: ExchangeView): void {
     if (connection.sourceAttachment) connection.sourceAttachment = moved(connection.sourceAttachment);
     if (connection.targetAttachment) connection.targetAttachment = moved(connection.targetAttachment);
     if (connection.labelPosition) connection.labelPosition = moved(connection.labelPosition);
+  }
+}
+
+/**
+ * A line's ends left out where its bends give them (AX-22): where the import works them out from the bends and the
+ * nodes' bounds (Req 13.8), as a tool drawing an exchange file's lines with orthogonal anchors does. Read back, a line
+ * has the same ends either way, and a file imported and exported says no more than it did. Done in the coordinates
+ * written, after {@link withinTheSchema}, as the import works the ends out in the file's.
+ */
+function withoutWorkedOutEnds(view: ExchangeView): void {
+  const boxes = new Map(view.nodes.map((n) => [n.id, n]));
+  const same = (a: Point, b: Point | undefined) => b !== undefined && a.x === b.x && a.y === b.y;
+  for (const connection of view.connections) {
+    if (!connection.sourceAttachment && !connection.targetAttachment) continue;
+    const worked = lineEnds(boxes.get(connection.source), boxes.get(connection.target), connection.bendpoints);
+    if (connection.sourceAttachment && same(connection.sourceAttachment, worked.start)) delete connection.sourceAttachment;
+    if (connection.targetAttachment && same(connection.targetAttachment, worked.end)) delete connection.targetAttachment;
   }
 }
 

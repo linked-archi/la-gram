@@ -181,10 +181,10 @@
           <style lineWidth="2">
             <lineColor r="0" g="0" b="128"/>
           </style>
-          <sourceAttachment x="100" y="300"/>
+          <sourceAttachment x="70" y="300"/>
           <bendpoint x="100" y="200"/>
           <bendpoint x="300" y="200"/>
-          <targetAttachment x="300" y="115"/>
+          <targetAttachment x="330" y="115"/>
         </connection>
         <connection identifier="id-c-flow" relationshipRef="id-flow" xsi:type="Relationship" source="id-n-handle" target="id-n-billing">
           <bendpoint x="380" y="87"/>

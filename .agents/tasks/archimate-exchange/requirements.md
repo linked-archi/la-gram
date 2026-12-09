@@ -138,3 +138,13 @@ documentation; a `Line`'s `<label>`; a relationship type spelt with *Relationshi
 **AX-20. Viewpoints by the format's names.** A view's `viewpoint` is ArchiMate 3.2's viewpoint of that name, as the
 converter resolves it (its letters and digits, any case, *Viewpoint* after them or not); the export writes the
 format's name back. A name 3.2 has no viewpoint of gives none.
+
+**AX-21. An influence's strength.** A relationship's `modifier` (3.0 and 3.1: an influence's strength, `+`, `++`,
+`-`, `--` or any text) is `am:influenceStrength` on it, plain text, trimmed, as the converter writes it; exported back
+as `modifier`. Added 2026-12-09.
+
+**AX-22. A line's ends where the file gives them.** A connection's `<sourceAttachment>` and `<targetAttachment>`
+(3.1) are its route's first and last points, in place of those AX-2 and AX-3 work out from its bends. The export
+writes a route's end as an attachment where it is not the end its bends give — where the import, reading the file
+without it, would put another — so a file imported, exported and imported again keeps its ends (AX-18), and a file
+whose ends its bends give is written as before. Added 2026-12-09.

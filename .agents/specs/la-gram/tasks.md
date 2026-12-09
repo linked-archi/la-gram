@@ -83,6 +83,8 @@ The checklists record work by phase. `(Req n.m)` points to
 - [x] An exchange file's line ends, placed where the file's author drew them and stored with the route, the converter's routes for the same file; an end on the bounding box drawn on the outline (Req 13.8–13.9, DD-63; `.agents/tasks/archimate-exchange/`, part 1) — *line-ends.test, archimate-importer.test, connection-docking.test, workbench.spec*
 - [x] The draft ArchiMate 4 exchange format, a test feature: the module *ArchiMate 4 exchange (draft)*, off by default; a draft file imported as an ArchiMate 4 model and an ArchiMate 4 model exported in the draft format by the 3.x import and export, given a version (`exchange-versions.ts`); off, the import refused and the export greyed out, saying how to switch it on (Req 13.12, 13.19, key design decision 95; `.agents/tasks/archimate4-exchange/`) — *exchange-archimate4.test, archimate4-exchange.test, workbench.test, workbench.spec*
 - [x] What the draft adds, read from a draft file only and written back: multiplicities, an influence's strength, box or icon, text alignment, where a relationship's name was moved to, a line's ends; ArchiMate 4's types and viewpoints; profiles counted, not imported; read back as the same triples and exported again as the same file (Req 13.20–13.21) — *archimate4-exchange.test*
+- [x] *ArchiMate 4 exchange (draft)* offered only where asked for — the deployment naming it, `?archimate4-exchange=on` (kept as a choice), a choice kept on this machine; not offered, nothing of the draft is shown: an ArchiMate 4 model's export greyed out as another metamodel's, a draft file *This version of the ArchiMate exchange format cannot be imported.* (Req 13.12, 13.19, key design decision 95) — *modules.test, exchange-archimate4.test, workbench.test, workbench.spec*
+- [x] An influence's strength and a line's given ends from a 3.x file: `modifier` as `am:influenceStrength`, as the converter writes it; `sourceAttachment` and `targetAttachment` as the route's ends; written back, an end only where its bends do not give it, so an imported file exports as before (Req 13.22, key design decision 96; `.agents/tasks/archimate-exchange/`, AX-21, AX-22) — *archimate-exchange-roundtrip.test, archimate4-exchange.test*
 - [x] Custom properties: a name typed is a `schema:PropertyValue` pair, as the converters write one; listed, edited, removed, grouped, suggested and proposed by name (Req 3.28, DD-55; the kernel's KReq 4.10, KD-12) — *property-panel.test, property-picker.test, property-catalog.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property: its name, clicked, a field before its IRIs; every value of it on the concept, each pair keeping its IRI, one undoable step (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
 - [x] Renaming a custom property across the model, as a choice beside its name shown when others have it: *Only here* or *Across the model (n)* (Req 3.29, DD-55; the kernel's KReq 4.11) — *property-panel.test, workbench.spec; the kernel's custom-properties.test*
@@ -637,14 +639,16 @@ Agreed order; relationship visuals come first.
   item is the 3.x format's, for a tool that reads no other. `.agents/tasks/archimate-exchange/`, *Later*.
 - [ ] **The draft ArchiMate 4 exchange: profiles, the converter, multiplicity labels** — recorded (2026-12-09), not
   started (`.agents/tasks/archimate4-exchange/`, *Remaining*): a concept's profiles and the draft's type definitions,
-  once core says how a profile is held in RDF; `archimate2linkedarchi` reading a draft file as the import does
-  (cross-repository, to be agreed first); a connection's `sourceMultiplicityLabel` and `targetMultiplicityLabel`,
-  once la-gram draws a relationship's multiplicities; and whether a 3.x file's `modifier` and attachments, which
-  3.1 has too, are read. Each new version of the draft: `exchange-versions.ts`, the fixture, a check by hand.
+  once core says how a profile is held in RDF — the next to work on, proposed in
+  `.agents/tasks/archimate4-exchange/profiles.md`, awaiting decision; `archimate2linkedarchi` reading a draft file as
+  the import does, later (decided on 2026-12-09); a connection's `sourceMultiplicityLabel` and
+  `targetMultiplicityLabel`, once la-gram draws a relationship's multiplicities. Each new version of the draft:
+  `exchange-versions.ts`, the fixture, a check by hand.
 - [ ] **The converter reads what the import now reads** — recorded (2026-12-01), not started, in the converters:
   `archimate2linkedarchi` keeps a concept's last `<name>` (the import: the first in each language, each in its
-  language) and does not read the model's `<documentation>` and properties or a `Line`'s `<label>`. A file with
-  those, imported and converted, differs there until it does — the import's choices follow what the export writes,
+  language) and does not read the model's `<documentation>` and properties, a `Line`'s `<label>`, or a connection's
+  `<sourceAttachment>` and `<targetAttachment>` (Req 13.22, since 2026-12-09). A file with those, imported and
+  converted, differs there until it does — the import's choices follow what the export writes,
   so that a file exported here reads back whole.
 - [ ] **Folders named in other scripts** — recorded (2026-12-01), not started, in the converters first: a folder's IRI
   is its labels in lower case, a–z and digits only, so a label in Cyrillic, Greek or CJK adds nothing to it — the
@@ -807,15 +811,38 @@ Agreed order; relationship visuals come first.
     memory until reload after a later one stands for it, though it is no longer kept. Re-uploading files added
     without a manifest replaces each document's graph, but an ontology dropped from the new upload stays loaded
     until reload.
-24. **The draft ArchiMate 4 exchange format** (Req 13.19–13.21), a test feature, off by default, which follows the
-    draft as it changes: a file written to one draft may not be read once the format is published. Profiles and
-    type definitions are not imported, only counted; a connection's multiplicity labels are neither read nor
-    written; what the draft adds is read from a draft file only, not from a 3.x file that has it (an influence's
-    `modifier`, a connection's attachments). The documentation site does not describe it yet.
+24. **The draft ArchiMate 4 exchange format** (Req 13.19–13.21), a test feature, off by default and offered only
+    where asked for (`?archimate4-exchange=on`, a deployment naming it), which follows the draft as it changes: a file
+    written to one draft may not be read once the format is published. Profiles and type definitions are not
+    imported, only counted; a connection's multiplicity labels are neither read nor written. The documentation site
+    does not describe it, as a public deployment does not offer it.
+25. **A line's given ends** (Req 13.22): the converter does not read a connection's attachments yet, so a file that
+    gives ends where its bends would give others, imported and converted, differs there (Queued next).
 
 ---
 
 ## Change log
+
+### 2026-12-09 — The draft's module shown only where asked for; an influence's strength and a line's ends in 3.x
+
+- **Nothing of the draft where it is not asked for** (Req 13.12, 13.19; key design decision 95): *ArchiMate 4 exchange
+  (draft)* was listed in *File › Settings… › Modules* for everyone, and an ArchiMate 4 model's greyed-out export named
+  it. A module can now be one not offered unless asked for (`offered: false`, `modules.ts`): listed where the
+  deployment names it, where the address has `?archimate4-exchange=on` — which switches it on, kept as a choice in
+  *Settings* is — or where a choice is kept on this machine. Not offered, an ArchiMate 4 model's export is greyed out
+  as before (*Only an ArchiMate 3.2 model can be exported in the exchange format.*) and a draft file is refused with
+  *This version of the ArchiMate exchange format cannot be imported.* *modules.test, exchange-archimate4.test,
+  workbench.test, workbench.spec*
+- **An influence's strength and a line's given ends from a 3.x file** (Req 13.22; key design decision 96;
+  `.agents/tasks/archimate-exchange/`, AX-21, AX-22): 3.1 has both, and the import read them from draft files only. A
+  relationship's `modifier` is `am:influenceStrength`, as the converter writes it; a connection's `sourceAttachment`
+  and `targetAttachment` are its route's ends, in place of those worked out. The export writes them back — an end
+  only where its bends do not give it, so that a file whose ends were worked out on import exports as before, and one
+  that gave its own reads back the same. A 3.x export counts the multiplicities it leaves out.
+  *archimate-exchange-roundtrip.test, archimate4-exchange.test*
+- **Profiles and specializations**: proposed for core in `.agents/tasks/archimate4-exchange/profiles.md` — a profile
+  a resource of the model assigned to a concept, which keeps its type — awaiting decision.
+- Typecheck, the unit tests and the browser tests pass.
 
 ### 2026-12-09 — The draft ArchiMate 4 exchange format, a test feature
 

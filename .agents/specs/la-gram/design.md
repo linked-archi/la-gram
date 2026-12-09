@@ -1194,17 +1194,21 @@ differently (3.x's junctions) and `additions`, whether the version holds what th
 `parseArchiMateExchange` takes the version from the root's namespace (`exchangeVersionOfNamespace`) and sets
 `ExchangeModel.version`; `applyExchangeModel` maps the types into that version's ontology and its viewpoints, and
 `readExchangeModel` is given the version of the model's metamodel (`exchangeVersionOfMetamodels`). With `additions`,
-the parser reads a relationship's multiplicities and an influence's `modifier`, an element node's `notation`, a style's
-`<labelAlignment>`, a connection's `<labelPosition>` and its attachments, and counts the profiles assigned;
-`applyExchangeModel` writes them as the ArchiMate 4 ontology's `sourceMultiplicity`, `targetMultiplicity` and
-`influenceStrength`, the look's `renderingMode`, `textAlignment` and `textPosition`, the line's label box
-(`setLinkLabel`), and the route's ends (`routeWithEnds`, given ends winning over those worked out). The export reads
-them back — the multiplicities through the kernel's `multiplicityOf`, those of no form the format takes counted in
-`leftOut.multiplicities` — and writes each in the place the draft's order gives. *App* gates it
-(`setArchimate4Exchange`, from the module's start and stop): `importArchiMate` refuses a draft file and
-`archimateExportProblem` greys out an ArchiMate 4 model's export while it is off. *archimate4-exchange.test* reads
-`fixtures/archimate4-roundtrip.xml` — made up, one element of each type — and its export; *exchange-archimate4.test*
-the gate.
+the parser reads a relationship's multiplicities, an element node's `notation`, a style's `<labelAlignment>` and a
+connection's `<labelPosition>`, and counts the profiles assigned; from any file, a relationship's `modifier` and a
+connection's attachments, which 3.1 has too (Req 13.22). `applyExchangeModel` writes them as the version's ontology's
+`sourceMultiplicity`, `targetMultiplicity` and `influenceStrength`, the look's `renderingMode`, `textAlignment` and
+`textPosition`, the line's label box (`setLinkLabel`), and the route's ends (`routeWithEnds`, given ends winning over
+those worked out). The export reads them back — the multiplicities through the kernel's `multiplicityOf`, those of no
+form the format takes, and every one in 3.x, counted in `leftOut.multiplicities` — and writes each in the place the
+format's order gives; a route's ends are written where its bends do not give them (`withoutWorkedOutEnds`, key design
+decision 96). *App* gates it: `setArchimate4Exchange` from the module's start and stop, `setArchimate4ExchangeOffered`
+once the modules are registered; `importArchiMate` refuses a draft file and `archimateExportProblem` greys out an
+ArchiMate 4 model's export while it is off, naming the module only where it is offered. The module is registered
+`offered: false` (`modules.ts`): listed only where the deployment names it, the address asks for it
+(`?archimate4-exchange=on`, kept as the user's choice) or a choice is kept on this machine. *archimate4-exchange.test*
+reads `fixtures/archimate4-roundtrip.xml` — made up, one element of each type — and its export; *exchange-archimate4.test*
+the gate; *modules.test* a module offered only where asked for.
 
 The model tree reads the model once after the events of one task (opening a
 model fires several), in one pass for each concept's types, names and ends;
@@ -5104,15 +5108,32 @@ dialog; the modules' section).
     (Req 13.19–13.21; `.agents/tasks/archimate4-exchange/`; 2026-12-09). The draft is work in progress and changes;
     it keeps the 3.x format's structure and adds to it. So one import and one export serve both, and what differs is
     data in one table (`exchange-versions.ts`), which a new draft changes without touching the code that reads and
-    writes; every 3.x caller and file works as before, 3.x being the default. The draft's additions are read only
-    from a file in its namespace, so a 3.x file reads as it did, though 3.1 has a connection's attachments and an
-    influence's `modifier` too. A test feature is a module (Req 19.2), off by default, as a file written to a draft
-    may not be read by the format once published; the messages say how to switch it on. The draft's file is written
+    writes; every 3.x caller and file works as before, 3.x being the default. What only the draft has is read only
+    from a file in its namespace; what 3.1 has too — a connection's attachments, an influence's `modifier` — from
+    either (Req 13.22). A test feature is a module (Req 19.2), off by default, as a file written to a draft may not be
+    read by the format once published; and offered only where a deployment, the address or an earlier choice asks for
+    it, so that a public deployment shows nothing of a draft that is not public — not offered, an ArchiMate 4 model
+    is one of another metamodel, and a draft file a version not read; offered, the messages say how to switch it on.
+    The draft's file is written
     without a schema location, the draft's schemas having no fixed published place. Profiles and type definitions
     are not imported, only counted: how a concept's profile is held in RDF is core's to decide. Set aside: a second
     import and export for ArchiMate 4, which would double what the 3.x work tested (line ends, folders, identifiers,
     read back); and exporting an ArchiMate 4 model into the 3.x format, a one-way mapping still recorded under
-    *Queued next*. Decision taken on 2026-12-09, as the maintainer asked.
+    *Queued next*. Decision taken on 2026-12-09, as the maintainer asked; the module hidden unless asked for, and
+    3.1's attachments and `modifier` read from 3.x files, confirmed the same day.
+
+96. **A line's end is exported where its bends do not give it** (Req 13.22; `.agents/tasks/archimate-exchange/`,
+    AX-22; 2026-12-09). Once the import reads a connection's attachments, a route's ends must be written for a file
+    to read back the same (Req 13.17): read without them, its ends would be worked out from its bends (Req 13.8).
+    Written on every line, they would change every export — two more elements a line — and an Archi file imported
+    and exported would no longer hold just the original's model. So `withoutWorkedOutEnds` drops an attachment equal
+    to the end `lineEnds` works out from the bends and the nodes' bounds, as the import would: an imported file's
+    lines, whose ends the import worked out, are written as before, and a line drawn in la-gram, or a file's given
+    end, keeps its ends. It runs after `withinTheSchema`, in the coordinates written, because the import works the
+    ends out in the file's, and halving toward zero (Req 13.8) is not the same before and after a shift. The same
+    for the ArchiMate 4 draft (AX4-10). Set aside: an attachment on every line, faithful for any reader but larger
+    and unlike the original; none at all, which would lose a file's given ends on the way back. Decision taken on
+    2026-12-09.
 
 ## Running
 

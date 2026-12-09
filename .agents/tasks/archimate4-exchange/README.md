@@ -1,7 +1,9 @@
 # ArchiMate 4 exchange (draft): import and export, a test feature
 
-Implemented on 2026-12-09, as a test feature, off by default: the module *ArchiMate 4 exchange (draft)*. It follows
-the draft ArchiMate 4 exchange format, which is work in progress, and changes as the draft does.
+Implemented on 2026-12-09, as a test feature, off by default and not offered unless asked for: the module
+*ArchiMate 4 exchange (draft)*, switched on with `?archimate4-exchange=on` or a deployment's
+`"modules": { "archimate4-exchange": "on" }`. It follows the draft ArchiMate 4 exchange format, which is work in
+progress, and changes as the draft does.
 
 ## The draft is not public
 
@@ -26,12 +28,16 @@ Decision taken on 2026-12-09, as the maintainer asked:
    format's order, the types the ontology spells differently, and whether the version has the draft's additions.
    The import's parser, `applyExchangeModel`, `readExchangeModel` and `writeArchiMateExchange` take a version; 3.x
    is the default, so every caller and every 3.x file works as before.
-2. **A test feature** (AX4-2): a switchable module, `archimate4-exchange`, *ArchiMate 4 exchange (draft)*, off
-   by default. Off, a draft file is not imported and an ArchiMate 4 model's export is greyed out, each saying how
-   to switch it on.
-3. **The draft's additions are read only from a draft file** (AX4-4): a 3.x file in which the same attribute
-   or element appears reads as before. Whether 3.x files should give the strength of an influence (`modifier`)
-   and their connections' `sourceAttachment`/`targetAttachment` too is left for later.
+2. **A test feature, shown to none but its testers** (AX4-2): a switchable module, `archimate4-exchange`,
+   *ArchiMate 4 exchange (draft)*, off by default, and offered only where asked for, so that nothing a public
+   deployment shows speaks of the draft — the deployment naming it (`on` or `off`), the address
+   (`?archimate4-exchange=on`, kept on that machine as a choice in *Settings* is), or a choice made on the machine
+   before (`offered: false`, `modules.ts`). Not offered, an ArchiMate 4 model's export is greyed out as a model of any
+   other metamodel's is, and a draft file is refused with *This version of the ArchiMate exchange format cannot be
+   imported.*; offered and off, each says how to switch it on. Decision confirmed on 2026-12-09.
+3. **What only the draft has is read only from a draft file** (AX4-4): multiplicities, box or icon, text alignment,
+   a moved name, profiles. What 3.1 has too — an influence's `modifier`, a connection's `sourceAttachment` and
+   `targetAttachment` — is read from either, and written back (AX-21, AX-22). Decision confirmed on 2026-12-09.
 4. **No schema location** in an exported draft file: the draft's schemas have no fixed published place.
 5. **Profiles and specializations are not imported** (AX4-12): how a concept's profile is held in RDF is a
    decision for core, not for la-gram. The import counts the profiles assigned and says so.
@@ -40,11 +46,14 @@ Decision taken on 2026-12-09, as the maintainer asked:
 
 - **AX4-1 — One code for both versions.** The exchange import and export read and write both versions through the
   same code; a 3.x file imports, and an ArchiMate 3.2 model exports, as before.
-- **AX4-2 — A module, off by default.** *File › Settings… › Modules*, *ArchiMate 4 exchange (draft)*. Off: a
-  draft file's import fails with *The ArchiMate 4 exchange format is a draft, read and written as a test feature:
-  switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.*, and *Export ArchiMate exchange…* is
-  greyed out for an ArchiMate 4 model with the same words. On: a model of neither metamodel is greyed out with
-  *Only an ArchiMate 3.2 or ArchiMate 4 model can be exported in the exchange format.*
+- **AX4-2 — A module, off by default, offered where asked for.** *File › Settings… › Modules*, *ArchiMate 4
+  exchange (draft)*, listed only where the deployment names it, the address has `?archimate4-exchange=on`, or the
+  user switched it on or off on this machine before. Not offered: a draft file's import fails with *This version of
+  the ArchiMate exchange format cannot be imported.*, and *Export ArchiMate exchange…* is greyed out for an ArchiMate
+  4 model with *Only an ArchiMate 3.2 model can be exported in the exchange format.* Offered and off: both say
+  *The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange
+  (draft)” in File › Settings… › Modules.* On: a model of neither metamodel is greyed out with *Only an ArchiMate 3.2
+  or ArchiMate 4 model can be exported in the exchange format.*
 - **AX4-3 — Types.** Each of ArchiMate 4's 44 element types and 11 relationship types is the class of its name in
   the ArchiMate 4 ontology (`Process` → `am4:Process`); `AndJunction` and `OrJunction` are `am4:AndJunction` and
   `am4:OrJunction`. A model imported conforms to ArchiMate 4, which is loaded first.
@@ -54,7 +63,8 @@ Decision taken on 2026-12-09, as the maintainer asked:
   `am4:sourceMultiplicity` and `am4:targetMultiplicity`, plain literals, as written. Exported: those of the form
   `*`, `n`, `n..m` or `n..*`; any other is left out and counted (*Left out: 2 multiplicities the format cannot
   hold.*).
-- **AX4-6 — The strength of an influence.** An influence's `modifier` is `am4:influenceStrength`, and back.
+- **AX4-6 — The strength of an influence.** An influence's `modifier` is `am4:influenceStrength`, and back — as a
+  3.x file's is `am:influenceStrength` (AX-21).
 - **AX4-7 — Box or icon.** An element node's `notation="icon"` draws it as its icon (its look's `renderingMode`
   `IconCentric`); `box`, or none, as a box. Exported: `notation="icon"` for a node drawn as its icon, nothing
   otherwise.
@@ -64,7 +74,8 @@ Decision taken on 2026-12-09, as the maintainer asked:
 - **AX4-9 — A relationship's name moved along its line.** A connection's `<labelPosition>` (a box) is where its
   name is drawn (`ViewManager.setLinkLabel`), and back.
 - **AX4-10 — A line's ends.** A connection's `<sourceAttachment>` and `<targetAttachment>` are its route's first and
-  last points, in place of those worked out from its bends (Req 13.8). Exported: a route's ends, where it has them.
+  last points, in place of those worked out from its bends (Req 13.8). Exported: a route's end where its bends do not
+  give it, as for a 3.x file (AX-22).
 - **AX4-11 — Viewpoints.** A view's `viewpoint` is ArchiMate 4's viewpoint of that name (`Process Cooperation` →
   `archimate4/viewpoints#ProcessCooperationViewpoint`); a name ArchiMate 4 has no viewpoint of gives none.
 - **AX4-12 — Profiles, not imported.** `<profileDefinitions>`, `<typeDefinitions>` and a concept's `<profiles>` are
@@ -84,18 +95,19 @@ Decision taken on 2026-12-09, as the maintainer asked:
 | The import (parse, apply) | `src/import-export/archimate-importer.ts` — `parseArchiMateExchange`, `applyExchangeModel` |
 | A route with given ends | `src/import-export/line-ends.ts` — `routeWithEnds(…, given)` |
 | The export (read, write) | `src/import-export/archimate-exporter.ts` — `readExchangeModel`, `writeArchiMateExchange` |
-| The gate | `src/app.ts` — `setArchimate4Exchange`, `archimateExportProblem`, `importArchiMate`; the module in `src/index.ts` |
+| The gate | `src/app.ts` — `setArchimate4Exchange`, `setArchimate4ExchangeOffered`, `archimateExportProblem`, `importArchiMate`; the module in `src/index.ts`; `offered: false` in `src/modules.ts` |
 | The profiles warning | `src/ui/mount-ui.ts` |
 
 ## Verification
 
 - *archimate4-exchange.test* — the version from the namespace, the viewpoints, the multiplicity form, each mapping
-  on import, a 3.x file reading none of the additions, the export's namespace and additions, the order of types,
-  multiplicities left out, a 3.x export writing none of the additions, the same triples read back and the same
-  file exported again.
-- *exchange-archimate4.test* — the module: off, a draft file is not imported and the export is greyed out; on,
-  both work.
-- *workbench.test*, *workbench.spec* — the greyed-out export's words for an ArchiMate 4 model.
+  on import, a 3.x file reading only what 3.1 has too, the export's namespace and additions, ends its bends give
+  left out, the order of types, multiplicities left out, a 3.x export writing only an influence's strength, the
+  same triples read back and the same file exported again.
+- *exchange-archimate4.test* — the gate: not offered, offered and off, on.
+- *modules.test* — a module not offered unless asked for: by the deployment, the address, a choice kept.
+- *workbench.test*, *workbench.spec* — the greyed-out export's words for an ArchiMate 4 model, the module not offered.
+- *archimate-exchange-roundtrip.test* — a 3.x file's strength and given ends, read back (AX-21, AX-22).
 - By hand (2026-12-09): the fixture and an export of it checked with `xmllint --schema` against the draft's
   schemas, kept outside the repository. Both validate but for two points the draft's schemas do not yet accept: a
   multiplicity `n..*`, and `<profiles>` on an element.
@@ -103,13 +115,15 @@ Decision taken on 2026-12-09, as the maintainer asked:
 ## Remaining
 
 - [ ] **Profiles and specializations** — how a concept's profile and its type definition are held in RDF: a
-  decision for core (cross-repository), then imported and exported here.
-- [ ] **The converter reads the draft** — `archimate2linkedarchi` reads 3.x files only; a draft file imported and
-  the same file converted should hold the same triples (cross-repository: to be agreed first).
+  decision for core (cross-repository), then imported and exported here. Proposed in [profiles.md](profiles.md),
+  awaiting decision.
+- [ ] **The converter reads the draft** — later (decided on 2026-12-09): `archimate2linkedarchi` reads 3.x files
+  only; a draft file imported and the same file converted should hold the same triples. It does not read a 3.x
+  file's `sourceAttachment` and `targetAttachment` either (AX-22), which the import now does.
 - [ ] **Multiplicity labels' positions** — a connection's `sourceMultiplicityLabel` and `targetMultiplicityLabel`
   are neither read nor written: la-gram does not yet draw a relationship's multiplicities.
-- [ ] **3.x files' `modifier` and attachments** — read only from draft files (decision 3).
-- [ ] **The documentation site** — the module is not described there yet: whether a public page describes a draft
-  feature is to be decided.
+- [x] **3.x files' `modifier` and attachments** — read and written since 2026-12-09 (decision 3; AX-21, AX-22).
+- [x] **The documentation site** — decided on 2026-12-09: it does not describe the module, which a public
+  deployment does not offer.
 - [ ] **Following the draft** — each new version of the draft: its types, viewpoints and additions in
   `exchange-versions.ts`, the fixture, and a check by hand against its schemas.

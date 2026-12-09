@@ -2,6 +2,8 @@
 
 Line ends were implemented on 2026-11-30. Folder import and export were implemented on 2026-12-01.
 [Opening an export in Archi](tasks.md#acceptance-by-hand) still needs a manual check.
+On 2026-12-09 the import and export were given an influence's strength (`modifier`) and a line's ends where the
+file gives them (`sourceAttachment`, `targetAttachment`): AX-21 and AX-22.
 
 ## Goal
 

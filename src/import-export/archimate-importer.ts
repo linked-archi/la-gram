@@ -43,6 +43,8 @@
  * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about —, its first `<label>` its text |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
  * | `<organizations>`: an `<item>` with a `<label>`, and the items in it naming elements, relationships and views | an `arch:Folder` in its folder, each concept and view in it, written as the ArchiMate converter writes them (AX-9, AX-10) |
+ * | a relationship's `modifier` (an influence's strength) | `am:influenceStrength`, plain text, as the converter writes it (AX-21) |
+ * | a connection's `<sourceAttachment>`, `<targetAttachment>` | its route's ends, in place of those worked out (AX-22) |
  *
  * And from a file of the ArchiMate 4 draft ({@link ExchangeVersion.additions}):
  *
@@ -50,11 +52,11 @@
  * |---------------------------------------|------------------------------------------------|
  * | `<element xsi:type="Process">`        | `am4:Process` — each type the class of its name (AX4-3) |
  * | a relationship's `sourceMultiplicity`, `targetMultiplicity` | `am4:sourceMultiplicity`, `am4:targetMultiplicity` on the relationship (AX4-5) |
- * | an influence's `modifier`             | `am4:influenceStrength` (AX4-6)                 |
+ * | an influence's `modifier`             | `am4:influenceStrength` (AX4-6, as AX-21)       |
  * | an element node's `notation="icon"`   | its look's figure the icon (`renderingMode` `IconCentric`, AX4-7) |
  * | a style's `<labelAlignment horizontal vertical>` | its look's text alignment and position (AX4-8) |
  * | a connection's `<labelPosition>`      | where its name was moved to (`setLinkLabel`, AX4-9) |
- * | a connection's `<sourceAttachment>`, `<targetAttachment>` | its route's ends, in place of those worked out (AX4-10) |
+ * | a connection's `<sourceAttachment>`, `<targetAttachment>` | its route's ends, as from a 3.x file (AX4-10, AX-22) |
  * | `<profiles>`, `<profileDefinitions>`, `<typeDefinitions>` | not imported; the profiles assigned counted (AX4-12) |
  *
  * Types the loaded ontology does not define are reported, not invented. An
@@ -150,7 +152,7 @@ export interface ExchangeRelationship extends ExchangeConcept {
   /** How many may be at its source end, and at its target end, as written (the ArchiMate 4 draft, AX4-5). */
   sourceMultiplicity?: string;
   targetMultiplicity?: string;
-  /** An influence's strength, its `modifier` (the ArchiMate 4 draft, AX4-6). */
+  /** An influence's strength, its `modifier` (AX-21; the ArchiMate 4 draft's too, AX4-6). */
   modifier?: string;
 }
 
@@ -196,7 +198,7 @@ export interface ExchangeConnection {
   style?: Appearance;
   /** A line standing for no relationship: its first `<label>`, its text. */
   label?: string;
-  /** Where its ends are (the ArchiMate 4 draft's `sourceAttachment` and `targetAttachment`, AX4-10). */
+  /** Where its ends are, its `sourceAttachment` and `targetAttachment` (AX-22; the ArchiMate 4 draft's too, AX4-10). */
   sourceAttachment?: Point;
   targetAttachment?: Point;
   /** Where its name was moved to (the ArchiMate 4 draft's `labelPosition`, AX4-9). */
@@ -515,11 +517,13 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   for (const block of getChildElements(root, 'relationships')) {
     for (const el of getChildElements(block, 'relationship')) {
       const accessType = el.getAttribute('accessType');
-      // The ArchiMate 4 draft's: how many at each end (AX4-5), and an influence's strength (AX4-6).
+      // The ArchiMate 4 draft's: how many at each end (AX4-5).
       const added = (name: string) => (additions ? el.getAttribute(name)?.trim() || undefined : undefined);
       const sourceMultiplicity = added('sourceMultiplicity');
       const targetMultiplicity = added('targetMultiplicity');
-      const modifier = added('modifier');
+      // An influence's strength, in 3.x as in the draft (AX-21, AX4-6), on whichever relationship has it, as the
+      // converter reads it.
+      const modifier = el.getAttribute('modifier')?.trim() || undefined;
       model.relationships.push({
         ...concept(el),
         source: el.getAttribute('source') ?? '',
@@ -584,7 +588,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
             bendpoints: getChildElements(connEl, 'bendpoint').map((bp) => ({ x: num(bp, 'x'), y: num(bp, 'y') })),
             ...styleOf(connEl, additions),
             ...(getChildText(connEl, 'label') ? { label: getChildText(connEl, 'label') as string } : {}),
-            ...(additions ? drawnAdditions(connEl) : {}),
+            ...lineEndsOf(connEl),
+            ...(additions ? namePlaceOf(connEl) : {}),
           });
         }
         model.views.push(view);
@@ -598,16 +603,20 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   return model;
 }
 
-/** A connection's ends and its name's place, as the ArchiMate 4 draft writes them (AX4-9, AX4-10). */
-function drawnAdditions(connEl: Element): Pick<ExchangeConnection, 'sourceAttachment' | 'targetAttachment' | 'labelPosition'> {
+/** A connection's ends, where its file gives them: 3.1's `sourceAttachment` and `targetAttachment`, the draft's too (AX-22). */
+function lineEndsOf(connEl: Element): Pick<ExchangeConnection, 'sourceAttachment' | 'targetAttachment'> {
   const sourceAttachment = pointOf(getChildElements(connEl, 'sourceAttachment')[0]);
   const targetAttachment = pointOf(getChildElements(connEl, 'targetAttachment')[0]);
-  const labelPosition = boxOf(getChildElements(connEl, 'labelPosition')[0]);
   return {
     ...(sourceAttachment ? { sourceAttachment } : {}),
     ...(targetAttachment ? { targetAttachment } : {}),
-    ...(labelPosition ? { labelPosition } : {}),
   };
+}
+
+/** Where a connection's name was moved to, as the ArchiMate 4 draft writes it (AX4-9). */
+function namePlaceOf(connEl: Element): Pick<ExchangeConnection, 'labelPosition'> {
+  const labelPosition = boxOf(getChildElements(connEl, 'labelPosition')[0]);
+  return labelPosition ? { labelPosition } : {};
 }
 
 // ── Map ───────────────────────────────────────────────────────────────────
@@ -785,9 +794,10 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     writeProperties(iri, concept.properties);
   };
   /**
-   * What the ArchiMate 4 draft says of a relationship, on it as the ontology's properties say it: how many at each end
-   * (`am4:sourceMultiplicity`, `am4:targetMultiplicity`, AX4-5) and an influence's strength (`am4:influenceStrength`,
-   * AX4-6), each as written.
+   * What the file says of a relationship beyond its type, on it as the ontology's properties say it, each as written:
+   * an influence's strength (`influenceStrength`: 3.x's `am:`, AX-21, as the converter writes it; the draft's `am4:`,
+   * AX4-6) and, from the ArchiMate 4 draft, how many at each end (`am4:sourceMultiplicity`, `am4:targetMultiplicity`,
+   * AX4-5).
    */
   const writeRelationshipAdditions = (iri: string, rel: ExchangeRelationship) => {
     const said: Array<[string, string | undefined]> = [
@@ -852,7 +862,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       }
       iriOf.set(rel.id, iri);
       writeExtras(iri, rel);
-      if (version.additions) writeRelationshipAdditions(iri, rel);
+      writeRelationshipAdditions(iri, rel);
       report.relationshipCount += 1;
       pending.splice(i, 1);
       progressed = true;
@@ -953,7 +963,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       });
     }
 
-    /** The ends a connection's file gives (the ArchiMate 4 draft's attachments, AX4-10). */
+    /** The ends a connection's file gives, its attachments (AX-22, AX4-10). */
     const givenEnds = (conn: ExchangeConnection) => ({
       ...(conn.sourceAttachment ? { start: conn.sourceAttachment } : {}),
       ...(conn.targetAttachment ? { end: conn.targetAttachment } : {}),

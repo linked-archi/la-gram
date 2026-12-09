@@ -130,6 +130,66 @@ describe('a file imported, exported and imported again (AX-18)', () => {
   });
 });
 
+describe('what 3.1 has beyond the 3.0 format: an influence’s strength and a line’s ends (AX-21, AX-22)', () => {
+  const NS = 'https://example.org/la/model/why/';
+  const FILE = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="why">
+  <name xml:lang="en">Why</name>
+  <elements>
+    <element identifier="id-costs" xsi:type="Driver"><name xml:lang="en">Costs</name></element>
+    <element identifier="id-cheaper" xsi:type="Goal"><name xml:lang="en">Cheaper delivery</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-inf" source="id-costs" target="id-cheaper" xsi:type="Influence" modifier="++"/>
+    <relationship identifier="id-assoc" source="id-costs" target="id-cheaper" xsi:type="Association"/>
+  </relationships>
+  <views>
+    <diagrams>
+      <view identifier="id-v" xsi:type="Diagram">
+        <name xml:lang="en">Why</name>
+        <node identifier="n-costs" elementRef="id-costs" xsi:type="Element" x="40" y="40" w="120" h="55"/>
+        <node identifier="n-cheaper" elementRef="id-cheaper" xsi:type="Element" x="300" y="40" w="120" h="55"/>
+        <connection identifier="c-inf" relationshipRef="id-inf" xsi:type="Relationship" source="n-costs" target="n-cheaper">
+          <sourceAttachment x="160" y="50"/>
+          <targetAttachment x="300" y="80"/>
+        </connection>
+        <connection identifier="c-assoc" relationshipRef="id-assoc" xsi:type="Relationship" source="n-costs" target="n-cheaper">
+          <sourceAttachment x="160" y="67"/>
+          <targetAttachment x="300" y="67"/>
+        </connection>
+      </view>
+    </diagrams>
+  </views>
+</model>
+`;
+
+  it('imports the strength as am:influenceStrength, as the converter does, and a line’s given ends as its ends', () => {
+    importXml(FILE, NS);
+    expect(triples().filter((t) => t.includes('influenceStrength')).map((t) => t.trim())).toEqual([
+      `<${NS}relationship/id-inf> <${AM3}influenceStrength> "++" .`,
+    ]);
+    const views = new OxigraphViewManager(store);
+    const [view] = views.getViews(`${NS}model`);
+    const route = (id: string) => views.getLinks(view!.iri).find((l) => l.linkIri.endsWith(id))!.waypoints;
+    // Given, though the line with no bends would leave straight across at y 67 (Req 13.8).
+    expect(route('c-inf')).toEqual([{ x: 160, y: 50 }, { x: 300, y: 80 }]);
+    expect(route('c-assoc')).toEqual([{ x: 160, y: 67 }, { x: 300, y: 67 }]);
+  });
+
+  it('writes them back — an end its bends give left out — and reads the export back as the same triples', () => {
+    const { first, second, exported } = readBack(FILE, NS);
+    expect(second).toEqual(first);
+    const doc = new DOMParser().parseFromString(exported, 'application/xml');
+    const byId = (id: string) => [...doc.getElementsByTagName('*')].find((e) => e.getAttribute('identifier') === id)!;
+    expect(byId('id-inf').getAttribute('modifier')).toBe('++');
+    expect([...byId('c-inf').children].map((c) => `${c.localName} ${c.getAttribute('x')},${c.getAttribute('y')}`)).toEqual([
+      'sourceAttachment 160,50',
+      'targetAttachment 300,80',
+    ]);
+    expect(byId('c-assoc').children).toHaveLength(0);
+  });
+});
+
 describe('a model exported and imported', () => {
   const ns = 'https://example.org/la/model/made/';
   const model = `${ns}model`;

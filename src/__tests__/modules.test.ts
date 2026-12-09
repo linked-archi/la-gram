@@ -93,6 +93,72 @@ describe('the switchboard', () => {
     expect(m.start).not.toHaveBeenCalled();
   });
 
+  describe('a module not offered unless asked for (a test feature: ArchiMate 4 exchange (draft), AX4-2)', () => {
+    const draft = () => {
+      const m = module('archimate4-exchange');
+      return { ...m, descriptor: { ...m.descriptor, defaultOn: false, offered: false } };
+    };
+
+    it('nothing asks for it: not registered, not listed, nothing to switch', async () => {
+      const m = draft();
+      const board = new ModuleSwitchboard(new URLSearchParams(), new MemoryStorage());
+      board.register(m.descriptor);
+      await board.startEnabled();
+      expect(board.list()).toEqual([]);
+      await board.set('archimate4-exchange', true);
+      expect(m.start).not.toHaveBeenCalled();
+    });
+
+    it('the deployment names it: offered, as it says — “off” off until switched on, “on” on', async () => {
+      const off = new ModuleSwitchboard(new URLSearchParams(), new MemoryStorage(), undefined, { 'archimate4-exchange': 'off' });
+      off.register(draft().descriptor);
+      expect(off.list().map((s) => [s.id, s.enabled])).toEqual([['archimate4-exchange', false]]);
+      const on = new ModuleSwitchboard(new URLSearchParams(), new MemoryStorage(), undefined, { 'archimate4-exchange': 'on' });
+      on.register(draft().descriptor);
+      expect(on.enabled('archimate4-exchange')).toBe(true);
+    });
+
+    it('?<id>=on: offered and on, kept on this machine; switched off there, still offered, off', async () => {
+      const storage = new MemoryStorage();
+      const m = draft();
+      const board = new ModuleSwitchboard(new URLSearchParams('archimate4-exchange=on'), storage);
+      board.register(m.descriptor);
+      await board.startEnabled();
+      expect(m.start).toHaveBeenCalledOnce();
+      expect(JSON.parse(storage.getItem('la-gram:modules')!)).toEqual({ 'archimate4-exchange': true });
+
+      // Next time, without the address: offered and on, as chosen.
+      const next = new ModuleSwitchboard(new URLSearchParams(), storage);
+      next.register(draft().descriptor);
+      expect(next.enabled('archimate4-exchange')).toBe(true);
+      await next.set('archimate4-exchange', false);
+      const after = new ModuleSwitchboard(new URLSearchParams(), storage);
+      after.register(draft().descriptor);
+      expect(after.list().map((s) => [s.id, s.enabled])).toEqual([['archimate4-exchange', false]]);
+    });
+
+    it('?<id>=on, storage refused: on for the session; switched off, off', async () => {
+      const m = draft();
+      const board = new ModuleSwitchboard(new URLSearchParams('archimate4-exchange=on'), undefined);
+      board.register(m.descriptor);
+      expect(board.enabled('archimate4-exchange')).toBe(true);
+      await board.set('archimate4-exchange', false);
+      expect(board.enabled('archimate4-exchange')).toBe(false);
+    });
+
+    it('?<id>=on is read for such a module only, and the deployment’s “unavailable” wins', () => {
+      const git = module('git');
+      const board = new ModuleSwitchboard(new URLSearchParams('git=on'), new MemoryStorage(), undefined, { git: 'off' });
+      board.register(git.descriptor);
+      expect(board.enabled('git')).toBe(false);
+      const none = new ModuleSwitchboard(new URLSearchParams('archimate4-exchange=on'), new MemoryStorage(), undefined, {
+        'archimate4-exchange': 'unavailable',
+      });
+      none.register(draft().descriptor);
+      expect(none.list()).toEqual([]);
+    });
+  });
+
   it('?git=off: off for the session, the setting untouched', async () => {
     const storage = new MemoryStorage();
     const m = module();

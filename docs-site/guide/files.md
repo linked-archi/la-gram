@@ -137,11 +137,12 @@ ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x forma
 | In the exchange file | In la-gram |
 |---|---|
 | elements and relationships | ArchiMate 3.2 elements and relationships (an access's read or write kind, a directed association); a relationship type spelt with *Relationship* after it, `ServingRelationship`, as the type |
+| an influence's strength (`modifier="++"`) | its *Influence Strength* in the Properties tab, `++` (`am:influenceStrength`), as the ArchiMate converter writes it |
 | names, documentation | names, definitions, each in its language: the first in each |
 | properties of the model, its elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values |
 | diagrams, their viewpoints | diagram views, with ArchiMate 3.2's viewpoint of the name the file gives (*Application Cooperation*); none for a name 3.2 does not have |
 | nodes, nested ones | placements, nested |
-| connections and their bendpoints | lines, through their bends, each end where the file's tool drew it ([line ends](#line-ends)) |
+| connections and their bendpoints | lines, through their bends, each end where the file gives it (`<sourceAttachment>`, `<targetAttachment>`), else where the file's tool drew it ([line ends](#line-ends)) |
 | styles | each placement's look: fill and line colours, line width, font |
 | groups and notes, and the lines from them | groups, notes and lines from figures, a line's label what it says |
 | a reference to another view (a `Label` with a `viewRef`) | a [view reference](canvas.md#view-references) to that view; a note when the file has no such view |
@@ -176,8 +177,10 @@ adds nothing to the folder's IRI, so two such folders side by side are one folde
 
 ### Line ends {#line-ends}
 
-An exchange file gives a line's bends, not where it meets its elements: the tool that wrote the file works that
-out when it draws. The import places each end by where the line's next point is, and keeps it with the line:
+An exchange file gives a line's bends, and seldom where it meets its elements: the tool that wrote the file works
+that out when it draws. Where the file gives an end — a connection's `<sourceAttachment>` or `<targetAttachment>` —
+the line ends there. Otherwise the import places each end by where the line's next point is, and keeps it with the
+line:
 
 | Where the line's next point is | Where the line meets the element |
 |---|---|
@@ -193,7 +196,7 @@ For example, a line from *Payments* to *Ledger* with one bend below *Payments* a
 *Payments* straight down to the bend, then runs straight across into *Ledger*'s side.
 
 A model converted with `archimate2linkedarchi` has its ends placed the same way, so the file opened either way
-draws the same lines. At a cut or rounded corner, or on a round shape, the end is drawn where the line, kept in its
+draws the same lines — but for an end the file gives, which the converter does not read yet. At a cut or rounded corner, or on a round shape, the end is drawn where the line, kept in its
 direction, meets the shape.
 
 1. Export the model from Archi in the Open Exchange format, as an `.xml` file.
@@ -212,13 +215,13 @@ The file holds everything the import reads, so the import reads it back as the s
 | In la-gram | In the exchange file |
 |---|---|
 | the model's names, definitions and custom properties | its `<name>`s, `<documentation>` and `<properties>` |
-| elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, junctions as `AndJunction` and `OrJunction` |
+| elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, an influence with its strength (`modifier`), junctions as `AndJunction` and `OrJunction` |
 | names and definitions | a `<name>` and a `<documentation>` for each language |
 | custom properties | `<property>` values, each naming a property definition: one for each property identifier, or for each name where a property has none |
 | the model's folders | `<organizations>`, nested, each listing its folders, then what it holds in its order |
 | diagram views, their viewpoints | `<view>`s, with the viewpoint's name in the format (*Application Cooperation*) |
 | placements, groups, notes, view references | `<node>`s, nested as drawn, those that overlap in drawing order, in whole units |
-| lines, a line from a note with what it says | `<connection>`s with their bends, not their ends |
+| lines, a line from a note with what it says | `<connection>`s with their bends; an end only where the bends do not give it — where the import, reading the file without it, would [place it](#line-ends) elsewhere — as a `<sourceAttachment>` or `<targetAttachment>` |
 | each placement's, figure's and line's look, as it is drawn for every presentation — a [style](appearance.md#styles) it is given included | its `<style>`: line and fill colours (a line's, no fill), opacity as a percentage, line width, font |
 
 Each element, relationship, view, placement and line keeps its identifier, so a file imported and exported has
@@ -231,6 +234,7 @@ must: `id-3f2a9c…`. What the format cannot hold is left out:
 | shapes, figures drawn as a core-vis shape | the format draws none |
 | catalog and matrix views | the format has diagrams only |
 | a viewpoint ArchiMate 3.2 does not have | the format names its own |
+| how many may be at a relationship's ends (its multiplicities) | the format has no place for them |
 
 Other parts of a look — a gradient, text alignment, a picture, a relationship's name moved along its line, a
 look for one presentation — are not written, nor are the model's styles and an element's own look themselves:
@@ -243,7 +247,9 @@ elements, 340 relationships and 12 views to shop.xml.*, and, when something was 
 elements of types the exchange format does not have.*
 
 For example, a model imported from an Archi exchange file and exported again holds the same elements,
-relationships, folders and diagrams, under the identifiers Archi gave them.
+relationships, folders and diagrams, under the identifiers Archi gave them; its lines have no
+`<sourceAttachment>` or `<targetAttachment>`, as their ends are where their bends put them. A line whose end you
+moved along its element's side in la-gram is written with that end.
 
 1. Open an ArchiMate 3.2 model, or import one with *File › Import ArchiMate exchange…*.
 2. Choose *File › Export ArchiMate exchange…*: `Shop.xml` is saved, and la-gram says what it holds.

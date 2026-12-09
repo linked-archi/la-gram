@@ -185,11 +185,12 @@ describe('a file of the ArchiMate 4 draft imported (AX4-3–AX4-12)', () => {
   it('draws a line’s ends where the file puts them, and works out an end it does not give (AX4-10)', () => {
     importXml(DRAFT);
     expect(link('id-c-assign').waypoints).toEqual([{ x: 160, y: 87 }, { x: 240, y: 87 }]);
+    // Where the file puts them, though its bends would give others (AX-3: straight up and down from the bends).
     expect(link('id-c-trigger').waypoints).toEqual([
-      { x: 100, y: 300 },
+      { x: 70, y: 300 },
       { x: 100, y: 200 },
       { x: 300, y: 200 },
-      { x: 300, y: 115 },
+      { x: 330, y: 115 },
     ]);
     // Its target not given: worked out as for a 3.x file (AX-2, AX-3), straight across from the given start.
     expect(link('id-c-serve').waypoints).toEqual([{ x: 360, y: 327 }, { x: 480, y: 327 }]);
@@ -222,17 +223,20 @@ describe('a file of the ArchiMate 4 draft imported (AX4-3–AX4-12)', () => {
     expect(pairs).toEqual(['Cost=12', 'Priority=high']);
   });
 
-  it('reads none of what the draft adds from a 3.x file (AX4-4)', () => {
+  it('reads from a 3.x file only what 3.1 has too: an influence’s strength and a line’s ends (AX4-4, AX-21, AX-22)', () => {
     const as3 = DRAFT.replace(EXCHANGE4_XMLNS, EXCHANGE3_XMLNS);
     const parsed = parseArchiMateExchange(as3);
     expect(parsed.version).toBe('archimate3');
     expect(parsed.relationships.find((r) => r.id === 'id-assign')).not.toHaveProperty('sourceMultiplicity');
-    expect(parsed.relationships.find((r) => r.id === 'id-worse')).not.toHaveProperty('modifier');
+    expect(parsed.relationships.find((r) => r.id === 'id-worse')?.modifier).toBe('-');
     const nodes = parsed.views[0]!.nodes;
     expect(nodes.find((n) => n.id === 'id-n-clerk')).not.toHaveProperty('notation');
     expect(nodes.find((n) => n.id === 'id-n-front')).not.toHaveProperty('style');
     expect(parsed.views[0]!.connections.find((c) => c.id === 'id-c-realize')).not.toHaveProperty('labelPosition');
-    expect(parsed.views[0]!.connections.find((c) => c.id === 'id-c-assign')).not.toHaveProperty('sourceAttachment');
+    expect(parsed.views[0]!.connections.find((c) => c.id === 'id-c-assign')).toMatchObject({
+      sourceAttachment: { x: 160, y: 87 },
+      targetAttachment: { x: 240, y: 87 },
+    });
     expect(parsed.profileAssignments).toBeUndefined();
   });
 });
@@ -279,9 +283,15 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
       'bendpoint',
       'targetAttachment',
     ]);
-    // The end worked out on import is written as given.
-    const serve = byId('connection', 'id-c-serve').getElementsByTagNameNS(EXCHANGE4_XMLNS, 'targetAttachment')[0]!;
-    expect([serve.getAttribute('x'), serve.getAttribute('y')]).toEqual(['480', '327']);
+    const trigger = byId('connection', 'id-c-trigger');
+    const at = (name: string) => trigger.getElementsByTagNameNS(EXCHANGE4_XMLNS, name)[0]!;
+    expect([at('sourceAttachment').getAttribute('x'), at('targetAttachment').getAttribute('x')]).toEqual(['70', '330']);
+    // Ends its bends give, given in the file or worked out on import, are not written: read back, they are the same.
+    for (const id of ['id-c-serve', 'id-c-assign', 'id-c-flow']) {
+      const children = [...byId('connection', id).children].map((c) => c.localName);
+      expect(children, id).not.toContain('sourceAttachment');
+      expect(children, id).not.toContain('targetAttachment');
+    }
   });
 
   it('lists the elements in ArchiMate 4’s order of domains, the junctions last', () => {
@@ -311,12 +321,13 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
     );
   });
 
-  it('writes none of it for a 3.x export of the same file', () => {
+  it('writes only what 3.1 has of it for a 3.x export of the same file: an influence’s strength (AX-21)', () => {
     importXml(DRAFT.replace(EXCHANGE4_XMLNS, EXCHANGE3_XMLNS));
     const xml = writeArchiMateExchange(readExchangeModel(store, MODEL, { views: views() }).model);
-    for (const added of ['sourceMultiplicity', 'modifier', 'notation=', 'labelAlignment', 'labelPosition', 'sourceAttachment', 'targetAttachment']) {
+    for (const added of ['sourceMultiplicity', 'targetMultiplicity', 'notation=', 'labelAlignment', 'labelPosition']) {
       expect(xml, added).not.toContain(added);
     }
+    expect(xml).toContain('modifier="-"');
   });
 });
 
