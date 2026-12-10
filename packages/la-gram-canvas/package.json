@@ -16,7 +16,7 @@
     }
   },
   "peerDependencies": {
-    "@linked.archi/kernel": "0.1.9",
+    "@linked.archi/kernel": "0.1.10",
     "n3": "2.13.12"
   }
 }
