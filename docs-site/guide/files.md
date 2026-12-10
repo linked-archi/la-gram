@@ -212,11 +212,16 @@ direction, meets the shape.
 *File › Export ArchiMate exchange…* saves the model as an ArchiMate Model Exchange File, named after the model:
 `Acme-online-shop.xml`. It is there for an **ArchiMate 3.2** model, the version the format is written for, and,
 while [*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) is switched on, for an ArchiMate 4 model, written in
-the draft ArchiMate 4 exchange format. Otherwise it is greyed out, and pointing at it says why — for an ArchiMate 4
-model, *The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4
-exchange (draft)” in File › Settings… › Modules.*; for another model, *Only an ArchiMate 3.2 model can be exported
-in the exchange format.*, or, with the module on, *Only an ArchiMate 3.2 or ArchiMate 4 model can be exported in the
-exchange format.* In the browser the file is a download.
+the draft ArchiMate 4 exchange format. A model of a metamodel of your own built on one of them is exported as a
+model of that one: a metamodel one of whose documents imports its ontology or its metamodel, such as
+`owl:imports <https://meta.linked.archi/archimate3/onto#>`. For example, a model of an `acme` metamodel
+[uploaded](metamodels.md#upload) whose `onto.ttl` imports ArchiMate 3.2's ontology and declares *Microservice* under
+*Application Component* is exported as an ArchiMate 3.2 model, its microservices as `ApplicationComponent`s.
+Otherwise it is greyed out, and pointing at it says why — for an ArchiMate 4 model, *The ArchiMate 4 exchange format
+is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… ›
+Modules.*; for another model, *Only a model of ArchiMate 3.2, or of a metamodel built on it, can be exported in the
+exchange format.*, or, with the module on, *Only a model of ArchiMate 3.2 or ArchiMate 4, or of a metamodel built on
+one, can be exported in the exchange format.* In the browser the file is a download.
 
 The file holds everything the import reads, so the import reads it back as the same model:
 

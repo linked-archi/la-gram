@@ -200,9 +200,26 @@ export function exchangeVersionOfNamespace(namespace: string | null | undefined)
   return namespace?.trim() === EXCHANGE4_XMLNS ? ARCHIMATE4_EXCHANGE : ARCHIMATE3_EXCHANGE;
 }
 
-/** The version a model is exported as: the first whose metamodel it conforms to; `undefined` for none. */
-export function exchangeVersionOfMetamodels(metamodels: readonly string[]): ExchangeVersion | undefined {
-  return EXCHANGE_VERSIONS.find((version) => metamodels.includes(version.metamodel));
+/** The document an IRI is defined in, as the kernel names its graph: the IRI up to and including its `#`. */
+const documentOf = (iri: string) => (iri.includes('#') ? iri.slice(0, iri.indexOf('#') + 1) : iri);
+
+/**
+ * The version a model is exported as: the first whose metamodel it conforms to; or else the first whose ontology or
+ * metamodel is among `documents`, what the metamodels it conforms to loaded — a custom metamodel built on ArchiMate
+ * imports one of them (`owl:imports`, meta's AM-DD-2); `undefined` for none.
+ *
+ * @param documents the documents the metamodels the model conforms to loaded or found loaded, each by its graph IRI
+ */
+export function exchangeVersionOfMetamodels(
+  metamodels: readonly string[],
+  documents: readonly string[] = [],
+): ExchangeVersion | undefined {
+  return (
+    EXCHANGE_VERSIONS.find((version) => metamodels.includes(version.metamodel)) ??
+    EXCHANGE_VERSIONS.find(
+      (version) => documents.includes(version.ontology) || documents.includes(documentOf(version.metamodel)),
+    )
+  );
 }
 
 /** A viewpoint name as the converter keys it: its letters and digits in lower case, without a closing `viewpoint`. */

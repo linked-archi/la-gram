@@ -69,10 +69,7 @@ data/
 # Docs build environment
 .venv-docs/
 
-# Local agent scratch files and completed verification artifacts
+# Local agent scratch files
 /.agents/local/
-/.agents/tasks/graph-force/
-/.agents/tasks/graph-force-controls/
-/.agents/tasks/mkdocs-docs/
 
 /build/video/

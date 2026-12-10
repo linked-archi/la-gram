@@ -102,6 +102,19 @@ describe('which version a file is (AX4-4)', () => {
     expect(exchangeVersionOfMetamodels(['https://meta.linked.archi/c4/metamodel#C4Model'])).toBeUndefined();
   });
 
+  it('a model of a custom metamodel is exported as the version whose ontology or metamodel it loaded, one it conforms to first', () => {
+    const custom = ['https://acme.example/ea/metamodel#Acme'];
+    const acme = ['https://acme.example/ea/metamodel#', 'https://acme.example/ea/onto'];
+    // Built on ArchiMate 3.2 through its ontology, or on ArchiMate 4 through its metamodel.
+    expect(exchangeVersionOfMetamodels(custom, [...acme, ARCHIMATE3_EXCHANGE.ontology])?.id).toBe('archimate3');
+    expect(exchangeVersionOfMetamodels(custom, [...acme, 'https://meta.linked.archi/archimate4/metamodel#'])?.id).toBe('archimate4');
+    // Built on nothing the format has.
+    expect(exchangeVersionOfMetamodels(custom, acme)).toBeUndefined();
+    expect(exchangeVersionOfMetamodels(custom, [...acme, 'https://meta.linked.archi/c4/onto#'])).toBeUndefined();
+    // A metamodel it conforms to before one its metamodels import.
+    expect(exchangeVersionOfMetamodels([...custom, ARCHIMATE4_EXCHANGE.metamodel], [ARCHIMATE3_EXCHANGE.ontology])?.id).toBe('archimate4');
+  });
+
   it('resolves the draft’s viewpoint names to ArchiMate 4’s viewpoints, and back (AX4-11)', () => {
     expect(viewpointIriOf(ARCHIMATE4_EXCHANGE, 'Process Cooperation')).toBe(`${ARCHIMATE4_VIEWPOINTS_NS}ProcessCooperationViewpoint`);
     expect(viewpointIriOf(ARCHIMATE4_EXCHANGE, 'physical viewpoint')).toBe(`${ARCHIMATE4_VIEWPOINTS_NS}PhysicalViewpoint`);

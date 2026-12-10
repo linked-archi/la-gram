@@ -186,9 +186,11 @@ export interface SavedModel {
 }
 
 /** Why *File › Export ArchiMate exchange…* is greyed out for a model of another metamodel (AX-12). */
-export const ARCHIMATE_EXPORT_ONLY = 'Only an ArchiMate 3.2 model can be exported in the exchange format.';
+export const ARCHIMATE_EXPORT_ONLY =
+  'Only a model of ArchiMate 3.2, or of a metamodel built on it, can be exported in the exchange format.';
 /** Why it is greyed out with the ArchiMate 4 exchange (draft) module on (AX4-2). */
-export const ARCHIMATE_EXPORT_ONLY_3_OR_4 = 'Only an ArchiMate 3.2 or ArchiMate 4 model can be exported in the exchange format.';
+export const ARCHIMATE_EXPORT_ONLY_3_OR_4 =
+  'Only a model of ArchiMate 3.2 or ArchiMate 4, or of a metamodel built on one, can be exported in the exchange format.';
 /** Why an ArchiMate 4 model is not exported, or an ArchiMate 4 file not imported, with the module off (AX4-2). */
 export const ARCHIMATE4_EXCHANGE_OFF =
   'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.';
@@ -923,15 +925,26 @@ export class App {
     return (this.session.modelLabel() || 'model').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
   }
 
-  /** The version of the exchange format the open model is exported as (`exchange-versions.ts`), or none. */
+  /**
+   * The version of the exchange format the open model is exported as (`exchange-versions.ts`), or none: by the
+   * metamodels it conforms to, or by the documents they loaded — a custom metamodel built on ArchiMate imports its
+   * ontology or its metamodel (meta's AM-DD-2), and its concepts are written as their ArchiMate types (key design
+   * decision 97).
+   */
   private exchangeVersion(): ExchangeVersion | undefined {
     if (!this.session.modelIri) return undefined;
-    return exchangeVersionOfMetamodels(this.session.metamodelIris());
+    const declared = this.session.metamodelIris();
+    const documents = this.metamodels
+      .filter((m) => declared.includes(m.metamodelIri) || declared.includes(m.manifestGraphIri))
+      .flatMap((m) => m.assets)
+      .filter((a) => a.outcome === 'loaded' || a.outcome === 'already-loaded')
+      .map((a) => a.documentIri);
+    return exchangeVersionOfMetamodels(declared, documents);
   }
 
   /**
    * Why the model cannot be exported as an ArchiMate exchange file — it conforms to neither ArchiMate 3.2 nor, with its
-   * module on, ArchiMate 4 — or none (AX-12, AX4-2).
+   * module on, ArchiMate 4, nor to a metamodel built on one — or none (AX-12, AX4-2).
    */
   archimateExportProblem(): string | undefined {
     const version = this.exchangeVersion();

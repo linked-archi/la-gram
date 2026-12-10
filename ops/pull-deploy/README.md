@@ -4,7 +4,6 @@ The server fetches la-gram's web app from the GitHub Releases that `.github/work
 publishes, and puts it in place itself. No CI job connects to the server, and no key to it is stored
 anywhere: it replaces the SSH deploy of la-gram's former GitLab pipeline (`web-deploy`, `alpha-deploy` and
 their `DEPLOY_SSH_KEY`), which left the repository with the move to GitHub.
-[Pull deployment design and migration record](../../.agents/tasks/pull-deploy/README.md).
 
 | File | Installed as |
 |---|---|

@@ -97,7 +97,7 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 - [RELEASING.md](RELEASING.md) — releasing la-gram and la-gram-git, and how app.linked.archi installs them;
 - [HOSTING.md](HOSTING.md) — hosting the web app and running the collaboration server.
 
-[AGENTS.md](AGENTS.md) points coding agents, and anyone new, to the conventions and the specifications.
+[AGENTS.md](AGENTS.md) gives coding agents, and anyone new, the conventions and what finishing a change takes.
 
 | Path | Holds |
 |---|---|
@@ -108,7 +108,6 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 | `docs-site/` | the documentation site's source (MkDocs) |
 | `tests/browser/` | the browser suite (Playwright) |
 | `ops/pull-deploy/` | how app.linked.archi installs each release |
-| `.agents/` | the specifications, conventions and working notes |
 | `docs/` | the broader Linked.Archi tool specification and the Git collaboration specification |
 
 ## Licence

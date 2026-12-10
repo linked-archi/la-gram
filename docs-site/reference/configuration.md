@@ -80,7 +80,8 @@ ls dist/web | grep config    # la-gram.config.json
 ([Switching validation off](../guide/validation.md#switching-validation-off)); and *ArchiMate 4 exchange (draft)*,
 `archimate4-exchange`, off unless the deployment or a user switches it on. Made `unavailable`, nothing mentions the
 draft: importing a file in the draft format says *This version of the ArchiMate exchange format cannot be imported.*,
-and an ArchiMate 4 model's export is greyed out as every model's but an ArchiMate 3.2 one is.
+and an ArchiMate 4 model's export is greyed out as that of every model not of ArchiMate 3.2, or of a metamodel built
+on it, is.
 
 | Value | The module is |
 |---|---|
