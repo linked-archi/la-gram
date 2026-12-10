@@ -156,6 +156,22 @@ It says what it imported (*Imported … elements, … relationships, … views, 
 file has them), and names the types it skipped (*Skipped unknown types: …*): types the ArchiMate 3.2
 ontology does not define are reported, not invented.
 
+With [*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) on, a file's profiles are imported as
+[types the model keeps itself](metamodels.md#model-own-types), and counted: *Imported 45 elements, 19
+relationships, 2 views, 2 folders, 3 profiles.*
+
+| A profile | In la-gram |
+|---|---|
+| a specialization of an element type | a kind of that type: in the [palette](palette.md) where its type is, drawn as its type with its name above the element's, «Online order» above *Handle order* |
+| a specialization of a relationship type | a kind of that relationship, offered wherever its type is, its line drawn as its type's |
+| any other profile | a class an element is of beside its type |
+| a property of a profile | a property of what has the profile, in the [Properties tab](properties.md#properties-tab) with the values it takes: a date, a number, one of the values listed |
+
+What it did not make of them it says, such as *Not imported: 1 structure (a value of it is kept as text) and 2
+assignments of a profile that is no specialization to a relationship.* A property whose value is not what its
+profile takes stays a [custom property](properties.md#custom-properties): *Kept as custom properties: 3 properties
+whose value is not what their profile takes.*
+
 ### Folders {#folders}
 
 Each folder of the file is a folder of the model, named by its label (the first, when it has several), in
@@ -223,6 +239,10 @@ Modules.*; for another model, *Only a model of ArchiMate 3.2, or of a metamodel 
 exchange format.*, or, with the module on, *Only a model of ArchiMate 3.2 or ArchiMate 4, or of a metamodel built on
 one, can be exported in the exchange format.* In the browser the file is a download.
 
+In the draft ArchiMate 4 exchange format the [types the model keeps itself](metamodels.md#model-own-types) are
+written too, as profiles: each kind of an ArchiMate type and each class an element is of beside its type, with their
+properties and each concept's values of them. A file imported with profiles is exported with them.
+
 The file holds everything the import reads, so the import reads it back as the same model:
 
 | In la-gram | In the exchange file |
@@ -247,7 +267,7 @@ must: `id-3f2a9c…`. What the format cannot hold is left out:
 | shapes, figures drawn as a core-vis shape | the format draws none |
 | catalog and matrix views | the format has diagrams only |
 | a viewpoint ArchiMate 3.2 does not have | the format names its own |
-| a specialization: the type of an element or a relationship that specializes an ArchiMate 3.2 type, written as that type | the format has no place for one |
+| a specialization, in a 3.x file: the type of an element or a relationship that specializes an ArchiMate 3.2 type, written as that type | the 3.x format has no place for one |
 | how many may be at a relationship's ends (its multiplicities) | the format has no place for them |
 
 Other parts of a look — a gradient, text alignment, a picture, a relationship's name moved along its line, a

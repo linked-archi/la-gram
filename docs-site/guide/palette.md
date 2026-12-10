@@ -109,7 +109,9 @@ name, and says so:
 Every element type a loaded ontology defines is offered. One that no classification names is listed in
 a section **Other**, after the others: the types of a metamodel that names no classification, loaded
 beside one that does, and the types a metamodel's own classification leaves out. Relationship types in
-no category are under *Other* in *Relationships* in the same way.
+no category are under *Other* in *Relationships* in the same way. A kind of element type that the open
+model [declares itself](metamodels.md#model-own-types) is offered too, under **Other** unless the model
+places it in a group.
 
 A notice at the top of the palette says, for each loaded metamodel, what it leaves out:
 

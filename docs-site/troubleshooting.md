@@ -212,6 +212,9 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **Shared uploads.** Files uploaded with *Metamodels › Upload metamodel or asset files…* are kept in your
   browser only, not shared with a collaboration room ([Kept](guide/metamodels.md#upload-kept)).
 - **A file with several models.** A file holds one model.
+- **Making a type of a model's own.** la-gram reads the types a model's file declares for itself
+  ([Types a model keeps itself](guide/metamodels.md#model-own-types)); no command makes one, or gives a
+  concept one of them beside its type.
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.

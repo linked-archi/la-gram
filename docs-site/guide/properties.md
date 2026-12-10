@@ -209,6 +209,10 @@ element can have, has the range `xsd:boolean`: it is *true* or *false*, and a ch
 of its value's place as text is. A value of a
 property that gives no datatype keeps its own when edited: `"10"^^xsd:integer` stays an integer.
 
+A property's shape is one for a class the concept is of: a loaded metamodel's, or one
+[the model keeps itself](metamodels.md#model-own-types). Where a concept is of two classes, the shapes
+for both apply.
+
 1. Select "Web shop", and open *Properties*.
 2. Choose *+ Add property*. In *Add a property…*, type `dcterms:creator` and pick it.
 3. In *Value*, type "Acme platform team"; *Language* reads `en`. Press ++enter++: *Creator* is listed, and the row

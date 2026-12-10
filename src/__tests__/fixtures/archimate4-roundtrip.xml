@@ -3,7 +3,9 @@
   Synthetic: an ArchiMate 4 model in the draft ArchiMate 4 exchange format, for the ArchiMate 4 exchange tests
   (.agents/tasks/archimate4-exchange/, AX4-1 to AX4-14). One element of each ArchiMate 4 type, each kind of relationship,
   and one of each thing the draft adds: multiplicities, an influence's strength, box or icon, text alignment, a moved
-  relationship name, a line's ends, and profiles, which are not imported yet.
+  relationship name, a line's ends, and profiles: a specialization of an element type and a relationship type with an
+  attribute of an enumeration, a specialization of accesses, on a read access too, and a profile that is none, for
+  two element types, with a date and a number.
 -->
 <model xmlns="http://www.opengroup.org/xsd/archimate/4.0/"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -59,8 +61,22 @@
     <element identifier="id-https" xsi:type="TechnologyInterface"><name xml:lang="en">HTTPS endpoint</name></element>
     <element identifier="id-scanner" xsi:type="Device"><name xml:lang="en">Scanner</name></element>
     <element identifier="id-database" xsi:type="SystemSoftware"><name xml:lang="en">Database</name></element>
-    <element identifier="id-conveyor" xsi:type="Equipment"><name xml:lang="en">Conveyor</name></element>
-    <element identifier="id-depot" xsi:type="Facility"><name xml:lang="en">Depot</name></element>
+    <element identifier="id-conveyor" xsi:type="Equipment">
+      <name xml:lang="en">Conveyor</name>
+      <properties>
+        <property propertyDefinitionRef="pd-lease-end"><value>2027-06-30</value></property>
+        <property propertyDefinitionRef="pd-rent"><value>450.50</value></property>
+      </properties>
+      <profiles>
+        <profile profileDefinitionRef="pr-leased"/>
+      </profiles>
+    </element>
+    <element identifier="id-depot" xsi:type="Facility">
+      <name xml:lang="en">Depot</name>
+      <profiles>
+        <profile profileDefinitionRef="pr-leased"/>
+      </profiles>
+    </element>
     <element identifier="id-lan" xsi:type="CommunicationNetwork"><name xml:lang="en">Depot network</name></element>
     <element identifier="id-roads" xsi:type="DistributionNetwork"><name xml:lang="en">Road network</name></element>
     <element identifier="id-jar" xsi:type="Artifact"><name xml:lang="en">order-service.jar</name></element>
@@ -81,10 +97,18 @@
         <profile profileDefinitionRef="pr-online"/>
       </profiles>
     </relationship>
-    <relationship identifier="id-read" source="id-handle" target="id-order" accessType="Read" xsi:type="Access"/>
+    <relationship identifier="id-read" source="id-handle" target="id-order" accessType="Read" xsi:type="Access">
+      <profiles>
+        <profile profileDefinitionRef="pr-logged"/>
+      </profiles>
+    </relationship>
     <relationship identifier="id-write" source="id-ordersystem" target="id-record" accessType="Write" xsi:type="Access"/>
     <relationship identifier="id-readwrite" source="id-billing" target="id-record" sourceMultiplicity="0..1" targetMultiplicity="*" accessType="ReadWrite" xsi:type="Access"/>
-    <relationship identifier="id-access" source="id-received" target="id-order" accessType="Access" xsi:type="Access"/>
+    <relationship identifier="id-access" source="id-received" target="id-order" accessType="Access" xsi:type="Access">
+      <profiles>
+        <profile profileDefinitionRef="pr-logged"/>
+      </profiles>
+    </relationship>
     <relationship identifier="id-trigger" source="id-received" target="id-handle" xsi:type="Triggering"/>
     <relationship identifier="id-flow" source="id-handle" target="id-billing" xsi:type="Flow"/>
     <relationship identifier="id-compose" source="id-ordersystem" target="id-orderapi" xsi:type="Composition"/>
@@ -114,6 +138,12 @@
     <propertyDefinition identifier="pd-owner" type="string"><name xml:lang="en">Owner</name></propertyDefinition>
     <propertyDefinition identifier="pd-priority" type="td-priority" profileDefinitionRef="pr-online"><name xml:lang="en">Priority</name></propertyDefinition>
     <propertyDefinition identifier="pd-cost" type="integer"><name xml:lang="en">Cost</name></propertyDefinition>
+    <propertyDefinition identifier="pd-lease-end" type="date" profileDefinitionRef="pr-leased">
+      <name xml:lang="en">Lease end</name>
+      <name xml:lang="de">Mietende</name>
+      <documentation xml:lang="en">The last day of the lease.</documentation>
+    </propertyDefinition>
+    <propertyDefinition identifier="pd-rent" type="real" profileDefinitionRef="pr-leased"><name xml:lang="en">Monthly rent</name></propertyDefinition>
   </propertyDefinitions>
   <typeDefinitions>
     <typeDefinition identifier="td-priority" kind="enumeration">
@@ -127,6 +157,17 @@
       <name xml:lang="en">Online order</name>
       <assignableType>Process</assignableType>
       <assignableType>Serving</assignableType>
+    </profileDefinition>
+    <profileDefinition identifier="pr-logged" specialization="true">
+      <name xml:lang="en">Logged</name>
+      <assignableType>Access</assignableType>
+    </profileDefinition>
+    <profileDefinition identifier="pr-leased">
+      <name xml:lang="en">Leased</name>
+      <name xml:lang="de">Gemietet</name>
+      <documentation xml:lang="en">Rented, not owned.</documentation>
+      <assignableType>Equipment</assignableType>
+      <assignableType>Facility</assignableType>
     </profileDefinition>
   </profileDefinitions>
   <views>

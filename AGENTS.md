@@ -27,7 +27,8 @@
   `rdf.store.change`; undo and redo replay the diff, never the logic. Every removal that can be
   undone has a `collect…` twin returning exactly the quads it removes.
 - **Model data** lives in the store's default graph, with no blank nodes; each metamodel document
-  is in a named graph. Read the model with `modelQuads`, never all quads. IRIs are minted through
+  is in a named graph. The classes a model declares for itself, with their properties, shapes and
+  notation, are model data too. Read the model with `modelQuads`, never all quads. IRIs are minted through
   the managers, in the shared Linked.Archi layout; never counters, never a hard-coded base, and a
   part is never renamed. Labels are language-tagged.
 - **Canvas and panels.** Canvas-side model changes go through commands; store-side changes reach

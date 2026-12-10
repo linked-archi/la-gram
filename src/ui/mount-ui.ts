@@ -78,7 +78,7 @@ import {
   type FolderKind,
 } from '@linked.archi/kernel/model-manager/folders.js';
 import { confirmationQuads, derivationDetails } from '@linked.archi/kernel/model-manager/derivations.js';
-import { humanize, localName as localNameOf, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { IRI, humanize, localName as localNameOf, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { LinkInfo, NodeInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { accountText } from '@linked.archi/kernel/model-manager/provenance.js';
 import { fromTextField } from './canvas/canvas-clipboard.js';
@@ -132,6 +132,7 @@ import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/ke
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
 import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
+import { profilesNotImported } from '../import-export/exchange-profiles.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
@@ -570,6 +571,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const modelContents = () => contentsIndex.contents(viewManager.getViews());
   let classClosure: ClassClosure = buildClassClosure(store);
   const closureLookup: ClassClosure = (typeIri) => classClosure(typeIri);
+  // The types a model keeps itself are in the class hierarchy too (key design decision 99): one declared or taken
+  // away — a file imported or opened, another model, a collaborator's change — leaves both closures and the palette
+  // as they were made when the metamodel loaded. Noted as the model changes, and followed before what is drawn next
+  // (`followOwnTypes`): the palette reads the whole store, too much for every change (Task 22).
+  let ownTypesChanged = false;
+  const stopTypeWatch = (store as Partial<ObservableRdfStore>).subscribe?.((change) => {
+    const declares = (q: Quad) => q.predicate.value === IRI.subClassOf;
+    if (change.added.some(declares) || change.removed.some(declares)) ownTypesChanged = true;
+  });
 
   const describe = (iri: string) => describeCanvasConcept(store, iri, closure, options.language);
 
@@ -2812,6 +2822,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.typeChoices = typeChoicesFor(propertyPanel.heading);
   };
 
+  /** Both closures and the palette made again, where a type of the model's own was declared or taken away since they were. */
+  const followOwnTypes = (): void => {
+    if (!ownTypesChanged) return;
+    ownTypesChanged = false;
+    classClosure = buildClassClosure(store);
+    closure = typeClosure(store);
+    contentsIndex.invalidate();
+    regeneratePalette();
+  };
+
   const onAxisChange = (e: Event): void => {
     const detail = (e as CustomEvent<PaletteAxisChangeDetail>).detail;
     currentAxisIri = detail.axisIri;
@@ -4570,19 +4590,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
             return imported;
           });
-          // The folders too, when the file has them (AX-9).
+          // The folders too, when the file has them (AX-9), and the ArchiMate 4 draft's profiles (AX4-12).
           const folders = result.folderCount > 0 ? `, ${result.folderCount} folders` : '';
+          const profiles = result.profiles.profiles > 0 ? `, ${result.profiles.profiles} profiles` : '';
           report(
-            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}.`,
+            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}${profiles}.`,
           );
           if (result.unrecognizedTypes.length > 0) {
             report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
           }
-          // The ArchiMate 4 draft's profiles and specializations, not imported yet (AX4-12).
-          if (result.profileCount > 0) {
-            const n = result.profileCount;
-            report(`Skipped ${n} ${n === 1 ? 'profile' : 'profiles'} assigned to concepts: profiles and specializations are not imported yet.`, 'warning');
-          }
+          // What was not made of the profiles, and the properties kept as custom properties (AX4-12).
+          const notImported = profilesNotImported(result.profiles);
+          if (notImported) report(notImported, 'warning');
           return;
         }
         case 'export-archimate': {
@@ -4867,6 +4886,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (metamodelIri || event.detail?.empty) {
       currentMetamodelIri = metamodelIri;
       regeneratePalette();
+      // With the model's own types as they are now.
+      ownTypesChanged = false;
     }
     refreshGraphs();
     refreshToolbar();
@@ -4992,6 +5013,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
     viewHistory.clear();
     pane.viewIri = undefined;
+    // Its own types, or none of the last model's, before its view is drawn.
+    followOwnTypes();
     warmRelationshipTables();
     void refreshHistory();
     guides.clear();
@@ -5061,6 +5084,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   const onModelChanged: ModelEventHandler = (event) => {
+    followOwnTypes();
     if (event.detail?.origin !== 'canvas') diagramCanvas.syncFromStore();
     propertyPanel.reload();
     // What is not committed yet, while the History tab shows it — and where the model is bound now (a merge rebinds it).
@@ -5188,6 +5212,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     root.classList.remove('la-drop-target');
     if (iconRepair) clearTimeout(iconRepair);
     stopIndexing?.();
+    stopTypeWatch?.();
     stopPanelWatch?.();
     stopPictureWatch?.();
     eventBus.off('validation-updated', onValidationUpdated);

@@ -360,3 +360,80 @@ What is published for the type itself beats anything inherited, so a generic set
 language's notation: with Basic loaded beside ArchiMate 4.0, ArchiMate's Composition keeps its filled
 diamond (step 2). An extension's subclass of `am4:BusinessActor` that says nothing of its look is drawn as
 a Business Actor (step 4).
+
+A description may be based on another (`arch-vis:basedOn`): it is then drawn with the other's values
+wherever it sets none — its shape, colours, icon and size, and the other's labels after its own. In a
+presentation whose notation set describes the other's type, it takes them from that description. So a
+kind of Application Component that differs only by a label is described in two statements, what it is
+based on and the label, and looks as an Application Component does in each presentation.
+
+## Types a model keeps itself {#model-own-types}
+
+A model's file may declare types of its own beside its concepts, for what only that model uses: a kind
+of one of the language's types, such as a microservice, a kind of Application Component; a class an
+element is of beside its type; properties for either, with a SHACL shape for their values; a description
+of how a kind is drawn. la-gram reads them as it reads a loaded metamodel's. With
+[*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) on, an exchange file's profiles are
+[imported](files.md#import-archimate-exchange) as such types.
+
+| The model declares | la-gram |
+|---|---|
+| a class under an element type | offers it in the [palette](palette.md#incomplete), in the group the model places it in (the group's `skos:narrower`, or the class's `skos:broader`), else under **Other**; permits it the relationships its type is permitted; offers it in a viewpoint that names its type |
+| a class under a relationship type, with its plain form (`arch:unqualifiedForm`) | offers it wherever its type is offered |
+| a property for one of its classes (`arch:domainIncludes`) | offers it in [*Add a property…*](properties.md#properties-tab) for a concept of that class |
+| a SHACL shape for one of its classes | [validates](validation.md#what-is-checked) against it; in the Properties tab, a value of the property has the shape's datatype, a choice of the values it lists, and is marked when one is required |
+| a description of a kind, based on its type's | draws the kind as its type in each presentation, with what the description adds |
+
+A class an element is of beside its type is no palette entry. What the model says of a shape a loaded
+metamodel publishes is not read: a model adds rules of its own, and cannot switch off or weaken a
+metamodel's.
+
+!!! example "A kind of Application Component, with a property of its own"
+
+    ```turtle
+    @prefix owl:      <http://www.w3.org/2002/07/owl#> .
+    @prefix rdfs:     <http://www.w3.org/2000/01/rdf-schema#> .
+    @prefix skos:     <http://www.w3.org/2004/02/skos/core#> .
+    @prefix sh:       <http://www.w3.org/ns/shacl#> .
+    @prefix xsd:      <http://www.w3.org/2001/XMLSchema#> .
+    @prefix arch:     <https://meta.linked.archi/core#> .
+    @prefix arch-vis: <https://meta.linked.archi/core-vis#> .
+    @prefix am4:      <https://meta.linked.archi/archimate4/onto#> .
+    @prefix am4not:   <https://meta.linked.archi/archimate4/notation#> .
+    @prefix x:        <https://example.org/shop/kinds#> .
+
+    x:Microservice a owl:Class ;
+        rdfs:subClassOf am4:ApplicationComponent ;
+        skos:prefLabel "Microservice"@en .
+
+    x:replicas a owl:DatatypeProperty ;
+        skos:prefLabel "Replicas"@en ;
+        arch:domainIncludes x:Microservice ;
+        rdfs:range xsd:integer .
+
+    x:MicroserviceShape a sh:NodeShape ;
+        sh:targetClass x:Microservice ;
+        sh:property x:MicroserviceShape-replicas .
+    x:MicroserviceShape-replicas sh:path x:replicas ;
+        sh:datatype xsd:integer ;
+        sh:maxCount 1 .
+
+    x:MicroserviceNotation a arch-vis:VisualNotation ;
+        arch-vis:notationFor x:Microservice ;
+        arch-vis:inNotationSet am4not:ArchiMate40StandardNotation ;
+        arch-vis:basedOn am4not:ApplicationComponentNotation ;
+        arch-vis:labelExpression x:MicroserviceLabel .
+    x:MicroserviceLabel a arch-vis:LabelExpression ;
+        arch-vis:expression "«{type}» {name}" .
+    ```
+
+    A model with these statements, and "Tracking" typed `x:Microservice` with `x:replicas "many"`, lists
+    *Microservice* under **Other** in the palette, draws Tracking as an Application Component labelled
+    «Microservice» Tracking, and reports *"Tracking" has wrong datatype for "replicas" (expected by
+    MicroserviceShape-replicas).*
+
+They are the model's data, saved with it: the classes, properties and shapes with its concepts, a
+description with its views. The example gives each part of its shape an IRI and none a blank node:
+la-gram makes no blank nodes, and a Git merge cannot match those a file brings
+([Before a save](git.md#before-a-save)). Types that many models use are a metamodel of their own,
+[uploaded](#upload) as any other.

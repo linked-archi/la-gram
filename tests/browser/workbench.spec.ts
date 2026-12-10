@@ -5511,6 +5511,155 @@ describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
   }, 120_000);
 });
 
+describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
+  it('are the model’s own once imported: said after the import, among the types, drawn above a concept’s name, and its attributes in Properties', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    // The draft's module, off by default (AX4-2).
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setArchimate4Exchange(true));
+    const bar = page.locator('app-toolbar');
+    await bar.locator('button[data-menu="file"]').click();
+    const chooser = page.waitForEvent('filechooser');
+    await bar.locator('button[data-command="import-archimate"]').click();
+    const anyway = page.locator('.la-dialog .la-button.primary');
+    if (await anyway.isVisible({ timeout: 1_000 }).catch(() => false)) await anyway.click();
+    const text = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/archimate4-roundtrip.xml'), 'utf8');
+    await (await chooser).setFiles({ name: 'parcels.xml', mimeType: 'application/xml', buffer: Buffer.from(text) });
+    await page.locator('.la-toast', { hasText: 'Imported 45 elements, 19 relationships, 2 views, 2 folders, 3 profiles.' }).waitFor({ state: 'visible', timeout: 30_000 });
+    // Every one imported: nothing more to say.
+    expect(await page.locator('.la-toast', { hasText: 'Not imported' }).count()).toBe(0);
+
+    const { model, orders, handle } = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const model = app.session.modelIri as string;
+      const orders = app.components.viewManager.getViews().find((v: { label: string }) => v.label === 'Orders').iri as string;
+      return { model, orders, handle: `${model.replace(/model$/, '')}element/id-handle` };
+    });
+    // The view of processes, whose viewpoint offers a process: the specialization among the element types, by its
+    // name, where a process is; the profile that is none, a class beside a concept's type, not among them.
+    await page.evaluate((view) => (window as any).__LA_GRAM_APP__.session.openView(view), orders);
+    const online = `${model}/profile/pr-online/Process`;
+    const item = page.locator(`palette-panel .palette-item[data-iri="${online}"]`);
+    await until(async () => (await item.count()) === 1, 'the specialization in the palette');
+    expect((await item.innerText()).trim()).toBe('Online order');
+    const groupOf = (iri: string) =>
+      page.evaluate(
+        (type) => (window as any).__LA_GRAM_UI__.palettePanel.palette.elementGroups.find((g: any) => g.elements.some((e: any) => e.iri === type))?.category as string,
+        iri,
+      );
+    expect(await groupOf(online)).toBe(await groupOf('https://meta.linked.archi/archimate4/onto#Process'));
+    expect(await page.locator(`palette-panel .palette-item[data-iri="${model}/profile/pr-leased"]`).count()).toBe(0);
+
+    // A concept of it: drawn as a process, its specialization's name above its own.
+    const shapeOf = (iri: string) =>
+      page.evaluate((element) => {
+        const registry = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry');
+        return registry.getAll().find((e: any) => e.businessObject?.kind === 'element' && e.businessObject?.iri === element)?.id as string | undefined;
+      }, iri);
+    await until(async () => (await shapeOf(handle)) !== undefined, 'the Orders view drawn');
+    const lines = page.locator(`.djs-shape[data-element-id="${await shapeOf(handle)}"] .la-shape-label tspan`);
+    await until(async () => (await lines.allTextContents()).join(' | ') === '«Online order» | Handle order', 'the specialization’s name above the concept’s');
+
+    // Its attribute among its properties: one of the enumeration's literals, by name.
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), handle);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    const priority = panel.locator(`.pane li.property-row[data-predicate="${model}/attribute/pd-priority"]`);
+    await until(async () => (await priority.count()) === 1, 'the attribute’s row');
+    expect((await priority.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Priority');
+    expect((await priority.locator('select option').allInnerTexts()).map((o) => o.trim()).filter((o) => o === 'High' || o === 'Low')).toEqual(['High', 'Low']);
+    expect(await priority.locator('select').inputValue()).toBe(`${model}/enumeration/td-priority/high`);
+    await session.screenshot('archimate4-profiles-imported');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties: ok');
+  }, 120_000);
+
+  it('a type a model’s file declares for itself is among the types while that model is open, and gone with it', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const X = 'https://example.org/shop/kinds#';
+    const M = 'https://example.org/la/model/shop/';
+    const ARCHIMATE4 = 'https://meta.linked.archi/archimate4/metamodel#ArchiMate4';
+    // The metamodel it conforms to is loaded already: its own type is all that changes the hierarchy.
+    const text = `@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am4: <https://meta.linked.archi/archimate4/onto#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix x: <${X}> .
+<${M}model> a arch:Model ; skos:prefLabel "Shop"@en ; arch:modelConformsToMetamodel <${ARCHIMATE4}> .
+x:Microservice a owl:Class ; rdfs:subClassOf am4:ApplicationComponent ; skos:prefLabel "Microservice"@en .
+<${M}element/tracking> a x:Microservice ; skos:prefLabel "Tracking"@en ; arch:inModel <${M}model> .
+`;
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'shop.ttl'), text);
+    const dialog = page.locator('.la-dialog .la-button.primary');
+    if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.click();
+    await opening;
+    const item = page.locator(`palette-panel .palette-item[data-iri="${X}Microservice"]`);
+    await until(async () => (await item.count()) === 1, 'the model’s own type in the palette');
+    expect((await item.innerText()).trim()).toBe('Microservice');
+    // Placed in no group by the model: under Other (Req 2.24).
+    const group = await page.evaluate(
+      (type) => (window as any).__LA_GRAM_UI__.palettePanel.palette.elementGroups.find((g: any) => g.elements.some((e: any) => e.iri === type))?.category as string,
+      `${X}Microservice`,
+    );
+    expect(group).toBe('Other');
+    // Its element among the model's elements, under its own type.
+    const rows = () =>
+      page.locator('model-explorer .row').evaluateAll((all) => all.map((row) => (row.textContent ?? '').trim().replace(/\s+/g, ' ')));
+    await until(async () => (await rows()).includes('Tracking'), 'the element in the tree');
+    expect((await rows()).some((row) => /Microservice 1$/.test(row))).toBe(true);
+
+    // Another model of the same metamodel: the type was the last model's.
+    await page.evaluate((metamodel) => (window as any).__LA_GRAM_APP__.session.newModel({ label: 'Next', metamodelIris: [metamodel] }), ARCHIMATE4);
+    await until(async () => (await item.count()) === 0, 'the type gone with its model');
+    expect(await page.locator(PALETTE_ACTOR).count()).toBe(1);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('a model’s own type: listed while its model is open, gone with it: ok');
+  }, 120_000);
+
+  it('a type declared in the open model, as a collaborator’s change declares one, joins the types, and leaves them when it is taken away', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const KIND = 'https://example.org/shop/kinds#Courier';
+    // What a collaborator's change brings: its statements in the store, then `model-changed` (`collab/start.ts`).
+    const change = (declared: boolean) =>
+      page.evaluate(
+        ([kind, parent, add]) => {
+          const app = (window as any).__LA_GRAM_APP__;
+          const store = app.components.store;
+          const node = (value: string) => ({ termType: 'NamedNode', value });
+          const graph = { termType: 'DefaultGraph', value: '' };
+          const said = (predicate: string, object: unknown) => ({ termType: 'Quad', value: '', subject: node(kind as string), predicate: node(predicate), object, graph });
+          const name = { termType: 'Literal', value: 'Courier', language: 'en', datatype: node('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString') };
+          store.withOrigin('remote', () => {
+            if (add) {
+              store.addQuads([
+                said('http://www.w3.org/1999/02/22-rdf-syntax-ns#type', node('http://www.w3.org/2002/07/owl#Class')),
+                said('http://www.w3.org/2000/01/rdf-schema#subClassOf', node(parent as string)),
+                said('http://www.w3.org/2004/02/skos/core#prefLabel', name),
+              ]);
+            } else {
+              store.removeQuads(store.getQuads(node(kind as string)));
+            }
+          });
+          app.components.eventBus.emit('model-changed', { origin: 'remote' });
+        },
+        [KIND, BUSINESS_ACTOR, declared] as const,
+      );
+    const item = page.locator(`palette-panel .palette-item[data-iri="${KIND}"]`);
+    expect(await item.count()).toBe(0);
+    await change(true);
+    await until(async () => (await item.count()) === 1, 'the type declared in the open model, in the palette');
+    expect((await item.innerText()).trim()).toBe('Courier');
+    await change(false);
+    await until(async () => (await item.count()) === 0, 'the type gone once it is taken away');
+    expect(await page.locator(PALETTE_ACTOR).count()).toBe(1);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('a type declared in the open model: listed, and gone when it is taken away: ok');
+  }, 120_000);
+});
+
 describe('search', () => {
   it('Ctrl+F searches the diagram — outlined, stepped, what is elsewhere — and, after a click in it, the RDF panel’s text, highlighted', async () => {
     const { page, session } = await openPage();

@@ -16,7 +16,7 @@
  * |---|---|
  * | an `am3:` element class (`am3:Junction_And`) | `<element xsi:type>` (`AndJunction`) |
  * | an `am3:` relationship class, with `arch:source` and `arch:target` | `<relationship xsi:type source target>`; a kind of access as `Access` with its `accessType` (`Write` too, which schemas default differently); `am3:DirectedAssociation` as `Association` with `isDirected="true"` |
- * | a class under one of those, a specialization (`ex:Microservice`, under `am3:ApplicationComponent`) | the most specific of those types above it; the specialization left out and counted (gap X1) |
+ * | a class under one of those, a specialization (`ex:Microservice`, under `am3:ApplicationComponent`) | the most specific of those types above it; the specialization left out and counted (gap X1) — in the ArchiMate 4 draft, written as a profile |
  * | each `skos:prefLabel` / `skos:definition` | a `<name>` / `<documentation>` with its `xml:lang` |
  * | a custom property (`schema:additionalProperty`) | a `<property>` naming a `<propertyDefinition>`: one for each property identifier, or for each name where a property has none |
  * | an `arch:Folder`, nested, and what it lists | an `<organizations>` `<item>` with its `<label>`, and an `<item identifierRef>` for each concept or view in it, by position |
@@ -34,7 +34,10 @@
  * An ArchiMate 4 model is written in the ArchiMate 4 draft's format (`exchange-versions.ts`, AX4-13): the same code,
  * ArchiMate 4's types and viewpoints, and what the draft adds — each relationship's multiplicities, an element node
  * drawn as its icon (`notation="icon"`), a node's text alignment (`<labelAlignment>`) and where a line's name was moved
- * to (`<labelPosition>`).
+ * to (`<labelPosition>`). And its profiles (`exchange-profiles.ts`, AX4-12): each class of a concept under its
+ * ArchiMate 4 type a specialization, each class of the model's own beside it a profile that is none, their properties
+ * its attributes — as `<profileDefinitions>`, `<typeDefinitions>`, a property definition's profile and each concept's
+ * `<profiles>`.
  */
 
 import { DataFactory } from 'n3';
@@ -45,7 +48,7 @@ import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { drawnLook, parseColour, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import { customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { multiplicityOf, multiplicityProperties } from '@linked.archi/kernel/model-manager/multiplicity.js';
-import { classify, labelOf, readFolders, typeClosure, type FolderSummary } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { classify, labelOf, readFolders, statementsOf, typeClosure, type FolderSummary } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { sortByDrawingOrder } from '@linked.archi/kernel/model-manager/index.js';
 import {
   ARCHIMATE3_EXCHANGE,
@@ -59,6 +62,7 @@ import {
   type SuperclassesOf,
 } from './exchange-versions.js';
 import { lineEnds } from './line-ends.js';
+import { readExchangeProfiles, type ReadProfiles } from './exchange-profiles.js';
 import {
   folderSlug,
   type ExchangeBox,
@@ -66,6 +70,7 @@ import {
   type ExchangeConnection,
   type ExchangeFolder,
   type ExchangeModel,
+  type ExchangeNamed,
   type ExchangeNode,
   type ExchangeProperty,
   type ExchangePropertyDefinition,
@@ -221,8 +226,10 @@ interface Candidate {
   iri: string;
   order: number;
   name: string;
-  /** Of a class under its type in the format: its specialization left out (gap X1). */
+  /** Of a class under its type in the format: its specialization, left out of a 3.x file (gap X1). */
   specialized: boolean;
+  /** Its classes: what its profiles are read from, in the ArchiMate 4 draft (AX4-12). */
+  types: readonly string[];
 }
 
 /**
@@ -246,22 +253,29 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     multiplicities: 0,
   };
   const objects = (iri: string, predicate: string): Term[] => store.getQuads(nn(iri), nn(predicate), null, MODEL_GRAPH).map((q) => q.object);
-  /** Its texts of `predicate`, each with its language: English first, then without one, then by language. */
-  const texts = (iri: string, predicate: string): LangText[] =>
-    objects(iri, predicate)
+  /** The texts among `terms`, each with its language: English first, then without one, then by language. */
+  const langTexts = (terms: readonly Term[]): LangText[] =>
+    terms
       .filter((o) => o.termType === 'Literal')
       .map((o) => {
         const lang = (o as { language?: string }).language;
         return { value: o.value, ...(lang ? { lang } : {}) };
       })
       .sort((a, b) => languageRank(a.lang) - languageRank(b.lang) || (a.lang ?? '').localeCompare(b.lang ?? '') || a.value.localeCompare(b.value));
+  /** Its texts of `predicate`, as the model says them. */
+  const texts = (iri: string, predicate: string): LangText[] => langTexts(objects(iri, predicate));
   const firstName = (iri: string) => texts(iri, PREF_LABEL)[0]?.value ?? '';
-  const propertiesOf = (iri: string): ExchangeProperty[] =>
-    customPropertiesOf(store, iri).map((p) => ({
+  /** The model's profiles, read once the concepts written are known: in the ArchiMate 4 draft alone (AX4-12). */
+  let profiles: ReadProfiles | undefined;
+  /** Its custom properties, then its values of the profiles' attributes. */
+  const propertiesOf = (iri: string): ExchangeProperty[] => [
+    ...customPropertiesOf(store, iri).map((p) => ({
       ...(p.propertyId !== undefined ? { propertyId: p.propertyId } : {}),
       ...(p.name ? { name: p.name } : {}),
       ...(p.value ? { value: p.value } : {}),
-    }));
+    })),
+    ...(profiles?.propertiesOf(iri) ?? []),
+  ];
   /** A concept's, a view's or the model's names, documentation and properties. */
   const described = (iri: string) => {
     const names = texts(iri, PREF_LABEL);
@@ -274,7 +288,8 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   };
 
   // 1. The concepts: what is in the model, by the format's type — a class under one of its types, as that type (gap
-  // X1), its specialization left out and counted —; what it has no type for, left out.
+  // X1), its specialization left out and counted, or, in the ArchiMate 4 draft, written as a profile (AX4-12) —; what
+  // it has no type for, left out.
   const closure = typeClosure(store);
   /** The properties a multiplicity is read under (`multiplicity.ts`), for the ArchiMate 4 draft. */
   const multiplicities = multiplicityProperties(store);
@@ -292,13 +307,13 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     const target = objects(iri, TARGET)[0]?.value;
     if (relationship && source && target) {
       const { specializations, ...type } = relationship;
-      relationships.push({ iri, ...type, source, target, order: RELATIONSHIP_ORDER.indexOf(type.type), name: firstName(iri), specialized: specializations.length > 0 });
+      relationships.push({ iri, ...type, source, target, order: RELATIONSHIP_ORDER.indexOf(type.type), name: firstName(iri), specialized: specializations.length > 0, types });
       continue;
     }
     const element = elementTypeOfClasses(version, types, closure);
     if (element && !relationship) {
       const { type, specializations } = element;
-      elements.push({ iri, type, order: version.elementTypes.indexOf(type), name: firstName(iri), specialized: specializations.length > 0 });
+      elements.push({ iri, type, order: version.elementTypes.indexOf(type), name: firstName(iri), specialized: specializations.length > 0, types });
       continue;
     }
     if (kind === 'relationship' || relationship) leftOut.relationships += 1;
@@ -319,9 +334,12 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   }
   leftOut.relationshipEnds += pending.length;
   const kept = relationships.filter((r) => written.has(r.iri));
-  // A specialization counted where its concept is written: a relationship left out is counted as that alone.
-  leftOut.specializedElements = elements.filter((e) => e.specialized).length;
-  leftOut.specializedRelationships = kept.filter((r) => r.specialized).length;
+  // A specialization counted where its concept is written: a relationship left out is counted as that alone. The
+  // ArchiMate 4 draft holds it, as a profile.
+  if (!version.additions) {
+    leftOut.specializedElements = elements.filter((e) => e.specialized).length;
+    leftOut.specializedRelationships = kept.filter((r) => r.specialized).length;
+  }
   // By type, then name, then the identifier written: an order a model exported, imported and exported again keeps.
   const byOrder = (a: Candidate, b: Candidate) =>
     a.order - b.order || a.name.localeCompare(b.name) || byCodePoints(writtenIdentifier(a.iri), writtenIdentifier(b.iri)) || byCodePoints(a.iri, b.iri);
@@ -339,17 +357,39 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     .map((v) => ({ ...v, name: firstName(v.iri) || v.label }))
     .sort((a, b) => a.name.localeCompare(b.name) || byCodePoints(writtenIdentifier(a.iri), writtenIdentifier(b.iri)) || byCodePoints(a.iri, b.iri));
 
-  // 3. The identifiers: the concepts' and views' first, then each diagram's nodes and lines, then the property
-  // definitions' and the model's, so that a file imported keeps its own.
+  // 3. The identifiers: the concepts' and views' first, then the profiles' definitions', then each diagram's nodes
+  // and lines, then the property definitions' and the model's, so that a file imported keeps its own.
   const ids = new Identifiers();
   const idOf = new Map<string, string>();
   for (const e of elements) idOf.set(e.iri, ids.take(identifierOf(e.iri)));
   for (const r of kept) idOf.set(r.iri, ids.take(identifierOf(r.iri)));
   for (const v of views) idOf.set(v.iri, ids.take(identifierOf(v.iri)));
+  if (version.additions) {
+    const typeOf = new Map<string, string | undefined>();
+    const order = (type: string) => (version.elementTypes.includes(type) ? version.elementTypes.indexOf(type) : version.elementTypes.length + RELATIONSHIP_ORDER.indexOf(type));
+    profiles = readExchangeProfiles(store, [...elements, ...kept].map((c) => c.types), {
+      superclasses: closure,
+      typeOf: (cls) => {
+        if (!typeOf.has(cls)) typeOf.set(cls, relationshipTypeOf(version, [cls], closure)?.type ?? elementTypeOfClasses(version, [cls], closure)?.type);
+        return typeOf.get(cls);
+      },
+      ofVersion: (cls) => cls.startsWith(version.ontology),
+      typeOrder: order,
+      // A class's names are its metamodel's, where the model gives it none.
+      texts: (iri, predicate) => langTexts(statementsOf(store, nn(iri), nn(predicate)).map((q) => q.object)),
+      identifierOf,
+      take: (wanted) => ids.take(wanted),
+    });
+  }
+  /** The profiles a concept is assigned, by its classes: in the ArchiMate 4 draft, where it has any. */
+  const assigned = (types: readonly string[]): { profiles?: string[] } => {
+    const of = profiles?.profilesOf(types) ?? [];
+    return of.length > 0 ? { profiles: of } : {};
+  };
 
   const model: ExchangeModel = { version: version.id, elements: [], relationships: [], views: [] };
   for (const e of elements) {
-    const concept: ExchangeConcept = { id: idOf.get(e.iri)!, type: e.type, ...described(e.iri) };
+    const concept: ExchangeConcept = { id: idOf.get(e.iri)!, type: e.type, ...described(e.iri), ...assigned(e.types) };
     // The format wants a name for each element but a junction: the type's, as the import names one without.
     if (!concept.name && !e.type.endsWith('Junction') && e.type !== 'Grouping' && e.type !== 'Location') {
       Object.assign(concept, { name: e.type, names: [{ value: e.type }] });
@@ -366,6 +406,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
       ...(r.accessType ? { accessType: r.accessType } : {}),
       ...(r.isDirected ? { isDirected: true } : {}),
       ...relationshipAdditions(r.iri),
+      ...assigned(r.types),
     };
     model.relationships.push(relationship);
   }
@@ -538,7 +579,8 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   model.folders = exchangeFolders(store, folders, idOf, (iri) => firstName(iri));
   if (model.folders.length === 0) delete model.folders;
 
-  // 5. The model, and the property definitions its properties name.
+  // 5. The model, and the property definitions its properties name: then, in the ArchiMate 4 draft, those of the
+  // profiles' attributes, and the type and profile definitions (AX4-12).
   const { properties: modelProperties, ...modelText } = described(modelIri);
   Object.assign(model, modelText);
   if (!model.name) {
@@ -546,8 +588,10 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     Object.assign(model, { name, names: [{ value: name }] });
   }
   if (modelProperties.length > 0) model.properties = modelProperties;
-  const definitions = propertyDefinitions(model, ids);
+  const definitions = [...propertyDefinitions(model, ids, profiles), ...(profiles?.propertyDefinitions ?? [])];
   if (definitions.length > 0) model.propertyDefinitions = definitions;
+  if (profiles?.typeDefinitions.length) model.typeDefinitions = profiles.typeDefinitions;
+  if (profiles?.profileDefinitions.length) model.profileDefinitions = profiles.profileDefinitions;
   model.identifier = ids.take(identifierOf(modelIri));
 
   return {
@@ -776,15 +820,21 @@ function countFolders(folders: readonly ExchangeFolder[]): number {
 /**
  * The property definitions the model's properties name (AX-13): one for each property identifier and name, its
  * identifier the property's where it has one and that is free, else `propid-1`, `propid-2`… Each property is given its
- * definition's identifier.
+ * definition's identifier. A value of a profile's attribute names its definition already, and a custom property that
+ * names an attribute as a file did — a value the attribute did not take — is of that attribute's definition (AX4-12).
  */
-function propertyDefinitions(model: ExchangeModel, ids: Identifiers): ExchangePropertyDefinition[] {
+function propertyDefinitions(model: ExchangeModel, ids: Identifiers, profiles?: ReadProfiles): ExchangePropertyDefinition[] {
   const all: ExchangeProperty[] = [
     ...(model.properties ?? []),
     ...model.elements.flatMap((e) => e.properties),
     ...model.relationships.flatMap((r) => r.properties),
     ...model.views.flatMap((v) => v.properties ?? []),
-  ];
+  ].filter((property) => {
+    if (profiles?.isValue(property)) return false;
+    const attribute = property.propertyId !== undefined ? profiles?.attributeOf(property.propertyId) : undefined;
+    if (attribute) property.propertyId = attribute.id;
+    return !attribute;
+  });
   const definitions: ExchangePropertyDefinition[] = [];
   const byKey = new Map<string, ExchangePropertyDefinition>();
   // Each identifier a property has is its definition's, for the first name it comes with: claimed before any is made up.
@@ -878,7 +928,10 @@ function colourAttributes(colour: string | undefined): Attributes | undefined {
 /**
  * An exchange model as the text of an ArchiMate Model Exchange File (3.x), in the order the format's schema gives
  * (AX-13): the model's names, documentation and properties, its elements, relationships, folders, property definitions
- * and views. A model of the ArchiMate 4 draft (`ExchangeModel.version`) in its namespace, with what it adds (AX4-13).
+ * and views. A model of the ArchiMate 4 draft (`ExchangeModel.version`) in its namespace, with what it adds (AX4-13):
+ * among it, where the model has them, each concept's profiles after its properties, a structure's value as its
+ * fields, a property definition's profile, and the type and profile definitions between the property definitions and
+ * the views.
  */
 export function writeArchiMateExchange(model: ExchangeModel): string {
   const version = model.version === ARCHIMATE4_EXCHANGE.id ? ARCHIMATE4_EXCHANGE : ARCHIMATE3_EXCHANGE;
@@ -891,9 +944,19 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
     if (!list?.length) return;
     xml.element('properties', {}, () => {
       for (const p of list) {
-        xml.element('property', { propertyDefinitionRef: p.propertyId }, () => xml.text('value', {}, p.value ?? ''));
+        xml.element('property', { propertyDefinitionRef: p.propertyId }, () => {
+          // A structure's value, in the ArchiMate 4 draft: its fields, each naming the field it is of.
+          const fields = version.additions ? p.fields : undefined;
+          if (fields?.length) xml.element('value', {}, () => fields.forEach((f) => xml.text('field', { fieldRef: f.field }, f.value)));
+          else xml.text('value', {}, p.value ?? '');
+        });
       }
     });
+  };
+  /** The profiles a concept is assigned, in the ArchiMate 4 draft: after its properties, as the draft orders a concept's children. */
+  const profiles = (list: readonly string[] | undefined) => {
+    if (!version.additions || !list?.length) return;
+    xml.element('profiles', {}, () => list.forEach((id) => xml.element('profile', { profileDefinitionRef: id })));
   };
   /**
    * A node's or a line's `<style>`. Its text's alignment and position, when its look sets either, as the ArchiMate 4
@@ -949,6 +1012,7 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
               texts('name', e.names, e.name, e.lang);
               texts('documentation', e.documentations, e.documentation, e.lang);
               properties(e.properties);
+              profiles(e.profiles);
             });
           }
         });
@@ -973,6 +1037,7 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
                 texts('name', r.names, r.name, r.lang);
                 texts('documentation', r.documentations, r.documentation, r.lang);
                 properties(r.properties);
+                profiles(r.profiles);
               },
             );
           }
@@ -991,7 +1056,35 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
       if (model.propertyDefinitions?.length) {
         xml.element('propertyDefinitions', {}, () => {
           for (const d of model.propertyDefinitions!) {
-            xml.element('propertyDefinition', { identifier: d.id, type: d.type }, () => xml.text('name', {}, d.name ?? ''));
+            // In the ArchiMate 4 draft, the profile it is an attribute of.
+            xml.element('propertyDefinition', { identifier: d.id, type: d.type, profileDefinitionRef: version.additions ? d.profile : undefined }, () => {
+              texts('name', d.names, d.name, undefined, true);
+              texts('documentation', d.documentations, undefined);
+            });
+          }
+        });
+      }
+      // The ArchiMate 4 draft's type definitions, then its profile definitions: each wants a name, as a view does.
+      if (version.additions && model.typeDefinitions?.length) {
+        xml.element('typeDefinitions', {}, () => {
+          for (const t of model.typeDefinitions!) {
+            xml.element('typeDefinition', { identifier: t.id, kind: t.kind }, () => {
+              texts('name', t.names, undefined, undefined, true);
+              const names = (of: ExchangeNamed) => () => texts('name', of.names, undefined, undefined, true);
+              for (const l of t.literals ?? []) xml.element('literal', { identifier: l.id }, names(l));
+              for (const f of t.fields ?? []) xml.element('field', { identifier: f.id, type: f.type }, names(f));
+            });
+          }
+        });
+      }
+      if (version.additions && model.profileDefinitions?.length) {
+        xml.element('profileDefinitions', {}, () => {
+          for (const p of model.profileDefinitions!) {
+            xml.element('profileDefinition', { identifier: p.id, specialization: p.specialization ? 'true' : undefined }, () => {
+              texts('name', p.names, undefined, undefined, true);
+              texts('documentation', p.documentations, undefined);
+              for (const type of p.assignableTypes) xml.text('assignableType', {}, type);
+            });
           }
         });
       }

@@ -161,7 +161,8 @@ Validation runs in a Web Worker, 300 ms after the last change, so that a burst o
 model, and when the metamodels change, it checks the whole model; after an edit, only what the edit can change. It
 checks:
 
-- **SHACL** against the loaded metamodels' shapes and the core shapes: types, cardinalities, values;
+- **SHACL** against the loaded metamodels' shapes, the core shapes and the shapes
+  [the model keeps itself](metamodels.md#model-own-types): types, cardinalities, values;
 - relationships against the metamodel's **relationship tables**: which types may join which;
 - the shapes' **SPARQL-based rules** (`sh:sparql`), run with Oxigraph: ArchiMate's self-loops and
   principles, core's viewpoint rules, and how a relationship's [multiplicity](canvas.md#multiplicity) is written;
