@@ -391,6 +391,14 @@ describe('the Git module in the File menu', () => {
     expect(git.context.merge!.blankNodes()).toBe(1);
   });
 
+  it('words a merge request’s changes with the classes above a type, as the editor has them: a concept by its type (Req 2.28)', () => {
+    const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+    const above = git.context.words?.classesAbove?.(AM4 + 'Equipment') ?? [];
+    expect(above).toContain(AM4 + 'Equipment');
+    expect(above).toContain('https://meta.linked.archi/core#Element');
+    expect([...above].sort()).toEqual([...ui.classesAbove(AM4 + 'Equipment')].sort());
+  });
+
   it('stopped: its entries and History source are gone, and an in-flight pull cannot mark the model saved', async () => {
     const put = host.calls.filter((c) => c.method === 'PUT').at(-1)!;
     await ui.openModelText(fromBase64(String(put.body?.['content'])), 'shop-floor.trig');

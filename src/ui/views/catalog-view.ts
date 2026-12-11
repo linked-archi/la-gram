@@ -20,7 +20,7 @@ import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { DataFactory } from 'n3';
 import type { ElementManager, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
-import { addableTypes, elementsOfType, renderAddPicker, viewMembers, type AddableType, type ViewMember } from './view-members.js';
+import { addableTypes, elementsOfType, renderAddPicker, viewMembers, type AddableType, type ClassesAbove, type ViewMember } from './view-members.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
 
@@ -305,6 +305,10 @@ export class CatalogView extends LitElement {
   @property({ attribute: false })
   typeLabelOf: (typeIri: string) => string = iriLabel;
 
+  /** A class and the classes above it: given, a member is grouped by its type as the model's list has it. */
+  @property({ attribute: false })
+  classesAbove?: ClassesAbove;
+
   /** The members, grouped by type, each with its columns and rows. */
   @state()
   private _groups: Array<{ typeIri: string; columns: CatalogColumn[]; rows: CatalogRow[] }> = [];
@@ -347,7 +351,7 @@ export class CatalogView extends LitElement {
   private _rebuildTable(): void {
     if (this.rdfStore && this.viewIri) {
       const quads = this.rdfStore.getQuads();
-      const members: ViewMember[] = viewMembers(quads, this.viewIri);
+      const members: ViewMember[] = viewMembers(quads, this.viewIri, this.classesAbove);
       const memberIris = new Set(members.map((m) => m.iri));
       const types = [...new Set(members.map((m) => m.typeIri))].sort((a, b) =>
         this.typeLabelOf(a).localeCompare(this.typeLabelOf(b)),
@@ -356,7 +360,7 @@ export class CatalogView extends LitElement {
         const columns = discoverColumns(quads, typeIri, memberIris);
         return { typeIri, columns, rows: buildCatalogRows(quads, typeIri, columns, memberIris) };
       });
-      this._addable = addableTypes(quads, this.viewIri);
+      this._addable = addableTypes(quads, this.viewIri, this.classesAbove);
       return;
     }
     this._groups = [];
@@ -446,7 +450,7 @@ export class CatalogView extends LitElement {
   /** Add the model's elements of a type to the catalog. */
   private _addType(typeIri: string): void {
     if (!this.rdfStore || !this.viewManager?.addMember) return;
-    for (const iri of elementsOfType(this.rdfStore.getQuads(), typeIri)) this.viewManager.addMember(this.viewIri, iri);
+    for (const iri of elementsOfType(this.rdfStore.getQuads(), typeIri, this.classesAbove)) this.viewManager.addMember(this.viewIri, iri);
     this._membersChanged();
   }
 

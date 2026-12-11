@@ -4,8 +4,9 @@
   (.agents/tasks/archimate4-exchange/, AX4-1 to AX4-14). One element of each ArchiMate 4 type, each kind of relationship,
   and one of each thing the draft adds: multiplicities, an influence's strength, box or icon, text alignment, a moved
   relationship name, a line's ends, and profiles: a specialization of an element type and a relationship type with an
-  attribute of an enumeration, a specialization of accesses, on a read access too, and a profile that is none, for
-  two element types, with a date and a number.
+  attribute of an enumeration, a specialization of accesses, on a read access too, a profile that is none, for
+  two element types, with a date and a number, and one for two relationship types, with a date: on a flow, on a
+  kind of access, and beside the specialization on the read access.
 -->
 <model xmlns="http://www.opengroup.org/xsd/archimate/4.0/"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -100,17 +101,29 @@
     <relationship identifier="id-read" source="id-handle" target="id-order" accessType="Read" xsi:type="Access">
       <profiles>
         <profile profileDefinitionRef="pr-logged"/>
+        <profile profileDefinitionRef="pr-audited"/>
       </profiles>
     </relationship>
     <relationship identifier="id-write" source="id-ordersystem" target="id-record" accessType="Write" xsi:type="Access"/>
-    <relationship identifier="id-readwrite" source="id-billing" target="id-record" sourceMultiplicity="0..1" targetMultiplicity="*" accessType="ReadWrite" xsi:type="Access"/>
+    <relationship identifier="id-readwrite" source="id-billing" target="id-record" sourceMultiplicity="0..1" targetMultiplicity="*" accessType="ReadWrite" xsi:type="Access">
+      <profiles>
+        <profile profileDefinitionRef="pr-audited"/>
+      </profiles>
+    </relationship>
     <relationship identifier="id-access" source="id-received" target="id-order" accessType="Access" xsi:type="Access">
       <profiles>
         <profile profileDefinitionRef="pr-logged"/>
       </profiles>
     </relationship>
     <relationship identifier="id-trigger" source="id-received" target="id-handle" xsi:type="Triggering"/>
-    <relationship identifier="id-flow" source="id-handle" target="id-billing" xsi:type="Flow"/>
+    <relationship identifier="id-flow" source="id-handle" target="id-billing" xsi:type="Flow">
+      <properties>
+        <property propertyDefinitionRef="pd-audited-on"><value>2026-11-30</value></property>
+      </properties>
+      <profiles>
+        <profile profileDefinitionRef="pr-audited"/>
+      </profiles>
+    </relationship>
     <relationship identifier="id-compose" source="id-ordersystem" target="id-orderapi" xsi:type="Composition"/>
     <relationship identifier="id-aggregate" source="id-front" target="id-clerk" xsi:type="Aggregation"/>
     <relationship identifier="id-worse" source="id-slow" target="id-faster" modifier="-" xsi:type="Influence"/>
@@ -144,6 +157,7 @@
       <documentation xml:lang="en">The last day of the lease.</documentation>
     </propertyDefinition>
     <propertyDefinition identifier="pd-rent" type="real" profileDefinitionRef="pr-leased"><name xml:lang="en">Monthly rent</name></propertyDefinition>
+    <propertyDefinition identifier="pd-audited-on" type="date" profileDefinitionRef="pr-audited"><name xml:lang="en">Audited on</name></propertyDefinition>
   </propertyDefinitions>
   <typeDefinitions>
     <typeDefinition identifier="td-priority" kind="enumeration">
@@ -168,6 +182,11 @@
       <documentation xml:lang="en">Rented, not owned.</documentation>
       <assignableType>Equipment</assignableType>
       <assignableType>Facility</assignableType>
+    </profileDefinition>
+    <profileDefinition identifier="pr-audited">
+      <name xml:lang="en">Audited</name>
+      <assignableType>Access</assignableType>
+      <assignableType>Flow</assignableType>
     </profileDefinition>
   </profileDefinitions>
   <views>

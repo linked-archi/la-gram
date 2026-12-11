@@ -309,6 +309,40 @@ describe('la-gram-git merge', () => {
   }, 60_000);
 });
 
+describe('la-gram-git, of a concept typed with a class beside its type (Req 2.28)', () => {
+  /**
+   * A depot whose concepts are each of two classes of the model's own beside their type. Written by hand: each is
+   * before the type of some and after that of others, one sorts before the types and one after, and a store gives a
+   * concept's types in an order of its own.
+   */
+  const depot = readFileSync(join(__dirname, '../../__tests__/fixtures/class-beside-type.ttl'), 'utf8');
+
+  it('diff names it by its type: an element’s after its name, a relationship without a name by its class', async () => {
+    sh('checkout', '-q', '-b', 'depot');
+    write('models/depot.ttl', depot);
+    commit('A depot');
+    const { code, out } = await run('diff', 'main');
+    sh('checkout', '-q', 'main');
+    expect(code).toBe(0);
+    expect(out).toContain('### `models/depot.ttl` (new)');
+    expect(out).toContain('- ➕ **Scanner** _Equipment_ — added');
+    expect(out).toContain('- ➕ **Sorting hall** _Facility_ — added');
+    expect(out).toContain('- ➕ **Sort parcels** _Process_ — added');
+    expect(out).toContain('- ➕ **Assignment** Scanner → Sort parcels — added');
+  }, 60_000);
+
+  it('a conflict names it by its type', async () => {
+    const renamed = (scanner: string, hall: string, sorting: string) =>
+      depot.replace('"Scanner"@en', `"${scanner}"@en`).replace('"Sorting hall"@en', `"${hall}"@en`).replace('"Sort parcels"@en', `"${sorting}"@en`);
+    const outcome = await mergeFiles(depot, renamed('Hand scanner', 'Hall A', 'Sort by hand'), renamed('Belt scanner', 'Hall B', 'Sort by belt'), 'models/depot.ttl');
+    expect([...outcome.conflicts].sort()).toEqual([
+      'Scanner (Equipment) · Name (en) — changed differently on each side: ours “Hand scanner”, theirs “Belt scanner”',
+      'Sort parcels (Process) · Name (en) — changed differently on each side: ours “Sort by hand”, theirs “Sort by belt”',
+      'Sorting hall (Facility) · Name (en) — changed differently on each side: ours “Hall A”, theirs “Hall B”',
+    ]);
+  }, 60_000);
+});
+
 describe('la-gram-git init', () => {
   it('github: the workflow; gitlab: the job, beside a .gitlab-ci.yml that is there; nothing overwritten', async () => {
     expect((await run('init', 'github')).out).toContain('Wrote .github/workflows/la-gram-git.yml');

@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { DataFactory, Parser, Writer } from 'n3';
 import type { Quad } from '@rdfjs/types';
 import { labelFromExpression } from '@linked.archi/kernel/model-manager/label-expression.js';
-import { modelQuads, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { labelOf, modelQuads, readModelContents, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { PropertyCatalog } from '@linked.archi/kernel/model-manager/property-catalog.js';
 import {
   ARCHIMATE4_EXCHANGE_OFF,
   ARCHIMATE_EXPORT_ONLY,
@@ -50,7 +51,7 @@ describe('the ArchiMate 4 exchange (draft) module (AX4-2)', () => {
     app.setArchimate4Exchange(true);
     const report = await app.importArchiMate(fixture('archimate4-roundtrip.xml'), 'parcels.xml');
     expect(report).toMatchObject({ elementCount: 45, relationshipCount: 19, viewCount: 2, unrecognizedTypes: [] });
-    expect(report.profiles).toEqual({ profiles: 3, structures: 0, untyped: 0, misassigned: 0, undefined: 0, onRelationships: 0, kept: 0 });
+    expect(report.profiles).toEqual({ profiles: 4, structures: 0, untyped: 0, misassigned: 0, undefined: 0, kept: 0 });
     expect(app.session.metamodelIris()).toEqual([ARCHIMATE4_METAMODEL]);
     expect(app.archimateExportProblem()).toBeUndefined();
 
@@ -98,7 +99,15 @@ describe('the profiles of a file of the ArchiMate 4 draft, in the model it is im
     app.setArchimate4Exchange(true);
     const report = await app.importArchiMate(fixture('archimate4-roundtrip.xml'), 'parcels.xml');
     const ns = report.modelIri.replace(/model$/, '');
-    return { app, report, profile: `${report.modelIri}/profile/`, attribute: `${report.modelIri}/attribute/`, element: (id: string) => `${ns}element/${id}`, ns };
+    return {
+      app,
+      report,
+      profile: `${report.modelIri}/profile/`,
+      attribute: `${report.modelIri}/attribute/`,
+      element: (id: string) => `${ns}element/${id}`,
+      relationship: (id: string) => `${ns}relationship/${id}`,
+      ns,
+    };
   };
 
   it('lists a specialization among the element types in its type’s group, and a profile that is none not at all', async () => {
@@ -160,7 +169,7 @@ describe('the profiles of a file of the ArchiMate 4 draft, in the model it is im
   }, 60_000);
 
   it('validates the model with no finding on what the import wrote, and a value its attribute does not take with the shape’s message', async () => {
-    const { app, report, profile, attribute, element } = await imported({ assetMode: 'offline', validationDelayMs: 0, validation: 'inline' });
+    const { app, report, profile, attribute, element, relationship } = await imported({ assetMode: 'offline', validationDelayMs: 0, validation: 'inline' });
     let latest: Finding[] = [];
     app.components.eventBus.on('validation-updated', (e) => {
       latest = (e.detail?.results ?? []) as Finding[];
@@ -176,12 +185,14 @@ describe('the profiles of a file of the ArchiMate 4 draft, in the model it is im
     expect(first.length).toBeGreaterThan(0);
     expect(first.filter((r) => r.focusNode.value.startsWith(`${report.modelIri}/`))).toEqual([]);
     expect(own(first)).toEqual([]);
-    // A date that is none, a priority that is no literal, and a process said to be leased.
+    // A date that is none, a priority that is no literal, a process said to be leased, and an assignment said to be
+    // audited: a relationship's profile has its shape as an element's has.
     const urgent = `${report.modelIri}/enumeration/td-priority/urgent`;
     app.components.store.addQuads([
       quad(namedNode(element('id-conveyor')), namedNode(`${attribute}pd-lease-end`), literal('soon')),
       quad(namedNode(element('id-handle')), namedNode(`${attribute}pd-priority`), namedNode(urgent)),
       quad(namedNode(element('id-return')), namedNode(RDF_TYPE), namedNode(`${profile}pr-leased`)),
+      quad(namedNode(relationship('id-assign')), namedNode(RDF_TYPE), namedNode(`${profile}pr-audited`)),
     ] as unknown as Quad[]);
     const then = own(await validate());
     // The last of the concept itself: no property of it.
@@ -190,8 +201,27 @@ describe('the profiles of a file of the ArchiMate 4 draft, in the model it is im
         [element('id-conveyor'), 'Violation', `${attribute}pd-lease-end`, 'Lease end is a date, such as 2026-12-10.'],
         [element('id-handle'), 'Violation', `${attribute}pd-priority`, 'Priority is one of: High, Low.'],
         [element('id-return'), 'Violation', undefined, 'Leased is for Equipment or Facility.'],
+        [relationship('id-assign'), 'Violation', undefined, 'Audited is for Access or Flow.'],
       ].sort(),
     );
+  }, 60_000);
+
+  it('reads a relationship of a profile that is none as of its type: drawn, listed and offered its profile’s property', async () => {
+    const { app, profile, attribute, relationship, ns } = await imported();
+    const store = app.components.store;
+    const closure = typeClosure(store);
+    // Drawn as a flow, and one of a specialization too as that specialization.
+    expect(describeCanvasConcept(store, relationship('id-flow'), closure)?.typeIri).toBe(`${AM4}Flow`);
+    expect(describeCanvasConcept(store, relationship('id-readwrite'), closure)?.typeIri).toBe(`${AM4}ReadWriteAccess`);
+    expect(describeCanvasConcept(store, relationship('id-read'), closure)?.typeIri).toBe(`${profile}pr-logged/ReadAccess`);
+    // Listed among the model's relationships under its type, once.
+    const listed = readModelContents(store, [], closure).relationships.filter((r) => r.iri === relationship('id-flow'));
+    expect(listed.map((r) => [r.typeIri, r.typeLabel])).toEqual([[`${AM4}Flow`, 'Flow']]);
+    expect(app.components.relationshipManager.getRelationship!(relationship('id-flow'))).toMatchObject({ classIri: `${AM4}Flow`, predicateIri: `${AM4}flowsTo` });
+    // Its profile's property is offered for one that has no value of it yet, under its type's heading.
+    const catalog = new PropertyCatalog(store, { closure: () => closure, prefixes: () => ({}), modelNamespace: () => ns });
+    const offered = catalog.suggest(relationship('id-readwrite')).find((s) => s.iri === `${attribute}pd-audited-on`);
+    expect([offered?.label, offered?.groupLabel]).toEqual(['Audited on', `For ${labelOf(store, `${AM4}ReadWriteAccess`)}`]);
   }, 60_000);
 
   it('is saved with the model — classes, attributes and shapes with its concepts, a look with its views — and read back the same', async () => {

@@ -14,6 +14,7 @@
 import { html, nothing, type TemplateResult } from 'lit';
 import type { Quad } from '@rdfjs/types';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { conceptTypeAmong, elementTypeAmong } from '@linked.archi/kernel/model-manager/vocabulary.js';
 
 const RDF_TYPE = NAMESPACES.rdf + 'type';
 const SKOS_PREF_LABEL = NAMESPACES.skos + 'prefLabel';
@@ -23,10 +24,17 @@ const IN_MODEL = ARCH + 'inModel';
 const SOURCE = ARCH + 'source';
 const NOT_ELEMENTS = new Set(['Model', 'View', 'Diagram', 'Catalog', 'Matrix', 'QualifiedRelationship'].map((c) => ARCH + c));
 
+/** A class and the classes above it, as the loaded metamodels and the model say. */
+export type ClassesAbove = (typeIri: string) => readonly string[];
+
 /** An element a view presents. */
 export interface ViewMember {
   iri: string;
-  /** Its type — the first one not a core structural class. */
+  /**
+   * Its type, by the kernel's rule (Req 2.28; its KReq 4.19, 4.20). Given the classes above a type, the one the model's list
+   * gives it: the most specific of its element types, never a class it is typed with beside its own. Without them,
+   * the first that is no generic core type.
+   */
   typeIri: string;
   label: string;
 }
@@ -44,7 +52,7 @@ function localName(iri: string): string {
 }
 
 /** Every element of the model (`arch:inModel`, not a relationship, view or the model), with its type and label. */
-function modelElements(quads: Quad[]): Map<string, ViewMember> {
+function modelElements(quads: Quad[], classesAbove?: ClassesAbove): Map<string, ViewMember> {
   const inModel = new Set<string>();
   const relationships = new Set<string>();
   const types = new Map<string, string[]>();
@@ -63,7 +71,7 @@ function modelElements(quads: Quad[]): Map<string, ViewMember> {
     if (relationships.has(iri)) continue;
     const all = types.get(iri) ?? [];
     if (all.some((t) => NOT_ELEMENTS.has(t))) continue;
-    const typeIri = all.find((t) => !t.startsWith(ARCH)) ?? all[0];
+    const typeIri = classesAbove ? conceptTypeAmong(all, classesAbove) : elementTypeAmong(all);
     if (!typeIri) continue;
     elements.set(iri, { iri, typeIri, label: labels.get(iri) ?? localName(iri) });
   }
@@ -71,8 +79,8 @@ function modelElements(quads: Quad[]): Map<string, ViewMember> {
 }
 
 /** The elements `viewIri` presents, by label. */
-export function viewMembers(quads: Quad[], viewIri: string): ViewMember[] {
-  const elements = modelElements(quads);
+export function viewMembers(quads: Quad[], viewIri: string, classesAbove?: ClassesAbove): ViewMember[] {
+  const elements = modelElements(quads, classesAbove);
   const members: ViewMember[] = [];
   for (const q of quads) {
     if (q.predicate.value !== IN_VIEW || q.object.value !== viewIri) continue;
@@ -83,10 +91,10 @@ export function viewMembers(quads: Quad[], viewIri: string): ViewMember[] {
 }
 
 /** The model's element types, each with its element count and how many of them the view holds. */
-export function addableTypes(quads: Quad[], viewIri: string): AddableType[] {
-  const members = new Set(viewMembers(quads, viewIri).map((m) => m.iri));
+export function addableTypes(quads: Quad[], viewIri: string, classesAbove?: ClassesAbove): AddableType[] {
+  const members = new Set(viewMembers(quads, viewIri, classesAbove).map((m) => m.iri));
   const byType = new Map<string, AddableType>();
-  for (const element of modelElements(quads).values()) {
+  for (const element of modelElements(quads, classesAbove).values()) {
     const entry = byType.get(element.typeIri) ?? { typeIri: element.typeIri, count: 0, inView: 0 };
     entry.count += 1;
     if (members.has(element.iri)) entry.inView += 1;
@@ -96,8 +104,8 @@ export function addableTypes(quads: Quad[], viewIri: string): AddableType[] {
 }
 
 /** The model's elements of a type, by IRI — what "Add all of a type" adds. */
-export function elementsOfType(quads: Quad[], typeIri: string): string[] {
-  return [...modelElements(quads).values()].filter((e) => e.typeIri === typeIri).map((e) => e.iri);
+export function elementsOfType(quads: Quad[], typeIri: string, classesAbove?: ClassesAbove): string[] {
+  return [...modelElements(quads, classesAbove).values()].filter((e) => e.typeIri === typeIri).map((e) => e.iri);
 }
 
 /**

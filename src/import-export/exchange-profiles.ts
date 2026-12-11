@@ -16,10 +16,12 @@
  * | a `<property>` of a profile's attribute | a value of that property: of its datatype, or the concept its literal is |
  *
  * Not imported, and counted ({@link ProfileImportReport}): a structure, a value of one kept as text; a specialization
- * that names no type and is assigned to nothing; a specialization on a concept of a type it is not for; a profile that
- * is no specialization on a relationship, whose class the kernel would take for the relationship's own. A value its
+ * that names no type and is assigned to nothing; a specialization on a concept of a type it is not for. A value its
  * attribute does not take — not of its datatype, no literal of its enumeration, none — stays a custom property, as a
  * property of no profile is.
+ *
+ * A relationship is of a profile's class beside its own as an element is: the kernel reads it as of the most specific
+ * of its classes that is a relationship class (its KReq 4.18), which a profile's class, under none, never is.
  *
  * The export ({@link readExchangeProfiles}) reads the same statements, whoever made them: a concept's classes under
  * one of the version's are its specializations, the classes of the model's own beside them its other profiles.
@@ -126,7 +128,6 @@ export interface AssignedConcept {
   type: string;
   /** The class it is of: its type's, or that of the kind of it the file says it is, `am4:ReadAccess`. */
   cls: string;
-  relationship: boolean;
 }
 
 /** What the import made of a file's profiles, and what it did not (AX4-12). */
@@ -141,14 +142,12 @@ export interface ProfileImportReport {
   misassigned: number;
   /** A profile a concept is assigned that the file does not define: each assignment. */
   undefined: number;
-  /** A profile that is no specialization assigned to a relationship: each assignment. */
-  onRelationships: number;
   /** The properties of a profile's attribute kept as custom properties: the attribute does not take their value. */
   kept: number;
 }
 
 /** The report of a file with no profiles. */
-export const NO_PROFILES_IMPORTED: Readonly<ProfileImportReport> = { profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 0, onRelationships: 0, kept: 0 };
+export const NO_PROFILES_IMPORTED: Readonly<ProfileImportReport> = { profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 0, kept: 0 };
 
 /** What {@link writeExchangeProfiles} wrote, for the concepts and their properties to be written by. */
 export interface WrittenProfiles {
@@ -349,17 +348,17 @@ export function writeExchangeProfiles(model: ExchangeModel, assigned: readonly A
 
   // 3. What each concept is of. A specialization with no type is for the types of the concepts it is assigned to;
   // a relationship of a kind of its type — a read access — is of the specialization's class under that kind, so
-  // that it is of one class, as the kernel reads a relationship.
+  // that one class is the most specific of its relationship classes, the one the kernel reads it as. Any other
+  // profile's class is beside that one, on a relationship as on an element.
   const own = new Map<ExchangeConcept, string[]>();
   const beside = new Map<ExchangeConcept, string[]>();
-  for (const { concept, type, cls, relationship } of assigned) {
+  for (const { concept, type, cls } of assigned) {
     for (const id of concept.profiles ?? []) {
       const profile = definitions.get(id);
       if (!profile) {
         report.undefined += 1;
       } else if (!profile.specialization) {
-        if (relationship) report.onRelationships += 1;
-        else beside.set(concept, [...(beside.get(concept) ?? []), others.get(id)!]);
+        beside.set(concept, [...(beside.get(concept) ?? []), others.get(id)!]);
       } else if (typesOf.get(id)!.length > 0 && !typesOf.get(id)!.includes(type)) {
         report.misassigned += 1;
       } else {
@@ -434,13 +433,12 @@ const all = (parts: readonly string[]) => (parts.length <= 1 ? parts.join('') : 
  * then the properties kept as custom properties. None when everything was.
  */
 export function profilesNotImported(report: ProfileImportReport): string | undefined {
-  const { structures, untyped, misassigned, onRelationships, kept } = report;
+  const { structures, untyped, misassigned, kept } = report;
   const left = [
     ...(structures > 0 ? [`${count(structures, 'structure')} (${structures === 1 ? 'a value of it is' : 'their values are'} kept as text)`] : []),
     ...(untyped > 0 ? [`${count(untyped, 'specialization')} that ${untyped === 1 ? 'names no type and is' : 'name no type and are'} assigned to no concept`] : []),
     ...(misassigned > 0 ? [`${count(misassigned, 'assignment')} of a specialization to a concept of a type it is not for`] : []),
     ...(report.undefined > 0 ? [`${count(report.undefined, 'assignment')} of a profile the file does not define`] : []),
-    ...(onRelationships > 0 ? [`${count(onRelationships, 'assignment')} of a profile that is no specialization to a relationship`] : []),
   ];
   const custom =
     kept === 1

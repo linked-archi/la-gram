@@ -2589,6 +2589,45 @@ describe('an element placed more than once in a view', () => {
   });
 });
 
+describe('an element typed with classes beside its type (Req 2.28)', () => {
+  it('changes type by its type, drawn in the view or not: the type is replaced, the classes beside it stay', async () => {
+    const K = 'https://example.org/depot/kinds#';
+    const BESIDE = [`${K}Inspected`, 'https://warehouse.example.org/kinds#Insured'];
+    const RDF_TYPE = nn(NAMESPACES.rdf + 'type');
+    // As la-gram describes a concept, by the classes the model declares too.
+    let closure = typeClosure(base);
+    const f = mount({ describeElement: (iri) => describeCanvasConcept(base, iri, closure) });
+    // Inspected is under more classes than any element type is.
+    f.store.addQuads(
+      ['Checked', 'Dated', 'Signed', 'Filed', 'Stamped', 'Listed', 'Kept'].map(
+        (above) => DataFactory.quad(nn(`${K}Inspected`), nn(NAMESPACES.rdfs + 'subClassOf'), nn(K + above)) as never,
+      ),
+    );
+    const typed = (label: string) => {
+      const iri = f.elements.createElement(`${AM4}Equipment`, f.modelIri, { label }).value;
+      f.store.addQuads(BESIDE.map((beside) => DataFactory.quad(nn(iri), RDF_TYPE, nn(beside)) as never));
+      return iri;
+    };
+    const [drawn, listed] = [typed('Scanner'), typed('Scales')];
+    closure = typeClosure(base);
+    expect(closure(`${K}Inspected`).length).toBeGreaterThan(closure(`${AM4}Equipment`).length);
+    f.views.addElementToView(f.viewIri, drawn, { x: 100, y: 100, width: 120, height: 55 });
+    f.canvas.showView(f.viewIri);
+    const typesOf = (iri: string) => f.store.getQuads(nn(iri), RDF_TYPE).map((q) => q.object.value).sort();
+
+    await f.canvas.retypeElement(drawn, `${AM4}Facility`);
+    expect(typesOf(drawn)).toEqual([...BESIDE, `${AM4}Facility`].sort());
+    expect(f.canvas.getElement(drawn)?.typeIri).toBe(`${AM4}Facility`);
+    f.commandStack.undo();
+    expect(typesOf(drawn)).toEqual([...BESIDE, `${AM4}Equipment`].sort());
+    expect(f.canvas.getElement(drawn)?.typeIri).toBe(`${AM4}Equipment`);
+
+    // In no view: changed in the model, the same.
+    await f.canvas.retypeElement(listed, `${AM4}Facility`);
+    expect(typesOf(listed)).toEqual([...BESIDE, `${AM4}Facility`].sort());
+  });
+});
+
 describe('a line’s outline along the line (Req 11.14)', () => {
   type El = { id: string; waypoints?: Array<{ x: number; y: number }> };
 

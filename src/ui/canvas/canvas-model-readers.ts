@@ -4,22 +4,20 @@ import { pictureOf } from '@linked.archi/kernel/model-manager/element-pictures.j
 import { multiplicityOf } from '@linked.archi/kernel/model-manager/multiplicity.js';
 import type { LabelSource } from '@linked.archi/kernel/model-manager/label-expression.js';
 import { hasLabel, labelOf, modelNameOf, statementsOf, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { IRI, localName, nn, T } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { conceptTypeAmong, localName, nn, T } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { PrefixMap, RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { ConceptDescription } from './diagram-canvas.js';
 
-/** The most specific type, preferring it to the generic relationship and concept classes. */
-export function mainType(types: string[], closure: TypeClosure): string | undefined {
-  const specific = types.filter((type) => type !== IRI.QualifiedRelationship && type !== IRI.ModelConcept);
-  return [...(specific.length ? specific : types)].sort((a, b) => closure(b).length - closure(a).length)[0];
-}
-
-/** The canvas only asks for each name or derivation when it needs it. */
+/**
+ * A concept as the canvas draws it: of the type the model's list gives it, the most specific of its kind's types
+ * and never a class it is typed with beside its own, however many classes that one is under (Req 2.28; the
+ * kernel's KReq 4.20). The canvas only asks for each name or derivation when it needs it.
+ */
 export function describeCanvasConcept(store: RdfStore, iri: string, closure: TypeClosure, language = 'en'): ConceptDescription | undefined {
   const types = statementsOf(store, nn(iri), T.rdfType).map((q) => q.object.value);
   if (!types.length) return undefined;
   return {
-    typeIri: mainType(types, closure),
+    typeIri: conceptTypeAmong(types, closure),
     get label() { return labelOf(store, iri, language); },
     get named() { return hasLabel(store, iri); },
     get modelName() { return modelNameOf(store, iri, language); },

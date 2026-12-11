@@ -5070,7 +5070,8 @@ export class PropertyPanel extends LitElement {
       kept && kept.catalog === this.catalog && kept.store === this.rdfStore && kept.shapes === this.shapesGraph
         ? kept.byType
         : (this._suggestionsByType = { catalog: this.catalog, store: this.rdfStore, shapes: this.shapesGraph, byType: new Map() }).byType;
-    // By its types as read, in order — the first names the group (*For ‹type›*); without one, by the concept.
+    // By its types as read: all of them say what is offered, and the catalog names the group (*For ‹type›*) by the
+    // concept's type among them (Req 2.28; the kernel's KReq 4.20). Without one, by the concept.
     const types = (this._entries ?? []).filter((e) => e.predicate === RDF_TYPE && !e.subject).map((e) => e.value);
     const key = types.length > 0 ? types.join(' ') : `\u0000${this.selectedIri}`;
     let found = byType.get(key);

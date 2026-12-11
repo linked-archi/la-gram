@@ -961,11 +961,11 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   if (version.additions) {
     for (const el of model.elements) {
       const cls = classOfType(el.type);
-      if (el.profiles?.length && cls) assigned.push({ concept: el, type: cls, cls, relationship: false });
+      if (el.profiles?.length && cls) assigned.push({ concept: el, type: cls, cls });
     }
     for (const rel of model.relationships) {
       const type = classOfType(rel.type);
-      if (rel.profiles?.length && type) assigned.push({ concept: rel, type, cls: exchangeRelationshipTypeIri(rel, ns, known), relationship: true });
+      if (rel.profiles?.length && type) assigned.push({ concept: rel, type, cls: exchangeRelationshipTypeIri(rel, ns, known) });
     }
   }
   // A file that assigns profiles and defines none has each assignment counted.
@@ -1021,7 +1021,8 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         continue;
       }
       const iri = `${base}relationship/${safeId(rel.id)}`;
-      // Of its specializations' classes in place of its own — each names its type's plain predicate (AX4-12).
+      // Of its specializations' classes in place of its own — each names its type's plain predicate — and of its
+      // other profiles' beside them, as an element is (AX4-12).
       const own = profiles.specializationsOf(rel);
       if (deps.relationships.createQualifiedRelationship) {
         deps.relationships.createQualifiedRelationship({
@@ -1032,7 +1033,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
           iri,
           ...(rel.name ? { label: rel.name } : {}),
         });
-        alsoOf(iri, own.slice(1));
+        alsoOf(iri, [...own.slice(1), ...profiles.othersOf(rel)]);
       }
       iriOf.set(rel.id, iri);
       writeExtras(iri, rel);

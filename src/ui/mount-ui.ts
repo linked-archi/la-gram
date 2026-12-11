@@ -78,7 +78,7 @@ import {
   type FolderKind,
 } from '@linked.archi/kernel/model-manager/folders.js';
 import { confirmationQuads, derivationDetails } from '@linked.archi/kernel/model-manager/derivations.js';
-import { IRI, humanize, localName as localNameOf, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { IRI, conceptTypeAmong, humanize, localName as localNameOf, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { LinkInfo, NodeInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { accountText } from '@linked.archi/kernel/model-manager/provenance.js';
 import { fromTextField } from './canvas/canvas-clipboard.js';
@@ -247,7 +247,7 @@ import {
   type DrawRelationshipsQuestion,
   type RetypeElementRequest,
 } from './canvas/diagram-canvas.js';
-import { canvasLabelSource, describeCanvasConcept, mainType } from './canvas/canvas-model-readers.js';
+import { canvasLabelSource, describeCanvasConcept } from './canvas/canvas-model-readers.js';
 import { buildClassClosure, type ClassClosure } from './canvas/relationship-resolution.js';
 import type { FittedToText, ShapedLines } from './canvas/canvas-arrange.js';
 
@@ -404,6 +404,11 @@ export interface MountedUi {
   propertyName(predicate: string): string;
   /** A class as the palette and the model tree name it (`Application Component`). */
   typeName(iri: string): string;
+  /**
+   * A class and the classes above it, as the loaded metamodels and the model say: what a change's words need to
+   * name a concept by its type, never by a class it is typed with beside it (the kernel's `DiffWords`).
+   */
+  classesAbove(iri: string): readonly string[];
   /**
    * The bound file's Git history for the History tab (Task 21): `source` gives
    * it for a model, `undefined` for one not bound. Returns what takes it away.
@@ -718,6 +723,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     catalog.elementManager = elementManager;
     catalog.viewManager = viewManager;
     catalog.typeLabelOf = typeLabelOf;
+    catalog.classesAbove = (iri) => closure(iri);
     catalog.hidden = true;
     catalog.addEventListener('view-members-change', onViewMembersChange);
     catalog.addEventListener('catalog-select', (e) => onCatalogSelect(e));
@@ -726,6 +732,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     matrix.rdfStore = store;
     matrix.viewManager = viewManager;
     matrix.typeLabelOf = typeLabelOf;
+    matrix.classesAbove = (iri) => closure(iri);
     matrix.hidden = true;
     matrix.addEventListener('view-members-change', onViewMembersChange);
 
@@ -1075,7 +1082,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       };
     }
     const types = statementsOf(store, namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).map((q) => q.object.value);
-    const typeIri = mainType(types, closure);
+    // Headed as the model's list has it: by its type, never by a class it is typed with beside it (Req 2.28).
+    const typeIri = conceptTypeAmong(types, closure);
     const all = new Set(types.flatMap((t) => closure(t)));
     const kind = types.includes(NAMESPACES.arch + 'Model')
       ? 'Model'
@@ -2047,9 +2055,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const modelIri = session.modelIri;
     if (!modelIri) return;
     const contents = modelContents();
-    const typeIri =
-      [...contents.elements, ...contents.unclassified].find((e) => e.iri === iri)?.typeIri ??
-      store.getQuads(namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode, null)[0]?.object.value;
+    // Of the type the model's list gives the original; else the one it is drawn with, the same rule (Req 2.28).
+    const typeIri = [...contents.elements, ...contents.unclassified].find((e) => e.iri === iri)?.typeIri ?? describe(iri)?.typeIri;
     if (!typeIri) return;
     const folderIri = contents.folders?.find((f) => f.members.includes(iri))?.iri;
     let copy = '';
@@ -3247,7 +3254,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** The bound file's Git history, from the Git module while it runs. */
   let gitHistory: ((modelIri: string) => HistoryGitSource | undefined) | undefined;
   historyPanel.diffOptions = () => ({ singleValued: app.singleValued() });
-  historyPanel.words = { typeName: typeLabelOf, propertyName: (p) => fieldName(p, undefined, propertyPanel.nameOf) };
+  // With the classes above each type, so that a change names a concept by its type and never by a class beside it (Req 2.28).
+  historyPanel.words = { typeName: typeLabelOf, propertyName: (p) => fieldName(p, undefined, propertyPanel.nameOf), classesAbove: (iri) => closure(iri) };
   /** While the tab is shown: the bound file's Git history — read again when the tab opens (`opened`). */
   const showGitHistory = (opened = false): void => {
     if (!historyShown) return;
@@ -3361,10 +3369,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return source && target ? { source, target } : undefined;
     },
   };
-  /** An element's size on a new view: its notation's default, from the palette entry or the notation index. */
+  /**
+   * An element's size on a new view: its notation's default, from the palette entry or the notation index, for the
+   * type it is drawn as, never for a class it is typed with beside it (Req 2.28).
+   */
   const sizeOf = (iri: string): { width: number; height: number } => {
-    const types = store.getQuads(namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode);
-    const style = types.map((q) => lookStyles.styleFor(q.object.value)).find(Boolean);
+    const style = lookStyles.styleFor(describe(iri)?.typeIri);
     return { width: style?.defaultWidth ?? NOTATION_DEFAULTS.width, height: style?.defaultHeight ?? NOTATION_DEFAULTS.height };
   };
   /**
@@ -5388,6 +5398,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     describeConcept: (iri) => validationPanel.describe?.(iri) ?? { name: labelOf(store, iri) },
     propertyName: (predicate) => fieldName(predicate, undefined, propertyPanel.nameOf),
     typeName: typeLabelOf,
+    classesAbove: (iri) => closure(iri),
     setGitHistory,
     refresh,
     dispose,

@@ -930,6 +930,96 @@ describe('mountUi', () => {
     });
   });
 
+  describe('a concept typed with a class beside its type (Req 2.28)', () => {
+    const TYPE = 'urn:t:Actor';
+    const BESIDE = 'urn:k:Inspected';
+    const ABOVE_BESIDE = ['Checked', 'Dated', 'Signed'].map((c) => `urn:k:${c}`);
+    const ELEMENT = 'urn:e:scanner';
+    const SUBCLASS_OF = `${NAMESPACES.rdfs}subClassOf`;
+    const RDF_TYPE = `${NAMESPACES.rdf}type`;
+
+    let scopedRoot: HTMLElement;
+    let scopedUi: MountedUi;
+
+    beforeEach(() => {
+      // The class beside is the first type the store gives, and is under more classes than the element's type is.
+      const store = stubStore([
+        quad(namedNode(ELEMENT), namedNode(RDF_TYPE), namedNode(BESIDE)),
+        quad(namedNode(ELEMENT), namedNode(RDF_TYPE), namedNode(TYPE)),
+        quad(namedNode(TYPE), namedNode(SUBCLASS_OF), namedNode(ARCH_ELEMENT)),
+        ...ABOVE_BESIDE.map((c) => quad(namedNode(BESIDE), namedNode(SUBCLASS_OF), namedNode(c))),
+      ] as unknown as Quad[]);
+      scopedRoot = document.createElement('div');
+      document.body.appendChild(scopedRoot);
+      scopedUi = mountUi(new App(buildComponents({ store })), scopedRoot);
+    });
+
+    afterEach(() => {
+      scopedUi.dispose();
+      scopedRoot.remove();
+    });
+
+    it('heads the selection by its type, never by the class beside it', () => {
+      scopedUi.modelExplorer.dispatchEvent(new CustomEvent('explorer-select', { detail: { iri: ELEMENT } }));
+      expect(scopedUi.propertyPanel.heading).toMatchObject({ kind: 'Element', typeIri: TYPE });
+    });
+
+    it('gives the History tab’s words, the catalog, the matrix and a module the classes above a type, as the store has them', () => {
+      const above = [BESIDE, ...ABOVE_BESIDE].sort();
+      expect([...(scopedUi.historyPanel.words?.classesAbove?.(BESIDE) ?? [])].sort()).toEqual(above);
+      expect([...(scopedUi.catalogView.classesAbove?.(BESIDE) ?? [])].sort()).toEqual(above);
+      expect([...(scopedUi.matrixView.classesAbove?.(BESIDE) ?? [])].sort()).toEqual(above);
+      expect([...scopedUi.classesAbove(BESIDE)].sort()).toEqual(above);
+      expect([...scopedUi.classesAbove(TYPE)].sort()).toEqual([ARCH_ELEMENT, TYPE].sort());
+    });
+
+    it('sizes it on a new view at its type’s default, the class beside it described with a size of its own', async () => {
+      // The store gives the class beside first, and the notation describes both.
+      const store = stubStore([
+        quad(namedNode(ELEMENT), namedNode(RDF_TYPE), namedNode(BESIDE)),
+        quad(namedNode(ELEMENT), namedNode(RDF_TYPE), namedNode(TYPE)),
+        quad(namedNode(TYPE), namedNode(SUBCLASS_OF), namedNode(ARCH_ELEMENT)),
+        ...ABOVE_BESIDE.map((c) => quad(namedNode(BESIDE), namedNode(SUBCLASS_OF), namedNode(c))),
+      ] as unknown as Quad[]);
+      const paletteGenerator: PaletteGenerator = {
+        generatePalette: vi.fn(
+          (): PaletteDefinition => ({
+            elementGroups: [],
+            relationshipTypes: [],
+            notationIndex: {
+              [TYPE]: { source: 'active', style: { shapeType: 'Rectangle', defaultWidth: 90, defaultHeight: 40 } },
+              [BESIDE]: { source: 'active', style: { shapeType: 'Circle', defaultWidth: 300, defaultHeight: 200 } },
+            },
+          }),
+        ),
+        filterByViewpoint: vi.fn((p: PaletteDefinition) => p),
+      };
+      const components = buildComponents({ store, paletteGenerator });
+      const dialogs: Dialogs = {
+        prompt: vi.fn(async () => 'Around the scanner'),
+        form: vi.fn(async () => null),
+        confirm: vi.fn(async () => false),
+        choose: vi.fn(async () => null),
+        info: vi.fn(async () => {}),
+        toast: vi.fn(),
+      };
+      const sizedRoot = document.createElement('div');
+      document.body.appendChild(sizedRoot);
+      const sized = mountUi(new App(components), sizedRoot, { dialogs });
+      try {
+        components.eventBus.emit('metamodel-loaded', { metamodelIri: 'urn:mm' });
+        sized.graphPanel.dispatchEvent(
+          new CustomEvent('graph-new-view', { detail: { iris: [ELEMENT], centres: new Map([[ELEMENT, { x: 0, y: 0 }]]), label: 'Around' } }),
+        );
+        await vi.waitFor(() => expect(components.viewManager.addElementToView).toHaveBeenCalled());
+        expect(components.viewManager.addElementToView).toHaveBeenCalledWith('urn:v', ELEMENT, expect.objectContaining({ width: 90, height: 40 }));
+      } finally {
+        sized.dispose();
+        sizedRoot.remove();
+      }
+    });
+  });
+
   describe('shapes graph propagation', () => {
     it('reads the shapes named graph for the property and validation panels', () => {
       const shapeQuad = quad(

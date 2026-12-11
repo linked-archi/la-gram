@@ -371,8 +371,8 @@ based on and the label, and looks as an Application Component does in each prese
 
 A model's file may declare types of its own beside its concepts, for what only that model uses: a kind
 of one of the language's types, such as a microservice, a kind of Application Component; a class an
-element is of beside its type; properties for either, with a SHACL shape for their values; a description
-of how a kind is drawn. la-gram reads them as it reads a loaded metamodel's. With
+element or a relationship is of beside its type; properties for either, with a SHACL shape for their
+values; a description of how a kind is drawn. la-gram reads them as it reads a loaded metamodel's. With
 [*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) on, an exchange file's profiles are
 [imported](files.md#import-archimate-exchange) as such types.
 
@@ -384,9 +384,14 @@ of how a kind is drawn. la-gram reads them as it reads a loaded metamodel's. Wit
 | a SHACL shape for one of its classes | [validates](validation.md#what-is-checked) against it; in the Properties tab, a value of the property has the shape's datatype, a choice of the values it lists, and is marked when one is required |
 | a description of a kind, based on its type's | draws the kind as its type in each presentation, with what the description adds |
 
-A class an element is of beside its type is no palette entry. What the model says of a shape a loaded
-metamodel publishes is not read: a model adds rules of its own, and cannot switch off or weaken a
-metamodel's.
+A class an element or a relationship is of beside its type is no palette entry, and is never taken for
+its type: the concept is drawn as its type, listed under it in the [model tree](model-tree.md) and in a
+[catalog or a matrix](catalog-and-matrix.md), and named by it in [*Properties*](properties.md), in
+[*History*](history.md#compare) and by [`la-gram-git`](../reference/la-gram-git.md).
+[Changing its type](properties.md#change-type) replaces the type and keeps the class.
+
+What the model says of a shape a loaded metamodel publishes is not read: a model adds rules of its own,
+and cannot switch off or weaken a metamodel's.
 
 !!! example "A kind of Application Component, with a property of its own"
 

@@ -252,9 +252,9 @@ describe('a file of the ArchiMate 4 draft imported (AX4-3–AX4-12)', () => {
 /**
  * A sorting hall, made up, with what the import does not make of a file's profiles: a structure; a specialization that
  * names no type and is assigned to nothing; a specialization on an element of a type it is not for; a profile the
- * file does not define; a profile that is no specialization on a relationship; and three properties their attribute
- * does not take — no whole number, no literal of its enumeration, no value. Beside them what it does make: a profile
- * for any concept, a specialization that names no type on a resource, an attribute of a structure, a currency and a
+ * file does not define; and three properties their attribute does not take — no whole number, no literal of its
+ * enumeration, no value. Beside them what it does make: a profile for any concept, on an element and on a
+ * relationship, a specialization that names no type on a resource, an attribute of a structure, a currency and a
  * number, and a value of an attribute on the model itself. A type its ontology does not have is said.
  */
 const HALL = `<?xml version="1.0" encoding="UTF-8"?>
@@ -365,7 +365,7 @@ describe('the profiles of a file of the ArchiMate 4 draft imported (AX4-12)', ()
 
   it('makes a specialization a class under each type it is for, with its names, and each concept of it of that class', () => {
     const report = importXml(DRAFT);
-    expect(report.profiles).toEqual({ profiles: 3, structures: 0, untyped: 0, misassigned: 0, undefined: 0, onRelationships: 0, kept: 0 });
+    expect(report.profiles).toEqual({ profiles: 4, structures: 0, untyped: 0, misassigned: 0, undefined: 0, kept: 0 });
     for (const type of ['Process', 'Serving']) {
       const cls = `${PROFILE}pr-online/${type}`;
       expect([values(cls, RDF_TYPE), values(cls, SUBCLASS_OF)], type).toEqual([[OWL + 'Class'], [AM4 + type]]);
@@ -395,7 +395,7 @@ describe('the profiles of a file of the ArchiMate 4 draft imported (AX4-12)', ()
     // A specialization of accesses: an access of it is of its class under Access, a read access of its class under
     // ReadAccess — one class each, as a relationship is read.
     expect(values(relationship('id-access'), RDF_TYPE)).toEqual([`${PROFILE}pr-logged/Access`]);
-    expect(values(relationship('id-read'), RDF_TYPE)).toEqual([`${PROFILE}pr-logged/ReadAccess`]);
+    expect(values(relationship('id-read'), RDF_TYPE).filter((cls) => cls.startsWith(`${PROFILE}pr-logged/`))).toEqual([`${PROFILE}pr-logged/ReadAccess`]);
     for (const kind of ['Access', 'ReadAccess']) {
       const cls = `${PROFILE}pr-logged/${kind}`;
       expect([values(cls, SUBCLASS_OF), values(cls, ARCH + 'unqualifiedForm'), values(cls, SKOS + 'notation')], kind).toEqual([
@@ -452,6 +452,55 @@ describe('the profiles of a file of the ArchiMate 4 draft imported (AX4-12)', ()
     // No look of its own, and no place among the types: a concept is drawn and listed by its type.
     expect(store.getQuads(null, nn(VIS + 'notationFor'), nn(leased), DEFAULT_GRAPH)).toEqual([]);
     expect(values(leased, SKOS + 'broader')).toEqual([]);
+  });
+
+  it('makes a relationship of such a profile’s class beside its own, and it is read as of its own: a flow, a kind of access, a specialization', () => {
+    importXml(DRAFT);
+    const audited = `${PROFILE}pr-audited`;
+    const relationships = new OxigraphRelationshipManager(store);
+    // A class under none, for two relationship types: said by its shape.
+    expect([values(audited, RDF_TYPE), values(audited, SUBCLASS_OF), values(audited, SKOS + 'notation')]).toEqual([[OWL + 'Class'], [], ['pr-audited']]);
+    const shape = `${audited}/shape`;
+    expect(listed(values(shape, SH + 'or')[0]!).map((member) => values(member, SH + 'class'))).toEqual([[`${AM4}Access`], [`${AM4}Flow`]]);
+    expect(texts(shape, SH + 'message')).toEqual(['Audited is for Access or Flow.@en']);
+    // A flow of it is of both classes, and a flow: its class, its plain statement.
+    expect(values(relationship('id-flow'), RDF_TYPE)).toEqual([audited, `${AM4}Flow`].sort());
+    expect(relationships.getRelationship!(relationship('id-flow'))).toMatchObject({
+      classIri: `${AM4}Flow`,
+      predicateIri: `${AM4}flowsTo`,
+      sourceIri: element('id-handle'),
+      targetIri: element('id-billing'),
+    });
+    expect(store.getQuads(nn(element('id-handle')), nn(`${AM4}flowsTo`), nn(element('id-billing')), DEFAULT_GRAPH)).toHaveLength(1);
+    // A kind of access stays that kind; one of a specialization too is of the specialization's class.
+    expect(values(relationship('id-readwrite'), RDF_TYPE)).toEqual([audited, `${AM4}ReadWriteAccess`].sort());
+    expect(relationships.getRelationship!(relationship('id-readwrite'))).toMatchObject({ classIri: `${AM4}ReadWriteAccess`, predicateIri: `${AM4}accesses` });
+    expect(values(relationship('id-read'), RDF_TYPE)).toEqual([audited, `${PROFILE}pr-logged/ReadAccess`].sort());
+    expect(relationships.getRelationship!(relationship('id-read'))).toMatchObject({ classIri: `${PROFILE}pr-logged/ReadAccess`, predicateIri: `${AM4}accesses` });
+    // Its attribute's value is on the relationship, a date, and no custom property.
+    expect(values(`${ATTRIBUTE}pd-audited-on`, ARCH + 'domainIncludes')).toEqual([audited]);
+    expect(typed(relationship('id-flow'), `${ATTRIBUTE}pd-audited-on`)).toEqual(['2026-11-30^^date']);
+    expect(pairs(relationship('id-flow'))).toEqual([]);
+  });
+
+  it('leaves nothing behind when a relationship of such a profile is reconnected, retyped or deleted, and it keeps the profile', () => {
+    importXml(DRAFT);
+    const audited = `${PROFILE}pr-audited`;
+    const flow = relationship('id-flow');
+    const relationships = new OxigraphRelationshipManager(store);
+    const plain = (source: string, predicate: string, target: string) =>
+      store.getQuads(nn(element(source)), nn(AM4 + predicate), nn(element(target)), DEFAULT_GRAPH).length;
+    // To another end: its plain statement goes with it.
+    relationships.reconnectRelationship!(flow, element('id-handle'), element('id-return'));
+    expect([plain('id-handle', 'flowsTo', 'id-billing'), plain('id-handle', 'flowsTo', 'id-return')]).toEqual([0, 1]);
+    // Of another type: that type's class in place of its own, the profile's beside it still.
+    relationships.retypeRelationship!(flow, `${AM4}Triggering`);
+    expect(values(flow, RDF_TYPE)).toEqual([audited, `${AM4}Triggering`].sort());
+    expect([plain('id-handle', 'flowsTo', 'id-return'), plain('id-handle', 'triggers', 'id-return')]).toEqual([0, 1]);
+    expect(typed(flow, `${ATTRIBUTE}pd-audited-on`)).toEqual(['2026-11-30^^date']);
+    relationships.deleteRelationship(flow);
+    expect(plain('id-handle', 'triggers', 'id-return')).toBe(0);
+    expect(store.getQuads(nn(flow), null, null, DEFAULT_GRAPH)).toEqual([]);
   });
 
   it('makes an enumeration a concept scheme, its literals the scheme’s concepts', () => {
@@ -532,7 +581,7 @@ describe('the profiles of a file of the ArchiMate 4 draft imported (AX4-12)', ()
 
   it('writes nothing of them from a 3.x file (AX4-4)', () => {
     const report = importXml(DRAFT.replace(EXCHANGE4_XMLNS, EXCHANGE3_XMLNS));
-    expect(report.profiles).toEqual({ profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 0, onRelationships: 0, kept: 0 });
+    expect(report.profiles).toEqual({ profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 0, kept: 0 });
     expect(triples().filter((t) => /\/model\/(profile|attribute|enumeration)\//.test(t))).toEqual([]);
     // Its properties, a profile's attribute's too, custom properties as any 3.x file's.
     expect(pairs(element('id-conveyor'))).toEqual(['pd-lease-end|Mietende|2027-06-30', 'pd-rent|Monthly rent|450.50']);
@@ -541,34 +590,34 @@ describe('the profiles of a file of the ArchiMate 4 draft imported (AX4-12)', ()
   describe('what it does not make of them', () => {
     it('counts each: a structure, a specialization of nothing, an assignment it cannot make, a property its attribute does not take', () => {
       const report = importXml(HALL);
-      expect(report.profiles).toEqual({ profiles: 3, structures: 1, untyped: 1, misassigned: 1, undefined: 1, onRelationships: 1, kept: 3 });
+      expect(report.profiles).toEqual({ profiles: 3, structures: 1, untyped: 1, misassigned: 1, undefined: 1, kept: 3 });
       expect(report.unrecognizedTypes).toEqual(['Gadget']);
       expect(profilesNotImported(report.profiles)).toBe(
         'Not imported: 1 structure (a value of it is kept as text), 1 specialization that names no type and is assigned to no concept, ' +
-          '1 assignment of a specialization to a concept of a type it is not for, 1 assignment of a profile the file does not define and ' +
-          '1 assignment of a profile that is no specialization to a relationship. ' +
+          '1 assignment of a specialization to a concept of a type it is not for and 1 assignment of a profile the file does not define. ' +
           'Kept as custom properties: 3 properties whose value is not what their profile takes.',
       );
     });
 
     it('says nothing where everything was imported, and one of each in the singular', () => {
       expect(profilesNotImported(importXml(DRAFT).profiles)).toBeUndefined();
-      const none = { profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 0, onRelationships: 0, kept: 0 };
+      const none = { profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 0, kept: 0 };
       expect(profilesNotImported({ ...none, kept: 1 })).toBe('Kept as a custom property: 1 property whose value is not what its profile takes.');
-      expect(profilesNotImported({ ...none, structures: 1, onRelationships: 2 })).toBe(
-        'Not imported: 1 structure (a value of it is kept as text) and 2 assignments of a profile that is no specialization to a relationship.',
+      expect(profilesNotImported({ ...none, structures: 1, misassigned: 2 })).toBe(
+        'Not imported: 1 structure (a value of it is kept as text) and 2 assignments of a specialization to a concept of a type it is not for.',
       );
       expect(profilesNotImported({ ...none, structures: 2, untyped: 2 })).toBe(
         'Not imported: 2 structures (their values are kept as text) and 2 specializations that name no type and are assigned to no concept.',
       );
     });
 
-    it('leaves a concept of its own type where its profile is not made: on another type, undefined, none on a relationship', () => {
+    it('leaves a concept of its own type where its profile is not made: on another type, undefined', () => {
       importXml(HALL);
       const shift = `${PROFILE}pr-shift`;
       // The sorter: of the profile for any concept, not of the specialization of processes, nor of the one undefined.
       expect(values(element('id-sorter'), RDF_TYPE)).toEqual([shift, `${AM4}Equipment`].sort());
-      expect(values(relationship('id-runs'), RDF_TYPE)).toEqual([`${AM4}Assignment`]);
+      // For any concept: a relationship of it too, beside its type's class.
+      expect(values(relationship('id-runs'), RDF_TYPE)).toEqual([shift, `${AM4}Assignment`].sort());
       // For any concept: no shape says which.
       expect(values(`${shift}/shape`, SH + 'class').concat(values(`${shift}/shape`, SH + 'or'))).toEqual([]);
       // The specialization is made for the type the ontology has, the other said; the one of nothing is not made.
@@ -606,7 +655,7 @@ describe('the profiles of a file of the ArchiMate 4 draft imported (AX4-12)', ()
     it('counts an assignment of a profile where the file defines none', () => {
       const bare = HALL.replace(/<propertyDefinitions>[\s\S]*<\/profileDefinitions>/, '').replace(/<properties>[\s\S]*?<\/properties>/g, '');
       const report = importXml(bare);
-      expect(report.profiles).toEqual({ profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 5, onRelationships: 0, kept: 0 });
+      expect(report.profiles).toEqual({ profiles: 0, structures: 0, untyped: 0, misassigned: 0, undefined: 5, kept: 0 });
       expect(profilesNotImported(report.profiles)).toBe('Not imported: 5 assignments of a profile the file does not define.');
       expect(values(element('id-sorter'), RDF_TYPE)).toEqual([`${AM4}Equipment`]);
     });
@@ -690,6 +739,7 @@ describe('the draft’s profile, type and property definitions, between a file a
         profile: 'pr-leased',
       },
       { id: 'pd-rent', name: 'Monthly rent', names: [en('Monthly rent')], type: 'real', profile: 'pr-leased' },
+      { id: 'pd-audited-on', name: 'Audited on', names: [en('Audited on')], type: 'date', profile: 'pr-audited' },
     ]);
     expect(parsed.typeDefinitions).toEqual([
       {
@@ -711,6 +761,7 @@ describe('the draft’s profile, type and property definitions, between a file a
         documentations: [en('Rented, not owned.')],
         assignableTypes: ['Equipment', 'Facility'],
       },
+      { id: 'pr-audited', names: [en('Audited')], assignableTypes: ['Access', 'Flow'] },
     ]);
   });
 
@@ -723,8 +774,10 @@ describe('the draft’s profile, type and property definitions, between a file a
     ]);
     expect(parsed.relationships.filter((r) => r.profiles).map((r) => [r.id, r.profiles])).toEqual([
       ['id-serve', ['pr-online']],
-      ['id-read', ['pr-logged']],
+      ['id-read', ['pr-logged', 'pr-audited']],
+      ['id-readwrite', ['pr-audited']],
       ['id-access', ['pr-logged']],
+      ['id-flow', ['pr-audited']],
     ]);
   });
 
@@ -925,6 +978,7 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
     const de = (value: string) => ({ value, lang: 'de' });
     // A specialization once, for the types of its classes — the kind of access a class is under is an access.
     expect(model.profileDefinitions).toEqual([
+      { id: 'pr-audited', names: [en('Audited')], assignableTypes: ['Access', 'Flow'] },
       { id: 'pr-leased', names: [en('Leased'), de('Gemietet')], documentations: [en('Rented, not owned.')], assignableTypes: ['Equipment', 'Facility'] },
       { id: 'pr-logged', names: [en('Logged')], assignableTypes: ['Access'], specialization: true },
       { id: 'pr-online', names: [en('Online order')], assignableTypes: ['Process', 'Serving'], specialization: true },
@@ -944,6 +998,7 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
     expect(model.propertyDefinitions).toEqual([
       { id: 'pd-owner', name: 'Owner', type: 'string' },
       { id: 'pd-cost', name: 'Cost', type: 'string' },
+      { id: 'pd-audited-on', name: 'Audited on', names: [en('Audited on')], type: 'date', profile: 'pr-audited' },
       {
         id: 'pd-lease-end',
         name: 'Lease end',
@@ -969,12 +1024,18 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
       ['Facility', ['pr-leased']],
       ['Process', undefined],
     ]);
-    expect(['id-serve', 'id-read', 'id-access', 'id-write'].map((id) => [relationship(id).type, relationship(id).accessType, relationship(id).profiles])).toEqual([
+    // A relationship's as an element's: its specialization, the profile beside its type's class, or both.
+    expect(
+      ['id-serve', 'id-read', 'id-access', 'id-write', 'id-readwrite', 'id-flow'].map((id) => [relationship(id).type, relationship(id).accessType, relationship(id).profiles]),
+    ).toEqual([
       ['Serving', undefined, ['pr-online']],
-      ['Access', 'Read', ['pr-logged']],
+      ['Access', 'Read', ['pr-audited', 'pr-logged']],
       ['Access', 'Access', ['pr-logged']],
       ['Access', 'Write', undefined],
+      ['Access', 'ReadWrite', ['pr-audited']],
+      ['Flow', undefined, ['pr-audited']],
     ]);
+    expect(relationship('id-flow').properties).toEqual([{ propertyId: 'pd-audited-on', name: 'Audited on', value: '2026-11-30' }]);
     // A custom property, then the values: a concept of an enumeration as its literal's identifier.
     expect(element('id-handle').properties).toEqual([
       { propertyId: 'pd-cost', name: 'Cost', value: '12' },
@@ -1020,7 +1081,7 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
       ['pd-load', '80'],
       ['pd-window', '06:00, 14:00'],
     ]);
-    expect(model.relationships.map((r) => [r.id, r.profiles])).toEqual([['id-runs', undefined]]);
+    expect(model.relationships.map((r) => [r.id, r.profiles])).toEqual([['id-runs', ['pr-shift']]]);
     expect(model.properties).toEqual([{ propertyId: 'pd-shifts', name: 'Shifts', value: '3' }]);
   });
 
@@ -1060,7 +1121,7 @@ describe('a file of the ArchiMate 4 draft imported, exported and imported again 
     clearModel();
     // What is left to say: the properties their attribute does not take.
     const report = importXml(once);
-    expect(report.profiles).toEqual({ profiles: 3, structures: 0, untyped: 0, misassigned: 0, undefined: 0, onRelationships: 0, kept: 3 });
+    expect(report.profiles).toEqual({ profiles: 3, structures: 0, untyped: 0, misassigned: 0, undefined: 0, kept: 3 });
     expect(report.unrecognizedTypes).toEqual([]);
     expect(triples()).toEqual(first);
     expect(exportModel().xml).toBe(once);

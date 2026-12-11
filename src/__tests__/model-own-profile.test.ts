@@ -7,9 +7,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Parser, Writer } from 'n3';
 import { labelFromExpression } from '@linked.archi/kernel/model-manager/label-expression.js';
-import { modelQuads, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { modelQuads, readModelContents, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { createApp } from '../app.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
 import { canvasLabelSource, describeCanvasConcept } from '../ui/canvas/canvas-model-readers.js';
@@ -19,6 +21,11 @@ const X = 'https://example.org/shop/kinds#';
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
 const SH = 'http://www.w3.org/ns/shacl#';
 const VIS = 'https://meta.linked.archi/core-vis#';
+
+/** A depot whose concepts are each typed with two classes of the model's own beside their type, one under more classes than it. */
+const DEPOT = readFileSync(join(__dirname, 'fixtures', 'class-beside-type.ttl'), 'utf8');
+const D = 'https://example.org/la/model/depot/';
+const INSPECTED = 'https://example.org/depot/kinds#Inspected';
 
 /**
  * A shop's model: Tracking, a microservice on a roadmap, with a value neither of its shapes takes; Labels, with what
@@ -201,5 +208,36 @@ describe('a profile a model holds of its own, in a model opened', () => {
     const again = await createApp({ assetMode: 'offline', validate: false });
     await again.openModel(saved, 'shop.trig');
     expect(triples(again)).toEqual(triples(app));
+  }, 60_000);
+});
+
+describe('a class a concept is typed with beside its type, under more classes than its type is (Req 2.28)', () => {
+  const TYPES: ReadonlyArray<[string, string, string]> = [
+    ['element/scanner', 'Equipment', 'Equipment'],
+    ['element/hall', 'Facility', 'Facility'],
+    ['element/sorting', 'Process', 'Process'],
+    ['relationship/scans', 'Assignment', 'Assignment'],
+  ];
+
+  it('is never what the concept is drawn as, nor what its label’s {type} says: an element’s, a relationship’s', async () => {
+    const app = await createApp({ assetMode: 'offline', validate: false });
+    await app.openModel(DEPOT, 'depot.ttl');
+    const store = app.components.store;
+    const closure = typeClosure(store);
+    // By the count of the classes above it, the class beside would be taken for each.
+    for (const [, type] of TYPES) expect(closure(INSPECTED).length).toBeGreaterThan(closure(AM4 + type).length);
+    expect(TYPES.map(([concept]) => describeCanvasConcept(store, D + concept, closure)?.typeIri)).toEqual(TYPES.map(([, type]) => AM4 + type));
+    const source = canvasLabelSource(store, (iri) => describeCanvasConcept(store, iri, closure), () => ({}), () => undefined);
+    expect(TYPES.map(([concept]) => source.typeOf(D + concept))).toEqual(TYPES.map(([, , name]) => name));
+  }, 60_000);
+
+  it('is not what the model’s list has the concept as either: the tree and the canvas agree', async () => {
+    const app = await createApp({ assetMode: 'offline', validate: false });
+    await app.openModel(DEPOT, 'depot.ttl');
+    const store = app.components.store;
+    const closure = typeClosure(store);
+    const contents = readModelContents(store, [], closure);
+    const listed = new Map([...contents.elements, ...contents.relationships].map((c) => [c.iri, c.typeIri]));
+    expect(TYPES.map(([concept]) => listed.get(D + concept))).toEqual(TYPES.map(([concept]) => describeCanvasConcept(store, D + concept, closure)?.typeIri));
   }, 60_000);
 });

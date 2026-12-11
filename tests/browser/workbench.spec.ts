@@ -5512,7 +5512,7 @@ describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
 });
 
 describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
-  it('are the model’s own once imported: said after the import, among the types, drawn above a concept’s name, and its attributes in Properties', async () => {
+  it('are the model’s own once imported: said after the import, among the types, drawn above a concept’s name, and its attributes in Properties, a relationship’s too', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
     // The draft's module, off by default (AX4-2).
@@ -5525,7 +5525,7 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     if (await anyway.isVisible({ timeout: 1_000 }).catch(() => false)) await anyway.click();
     const text = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/archimate4-roundtrip.xml'), 'utf8');
     await (await chooser).setFiles({ name: 'parcels.xml', mimeType: 'application/xml', buffer: Buffer.from(text) });
-    await page.locator('.la-toast', { hasText: 'Imported 45 elements, 19 relationships, 2 views, 2 folders, 3 profiles.' }).waitFor({ state: 'visible', timeout: 30_000 });
+    await page.locator('.la-toast', { hasText: 'Imported 45 elements, 19 relationships, 2 views, 2 folders, 4 profiles.' }).waitFor({ state: 'visible', timeout: 30_000 });
     // Every one imported: nothing more to say.
     expect(await page.locator('.la-toast', { hasText: 'Not imported' }).count()).toBe(0);
 
@@ -5569,9 +5569,27 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     expect((await priority.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Priority');
     expect((await priority.locator('select option').allInnerTexts()).map((o) => o.trim()).filter((o) => o === 'High' || o === 'Low')).toEqual(['High', 'Low']);
     expect(await priority.locator('select').inputValue()).toBe(`${model}/enumeration/td-priority/high`);
+
+    // A relationship of a profile that is none, a class beside its type's: drawn as a flow, named a flow when it is
+    // selected, and its profile's attribute among its properties, a date.
+    const flow = `${model.replace(/model$/, '')}relationship/id-flow`;
+    const FLOW = 'https://meta.linked.archi/archimate4/onto#Flow';
+    const drawnAs = await page.evaluate((relationship) => {
+      const registry = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry');
+      return registry.getAll().find((e: any) => e.businessObject?.kind === 'relationship' && e.businessObject?.iri === relationship)?.businessObject.typeIri as string | undefined;
+    }, flow);
+    expect(drawnAs).toBe(FLOW);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), flow);
+    const chip = panel.locator('.type-chip');
+    await until(async () => (await chip.getAttribute('title').catch(() => null)) === FLOW, 'the flow selected, named by its type');
+    expect((await chip.innerText()).trim()).toBe('Flow');
+    const auditedOn = panel.locator(`.pane li.property-row[data-predicate="${model}/attribute/pd-audited-on"]`);
+    await until(async () => (await auditedOn.count()) === 1, 'the relationship’s attribute’s row');
+    expect((await auditedOn.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Audited on');
+    expect(await auditedOn.locator('input').first().inputValue()).toBe('2026-11-30');
     await session.screenshot('archimate4-profiles-imported');
     expect(session.diagnostics.pageErrors).toEqual([]);
-    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties: ok');
+    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too: ok');
   }, 120_000);
 
   it('a type a model’s file declares for itself is among the types while that model is open, and gone with it', async () => {
@@ -5657,6 +5675,90 @@ x:Microservice a owl:Class ; rdfs:subClassOf am4:ApplicationComponent ; skos:pre
     expect(await page.locator(PALETTE_ACTOR).count()).toBe(1);
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('a type declared in the open model: listed, and gone when it is taken away: ok');
+  }, 120_000);
+});
+
+describe('a concept typed with classes beside its type (Req 2.28)', () => {
+  it('is of its type wherever it is shown: drawn, headed in Properties, offered and grouped in a catalog, named in History', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+    const D = 'https://example.org/la/model/depot/';
+    const [scanner, hall, sorting, scans] = [`${D}element/scanner`, `${D}element/hall`, `${D}element/sorting`, `${D}relationship/scans`];
+    // Each concept has two classes of the model's own beside its type: one under more classes than any type is, one
+    // whose IRI sorts after the types', each written before the type of some concepts and after that of others.
+    const text = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/class-beside-type.ttl'), 'utf8');
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'depot.ttl'), text);
+    const dialog = page.locator('.la-dialog .la-button.primary');
+    if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.click();
+    await opening;
+
+    // Drawn as its type: the elements, and the relationship between two of them.
+    await page.evaluate(
+      ([elements, relationship]) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const view = app.session.createView('Diagram', { label: 'Sorting' }) as string;
+        (elements as readonly string[]).forEach((iri, i) => app.components.viewManager.addElementToView(view, iri, { x: 100 + 240 * i, y: 120, width: 160, height: 80 }));
+        app.components.viewManager.addRelationshipToView(view, relationship as string);
+        app.components.eventBus.emit('model-changed', { origin: 'test' });
+      },
+      [[scanner, hall, sorting], scans] as const,
+    );
+    const drawnAs = () =>
+      page.evaluate(() => {
+        const registry = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry');
+        const drawn: Record<string, string> = {};
+        for (const e of registry.getAll()) {
+          const concept = e.businessObject;
+          if (concept?.kind === 'element' || concept?.kind === 'relationship') drawn[concept.iri] = concept.typeIri;
+        }
+        return drawn;
+      });
+    await until(async () => Object.keys(await drawnAs()).length === 4, 'the elements and the relationship drawn');
+    expect(await drawnAs()).toEqual({
+      [scanner]: `${AM4}Equipment`,
+      [hall]: `${AM4}Facility`,
+      [sorting]: `${AM4}Process`,
+      [scans]: `${AM4}Assignment`,
+    });
+
+    // Headed by its type in Properties.
+    const chip = page.locator('property-panel .type-chip');
+    for (const [iri, type] of [[scanner, 'Equipment'], [hall, 'Facility'], [sorting, 'Process'], [scans, 'Assignment']] as const) {
+      await page.evaluate((concept) => (window as any).__LA_GRAM_UI__.selectConcept(concept), iri);
+      await until(async () => (await chip.getAttribute('title').catch(() => null)) === AM4 + type, `${type} in the heading`);
+      expect((await chip.innerText()).trim()).toBe(type);
+    }
+
+    // A catalog offers the model's types to add from, a class beside as none, and lists a member under its type.
+    await page.locator('app-toolbar button[data-menu="new-view"]').click();
+    await page.locator('app-toolbar button[data-command="new-view"][data-value="Catalog"]').click();
+    await answerPrompt(page, 'Depot');
+    const chooser = page.locator('.la-dialog .la-choice-list');
+    if (await chooser.isVisible().catch(() => false)) await page.locator('.la-dialog .la-button.primary').click();
+    const catalog = page.locator('catalog-view');
+    await catalog.waitFor({ state: 'visible' });
+    const offered = async () => (await catalog.locator('.view-add select option').allInnerTexts()).map((option) => option.trim()).slice(1);
+    await until(async () => (await offered()).length > 0, 'the types to add from');
+    expect(await offered()).toEqual(['Equipment (1)', 'Facility (1)', 'Process (1)']);
+    await catalog.locator('.view-add select').selectOption({ label: 'Process (1)' });
+    await until(async () => (await catalog.locator('tbody tr').count()) === 1, 'the process listed');
+    expect(await catalog.locator('.type-header').innerText()).toBe('Process (1)');
+
+    // Named by its type in History: a checkpoint's changes, a relationship without a name by its class.
+    await page.locator('app-shell .tab[data-tab="history"]').click();
+    await page.locator('history-panel input.commit-message').fill('Depot');
+    await page.locator('history-panel button.commit').click();
+    await until(async () => (await page.locator('history-panel li[data-commit]').count()) === 1, 'the checkpoint listed');
+    await page.locator('history-panel li[data-commit]').click();
+    const change = (iri: string) => page.locator(`history-panel model-diff-view li.change[data-subject="${iri}"]`);
+    await until(async () => (await change(scanner).count()) === 1, 'the checkpoint’s changes');
+    const named = async (iri: string) => `${(await change(iri).locator('.name').innerText()).trim()}: ${(await change(iri).locator('.type').innerText()).trim()}`;
+    expect([await named(scanner), await named(hall), await named(sorting)]).toEqual(['Scanner: Equipment', 'Sorting hall: Facility', 'Sort parcels: Process']);
+    expect((await change(scans).locator('.name').innerText()).trim()).toBe('Assignment');
+    expect((await change(scans).locator('.ends').innerText()).trim()).toBe('Scanner → Sort parcels');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('classes beside a concept’s type: drawn, headed, offered, grouped and named by its type: ok');
   }, 120_000);
 });
 

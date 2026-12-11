@@ -1,0 +1,29 @@
+# Made up for the tests: a depot whose concepts are each typed with two classes of the model's own beside their type.
+# Inspected is under more classes than any ArchiMate type is, and its IRI sorts before ArchiMate's; Insured's sorts
+# after. Each is written before the type of some concepts and after that of others. A reader that takes a concept's
+# first type — as written, as a store gives it, or by IRI — or the one under the most classes, takes one of the two.
+# Whatever names, draws or groups a concept gives its type (Req 2.28).
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am4: <https://meta.linked.archi/archimate4/onto#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix k: <https://example.org/depot/kinds#> .
+@prefix w: <https://warehouse.example.org/kinds#> .
+@prefix d: <https://example.org/la/model/depot/> .
+
+d:model a arch:Model ; skos:prefLabel "Depot"@en ;
+  arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4> .
+
+k:Inspected a owl:Class ; skos:prefLabel "Inspected"@en ;
+  rdfs:subClassOf k:Checked, k:Dated, k:Signed, k:Filed, k:Stamped, k:Listed, k:Kept .
+w:Insured a owl:Class ; skos:prefLabel "Insured"@en .
+
+<https://example.org/la/model/depot/element/scanner> a k:Inspected, w:Insured, am4:Equipment ; skos:prefLabel "Scanner"@en ; arch:inModel d:model .
+<https://example.org/la/model/depot/element/hall> a am4:Facility, k:Inspected, w:Insured ; skos:prefLabel "Sorting hall"@en ; arch:inModel d:model .
+<https://example.org/la/model/depot/element/sorting> a w:Insured, am4:Process, k:Inspected ; skos:prefLabel "Sort parcels"@en ; arch:inModel d:model .
+<https://example.org/la/model/depot/relationship/scans> a k:Inspected, am4:Assignment, w:Insured ;
+  arch:source <https://example.org/la/model/depot/element/scanner> ;
+  arch:target <https://example.org/la/model/depot/element/sorting> ;
+  arch:inModel d:model .
+<https://example.org/la/model/depot/element/scanner> am4:assignedTo <https://example.org/la/model/depot/element/sorting> .

@@ -164,11 +164,11 @@ relationships, 2 views, 2 folders, 3 profiles.*
 |---|---|
 | a specialization of an element type | a kind of that type: in the [palette](palette.md) where its type is, drawn as its type with its name above the element's, «Online order» above *Handle order* |
 | a specialization of a relationship type | a kind of that relationship, offered wherever its type is, its line drawn as its type's |
-| any other profile | a class an element is of beside its type |
+| any other profile | a class an element or a relationship is of beside its type; the concept is drawn and listed as its type |
 | a property of a profile | a property of what has the profile, in the [Properties tab](properties.md#properties-tab) with the values it takes: a date, a number, one of the values listed |
 
 What it did not make of them it says, such as *Not imported: 1 structure (a value of it is kept as text) and 2
-assignments of a profile that is no specialization to a relationship.* A property whose value is not what its
+assignments of a specialization to a concept of a type it is not for.* A property whose value is not what its
 profile takes stays a [custom property](properties.md#custom-properties): *Kept as custom properties: 3 properties
 whose value is not what their profile takes.*
 
@@ -240,8 +240,9 @@ exchange format.*, or, with the module on, *Only a model of ArchiMate 3.2 or Arc
 one, can be exported in the exchange format.* In the browser the file is a download.
 
 In the draft ArchiMate 4 exchange format the [types the model keeps itself](metamodels.md#model-own-types) are
-written too, as profiles: each kind of an ArchiMate type and each class an element is of beside its type, with their
-properties and each concept's values of them. A file imported with profiles is exported with them.
+written too, as profiles: each kind of an ArchiMate type and each class an element or a relationship is of beside
+its type, with their properties and each concept's values of them. A file imported with profiles is exported with
+them.
 
 The file holds everything the import reads, so the import reads it back as the same model:
 
