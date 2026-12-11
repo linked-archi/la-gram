@@ -114,7 +114,8 @@ export const FOLDS = [
   { id: 'lines', sections: [] },
 ] as const;
 
-const REFERENCE_WORDS: Record<SizeReference, string> = { largest: 'the largest', smallest: 'the smallest', median: 'the median' };
+/** What each reference is called in the match buttons' tooltips, and in what la-gram says of them. */
+export const REFERENCE_WORDS: Record<SizeReference, string> = { largest: 'the largest', smallest: 'the smallest', median: 'the median' };
 const FIT_WORDS: Record<SizeDimension, string> = { both: 'width and height', width: 'width only', height: 'height only' };
 /** *Fit to text*'s pictures (Req 22.13): a box of text lines; wider, or taller, with an arrow across it. */
 const FIT_GLYPHS: Record<SizeDimension, ReturnType<typeof svg>> = {
@@ -123,6 +124,28 @@ const FIT_GLYPHS: Record<SizeDimension, ReturnType<typeof svg>> = {
   height: svg`<rect x="4.5" y="1.5" width="7" height="13"/><path d="M8 4v8M8 4l-1.2 1.5M8 4l1.2 1.5M8 12l-1.2-1.5M8 12l1.2-1.5"/>`,
 };
 const fitGlyph = (dimension: SizeDimension) => glyph(FIT_GLYPHS[dimension]);
+
+/**
+ * What the match buttons match to (Req 22.15), as *Sizes…*'s *Make them* names it: picked from the ▾ beside *Match
+ * size*, it is what the three match to from then on, and resizes nothing by itself.
+ */
+export const MATCH_REFERENCES: ReadonlyArray<{ reference: SizeReference; label: string; title: string }> = [
+  { reference: 'largest', label: 'To the largest', title: 'Match width, height and size to the largest of the selected' },
+  { reference: 'smallest', label: 'To the smallest', title: 'Match width, height and size to the smallest of the selected' },
+  {
+    reference: 'median',
+    label: 'To the median',
+    title: 'Match width, height and size to the median of the selected — of an even number, the mean of the middle two',
+  },
+];
+/** *Match to*'s pictures (Req 22.15): three boxes, small to large, the one matched to filled. */
+const MATCH_BARS: ReadonlyArray<[SizeReference, string]> = [
+  ['smallest', 'M1.5 10.5h3v4h-3z'],
+  ['median', 'M6.25 7h3.5v7.5h-3.5z'],
+  ['largest', 'M11.5 2.5h3v12h-3z'],
+];
+const matchGlyph = (reference: SizeReference) =>
+  glyph(svg`${MATCH_BARS.map(([bar, d]) => svg`<path d=${d} fill=${bar === reference ? 'currentColor' : 'none'}/>`)}`);
 
 /**
  * A picture drawn on 24 units, at 16 px: its 1.8 stroke the 16-unit glyphs' 1.2 ({@link glyph}), round-capped.
@@ -168,9 +191,9 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
       { action: 'distribute-vertical', title: 'Distribute vertically — equal gaps', needs: 3, glyph: glyph(svg`<rect x="5" y="1" width="6" height="3"/><rect x="5" y="6.5" width="6" height="3"/><rect x="5" y="12" width="6" height="3"/><path d="M2.5 1v14" stroke-dasharray="1.5 1.5"/>`) },
     ],
     [
-      { action: 'match-width', title: `Match width — to ${to} (Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="2" y="2" width="12" height="4"/><rect x="2" y="10" width="12" height="4"/><path d="M4 8h8M4 8l1.5-1.2M4 8l1.5 1.2M12 8l-1.5-1.2M12 8l-1.5 1.2"/>`) },
-      { action: 'match-height', title: `Match height — to ${to} (Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="2" y="2" width="4" height="12"/><rect x="10" y="2" width="4" height="12"/><path d="M8 4v8M8 4l-1.2 1.5M8 4l1.2 1.5M8 12l-1.2-1.5M8 12l1.2-1.5"/>`) },
-      { action: 'match-size', title: `Match size — to ${to} (Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="1.5" y="1.5" width="6.5" height="6.5"/><rect x="8" y="8" width="6.5" height="6.5"/>`) },
+      { action: 'match-width', title: `Match width — to ${to} (▾ or Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="2" y="2" width="12" height="4"/><rect x="2" y="10" width="12" height="4"/><path d="M4 8h8M4 8l1.5-1.2M4 8l1.5 1.2M12 8l-1.5-1.2M12 8l-1.5 1.2"/>`) },
+      { action: 'match-height', title: `Match height — to ${to} (▾ or Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="2" y="2" width="4" height="12"/><rect x="10" y="2" width="4" height="12"/><path d="M8 4v8M8 4l-1.2 1.5M8 4l1.2 1.5M8 12l-1.2-1.5M8 12l1.2-1.5"/>`) },
+      { action: 'match-size', title: `Match size — to ${to} (▾ or Sizes… sets which)`, needs: 2, glyph: glyph(svg`<rect x="1.5" y="1.5" width="6.5" height="6.5"/><rect x="8" y="8" width="6.5" height="6.5"/>`) },
       { action: 'default-size', title: 'Default size — the selected, or every element of the view', needs: 0, glyph: glyph(svg`<rect x="2" y="4" width="9" height="7"/><path d="M13.5 2.5v4h-4" /><path d="M13.5 6.5l-3 -3" />`) },
       { action: 'fit-text', title: `Fit to text — ${FIT_WORDS[fit]}; the selected, or every element of the view (▾ sets which)`, needs: 0, glyph: fitGlyph(fit) },
     ],
@@ -200,7 +223,8 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * *Align to grid…*, *Sizes…* — and then the quick actions (Req 22): align, distribute,
  * match sizes, default size, fit to text, align to grid, arrange relationships, each acting at
  * once with what its dialog last chose, disabled until the selection
- * (`arrangeSelected`) is big enough. *Fit to text* has ▾ beside it (Req 22.13): its menu fits the width and
+ * (`arrangeSelected`) is big enough. *Match size* has ▾ beside it (Req 22.15): its menu picks what the three match
+ * buttons match to — the largest, the smallest, the median — and resizes nothing by itself. *Fit to text* has ▾ beside it (Req 22.13): its menu fits the width and
  * height, the width or the height at once, and what is picked there is what the button does next. Then *Line
  * shape* (Req 22.9): a button whose menu gives the
  * selected lines a shape — straight, right angles, horizontal or vertical first — disabled until a line
@@ -315,7 +339,7 @@ export class CanvasToolbar extends LitElement {
       white-space: nowrap;
     }
 
-    /* The way Fit to text's button uses, in its menu. */
+    /* The way Fit to text's button uses, and what the match buttons match to, in their menus. */
     .menu button[aria-checked='true'] {
       font-weight: 600;
     }
@@ -427,9 +451,13 @@ export class CanvasToolbar extends LitElement {
   @property({ type: Number, attribute: false })
   arrangeSelected = 0;
 
-  /** What the match buttons match to: *Sizes…*'s last choice. */
+  /** What the match buttons match to: the last picked from their ▾ or in *Sizes…* (Req 22.15). */
   @property({ attribute: false })
   sizeReference: SizeReference = 'largest';
+
+  /** Whether the *Match to* menu, the ▾ beside *Match size*, is open (Req 22.15). */
+  @property({ type: Boolean, attribute: false })
+  matchMenuOpen = false;
 
   /** What the *Fit to text* button changes — width and height, width, height: the last picked from its menu or *Sizes…* (Req 22.13). */
   @property({ attribute: false })
@@ -532,15 +560,17 @@ export class CanvasToolbar extends LitElement {
     this.lineShapeMenuOpen = false;
     this.orderMenuOpen = false;
     this.fitMenuOpen = false;
+    this.matchMenuOpen = false;
   };
 
   /** One menu open at a time: `menu` opened, or closed if it was open, and the others closed. */
-  private _toggleMenu(menu: 'arrange' | 'lineShape' | 'order' | 'fit'): void {
+  private _toggleMenu(menu: 'arrange' | 'lineShape' | 'order' | 'fit' | 'match'): void {
     const open = !this[`${menu}MenuOpen`];
     this.arrangeMenuOpen = false;
     this.lineShapeMenuOpen = false;
     this.orderMenuOpen = false;
     this.fitMenuOpen = false;
+    this.matchMenuOpen = false;
     this[`${menu}MenuOpen`] = open;
   }
 
@@ -551,9 +581,9 @@ export class CanvasToolbar extends LitElement {
   }
 
   override updated(changed: Map<string, unknown>): void {
-    const menus = ['arrangeMenuOpen', 'lineShapeMenuOpen', 'orderMenuOpen', 'fitMenuOpen'];
+    const menus = ['arrangeMenuOpen', 'lineShapeMenuOpen', 'orderMenuOpen', 'fitMenuOpen', 'matchMenuOpen'];
     if (!menus.some((menu) => changed.has(menu))) return;
-    if (this.arrangeMenuOpen || this.lineShapeMenuOpen || this.orderMenuOpen || this.fitMenuOpen) {
+    if (this.arrangeMenuOpen || this.lineShapeMenuOpen || this.orderMenuOpen || this.fitMenuOpen || this.matchMenuOpen) {
       document.addEventListener('pointerdown', this.closeMenu, true);
       document.addEventListener('keydown', this.closeMenu, true);
     } else {
@@ -646,6 +676,49 @@ export class CanvasToolbar extends LitElement {
     </span>`;
   }
 
+  /** What to match to, picked from the *Match to* menu: `match-reference` with `{ reference }` (Req 22.15). */
+  private _onMatchReference(reference: SizeReference): void {
+    this.matchMenuOpen = false;
+    this.arrangeMenuOpen = false;
+    this.dispatchEvent(new CustomEvent<{ reference: SizeReference }>('match-reference', { detail: { reference }, bubbles: true, composed: true }));
+  }
+
+  /** *Match to*'s three, the one the match buttons use marked (Req 22.15): in its own menu, and folded into Arrange's. */
+  private _matchEntries() {
+    return MATCH_REFERENCES.map(
+      ({ reference, label, title }) => html`<button
+        type="button"
+        role="menuitemradio"
+        aria-checked=${reference === this.sizeReference ? 'true' : 'false'}
+        data-match=${reference}
+        title=${title}
+        @click=${() => this._onMatchReference(reference)}
+      >
+        ${matchGlyph(reference)}<span>${label}</span>
+      </button>`,
+    );
+  }
+
+  /** The *Match size* button, the ▾ beside it and its menu, *Match to* (Req 22.15). */
+  private _matchButton(button: ReturnType<typeof html>) {
+    return html`<span class="arrange">
+      ${button}
+      <button
+        type="button"
+        class="menu-toggle"
+        data-action="match-menu"
+        title="Match to: the largest, the smallest or the median — what Match width, Match height and Match size use"
+        aria-label="Match to"
+        aria-haspopup="menu"
+        aria-expanded=${this.matchMenuOpen ? 'true' : 'false'}
+        @click=${() => this._toggleMenu('match')}
+      >
+        ▾
+      </button>
+      ${this.matchMenuOpen ? html`<div class="menu" role="menu" aria-label="Match to">${this._matchEntries()}</div>` : nothing}
+    </span>`;
+  }
+
   /** The *Shapes* switch flipped: `figures-open` with `{ open }`. */
   private _onFiguresClick(): void {
     this.dispatchEvent(
@@ -721,7 +794,8 @@ export class CanvasToolbar extends LitElement {
 
   /**
    * What the toolbar folded into the Arrange menu, after its dialogs (Req 15.15): a section per group of quick actions
-   * — *Fit to text* by its ways, as its own menu has them — then *Line shape* and *Order*, enabled as their buttons.
+   * — *Match size* followed by *Match to*'s three, *Fit to text* by its ways, as their own menus have them — then
+   * *Line shape* and *Order*, enabled as their buttons.
    */
   private _folded() {
     if (this._fold === 0) return nothing;
@@ -737,7 +811,9 @@ export class CanvasToolbar extends LitElement {
                     ${fitGlyph(dimension)}<span>${label}</span>
                   </button>`,
                 )
-              : [this._quickEntry(quick)],
+              : quick.action === 'match-size'
+                ? [this._quickEntry(quick), ...this._matchEntries()]
+                : [this._quickEntry(quick)],
           )}`,
       ),
     );
@@ -927,8 +1003,8 @@ export class CanvasToolbar extends LitElement {
                   >
                     ${quick.glyph}
                   </button>`;
-                  // Fit to text, with ▾ for the other ways to fit (Req 22.13).
-                  return quick.action === 'fit-text' ? this._fitButton(button) : button;
+                  // Fit to text, with ▾ for the other ways to fit (Req 22.13); Match size, with ▾ for what to match to (Req 22.15).
+                  return quick.action === 'fit-text' ? this._fitButton(button) : quick.action === 'match-size' ? this._matchButton(button) : button;
                 })}`,
         )}
         ${this._fold >= 3 ? nothing : this._lineMenus()}

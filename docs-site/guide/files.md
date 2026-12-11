@@ -132,16 +132,21 @@ reasons over the architecture and has no use for layout. Opened again, its diagr
 
 *File › Import ArchiMate exchange…* reads an ArchiMate Model Exchange File (`.xml`), the format every
 ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x format, so it is read as
-**ArchiMate 3.2**, which la-gram bundles for this, and replaces the open model after asking.
+**ArchiMate 3.2**, which la-gram bundles for this, and replaces the open model after asking. A file in the draft
+ArchiMate 4 exchange format is read as an ArchiMate 4 model while
+[*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) is switched on; with it off, la-gram says *The ArchiMate 4
+exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File ›
+Settings… › Modules.*
 
 | In the exchange file | In la-gram |
 |---|---|
 | elements and relationships | ArchiMate 3.2 elements and relationships (an access's read or write kind, a directed association); a relationship type spelt with *Relationship* after it, `ServingRelationship`, as the type |
+| an influence's strength (`modifier="++"`) | its *Influence Strength* in the Properties tab, `++` (`am:influenceStrength`), as the ArchiMate converter writes it |
 | names, documentation | names, definitions, each in its language: the first in each |
 | properties of the model, its elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values |
 | diagrams, their viewpoints | diagram views, with ArchiMate 3.2's viewpoint of the name the file gives (*Application Cooperation*); none for a name 3.2 does not have |
 | nodes, nested ones | placements, nested |
-| connections and their bendpoints | lines, through their bends, each end where the file's tool drew it ([line ends](#line-ends)) |
+| connections and their bendpoints | lines, through their bends, each end where the file gives it (`<sourceAttachment>`, `<targetAttachment>`), else where the file's tool drew it ([line ends](#line-ends)) |
 | styles | each placement's look: fill and line colours, line width, font |
 | groups and notes, and the lines from them | groups, notes and lines from figures, a line's label what it says |
 | a reference to another view (a `Label` with a `viewRef`) | a [view reference](canvas.md#view-references) to that view; a note when the file has no such view |
@@ -150,6 +155,22 @@ ArchiMate tool writes, Archi, BiZZdesign and Sparx among them. It is a 3.x forma
 It says what it imported (*Imported … elements, … relationships, … views, … folders.*, the folders when the
 file has them), and names the types it skipped (*Skipped unknown types: …*): types the ArchiMate 3.2
 ontology does not define are reported, not invented.
+
+With [*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) on, a file's profiles are imported as
+[types the model keeps itself](metamodels.md#model-own-types), and counted: *Imported 45 elements, 19
+relationships, 2 views, 2 folders, 3 profiles.*
+
+| A profile | In la-gram |
+|---|---|
+| a specialization of an element type | a kind of that type: in the [palette](palette.md) where its type is, drawn as its type with its name above the element's, «Online order» above *Handle order* |
+| a specialization of a relationship type | a kind of that relationship, offered wherever its type is, its line drawn as its type's |
+| any other profile | a class an element or a relationship is of beside its type; the concept is drawn and listed as its type |
+| a property of a profile | a property of what has the profile, in the [Properties tab](properties.md#properties-tab) with the values it takes: a date, a number, one of the values listed |
+
+What it did not make of them it says, such as *Not imported: 1 structure (a value of it is kept as text) and 2
+assignments of a specialization to a concept of a type it is not for.* A property whose value is not what its
+profile takes stays a [custom property](properties.md#custom-properties): *Kept as custom properties: 3 properties
+whose value is not what their profile takes.*
 
 ### Folders {#folders}
 
@@ -176,8 +197,10 @@ adds nothing to the folder's IRI, so two such folders side by side are one folde
 
 ### Line ends {#line-ends}
 
-An exchange file gives a line's bends, not where it meets its elements: the tool that wrote the file works that
-out when it draws. The import places each end by where the line's next point is, and keeps it with the line:
+An exchange file gives a line's bends, and seldom where it meets its elements: the tool that wrote the file works
+that out when it draws. Where the file gives an end — a connection's `<sourceAttachment>` or `<targetAttachment>` —
+the line ends there. Otherwise the import places each end by where the line's next point is, and keeps it with the
+line:
 
 | Where the line's next point is | Where the line meets the element |
 |---|---|
@@ -193,7 +216,7 @@ For example, a line from *Payments* to *Ledger* with one bend below *Payments* a
 *Payments* straight down to the bend, then runs straight across into *Ledger*'s side.
 
 A model converted with `archimate2linkedarchi` has its ends placed the same way, so the file opened either way
-draws the same lines. At a cut or rounded corner, or on a round shape, the end is drawn where the line, kept in its
+draws the same lines — but for an end the file gives, which the converter does not read yet. At a cut or rounded corner, or on a round shape, the end is drawn where the line, kept in its
 direction, meets the shape.
 
 1. Export the model from Archi in the Open Exchange format, as an `.xml` file.
@@ -203,22 +226,36 @@ direction, meets the shape.
 ## Export ArchiMate exchange {#export-archimate-exchange}
 
 *File › Export ArchiMate exchange…* saves the model as an ArchiMate Model Exchange File, named after the model:
-`Acme-online-shop.xml`. It is there for an **ArchiMate 3.2** model, the version the format is written for; for
-another model it is greyed out, and pointing at it says why: *Only an ArchiMate 3.2 model can be exported in the
-exchange format.* In the browser the file is a download.
+`Acme-online-shop.xml`. It is there for an **ArchiMate 3.2** model, the version the format is written for, and,
+while [*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) is switched on, for an ArchiMate 4 model, written in
+the draft ArchiMate 4 exchange format. A model of a metamodel of your own built on one of them is exported as a
+model of that one: a metamodel one of whose documents imports its ontology or its metamodel, such as
+`owl:imports <https://meta.linked.archi/archimate3/onto#>`. For example, a model of an `acme` metamodel
+[uploaded](metamodels.md#upload) whose `onto.ttl` imports ArchiMate 3.2's ontology and declares *Microservice* under
+*Application Component* is exported as an ArchiMate 3.2 model, its microservices as `ApplicationComponent`s.
+Otherwise it is greyed out, and pointing at it says why — for an ArchiMate 4 model, *The ArchiMate 4 exchange format
+is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… ›
+Modules.*; for another model, *Only a model of ArchiMate 3.2, or of a metamodel built on it, can be exported in the
+exchange format.*, or, with the module on, *Only a model of ArchiMate 3.2 or ArchiMate 4, or of a metamodel built on
+one, can be exported in the exchange format.* In the browser the file is a download.
+
+In the draft ArchiMate 4 exchange format the [types the model keeps itself](metamodels.md#model-own-types) are
+written too, as profiles: each kind of an ArchiMate type and each class an element or a relationship is of beside
+its type, with their properties and each concept's values of them. A file imported with profiles is exported with
+them.
 
 The file holds everything the import reads, so the import reads it back as the same model:
 
 | In la-gram | In the exchange file |
 |---|---|
 | the model's names, definitions and custom properties | its `<name>`s, `<documentation>` and `<properties>` |
-| elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, junctions as `AndJunction` and `OrJunction` |
+| elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, an influence with its strength (`modifier`), junctions as `AndJunction` and `OrJunction`; one of a type that specializes an ArchiMate type, from a metamodel of your own or the model's own, as the most specific ArchiMate type it specializes: a *Microservice* that specializes *Application Component* as an `ApplicationComponent` |
 | names and definitions | a `<name>` and a `<documentation>` for each language |
 | custom properties | `<property>` values, each naming a property definition: one for each property identifier, or for each name where a property has none |
 | the model's folders | `<organizations>`, nested, each listing its folders, then what it holds in its order |
 | diagram views, their viewpoints | `<view>`s, with the viewpoint's name in the format (*Application Cooperation*) |
 | placements, groups, notes, view references | `<node>`s, nested as drawn, those that overlap in drawing order, in whole units |
-| lines, a line from a note with what it says | `<connection>`s with their bends, not their ends |
+| lines, a line from a note with what it says | `<connection>`s with their bends; an end only where the bends do not give it — where the import, reading the file without it, would [place it](#line-ends) elsewhere — as a `<sourceAttachment>` or `<targetAttachment>` |
 | each placement's, figure's and line's look, as it is drawn for every presentation — a [style](appearance.md#styles) it is given included | its `<style>`: line and fill colours (a line's, no fill), opacity as a percentage, line width, font |
 
 Each element, relationship, view, placement and line keeps its identifier, so a file imported and exported has
@@ -231,6 +268,8 @@ must: `id-3f2a9c…`. What the format cannot hold is left out:
 | shapes, figures drawn as a core-vis shape | the format draws none |
 | catalog and matrix views | the format has diagrams only |
 | a viewpoint ArchiMate 3.2 does not have | the format names its own |
+| a specialization, in a 3.x file: the type of an element or a relationship that specializes an ArchiMate 3.2 type, written as that type | the 3.x format has no place for one |
+| how many may be at a relationship's ends (its multiplicities) | the format has no place for them |
 
 Other parts of a look — a gradient, text alignment, a picture, a relationship's name moved along its line, a
 look for one presentation — are not written, nor are the model's styles and an element's own look themselves:
@@ -239,11 +278,14 @@ its text. A diagram drawn left of or above its origin is moved right and down, w
 not negative.
 
 While a large model is written, a spinner says so (*Exporting Shop…*). It says what it exported, *Exported 120
-elements, 340 relationships and 12 views to shop.xml.*, and, when something was left out, what: *Left out: 3
-elements of types the exchange format does not have.*
+elements, 340 relationships and 12 views to shop.xml.*, and, when something was left out, what, such as *Left
+out: 3 elements of types the exchange format does not have.* or *Left out: the specializations of 2 elements, written
+as their ArchiMate types.*
 
 For example, a model imported from an Archi exchange file and exported again holds the same elements,
-relationships, folders and diagrams, under the identifiers Archi gave them.
+relationships, folders and diagrams, under the identifiers Archi gave them; its lines have no
+`<sourceAttachment>` or `<targetAttachment>`, as their ends are where their bends put them. A line whose end you
+moved along its element's side in la-gram is written with that end.
 
 1. Open an ArchiMate 3.2 model, or import one with *File › Import ArchiMate exchange…*.
 2. Choose *File › Export ArchiMate exchange…*: `Shop.xml` is saved, and la-gram says what it holds.

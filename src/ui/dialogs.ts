@@ -140,12 +140,12 @@ export interface Dialogs {
   form(title: string, fields: FormField[], options?: FormOptions): Promise<FormValues | null>;
   /**
    * Ask yes/no. `danger` styles the confirm button as destructive; `cancelLabel` names the other, where no is a
-   * choice of its own rather than going back (*Draw none*).
+   * choice of its own rather than going back (*Draw none*); `hint`, a line under the details, what else may be done.
    */
   confirm(
     title: string,
     message: string,
-    options?: { confirmLabel?: string; cancelLabel?: string; danger?: boolean; details?: string[] },
+    options?: { confirmLabel?: string; cancelLabel?: string; danger?: boolean; details?: string[]; hint?: string },
   ): Promise<boolean>;
   /** Pick one of several options; `null` when cancelled. */
   choose(title: string, options: ChoiceOption[], initial?: string): Promise<string | null>;
@@ -575,6 +575,7 @@ export const domDialogs: Dialogs = {
     if (options.details && options.details.length > 0) {
       body.push(el('ul', { class: 'la-dialog-list' }, ...options.details.map((d) => el('li', { text: d }))));
     }
+    if (options.hint) body.push(el('p', { class: 'la-dialog-hint', text: options.hint }));
     return modal<boolean>(
       title,
       body,

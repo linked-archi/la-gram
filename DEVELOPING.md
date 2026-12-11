@@ -1405,12 +1405,6 @@ them and the site disagree, the site follows the code; the notes below say where
 
 | Document | What it is | Status |
 |---|---|---|
-| [`.agents/specs/la-gram/requirements.md`](.agents/specs/la-gram/requirements.md) | la-gram's requirements, numbered (Req 18 is the switchable modules and Git storage, Req 19 the deployment configuration) | current; the code cites it |
-| [`.agents/specs/la-gram/design.md`](.agents/specs/la-gram/design.md) | the design: layers, data model, decisions | current |
-| [`.agents/specs/la-gram/tasks.md`](.agents/specs/la-gram/tasks.md) | the task list by phase, what is done and next, known limitations, and a change log, newest first | current; read its known limitations with [Not yet in la-gram](https://app.linked.archi/la-gram/docs/troubleshooting/#not-yet-in-la-gram) |
-| [`.agents/conventions.md`](.agents/conventions.md) | principles, code conventions and workflow for working on la-gram | current |
-| [`.agents/tasks/`](.agents/tasks/) | shared handoffs with decisions, verification and outstanding work | the numbered specs describe current behaviour |
-| [`.agents/specs/la-queries/`](.agents/specs/la-queries/) | requirements, design and implementation record for model questions | the kernel ships the question sets that la-gram offers ([SPARQL and model questions](https://app.linked.archi/la-gram/docs/guide/sparql/)) |
 | [`docs/linked-archi-tool-spec.md`](docs/linked-archi-tool-spec.md) | the broader Linked.Archi modelling tool specification, independent of la-gram; its Appendix D says what la-gram implements of it | Appendix D is out of date: it leaves SPARQL-based constraints to a server, which la-gram now runs itself, in the Validation tab and in `la-gram-git check`, and it predates Git storage's merge and review, folders, figures and appearance |
 | [`docs/git-collaboration-spec.md`](docs/git-collaboration-spec.md) | the specification of Git-native collaboration on models | ahead of the code: the clean filter (C3), the commit-graph sidecar (C6), SPARQL at any commit (C7) and a room bound to a branch (C8) are not built. Of its Git plumbing, the merge driver is ([`init merge-driver`](https://app.linked.archi/la-gram/docs/reference/la-gram-git/#init-merge-driver)); what la-gram does with Git is in [Git storage](https://app.linked.archi/la-gram/docs/guide/git/) |
 | [`docs/git-collaboration/reference/`](https://github.com/linked-archi/la-gram/tree/main/docs/git-collaboration/reference) | Python prototypes of the merge, the semantic diff and the commit objects, written for that specification | prototypes, not la-gram's code |
@@ -1418,10 +1412,8 @@ them and the site disagree, the site follows the code; the notes below say where
 | [`packages/la-gram-git/README.md`](packages/la-gram-git/README.md) | la-gram-git's README, as npm shows it | current; [la-gram-git command line](https://app.linked.archi/la-gram/docs/reference/la-gram-git/) adds the environment variables and aliases it leaves out |
 | [`ci/README.md`](ci/README.md) | the CI templates' README | current; [la-gram-git in CI](https://app.linked.archi/la-gram/docs/reference/la-gram-git-ci/) covers it, with the templates embedded |
 
-Kiro reads the specs and the conventions where it looks for them: `.kiro/specs` and
-`.kiro/steering/project-conventions.md` are links to `.agents/specs` and `.agents/conventions.md`.
-`AGENTS.md` and `CLAUDE.md`, at the repository's root, point other coding agents to `conventions.md`, whose
-*Finishing a change* lists what a change updates: tests, the README, the specs and the documentation site.
+`AGENTS.md` and `CLAUDE.md`, at the repository's root, are what coding agents read first. `AGENTS.md`'s
+*Finishing a change* lists what a change updates: tests, the README and the documentation site.
 
 The Gitaly guide, [`packages/la-gram-git/docs/gitaly.md`](packages/la-gram-git/docs/gitaly.md), is la-gram-git's
 own, beside its package.
@@ -1430,9 +1422,9 @@ own, beside its package.
 
 1. Start with the [README](README.md)
    and the top of this file, for the shape of the code.
-2. Read `requirements.md` for what is asked, and the parts of `design.md` for the layer you change.
-3. Check `tasks.md`'s known limitations and change log for what moved lately.
-4. Follow the principles and workflow in [conventions.md](.agents/conventions.md).
+2. Read [`AGENTS.md`](AGENTS.md) for the principles and conventions, and for what finishing a change takes.
+3. Check [Not yet in la-gram](https://app.linked.archi/la-gram/docs/troubleshooting/#not-yet-in-la-gram) for
+   the known limitations.
 
 ## la-gram-git's container image
 

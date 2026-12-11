@@ -2178,6 +2178,171 @@ describe('renaming on the canvas', () => {
     findings.push('fit to text: "…" on a name cut short, right-click Fit height to text, toolbar Fit to text and its ▾ menu, undo: ok');
   }, 60_000);
 
+  it('Match size’s ▾ picks what the match buttons match to; the smallest picked, Match size makes the selected the smallest (Req 22.15)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const [small, large] = await page.evaluate((actor) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const made = ['Small', 'Large'].map((label) => c.elementManager.createElement(actor, app.session.modelIri, { label }).value as string);
+      c.viewManager.addElementToView(app.session.activeViewIri, made[0], { x: 100, y: 100, width: 120, height: 55 });
+      c.viewManager.addElementToView(app.session.activeViewIri, made[1], { x: 400, y: 100, width: 200, height: 100 });
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return made;
+    }, BUSINESS_ACTOR);
+    const size = (iri: string) =>
+      page.evaluate((element) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const { width, height } = app.components.viewManager.getNode(app.session.activeViewIri, element).bounds;
+        return { width, height } as { width: number; height: number };
+      }, iri);
+    await page.locator(`${SHAPE}[data-element-id="${small}"]`).click();
+    await page.locator(`${SHAPE}[data-element-id="${large}"]`).click({ modifiers: ['Shift'] });
+    const matchSize = page.locator('canvas-toolbar button[data-quick="match-size"]');
+    await until(async () => !(await matchSize.isDisabled()), 'Match size enabled for the two');
+    expect(await matchSize.getAttribute('title')).toContain('to the largest');
+
+    await page.locator('canvas-toolbar button[data-action="match-menu"]').click();
+    const menu = page.locator('canvas-toolbar .menu[aria-label="Match to"]');
+    await menu.waitFor({ state: 'visible' });
+    expect((await menu.locator('button').allInnerTexts()).map((t) => t.trim())).toEqual(['To the largest', 'To the smallest', 'To the median']);
+    expect(await menu.locator('button[aria-checked="true"]').getAttribute('data-match')).toBe('largest');
+    await session.screenshot('workbench-match-to-menu');
+    await menu.locator('button[data-match="smallest"]').click();
+    await menu.waitFor({ state: 'detached' });
+    // Picked, nothing resized: the buttons say what they match to now.
+    expect(await page.locator('.la-toast', { hasText: 'now match to the smallest' }).count()).toBeGreaterThan(0);
+    expect(await size(large)).toEqual({ width: 200, height: 100 });
+    expect(await matchSize.getAttribute('title')).toContain('to the smallest');
+
+    await matchSize.click();
+    await until(async () => JSON.stringify(await size(large)) === JSON.stringify({ width: 120, height: 55 }), 'the large one made the smallest');
+    expect(await size(small)).toEqual({ width: 120, height: 55 });
+    // One step to undo.
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await size(large)).width === 200, 'the large one as it was');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('match to: ▾ beside Match size picks the smallest, nothing resized until Match size, undo: ok');
+  }, 60_000);
+
+  it('one placement of an element clicked, its other placements are outlined, not selected (Req 3.14)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const { clerk, nodes } = await page.evaluate((actor) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const view = app.session.activeViewIri;
+      const clerk = c.elementManager.createElement(actor, app.session.modelIri, { label: 'Clerk' }).value as string;
+      const nodes = [120, 300, 480].map((x) => c.viewManager.addElementToView(view, clerk, { x, y: 120, width: 120, height: 55 }, { another: true }) as string);
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return { clerk, nodes };
+    }, BUSINESS_ACTOR);
+    // The placements by where they are: which carries which id depends on the IRIs minted.
+    const shapes = page.locator(`${SHAPE}[data-element-id="${clerk}"], ${nodes.map((n) => `${SHAPE}[data-element-id="${n}"]`).join(', ')}`);
+    await until(async () => (await shapes.count()) === 3, 'three placements');
+    const placed = [];
+    for (let i = 0; i < 3; i++) placed.push({ shape: shapes.nth(i), x: (await shapes.nth(i).boundingBox())!.x });
+    const [left, middle, right] = placed.sort((a, b) => a.x - b.x).map((p) => p.shape);
+    const marked = () => Promise.all([left!, middle!, right!].map(async (shape) => ((await shape.getAttribute('class')) ?? '').includes('la-same-concept')));
+
+    await middle!.click();
+    await until(async () => JSON.stringify(await marked()) === JSON.stringify([true, false, true]), 'the other two outlined');
+    // Outlined, not selected: the outline shows, and the selection is the one clicked.
+    const outline = await left!.locator('.djs-outline').evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { visibility: style.visibility, stroke: style.stroke };
+    });
+    expect(outline).toEqual({ visibility: 'visible', stroke: 'rgb(26, 115, 232)' });
+    expect(((await left!.getAttribute('class')) ?? '').includes('selected')).toBe(false);
+    await session.screenshot('workbench-same-element-outlined');
+
+    // Clicked away: no outline.
+    await page.locator('.la-diagram-host').click({ position: { x: 700, y: 450 } });
+    await until(async () => JSON.stringify(await marked()) === JSON.stringify([false, false, false]), 'none outlined');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('placed more than once: one clicked, the others outlined, not selected; cleared with the selection: ok');
+  }, 60_000);
+
+  it('a diagonal line hovered or selected is highlighted along itself, never by a box around it (Req 11.14)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const serving = await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const view = app.session.activeViewIri;
+      const [web, api] = ['Web', 'API'].map((label) => c.elementManager.createElement(`${am4}ApplicationComponent`, app.session.modelIri, { label }).value as string);
+      c.viewManager.addElementToView(view, web, { x: 120, y: 100, width: 120, height: 55 });
+      c.viewManager.addElementToView(view, api, { x: 520, y: 380, width: 120, height: 55 });
+      const rel = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: app.session.modelIri }).iri as string;
+      c.viewManager.addRelationshipToView(view, rel);
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return rel;
+    }, 'https://meta.linked.archi/archimate4/onto#');
+    const line = page.locator(`.djs-connection[data-element-id="${serving}"]`);
+    await line.waitFor({ state: 'attached' });
+    const outline = line.locator('.djs-outline');
+    const look = () =>
+      outline.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { tag: el.localName, shown: style.visibility === 'visible' && style.display !== 'none', stroke: style.stroke, width: style.strokeWidth };
+      });
+    // A path along the line, at its middle: the line's own path's.
+    expect((await look()).tag).toBe('path');
+    expect(await outline.getAttribute('d')).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/);
+    const box = (await line.locator('.djs-visual .la-connection').boundingBox())!;
+    const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+    // Hovered: a band along the line, in the hover's colour.
+    await page.mouse.move(middle.x, middle.y);
+    await until(async () => (await look()).shown, 'the hovered line highlighted');
+    expect(await look()).toMatchObject({ stroke: 'rgb(123, 170, 247)', width: '8px' });
+    await session.screenshot('workbench-line-hover');
+
+    // Selected: its handles, and the band along it, in the selection's blue.
+    await page.mouse.click(middle.x, middle.y);
+    await until(async () => ((await line.getAttribute('class')) ?? '').includes('selected'), 'the line selected');
+    await page.mouse.move(middle.x + 200, middle.y + 150);
+    await until(async () => JSON.stringify(await look()) === JSON.stringify({ tag: 'path', shown: true, stroke: 'rgb(26, 115, 232)', width: '8px' }), 'the selected line highlighted');
+    expect(await page.locator('.djs-bendpoint').count()).toBeGreaterThan(0);
+
+    // Drawn again from another placement of API: selected here, that line is drawn blue with the band along it.
+    const again = await page.evaluate(
+      ({ rel }) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const c = app.components;
+        const view = app.session.activeViewIri;
+        const api = c.relationshipManager.getRelationship(rel).sourceIri as string;
+        const node = c.viewManager.addElementToView(view, api, { x: 520, y: 100, width: 120, height: 55 }, { another: true }) as string;
+        const web = c.viewManager.getNodes(view).find((n: any) => n.elementIri !== api).nodeIri as string;
+        const link = c.viewManager.addRelationshipToView(view, rel, undefined, { sourceNodeIri: node, targetNodeIri: web }, { another: true }) as string;
+        c.eventBus.emit('model-changed', { origin: 'test' });
+        return link;
+      },
+      { rel: serving },
+    );
+    const other = page.locator(`.djs-connection[data-element-id="${again}"]`);
+    await other.waitFor({ state: 'attached' });
+    // Clicked afresh, a quarter along — clear of the middle, where a selected line's segment handle is.
+    await page.locator('.la-diagram-host').click({ position: { x: 900, y: 600 } });
+    await page.mouse.click(box.x + box.width / 4, box.y + box.height / 4);
+    await until(async () => ((await line.getAttribute('class')) ?? '').includes('selected'), 'the first line selected again');
+    await until(async () => ((await other.getAttribute('class')) ?? '').includes('la-same-concept'), 'the other line marked');
+    expect(
+      await other.evaluate((el) => {
+        const band = getComputedStyle(el.querySelector('.djs-outline')!);
+        return { tag: el.querySelector('.djs-outline')!.localName, band: band.stroke, shown: band.visibility, line: getComputedStyle(el.querySelector('.la-connection')!).stroke };
+      }),
+    ).toEqual({ tag: 'path', band: 'rgb(26, 115, 232)', shown: 'visible', line: 'rgb(26, 115, 232)' });
+    await page.mouse.move(middle.x + 200, middle.y + 150);
+    await session.screenshot('workbench-line-selected');
+
+    // Nothing selected, not hovered: no band.
+    await page.locator('.la-diagram-host').click({ position: { x: 900, y: 600 } });
+    await until(async () => !(await look()).shown, 'no band');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('a diagonal line hovered or selected: a band along it, not a box: ok');
+  }, 60_000);
+
   it('names a relationship on its line, shows names only when switched on, and removes an emptied one, undoably', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
@@ -2645,8 +2810,9 @@ describe('changing an element’s type', () => {
     await page.mouse.click(host.x + host.width - 80, host.y + host.height - 80, { button: 'right' });
     await menu.waitFor({ state: 'visible' });
     expect(await entries()).toEqual([
-      'Rename view…', 'Set viewpoint…', 'Duplicate view', 'Arrange view…', 'Arrange relationships…', 'Align to grid…', 'Sizes…', 'Select all', 'Zoom to fit', 'View properties', 'Show in model tree',
-      'Copy IRI', 'Copy view as PNG', 'Copy view as SVG', 'Export view as SVG', 'Export view as PNG', 'Delete view…',
+      'Rename view…', 'Set viewpoint…', 'Duplicate view', 'Arrange view…', 'Arrange relationships…', 'Align to grid…', 'Sizes…', 'Draw relationships…',
+      'Select all', 'Zoom to fit', 'View properties', 'Show in model tree', 'Copy IRI', 'Copy view as PNG', 'Copy view as SVG', 'Export view as SVG',
+      'Export view as PNG', 'Delete view…',
     ]);
     // Export from it: the pictures — the notation's glyphs — in the file, and a PNG drawn with them, at twice the size.
     const exported: Record<string, Buffer> = {};
@@ -3767,6 +3933,62 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('tree: placing an element with relationships asks to draw all or none, one undo step; placed again, drawn or not, asked and drawn to it: ok');
   });
+
+  it('declined when placed, its relationships are drawn later from its right-click menu, those ticked (Req 10.29)', async () => {
+    const view = (await model(page)).activeView;
+    const { ledger, serving, flow } = await page.evaluate((am4) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const c = app.components;
+      const m = app.session.modelIri;
+      const till = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Till' }).value as string;
+      const ledger = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Ledger' }).value as string;
+      c.viewManager.addElementToView(app.session.activeViewIri, till, { x: 80, y: 300, width: 120, height: 55 });
+      const relate = (type: string) =>
+        c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}${type}`, sourceIri: ledger, targetIri: till, modelIri: m }).iri as string;
+      const serving = relate('Serving');
+      const flow = relate('Flow');
+      c.eventBus.emit('model-changed', { origin: 'test' });
+      return { ledger, serving, flow };
+    }, AM4);
+    await row(ledger).waitFor({ state: 'visible' });
+    const ours = async () => (await linksIn(view)).filter((rel) => rel === serving || rel === flow);
+
+    // Placed, its two declined: the question says where they are drawn later.
+    await page.waitForTimeout(450);
+    await dragFromTree(ledger, 450, 520);
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.locator('.la-dialog-hint').innerText()).toBe('Later: Draw relationships… on its right-click menu draws those you choose.');
+    await dialog.locator('.la-button', { hasText: 'Draw none' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await ours()).toEqual([]);
+
+    // Later: its right-click menu, each under its type, ticked; the Flow unticked, the Serving drawn.
+    await page.locator(`${SHAPE}[data-element-id="${ledger}"]`).click({ button: 'right' });
+    const contextMenu = page.locator('.djs-popup.la-context-menu');
+    await contextMenu.waitFor({ state: 'visible' });
+    await contextMenu.locator('.entry', { hasText: 'Draw relationships…' }).click();
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.locator('.la-dialog-title').innerText()).toBe('Draw relationships');
+    expect(await dialog.innerText()).toContain('"Ledger" has 2 relationships with what this view shows that the view does not draw.');
+    // Headings shown in capitals: their text as written.
+    expect((await dialog.locator('.la-form-group > span').allTextContents()).sort()).toEqual(['Flow (1)', 'Serving (1)']);
+    expect(await dialog.locator('.la-form-row.check label').allInnerTexts()).toEqual(['Ledger → Till', 'Ledger → Till']);
+    expect(await dialog.locator('.la-form-row.check input:checked').count()).toBe(2);
+    await session.screenshot('workbench-draw-relationships-later');
+    await dialog.locator('.la-form-group', { hasText: 'Flow (1)' }).locator('xpath=following-sibling::div[1]').locator('input[type="checkbox"]').uncheck();
+    await dialog.locator('.la-button.primary', { hasText: 'Draw' }).click();
+    await until(async () => JSON.stringify(await ours()) === JSON.stringify([serving]), 'the Serving drawn');
+    expect(await page.locator('.la-toast', { hasText: 'Drew 1 relationship.' }).count()).toBeGreaterThan(0);
+
+    // One step: undone, the line goes, the placement stays.
+    await page.locator('.la-diagram-host').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await ours()).length === 0, 'the line undone');
+    expect(Object.values((await model(page)).nodesIn).flat()).toContain(ledger);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('tree: relationships declined at placement drawn later from the right-click menu, those ticked, one undo step: ok');
+  });
 });
 
 describe('a line drawn with no type chosen between two the model relates: what the model has first, then every type (Req 4.2, 4.20, 4.25)', () => {
@@ -3781,12 +4003,12 @@ describe('a line drawn with no type chosen between two the model relates: what t
         const view = app.session.activeViewIri;
         const api = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'API' }).value;
         const web = c.elementManager.createElement(`${am4}ApplicationComponent`, m, { label: 'Web' }).value;
-        c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
+        const first = c.viewManager.addElementToView(view, api, { x: 100, y: 120, width: 120, height: 55 });
         const again = twice ? c.viewManager.addElementToView(view, api, { x: 100, y: 360, width: 120, height: 55 }, { another: true }) : '';
         c.viewManager.addElementToView(view, web, { x: 500, y: 120, width: 120, height: 55 });
         const existing = c.relationshipManager.createQualifiedRelationship({ typeIri: `${am4}Serving`, sourceIri: api, targetIri: web, modelIri: m }).iri;
         c.eventBus.emit('model-changed', { origin: 'test' });
-        return { api, web, existing, view, again: again as string };
+        return { api, web, existing, view, first: first as string, again: again as string };
       },
       { am4: AM4, twice },
     );
@@ -3840,9 +4062,17 @@ describe('a line drawn with no type chosen between two the model relates: what t
   it('drawn from an element to another placement of it: nothing drawn, and said why', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
-    const { api, again } = await scene(page, true);
-    const box = (await page.locator(`.djs-shape[data-element-id="${again}"]`).boundingBox())!;
-    await connectWithPad(page, api, box);
+    const { api, first, again } = await scene(page, true);
+    // From the placement above to the one below: the canvas keys the first by node IRI by the element's IRI (Req 3.14),
+    // so which of the two carries which id depends on the IRIs minted.
+    const placed = [];
+    for (const id of [api, first, again]) {
+      const shape = page.locator(`.djs-shape[data-element-id="${id}"]`);
+      if ((await shape.count()) > 0) placed.push({ id, box: (await shape.boundingBox())! });
+    }
+    expect(placed).toHaveLength(2);
+    const [above, below] = placed.sort((a, b) => a.box.y - b.box.y);
+    await connectWithPad(page, above!.id, below!.box);
     const toast = page.locator('.la-toast', { hasText: 'A relationship cannot go from an element to itself.' });
     await toast.waitFor({ state: 'visible' });
     const relationships = await page.evaluate(
@@ -5224,12 +5454,13 @@ describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
     const bar = page.locator('app-toolbar');
     const file = () => bar.locator('button[data-menu="file"]').click();
 
-    // The ArchiMate 4.0 model it starts with: greyed out, saying why.
+    // The ArchiMate 4.0 model it starts with: greyed out, saying how to switch on the draft ArchiMate 4 exchange
+    // format's module, off by default (Req 13.12, 13.19; AX4-2).
     await file();
     const entry = bar.locator('button[data-command="export-archimate"]');
     expect([await entry.isDisabled(), await entry.getAttribute('title')]).toEqual([
       true,
-      'Only an ArchiMate 3.2 model can be exported in the exchange format.',
+      'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.',
     ]);
     await page.keyboard.press('Escape');
 
@@ -5277,6 +5508,257 @@ describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
     await until(async () => JSON.stringify(await drawn()) === JSON.stringify(first), 'the exported file imported');
     expect(await drawn()).toEqual(first);
     findings.push('ArchiMate exchange export: exported, imported again, drawn alike: ok');
+  }, 120_000);
+});
+
+describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
+  it('are the model’s own once imported: said after the import, among the types, drawn above a concept’s name, and its attributes in Properties, a relationship’s too', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    // The draft's module, off by default (AX4-2).
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setArchimate4Exchange(true));
+    const bar = page.locator('app-toolbar');
+    await bar.locator('button[data-menu="file"]').click();
+    const chooser = page.waitForEvent('filechooser');
+    await bar.locator('button[data-command="import-archimate"]').click();
+    const anyway = page.locator('.la-dialog .la-button.primary');
+    if (await anyway.isVisible({ timeout: 1_000 }).catch(() => false)) await anyway.click();
+    const text = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/archimate4-roundtrip.xml'), 'utf8');
+    await (await chooser).setFiles({ name: 'parcels.xml', mimeType: 'application/xml', buffer: Buffer.from(text) });
+    await page.locator('.la-toast', { hasText: 'Imported 45 elements, 19 relationships, 2 views, 2 folders, 4 profiles.' }).waitFor({ state: 'visible', timeout: 30_000 });
+    // Every one imported: nothing more to say.
+    expect(await page.locator('.la-toast', { hasText: 'Not imported' }).count()).toBe(0);
+
+    const { model, orders, handle } = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const model = app.session.modelIri as string;
+      const orders = app.components.viewManager.getViews().find((v: { label: string }) => v.label === 'Orders').iri as string;
+      return { model, orders, handle: `${model.replace(/model$/, '')}element/id-handle` };
+    });
+    // The view of processes, whose viewpoint offers a process: the specialization among the element types, by its
+    // name, where a process is; the profile that is none, a class beside a concept's type, not among them.
+    await page.evaluate((view) => (window as any).__LA_GRAM_APP__.session.openView(view), orders);
+    const online = `${model}/profile/pr-online/Process`;
+    const item = page.locator(`palette-panel .palette-item[data-iri="${online}"]`);
+    await until(async () => (await item.count()) === 1, 'the specialization in the palette');
+    expect((await item.innerText()).trim()).toBe('Online order');
+    const groupOf = (iri: string) =>
+      page.evaluate(
+        (type) => (window as any).__LA_GRAM_UI__.palettePanel.palette.elementGroups.find((g: any) => g.elements.some((e: any) => e.iri === type))?.category as string,
+        iri,
+      );
+    expect(await groupOf(online)).toBe(await groupOf('https://meta.linked.archi/archimate4/onto#Process'));
+    expect(await page.locator(`palette-panel .palette-item[data-iri="${model}/profile/pr-leased"]`).count()).toBe(0);
+
+    // A concept of it: drawn as a process, its specialization's name above its own.
+    const shapeOf = (iri: string) =>
+      page.evaluate((element) => {
+        const registry = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry');
+        return registry.getAll().find((e: any) => e.businessObject?.kind === 'element' && e.businessObject?.iri === element)?.id as string | undefined;
+      }, iri);
+    await until(async () => (await shapeOf(handle)) !== undefined, 'the Orders view drawn');
+    const lines = page.locator(`.djs-shape[data-element-id="${await shapeOf(handle)}"] .la-shape-label tspan`);
+    await until(async () => (await lines.allTextContents()).join(' | ') === '«Online order» | Handle order', 'the specialization’s name above the concept’s');
+
+    // Its attribute among its properties: one of the enumeration's literals, by name.
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), handle);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    const priority = panel.locator(`.pane li.property-row[data-predicate="${model}/attribute/pd-priority"]`);
+    await until(async () => (await priority.count()) === 1, 'the attribute’s row');
+    expect((await priority.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Priority');
+    expect((await priority.locator('select option').allInnerTexts()).map((o) => o.trim()).filter((o) => o === 'High' || o === 'Low')).toEqual(['High', 'Low']);
+    expect(await priority.locator('select').inputValue()).toBe(`${model}/enumeration/td-priority/high`);
+
+    // A relationship of a profile that is none, a class beside its type's: drawn as a flow, named a flow when it is
+    // selected, and its profile's attribute among its properties, a date.
+    const flow = `${model.replace(/model$/, '')}relationship/id-flow`;
+    const FLOW = 'https://meta.linked.archi/archimate4/onto#Flow';
+    const drawnAs = await page.evaluate((relationship) => {
+      const registry = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry');
+      return registry.getAll().find((e: any) => e.businessObject?.kind === 'relationship' && e.businessObject?.iri === relationship)?.businessObject.typeIri as string | undefined;
+    }, flow);
+    expect(drawnAs).toBe(FLOW);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), flow);
+    const chip = panel.locator('.type-chip');
+    await until(async () => (await chip.getAttribute('title').catch(() => null)) === FLOW, 'the flow selected, named by its type');
+    expect((await chip.innerText()).trim()).toBe('Flow');
+    const auditedOn = panel.locator(`.pane li.property-row[data-predicate="${model}/attribute/pd-audited-on"]`);
+    await until(async () => (await auditedOn.count()) === 1, 'the relationship’s attribute’s row');
+    expect((await auditedOn.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Audited on');
+    expect(await auditedOn.locator('input').first().inputValue()).toBe('2026-11-30');
+    await session.screenshot('archimate4-profiles-imported');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too: ok');
+  }, 120_000);
+
+  it('a type a model’s file declares for itself is among the types while that model is open, and gone with it', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const X = 'https://example.org/shop/kinds#';
+    const M = 'https://example.org/la/model/shop/';
+    const ARCHIMATE4 = 'https://meta.linked.archi/archimate4/metamodel#ArchiMate4';
+    // The metamodel it conforms to is loaded already: its own type is all that changes the hierarchy.
+    const text = `@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am4: <https://meta.linked.archi/archimate4/onto#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix x: <${X}> .
+<${M}model> a arch:Model ; skos:prefLabel "Shop"@en ; arch:modelConformsToMetamodel <${ARCHIMATE4}> .
+x:Microservice a owl:Class ; rdfs:subClassOf am4:ApplicationComponent ; skos:prefLabel "Microservice"@en .
+<${M}element/tracking> a x:Microservice ; skos:prefLabel "Tracking"@en ; arch:inModel <${M}model> .
+`;
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'shop.ttl'), text);
+    const dialog = page.locator('.la-dialog .la-button.primary');
+    if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.click();
+    await opening;
+    const item = page.locator(`palette-panel .palette-item[data-iri="${X}Microservice"]`);
+    await until(async () => (await item.count()) === 1, 'the model’s own type in the palette');
+    expect((await item.innerText()).trim()).toBe('Microservice');
+    // Placed in no group by the model: under Other (Req 2.24).
+    const group = await page.evaluate(
+      (type) => (window as any).__LA_GRAM_UI__.palettePanel.palette.elementGroups.find((g: any) => g.elements.some((e: any) => e.iri === type))?.category as string,
+      `${X}Microservice`,
+    );
+    expect(group).toBe('Other');
+    // Its element among the model's elements, under its own type.
+    const rows = () =>
+      page.locator('model-explorer .row').evaluateAll((all) => all.map((row) => (row.textContent ?? '').trim().replace(/\s+/g, ' ')));
+    await until(async () => (await rows()).includes('Tracking'), 'the element in the tree');
+    expect((await rows()).some((row) => /Microservice 1$/.test(row))).toBe(true);
+
+    // Another model of the same metamodel: the type was the last model's.
+    await page.evaluate((metamodel) => (window as any).__LA_GRAM_APP__.session.newModel({ label: 'Next', metamodelIris: [metamodel] }), ARCHIMATE4);
+    await until(async () => (await item.count()) === 0, 'the type gone with its model');
+    expect(await page.locator(PALETTE_ACTOR).count()).toBe(1);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('a model’s own type: listed while its model is open, gone with it: ok');
+  }, 120_000);
+
+  it('a type declared in the open model, as a collaborator’s change declares one, joins the types, and leaves them when it is taken away', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const KIND = 'https://example.org/shop/kinds#Courier';
+    // What a collaborator's change brings: its statements in the store, then `model-changed` (`collab/start.ts`).
+    const change = (declared: boolean) =>
+      page.evaluate(
+        ([kind, parent, add]) => {
+          const app = (window as any).__LA_GRAM_APP__;
+          const store = app.components.store;
+          const node = (value: string) => ({ termType: 'NamedNode', value });
+          const graph = { termType: 'DefaultGraph', value: '' };
+          const said = (predicate: string, object: unknown) => ({ termType: 'Quad', value: '', subject: node(kind as string), predicate: node(predicate), object, graph });
+          const name = { termType: 'Literal', value: 'Courier', language: 'en', datatype: node('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString') };
+          store.withOrigin('remote', () => {
+            if (add) {
+              store.addQuads([
+                said('http://www.w3.org/1999/02/22-rdf-syntax-ns#type', node('http://www.w3.org/2002/07/owl#Class')),
+                said('http://www.w3.org/2000/01/rdf-schema#subClassOf', node(parent as string)),
+                said('http://www.w3.org/2004/02/skos/core#prefLabel', name),
+              ]);
+            } else {
+              store.removeQuads(store.getQuads(node(kind as string)));
+            }
+          });
+          app.components.eventBus.emit('model-changed', { origin: 'remote' });
+        },
+        [KIND, BUSINESS_ACTOR, declared] as const,
+      );
+    const item = page.locator(`palette-panel .palette-item[data-iri="${KIND}"]`);
+    expect(await item.count()).toBe(0);
+    await change(true);
+    await until(async () => (await item.count()) === 1, 'the type declared in the open model, in the palette');
+    expect((await item.innerText()).trim()).toBe('Courier');
+    await change(false);
+    await until(async () => (await item.count()) === 0, 'the type gone once it is taken away');
+    expect(await page.locator(PALETTE_ACTOR).count()).toBe(1);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('a type declared in the open model: listed, and gone when it is taken away: ok');
+  }, 120_000);
+});
+
+describe('a concept typed with classes beside its type (Req 2.28)', () => {
+  it('is of its type wherever it is shown: drawn, headed in Properties, offered and grouped in a catalog, named in History', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+    const D = 'https://example.org/la/model/depot/';
+    const [scanner, hall, sorting, scans] = [`${D}element/scanner`, `${D}element/hall`, `${D}element/sorting`, `${D}relationship/scans`];
+    // Each concept has two classes of the model's own beside its type: one under more classes than any type is, one
+    // whose IRI sorts after the types', each written before the type of some concepts and after that of others.
+    const text = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/class-beside-type.ttl'), 'utf8');
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'depot.ttl'), text);
+    const dialog = page.locator('.la-dialog .la-button.primary');
+    if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.click();
+    await opening;
+
+    // Drawn as its type: the elements, and the relationship between two of them.
+    await page.evaluate(
+      ([elements, relationship]) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const view = app.session.createView('Diagram', { label: 'Sorting' }) as string;
+        (elements as readonly string[]).forEach((iri, i) => app.components.viewManager.addElementToView(view, iri, { x: 100 + 240 * i, y: 120, width: 160, height: 80 }));
+        app.components.viewManager.addRelationshipToView(view, relationship as string);
+        app.components.eventBus.emit('model-changed', { origin: 'test' });
+      },
+      [[scanner, hall, sorting], scans] as const,
+    );
+    const drawnAs = () =>
+      page.evaluate(() => {
+        const registry = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry');
+        const drawn: Record<string, string> = {};
+        for (const e of registry.getAll()) {
+          const concept = e.businessObject;
+          if (concept?.kind === 'element' || concept?.kind === 'relationship') drawn[concept.iri] = concept.typeIri;
+        }
+        return drawn;
+      });
+    await until(async () => Object.keys(await drawnAs()).length === 4, 'the elements and the relationship drawn');
+    expect(await drawnAs()).toEqual({
+      [scanner]: `${AM4}Equipment`,
+      [hall]: `${AM4}Facility`,
+      [sorting]: `${AM4}Process`,
+      [scans]: `${AM4}Assignment`,
+    });
+
+    // Headed by its type in Properties.
+    const chip = page.locator('property-panel .type-chip');
+    for (const [iri, type] of [[scanner, 'Equipment'], [hall, 'Facility'], [sorting, 'Process'], [scans, 'Assignment']] as const) {
+      await page.evaluate((concept) => (window as any).__LA_GRAM_UI__.selectConcept(concept), iri);
+      await until(async () => (await chip.getAttribute('title').catch(() => null)) === AM4 + type, `${type} in the heading`);
+      expect((await chip.innerText()).trim()).toBe(type);
+    }
+
+    // A catalog offers the model's types to add from, a class beside as none, and lists a member under its type.
+    await page.locator('app-toolbar button[data-menu="new-view"]').click();
+    await page.locator('app-toolbar button[data-command="new-view"][data-value="Catalog"]').click();
+    await answerPrompt(page, 'Depot');
+    const chooser = page.locator('.la-dialog .la-choice-list');
+    if (await chooser.isVisible().catch(() => false)) await page.locator('.la-dialog .la-button.primary').click();
+    const catalog = page.locator('catalog-view');
+    await catalog.waitFor({ state: 'visible' });
+    const offered = async () => (await catalog.locator('.view-add select option').allInnerTexts()).map((option) => option.trim()).slice(1);
+    await until(async () => (await offered()).length > 0, 'the types to add from');
+    expect(await offered()).toEqual(['Equipment (1)', 'Facility (1)', 'Process (1)']);
+    await catalog.locator('.view-add select').selectOption({ label: 'Process (1)' });
+    await until(async () => (await catalog.locator('tbody tr').count()) === 1, 'the process listed');
+    expect(await catalog.locator('.type-header').innerText()).toBe('Process (1)');
+
+    // Named by its type in History: a checkpoint's changes, a relationship without a name by its class.
+    await page.locator('app-shell .tab[data-tab="history"]').click();
+    await page.locator('history-panel input.commit-message').fill('Depot');
+    await page.locator('history-panel button.commit').click();
+    await until(async () => (await page.locator('history-panel li[data-commit]').count()) === 1, 'the checkpoint listed');
+    await page.locator('history-panel li[data-commit]').click();
+    const change = (iri: string) => page.locator(`history-panel model-diff-view li.change[data-subject="${iri}"]`);
+    await until(async () => (await change(scanner).count()) === 1, 'the checkpoint’s changes');
+    const named = async (iri: string) => `${(await change(iri).locator('.name').innerText()).trim()}: ${(await change(iri).locator('.type').innerText()).trim()}`;
+    expect([await named(scanner), await named(hall), await named(sorting)]).toEqual(['Scanner: Equipment', 'Sorting hall: Facility', 'Sort parcels: Process']);
+    expect((await change(scans).locator('.name').innerText()).trim()).toBe('Assignment');
+    expect((await change(scans).locator('.ends').innerText()).trim()).toBe('Scanner → Sort parcels');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('classes beside a concept’s type: drawn, headed, offered, grouped and named by its type: ok');
   }, 120_000);
 });
 

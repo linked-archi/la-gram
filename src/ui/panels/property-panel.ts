@@ -39,6 +39,7 @@ import { APPEARANCE_FIELDS, type AppearanceSelection, type FigureChoices, type I
 import { lookFieldStyles, renderLookFields, renderLookPreview } from './look-fields.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { shapesOfModel } from '@linked.archi/kernel/rdf-engine/model-shapes.js';
 import { compareProperties, type PropertySuggestion, type ProposedValue, type ResolvedProperty } from '@linked.archi/kernel/model-manager/property-catalog.js';
 import { localName } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { contextNamesOf } from '@linked.archi/kernel/model-manager/context-names.js';
@@ -2499,10 +2500,14 @@ export class PropertyPanel extends LitElement {
   /** Each type's property shapes, read from the shapes graph once while it stays the same. */
   private _shapesByType?: { from: Quad[]; byType: Map<string, ShaclPropertyShape[]> };
 
+  /** The statements of the shapes the model holds of its own ({@link _modelShapes}), read once each time the concept is. */
+  private _ownShapes?: Quad[];
+
   /** Query the RDF store for the selected element's properties. */
   private _loadProperties(): void {
     this._readAt = this._writes;
     this._suggestions = undefined;
+    this._ownShapes = undefined;
     this._owners = new Map();
     this._propertyOwners = new Map();
     this._curies = new Map();
@@ -2553,12 +2558,15 @@ export class PropertyPanel extends LitElement {
       .filter((q) => !isPointer(q) && !isPair(q) && !q.predicate.value.startsWith(NAMESPACES.prov));
     if (main) this._provenance = provenanceOf(store, subject);
 
-    // Determine the element's rdf:type for SHACL shape lookup
-    const typeQuad = quads.find((q) => q.predicate.value === RDF_TYPE);
-    const typeIri = typeQuad?.object.value ?? '';
-
-    // Extract SHACL shapes if a shapes graph is provided
-    const shaclShapes = this.shapesGraph && typeIri ? this._shapesFor(this.shapesGraph, typeIri) : [];
+    // The shapes for each of its types: the loaded metamodels', and those the model holds of its own — a profile kept
+    // with the model, whose class the concept is typed with beside its type or in its place (the kernel's KReq 6.8).
+    const types = quads.filter((q) => q.predicate.value === RDF_TYPE).map((q) => q.object.value);
+    const loaded = this.shapesGraph;
+    const own = types.length > 0 ? this._modelShapes() : [];
+    const shaclShapes = types.flatMap((type) => [
+      ...(loaded ? this._shapesFor(loaded, type) : []),
+      ...(own.length > 0 ? extractShaclShapes(own, type) : []),
+    ]);
     if (main) this._shapes = new Map(shaclShapes.map((s) => [s.path, s]));
 
     // A relationship's direct statement: its predicate is a relationship type's unqualified form.
@@ -5062,7 +5070,8 @@ export class PropertyPanel extends LitElement {
       kept && kept.catalog === this.catalog && kept.store === this.rdfStore && kept.shapes === this.shapesGraph
         ? kept.byType
         : (this._suggestionsByType = { catalog: this.catalog, store: this.rdfStore, shapes: this.shapesGraph, byType: new Map() }).byType;
-    // By its types as read, in order — the first names the group (*For ‹type›*); without one, by the concept.
+    // By its types as read: all of them say what is offered, and the catalog names the group (*For ‹type›*) by the
+    // concept's type among them (Req 2.28; the kernel's KReq 4.20). Without one, by the concept.
     const types = (this._entries ?? []).filter((e) => e.predicate === RDF_TYPE && !e.subject).map((e) => e.value);
     const key = types.length > 0 ? types.join(' ') : `\u0000${this.selectedIri}`;
     let found = byType.get(key);
@@ -5071,6 +5080,22 @@ export class PropertyPanel extends LitElement {
       byType.set(key, found);
     }
     return (this._suggestions = found);
+  }
+
+  /**
+   * The shapes the model holds of its own: a profile kept with it says what its attributes take in a shape in the
+   * model's graph, as a metamodel says it in a shapes document. As the kernel finds them (its KReq 6.8, KD-36): never
+   * what the model says of a shape a loaded document describes.
+   */
+  private _modelShapes(): Quad[] {
+    if (this._ownShapes) return this._ownShapes;
+    const store = this.rdfStore!;
+    const model = DataFactory.defaultGraph() as unknown as NamedNode;
+    const own = shapesOfModel(
+      (s, p, o) => store.getQuads(s as NamedNode | null, p as NamedNode | null, o as NamedNode | null, model),
+      (node) => store.getQuads(node as NamedNode).some((q) => q.graph.termType !== 'DefaultGraph'),
+    );
+    return (this._ownShapes = own.quads);
   }
 
   /** A type's property shapes ({@link _shapesByType}). */

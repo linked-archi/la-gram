@@ -20,7 +20,8 @@ import { shapeIriOf } from '@linked.archi/kernel/rdf-engine/finding-shape.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { MODEL_FORMATS, formatOfPath, parseModelText } from '@linked.archi/kernel/import-export/model-io.js';
 import { detectFormat } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
-import { hasLabel, labelOf } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { hasLabel, labelOf, superClassesIn, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { conceptTypeAmong } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { fieldName } from '@linked.archi/kernel/model-manager/field-names.js';
 import type { DiffWords } from '@linked.archi/kernel/model-manager/model-diff-text.js';
 
@@ -109,22 +110,30 @@ export async function asLaGramWrites(text: string, path: string, readAs = path):
   return app.modelIO.serialize(model.subject.value, { format });
 }
 
-/** Types and properties named as the editor names them. */
+/**
+ * Types and properties named as the editor names them, with the classes above a type as the file's metamodels and
+ * the model itself say: a change names a concept by its type, never by a class it is typed with beside it (Req
+ * 2.28; the kernel's KReq 4.20). The classes are read once, when first asked for.
+ */
 export function wordsOf(app: App): DiffWords {
   const store = app.components.store;
+  let closure: TypeClosure | undefined;
   return {
     typeName: (iri) => labelOf(store, iri),
     propertyName: (iri) => fieldName(iri, undefined, (p) => (hasLabel(store, p) ? labelOf(store, p) : undefined)),
+    classesAbove: (iri) => (closure ??= typeClosure(store))(iri),
   };
 }
 
-/** A concept in words: `Billing (Application Component)`. */
+/** A concept in words, by the type the editor lists it with (Req 2.28): `Billing (Application Component)`. */
 export function describe(app: App, iri: string): string {
   const store = app.components.store;
-  const types = store.getQuads({ termType: 'NamedNode', value: iri } as NamedNode, { termType: 'NamedNode', value: NAMESPACES.rdf + 'type' } as NamedNode, null);
-  const type = types.find((q) => !q.object.value.startsWith(NAMESPACES.arch)) ?? types[0];
+  const types = store
+    .getQuads({ termType: 'NamedNode', value: iri } as NamedNode, { termType: 'NamedNode', value: NAMESPACES.rdf + 'type' } as NamedNode, null)
+    .map((q) => q.object.value);
+  const type = conceptTypeAmong(types, (t) => superClassesIn(store, t));
   const name = hasLabel(store, iri) ? labelOf(store, iri) : iri;
-  return type ? `${name} (${labelOf(store, type.object.value)})` : name;
+  return type ? `${name} (${labelOf(store, type)})` : name;
 }
 
 /** Whether a finding comes from a shape's SPARQL-based constraint (advisory in CI, for now). */

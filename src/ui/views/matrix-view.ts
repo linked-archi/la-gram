@@ -17,7 +17,8 @@ import type { Quad, NamedNode } from '@rdfjs/types';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
-import { addableTypes, elementsOfType, renderAddPicker, viewMembers, type AddableType, type ViewMember } from './view-members.js';
+import { relationshipClassAmong } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { addableTypes, elementsOfType, renderAddPicker, viewMembers, type AddableType, type ClassesAbove, type ViewMember } from './view-members.js';
 
 /** The axis value meaning "every member". */
 export const ALL_MEMBERS = '*';
@@ -134,6 +135,8 @@ export function collectHeaders(quads: Quad[], typeIri: string, members?: Readonl
  * @param quads - All quads from the RDF store
  * @param rowTypeIri - The rdf:type IRI for row elements
  * @param colTypeIri - The rdf:type IRI for column elements
+ * @param classesAbove - A class and the classes above it: given, a relationship's kind is the most specific of its
+ *   relationship classes, never a class it is typed with beside its own (the kernel's KReq 4.18)
  * @returns MatrixData with rows, columns, and cells
  */
 export function buildMatrixData(
@@ -141,6 +144,7 @@ export function buildMatrixData(
   rowTypeIri: string,
   colTypeIri: string,
   members?: ReadonlySet<string>,
+  classesAbove?: ClassesAbove,
 ): MatrixData {
   const rows = collectHeaders(quads, rowTypeIri, members);
   const columns = collectHeaders(quads, colTypeIri, members);
@@ -205,16 +209,15 @@ export function buildMatrixData(
       qrPredicates.set(q.subject.value, q.object.value);
     }
   }
-  // The kind of a current-vocabulary relationship is its class type.
+  // The kind of a current-vocabulary relationship is its class among its types, as the kernel chooses it (Req 2.28).
+  const qrTypes = new Map<string, string[]>();
   for (const q of quads) {
-    if (
-      q.predicate.value === RDF_TYPE &&
-      qrSources.has(q.subject.value) &&
-      q.object.value !== ARCH_QUALIFIED_RELATIONSHIP &&
-      !qrPredicates.has(q.subject.value)
-    ) {
-      qrPredicates.set(q.subject.value, q.object.value);
-    }
+    if (q.predicate.value !== RDF_TYPE || !qrSources.has(q.subject.value) || qrPredicates.has(q.subject.value)) continue;
+    qrTypes.set(q.subject.value, [...(qrTypes.get(q.subject.value) ?? []), q.object.value]);
+  }
+  for (const [qrIri, types] of qrTypes) {
+    const kind = relationshipClassAmong(types, classesAbove);
+    if (kind && kind !== ARCH_QUALIFIED_RELATIONSHIP) qrPredicates.set(qrIri, kind);
   }
 
   // Match qualified relationships where source is a row element and target is a column element
@@ -354,6 +357,10 @@ export class MatrixView extends LitElement {
   @property({ attribute: false })
   typeLabelOf: (typeIri: string) => string = iriLabel;
 
+  /** A class and the classes above it: given, a member and a relationship are of their type as the model's list has it. */
+  @property({ attribute: false })
+  classesAbove?: ClassesAbove;
+
   @state()
   private _matrixData: MatrixData = { rows: [], columns: [], cells: new Map() };
 
@@ -415,7 +422,7 @@ export class MatrixView extends LitElement {
   private _rebuildMatrix(): void {
     if (this.rdfStore && this.viewIri) {
       const quads = this.rdfStore.getQuads();
-      const members: ViewMember[] = viewMembers(quads, this.viewIri);
+      const members: ViewMember[] = viewMembers(quads, this.viewIri, this.classesAbove);
       const counts = new Map<string, number>();
       for (const m of members) counts.set(m.typeIri, (counts.get(m.typeIri) ?? 0) + 1);
       this._memberTypes = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b));
@@ -423,8 +430,8 @@ export class MatrixView extends LitElement {
       const valid = (t: string) => t === ALL_MEMBERS || counts.has(t);
       if (!this._rowType || !valid(this._rowType)) this._rowType = this._memberTypes[0] ?? ALL_MEMBERS;
       if (!this._colType || !valid(this._colType)) this._colType = this._memberTypes[1] ?? this._memberTypes[0] ?? ALL_MEMBERS;
-      this._matrixData = buildMatrixData(quads, this._rowType, this._colType, new Set(members.map((m) => m.iri)));
-      this._addable = addableTypes(quads, this.viewIri);
+      this._matrixData = buildMatrixData(quads, this._rowType, this._colType, new Set(members.map((m) => m.iri)), this.classesAbove);
+      this._addable = addableTypes(quads, this.viewIri, this.classesAbove);
       return;
     }
     if (!this.rdfStore || !this.rowTypeFilter || !this.columnTypeFilter) {
@@ -432,7 +439,7 @@ export class MatrixView extends LitElement {
       return;
     }
     const quads = this.rdfStore.getQuads();
-    this._matrixData = buildMatrixData(quads, this.rowTypeFilter, this.columnTypeFilter);
+    this._matrixData = buildMatrixData(quads, this.rowTypeFilter, this.columnTypeFilter, undefined, this.classesAbove);
   }
 
   private _onCellClick(cell: MatrixCell): void {
@@ -452,7 +459,7 @@ export class MatrixView extends LitElement {
   /** Add the model's elements of a type to the matrix. */
   private _addType(typeIri: string): void {
     if (!this.rdfStore || !this.viewManager?.addMember) return;
-    for (const iri of elementsOfType(this.rdfStore.getQuads(), typeIri)) this.viewManager.addMember(this.viewIri, iri);
+    for (const iri of elementsOfType(this.rdfStore.getQuads(), typeIri, this.classesAbove)) this.viewManager.addMember(this.viewIri, iri);
     this._rebuildMatrix();
     this.dispatchEvent(
       new CustomEvent('view-members-change', { detail: { viewIri: this.viewIri }, bubbles: true, composed: true }),

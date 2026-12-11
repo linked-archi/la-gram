@@ -33,8 +33,9 @@ import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.j
 import { labelOf, modelNameOf, modelQuads, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
-import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER } from '../diagram-canvas.js';
+import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER, SAME_CONCEPT_MARKER } from '../diagram-canvas.js';
 import { MOVE_LINK_LABEL_COMMAND } from '../rdf-link-label.js';
+import { linePath } from '../line-outline.js';
 import { relationshipEntryId } from '../rdf-replace-menu-provider.js';
 import { reuseTypeEntryId } from '../reuse-relationship.js';
 import { PAIR_CONNECT_MENU_ID } from '../rdf-pair-connect-menu-provider.js';
@@ -451,6 +452,127 @@ describe('the canvas in view mode', () => {
       expect(ask).toHaveBeenCalledTimes(1);
       expect(f.views.getNodes(f.viewIri).filter((n) => n.elementIri === a)).toHaveLength(2);
       expect(f.views.getLinks(f.viewIri).map((l) => l.relationshipIri)).toEqual([serving]);
+    });
+  });
+
+  describe('Draw relationships…: those the view does not draw, drawn later, those chosen (Req 10.29)', () => {
+    type Entries = Record<string, { label: string; action: () => void }>;
+    /** A, B placed; C placed from the tree and its lines declined: A serves C, C serves B, A associated with that serving. */
+    const scene = async () => {
+      const ask = vi.fn(async () => false);
+      const asked: Array<[string, string]> = [];
+      const f = mount({ confirmDrawRelationships: ask, onContextAction: (action, iri) => void asked.push([action, iri]) });
+      const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+      const b = f.createOnCanvas(COMPONENT, 'B', { x: 100, y: 300 });
+      const c = f.elements.createElement(COMPONENT, f.modelIri, { label: 'C' }).value;
+      const served = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: c }).iri;
+      const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: c, targetIri: b }).iri;
+      const onServed = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri: a, targetIri: served }).iri;
+      f.canvas.placeExisting(c, { x: 400, y: 200 }, { askToDraw: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(ask).toHaveBeenCalledTimes(1);
+      const registry = f.service<{ get(id: string): unknown; getAll(): Array<{ waypoints?: unknown; businessObject?: { iri?: string } }> }>('elementRegistry');
+      const placementOf = (iri: string) => registry.getAll().find((e) => !e.waypoints && e.businessObject?.iri === iri)!;
+      const menuOf = (target: unknown) => f.canvas.contextMenuProvider.getPopupMenuEntries(target) as Entries;
+      const select = (...iris: string[]) => f.service<{ select(e: unknown): void }>('selection').select(iris.map(placementOf));
+      const links = () => f.views.getLinks(f.viewIri).map((l) => l.relationshipIri).sort();
+      return { f, a, b, c, served, serving, onServed, asked, placementOf, menuOf, select, links };
+    };
+
+    it('is on the right-click menu of an element whose relationships with what the view shows it does not draw, and of the empty canvas', async () => {
+      const { f, c, asked, placementOf, menuOf, select } = await scene();
+      const alone = f.createOnCanvas(COMPONENT, 'Alone', { x: 600, y: 100 });
+      select(c);
+      const entry = menuOf(placementOf(c))['draw-relationships'];
+      expect(entry?.label).toBe('Draw relationships…');
+      entry!.action();
+      expect(asked).toEqual([['draw-relationships', c]]);
+      // Related to nothing the view shows: not offered.
+      select(alone);
+      expect(menuOf(placementOf(alone))['draw-relationships']).toBeUndefined();
+      // The empty canvas: the whole view's.
+      const root = f.service<{ getRootElement(): unknown }>('canvas').getRootElement();
+      menuOf(root)['draw-relationships']!.action();
+      expect(asked.at(-1)).toEqual(['draw-view-relationships', f.viewIri]);
+    });
+
+    it('lists what the placement would have drawn, and draws those chosen as one undoable step', async () => {
+      const { f, c, served, serving, onServed, select, links } = await scene();
+      select(c);
+      const found = f.canvas.relationshipsNotDrawn('selection')!;
+      expect(found.concepts).toEqual([c]);
+      expect(found.again).toBeUndefined();
+      // Its own, then the one ending on one of them.
+      const listed = found.relationships.map((r) => r.iri);
+      expect([...listed].sort()).toEqual([served, serving, onServed].sort());
+      expect(listed.at(-1)).toBe(onServed);
+      expect(f.canvas.drawRelationshipsNotDrawn(found, new Set([serving]))).toEqual({ drawn: 1, left: 0 });
+      expect(links()).toEqual([serving]);
+      // What is left is offered again, the one drawn not.
+      expect(f.canvas.relationshipsNotDrawn('selection')!.relationships.map((r) => r.iri).sort()).toEqual([served, onServed].sort());
+      f.commandStack.undo();
+      expect(links()).toEqual([]);
+      expect(f.views.getNode(f.viewIri, c)).toBeDefined();
+    });
+
+    it('does not draw one ending on a relationship left out, and says so', async () => {
+      const { f, c, onServed, select, links } = await scene();
+      select(c);
+      const found = f.canvas.relationshipsNotDrawn('selection')!;
+      expect(f.canvas.drawRelationshipsNotDrawn(found, new Set([onServed]))).toEqual({ drawn: 0, left: 1 });
+      expect(links()).toEqual([]);
+    });
+
+    it('of several selected, each one’s once; of the empty canvas, every one the view does not draw', async () => {
+      const { f, a, b, c, served, serving, onServed, select, links } = await scene();
+      select(a, b);
+      const ofTwo = f.canvas.relationshipsNotDrawn('selection')!;
+      expect(ofTwo.concepts).toEqual([a, b]);
+      expect([...ofTwo.relationships.map((r) => r.iri)].sort()).toEqual([served, serving, onServed].sort());
+      const whole = f.canvas.relationshipsNotDrawn('view')!;
+      expect(whole.placements).toBeUndefined();
+      expect([...whole.relationships.map((r) => r.iri)].sort()).toEqual([served, serving, onServed].sort());
+      expect(f.canvas.drawRelationshipsNotDrawn(whole, new Set([served, serving, onServed]))).toEqual({ drawn: 3, left: 0 });
+      expect(links()).toEqual([served, serving, onServed].sort());
+      expect(f.canvas.relationshipsNotDrawn('view')!.relationships).toEqual([]);
+      f.commandStack.undo();
+      expect(links()).toEqual([]);
+    });
+
+    it('as the view is when answered: one drawn meanwhile drawn once, nothing in another view', async () => {
+      const { f, c, served, serving, select, links } = await scene();
+      select(c);
+      const found = f.canvas.relationshipsNotDrawn('selection')!;
+      f.canvas.drawExistingRelationship(serving);
+      expect(f.canvas.drawRelationshipsNotDrawn(found, new Set([served, serving]))).toEqual({ drawn: 1, left: 1 });
+      expect(links()).toEqual([served, serving].sort());
+      const other = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+      const view = f.viewIri;
+      const again = f.canvas.relationshipsNotDrawn('view')!;
+      f.canvas.showView(other);
+      expect(f.canvas.drawRelationshipsNotDrawn(again, new Set(again.relationships.map((r) => r.iri)))).toEqual({ drawn: 0, left: 1 });
+      expect(f.views.getLinks(other)).toEqual([]);
+      expect(f.views.getLinks(view).map((l) => l.relationshipIri).sort()).toEqual([served, serving].sort());
+    });
+
+    it('a further placement: what is not drawn at it, drawn to it', async () => {
+      const { f, a, served } = await scene();
+      f.canvas.drawExistingRelationship(served);
+      const node = f.views.addElementToView(f.viewIri, a, { x: 700, y: 400, width: 120, height: 55 }, { another: true });
+      f.canvas.syncFromStore();
+      const second = f
+        .service<{ getAll(): Array<{ waypoints?: unknown; businessObject?: { iri?: string; nodeIri?: string } }> }>('elementRegistry')
+        .getAll()
+        .find((e) => !e.waypoints && e.businessObject?.nodeIri === node)!;
+      f.service<{ select(e: unknown): void }>('selection').select(second);
+      const found = f.canvas.relationshipsNotDrawn('selection')!;
+      expect(found.again).toBe(true);
+      // Drawn at the first placement, not at this one.
+      expect(found.relationships.map((r) => r.iri)).toContain(served);
+      expect(f.canvas.drawRelationshipsNotDrawn(found, new Set([served]))).toEqual({ drawn: 1, left: 0 });
+      const lines = f.views.getLinks(f.viewIri).filter((l) => l.relationshipIri === served);
+      expect(lines).toHaveLength(2);
+      expect(lines.map((l) => l.sourceNodeIri)).toContain(node);
     });
   });
 
@@ -1867,6 +1989,16 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
   const placed = (f: Fixture, viewIri: string, y = 450) =>
     f.views.addFigure(f.viewIri, { kind: 'reference', view: viewIri, bounds: { x: 0, y, width: 120, height: 55 } });
 
+  it('one of two references to a view selected, the other is marked: its view drawn twice (Req 3.14, 3.23)', () => {
+    const { f, payments } = scene();
+    const [a, b] = [placed(f, payments, 450), placed(f, payments, 600)];
+    f.canvas.syncFromStore();
+    const [one, two] = [registryOf(f).get(a)!, registryOf(f).get(b)!];
+    const canvas = f.service<{ hasMarker(e: unknown, m: string): boolean }>('canvas');
+    f.service<{ select(e: unknown): void }>('selection').select(one);
+    expect([canvas.hasMarker(one, SAME_CONCEPT_MARKER), canvas.hasMarker(two, SAME_CONCEPT_MARKER)]).toEqual([false, true]);
+  });
+
   it('dragged from the tree onto the diagram, is made where it is let go: 120 × 55, no text of its own, its view presented there, selected; one undo (VR-1, VR-3)', () => {
     const { f, payments } = scene();
     dragView(f, payments, rootOf(f));
@@ -2341,6 +2473,49 @@ describe('an element placed more than once in a view', () => {
     expect(registryOf(f).get(serving)?.source?.businessObject?.nodeIri).toBe(second);
   });
 
+  it('one placement selected, the others are marked, not selected — as the selection, and the placements, change (Req 3.14)', () => {
+    const { f, api, web, first, second } = twice();
+    const third = f.views.addElementToView(f.viewIri, api, { x: 300, y: 250, width: 120, height: 55 }, { another: true });
+    f.canvas.syncFromStore();
+    const at = (node: string) => placementsOf(f, api).find((p) => p.businessObject?.nodeIri === node)!;
+    const [one, two, three] = [at(first), at(second), at(third)];
+    const [webShape] = placementsOf(f, web);
+    const selection = f.service<{ select(e: unknown): void; get(): El[] }>('selection');
+    const canvas = f.service<{ hasMarker(e: unknown, m: string): boolean }>('canvas');
+    const marked = () => [one, two, three, webShape].map((shape) => registryOf(f).get(shape!.id) === shape && canvas.hasMarker(shape, SAME_CONCEPT_MARKER));
+
+    selection.select(one);
+    expect(selection.get()).toEqual([one]);
+    expect(marked()).toEqual([false, true, true, false]);
+    // Two of them selected: the third alone marked.
+    selection.select([one, two]);
+    expect(marked()).toEqual([false, false, true, false]);
+    // Every placement selected, as the tree selects the element: none left to mark.
+    f.canvas.selectIris([api]);
+    expect(marked()).toEqual([false, false, false, false]);
+    // Something else selected, or nothing: no mark.
+    selection.select(one);
+    selection.select(webShape);
+    expect(marked()).toEqual([false, false, false, false]);
+    selection.select(one);
+    selection.select([]);
+    expect(marked()).toEqual([false, false, false, false]);
+
+    // A placement taken away, and given back by undo: marked again.
+    selection.select(one);
+    modelingOf(f).removeElements([three]);
+    expect(placementsOf(f, api)).toHaveLength(2);
+    expect(canvas.hasMarker(two, SAME_CONCEPT_MARKER)).toBe(true);
+    f.commandStack.undo();
+    const back = at(third);
+    expect(canvas.hasMarker(back, SAME_CONCEPT_MARKER)).toBe(true);
+    // One made from the store while one is selected — a collaborator's — is marked too.
+    const fourth = f.views.addElementToView(f.viewIri, api, { x: 700, y: 250, width: 120, height: 55 }, { another: true });
+    f.canvas.syncFromStore();
+    expect(canvas.hasMarker(at(fourth), SAME_CONCEPT_MARKER)).toBe(true);
+    expect(selection.get()).toEqual([one]);
+  });
+
   it('dragged in again, it gets another placement, with no lines of its own; undo takes that one back', () => {
     const f = mount();
     const api = f.elements.createElement(COMPONENT, f.modelIri, { label: 'API' }).value;
@@ -2414,6 +2589,80 @@ describe('an element placed more than once in a view', () => {
   });
 });
 
+describe('an element typed with classes beside its type (Req 2.28)', () => {
+  it('changes type by its type, drawn in the view or not: the type is replaced, the classes beside it stay', async () => {
+    const K = 'https://example.org/depot/kinds#';
+    const BESIDE = [`${K}Inspected`, 'https://warehouse.example.org/kinds#Insured'];
+    const RDF_TYPE = nn(NAMESPACES.rdf + 'type');
+    // As la-gram describes a concept, by the classes the model declares too.
+    let closure = typeClosure(base);
+    const f = mount({ describeElement: (iri) => describeCanvasConcept(base, iri, closure) });
+    // Inspected is under more classes than any element type is.
+    f.store.addQuads(
+      ['Checked', 'Dated', 'Signed', 'Filed', 'Stamped', 'Listed', 'Kept'].map(
+        (above) => DataFactory.quad(nn(`${K}Inspected`), nn(NAMESPACES.rdfs + 'subClassOf'), nn(K + above)) as never,
+      ),
+    );
+    const typed = (label: string) => {
+      const iri = f.elements.createElement(`${AM4}Equipment`, f.modelIri, { label }).value;
+      f.store.addQuads(BESIDE.map((beside) => DataFactory.quad(nn(iri), RDF_TYPE, nn(beside)) as never));
+      return iri;
+    };
+    const [drawn, listed] = [typed('Scanner'), typed('Scales')];
+    closure = typeClosure(base);
+    expect(closure(`${K}Inspected`).length).toBeGreaterThan(closure(`${AM4}Equipment`).length);
+    f.views.addElementToView(f.viewIri, drawn, { x: 100, y: 100, width: 120, height: 55 });
+    f.canvas.showView(f.viewIri);
+    const typesOf = (iri: string) => f.store.getQuads(nn(iri), RDF_TYPE).map((q) => q.object.value).sort();
+
+    await f.canvas.retypeElement(drawn, `${AM4}Facility`);
+    expect(typesOf(drawn)).toEqual([...BESIDE, `${AM4}Facility`].sort());
+    expect(f.canvas.getElement(drawn)?.typeIri).toBe(`${AM4}Facility`);
+    f.commandStack.undo();
+    expect(typesOf(drawn)).toEqual([...BESIDE, `${AM4}Equipment`].sort());
+    expect(f.canvas.getElement(drawn)?.typeIri).toBe(`${AM4}Equipment`);
+
+    // In no view: changed in the model, the same.
+    await f.canvas.retypeElement(listed, `${AM4}Facility`);
+    expect(typesOf(listed)).toEqual([...BESIDE, `${AM4}Facility`].sort());
+  });
+});
+
+describe('a line’s outline along the line (Req 11.14)', () => {
+  type El = { id: string; waypoints?: Array<{ x: number; y: number }> };
+
+  it('linePath: through the points in their order', () => {
+    expect(linePath([{ x: 0, y: 0 }, { x: 10, y: 5 }, { x: 10, y: 40 }])).toBe('M 0 0 L 10 5 L 10 40');
+  });
+
+  it('is a path through the line’s waypoints, not the box around them, and follows the line as it changes', () => {
+    const f = mount();
+    const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
+    const b = f.createOnCanvas(COMPONENT, 'B', { x: 400, y: 300 });
+    const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: b }).iri;
+    f.canvas.drawExistingRelationship(serving);
+    const registry = f.service<{ get(id: string): El; getGraphics(e: El): SVGElement }>('elementRegistry');
+    const line = registry.get(serving);
+    const outline = () => registry.getGraphics(line).querySelectorAll('.djs-outline');
+    // One outline, a path along the diagonal: no rectangle, nor its sizes.
+    expect(outline()).toHaveLength(1);
+    const path = outline()[0]!;
+    expect(path.localName).toBe('path');
+    expect(path.getAttribute('d')).toBe(linePath(line.waypoints!));
+    expect(['x', 'y', 'width', 'height'].map((name) => path.getAttribute(name))).toEqual([null, null, null, null]);
+    expect(path.getAttribute('fill')).toBe('none');
+
+    // An end moved: the line, and its outline, follow.
+    const before = path.getAttribute('d');
+    f.service<{ moveElements(e: unknown[], d: unknown): void }>('modeling').moveElements([registry.get(b)], { x: 0, y: 120 });
+    expect(outline()).toHaveLength(1);
+    expect(outline()[0]!.getAttribute('d')).toBe(linePath(registry.get(serving).waypoints!));
+    expect(outline()[0]!.getAttribute('d')).not.toBe(before);
+    // An export leaves it out, as every outline.
+    expect(new DOMParser().parseFromString(f.canvas.toSvg(), 'image/svg+xml').querySelectorAll('.djs-outline')).toHaveLength(0);
+  });
+});
+
 describe('a relationship drawn more than once in a view', () => {
   const SERVING = `${AM4}Serving`;
   type El = {
@@ -2463,6 +2712,22 @@ describe('a relationship drawn more than once in a view', () => {
     f.commandStack.undo();
     expect(linesOf(f, serving)).toHaveLength(1);
     expect(f.views.getLinks(f.viewIri)).toHaveLength(1);
+  });
+
+  it('one of its lines selected, the others are marked, not selected (Req 3.14)', () => {
+    const { f, web, second, serving } = scene();
+    f.canvas.drawExistingRelationship(serving, {
+      source: placementsOf(f, f.views.getNode(f.viewIri, second)!.elementIri).find((p) => p.businessObject?.nodeIri === second) as never,
+      target: placementsOf(f, web)[0] as never,
+    });
+    const [a, b] = linesOf(f, serving);
+    const selection = f.service<{ select(e: unknown): void; get(): El[] }>('selection');
+    const canvas = f.service<{ hasMarker(e: unknown, m: string): boolean }>('canvas');
+    selection.select(a);
+    expect(selection.get()).toEqual([a]);
+    expect([canvas.hasMarker(a, SAME_CONCEPT_MARKER), canvas.hasMarker(b, SAME_CONCEPT_MARKER)]).toEqual([false, true]);
+    selection.select([]);
+    expect(canvas.hasMarker(b, SAME_CONCEPT_MARKER)).toBe(false);
   });
 
   it('between the same placements again, nothing is asked: that is another relationship', () => {

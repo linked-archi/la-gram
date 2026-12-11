@@ -132,7 +132,7 @@ function editor(ctx: any): (entry: unknown, value: string) => void {
 
 /** `_loadProperties` on a bare context: what it calls bound to it, as a panel has it. */
 function loader(ctx: any): () => void {
-  for (const m of ['_readEntries', '_multiple', '_curieOf', '_shapesFor']) ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
+  for (const m of ['_readEntries', '_multiple', '_curieOf', '_shapesFor', '_modelShapes']) ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
   ctx._others ??= [];
   ctx.selectedIris ??= [];
   return (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
@@ -454,6 +454,7 @@ describe('PropertyPanel', () => {
         '_languageOptions',
         '_renderLanguageField',
         '_readEntries',
+        '_modelShapes',
         '_multiple',
         '_renderGroup',
         '_sharedProperties',
@@ -1980,6 +1981,45 @@ describe('PropertyPanel', () => {
       const labelEntry = ctx._entries.find((e: PropertyEntry) => e.predicate === SKOS_PREF_LABEL);
       expect(labelEntry?.minCount).toBe(1);
       expect(labelEntry?.datatype).toBe(XSD_STRING);
+    });
+
+    it('reads the shapes the model holds of its own, for each of the concept’s types: a profile kept with the model', async () => {
+      const L = 'https://example.org/lang#';
+      const M = 'https://example.org/m/';
+      const PREFIXES = `
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+        @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .`;
+      const LOADED = `${PREFIXES}
+        <${L}ComponentShape> sh:targetClass <${L}Component> ; sh:property <${L}ComponentShape-version> .
+        <${L}ComponentShape-version> sh:path <${L}version> ; sh:datatype xsd:string ; sh:maxCount 1 .`;
+      // A class the concept is typed with beside its type, and the shape of its two attributes, every node named — and
+      // what the model says of the metamodel's shape, which is not the model's to say.
+      const MODEL = `${PREFIXES}
+        <${M}web> a <${L}Component>, <${M}Roadmap> ; <${L}version> "2" ; <${M}phase> <${M}Now> ; <${M}budget> 12 .
+        <${M}RoadmapShape> a sh:NodeShape ; sh:targetClass <${M}Roadmap> ; sh:property <${M}RoadmapShape-phase>, <${M}RoadmapShape-budget> .
+        <${M}RoadmapShape-phase> sh:path <${M}phase> ; sh:in <${M}RoadmapShape-phase-1> .
+        <${M}RoadmapShape-phase-1> rdf:first <${M}Now> ; rdf:rest <${M}RoadmapShape-phase-2> .
+        <${M}RoadmapShape-phase-2> rdf:first <${M}Later> ; rdf:rest rdf:nil .
+        <${M}RoadmapShape-budget> sh:path <${M}budget> ; sh:datatype xsd:integer ; sh:maxCount 1 .
+        <${L}ComponentShape> sh:targetClass <${L}Component> ; sh:property <${M}Looser> .
+        <${M}Looser> sh:path <${L}version> ; sh:datatype xsd:integer .`;
+      const store = await OxigraphRdfStore.create();
+      const loaded = new Parser().parse(LOADED) as unknown as Quad[];
+      const document = DataFactory.namedNode(`${L}shapes`);
+      store.addQuads(loaded.map((q) => DataFactory.quad(q.subject as never, q.predicate as never, q.object as never, document)) as unknown as Quad[]);
+      store.addQuads(new Parser().parse(MODEL) as unknown as Quad[]);
+      const ctx: any = { selectedIri: `${M}web`, rdfStore: store, shapesGraph: loaded, _entries: [] };
+      loader(ctx)();
+      const entry = (predicate: string): PropertyEntry => ctx._entries.find((e: PropertyEntry) => e.predicate === predicate);
+      // The class beside its type, by the model's own shape: one of the values listed, and a whole number, one at most.
+      expect(entry(`${M}phase`).choices?.map((c) => c.value)).toEqual([`${M}Now`, `${M}Later`]);
+      expect(entry(`${M}phase`).readonly).toBe(false);
+      expect(entry(`${M}budget`)).toMatchObject({ datatype: XSD_INTEGER, maxCount: 1 });
+      // Its type, by the metamodel's shape as the metamodel has it.
+      expect(entry(`${L}version`)).toMatchObject({ datatype: XSD_STRING, maxCount: 1 });
+      expect([...ctx._shapes.keys()].sort()).toEqual([`${L}version`, `${M}budget`, `${M}phase`]);
+      store.dispose();
     });
   });
 

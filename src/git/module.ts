@@ -158,7 +158,7 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
       else merging.support.replace(snapshot);
     } },
     isDirty: () => app.isDirty(),
-    words: { typeName: (iri) => ui.typeName(iri), propertyName: (p) => ui.propertyName(p) },
+    words: { typeName: (iri) => ui.typeName(iri), propertyName: (p) => ui.propertyName(p), classesAbove: (iri) => ui.classesAbove(iri) },
     review: (target) => openMergeRequest(context, target),
     reopen: (link, branch, path) => reopenFromGit(openContext, link, branch, path),
     modelIri: () => app.session.modelIri,

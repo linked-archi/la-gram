@@ -126,7 +126,8 @@ export class ModelDiffView extends LitElement {
       <div class="summary">${countsText(diff)}</div>
       <ul class="changes">
         ${shown.map((change) => {
-          const type = shownType(diff, change.subject);
+          // By its type as the model's list has it, where the words give the classes above a type (Req 2.28).
+          const type = shownType(diff, change.subject, words.classesAbove?.bind(words));
           const named = Boolean(diff.about[change.subject]?.name);
           const ends = endsText(diff, change, words);
           const details = detailLines(diff, change, words);

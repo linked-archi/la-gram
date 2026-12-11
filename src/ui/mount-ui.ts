@@ -32,7 +32,7 @@ import type { ValidationResult } from '@linked.archi/kernel/rdf-engine/interface
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked.archi/kernel/rdf-engine/iri.js';
-import type { ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
+import type { RelationshipInfo, ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { MemoryVersionStore, VersionHistory, createVersionStore } from '@linked.archi/kernel/model-manager/version-history.js';
 import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
@@ -78,7 +78,7 @@ import {
   type FolderKind,
 } from '@linked.archi/kernel/model-manager/folders.js';
 import { confirmationQuads, derivationDetails } from '@linked.archi/kernel/model-manager/derivations.js';
-import { humanize, localName as localNameOf, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { IRI, conceptTypeAmong, humanize, localName as localNameOf, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { LinkInfo, NodeInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { accountText } from '@linked.archi/kernel/model-manager/provenance.js';
 import { fromTextField } from './canvas/canvas-clipboard.js';
@@ -94,8 +94,8 @@ import {
   type GridSettings,
   type SizeSettings,
 } from './arrange-settings.js';
-import type { ArrangeDialog, ArrangeQuickAction } from './panels/canvas-toolbar.js';
-import { FIT_LIMIT, type Alignment, type GridAxis, type SizeDimension } from '../layout/arrange-geometry.js';
+import { REFERENCE_WORDS, type ArrangeDialog, type ArrangeQuickAction } from './panels/canvas-toolbar.js';
+import { FIT_LIMIT, type Alignment, type GridAxis, type SizeDimension, type SizeReference } from '../layout/arrange-geometry.js';
 import { gridNote, layoutView, loadedBands, type ArrangeDeps } from './arrange-view.js';
 import { applyViewLayout } from '../layout/view-layout.js';
 import { layout as layOut } from '../layout/layout-service.js';
@@ -132,6 +132,7 @@ import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/ke
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
 import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
+import { profilesNotImported } from '../import-export/exchange-profiles.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
@@ -246,7 +247,7 @@ import {
   type DrawRelationshipsQuestion,
   type RetypeElementRequest,
 } from './canvas/diagram-canvas.js';
-import { canvasLabelSource, describeCanvasConcept, mainType } from './canvas/canvas-model-readers.js';
+import { canvasLabelSource, describeCanvasConcept } from './canvas/canvas-model-readers.js';
 import { buildClassClosure, type ClassClosure } from './canvas/relationship-resolution.js';
 import type { FittedToText, ShapedLines } from './canvas/canvas-arrange.js';
 
@@ -403,6 +404,11 @@ export interface MountedUi {
   propertyName(predicate: string): string;
   /** A class as the palette and the model tree name it (`Application Component`). */
   typeName(iri: string): string;
+  /**
+   * A class and the classes above it, as the loaded metamodels and the model say: what a change's words need to
+   * name a concept by its type, never by a class it is typed with beside it (the kernel's `DiffWords`).
+   */
+  classesAbove(iri: string): readonly string[];
   /**
    * The bound file's Git history for the History tab (Task 21): `source` gives
    * it for a model, `undefined` for one not bound. Returns what takes it away.
@@ -570,6 +576,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const modelContents = () => contentsIndex.contents(viewManager.getViews());
   let classClosure: ClassClosure = buildClassClosure(store);
   const closureLookup: ClassClosure = (typeIri) => classClosure(typeIri);
+  // The types a model keeps itself are in the class hierarchy too (key design decision 99): one declared or taken
+  // away — a file imported or opened, another model, a collaborator's change — leaves both closures and the palette
+  // as they were made when the metamodel loaded. Noted as the model changes, and followed before what is drawn next
+  // (`followOwnTypes`): the palette reads the whole store, too much for every change (Task 22).
+  let ownTypesChanged = false;
+  const stopTypeWatch = (store as Partial<ObservableRdfStore>).subscribe?.((change) => {
+    const declares = (q: Quad) => q.predicate.value === IRI.subClassOf;
+    if (change.added.some(declares) || change.removed.some(declares)) ownTypesChanged = true;
+  });
 
   const describe = (iri: string) => describeCanvasConcept(store, iri, closure, options.language);
 
@@ -708,6 +723,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     catalog.elementManager = elementManager;
     catalog.viewManager = viewManager;
     catalog.typeLabelOf = typeLabelOf;
+    catalog.classesAbove = (iri) => closure(iri);
     catalog.hidden = true;
     catalog.addEventListener('view-members-change', onViewMembersChange);
     catalog.addEventListener('catalog-select', (e) => onCatalogSelect(e));
@@ -716,6 +732,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     matrix.rdfStore = store;
     matrix.viewManager = viewManager;
     matrix.typeLabelOf = typeLabelOf;
+    matrix.classesAbove = (iri) => closure(iri);
     matrix.hidden = true;
     matrix.addEventListener('view-members-change', onViewMembersChange);
 
@@ -1065,7 +1082,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       };
     }
     const types = statementsOf(store, namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode).map((q) => q.object.value);
-    const typeIri = mainType(types, closure);
+    // Headed as the model's list has it: by its type, never by a class it is typed with beside it (Req 2.28).
+    const typeIri = conceptTypeAmong(types, closure);
     const all = new Set(types.flatMap((t) => closure(t)));
     const kind = types.includes(NAMESPACES.arch + 'Model')
       ? 'Model'
@@ -1489,6 +1507,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       case 'sizes':
         void sizesDialog();
+        return;
+      // Draw relationships… (Req 10.29): the selected's — the one right-clicked, or those selected with it — or the view's.
+      case 'draw-relationships':
+      case 'draw-view-relationships':
+        void drawRelationshipsChosen(action === 'draw-view-relationships' ? 'view' : 'selection');
         return;
       // Fit to text (Req 22.13), from an element's or a figure's right-click menu: it, or those selected with it.
       case 'fit-text':
@@ -2032,9 +2055,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const modelIri = session.modelIri;
     if (!modelIri) return;
     const contents = modelContents();
-    const typeIri =
-      [...contents.elements, ...contents.unclassified].find((e) => e.iri === iri)?.typeIri ??
-      store.getQuads(namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode, null)[0]?.object.value;
+    // Of the type the model's list gives the original; else the one it is drawn with, the same rule (Req 2.28).
+    const typeIri = [...contents.elements, ...contents.unclassified].find((e) => e.iri === iri)?.typeIri ?? describe(iri)?.typeIri;
     if (!typeIri) return;
     const folderIri = contents.folders?.find((f) => f.members.includes(iri))?.iri;
     let copy = '';
@@ -2198,32 +2220,91 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** How many relationships the question about drawing them names, one by one. */
   const DRAW_QUESTION_LISTED = 10;
 
+  /** A concept as the questions about drawing relationships name it: a relationship by its name, else its type. */
+  const drawnName = (concept: string): string => {
+    const rel = relationshipManager.getRelationship?.(concept);
+    if (rel && !hasLabel(store, concept)) return labelOf(store, rel.classIri);
+    return viewManager.getView?.(concept)?.label || labelOf(store, concept);
+  };
+
   /**
    * Placed from the tree with relationships to what the view shows: draw them all, or none (Req 10.28) — each named
    * by its type and its ends, a relationship at an end by its name or its type. Placed again, the same, drawn to the
    * new placement whether another placement draws them or not.
    */
   const confirmDrawRelationships = ({ iri, relationships, again }: DrawRelationshipsQuestion): Promise<boolean> => {
-    const nameOf = (concept: string): string => {
-      const rel = relationshipManager.getRelationship?.(concept);
-      if (rel && !hasLabel(store, concept)) return labelOf(store, rel.classIri);
-      return viewManager.getView?.(concept)?.label || labelOf(store, concept);
-    };
     const count = relationships.length;
     const listed = relationships
       .slice(0, DRAW_QUESTION_LISTED)
-      .map((r) => `${labelOf(store, r.classIri)}: ${nameOf(r.sourceIri)} → ${nameOf(r.targetIri)}`);
+      .map((r) => `${labelOf(store, r.classIri)}: ${drawnName(r.sourceIri)} → ${drawnName(r.targetIri)}`);
     if (count > DRAW_QUESTION_LISTED) listed.push(`and ${count - DRAW_QUESTION_LISTED} more`);
     const them = count === 1 ? 'it' : 'them';
     // Placed again: drawn to this placement, another placement drawing them or not.
     const question = again
-      ? `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} to this placement too?`
-      : `"${nameOf(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} too?`;
+      ? `"${drawnName(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} to this placement too?`
+      : `"${drawnName(iri)}" has ${plural(count, 'relationship')} with what this view shows. Draw ${them} too?`;
     return dialogs.confirm(
       'Draw relationships',
       question,
-      { confirmLabel: count === 1 ? 'Draw it' : `Draw all ${count}`, cancelLabel: count === 1 ? "Don't draw" : 'Draw none', details: listed },
+      {
+        confirmLabel: count === 1 ? 'Draw it' : `Draw all ${count}`,
+        cancelLabel: count === 1 ? "Don't draw" : 'Draw none',
+        details: listed,
+        // Not drawn now, they are drawn later, those chosen (Req 10.29).
+        hint: 'Later: Draw relationships… on its right-click menu draws those you choose.',
+      },
     );
+  };
+
+  /**
+   * *Draw relationships…* (Req 10.29): what the open view does not draw of the relationships of the selected — or,
+   * `view`, of everything it shows — each a switch under its type, all on at first; those left on drawn as one step,
+   * and said. Nothing to draw, it says so.
+   */
+  const drawRelationshipsChosen = async (scope: 'selection' | 'view'): Promise<void> => {
+    if (!diagramOpen()) return;
+    const found = diagramCanvas.relationshipsNotDrawn(scope);
+    if (!found) return;
+    const { relationships, concepts } = found;
+    const count = relationships.length;
+    const whose =
+      scope === 'view' ? 'What this view shows' : concepts.length === 1 ? `"${drawnName(concepts[0]!)}"` : `The ${concepts.length} selected`;
+    const has = scope === 'selection' && concepts.length > 1 ? 'have' : 'has';
+    // A further placement: drawn to it, whether another placement draws them or not (key design decision 87).
+    const drawer = scope === 'view' ? 'it' : found.again ? (concepts.length === 1 ? 'this placement' : 'the selected placements') : 'the view';
+    if (count === 0) {
+      dialogs.toast(
+        scope === 'view'
+          ? 'This view draws every relationship between what it shows.'
+          : `${whose} ${has} no relationship with what this view shows that ${drawer} does not draw.`,
+        'info',
+      );
+      return;
+    }
+    const byType = new Map<string, RelationshipInfo[]>();
+    for (const rel of relationships) {
+      const type = labelOf(store, rel.classIri);
+      byType.set(type, [...(byType.get(type) ?? []), rel]);
+    }
+    const fields: FormField[] = [...byType].flatMap(([type, rels]): FormField[] => [
+      { name: `type:${type}`, label: `${type} (${rels.length})`, type: 'group', layout: 'list' },
+      ...rels.map((rel): FormField => ({ name: rel.iri, label: `${drawnName(rel.sourceIri)} → ${drawnName(rel.targetIri)}`, type: 'checkbox', value: true })),
+    ]);
+    const message =
+      scope === 'view'
+        ? `${whose} has ${plural(count, 'relationship')} it does not draw. Untick those to leave out.`
+        : `${whose} ${has} ${plural(count, 'relationship')} with what this view shows that ${drawer} does not draw. Untick those to leave out.`;
+    const values = await dialogs.form('Draw relationships', fields, {
+      message,
+      confirmLabel: 'Draw',
+      validate: (v) => (relationships.some((rel) => v[rel.iri] === true) ? null : 'Tick a relationship to draw, or Cancel.'),
+    });
+    if (!values) return;
+    const chosen = new Set(relationships.filter((rel) => values[rel.iri] === true).map((rel) => rel.iri));
+    const { drawn, left } = diagramCanvas.drawRelationshipsNotDrawn(found, chosen);
+    const notDrawn = left > 0 ? `${plural(left, 'relationship')} not drawn: ${left === 1 ? 'it ends' : 'they end'} on a relationship left out, or the view changed` : '';
+    if (drawn > 0) dialogs.toast(`Drew ${plural(drawn, 'relationship')}${notDrawn ? `; ${notDrawn}` : ''}.`, 'info');
+    else dialogs.toast(`${notDrawn.charAt(0).toUpperCase()}${notDrawn.slice(1)}.`, 'warning');
   };
 
   const confirmModelDelete = (request: DeleteFromModelRequest): Promise<boolean> => {
@@ -2336,6 +2417,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     fitToText(dimension);
   };
   canvasToolbar.addEventListener('fit-to-text', onFitToText);
+  // Match to (Req 22.15): what the match buttons match to from then on, as *Sizes…* keeps it; nothing resized yet.
+  const onMatchReference = (event: Event): void => {
+    const reference = (event as CustomEvent<{ reference: SizeReference }>).detail?.reference;
+    if (!reference) return;
+    rememberSizeSettings({ ...sizeSettings(), reference });
+    canvasToolbar.sizeReference = reference;
+    dialogs.toast(`Match width, Match height and Match size now match to ${REFERENCE_WORDS[reference]}.`, 'info');
+  };
+  canvasToolbar.addEventListener('match-reference', onMatchReference);
   // Line shape (Req 22.9): the selected lines given the shape picked in the toolbar's menu.
   const onLineShape = (event: Event): void => {
     const shape = (event as CustomEvent<{ shape: LineShape }>).detail?.shape;
@@ -2737,6 +2827,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     palettePanel.palette = palette;
     eachCanvas((canvas) => canvas.updatePaletteDefinition(palette));
     propertyPanel.typeChoices = typeChoicesFor(propertyPanel.heading);
+  };
+
+  /** Both closures and the palette made again, where a type of the model's own was declared or taken away since they were. */
+  const followOwnTypes = (): void => {
+    if (!ownTypesChanged) return;
+    ownTypesChanged = false;
+    classClosure = buildClassClosure(store);
+    closure = typeClosure(store);
+    contentsIndex.invalidate();
+    regeneratePalette();
   };
 
   const onAxisChange = (e: Event): void => {
@@ -3154,7 +3254,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** The bound file's Git history, from the Git module while it runs. */
   let gitHistory: ((modelIri: string) => HistoryGitSource | undefined) | undefined;
   historyPanel.diffOptions = () => ({ singleValued: app.singleValued() });
-  historyPanel.words = { typeName: typeLabelOf, propertyName: (p) => fieldName(p, undefined, propertyPanel.nameOf) };
+  // With the classes above each type, so that a change names a concept by its type and never by a class beside it (Req 2.28).
+  historyPanel.words = { typeName: typeLabelOf, propertyName: (p) => fieldName(p, undefined, propertyPanel.nameOf), classesAbove: (iri) => closure(iri) };
   /** While the tab is shown: the bound file's Git history — read again when the tab opens (`opened`). */
   const showGitHistory = (opened = false): void => {
     if (!historyShown) return;
@@ -3268,10 +3369,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return source && target ? { source, target } : undefined;
     },
   };
-  /** An element's size on a new view: its notation's default, from the palette entry or the notation index. */
+  /**
+   * An element's size on a new view: its notation's default, from the palette entry or the notation index, for the
+   * type it is drawn as, never for a class it is typed with beside it (Req 2.28).
+   */
   const sizeOf = (iri: string): { width: number; height: number } => {
-    const types = store.getQuads(namedNode(iri) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode);
-    const style = types.map((q) => lookStyles.styleFor(q.object.value)).find(Boolean);
+    const style = lookStyles.styleFor(describe(iri)?.typeIri);
     return { width: style?.defaultWidth ?? NOTATION_DEFAULTS.width, height: style?.defaultHeight ?? NOTATION_DEFAULTS.height };
   };
   /**
@@ -4497,14 +4600,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
             return imported;
           });
-          // The folders too, when the file has them (AX-9).
+          // The folders too, when the file has them (AX-9), and the ArchiMate 4 draft's profiles (AX4-12).
           const folders = result.folderCount > 0 ? `, ${result.folderCount} folders` : '';
+          const profiles = result.profiles.profiles > 0 ? `, ${result.profiles.profiles} profiles` : '';
           report(
-            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}.`,
+            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}${profiles}.`,
           );
           if (result.unrecognizedTypes.length > 0) {
             report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
           }
+          // What was not made of the profiles, and the properties kept as custom properties (AX4-12).
+          const notImported = profilesNotImported(result.profiles);
+          if (notImported) report(notImported, 'warning');
           return;
         }
         case 'export-archimate': {
@@ -4789,6 +4896,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (metamodelIri || event.detail?.empty) {
       currentMetamodelIri = metamodelIri;
       regeneratePalette();
+      // With the model's own types as they are now.
+      ownTypesChanged = false;
     }
     refreshGraphs();
     refreshToolbar();
@@ -4914,6 +5023,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
     viewHistory.clear();
     pane.viewIri = undefined;
+    // Its own types, or none of the last model's, before its view is drawn.
+    followOwnTypes();
     warmRelationshipTables();
     void refreshHistory();
     guides.clear();
@@ -4983,6 +5094,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   const onModelChanged: ModelEventHandler = (event) => {
+    followOwnTypes();
     if (event.detail?.origin !== 'canvas') diagramCanvas.syncFromStore();
     propertyPanel.reload();
     // What is not committed yet, while the History tab shows it — and where the model is bound now (a merge rebinds it).
@@ -5110,6 +5222,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     root.classList.remove('la-drop-target');
     if (iconRepair) clearTimeout(iconRepair);
     stopIndexing?.();
+    stopTypeWatch?.();
     stopPanelWatch?.();
     stopPictureWatch?.();
     eventBus.off('validation-updated', onValidationUpdated);
@@ -5173,6 +5286,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     canvasToolbar.removeEventListener('arrange-dialog', onArrangeDialog);
     canvasToolbar.removeEventListener('arrange-quick', onArrangeQuick);
     canvasToolbar.removeEventListener('fit-to-text', onFitToText);
+    canvasToolbar.removeEventListener('match-reference', onMatchReference);
     canvasToolbar.removeEventListener('line-shape', onLineShape);
     canvasToolbar.removeEventListener('drawing-order', onDrawingOrder);
     eventBus.off('selection-changed', onArrangeSelection);
@@ -5284,6 +5398,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     describeConcept: (iri) => validationPanel.describe?.(iri) ?? { name: labelOf(store, iri) },
     propertyName: (predicate) => fieldName(predicate, undefined, propertyPanel.nameOf),
     typeName: typeLabelOf,
+    classesAbove: (iri) => closure(iri),
     setGitHistory,
     refresh,
     dispose,

@@ -7,6 +7,10 @@
  * ontology (`https://meta.linked.archi/archimate3/onto#`), which ships with the
  * application for exactly this reason.
  *
+ * A file in the ArchiMate 4 draft's namespace maps onto the ArchiMate 4 ontology
+ * instead, with what the draft adds (`exchange-versions.ts`, AX4-1–AX4-12): the
+ * same code, the version's types, viewpoints and additions.
+ *
  * ## Two steps
  *
  * 1. {@link parseArchiMateExchange} reads the XML into a plain structure:
@@ -39,6 +43,21 @@
  * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about —, its first `<label>` its text |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
  * | `<organizations>`: an `<item>` with a `<label>`, and the items in it naming elements, relationships and views | an `arch:Folder` in its folder, each concept and view in it, written as the ArchiMate converter writes them (AX-9, AX-10) |
+ * | a relationship's `modifier` (an influence's strength) | `am:influenceStrength`, plain text, as the converter writes it (AX-21) |
+ * | a connection's `<sourceAttachment>`, `<targetAttachment>` | its route's ends, in place of those worked out (AX-22) |
+ *
+ * And from a file of the ArchiMate 4 draft ({@link ExchangeVersion.additions}):
+ *
+ * | Exchange                              | RDF                                            |
+ * |---------------------------------------|------------------------------------------------|
+ * | `<element xsi:type="Process">`        | `am4:Process` — each type the class of its name (AX4-3) |
+ * | a relationship's `sourceMultiplicity`, `targetMultiplicity` | `am4:sourceMultiplicity`, `am4:targetMultiplicity` on the relationship (AX4-5) |
+ * | an influence's `modifier`             | `am4:influenceStrength` (AX4-6, as AX-21)       |
+ * | an element node's `notation="icon"`   | its look's figure the icon (`renderingMode` `IconCentric`, AX4-7) |
+ * | a style's `<labelAlignment horizontal vertical>` | its look's text alignment and position (AX4-8) |
+ * | a connection's `<labelPosition>`      | where its name was moved to (`setLinkLabel`, AX4-9) |
+ * | a connection's `<sourceAttachment>`, `<targetAttachment>` | its route's ends, as from a 3.x file (AX4-10, AX-22) |
+ * | `<profileDefinitions>`, `<typeDefinitions>`, a property definition's profile, a concept's `<profiles>` | classes, properties, shapes and concept schemes of the model's own, each concept of its profiles' classes, a property of a profile's attribute a value of it (`exchange-profiles.ts`, AX4-12); a structure is not imported, a value of one kept as text |
  *
  * Types the loaded ontology does not define are reported, not invented. An
  * element placed more than once in a view is placed so in the editor too, each
@@ -58,20 +77,23 @@ import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
 import { dedupe, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { routeWithEnds } from './line-ends.js';
+import { NO_PROFILES_WRITTEN, writeExchangeProfiles, type AssignedConcept, type ProfileImportReport } from './exchange-profiles.js';
+import {
+  ARCHIMATE3_EXCHANGE,
+  ARCHIMATE3_METAMODEL,
+  ARCHIMATE4_EXCHANGE,
+  ARCHIMATE3_VIEWPOINTS_NS,
+  ARCHIMATE_NS,
+  exchangeVersionOfNamespace,
+  viewpointIriOf,
+  viewpointNameOf,
+  type ExchangeVersion,
+} from './exchange-versions.js';
 
-/** The ArchiMate 3.2 ontology namespace exchange types map into. */
-export const ARCHIMATE_NS = 'https://meta.linked.archi/archimate3/onto#';
-/** The ArchiMate 3.2 metamodel an imported model conforms to. */
-export const ARCHIMATE3_METAMODEL = 'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2';
+export { ARCHIMATE_NS, ARCHIMATE3_METAMODEL, ARCHIMATE3_VIEWPOINTS_NS };
 
 const XSI = 'http://www.w3.org/2001/XMLSchema-instance';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
-
-/** Exchange type names that the ontology spells differently. */
-const TYPE_ALIASES: Record<string, string> = {
-  AndJunction: 'Junction_And',
-  OrJunction: 'Junction_Or',
-};
 
 /**
  * The exchange format's `accessType` values, as the ontology's kinds of access
@@ -95,6 +117,14 @@ export interface ExchangeProperty {
   propertyId?: string;
   name?: string;
   value?: string;
+  /** A structure's value, as the ArchiMate 4 draft writes one: each field's text, in the file's order. */
+  fields?: ExchangeFieldValue[];
+}
+
+/** One field of a structure's value: the field it is of (`fieldRef`, a type definition's field) and its text, trimmed. */
+export interface ExchangeFieldValue {
+  field: string;
+  value: string;
 }
 
 /** A text and its language (`xml:lang`), as a `<name>` or a `<documentation>` holds it. */
@@ -118,6 +148,8 @@ export interface ExchangeConcept {
   /** Each of its documentation's texts, likewise. */
   documentations?: LangText[];
   properties: ExchangeProperty[];
+  /** The profiles it is assigned (the ArchiMate 4 draft's `<profiles>`): their definitions' identifiers, each once, in the file's order. */
+  profiles?: string[];
 }
 
 /** A relationship: a concept with ends. */
@@ -128,6 +160,19 @@ export interface ExchangeRelationship extends ExchangeConcept {
   accessType?: string;
   /** An association's `isDirected="true"`. */
   isDirected?: boolean;
+  /** How many may be at its source end, and at its target end, as written (the ArchiMate 4 draft, AX4-5). */
+  sourceMultiplicity?: string;
+  targetMultiplicity?: string;
+  /** An influence's strength, its `modifier` (AX-21; the ArchiMate 4 draft's too, AX4-6). */
+  modifier?: string;
+}
+
+/** A box in a diagram's coordinates, as the format writes one. */
+export interface ExchangeBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 /** A node on a diagram, absolute coordinates. */
@@ -144,6 +189,8 @@ export interface ExchangeNode {
   viewRef?: string;
   /** Its `<style>`, as its look. */
   style?: Appearance;
+  /** An element node's `notation`, `box` or `icon` (the ArchiMate 4 draft, AX4-7); absent, `box`. */
+  notation?: string;
   x: number;
   y: number;
   w: number;
@@ -162,6 +209,11 @@ export interface ExchangeConnection {
   style?: Appearance;
   /** A line standing for no relationship: its first `<label>`, its text. */
   label?: string;
+  /** Where its ends are, its `sourceAttachment` and `targetAttachment` (AX-22; the ArchiMate 4 draft's too, AX4-10). */
+  sourceAttachment?: Point;
+  targetAttachment?: Point;
+  /** Where its name was moved to (the ArchiMate 4 draft's `labelPosition`, AX4-9). */
+  labelPosition?: ExchangeBox;
 }
 
 /** A diagram. */
@@ -197,12 +249,50 @@ export interface ExchangePropertyDefinition {
   id: string;
   /** Its name; none written empty. */
   name?: string;
-  /** The format's data type: `string`, `boolean`, `currency`, `date`, `time`, `number`. */
+  /** Each of its names and its documentation's texts, in their languages ({@link ExchangeConcept.names}): the ArchiMate 4 draft's. */
+  names?: LangText[];
+  documentations?: LangText[];
+  /**
+   * The format's data type: `string`, `boolean`, `currency`, `date`, `time`, `number`; in the ArchiMate 4 draft also
+   * `integer`, `real`, `url`, or the identifier of a type definition ({@link ExchangeTypeDefinition}).
+   */
   type: string;
+  /** The profile it is an attribute of (the ArchiMate 4 draft's `profileDefinitionRef`): a profile definition's identifier. */
+  profile?: string;
+}
+
+/** A name in each of its languages, of something a file identifies: a type definition's literal, a structure's field. */
+export interface ExchangeNamed {
+  id: string;
+  names: LangText[];
+}
+
+/**
+ * A `<typeDefinition>` of the ArchiMate 4 draft, a type a property definition may name: an enumeration, with its
+ * literals, or a structure, with its fields — each field's type a basic type or another type definition's identifier.
+ */
+export interface ExchangeTypeDefinition extends ExchangeNamed {
+  kind: 'enumeration' | 'structure';
+  literals?: ExchangeNamed[];
+  fields?: Array<ExchangeNamed & { type: string }>;
+}
+
+/**
+ * A `<profileDefinition>` of the ArchiMate 4 draft: a profile, or — `specialization` — a specialization. Its
+ * attributes are the property definitions that name it ({@link ExchangePropertyDefinition.profile}).
+ */
+export interface ExchangeProfileDefinition extends ExchangeNamed {
+  documentations?: LangText[];
+  /** The element and relationship types it may be assigned to, as written, each once; none, any concept. */
+  assignableTypes: string[];
+  /** A specialization (`specialization="true"`); absent, a profile that is none. */
+  specialization?: boolean;
 }
 
 /** Everything read from one exchange file. */
 export interface ExchangeModel {
+  /** Which version of the format it is (`exchange-versions.ts`): read from its namespace, and written so. */
+  version?: ExchangeVersion['id'];
   /** The model's `identifier`: written by the export, not read. */
   identifier?: string;
   name?: string;
@@ -218,8 +308,15 @@ export interface ExchangeModel {
   views: ExchangeView[];
   /** The folders at the top of its `<organizations>`, when it has any. */
   folders?: ExchangeFolder[];
-  /** The property definitions its properties name, as the export writes them: by them, each property's `propertyId`. */
+  /**
+   * The property definitions its properties name, as the export writes them: by them, each property's `propertyId`.
+   * Read from a file of the ArchiMate 4 draft, every one it has, in its order: a profile's attributes are among them.
+   */
   propertyDefinitions?: ExchangePropertyDefinition[];
+  /** The ArchiMate 4 draft's type definitions, in the file's order. */
+  typeDefinitions?: ExchangeTypeDefinition[];
+  /** The ArchiMate 4 draft's profile definitions, specializations among them, in the file's order. */
+  profileDefinitions?: ExchangeProfileDefinition[];
 }
 
 // ── XML helpers ───────────────────────────────────────────────────────────
@@ -239,9 +336,11 @@ export function getChildText(parent: Element, localName: string): string | null 
 /**
  * A node's or a connection's `<style>` as its look: its fill and line colours
  * — the alpha the format's percentage — its line width, and its font's name,
- * size, style and colour. Nothing, without one.
+ * size, style and colour; with `alignment`, the ArchiMate 4 draft's
+ * `<labelAlignment>` as its text's alignment and position (AX4-8). Nothing,
+ * without one.
  */
-export function parseExchangeStyle(el: Element): Appearance | undefined {
+export function parseExchangeStyle(el: Element, alignment = false): Appearance | undefined {
   const style = getChildElements(el, 'style')[0];
   if (!style) return undefined;
   const colour = (parent: Element, name: string): string | undefined => {
@@ -270,12 +369,35 @@ export function parseExchangeStyle(el: Element): Appearance | undefined {
     const fontColor = colour(font, 'color');
     if (fontColor) appearance.fontColor = fontColor;
   }
+  const aligned = alignment ? getChildElements(style, 'labelAlignment')[0] : undefined;
+  if (aligned) {
+    const horizontal = aligned.getAttribute('horizontal')?.trim();
+    if (horizontal === 'left' || horizontal === 'center' || horizontal === 'right') appearance.textAlignment = horizontal;
+    const vertical = aligned.getAttribute('vertical')?.trim();
+    if (vertical === 'top' || vertical === 'middle' || vertical === 'bottom') appearance.textPosition = vertical;
+  }
   return appearanceOrNone(appearance);
 }
 
-function styleOf(el: Element): { style?: Appearance } {
-  const style = parseExchangeStyle(el);
+function styleOf(el: Element, alignment = false): { style?: Appearance } {
+  const style = parseExchangeStyle(el, alignment);
   return style ? { style } : {};
+}
+
+/** An `x` and a `y` attribute as a point; none where either is missing or not a number. */
+function pointOf(el: Element | undefined): Point | undefined {
+  if (!el) return undefined;
+  const x = Number(el.getAttribute('x') ?? NaN);
+  const y = Number(el.getAttribute('y') ?? NaN);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : undefined;
+}
+
+/** An `x`, `y`, `w` and `h` as a box; none where any is missing or not a number, or the box has no size. */
+function boxOf(el: Element | undefined): ExchangeBox | undefined {
+  const at = pointOf(el);
+  const w = Number(el?.getAttribute('w') ?? NaN);
+  const h = Number(el?.getAttribute('h') ?? NaN);
+  return at && w > 0 && h > 0 ? { ...at, w, h } : undefined;
 }
 
 /** `xsi:type`, however the file spelled it. */
@@ -371,16 +493,31 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   if (root.localName !== 'model') {
     throw new Error(`Not an ArchiMate exchange file (root element <${root.localName}>)`);
   }
+  // Which version it is, by its namespace (AX4-4); what the ArchiMate 4 draft adds is read from its files alone.
+  const version = exchangeVersionOfNamespace(root.namespaceURI);
+  const additions = version.additions;
 
   // Property definitions: id → name. Read as the ArchiMate converter reads them, so that a property's pair is named
   // as it names it: the last of a definition's names (one a language), trimmed.
   const trimmed = (text: string | null | undefined) => text?.trim() || undefined;
   const propertyNames = new Map<string, string>();
+  /** The definitions whole, from a file of the ArchiMate 4 draft: one may be a profile's attribute, of a type of its own. */
+  const propertyDefinitions: ExchangePropertyDefinition[] = [];
   for (const defs of getChildElements(root, 'propertyDefinitions')) {
     for (const def of getChildElements(defs, 'propertyDefinition')) {
       const id = def.getAttribute('identifier') ?? def.getAttribute('id');
       const name = trimmed(getChildElements(def, 'name').at(-1)?.textContent);
       if (id && name) propertyNames.set(id, name);
+      if (!additions || !id) continue;
+      const profile = trimmed(def.getAttribute('profileDefinitionRef'));
+      propertyDefinitions.push({
+        id,
+        ...(name ? { name } : {}),
+        ...textsOf('names', langTexts(def, 'name')),
+        ...textsOf('documentations', langTexts(def, 'documentation')),
+        type: trimmed(def.getAttribute('type')) ?? 'string',
+        ...(profile ? { profile } : {}),
+      });
     }
   }
   const propertiesOf = (el: Element): ExchangeProperty[] => {
@@ -401,8 +538,17 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
         // Its last <value> (one a language), else its value attribute, else the text written in it.
         const values = getChildElements(prop, 'value');
         const own = [...prop.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').find((t) => t.trim());
-        const value = trimmed(values.length > 0 ? values.at(-1)!.textContent : (prop.getAttribute('value') ?? own));
-        out.push({ ...(ref ? { propertyId: ref } : {}), ...(name ? { name } : {}), ...(value !== undefined ? { value } : {}) });
+        // A structure's value, in the ArchiMate 4 draft: that value's fields, each by the field it is of. It has no
+        // text of its own: as one, its fields' texts in the file's order, whatever the file's layout puts between them.
+        const fields = additions && values.length > 0 ? fieldValuesOf(values.at(-1)!) : [];
+        const text = values.length > 0 ? values.at(-1)!.textContent : (prop.getAttribute('value') ?? own);
+        const value = trimmed(fields.length > 0 ? fields.flatMap((f) => f.value || []).join(', ') : text);
+        out.push({
+          ...(ref ? { propertyId: ref } : {}),
+          ...(name ? { name } : {}),
+          ...(value !== undefined ? { value } : {}),
+          ...(fields.length > 0 ? { fields } : {}),
+        });
       }
     }
     return out;
@@ -410,6 +556,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   const concept = (el: Element): ExchangeConcept => {
     const nameEl = getChildElements(el, 'name')[0];
     const lang = langOf(nameEl);
+    const profiles = additions ? profilesOf(el) : [];
     return {
       id: el.getAttribute('identifier') ?? '',
       type: getXsiType(el) ?? '',
@@ -419,10 +566,11 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
       ...textsOf('names', langTexts(el, 'name')),
       ...textsOf('documentations', langTexts(el, 'documentation')),
       properties: propertiesOf(el),
+      ...(profiles.length > 0 ? { profiles } : {}),
     };
   };
 
-  const model: ExchangeModel = { elements: [], relationships: [], views: [] };
+  const model: ExchangeModel = { version: version.id, elements: [], relationships: [], views: [] };
   const modelName = getChildText(root, 'name');
   if (modelName) model.name = modelName;
   const modelDoc = getChildText(root, 'documentation');
@@ -440,12 +588,22 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   for (const block of getChildElements(root, 'relationships')) {
     for (const el of getChildElements(block, 'relationship')) {
       const accessType = el.getAttribute('accessType');
+      // The ArchiMate 4 draft's: how many at each end (AX4-5).
+      const added = (name: string) => (additions ? el.getAttribute(name)?.trim() || undefined : undefined);
+      const sourceMultiplicity = added('sourceMultiplicity');
+      const targetMultiplicity = added('targetMultiplicity');
+      // An influence's strength, in 3.x as in the draft (AX-21, AX4-6), on whichever relationship has it, as the
+      // converter reads it.
+      const modifier = el.getAttribute('modifier')?.trim() || undefined;
       model.relationships.push({
         ...concept(el),
         source: el.getAttribute('source') ?? '',
         target: el.getAttribute('target') ?? '',
         ...(accessType ? { accessType } : {}),
         ...(el.getAttribute('isDirected') === 'true' ? { isDirected: true } : {}),
+        ...(sourceMultiplicity ? { sourceMultiplicity } : {}),
+        ...(targetMultiplicity ? { targetMultiplicity } : {}),
+        ...(modifier ? { modifier } : {}),
       });
     }
   }
@@ -478,7 +636,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
               ...(getChildElements(nodeEl, 'viewRef')[0]?.getAttribute('ref')
                 ? { viewRef: getChildElements(nodeEl, 'viewRef')[0]!.getAttribute('ref') as string }
                 : {}),
-              ...styleOf(nodeEl),
+              ...styleOf(nodeEl, additions),
+              ...(additions && nodeEl.getAttribute('notation')?.trim() ? { notation: nodeEl.getAttribute('notation')!.trim() } : {}),
               x: num(nodeEl, 'x'),
               y: num(nodeEl, 'y'),
               w: num(nodeEl, 'w'),
@@ -498,8 +657,10 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
             source: connEl.getAttribute('source') ?? '',
             target: connEl.getAttribute('target') ?? '',
             bendpoints: getChildElements(connEl, 'bendpoint').map((bp) => ({ x: num(bp, 'x'), y: num(bp, 'y') })),
-            ...styleOf(connEl),
+            ...styleOf(connEl, additions),
             ...(getChildText(connEl, 'label') ? { label: getChildText(connEl, 'label') as string } : {}),
+            ...lineEndsOf(connEl),
+            ...(additions ? namePlaceOf(connEl) : {}),
           });
         }
         model.views.push(view);
@@ -509,14 +670,95 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
 
   const folders = readFolders(root);
   if (folders.length > 0) model.folders = folders;
+  // The ArchiMate 4 draft's definitions: its property definitions whole, its types and its profiles.
+  if (propertyDefinitions.length > 0) model.propertyDefinitions = propertyDefinitions;
+  const typeDefinitions = additions ? typeDefinitionsOf(root) : [];
+  if (typeDefinitions.length > 0) model.typeDefinitions = typeDefinitions;
+  const profileDefinitions = additions ? profileDefinitionsOf(root) : [];
+  if (profileDefinitions.length > 0) model.profileDefinitions = profileDefinitions;
   return model;
+}
+
+/** An attribute's text, trimmed; none when it is absent or empty. */
+function attributeOf(el: Element, name: string): string | undefined {
+  return el.getAttribute(name)?.trim() || undefined;
+}
+
+/** The fields of a structure's value (the ArchiMate 4 draft): each `<field fieldRef>` of a `<value>`, with its text. */
+function fieldValuesOf(valueEl: Element): ExchangeFieldValue[] {
+  return getChildElements(valueEl, 'field').flatMap((field) => {
+    const ref = attributeOf(field, 'fieldRef');
+    return ref ? [{ field: ref, value: field.textContent?.trim() ?? '' }] : [];
+  });
+}
+
+/** The profiles a concept is assigned (the ArchiMate 4 draft): what its `<profiles>` name, each once, in the file's order. */
+function profilesOf(el: Element): string[] {
+  const refs = getChildElements(el, 'profiles')
+    .flatMap((profiles) => getChildElements(profiles, 'profile'))
+    .flatMap((profile) => attributeOf(profile, 'profileDefinitionRef') ?? []);
+  return [...new Set(refs)];
+}
+
+/** What a file identifies and names: its identifier, and its names in their languages. */
+function namedOf(el: Element): ExchangeNamed {
+  return { id: attributeOf(el, 'identifier') ?? '', names: langTexts(el, 'name') };
+}
+
+/**
+ * The ArchiMate 4 draft's type definitions: each an enumeration with its literals, or a structure with its fields —
+ * by its `kind`, or, where it says neither, by what it holds.
+ */
+function typeDefinitionsOf(root: Element): ExchangeTypeDefinition[] {
+  return getChildElements(root, 'typeDefinitions')
+    .flatMap((block) => getChildElements(block, 'typeDefinition'))
+    .map((el) => {
+      const fields = getChildElements(el, 'field').map((field) => ({ ...namedOf(field), type: attributeOf(field, 'type') ?? 'string' }));
+      const said = attributeOf(el, 'kind');
+      const structure = said === 'structure' || (said !== 'enumeration' && fields.length > 0);
+      return structure
+        ? { ...namedOf(el), kind: 'structure' as const, fields }
+        : { ...namedOf(el), kind: 'enumeration' as const, literals: getChildElements(el, 'literal').map(namedOf) };
+    });
+}
+
+/** The ArchiMate 4 draft's profile definitions, a specialization one that says so (`true`, or `1`, as XML Schema writes it). */
+function profileDefinitionsOf(root: Element): ExchangeProfileDefinition[] {
+  return getChildElements(root, 'profileDefinitions')
+    .flatMap((block) => getChildElements(block, 'profileDefinition'))
+    .map((el) => {
+      const assignableTypes = getChildElements(el, 'assignableType').flatMap((type) => type.textContent?.trim() || []);
+      const specialization = ['true', '1'].includes(attributeOf(el, 'specialization') ?? '');
+      return {
+        ...namedOf(el),
+        ...textsOf('documentations', langTexts(el, 'documentation')),
+        assignableTypes: [...new Set(assignableTypes)],
+        ...(specialization ? { specialization: true } : {}),
+      };
+    });
+}
+
+/** A connection's ends, where its file gives them: 3.1's `sourceAttachment` and `targetAttachment`, the draft's too (AX-22). */
+function lineEndsOf(connEl: Element): Pick<ExchangeConnection, 'sourceAttachment' | 'targetAttachment'> {
+  const sourceAttachment = pointOf(getChildElements(connEl, 'sourceAttachment')[0]);
+  const targetAttachment = pointOf(getChildElements(connEl, 'targetAttachment')[0]);
+  return {
+    ...(sourceAttachment ? { sourceAttachment } : {}),
+    ...(targetAttachment ? { targetAttachment } : {}),
+  };
+}
+
+/** Where a connection's name was moved to, as the ArchiMate 4 draft writes it (AX4-9). */
+function namePlaceOf(connEl: Element): Pick<ExchangeConnection, 'labelPosition'> {
+  const labelPosition = boxOf(getChildElements(connEl, 'labelPosition')[0]);
+  return labelPosition ? { labelPosition } : {};
 }
 
 // ── Map ───────────────────────────────────────────────────────────────────
 
-/** The ontology class for an exchange type name. */
-export function exchangeTypeIri(xsiType: string, namespace = ARCHIMATE_NS): string {
-  return namespace + (TYPE_ALIASES[xsiType] ?? xsiType);
+/** The ontology class for an exchange type name: `version`'s class of that name, in `namespace`. */
+export function exchangeTypeIri(xsiType: string, namespace = ARCHIMATE_NS, version: ExchangeVersion = ARCHIMATE3_EXCHANGE): string {
+  return namespace + (version.classOfType[xsiType] ?? xsiType);
 }
 
 /**
@@ -540,69 +782,22 @@ export function exchangeRelationshipTypeIri(
         ? 'DirectedAssociation'
         : undefined;
   const specific = kind ? namespace + kind : undefined;
-  return specific && known(specific) ? specific : exchangeTypeIri(type, namespace);
+  return specific && known(specific) ? specific : namespace + type;
 }
-
-/** ArchiMate 3.2's viewpoint catalogue, the namespace the converter resolves the format's viewpoint names into. */
-export const ARCHIMATE3_VIEWPOINTS_NS = 'https://meta.linked.archi/archimate3/viewpoints#';
-
-/**
- * The format's viewpoint names (its `ViewpointsEnum`) that ArchiMate 3.2 has, each with its viewpoint's local name in
- * {@link ARCHIMATE3_VIEWPOINTS_NS} — the converter's table (`ARCHIMATE_VIEWPOINTS`). The format's *Application
- * Platform*, *Goal Contribution* and *Principles* are ArchiMate 3.0's, which 3.2 does not have.
- */
-const EXCHANGE_VIEWPOINTS: ReadonlyArray<readonly [name: string, local: string]> = [
-  ['Organization', 'OrganizationViewpoint'],
-  ['Application Structure', 'ApplicationStructureViewpoint'],
-  ['Information Structure', 'InformationStructureViewpoint'],
-  ['Technology', 'TechnologyViewpoint'],
-  ['Layered', 'LayeredViewpoint'],
-  ['Physical', 'PhysicalViewpoint'],
-  ['Product', 'ProductViewpoint'],
-  ['Application Usage', 'ApplicationUsageViewpoint'],
-  ['Technology Usage', 'TechnologyUsageViewpoint'],
-  ['Business Process Cooperation', 'BusinessProcessCooperationViewpoint'],
-  ['Application Cooperation', 'ApplicationCooperationViewpoint'],
-  ['Service Realization', 'ServiceRealizationViewpoint'],
-  ['Implementation and Deployment', 'ImplementationAndDeploymentViewpoint'],
-  ['Stakeholder', 'StakeholderViewpoint'],
-  ['Goal Realization', 'GoalRealizationViewpoint'],
-  ['Requirements Realization', 'RequirementsRealizationViewpoint'],
-  ['Motivation', 'MotivationViewpoint'],
-  ['Strategy', 'StrategyViewpoint'],
-  ['Capability Map', 'CapabilityMapViewpoint'],
-  ['Value Stream', 'ValueStreamViewpoint'],
-  ['Outcome Realization', 'OutcomeRealizationViewpoint'],
-  ['Resource Map', 'ResourceMapViewpoint'],
-  ['Project', 'ProjectViewpoint'],
-  ['Migration', 'MigrationViewpoint'],
-  ['Implementation and Migration', 'ImplementationAndMigrationViewpoint'],
-];
-
-/** A viewpoint name as the converter keys it: its letters and digits in lower case, without a closing `viewpoint`. */
-const viewpointKey = (name: string) =>
-  name
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '')
-    .replace(/viewpoint$/, '');
 
 /**
  * The ArchiMate 3.2 viewpoint an exchange file's `viewpoint` names, as the converter resolves it: by its letters and
  * digits, in any case, *Viewpoint* after them or not (`Application Cooperation` is
  * `archimate3/viewpoints#ApplicationCooperationViewpoint`); `undefined` for a name ArchiMate 3.2 has no viewpoint of
- * (ArchiMate 2.1's *Introductory*).
+ * (ArchiMate 2.1's *Introductory*). The 3.x format's case of `viewpointIriOf` (`exchange-versions.ts`).
  */
 export function exchangeViewpointIri(name: string): string | undefined {
-  const key = viewpointKey(name);
-  const found = key ? EXCHANGE_VIEWPOINTS.find(([n]) => viewpointKey(n) === key) : undefined;
-  return found ? ARCHIMATE3_VIEWPOINTS_NS + found[1] : undefined;
+  return viewpointIriOf(ARCHIMATE3_EXCHANGE, name);
 }
 
 /** The format's name of an ArchiMate 3.2 viewpoint ({@link exchangeViewpointIri} reversed); `undefined` for any other. */
 export function exchangeViewpointName(viewpointIri: string): string | undefined {
-  if (!viewpointIri.startsWith(ARCHIMATE3_VIEWPOINTS_NS)) return undefined;
-  const local = viewpointIri.slice(ARCHIMATE3_VIEWPOINTS_NS.length);
-  return EXCHANGE_VIEWPOINTS.find(([, l]) => l === local)?.[0];
+  return viewpointNameOf(ARCHIMATE3_EXCHANGE, viewpointIri);
 }
 
 /** Dependencies of {@link applyExchangeModel}: the editor's own managers. */
@@ -615,9 +810,14 @@ export interface ApplyExchangeDeps {
   modelIri: string;
   /** Whether the loaded ontology defines a class; unknown types are reported. */
   knownClass?: (iri: string) => boolean;
-  /** Resolve an exchange viewpoint name (`Layered`) to a viewpoint IRI; {@link exchangeViewpointIri} when absent. */
+  /**
+   * The version of the format the model is read as (`exchange-versions.ts`): its types, viewpoints and additions. The
+   * file's own when absent (`ExchangeModel.version`), else 3.x.
+   */
+  version?: ExchangeVersion;
+  /** Resolve an exchange viewpoint name (`Layered`) to a viewpoint IRI; the version's (`viewpointIriOf`) when absent. */
   viewpointFor?: (name: string) => string | undefined;
-  /** Namespace of the ArchiMate vocabulary the exchange types map into. */
+  /** Namespace of the ArchiMate vocabulary the exchange types map into; the version's ontology when absent. */
   namespace?: string;
   /**
    * The model's namespace, where the imported concepts are named
@@ -641,6 +841,8 @@ export interface ImportReport {
   figureCount: number;
   /** The folders written: one for two of the file's that the converter names alike. */
   folderCount: number;
+  /** What was made of the file's profiles (the ArchiMate 4 draft's), and what was not (AX4-12). */
+  profiles: ProfileImportReport;
 }
 
 /** An exchange identifier as one path segment, encoded as the converters encode it (`pathSegment`). */
@@ -658,7 +860,8 @@ const SHAPE_PART = /^(.*)-(?:(?:style|label-expression)(?:-[0-9a-f]{8})?|label|p
  * in the store before; this adds the concepts and views.
  */
 export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps): ImportReport {
-  const ns = deps.namespace ?? ARCHIMATE_NS;
+  const version = deps.version ?? (model.version === ARCHIMATE4_EXCHANGE.id ? ARCHIMATE4_EXCHANGE : ARCHIMATE3_EXCHANGE);
+  const ns = deps.namespace ?? version.ontology;
   const known = deps.knownClass ?? (() => true);
   const report: ImportReport = {
     elementCount: 0,
@@ -670,6 +873,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     skippedNodes: 0,
     figureCount: 0,
     folderCount: 0,
+    profiles: NO_PROFILES_WRITTEN.report,
   };
   const unrecognized = new Set<string>();
   const iriOf = new Map<string, string>();
@@ -690,9 +894,15 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     DataFactory.literal(value, lang ?? model.lang ?? 'en') as unknown as Term;
 
   // Each property a custom property, as the ArchiMate converter writes it: its pair named by what it says, so a
-  // property imported and the same one converted are one resource; two of one name are two values (Req 13.7).
+  // property imported and the same one converted are one resource; two of one name are two values (Req 13.7). A
+  // property of a profile's attribute, in the ArchiMate 4 draft, is a value of that attribute where it takes it (AX4-12).
   const writeProperties = (iri: string, properties: readonly ExchangeProperty[]) => {
-    for (const prop of properties) deps.store.addQuads(customPropertyQuads(deps.store, iri, prop.name, prop.value, prop.propertyId));
+    for (const prop of properties) {
+      const value = profiles.valueOf(prop);
+      deps.store.addQuads(
+        value ? [triple(nn(iri), nn(value.predicate), value.object)] : customPropertyQuads(deps.store, iri, prop.name, prop.value, prop.propertyId),
+      );
+    }
   };
   /**
    * `iri`'s values of `predicate` made the file's texts, each in its own language — the managers write a name in
@@ -724,22 +934,68 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     writeNamesAndDocumentation(iri, concept);
     writeProperties(iri, concept.properties);
   };
+  /**
+   * What the file says of a relationship beyond its type, on it as the ontology's properties say it, each as written:
+   * an influence's strength (`influenceStrength`: 3.x's `am:`, AX-21, as the converter writes it; the draft's `am4:`,
+   * AX4-6) and, from the ArchiMate 4 draft, how many at each end (`am4:sourceMultiplicity`, `am4:targetMultiplicity`,
+   * AX4-5).
+   */
+  const writeRelationshipAdditions = (iri: string, rel: ExchangeRelationship) => {
+    const said: Array<[string, string | undefined]> = [
+      ['sourceMultiplicity', rel.sourceMultiplicity],
+      ['targetMultiplicity', rel.targetMultiplicity],
+      ['influenceStrength', rel.modifier],
+    ];
+    deps.store.addQuads(
+      said.flatMap(([local, value]) => (value ? [triple(nn(iri), nn(ns + local), DataFactory.literal(value) as unknown as Term)] : [])),
+    );
+  };
+
+  // The ArchiMate 4 draft's profiles (AX4-12), before the concepts: a concept is made of its specialization's class.
+  // A type a profile names is an element type, else a relationship type, spelled either way a relationship's is.
+  const classOfType = (type: string): string | undefined => {
+    const cls = version.elementTypes.includes(type) ? exchangeTypeIri(type, ns, version) : ns + type.replace(/(.)Relationship$/, '$1');
+    return known(cls) ? cls : undefined;
+  };
+  const assigned: AssignedConcept[] = [];
+  if (version.additions) {
+    for (const el of model.elements) {
+      const cls = classOfType(el.type);
+      if (el.profiles?.length && cls) assigned.push({ concept: el, type: cls, cls });
+    }
+    for (const rel of model.relationships) {
+      const type = classOfType(rel.type);
+      if (rel.profiles?.length && type) assigned.push({ concept: rel, type, cls: exchangeRelationshipTypeIri(rel, ns, known) });
+    }
+  }
+  // A file that assigns profiles and defines none has each assignment counted.
+  const defined = version.additions && Boolean(model.profileDefinitions?.length || model.typeDefinitions?.length || assigned.length);
+  const profiles = defined
+    ? writeExchangeProfiles(model, assigned, { store: deps.store, modelIri: deps.modelIri, classOfType, language: model.lang ?? 'en' })
+    : NO_PROFILES_WRITTEN;
+  report.profiles = profiles.report;
+  for (const type of profiles.unknownTypes) unrecognized.add(type);
+  /** A concept's classes besides the one it was made of: typed with each. */
+  const alsoOf = (iri: string, classes: readonly string[]) => deps.store.addQuads(classes.map((cls) => triple(nn(iri), nn(RDF_TYPE), nn(cls))));
 
   // The model's own names, documentation and properties (AX-13), on the model the caller made.
   writeNamesAndDocumentation(deps.modelIri, model);
   writeProperties(deps.modelIri, model.properties ?? []);
 
   for (const el of model.elements) {
-    const typeIri = exchangeTypeIri(el.type, ns);
+    const typeIri = exchangeTypeIri(el.type, ns, version);
     if (!el.type || !known(typeIri)) {
       if (el.type) unrecognized.add(el.type);
       continue;
     }
-    const iri = deps.elements.createElement(typeIri, deps.modelIri, {
+    // Of its specializations' classes in place of its type's, and of its other profiles' beside them (AX4-12).
+    const own = profiles.specializationsOf(el);
+    const iri = deps.elements.createElement(own[0] ?? typeIri, deps.modelIri, {
       iri: `${base}element/${safeId(el.id)}`,
       label: el.name ?? el.type,
       ...(el.lang ?? model.lang ? { language: el.lang ?? model.lang } : {}),
     }).value;
+    alsoOf(iri, [...own.slice(1), ...profiles.othersOf(el)]);
     iriOf.set(el.id, iri);
     writeExtras(iri, el);
     report.elementCount += 1;
@@ -765,18 +1021,23 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         continue;
       }
       const iri = `${base}relationship/${safeId(rel.id)}`;
+      // Of its specializations' classes in place of its own — each names its type's plain predicate — and of its
+      // other profiles' beside them, as an element is (AX4-12).
+      const own = profiles.specializationsOf(rel);
       if (deps.relationships.createQualifiedRelationship) {
         deps.relationships.createQualifiedRelationship({
-          typeIri,
+          typeIri: own[0] ?? typeIri,
           sourceIri: source,
           targetIri: target,
           modelIri: deps.modelIri,
           iri,
           ...(rel.name ? { label: rel.name } : {}),
         });
+        alsoOf(iri, [...own.slice(1), ...profiles.othersOf(rel)]);
       }
       iriOf.set(rel.id, iri);
       writeExtras(iri, rel);
+      writeRelationshipAdditions(iri, rel);
       report.relationshipCount += 1;
       pending.splice(i, 1);
       progressed = true;
@@ -787,7 +1048,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   const viewIds = new Set(model.views.map((view) => view.id));
   /** The views written, by IRI: what a folder may list. */
   const writtenViews: string[] = [];
-  const viewpointFor = deps.viewpointFor ?? exchangeViewpointIri;
+  const viewpointFor = deps.viewpointFor ?? ((name: string) => viewpointIriOf(version, name));
   for (const view of model.views) {
     const viewIri = deps.views.createView('Diagram', view.viewpoint ? viewpointFor(view.viewpoint) : undefined, {
       iri: `${base}view/${safeId(view.id)}`,
@@ -833,8 +1094,9 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       const nodeIri = shapeIri(viewIri, 'node', node.id, nodeIds);
       const placed = deps.views.addElementToView(viewIri, elementIri, bounds, { another: true, ...(nodeIri ? { iri: nodeIri } : {}) });
       nodeElement.set(node.id, placed);
-      // Looking as it did in the tool that wrote the file.
-      if (node.style) deps.views.setAppearance?.(viewIri, placed, node.style);
+      // Looking as it did in the tool that wrote the file: drawn as its icon where the ArchiMate 4 draft says so (AX4-7).
+      const look = node.notation === 'icon' ? { ...node.style, renderingMode: 'IconCentric' as const } : node.style;
+      if (look) deps.views.setAppearance?.(viewIri, placed, look);
       nodeRect.set(node.id, node);
       report.nodeCount += 1;
     }
@@ -876,6 +1138,17 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       });
     }
 
+    /** The ends a connection's file gives, its attachments (AX-22, AX4-10). */
+    const givenEnds = (conn: ExchangeConnection) => ({
+      ...(conn.sourceAttachment ? { start: conn.sourceAttachment } : {}),
+      ...(conn.targetAttachment ? { end: conn.targetAttachment } : {}),
+    });
+    /** A line's name where the file moved it to (the ArchiMate 4 draft's `labelPosition`, AX4-9). */
+    const placeName = (line: string, conn: ExchangeConnection) => {
+      const at = conn.labelPosition;
+      if (at) deps.views.setLinkLabel?.(viewIri, line, { x: at.x, y: at.y, width: at.w, height: at.h });
+    };
+
     // A connection may end on another connection — a relationship whose source
     // or target is a relationship — and is drawn once that one is: in passes.
     // An end on a connection has no rectangle to clip to, so the route stops at
@@ -891,13 +1164,14 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
           const sourceNodeIri = nodeElement.get(conn.source);
           const targetNodeIri = nodeElement.get(conn.target);
           if (!sourceNodeIri || !targetNodeIri || !byId.has(conn.source) || !byId.has(conn.target) || !deps.views.addConnector) return false;
-          const route = routeWithEnds(box(conn.source), box(conn.target), conn.bendpoints);
+          const route = routeWithEnds(box(conn.source), box(conn.target), conn.bendpoints, givenEnds(conn));
           const line = deps.views.addConnector(viewIri, { sourceNodeIri, targetNodeIri }, route, shapeIri(viewIri, 'link', conn.id, linkIds));
           if (line) {
             report.connectionCount += 1;
             if (conn.style) deps.views.setAppearance?.(viewIri, line, conn.style);
             // What it says (AX-13).
             if (conn.label) deps.views.setConnectorText?.(viewIri, line, conn.label);
+            placeName(line, conn);
           }
           return false;
         }
@@ -907,9 +1181,9 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         const srcReady = src || drawnConnections.has(conn.source);
         const tgtReady = tgt || drawnConnections.has(conn.target);
         if (!relIri || !srcReady || !tgtReady) return true;
-        // Its ends where the tool that wrote the file drew them (AX-1–AX-5): an end on a connection has no box,
-        // and is docked on that line when drawn.
-        const route = routeWithEnds(src ? box(conn.source) : undefined, tgt ? box(conn.target) : undefined, conn.bendpoints);
+        // Its ends where the tool that wrote the file drew them (AX-1–AX-5) — where the file says, there (AX4-10): an
+        // end on a connection has no box, and is docked on that line when drawn.
+        const route = routeWithEnds(src ? box(conn.source) : undefined, tgt ? box(conn.target) : undefined, conn.bendpoints, givenEnds(conn));
         // Between the placements the connection joins.
         const ends = {
           ...(nodeElement.get(conn.source) ? { sourceNodeIri: nodeElement.get(conn.source) } : {}),
@@ -922,6 +1196,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         });
         if (line) {
           if (conn.style) deps.views.setAppearance?.(viewIri, line, conn.style);
+          placeName(line, conn);
           report.connectionCount += 1;
           drawnConnections.add(conn.id);
           drawnRelationships.add(relIri);

@@ -15,6 +15,6 @@
     "./package.json": "./package.json"
   },
   "peerDependencies": {
-    "@linked.archi/kernel": "0.1.8"
+    "@linked.archi/kernel": "0.1.10"
   }
 }

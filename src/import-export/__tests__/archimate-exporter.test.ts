@@ -460,7 +460,19 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
     expect(back.elements.map((e) => e.id)).toEqual(['actor']);
     expect(back.relationships).toEqual([]);
     expect(back.views.map((v) => [v.id, v.viewpoint, v.nodes.map((n) => n.id), v.connections.length])).toEqual([['main', undefined, ['n-actor'], 0]]);
-    expect(report.leftOut).toEqual({ elements: 1, relationships: 1, relationshipEnds: 1, placements: 1, lines: 1, shapes: 1, views: 2, viewpoints: 1 });
+    expect(report.leftOut).toEqual({
+      elements: 1,
+      relationships: 1,
+      specializedElements: 0,
+      specializedRelationships: 0,
+      relationshipEnds: 1,
+      placements: 1,
+      lines: 1,
+      shapes: 1,
+      views: 2,
+      viewpoints: 1,
+      multiplicities: 0,
+    });
     expect(exportMessage(report, 'shop.xml')).toBe(
       'Exported 1 element, 0 relationships and 1 view to shop.xml. Left out: 1 element and 1 relationship of types the exchange format ' +
         'does not have; 1 relationship to what was left out; 1 placement and 1 line of what was left out; 1 shape, which the format ' +
@@ -470,11 +482,110 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
 
   it('is said by counts alone when nothing is left out', () => {
     const report = { elementCount: 120, relationshipCount: 340, viewCount: 12, nodeCount: 0, connectionCount: 0, folderCount: 0 };
-    const none = { elements: 0, relationships: 0, relationshipEnds: 0, placements: 0, lines: 0, shapes: 0, views: 0, viewpoints: 0 };
+    const none = {
+      elements: 0,
+      relationships: 0,
+      specializedElements: 0,
+      specializedRelationships: 0,
+      relationshipEnds: 0,
+      placements: 0,
+      lines: 0,
+      shapes: 0,
+      views: 0,
+      viewpoints: 0,
+      multiplicities: 0,
+    };
     expect(exportMessage({ ...report, leftOut: none }, 'shop.xml')).toBe('Exported 120 elements, 340 relationships and 12 views to shop.xml.');
     expect(exportMessage({ ...report, leftOut: { ...none, elements: 3 } }, 'shop.xml')).toBe(
       'Exported 120 elements, 340 relationships and 12 views to shop.xml. Left out: 3 elements of types the exchange format does not have.',
     );
+    expect(exportMessage({ ...report, leftOut: { ...none, specializedElements: 1 } }, 'shop.xml')).toBe(
+      'Exported 120 elements, 340 relationships and 12 views to shop.xml. Left out: the specialization of 1 element, written as its ArchiMate type.',
+    );
+    expect(exportMessage({ ...report, leftOut: { ...none, specializedRelationships: 2 } }, 'shop.xml')).toBe(
+      'Exported 120 elements, 340 relationships and 12 views to shop.xml. Left out: the specializations of 2 relationships, written as their ' +
+        'ArchiMate types.',
+    );
+  });
+});
+
+describe('a concept of a class under one of the format’s types (gap X1)', () => {
+  const EX = 'https://example.org/la/custom/';
+  const SUBCLASS_OF = NAMESPACES.rdfs + 'subClassOf';
+  const RDF_TYPE = NAMESPACES.rdf + 'type';
+  const statement = (s: string, p: string, o: string, graph?: string) =>
+    DataFactory.quad(nn(s), nn(p), nn(o), graph ? nn(graph) : DEFAULT_GRAPH) as unknown as Quad;
+
+  it('is written as the type nearest above its class, its placements and lines with it, its specialization left out and counted', () => {
+    // The model's own specializations, in the model's graph: one under another, one under a type that is under another
+    // (Contract, under Business Object), one under a kind of access.
+    store.addQuads([
+      statement(`${EX}Microservice`, SUBCLASS_OF, `${AM3}ApplicationComponent`),
+      statement(`${EX}EdgeService`, SUBCLASS_OF, `${EX}Microservice`),
+      statement(`${EX}Agreement`, SUBCLASS_OF, `${AM3}Contract`),
+      statement(`${EX}DataFlow`, SUBCLASS_OF, `${AM3}Flow`),
+      statement(`${EX}AuditRead`, SUBCLASS_OF, `${AM3}ReadAccess`),
+    ]);
+    const { elements, relationships, views } = managers();
+    const orders = elements.createElement(`${EX}Microservice`, MODEL, { iri: `${NS}element/orders`, label: 'Orders' }).value;
+    // Of its specialization and of the type, as a tool writing both types has it.
+    const payments = elements.createElement(`${EX}Microservice`, MODEL, { iri: `${NS}element/payments`, label: 'Payments' }).value;
+    store.addQuads([statement(payments, RDF_TYPE, `${AM3}ApplicationComponent`)]);
+    elements.createElement(`${EX}EdgeService`, MODEL, { iri: `${NS}element/gateway`, label: 'Gateway' });
+    elements.createElement(`${EX}Agreement`, MODEL, { iri: `${NS}element/terms`, label: 'Terms' });
+    const order = elements.createElement(`${AM3}DataObject`, MODEL, { iri: `${NS}element/order`, label: 'Order' }).value;
+    const flow = relationships.createQualifiedRelationship!({ typeIri: `${EX}DataFlow`, sourceIri: orders, targetIri: payments, modelIri: MODEL, iri: `${NS}relationship/flow` }).iri;
+    relationships.createQualifiedRelationship!({ typeIri: `${EX}AuditRead`, sourceIri: orders, targetIri: order, modelIri: MODEL, iri: `${NS}relationship/read` });
+    const view = views.createView('Diagram', undefined, { iri: `${NS}view/v`, label: 'V', modelIri: MODEL }).value;
+    views.addElementToView(view, orders, { x: 0, y: 0, width: 120, height: 55 }, { iri: `${view}#node-n-orders` });
+    views.addElementToView(view, payments, { x: 300, y: 0, width: 120, height: 55 }, { iri: `${view}#node-n-payments` });
+    views.addRelationshipToView(view, flow, undefined, {}, { iri: `${view}#link-l-flow` });
+
+    const { back, report } = exported();
+    expect(back.elements.map((e) => [e.id, e.type])).toEqual([
+      ['terms', 'Contract'],
+      ['gateway', 'ApplicationComponent'],
+      ['orders', 'ApplicationComponent'],
+      ['payments', 'ApplicationComponent'],
+      ['order', 'DataObject'],
+    ]);
+    expect(back.relationships.map((r) => [r.id, r.type, r.accessType, r.source, r.target])).toEqual([
+      ['read', 'Access', 'Read', 'orders', 'order'],
+      ['flow', 'Flow', undefined, 'orders', 'payments'],
+    ]);
+    expect(back.views[0]!.nodes.map((n) => n.id)).toEqual(['n-orders', 'n-payments']);
+    expect(back.views[0]!.connections.map((c) => [c.id, c.relationshipRef])).toEqual([['l-flow', 'flow']]);
+    expect(report.leftOut).toMatchObject({ elements: 0, relationships: 0, specializedElements: 4, specializedRelationships: 2, placements: 0, lines: 0 });
+    expect(exportMessage(report, 'shop.xml')).toBe(
+      'Exported 5 elements, 2 relationships and 1 view to shop.xml. Left out: the specializations of 4 elements and 2 relationships, ' +
+        'written as their ArchiMate types.',
+    );
+  });
+
+  it('is so for a class of a metamodel the model conforms to, in its document’s graph', () => {
+    const document = `${EX}onto`;
+    const declared = [statement(`${EX}Microservice`, SUBCLASS_OF, `${AM3}ApplicationComponent`, document)];
+    store.addQuads(declared);
+    try {
+      managers().elements.createElement(`${EX}Microservice`, MODEL, { iri: `${NS}element/orders`, label: 'Orders' });
+      const { back, report } = exported();
+      expect(back.elements.map((e) => [e.id, e.type])).toEqual([['orders', 'ApplicationComponent']]);
+      expect([report.leftOut.elements, report.leftOut.specializedElements]).toEqual([0, 1]);
+    } finally {
+      store.removeQuads(declared);
+    }
+  });
+
+  it('is not counted where its relationship is left out for an end the format does not hold', () => {
+    store.addQuads([statement(`${EX}DataFlow`, SUBCLASS_OF, `${AM3}Flow`)]);
+    const { elements, relationships } = managers();
+    const a = elements.createElement(`${AM3}ApplicationComponent`, MODEL, { iri: `${NS}element/a`, label: 'A' }).value;
+    // Of a type no metamodel loaded has.
+    const b = elements.createElement(`${EX}Unknown`, MODEL, { iri: `${NS}element/b`, label: 'B' }).value;
+    relationships.createQualifiedRelationship!({ typeIri: `${EX}DataFlow`, sourceIri: a, targetIri: b, modelIri: MODEL, iri: `${NS}relationship/flow` });
+    const { back, report } = exported();
+    expect(back.relationships).toEqual([]);
+    expect(report.leftOut).toMatchObject({ elements: 1, relationshipEnds: 1, specializedRelationships: 0 });
   });
 });
 

@@ -4,6 +4,10 @@
  * a catalog lists, and a matrix indexes, the elements the view presents.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { DataFactory } from 'n3';
+import type { Quad } from '@rdfjs/types';
+import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
@@ -14,7 +18,7 @@ import { addableTypes, elementsOfType, viewMembers } from '../view-members.js';
 import '../catalog-view.js';
 import '../matrix-view.js';
 import type { CatalogView } from '../catalog-view.js';
-import type { MatrixView } from '../matrix-view.js';
+import { buildMatrixData, type MatrixView } from '../matrix-view.js';
 
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
 const MODEL = 'https://example.org/model/m';
@@ -138,5 +142,88 @@ describe('matrix-view on a matrix view', () => {
     expect(columns).toEqual(['Order Handling']);
     const filled = [...view.shadowRoot!.querySelectorAll('td.has-relationship')].map((td) => td.textContent!.trim());
     expect(filled).toHaveLength(1);
+  });
+});
+
+describe('members typed with a class beside their type (Req 2.28)', () => {
+  const { namedNode, quad } = DataFactory;
+  const K = 'https://example.org/depot/kinds#';
+  const INSPECTED = K + 'Inspected';
+  const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+  const SUBCLASS_OF = 'http://www.w3.org/2000/01/rdf-schema#subClassOf';
+  const beside = (q: Quad) => q.predicate.value === RDF_TYPE && q.object.value === INSPECTED;
+  /** The model's quads with the class beside before each concept's own type: a store's order is its own. */
+  const quads = (): Quad[] => {
+    const all = store.getQuads();
+    return [...all.filter(beside), ...all.filter((q) => !beside(q))];
+  };
+  const ordered = () => ({ getQuads: quads }) as unknown as RdfStore;
+
+  beforeEach(() => {
+    const assignment = store.getQuads(null, namedNode('https://meta.linked.archi/core#source'), namedNode(actorA))[0]!.subject.value;
+    // A class of the model's own, under more classes than any of their types, on every element and on the assignment.
+    store.addQuads([
+      ...['Checked', 'Dated', 'Signed', 'Filed', 'Stamped', 'Listed', 'Kept'].map((c) => quad(namedNode(INSPECTED), namedNode(SUBCLASS_OF), namedNode(K + c))),
+      ...[actorA, actorB, process1, assignment].map((iri) => quad(namedNode(iri), namedNode(RDF_TYPE), namedNode(INSPECTED))),
+    ] as unknown as Quad[]);
+  });
+
+  it('are of their type: listed, counted and added by it, the class beside offered as no type', () => {
+    const catalog = views.createView('Catalog', undefined, { modelIri: MODEL }).value;
+    views.addMember(catalog, actorA);
+    const above = typeClosure(store);
+    expect(viewMembers(quads(), catalog, above).map((m) => [m.label, m.typeIri])).toEqual([['Sales', AM4 + 'BusinessActor']]);
+    expect(addableTypes(quads(), catalog, above).sort((a, b) => a.typeIri.localeCompare(b.typeIri))).toEqual([
+      { typeIri: AM4 + 'BusinessActor', count: 2, inView: 1 },
+      { typeIri: AM4 + 'Process', count: 1, inView: 0 },
+    ]);
+    expect(elementsOfType(quads(), AM4 + 'BusinessActor', above).sort()).toEqual([actorA, actorB].sort());
+    expect(elementsOfType(quads(), INSPECTED, above)).toEqual([]);
+  });
+
+  it('a relationship between two of them is of its class in the matrix', () => {
+    const data = buildMatrixData(quads(), AM4 + 'BusinessActor', AM4 + 'Process', undefined, typeClosure(store));
+    expect([...data.cells.values()].filter((c) => c.relationshipType).map((c) => [c.rowIri, c.colIri, c.relationshipType])).toEqual([
+      [actorA, process1, AM4 + 'Assignment'],
+    ]);
+  });
+
+  it('the catalog groups them by their type, and offers their types to add from', async () => {
+    const catalog = views.createView('Catalog', undefined, { modelIri: MODEL }).value;
+    views.addMember(catalog, process1);
+    const view = document.createElement('catalog-view');
+    view.rdfStore = ordered();
+    view.viewManager = views;
+    view.typeLabelOf = label;
+    view.classesAbove = typeClosure(store);
+    view.viewIri = catalog;
+    document.body.appendChild(view);
+    await view.updateComplete;
+    expect([...view.shadowRoot!.querySelectorAll('.type-header')].map((h) => h.textContent!.trim())).toEqual(['Process (1)']);
+    const select = view.shadowRoot!.querySelector<HTMLSelectElement>('.view-add select')!;
+    expect([...select.options].map((o) => o.textContent!.trim())).toEqual(['elements of a type…', 'BusinessActor (2)']);
+    select.value = AM4 + 'BusinessActor';
+    select.dispatchEvent(new Event('change'));
+    await view.updateComplete;
+    expect(views.getMembers(catalog).sort()).toEqual([actorA, actorB, process1].sort());
+  });
+
+  it('the matrix has their types as its axes, and the assignment in its cell', async () => {
+    const matrix = views.createView('Matrix', undefined, { modelIri: MODEL }).value;
+    for (const e of [actorA, actorB, process1]) views.addMember(matrix, e);
+    const view = document.createElement('matrix-view') as MatrixView;
+    view.rdfStore = ordered();
+    view.viewManager = views;
+    view.typeLabelOf = label;
+    view.classesAbove = typeClosure(store);
+    view.viewIri = matrix;
+    document.body.appendChild(view);
+    await view.updateComplete;
+    expect([...view.shadowRoot!.querySelectorAll('th.row-header')].map((th) => th.textContent!.trim())).toEqual(['Billing', 'Sales']);
+    expect([...view.shadowRoot!.querySelectorAll('th.col-header')].map((th) => th.textContent!.trim())).toEqual(['Order Handling']);
+    const filled = [...view.shadowRoot!.querySelectorAll<HTMLElement>('td.has-relationship')];
+    expect(filled.map((td) => td.title || td.textContent!.trim())).toHaveLength(1);
+    expect(filled[0]!.outerHTML).toContain('Assignment');
+    expect(filled[0]!.outerHTML).not.toContain('Inspected');
   });
 });
