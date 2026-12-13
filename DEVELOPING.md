@@ -602,6 +602,12 @@ those. Two variants:
 The kernel’s own tests run in the kernel repository; the 14 app-dependent integrations stay in
 `src/__tests__/kernel/`. `kernel-package.test.ts` checks runtime dependency identity and build asset sources.
 
+An exported ArchiMate exchange file is checked against the format's published schemas — [the 3.1
+ones](https://www.opengroup.org/xsd/archimate/3.1/), with the [`xml.xsd`](https://www.w3.org/2001/xml.xsd) they
+import — copied unchanged into `src/__tests__/fixtures/xsd/`, with `xmllint-wasm`, libxml2 compiled to
+WebAssembly: no network and no `xmllint` installed. `exchange-schema.test.ts` pins the schemas' digests, and lists
+what an export holds that they do not declare.
+
 The suite includes benchmark tests (`*-bench.test.ts`, `bench-*.test.ts`), which time the machine they
 run on. `npm test` runs them last and on their own — Vitest's *timing* project, after the *unit* project's
 files, which run side by side — so they time the code and not the other tests; CI leaves them out with

@@ -372,9 +372,9 @@ based on and the label, and looks as an Application Component does in each prese
 A model's file may declare types of its own beside its concepts, for what only that model uses: a kind
 of one of the language's types, such as a microservice, a kind of Application Component; a class an
 element or a relationship is of beside its type; properties for either, with a SHACL shape for their
-values; a description of how a kind is drawn. la-gram reads them as it reads a loaded metamodel's. With
-[*ArchiMate 4 exchange (draft)*](settings.md#modules-tab) on, an exchange file's profiles are
-[imported](files.md#import-archimate-exchange) as such types.
+values; a description of how a kind is drawn. la-gram reads them as it reads a loaded metamodel's. An
+ArchiMate exchange file's profiles are [imported](files.md#import-archimate-exchange) as such types, and
+[exported](files.md#export-archimate-exchange) as profiles again.
 
 | The model declares | la-gram |
 |---|---|

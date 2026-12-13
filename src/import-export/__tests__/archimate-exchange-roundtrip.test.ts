@@ -19,8 +19,10 @@ import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-man
 import { addCustomProperty } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { applyFolderChange, folderEntryIri, moveToFolder, newFolder } from '@linked.archi/kernel/model-manager/folders.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
-import { applyExchangeModel, ARCHIMATE_NS, parseArchiMateExchange, type ExchangeModel } from '../archimate-importer.js';
+import { applyExchangeModel, ARCHIMATE_NS, parseArchiMateExchange, type ExchangeFolder, type ExchangeModel } from '../archimate-importer.js';
 import { readExchangeModel, writeArchiMateExchange } from '../archimate-exporter.js';
+import { schemaErrors } from './exchange-schema.js';
+import { contentDifference } from './exchange-content.js';
 
 const nn = (v: string) => DataFactory.namedNode(v) as unknown as NamedNode;
 const AM3 = ARCHIMATE_NS;
@@ -79,13 +81,102 @@ function difference(first: readonly string[], second: readonly string[]): { only
 
 describe('a file imported, exported and imported again (AX-18)', () => {
   it.each([
-    ['archimate-roundtrip.xml', 503],
-    ['converters/archimate-line-ends.xml', 304],
-    ['converters/archimate-payment-platform.xml', 232],
+    ['archimate-roundtrip.xml', 554],
+    ['converters/archimate-line-ends.xml', 340],
+    ['converters/archimate-payment-platform.xml', 278],
+    ['converters/archimate-texts.xml', 204],
   ])('%s holds the same triples as after the first import', (path, count) => {
     const { first, second } = readBack(fixture(path), 'https://example.org/la/model/roundtrip/');
     expect(first).toHaveLength(count);
     expect(second).toEqual(first);
+  });
+
+  it('writes a node and a line back under the identifier the file gave it, where its IRI cannot hold it (AX-29)', () => {
+    // `n1-style` beside `n1` would name that node's style, and `c1-label` beside `c1` that line's label, so the
+    // import names each by a UUID: what the file called it is in the identifier it keeps, and nowhere else.
+    const ns = 'https://example.org/la/model/shapes/';
+    importXml(
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-shapes">
+        <name xml:lang="en">Shapes</name>
+        <elements>
+          <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">Front desk</name></element>
+          <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Mechanic</name></element>
+        </elements>
+        <relationships>
+          <relationship identifier="r" xsi:type="Assignment" source="a" target="b"/>
+          <relationship identifier="s" xsi:type="Association" source="b" target="a"/>
+        </relationships>
+        <views><diagrams>
+          <view identifier="v" xsi:type="Diagram"><name xml:lang="en">Office</name>
+            <node identifier="n1" elementRef="a" xsi:type="Element" x="20" y="40" w="120" h="55"/>
+            <node identifier="n1-style" elementRef="b" xsi:type="Element" x="220" y="40" w="120" h="55"/>
+            <connection identifier="c1" relationshipRef="r" xsi:type="Relationship" source="n1" target="n1-style"/>
+            <connection identifier="c1-label" relationshipRef="s" xsi:type="Relationship" source="n1-style" target="n1"/>
+          </view>
+        </diagrams></views>
+      </model>`,
+      ns,
+    );
+    const shapes = store.getQuads(null, nn(NAMESPACES['arch-vis'] + 'view'), nn(`${ns}view/v`), DEFAULT_GRAPH).map((q) => q.subject.value);
+    expect(shapes.filter((iri) => iri === `${ns}view/v#node-n1` || iri === `${ns}view/v#link-c1`).sort()).toEqual([`${ns}view/v#link-c1`, `${ns}view/v#node-n1`]);
+    expect(shapes.filter((iri) => iri.includes('n1-style') || iri.includes('c1-label'))).toEqual([]);
+    const view = exportModel(ns).model.views[0]!;
+    expect(view.nodes.map((n) => n.id)).toEqual(['n1', 'n1-style']);
+    expect(view.connections.map((c) => [c.id, c.source, c.target])).toEqual([
+      ['c1', 'n1', 'n1-style'],
+      ['c1-label', 'n1-style', 'n1'],
+    ]);
+  });
+
+  it('takes an identifier away with what it identifies: a line, a node, an element with its relationship, a view (AX-29)', () => {
+    const ns = 'https://example.org/la/model/removal/';
+    importXml(
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-removal">
+        <name xml:lang="en">Removal</name>
+        <elements>
+          <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">Front desk</name></element>
+          <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Mechanic</name></element>
+          <element identifier="c" xsi:type="BusinessRole"><name xml:lang="en">Cashier</name></element>
+        </elements>
+        <relationships>
+          <relationship identifier="r" xsi:type="Assignment" source="a" target="b"/>
+          <relationship identifier="s" xsi:type="Assignment" source="a" target="c"/>
+        </relationships>
+        <views><diagrams>
+          <view identifier="v" xsi:type="Diagram"><name xml:lang="en">Office</name>
+            <node identifier="n-a" elementRef="a" xsi:type="Element" x="20" y="40" w="120" h="55"/>
+            <node identifier="n-b" elementRef="b" xsi:type="Element" x="220" y="40" w="120" h="55"/>
+            <node identifier="n-c" elementRef="c" xsi:type="Element" x="220" y="140" w="120" h="55"/>
+            <connection identifier="c-r" relationshipRef="r" xsi:type="Relationship" source="n-a" target="n-b"/>
+            <connection identifier="c-s" relationshipRef="s" xsi:type="Relationship" source="n-a" target="n-c"/>
+          </view>
+        </diagrams></views>
+      </model>`,
+      ns,
+    );
+    const identified = () =>
+      store
+        .getQuads(null, nn(NAMESPACES.dcterms + 'identifier'), null, DEFAULT_GRAPH)
+        .map((q) => q.subject.value.slice(ns.length))
+        .sort();
+    const all = ['element/a', 'element/b', 'element/c', 'model', 'relationship/r', 'relationship/s', 'view/v', 'view/v#link-c-r', 'view/v#link-c-s', 'view/v#node-n-a', 'view/v#node-n-b', 'view/v#node-n-c'];
+    expect(identified()).toEqual(all);
+    const views = new OxigraphViewManager(store);
+    const without = (...gone: string[]) => all.filter((iri) => !gone.includes(iri));
+
+    // A line taken off the view; then a node, with the line that ended on it.
+    views.removeRelationshipFromView(`${ns}view/v`, `${ns}relationship/r`);
+    expect(identified()).toEqual(without('view/v#link-c-r'));
+    views.removeElementFromView(`${ns}view/v`, `${ns}element/c`);
+    expect(identified()).toEqual(without('view/v#link-c-r', 'view/v#node-n-c', 'view/v#link-c-s'));
+
+    // An element deleted, with its relationships and its node; then the view, with what is left in it.
+    new OxigraphElementManager(store).deleteElement(`${ns}element/a`);
+    expect(identified()).toEqual(['element/b', 'element/c', 'model', 'view/v', 'view/v#node-n-b']);
+    views.deleteView(`${ns}view/v`);
+    expect(identified()).toEqual(['element/b', 'element/c', 'model']);
   });
 
   it('archimate-folders.xml holds the same, but the places of what the file lists after something left out, and in two folders named alike', () => {
@@ -113,16 +204,21 @@ describe('a file imported, exported and imported again (AX-18)', () => {
     importXml(original, 'https://example.org/la/model/roundtrip/');
     const { xml } = exportModel('https://example.org/la/model/roundtrip/');
     // Compared as sets where order says nothing: the elements and relationships by identifier, the nodes and
-    // lines of each view by identifier, a concept's properties by what they say.
+    // lines of each view by identifier, a concept's properties by what they say. A folder's labels by their text: its
+    // name is written as plain text, as the converter writes it (AX-10). A property's value by its text, likewise
+    // (Req 13.7): the import says the language of each is not kept (AX-25).
+    const plain = (f: ExchangeFolder): ExchangeFolder => ({ ...f, labels: f.labels?.map((l) => ({ value: l.value })), folders: f.folders.map(plain) });
     const normal = (m: ExchangeModel) => {
       const byId = <T extends { id: string }>(list: readonly T[]) => [...list].sort((a, b) => a.id.localeCompare(b.id));
-      const props = <T extends { properties?: unknown[] }>(x: T) =>
-        x.properties ? { ...x, properties: [...x.properties].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) } : x;
+      const props = <T extends { properties?: Array<{ lang?: string }> }>(x: T) =>
+        x.properties
+          ? { ...x, properties: x.properties.map(({ lang: _lang, ...says }) => says).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))) }
+          : x;
       return {
         ...props(m),
         elements: byId(m.elements).map(props),
         relationships: byId(m.relationships).map(props),
-        folders: [...(m.folders ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+        folders: [...(m.folders ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map(plain),
         views: byId(m.views).map((v) => ({ ...props(v), nodes: byId(v.nodes), connections: byId(v.connections) })),
       };
     };
@@ -194,7 +290,7 @@ describe('a model exported and imported', () => {
   const ns = 'https://example.org/la/model/made/';
   const model = `${ns}model`;
 
-  it('made in la-gram: the same concepts, folders, views and look, its identifiers kept from one export to the next', () => {
+  it('made in la-gram: the same concepts, folders, views and look, its identifiers kept from one export to the next', async () => {
     const elements = new OxigraphElementManager(store);
     const relationships = new OxigraphRelationshipManager(store);
     const views = new OxigraphViewManager(store);
@@ -243,6 +339,9 @@ describe('a model exported and imported', () => {
     views.addElementToView(detail, app, { x: 0, y: 0, width: 120, height: 55 });
 
     const before = exportModel(ns);
+    // What la-gram writes of what it drew — minted identifiers, a group, a note, a line from it with its text, a
+    // reference to a view, nested and overlapping placements, looks — the published schemas declare (AX-26).
+    expect(await schemaErrors(before.xml)).toEqual([]);
     clearModel();
     importXml(before.xml, ns);
     const after = exportModel(ns);
@@ -278,7 +377,8 @@ describe('a model exported and imported', () => {
     ['converters/archimate-payment-platform.trig', 'payment-platform', [11, 10, 0, 3]],
     ['converters/archimate-folders.trig', 'folders', [8, 4, 2, 7]],
     ['converters/archimate-line-ends.trig', 'line-ends', [9, 7, 1, 0]],
-  ])('converted: %s, exported and imported, the same concepts, folders, views and look', (path, id, counts) => {
+    ['converters/archimate-texts.trig', 'texts', [3, 2, 1, 2]],
+  ])('converted: %s, exported and imported, the same concepts, folders, views and look', async (path, id, counts) => {
     const ns = `https://example.org/la/model/${id}/`;
     // Opened as la-gram opens a TriG file: its graphs' statements in the model (DD-15).
     const quads = new Parser({ format: 'application/trig' }).parse(fixture(path)) as unknown as Quad[];
@@ -286,10 +386,40 @@ describe('a model exported and imported', () => {
     const converted = exportModel(ns);
     const m = converted.model;
     expect([m.elements.length, m.relationships.length, m.views.length, (m.folders ?? []).length]).toEqual(counts);
+    expect(await schemaErrors(converted.xml)).toEqual([]);
     clearModel();
     importXml(converted.xml, ns);
     const imported = exportModel(ns);
     expect(imported.model).toEqual(converted.model);
     expect(imported.xml).toBe(converted.xml);
+  });
+
+  it('converted: archimate-texts.trig, exported, holds what its file holds, but for what neither the converter nor the import keeps (AX-23)', async () => {
+    const quads = new Parser({ format: 'application/trig' }).parse(fixture('converters/archimate-texts.trig')) as unknown as Quad[];
+    store.addQuads(quads.map((q) => DataFactory.quad(q.subject as never, q.predicate as never, q.object as never) as unknown as Quad));
+    const converted = exportModel('https://example.org/la/model/texts/');
+    const box = 'model > views > diagrams > view#id-v-office > node#id-n-box h="300" w="400" x="20"';
+    expect(contentDifference(fixture('converters/archimate-texts.xml'), converted.xml)).toEqual({
+      onlyInFile: [
+        // A name said a second time in one language: the first is kept.
+        'model > elements > element#id-desk > name @en = "Counter"',
+        'model > elements > element#id-mechanic > name @en = "Repairer"',
+        // A folder's label beyond its first, which the folder is named by. The folder is found by its identifier, which
+        // the converter and the import keep (AX-29).
+        'model > organizations > item#id-f-business > label @en = "Business"',
+        // The language of a property's value: a pair's value is text in no language.
+        'model > properties > property[id-owner](Front office) > value @en = "Front office"',
+        // A figure's and a line's labels beyond its first.
+        'model > views > diagrams > view#id-v-office > connection#id-c-note > label @en = "in season"',
+        'model > views > diagrams > view#id-v-office > node#id-n-box > label @nl = "Balie"',
+        // The Label that holds a node: a group, written as a Container (AX-27).
+        `${box} xsi:type="Label" y="20"`,
+        'model > views > diagrams > view#id-v-office > node#id-n-group > label @en = "Workshop"',
+        'model > views > diagrams > view#id-v-office > node#id-n-note > label @nl = "Alleen in het seizoen"',
+        // The model comes back under its file's identifier, `id-texts`, which the converter keeps as its `dcterms:identifier`.
+      ],
+      onlyInExport: ['model > properties > property[id-owner](Front office) > value @- = "Front office"', `${box} xsi:type="Container" y="20"`],
+    });
+    expect(await schemaErrors(converted.xml)).toEqual([]);
   });
 });

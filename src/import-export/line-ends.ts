@@ -93,6 +93,30 @@ export function lineEnds(source: Box | undefined, target: Box | undefined, bends
   return { start: endOnBounds(source, reference), end: endOnBounds(target, reference) };
 }
 
+/** How far off its node's bounds, or off the line it ends on, a route's first or last point is still that end, in units. */
+export const END_TOLERANCE = 3;
+
+/** Whether a route's first or last point is its end on a node: on or inside the node's bounds, within {@link END_TOLERANCE}. */
+export function endsOnBox(p: Point, box: Box): boolean {
+  return p.x >= box.x - END_TOLERANCE && p.x <= box.x + box.w + END_TOLERANCE && p.y >= box.y - END_TOLERANCE && p.y <= box.y + box.h + END_TOLERANCE;
+}
+
+/** Whether a route's first or last point is its end on another line: on that line's route, within {@link END_TOLERANCE}. */
+export function endsOnRoute(p: Point, route: readonly Point[]): boolean {
+  for (let i = 1; i < route.length; i += 1) {
+    if (distanceToSegment(p, route[i - 1]!, route[i]!) <= END_TOLERANCE) return true;
+  }
+  return false;
+}
+
+function distanceToSegment(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = dx * dx + dy * dy;
+  const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
 /**
  * A connection's route to store: its ends, where it has them, around its bends; `undefined` for none. An end the file
  * gives — the ArchiMate 4 draft's `sourceAttachment` and `targetAttachment` (AX4-10) — is that end, as given; another

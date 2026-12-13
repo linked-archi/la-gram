@@ -38,11 +38,23 @@ export interface ExchangeVersion {
   /** The element types the ontology spells differently: the format's name, the class's local name. */
   classOfType: Readonly<Record<string, string>>;
   /**
-   * Whether it holds what the ArchiMate 4 draft adds (AX4-5–AX4-10): a relationship's `sourceMultiplicity`,
-   * `targetMultiplicity` and an influence's `modifier`; an element node's `notation`; a style's `labelAlignment`; a
-   * connection's `labelPosition`, `sourceAttachment` and `targetAttachment`. Read and written for its files alone.
+   * Whether it holds what the ArchiMate 4 draft adds (AX4-5–AX4-10): a relationship's `sourceMultiplicity` and
+   * `targetMultiplicity`; an element node's `notation`; a style's `labelAlignment`; a connection's `labelPosition`.
+   * Read and written for its files alone. Profile, type and property definitions are every version's (AX-24).
    */
   additions: boolean;
+  /**
+   * How its files write a type definition (AX-24): the draft says its `kind`, identifies a field by `identifier` and
+   * lists the type definitions before the profile definitions; a 3.x file says no kind, names a field by `fieldRef`
+   * and lists the profile definitions first.
+   */
+  typeKinds: boolean;
+  /**
+   * The basic type a property definition's datatype is written back as, by the datatype's local name (AX-23): 3.x
+   * has one type for a number, the draft a whole number and a real one beside it. A datatype it has none for is
+   * `string`.
+   */
+  basicTypes: Readonly<Record<string, string>>;
   /** A test feature: imported and exported only with its module on (AX4-2). */
   experimental: boolean;
 }
@@ -133,6 +145,14 @@ const VIEWPOINTS4: ReadonlyArray<readonly [name: string, local: string]> = [
   ['Implementation and Migration', 'ImplementationAndMigrationViewpoint'],
 ];
 
+/** What every version writes a datatype back as. */
+const BASIC_TYPES: Readonly<Record<string, string>> = { string: 'string', boolean: 'boolean', date: 'date', time: 'time' };
+/** The datatypes of a whole number, by local name. */
+const WHOLE_NUMBERS = ['integer', 'long', 'int', 'short', 'byte', 'nonNegativeInteger', 'positiveInteger'];
+/** The datatypes of any other number. */
+const OTHER_NUMBERS = ['decimal', 'double', 'float'];
+const each = (datatypes: readonly string[], type: string) => Object.fromEntries(datatypes.map((datatype) => [datatype, type]));
+
 /** The 3.x format: ArchiMate 3.2. */
 export const ARCHIMATE3_EXCHANGE: ExchangeVersion = {
   id: 'archimate3',
@@ -160,6 +180,9 @@ export const ARCHIMATE3_EXCHANGE: ExchangeVersion = {
   ],
   classOfType: { AndJunction: 'Junction_And', OrJunction: 'Junction_Or' },
   additions: false,
+  typeKinds: false,
+  // 3.x's six types: a number is a `number`, whole or not, and an address is text.
+  basicTypes: { ...BASIC_TYPES, ...each([...WHOLE_NUMBERS, ...OTHER_NUMBERS], 'number') },
   experimental: false,
 };
 
@@ -189,6 +212,8 @@ export const ARCHIMATE4_EXCHANGE: ExchangeVersion = {
   // The ontology names its junctions as the draft does.
   classOfType: {},
   additions: true,
+  typeKinds: true,
+  basicTypes: { ...BASIC_TYPES, ...each(WHOLE_NUMBERS, 'integer'), ...each(OTHER_NUMBERS, 'real'), anyURI: 'url' },
   experimental: true,
 };
 
@@ -264,8 +289,7 @@ export interface ExchangeClass {
   cls: string;
   /**
    * Its classes under that one, its specializations — `ex:Microservice` for a concept of a subclass of
-   * `am4:ApplicationComponent` — which the export leaves out and counts (`.agents/tasks/archimate4-exchange/profiles.md`,
-   * gap X1): 3.x has no place for them, and the draft's profiles are not written yet.
+   * `am4:ApplicationComponent` — which the export writes as profiles the concept is assigned (AX4-12, AX-24).
    */
   specializations: string[];
 }

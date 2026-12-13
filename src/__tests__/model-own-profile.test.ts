@@ -185,7 +185,7 @@ describe('a profile a model holds of its own, in a model opened', () => {
       ['phase', 'Never'],
       ['replicas', 'many'],
     ]);
-    expect(app.exportArchiMate().report.leftOut).toMatchObject({ specializedElements: 0, specializedRelationships: 0 });
+    expect(app.exportArchiMate().report.leftOut).toMatchObject({ elements: 0, relationships: 0 });
   }, 60_000);
 
   it('is saved with the model — classes, attributes and shapes with its concepts, a look with its views — and read back the same', async () => {

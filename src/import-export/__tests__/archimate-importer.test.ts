@@ -11,6 +11,7 @@ import { customPropertiesOf, customPropertyIri } from '@linked.archi/kernel/mode
 import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
+  ALL_KEPT,
   ARCHIMATE_NS,
   applyExchangeModel,
   exchangeRelationshipTypeIri,
@@ -18,6 +19,8 @@ import {
   exchangeViewpointIri,
   exchangeViewpointName,
   folderSlug,
+  importedMessage,
+  notKeptMessage,
   parseArchiMateExchange,
   type ExchangeFolder,
 } from '../archimate-importer.js';
@@ -114,8 +117,8 @@ describe('parseArchiMateExchange', () => {
       'SomethingProprietary',
     ]);
     expect(model.elements[0].properties).toEqual([
-      { propertyId: 'pd-owner', name: 'Owner', value: 'Team A' },
-      { propertyId: 'pd-owner', name: 'Owner', value: 'Team B' },
+      { propertyId: 'pd-owner', name: 'Owner', value: 'Team A', lang: 'en' },
+      { propertyId: 'pd-owner', name: 'Owner', value: 'Team B', lang: 'en' },
     ]);
     expect(model.views[0].properties).toEqual([{ propertyId: 'pd-owner', name: 'Owner', value: 'Architecture' }]);
     expect(model.relationships[0]).toMatchObject({ id: 'id-r1', type: 'Serving', source: 'id-api', target: 'id-web' });
@@ -148,8 +151,9 @@ describe('parseArchiMateExchange', () => {
     <propertyDefinition identifier="pd-cost"><name xml:lang="en">Cost</name><name xml:lang="de"> Kosten </name></propertyDefinition>
   </propertyDefinitions>
 </model>`);
+    // Its value's language is its last value's; one with no text has none.
     expect(model.elements[0]!.properties).toEqual([
-      { propertyId: 'pd-cost', name: 'Kosten', value: '100,00' },
+      { propertyId: 'pd-cost', name: 'Kosten', value: '100,00', lang: 'de' },
       { name: 'Cost center', value: '4711' },
       { propertyId: 'pd-cost', name: 'Kosten' },
       { propertyId: 'pd-none', value: 'x' },
@@ -176,6 +180,16 @@ describe('parseArchiMateExchange', () => {
       ['Association', undefined, true],
       ['Association', undefined, undefined],
     ]);
+  });
+
+  it('reads a switch as XML Schema writes one, `true` or `1`: a directed association, a specialization (AX-23)', () => {
+    const directed = (value: string) => parseArchiMateExchange(KINDS.replace('isDirected="true"', `isDirected="${value}"`)).relationships.at(-2)!.isDirected;
+    expect([directed('true'), directed('1'), directed('false'), directed('0')]).toEqual([true, true, undefined, undefined]);
+    const specialization = (value: string) =>
+      parseArchiMateExchange(
+        KINDS.replace('</model>', `<profileDefinitions><profileDefinition identifier="p" specialization="${value}"><name>P</name></profileDefinition></profileDefinitions></model>`),
+      ).profileDefinitions![0]!.specialization;
+    expect([specialization('true'), specialization('1'), specialization('false'), specialization('0')]).toEqual([true, true, undefined, undefined]);
   });
 
   it('types an access by its kind — Write when the file gives none, the format default — and a directed association', () => {
@@ -282,7 +296,7 @@ describe('applyExchangeModel and the file’s folders (AX-10)', () => {
   const folderOf = (store: OxigraphRdfStore, member: string) =>
     store.getQuads(nn(FOLDERS_NS + member), nn(IS_PART_OF), null).map((q) => q.object.value.slice(FOLDERS_NS.length));
 
-  it('writes each folder with its name and its path as plain text, in the folder it is in or the model', () => {
+  it('writes each folder with its name in its label’s language and its path as plain text, in the folder it is in or the model', () => {
     const { store, report } = importFolders();
     try {
       expect(report.folderCount).toBe(14);
@@ -294,7 +308,7 @@ describe('applyExchangeModel and the file’s folders (AX-10)', () => {
         [NAMESPACES.rdf + 'type', SCHEMA + 'name', NAMESPACES.skos + 'notation', IS_PART_OF].sort(),
       );
       expect(said[NAMESPACES.rdf + 'type']!.value).toBe(NAMESPACES.arch + 'Folder');
-      expect(said[SCHEMA + 'name']).toMatchObject({ termType: 'Literal', value: 'Checkout (2026)', language: '' });
+      expect(said[SCHEMA + 'name']).toMatchObject({ termType: 'Literal', value: 'Checkout (2026)', language: 'en' });
       expect(said[NAMESPACES.skos + 'notation']).toMatchObject({ value: 'business--processes--checkout-2026', language: '' });
       expect(said[IS_PART_OF]!.value).toBe(`${FOLDERS_NS}folder/business--processes`);
       expect(folderOf(store, 'folder/business')).toEqual(['model']);
@@ -424,6 +438,171 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       expect(foldersIn(store.getQuads(null, null, null))).toEqual(expected);
     } finally {
       store.dispose();
+    }
+  });
+
+  it('says in words what the converter says, each text in its language, identifies each thing alike, and draws the same figures and line ends (AX-23, AX-22, AX-27, AX-29)', () => {
+    const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
+    // The namespace `archimate-texts.trig` was converted into (`--base https://example.org/la/ --model-id texts`), by
+    // the converters 1.4.0-SNAPSHOT, which read each name in its language, a folder's label's language, given ends and
+    // the identifiers the file gives.
+    const TEXTS_NS = 'https://example.org/la/model/texts/';
+    const { skos: SKOS, schema: SCHEMA, rdf: RDF, 'arch-vis': VIS } = NAMESPACES;
+    const text = (t: Quad['object']) => ((t as { language?: string }).language ? `"${t.value}"@${(t as { language?: string }).language}` : `"${t.value}"`);
+    const local = (iri: string) => iri.slice(TEXTS_NS.length);
+    // Every name and documentation, a folder's name, a figure's and a line's text: what says it, how, and the text.
+    // A property definition is left out: la-gram keeps one as a property of the model, which the converter does not write.
+    const wordsIn = (quads: readonly Quad[]) =>
+      quads
+        .filter((q) => [SKOS + 'prefLabel', SKOS + 'definition', SCHEMA + 'name'].includes(q.predicate.value) && q.subject.value.startsWith(TEXTS_NS))
+        .filter((q) => !local(q.subject.value).startsWith('model/attribute/') && !local(q.subject.value).includes('/property/'))
+        .map((q) => `${local(q.subject.value)} ${q.predicate.value.replace(/^.*[#/]/, '')} ${text(q.object)}`)
+        .sort();
+    // Each figure, by its node: a group or a note.
+    const figuresIn = (quads: readonly Quad[]) =>
+      quads
+        .filter((q) => q.predicate.value === RDF + 'type' && [VIS + 'ContainerNode', VIS + 'LabelNode'].includes(q.object.value))
+        .map((q) => `${local(q.subject.value)} ${q.object.value.slice(VIS.length)}`)
+        .sort();
+    // What is drawn in what.
+    const nestingIn = (quads: readonly Quad[]) =>
+      quads.filter((q) => q.predicate.value === VIS + 'inNode').map((q) => `${local(q.subject.value)} in ${local(q.object.value)}`).sort();
+    // The model's own properties, pair by pair.
+    const pairsIn = (quads: readonly Quad[]) => {
+      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      return quads
+        .filter((q) => q.predicate.value === `${SCHEMA}additionalProperty`)
+        .map((q) => [local(q.subject.value), local(q.object.value), ...['propertyID', 'name', 'value'].map((p) => objectOf(q.object.value, SCHEMA + p))].join(' | '))
+        .sort();
+    };
+    const routesIn = (quads: readonly Quad[]) => {
+      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      const routes: Record<string, string[]> = {};
+      for (const link of quads.filter((q) => q.predicate.value === RDF + 'type' && q.object.value === VIS + 'Link').map((q) => q.subject.value).sort()) {
+        const points: string[] = [];
+        for (let cell = objectOf(link, VIS + 'points'); cell && cell !== RDF + 'nil'; cell = objectOf(cell, RDF + 'rest')) {
+          const point = objectOf(cell, RDF + 'first')!;
+          points.push(`${Number(objectOf(point, VIS + 'point-x'))},${Number(objectOf(point, VIS + 'point-y'))}`);
+        }
+        routes[link.slice(link.indexOf('#link-') + '#link-'.length)] = points;
+      }
+      return routes;
+    };
+    // What identifies each thing as its file did: each `dcterms:identifier`, and nothing else (AX-29).
+    const saidBy = (quads: readonly Quad[], predicate: string) =>
+      quads
+        .filter((q) => q.predicate.value === predicate)
+        .map((q) => `${local(q.subject.value)} ${q.object.value}`)
+        .sort();
+    const identifiersIn = (quads: readonly Quad[]) => saidBy(quads, NAMESPACES.dcterms + 'identifier');
+    const notationsIn = (quads: readonly Quad[]) => saidBy(quads, SKOS + 'notation');
+    const converted = new Parser({ format: 'application/trig' }).parse(fixture('archimate-texts.trig')) as unknown as Quad[];
+    expect(identifiersIn(converted)).toEqual([
+      'element/id-bicycle id-bicycle',
+      'element/id-desk id-desk',
+      'element/id-mechanic id-mechanic',
+      // A folder's own, where its item has one: *Views* has none.
+      'folder/bedrijf id-f-business',
+      'folder/bedrijf--people id-f-people',
+      // The file's identifier, not the id it was converted with.
+      'model id-texts',
+      'relationship/id-r-helps id-r-helps',
+      'relationship/id-r-uses id-r-uses',
+      'view/id-v-office id-v-office',
+      // Each line and each node drawn.
+      'view/id-v-office#link-id-c-helps id-c-helps',
+      'view/id-v-office#link-id-c-note id-c-note',
+      'view/id-v-office#link-id-c-uses id-c-uses',
+      'view/id-v-office#node-id-n-bicycle id-n-bicycle',
+      'view/id-v-office#node-id-n-box id-n-box',
+      'view/id-v-office#node-id-n-desk id-n-desk',
+      'view/id-v-office#node-id-n-group id-n-group',
+      'view/id-v-office#node-id-n-mechanic id-n-mechanic',
+      'view/id-v-office#node-id-n-note id-n-note',
+    ]);
+    // A notation is no identifier of the file's: a folder's path, which names its IRI, and the id the model was
+    // converted with, which names the model's.
+    expect(notationsIn(converted)).toEqual(['folder/bedrijf bedrijf', 'folder/bedrijf--people bedrijf--people', 'folder/views views', 'model texts']);
+    expect(wordsIn(converted)).toEqual([
+      // No name for the element whose name says nothing, nor for the relationship whose name does.
+      'element/id-bicycle definition "Has no name of its own."@en',
+      'element/id-desk definition "Geeft de fietsen uit."@nl',
+      'element/id-desk definition "Hands out the bicycles."@en',
+      // Once a language, the first: not "Counter".
+      'element/id-desk prefLabel "Balie"@nl',
+      'element/id-desk prefLabel "Front desk"@en',
+      // A name with no language, and no second name in the language it is then in.
+      'element/id-mechanic prefLabel "Mechanic"@en',
+      // A folder named by its first label, in its language; one whose label says none, in none.
+      'folder/bedrijf name "Bedrijf"@nl',
+      'folder/bedrijf--people name "People"@en',
+      'folder/views name "Views"',
+      'model definition "Waar de verhuur op draait."@nl',
+      'model definition "What the rental shop runs on."@en',
+      'model prefLabel "Bicycle rental"@en',
+      'model prefLabel "Fietsverhuur"@nl',
+      'relationship/id-r-uses prefLabel "repairs"@en',
+      'relationship/id-r-uses prefLabel "repareert"@nl',
+      'view/id-v-office definition "Wie wat doet aan de balie."@nl',
+      'view/id-v-office prefLabel "Balie"@nl',
+      'view/id-v-office prefLabel "Front office"@en',
+      // A line that draws no relationship, a group and a note: the first label of each.
+      'view/id-v-office#link-id-c-note prefLabel "in het seizoen"@nl',
+      'view/id-v-office#node-id-n-box prefLabel "Front office"@en',
+      'view/id-v-office#node-id-n-group prefLabel "Werkplaats"@nl',
+      'view/id-v-office#node-id-n-note prefLabel "Only in season"@en',
+    ]);
+    // The Label that holds a node is a group.
+    expect(figuresIn(converted)).toEqual([
+      'view/id-v-office#node-id-n-box ContainerNode',
+      'view/id-v-office#node-id-n-group ContainerNode',
+      'view/id-v-office#node-id-n-note LabelNode',
+    ]);
+    expect(nestingIn(converted)).toEqual([
+      'view/id-v-office#node-id-n-bicycle in view/id-v-office#node-id-n-group',
+      'view/id-v-office#node-id-n-desk in view/id-v-office#node-id-n-box',
+      'view/id-v-office#node-id-n-mechanic in view/id-v-office#node-id-n-group',
+    ]);
+    expect(pairsIn(converted)).toHaveLength(1);
+    // An end the file gives is that end; the other is worked out.
+    expect(routesIn(converted)).toEqual({
+      'id-c-helps': ['160,70', '300,70', '520,70'],
+      // Its start worked out, toward the middle of what the note and the box share; its end as given.
+      'id-c-note': ['580,360', '560,275'],
+      'id-c-uses': ['600,115', '600,220'],
+    });
+
+    const imported = new OxigraphRdfStore();
+    try {
+      const report = applyExchangeModel(parseArchiMateExchange(fixture('archimate-texts.xml')), {
+        store: imported,
+        elements: new OxigraphElementManager(imported),
+        relationships: new OxigraphRelationshipManager(imported),
+        views: new OxigraphViewManager(imported),
+        modelIri: `${TEXTS_NS}model`,
+        modelNamespace: TEXTS_NS,
+      });
+      const quads = imported.getQuads(null, null, null);
+      expect(wordsIn(quads)).toEqual(wordsIn(converted));
+      // A property definition is a resource of the model's here, with its identifier; the converter keeps one on each
+      // pair that names it, and writes no resource for it.
+      const ofDefinitions = (line: string) => line.startsWith('model/attribute/');
+      expect(identifiersIn(quads).filter(ofDefinitions)).toEqual(['model/attribute/id-owner id-owner']);
+      expect(identifiersIn(quads).filter((line) => !ofDefinitions(line))).toEqual(identifiersIn(converted));
+      // The import is given the model's IRI, and no id to note beside it.
+      expect(notationsIn(quads)).toEqual(notationsIn(converted).filter((line) => !line.startsWith('model ')));
+      expect(figuresIn(quads)).toEqual(figuresIn(converted));
+      expect(nestingIn(quads)).toEqual(nestingIn(converted));
+      expect(pairsIn(quads)).toEqual(pairsIn(converted));
+      expect(routesIn(quads)).toEqual(routesIn(converted));
+      // What neither keeps, which la-gram says: the labels beyond a folder's, a figure's and a line's first, the language of
+      // a property's value, and a name said a second time in one language.
+      expect(notKeptMessage(report.notKept)).toBe(
+        'Not kept: 5 labels where a folder, a group, a note or a line has several (its first is kept); the language of 1 property value ' +
+          '(kept as text in no language); 1 note that holds other nodes (read as a group); what the import does not read: 2 × <name>.',
+      );
+    } finally {
+      imported.dispose();
     }
   });
 
@@ -1037,5 +1216,552 @@ describe('applyExchangeModel: what the export writes is read back (AX-13)', () =
     expect(exchangeViewpointName('https://meta.linked.archi/archimate4/viewpoints#LayeredViewpoint')).toBeUndefined();
     const views = imported(`<views><diagrams><view identifier="v" xsi:type="Diagram" viewpoint="Layered"><name>V</name></view></diagrams></views>`);
     expect(views.getView(`${ns}view/v`)!.viewpointIri).toBe(`${VP}LayeredViewpoint`);
+  });
+});
+
+describe('applyExchangeModel: what a file holds is kept, or counted and said (AX-23, AX-25)', () => {
+  let store: OxigraphRdfStore;
+  const ns = 'https://example.org/archimate/kept/';
+  const DEFAULT_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
+  beforeAll(async () => {
+    store = new OxigraphRdfStore();
+    await new N3MetamodelLoader(new N3TtlParser(), store).loadBundledMetamodel('archimate3');
+  }, 30_000);
+  afterAll(() => store.dispose());
+
+  /**
+   * `body` imported into a model of its own, its statements gone after: the import's report. A type the ontology does
+   * not define is left out, as *Import ArchiMate exchange…* leaves it.
+   */
+  const imported = (body: string, head = '<name xml:lang="en">Shop</name>') => {
+    store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+    return applyExchangeModel(
+      parseArchiMateExchange(`<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-shop">
+          ${head}${body}</model>`),
+      {
+        store,
+        elements: new OxigraphElementManager(store),
+        relationships: new OxigraphRelationshipManager(store),
+        views: new OxigraphViewManager(store),
+        modelIri: `${ns}model`,
+        modelNamespace: ns,
+        knownClass: (iri) => store.getQuads(nn(iri), nn(NAMESPACES.rdf + 'type'), nn(NAMESPACES.owl + 'Class')).length > 0,
+      },
+    );
+  };
+  /** A subject's values of a predicate in the model, as written: a text with its language after `@`, sorted. */
+  const said = (iri: string, predicate: string) =>
+    store
+      .getQuads(nn(iri), nn(predicate), null, DEFAULT_GRAPH)
+      .map((q) => {
+        const language = (q.object as { language?: string }).language;
+        return language ? `${q.object.value}@${language}` : q.object.value;
+      })
+      .sort();
+  const { rdf: RDF, rdfs: RDFS, skos: SKOS, sh: SH, xsd: XSD, schema: SCHEMA, arch: ARCH } = NAMESPACES;
+  const LABEL = SKOS + 'prefLabel';
+  const ATTRIBUTE = `${ns}model/attribute/`;
+
+  it('keeps the model’s identifier, and names no element the file gives no name', () => {
+    imported(`<elements><element identifier="a" xsi:type="BusinessObject"/><element identifier="j" xsi:type="AndJunction"/>
+      <element identifier="b" xsi:type="BusinessActor"><name>Buyer</name></element></elements>`);
+    expect([said(`${ns}model`, NAMESPACES.dcterms + 'identifier'), said(`${ns}model`, SKOS + 'notation')]).toEqual([['id-shop'], []]);
+    expect([said(`${ns}element/a`, LABEL), said(`${ns}element/j`, LABEL), said(`${ns}element/b`, LABEL)]).toEqual([[], [], ['Buyer@en']]);
+    expect(said(`${ns}element/a`, RDF + 'type')).toEqual([AM3 + 'BusinessObject']);
+  });
+
+  it('names a concept by its labels where it has no name, as an ArchiMate 2.1 file writes one', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><label xml:lang="en">Buyer</label><label xml:lang="nl">Koper</label></element>
+        <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Seller</name></element>
+      </elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="AssociationRelationship"><label xml:lang="en">trades with</label></relationship></relationships>`);
+    expect([said(`${ns}element/a`, LABEL), said(`${ns}element/b`, LABEL), said(`${ns}relationship/r`, LABEL)]).toEqual([
+      ['Buyer@en', 'Koper@nl'],
+      ['Seller@en'],
+      ['trades with@en'],
+    ]);
+    // Its type is named as ArchiMate 2.1's files name it: an export names it `Association`, as 3.x lists it.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, typeNames: 1 });
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: the spelling of 1 relationship type (written as the format lists it).');
+    expect(notKeptMessage({ ...ALL_KEPT, typeNames: 2, viewpointNames: 1 })).toBe(
+      'Not kept: the spelling of 1 viewpoint name and 2 relationship types (written as the format lists them).',
+    );
+  });
+
+  it('counts a label beside a name and a text beyond the first in one language, which nothing reads; a text that says nothing is none', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">Buyer</name><label xml:lang="en">Customer</label></element>
+        <element identifier="b" xsi:type="BusinessRole">
+          <name xml:lang="en-GB">Seller</name><name xml:lang="en-gb">Vendor</name><name xml:lang="nl">Verkoper</name>
+          <documentation>Sells.</documentation><documentation>Sells things.</documentation><documentation xml:lang="en"></documentation>
+        </element>
+        <element identifier="c" xsi:type="BusinessObject"><name>Shop</name><name xml:lang="en">Store</name></element>
+      </elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="Association"><name xml:lang="en"></name></relationship></relationships>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+        <node identifier="g" xsi:type="Container" x="0" y="0" w="200" h="100"><label>Front</label><label xml:lang="en">Front office</label></node>
+      </view></diagrams></views>`);
+    // A name that says no language is in the model's, English here: one in English beside it is a second.
+    expect([
+      said(`${ns}element/a`, LABEL),
+      said(`${ns}element/b`, LABEL),
+      said(`${ns}element/b`, SKOS + 'definition'),
+      said(`${ns}element/c`, LABEL),
+      said(`${ns}relationship/r`, LABEL),
+    ]).toEqual([['Buyer@en'], ['Seller@en-gb', 'Verkoper@nl'], ['Sells.@en'], ['Shop@en'], []]);
+    // A group's label in no language and one in English are two labels: the second is counted as a further label.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, labels: 1, unread: { '<label>': 1, '<name>': 2, '<documentation>': 1 } });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept: 1 label where a folder, a group, a note or a line has several (its first is kept); what the import does not read: ' +
+        '<documentation>, <label>, 2 × <name>.',
+    );
+  });
+
+  it('keeps a property definition of no profile as a property no class has: its identifier, names, documentation and type, named by a property or not', () => {
+    imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name>
+        <properties><property propertyDefinitionRef="pd-rate"><value>12.50</value></property></properties></element></elements>
+      <propertyDefinitions>
+        <propertyDefinition identifier="pd-rate" type="currency"><name xml:lang="en">Day rate</name><name xml:lang="nl">Dagprijs</name></propertyDefinition>
+        <propertyDefinition identifier="pd-size" type="number"><name>Wheel size</name><documentation xml:lang="en">In inches.</documentation></propertyDefinition>
+        <propertyDefinition identifier="pd-opened" type="date"><name xml:lang="en">Opened</name></propertyDefinition>
+        <propertyDefinition identifier="pd-city" type="string"><name xml:lang="en">City</name><defaultValue>Utrecht</defaultValue></propertyDefinition>
+      </propertyDefinitions>`);
+    const of = (id: string) => [RDF + 'type', NAMESPACES.dcterms + 'identifier', LABEL, SKOS + 'definition', RDFS + 'range', SCHEMA + 'rangeIncludes', ARCH + 'domainIncludes'].map((p) => said(ATTRIBUTE + id, p));
+    // An amount of money: a decimal, and schema.org's term for what it is beside it — 3.x writes a decimal back as a number.
+    expect(of('pd-rate')).toEqual([[RDF + 'Property'], ['pd-rate'], ['Dagprijs@nl', 'Day rate@en'], [], [XSD + 'decimal'], [SCHEMA + 'MonetaryAmount'], []]);
+    // A name that says no language is in the model's; a number needs nothing beside it in 3.x.
+    expect(of('pd-size')).toEqual([[RDF + 'Property'], ['pd-size'], ['Wheel size@en'], ['In inches.@en'], [XSD + 'decimal'], [], []]);
+    expect(of('pd-opened')).toEqual([[RDF + 'Property'], ['pd-opened'], ['Opened@en'], [], [XSD + 'date'], [], []]);
+    // The value it starts with: on a shape of its own, which is for no class.
+    const shape = `${ATTRIBUTE}pd-city/shape`;
+    expect([said(shape, RDF + 'type'), said(shape, SH + 'path'), said(shape, SH + 'defaultValue'), said(shape, SH + 'targetClass')]).toEqual([
+      [SH + 'PropertyShape'],
+      [`${ATTRIBUTE}pd-city`],
+      ['Utrecht'],
+      [],
+    ]);
+    expect(store.getQuads(nn(`${ATTRIBUTE}pd-rate/shape`), null, null, DEFAULT_GRAPH)).toEqual([]);
+    // Its property stays a custom property, naming it.
+    expect(customPropertiesOf(store, `${ns}element/a`).map((p) => [p.propertyId, p.name, p.value])).toEqual([['pd-rate', 'Dagprijs', '12.50']]);
+  });
+
+  it('gives a group, a note and a line its first label in its language, the model’s where it says none, and counts the others', () => {
+    const report = imported(
+      `<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+        <node identifier="na" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+        <node identifier="g" xsi:type="Container" x="0" y="100" w="300" h="200"><label xml:lang="nl">Balie</label><label xml:lang="en">Front office</label></node>
+        <node identifier="note" xsi:type="Label" x="400" y="0" w="120" h="55"><label>Pourquoi</label></node>
+        <connection identifier="c" xsi:type="Line" source="note" target="na"><label xml:lang="de">siehe</label><label xml:lang="en">see</label></connection>
+      </view></diagrams></views>`,
+      '<name xml:lang="fr">Boutique</name>',
+    );
+    const view = `${ns}view/v`;
+    expect([said(`${view}#node-g`, LABEL), said(`${view}#node-note`, LABEL), said(`${view}#link-c`, LABEL)]).toEqual([['Balie@nl'], ['Pourquoi@fr'], ['siehe@de']]);
+    expect(report.notKept).toEqual({ ...ALL_KEPT, labels: 2 });
+  });
+
+  it('counts what it does not keep, and says it', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="Equipment" stereotypeRef="st-smart"><name>A</name>
+          <properties>
+            <property propertyDefinitionRef="pd-tags"><value>city</value><value>cargo</value><value>electric</value></property>
+            <property propertyDefinitionRef="pd-price"><value><field fieldRef="unit">EUR</field><field fieldRef="value">450.50</field></value></property>
+            <property propertyDefinitionRef="pd-weight"><value unit="kg">14</value></property>
+            <property propertyDefinitionRef="pd-odd"><value>1200</value></property>
+          </properties></element></elements>
+      <organizations><item><label xml:lang="en">Fleet</label><label xml:lang="nl">Vloot</label><item identifierRef="a"/></item></organizations>
+      <propertyDefinitions>
+        <propertyDefinition identifier="pd-tags" type="string"><name>Tags</name></propertyDefinition>
+        <propertyDefinition identifier="pd-price" type="currency"><name>Price</name></propertyDefinition>
+        <propertyDefinition identifier="pd-weight" type="number"><name>Weight</name></propertyDefinition>
+        <propertyDefinition identifier="pd-odd" type="Mileage"><name>Mileage</name></propertyDefinition>
+      </propertyDefinitions>`);
+    expect(report.notKept).toEqual({ ...ALL_KEPT, values: 2, labels: 1, fieldValues: 1, units: 1, undefinedTypes: 1, stereotypeRefs: 1 });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept: 2 values where a property has several (its last is kept); 1 label where a folder, a group, a note or a line has several (its ' +
+        'first is kept); the fields of 1 value, such as an amount with its unit (kept as one text); the unit of 1 value; the type of 1 property ' +
+        'definition, which the file does not define (read as text); 1 reference to a stereotype.',
+    );
+    // The folder is named by its first label, in its language.
+    expect(said(`${ns}folder/fleet`, SCHEMA + 'name')).toEqual(['Fleet@en']);
+    // What is kept of them: the last value, the fields as one text, the type as text.
+    expect(customPropertiesOf(store, `${ns}element/a`).map((p) => [p.propertyId, p.value])).toEqual([
+      ['pd-odd', '1200'],
+      ['pd-price', 'EUR, 450.50'],
+      ['pd-tags', 'electric'],
+      ['pd-weight', '14'],
+    ]);
+    expect(said(`${ATTRIBUTE}pd-odd`, RDFS + 'range')).toEqual([XSD + 'string']);
+  });
+
+  it('counts the language of a value kept as text — a custom property’s, a text attribute’s; a date or one of a list has no place for one, and a folder’s name keeps its own', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">A</name>
+          <properties>
+            <property propertyDefinitionRef="pd-owner"><value xml:lang="nl">Verkoop</value></property>
+            <property propertyDefinitionRef="pd-team"><value>Sales</value></property>
+            <property propertyDefinitionRef="pd-note"><value xml:lang="en">Seasonal</value></property>
+            <property propertyDefinitionRef="pd-since"><value xml:lang="en">2026-01-31</value></property>
+            <property propertyDefinitionRef="pd-size"><value xml:lang="en">large</value></property>
+          </properties>
+          <profiles><profile profileDefinitionRef="pr-shop"/></profiles></element></elements>
+      <organizations>
+        <item><label xml:lang="en">Business</label><item identifierRef="a"/></item>
+        <item><label>Other</label></item>
+      </organizations>
+      <propertyDefinitions>
+        <propertyDefinition identifier="pd-owner" type="string"><name>Owner</name></propertyDefinition>
+        <propertyDefinition identifier="pd-team" type="string"><name>Team</name></propertyDefinition>
+        <propertyDefinition identifier="pd-note" type="string" profileDefinitionRef="pr-shop"><name>Note</name></propertyDefinition>
+        <propertyDefinition identifier="pd-since" type="date" profileDefinitionRef="pr-shop"><name>Since</name></propertyDefinition>
+        <propertyDefinition identifier="pd-size" type="td-size" profileDefinitionRef="pr-shop"><name>Size</name></propertyDefinition>
+      </propertyDefinitions>
+      <profileDefinitions><profileDefinition identifier="pr-shop"><name>Shop</name><assignableType>BusinessActor</assignableType></profileDefinition></profileDefinitions>
+      <typeDefinitions><typeDefinition identifier="td-size"><name>Size</name><literal identifier="large"><name>Large</name></literal></typeDefinition></typeDefinitions>`);
+    // The owner's and the note's: the date and the size are kept as what they are.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, valueLanguages: 2 });
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: the language of 2 property values (kept as text in no language).');
+    // A folder's name is in its label's language, and in none where the file gives none (AX-23).
+    expect([said(`${ns}folder/business`, SCHEMA + 'name'), said(`${ns}folder/other`, SCHEMA + 'name')]).toEqual([['Business@en'], ['Other']]);
+    expect(report.profiles.kept).toBe(0);
+    expect([said(`${ATTRIBUTE}pd-note`, RDFS + 'range'), said(`${ns}element/a`, `${ATTRIBUTE}pd-note`), said(`${ns}element/a`, `${ATTRIBUTE}pd-since`)]).toEqual([
+      [XSD + 'string'],
+      ['Seasonal'],
+      ['2026-01-31'],
+    ]);
+  });
+
+  it('counts each element and each attribute nothing reads, by name, and the labels of an element’s placement and of a relationship’s line', () => {
+    const report = imported(`<metadata><schema>Dublin Core</schema><schemaversion>1.1</schemaversion></metadata>
+      <elements>
+        <element identifier="a" xsi:type="BusinessActor"><name>A</name></element>
+        <element identifier="b" xsi:type="BusinessRole"><name>B</name></element>
+      </elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="Assignment" sourceMultiplicity="1"/></relationships>
+      <organizations><item><item identifierRef="a"/></item></organizations>
+      <views>
+        <viewpoints><viewpoint identifier="vp"><name>Mine</name><concern><label>Cost</label></concern></viewpoint></viewpoints>
+        <diagrams><view identifier="v" xsi:type="Diagram" viewpointRef="vp"><name>V</name>
+          <node identifier="na" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"><label>The actor</label><documentation>Why here.</documentation></node>
+          <node identifier="nb" elementRef="b" xsi:type="Element" x="300" y="0" w="120" h="55"/>
+          <node identifier="l" xsi:type="Label" conceptRef="a" xpathPart="name" x="0" y="200" w="120" h="55"><label>Shown</label></node>
+          <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="na" target="nb">
+            <label xml:lang="en">assigned</label><label xml:lang="nl">toegewezen</label><documentation>Why.</documentation>
+          </connection>
+        </view></diagrams></views>`);
+    // An element once, with all it holds: the metadata, the viewpoints, the folder item with no label. A 3.x file's
+    // multiplicity is read from the draft's files alone.
+    expect(report.notKept).toEqual({
+      ...ALL_KEPT,
+      conceptLabels: 3,
+      unread: {
+        '<documentation>': 2,
+        '<item>': 1,
+        '<metadata>': 1,
+        '<viewpoints>': 1,
+        '<node conceptRef="…">': 1,
+        '<node xpathPart="…">': 1,
+        '<relationship sourceMultiplicity="…">': 1,
+        '<view viewpointRef="…">': 1,
+      },
+    });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept: 3 labels on an element’s placement or a relationship’s line (drawn with its own name); what the import does not read: ' +
+        '2 × <documentation>, <item>, <metadata>, <node conceptRef="…">, <node xpathPart="…">, <relationship sourceMultiplicity="…">, <view viewpointRef="…">, <viewpoints>.',
+    );
+    // What is read of them is kept: the placements, the relationship's line and the note.
+    expect([report.nodeCount, report.connectionCount, report.figureCount]).toEqual([2, 1, 1]);
+    expect(said(`${ns}view/v#node-l`, LABEL)).toEqual(['Shown@en']);
+  });
+
+  it('counts what the model does not come to hold for want of a type, an end, a view or a name, and a folder’s item it has no place for', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><name>A</name></element>
+        <element identifier="b" xsi:type="BusinessRole"><name>B</name></element>
+        <element identifier="x"><name>Of no type</name></element>
+        <element identifier="y" xsi:type="Gadget"><name>Of a type ArchiMate has not</name></element>
+      </elements>
+      <relationships>
+        <relationship identifier="r" source="a" target="b" xsi:type="Assignment"/>
+        <relationship identifier="r-none" source="a" target="b"/>
+        <relationship identifier="r-end" source="a" target="y" xsi:type="Association"/>
+      </relationships>
+      <organizations>
+        <item identifierRef="a"/>
+        <item><label>People</label><item identifierRef="a"/><item identifierRef="a"/><item identifierRef="y"/></item>
+        <item><label>People</label><item identifierRef="b"/></item>
+      </organizations>
+      <views><diagrams>
+        <view identifier="v" xsi:type="Diagram" viewpoint="Our own"><name>V</name>
+          <node identifier="n-a" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"><viewRef ref="v"/></node>
+          <node identifier="n-b" elementRef="b" xsi:type="Element" x="200" y="0" w="120" h="55"/>
+          <node identifier="n-y" elementRef="y" xsi:type="Element" x="400" y="0" w="120" h="55"/>
+          <node identifier="n-note" xsi:type="Label" x="0" y="200" w="120" h="55"><label>See</label><viewRef ref="v-gone"/></node>
+          <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="n-a" target="n-b"/>
+          <connection identifier="c-end" relationshipRef="r-end" xsi:type="Relationship" source="n-a" target="n-y"/>
+          <connection identifier="c-note" xsi:type="Line" source="n-note" target="n-y"/>
+        </view>
+        <view identifier="w" xsi:type="Diagram" viewpoint="Layered"><name>W</name></view>
+      </diagrams></views>`);
+    expect([report.elementCount, report.relationshipCount, report.nodeCount, report.connectionCount, report.skippedNodes, report.unrecognizedTypes]).toEqual([
+      2, 1, 2, 1, 1, ['Gadget'],
+    ]);
+    expect(report.notKept).toEqual({
+      ...ALL_KEPT,
+      unread: {
+        // The one of no type; the one of a type ArchiMate has not is named with its type.
+        '<element>': 1,
+        // The one of no type, and the one that ends on what was not imported.
+        '<relationship>': 2,
+        // The placement of what was not imported, and the lines that are of or end on something that is not there.
+        '<node>': 1,
+        '<connection>': 2,
+        // A viewpoint ArchiMate 3.2 has none of that name for.
+        '<view viewpoint="…">': 1,
+        // On a placement, which opens no view, and on a note, naming a view the file has not.
+        '<viewRef>': 2,
+        // The second folder of one name, which is one folder with the first.
+        '<item>': 1,
+        // In no folder; listed twice in one; and naming what was not imported.
+        '<item identifierRef="…">': 3,
+      },
+    });
+    expect(report.folderCount).toBe(1);
+  });
+
+  it('counts a viewpoint an export names another way, a view of no name, and a line’s end the file gives off what the line joins', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="ApplicationComponent"><name>A</name></element>
+        <element identifier="b" xsi:type="DataObject"><name>B</name></element>
+      </elements>
+      <relationships>
+        <relationship identifier="r" source="a" target="b" xsi:type="Access"/>
+        <relationship identifier="q" source="b" target="r" xsi:type="Association"/>
+      </relationships>
+      <views><diagrams>
+        <view identifier="v" xsi:type="Diagram" viewpoint="Application Co-operation"><name xml:lang="en"></name>
+          <node identifier="n-a" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+          <node identifier="n-b" elementRef="b" xsi:type="Element" x="300" y="0" w="120" h="55"/>
+          <node identifier="n-b2" elementRef="b" xsi:type="Element" x="150" y="200" w="120" h="55"/>
+          <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="n-a" target="n-b">
+            <sourceAttachment x="122" y="27"/><targetAttachment x="280" y="27"/>
+          </connection>
+          <connection identifier="d" relationshipRef="q" xsi:type="Relationship" source="n-b2" target="c">
+            <sourceAttachment x="210" y="200"/><targetAttachment x="210" y="60"/>
+          </connection>
+          <connection identifier="e" relationshipRef="q" xsi:type="Relationship" source="n-b2" target="c">
+            <sourceAttachment x="200" y="200"/><targetAttachment x="200" y="29"/>
+          </connection>
+        </view>
+        <view identifier="w" xsi:type="Diagram" viewpoint="Application Cooperation"><name>W</name></view>
+        <view identifier="u" xsi:type="Diagram" viewpoint="application cooperation viewpoint"><name>U</name></view>
+      </diagrams></views>`);
+    expect([report.viewCount, report.nodeCount, report.connectionCount]).toEqual([3, 3, 3]);
+    expect(report.notKept).toEqual({
+      ...ALL_KEPT,
+      // *Application Co-operation* and *application cooperation viewpoint* are the viewpoint the format lists as
+      // *Application Cooperation*, which is how an export names it.
+      viewpointNames: 2,
+      unnamedViews: 1,
+      // 2 off its node is that node's end; 20 off is not, nor is one 33 off the line it ends on; one 2 off that line is.
+      lineEnds: 2,
+    });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept: the spelling of 2 viewpoint names (written as the format lists them); 1 view with no name (named View); ' +
+        '2 line ends given off what the line joins (kept as a bend).',
+    );
+  });
+
+  it('reads a Label that holds nodes as a group, which alone holds any, and says so; one that holds nothing drawn is a note (AX-27)', () => {
+    const report = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
+      <views><diagrams>
+        <view identifier="v" xsi:type="Diagram"><name>V</name>
+          <node identifier="box" xsi:type="Label" x="10" y="10" w="300" h="200"><label>Front desk</label>
+            <node identifier="n-a" elementRef="a" xsi:type="Element" x="40" y="60" w="120" h="55"/>
+          </node>
+          <node identifier="opens" xsi:type="Label" x="400" y="10" w="300" h="200"><label>Details</label><viewRef ref="w"/>
+            <node identifier="inner" xsi:type="Label" x="420" y="60" w="120" h="55"><label>Inside</label></node>
+          </node>
+          <node identifier="hollow" xsi:type="Label" x="10" y="300" w="300" h="200"><label>Hollow</label>
+            <node identifier="n-gone" elementRef="gone" xsi:type="Element" x="40" y="340" w="120" h="55"/>
+          </node>
+        </view>
+        <view identifier="w" xsi:type="Diagram"><name>W</name></view>
+      </diagrams></views>`);
+    const local = (iri: string | undefined) => iri?.slice(iri.indexOf('#node-') + '#node-'.length);
+    const nodes = new OxigraphViewManager(store).getNodes(`${ns}view/v`);
+    expect(nodes.map((n) => [local(n.nodeIri), n.figure?.kind, n.figure?.text, local(n.parentNodeIri)]).sort()).toEqual([
+      // A group, with its text; the view it named is not kept, a group opening none.
+      ['box', 'group', 'Front desk', undefined],
+      // Holding a node that is not drawn, it holds nothing: a note.
+      ['hollow', 'note', 'Hollow', undefined],
+      ['inner', 'note', 'Inside', 'opens'],
+      ['n-a', undefined, undefined, 'box'],
+      ['opens', 'group', 'Details', undefined],
+    ]);
+    expect(report.notKept).toEqual({ ...ALL_KEPT, notesHoldingNodes: 2, unread: { '<node>': 1, '<viewRef>': 1 } });
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: 2 notes that hold other nodes (read as a group); what the import does not read: <node>, <viewRef>.');
+    expect(notKeptMessage({ ...ALL_KEPT, notesHoldingNodes: 1 })).toBe('Not kept: 1 note that holds other nodes (read as a group).');
+  });
+
+  it('keeps the identifier the file gives the model, an element, a relationship, a view, a folder, a node and a line, as that alone, and says of an item’s that has no place (AX-29)', () => {
+    const report = imported(`<elements>
+        <element identifier="e-desk" xsi:type="BusinessActor"><name>Front desk</name></element>
+        <element identifier="e-shed" xsi:type="Facility"><name>Shed</name></element>
+      </elements>
+      <relationships><relationship identifier="r-uses" xsi:type="Association" source="e-desk" target="e-shed"/></relationships>
+      <organizations>
+        <item identifier="f-business"><label>Business</label>
+          <item identifier="f-people"><label>People</label><item identifier="i-desk" identifierRef="e-desk"/></item>
+        </item>
+        <item><label>Sites</label><item identifierRef="e-shed"/></item>
+        <item><label>Views</label><item identifierRef="v-office"/></item>
+        <item identifier="f-views-again"><label>Views</label></item>
+        <item identifier="f-views-third"><label>Views</label></item>
+      </organizations>
+      <views><diagrams>
+        <view identifier="v-office" xsi:type="Diagram"><name>Office</name>
+          <node identifier="n-desk" elementRef="e-desk" xsi:type="Element" x="20" y="40" w="120" h="55"/>
+          <node identifier="n-shed" elementRef="e-shed" xsi:type="Element" x="220" y="40" w="120" h="55"/>
+          <node identifier="n-note" xsi:type="Label" x="20" y="140" w="120" h="55"><label>Open in season</label></node>
+          <connection identifier="c-uses" relationshipRef="r-uses" xsi:type="Relationship" source="n-desk" target="n-shed"/>
+          <connection identifier="c-note" xsi:type="Line" source="n-note" target="n-desk"/>
+        </view>
+      </diagrams></views>`);
+    const identifiers = Object.fromEntries(
+      store
+        .getQuads(null, nn(NAMESPACES.dcterms + 'identifier'), null, DEFAULT_GRAPH)
+        .map((q) => [q.subject.value.slice(ns.length), `${q.object.value}${(q.object as { language?: string }).language ? '@' : ''}`]),
+    );
+    expect(identifiers).toEqual({
+      model: 'id-shop',
+      'element/e-desk': 'e-desk',
+      'element/e-shed': 'e-shed',
+      'relationship/r-uses': 'r-uses',
+      'view/v-office': 'v-office',
+      // A folder's notation is its path; the identifier of its item is its own.
+      'folder/business': 'f-business',
+      'folder/business--people': 'f-people',
+      // Folders of one name side by side are one, with the first identifier given: the first *Views* gives none.
+      'folder/views': 'f-views-again',
+      // What is drawn: an element's node, a note, a relationship's line and a line that stands for none.
+      'view/v-office#node-n-desk': 'n-desk',
+      'view/v-office#node-n-shed': 'n-shed',
+      'view/v-office#node-n-note': 'n-note',
+      'view/v-office#link-c-uses': 'c-uses',
+      'view/v-office#link-c-note': 'c-note',
+    });
+    // One statement each.
+    expect(store.getQuads(null, nn(NAMESPACES.dcterms + 'identifier'), null, DEFAULT_GRAPH)).toHaveLength(13);
+    // Nothing is identified by a notation as well: a folder alone has one, its path.
+    expect(
+      store
+        .getQuads(null, nn(NAMESPACES.skos + 'notation'), null, DEFAULT_GRAPH)
+        .map((q) => `${q.subject.value.slice(ns.length)} ${q.object.value}`)
+        .sort(),
+    ).toEqual(['folder/business business', 'folder/business--people business--people', 'folder/sites sites', 'folder/views views']);
+    // An item that names something has no place for an identifier of its own; a folder named as one beside it is one.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { '<item identifier="…">': 1, '<item>': 2 } });
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: what the import does not read: <item identifier="…">, 2 × <item>.');
+  });
+
+  it('counts a line’s width a look has no place for, the format’s 0; a place, a size and a font’s size that are not whole; and a view with a place below zero', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><name>A</name></element>
+        <element identifier="b" xsi:type="BusinessRole"><name>B</name></element>
+      </elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="Assignment"/></relationships>
+      <views><diagrams>
+        <view identifier="v" xsi:type="Diagram"><name>V</name>
+          <node identifier="n-a" elementRef="a" xsi:type="Element" x="0" y="10.5" w="120" h="55">
+            <style lineWidth="0"><font name="Arial" size="9.5"/></style>
+          </node>
+          <node identifier="n-b" elementRef="b" xsi:type="Element" x="300" y="0" w="120.0" h="55">
+            <style lineWidth="2"><font name="Arial" size="10"/></style>
+          </node>
+          <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="n-a" target="n-b">
+            <bendpoint x="200" y="86.5"/>
+          </connection>
+        </view>
+      </diagrams></views>`);
+    // 10.5, 9.5 and 86.5; 120.0 is whole.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, fractions: 3, unread: { '<style lineWidth="…">': 1 } });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept: 3 numbers of a place or a size that are not whole (written rounded); what the import does not read: <style lineWidth="…">.',
+    );
+    // A place below zero, which the format has none of: its view is moved whole when written.
+    const below = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
+      <views><diagrams>
+        <view identifier="v" xsi:type="Diagram"><name>V</name><node identifier="n-a" elementRef="a" xsi:type="Element" x="-6" y="10" w="120" h="55"/></view>
+        <view identifier="w" xsi:type="Diagram"><name>W</name><node identifier="n-a2" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/></view>
+      </diagrams></views>`);
+    expect(below.notKept).toEqual({ ...ALL_KEPT, movedViews: 1 });
+    expect(notKeptMessage(below.notKept)).toBe('Not kept: the place of 1 view that has something left of or above the origin (an export moves it whole).');
+    // A file of which nothing else is not kept.
+    const one = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+        <node identifier="n-a" elementRef="a" xsi:type="Element" x="0.5" y="10" w="120" h="55"/>
+      </view></diagrams></views>`);
+    expect(one.notKept).toEqual({ ...ALL_KEPT, fractions: 1 });
+    expect(notKeptMessage(one.notKept)).toBe('Not kept: 1 number of a place or a size that is not whole (written rounded).');
+  });
+
+  it('says what it made of a file, and what the model holds that the file does not: a view where it has none, a layout where it places nothing', () => {
+    const report = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>`);
+    expect(importedMessage({ ...report, autoPlaced: 1 })).toBe(
+      'Imported 1 elements, 0 relationships, 0 views. The file has no view: its element is laid out on one made for the model, which an export holds.',
+    );
+    expect(importedMessage({ ...report, elementCount: 12, folderCount: 2, autoPlaced: 12 })).toBe(
+      'Imported 12 elements, 0 relationships, 0 views, 2 folders. ' +
+        'The file has no view: its 12 elements are laid out on one made for the model, which an export holds.',
+    );
+    // A file of no elements, or of none the metamodel has.
+    expect(importedMessage({ ...report, elementCount: 0, autoPlaced: 0 })).toBe(
+      'Imported 0 elements, 0 relationships, 0 views. The file has no view: an empty one is made for the model, which an export holds.',
+    );
+    // Views that place nothing: the elements are laid out on one of them.
+    expect(importedMessage({ ...report, elementCount: 12, viewCount: 2, autoPlaced: 12 })).toBe(
+      'Imported 12 elements, 0 relationships, 2 views. The file places nothing on a view: its 12 elements are laid out on one of its views, which an export holds.',
+    );
+    // A file that draws its views: nothing is added.
+    expect(importedMessage({ ...report, elementCount: 12, viewCount: 2, autoPlaced: 0 })).toBe('Imported 12 elements, 0 relationships, 2 views.');
+  });
+
+  it('counts an attribute of the model nothing reads, and neither a namespace nor the place of a schema', () => {
+    const parsed = parseArchiMateExchange(`<?xml version="1.0"?>
+      <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:dc="http://purl.org/dc/elements/1.1/"
+          xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd"
+          identifier="id-shop" version="2.4">
+        <name xml:lang="en">Shop</name>
+      </model>`);
+    expect(parsed.notRead).toEqual({ values: 0, stereotypeRefs: 0, units: 0, fractions: 0, unread: { '<model version="…">': 1 } });
+  });
+
+  it('counts the namespace of a file that is not the format’s, which is read as a 3.x file and exported as one', () => {
+    const older = parseArchiMateExchange(`<?xml version="1.0"?>
+      <model xmlns="http://www.opengroup.org/xsd/archimate" identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
+    expect(older.notRead?.unread).toEqual({ '<model xmlns="…">': 1 });
+    const none = parseArchiMateExchange(`<?xml version="1.0"?><model identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
+    expect(none.notRead?.unread).toEqual({ '<model xmlns="…">': 1 });
+    const draft = parseArchiMateExchange(`<?xml version="1.0"?>
+      <model xmlns="http://www.opengroup.org/xsd/archimate/4.0/" identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
+    expect(draft.notRead).toBeUndefined();
+  });
+
+  it('names the first eight of what nothing reads, and says how many others', () => {
+    const unread = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((name, at) => [`<${name}>`, at + 1]));
+    expect(notKeptMessage({ ...ALL_KEPT, unread })).toBe(
+      'Not kept: what the import does not read: <a>, 2 × <b>, 3 × <c>, 4 × <d>, 5 × <e>, 6 × <f>, 7 × <g>, 8 × <h> and 2 others.',
+    );
+  });
+
+  it('says nothing where everything is kept', () => {
+    const report = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>`);
+    expect(report.notKept).toEqual(ALL_KEPT);
+    expect(notKeptMessage(report.notKept)).toBeUndefined();
+    expect(notKeptMessage({ ...ALL_KEPT, stereotypeRefs: 2 })).toBe('Not kept: 2 references to a stereotype.');
   });
 });

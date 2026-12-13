@@ -5528,6 +5528,10 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     await page.locator('.la-toast', { hasText: 'Imported 45 elements, 19 relationships, 2 views, 2 folders, 4 profiles.' }).waitFor({ state: 'visible', timeout: 30_000 });
     // Every one imported: nothing more to say.
     expect(await page.locator('.la-toast', { hasText: 'Not imported' }).count()).toBe(0);
+    // What the model does not keep of the file is said (AX-25).
+    await page
+      .locator('.la-toast', { hasText: 'Not kept: the language of 1 property value (kept as text in no language).' })
+      .waitFor({ state: 'visible', timeout: 10_000 });
 
     const { model, orders, handle } = await page.evaluate(() => {
       const app = (window as any).__LA_GRAM_APP__;
@@ -5569,6 +5573,11 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     expect((await priority.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Priority');
     expect((await priority.locator('select option').allInnerTexts()).map((o) => o.trim()).filter((o) => o === 'High' || o === 'Low')).toEqual(['High', 'Low']);
     expect(await priority.locator('select').inputValue()).toBe(`${model}/enumeration/td-priority/high`);
+    // The identifier its file gave it, kept beside its IRI: a property of its own, which an export writes (AX-29).
+    const identifier = panel.locator('.pane li.property-row[data-predicate="http://purl.org/dc/terms/identifier"]');
+    await until(async () => (await identifier.count()) === 1, 'the identifier’s row');
+    expect((await identifier.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Identifier');
+    expect(await identifier.locator('input, textarea').first().inputValue()).toBe('id-handle');
 
     // A relationship of a profile that is none, a class beside its type's: drawn as a flow, named a flow when it is
     // selected, and its profile's attribute among its properties, a date.

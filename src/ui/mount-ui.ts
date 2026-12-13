@@ -133,6 +133,7 @@ import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
 import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
 import { profilesNotImported } from '../import-export/exchange-profiles.js';
+import { importedMessage, notKeptMessage } from '../import-export/archimate-importer.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
@@ -4600,18 +4601,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
             return imported;
           });
-          // The folders too, when the file has them (AX-9), and the ArchiMate 4 draft's profiles (AX4-12).
-          const folders = result.folderCount > 0 ? `, ${result.folderCount} folders` : '';
-          const profiles = result.profiles.profiles > 0 ? `, ${result.profiles.profiles} profiles` : '';
-          report(
-            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}${profiles}.`,
-          );
+          // The folders too, when the file has them (AX-9), and its profiles (AX4-12, AX-24); and a view made for a
+          // file that draws nothing (AX-25).
+          report(importedMessage(result));
           if (result.unrecognizedTypes.length > 0) {
             report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
           }
           // What was not made of the profiles, and the properties kept as custom properties (AX4-12).
           const notImported = profilesNotImported(result.profiles);
           if (notImported) report(notImported, 'warning');
+          // What the file holds that the model does not keep: its export would not hold it (AX-25).
+          const notKept = notKeptMessage(result.notKept);
+          if (notKept) report(notKept, 'warning');
           return;
         }
         case 'export-archimate': {

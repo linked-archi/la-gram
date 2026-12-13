@@ -11,6 +11,22 @@
  * instead, with what the draft adds (`exchange-versions.ts`, AX4-1–AX4-12): the
  * same code, the version's types, viewpoints and additions.
  *
+ * What a file holds is kept, so that the model exported at once holds it again
+ * (AX-23, `archimate-exporter.ts`), or it is counted and said after the import
+ * ({@link ImportNotKept}, AX-25): what is read and not kept; each element and
+ * attribute that nothing reads ({@link READS}); and each that the model does
+ * not come to hold — one of no type, one of or between what was not imported,
+ * one naming what the file or the metamodel does not have. A text that says
+ * nothing, as a file writes what has no name (`<name xml:lang="en"/>`), is
+ * none. Counted too is what an export says another way than the file does —
+ * a viewpoint or a relationship type the format lists under another spelling,
+ * a view or a definition of no name, which is given one, a specialization
+ * that names no type, which names those of its concepts, a line's end given
+ * off what the line joins, kept as a bend, a view with a place below zero,
+ * moved whole, a number that is not whole, rounded — and said with the counts
+ * is what the model holds that the file does not: a view made for a file that
+ * has none, a layout for one that places nothing ({@link importedMessage}).
+ *
  * ## Two steps
  *
  * 1. {@link parseArchiMateExchange} reads the XML into a plain structure:
@@ -31,20 +47,23 @@
  * | `<relationship xsi:type="Serving">`   | `am3:Serving` + `source am3:serves target` (`ServingRelationship` too: the suffix dropped, as the converter drops it) |
  * | `<relationship xsi:type="Access" accessType="Read">` | `am3:ReadAccess` (`Write`, the default → `am3:WriteAccess`; `ReadWrite` → `am3:ReadWriteAccess`; `Access` → `am3:Access`) |
  * | `<relationship xsi:type="Association" isDirected="true">` | `am3:DirectedAssociation` |
- * | each `<name>` / `<documentation>` of the model, a concept or a view | a `skos:prefLabel` / `skos:definition` in its own language (`xml:lang`; else the model's name's, else English): the first in each language |
+ * | the model's `identifier`, and an element's, a relationship's, a view's, a folder's, a node's and a connection's | its `dcterms:identifier`, and nothing else (AX-29): what an export identifies it by, where the last part of its IRI was all that held it |
+ * | each `<name>` / `<documentation>` of the model, a concept or a view | a `skos:prefLabel` / `skos:definition` in its own language (`xml:lang`; else the model's name's, else English): the first in each language; a concept's `<label>`s where it has no `<name>`, as ArchiMate 2.1's files name one; an element with neither has no name (AX-23) |
  * | `<property propertyDefinitionRef>` on the model, an element, a relationship or a view | a custom property: a `schema:PropertyValue`, its `schema:propertyID` the definition's id, `schema:name` its name, `schema:value` the value, named `{concept}/property/{digest}` as the ArchiMate converter names it (Req 13.7) |
  * | `<view xsi:type="Diagram" viewpoint="Layered">` | `arch:Diagram`, conforming to ArchiMate 3.2's viewpoint of that name, as the converter resolves it ({@link exchangeViewpointIri}) |
  * | `<node elementRef x y w h>`           | `arch-vis:ArchNode` with bounds                 |
- * | `<node xsi:type="Container">`         | a group: `arch-vis:ContainerNode`, its `<label>` its text |
- * | `<node xsi:type="Label">`             | a note: `arch-vis:LabelNode`, its `<label>` its text |
+ * | `<node xsi:type="Container">`         | a group: `arch-vis:ContainerNode`, its first `<label>` its text, in its language (AX-23) |
+ * | `<node xsi:type="Label">`             | a note: `arch-vis:LabelNode`, its first `<label>` its text, in its language |
  * | `<node xsi:type="Label">` with a `<viewRef>` naming a view of the file | a reference to that view: `arch-vis:ViewReferenceNode`, `arch-vis:referencesView` the view, which is `arch:inView` this one |
  * | a `<node>` inside another             | `arch-vis:inNode` to it                         |
  * | `<connection relationshipRef>`        | `arch-vis:Link`; its route the bendpoints, with the ends placed where its neighbouring points put them (`line-ends.ts`) |
- * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about —, its first `<label>` its text |
+ * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about —, its first `<label>` its text, in its language |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
  * | `<organizations>`: an `<item>` with a `<label>`, and the items in it naming elements, relationships and views | an `arch:Folder` in its folder, each concept and view in it, written as the ArchiMate converter writes them (AX-9, AX-10) |
  * | a relationship's `modifier` (an influence's strength) | `am:influenceStrength`, plain text, as the converter writes it (AX-21) |
  * | a connection's `<sourceAttachment>`, `<targetAttachment>` | its route's ends, in place of those worked out (AX-22) |
+ * | `<profileDefinitions>`, `<typeDefinitions>`, a property definition's profile and default values, a concept's `<profiles>` | classes, properties, shapes and concept schemes of the model's own, each concept of its profiles' classes, a property of a profile's attribute a value of it (`exchange-profiles.ts`, AX4-12, AX-24); a structure is not imported, a value of one kept as text |
+ * | a `<propertyDefinition>` of no profile | a property of the model's own that no class has, with its identifier, names, documentation and type, whether a property names it or not (`exchange-profiles.ts`, AX-23) |
  *
  * And from a file of the ArchiMate 4 draft ({@link ExchangeVersion.additions}):
  *
@@ -57,7 +76,6 @@
  * | a style's `<labelAlignment horizontal vertical>` | its look's text alignment and position (AX4-8) |
  * | a connection's `<labelPosition>`      | where its name was moved to (`setLinkLabel`, AX4-9) |
  * | a connection's `<sourceAttachment>`, `<targetAttachment>` | its route's ends, as from a 3.x file (AX4-10, AX-22) |
- * | `<profileDefinitions>`, `<typeDefinitions>`, a property definition's profile, a concept's `<profiles>` | classes, properties, shapes and concept schemes of the model's own, each concept of its profiles' classes, a property of a profile's attribute a value of it (`exchange-profiles.ts`, AX4-12); a structure is not imported, a value of one kept as text |
  *
  * Types the loaded ontology does not define are reported, not invented. An
  * element placed more than once in a view is placed so in the editor too, each
@@ -76,7 +94,7 @@ import { customPropertyQuads } from '@linked.archi/kernel/model-manager/custom-p
 import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
 import { dedupe, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
-import { routeWithEnds } from './line-ends.js';
+import { endsOnBox, endsOnRoute, routeWithEnds, type Box } from './line-ends.js';
 import { NO_PROFILES_WRITTEN, writeExchangeProfiles, type AssignedConcept, type ProfileImportReport } from './exchange-profiles.js';
 import {
   ARCHIMATE3_EXCHANGE,
@@ -94,6 +112,7 @@ export { ARCHIMATE_NS, ARCHIMATE3_METAMODEL, ARCHIMATE3_VIEWPOINTS_NS };
 
 const XSI = 'http://www.w3.org/2001/XMLSchema-instance';
 const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
 /**
  * The exchange format's `accessType` values, as the ontology's kinds of access
@@ -117,6 +136,8 @@ export interface ExchangeProperty {
   propertyId?: string;
   name?: string;
   value?: string;
+  /** Its value's language (`xml:lang`), where the file gives it one. */
+  lang?: string;
   /** A structure's value, as the ArchiMate 4 draft writes one: each field's text, in the file's order. */
   fields?: ExchangeFieldValue[];
 }
@@ -183,8 +204,10 @@ export interface ExchangeNode {
   elementRef?: string;
   /** The node it is drawn inside, when nested. */
   parentId?: string;
-  /** A Container's or a Label's text (`<label>`). */
+  /** A Container's or a Label's text: its first `<label>`. */
   label?: string;
+  /** Each of its `<label>`s, in its language: the first in each language, in the file's order (AX-23). */
+  labels?: LangText[];
   /** The view a node opens (its first `<viewRef ref>`): on a Label, a reference to another view. */
   viewRef?: string;
   /** Its `<style>`, as its look. */
@@ -209,6 +232,8 @@ export interface ExchangeConnection {
   style?: Appearance;
   /** A line standing for no relationship: its first `<label>`, its text. */
   label?: string;
+  /** Each of its `<label>`s, in its language ({@link ExchangeNode.labels}). */
+  labels?: LangText[];
   /** Where its ends are, its `sourceAttachment` and `targetAttachment` (AX-22; the ArchiMate 4 draft's too, AX4-10). */
   sourceAttachment?: Point;
   targetAttachment?: Point;
@@ -238,10 +263,14 @@ export interface ExchangeFolder {
   id: string;
   /** Its first `<label>`, trimmed. */
   name: string;
+  /** Each of its `<label>`s, in its language ({@link ExchangeNode.labels}). */
+  labels?: LangText[];
   /** The folders in it, in the file's order. */
   folders: ExchangeFolder[];
   /** The identifiers its items name — elements, relationships, views — in the file's order. */
   members: string[];
+  /** Its own identifier, where the file gives its `<item>` one (AX-29). */
+  identifier?: string;
 }
 
 /** A `<propertyDefinition>`: what a property's `propertyDefinitionRef` names. */
@@ -249,16 +278,18 @@ export interface ExchangePropertyDefinition {
   id: string;
   /** Its name; none written empty. */
   name?: string;
-  /** Each of its names and its documentation's texts, in their languages ({@link ExchangeConcept.names}): the ArchiMate 4 draft's. */
+  /** Each of its names and its documentation's texts, in their languages ({@link ExchangeConcept.names}). */
   names?: LangText[];
   documentations?: LangText[];
   /**
    * The format's data type: `string`, `boolean`, `currency`, `date`, `time`, `number`; in the ArchiMate 4 draft also
-   * `integer`, `real`, `url`, or the identifier of a type definition ({@link ExchangeTypeDefinition}).
+   * `integer`, `real`, `url`; or the identifier of a type definition ({@link ExchangeTypeDefinition}).
    */
   type: string;
-  /** The profile it is an attribute of (the ArchiMate 4 draft's `profileDefinitionRef`): a profile definition's identifier. */
+  /** The profile it is an attribute of (`profileDefinitionRef`): a profile definition's identifier. */
   profile?: string;
+  /** The values it starts with, its `<defaultValue>`s: each with text, in the file's order. */
+  defaults?: LangText[];
 }
 
 /** A name in each of its languages, of something a file identifies: a type definition's literal, a structure's field. */
@@ -268,8 +299,9 @@ export interface ExchangeNamed {
 }
 
 /**
- * A `<typeDefinition>` of the ArchiMate 4 draft, a type a property definition may name: an enumeration, with its
- * literals, or a structure, with its fields — each field's type a basic type or another type definition's identifier.
+ * A `<typeDefinition>`, a type a property definition may name: an enumeration, with its literals, or a structure, with
+ * its fields — each field's type a basic type or another type definition's identifier. A field is identified as its
+ * file identifies it: by `identifier` in the ArchiMate 4 draft, by `fieldRef` in a 3.x file.
  */
 export interface ExchangeTypeDefinition extends ExchangeNamed {
   kind: 'enumeration' | 'structure';
@@ -278,8 +310,8 @@ export interface ExchangeTypeDefinition extends ExchangeNamed {
 }
 
 /**
- * A `<profileDefinition>` of the ArchiMate 4 draft: a profile, or — `specialization` — a specialization. Its
- * attributes are the property definitions that name it ({@link ExchangePropertyDefinition.profile}).
+ * A `<profileDefinition>`: a profile, or — `specialization` — a specialization. Its attributes are the property
+ * definitions that name it ({@link ExchangePropertyDefinition.profile}).
  */
 export interface ExchangeProfileDefinition extends ExchangeNamed {
   documentations?: LangText[];
@@ -293,7 +325,7 @@ export interface ExchangeProfileDefinition extends ExchangeNamed {
 export interface ExchangeModel {
   /** Which version of the format it is (`exchange-versions.ts`): read from its namespace, and written so. */
   version?: ExchangeVersion['id'];
-  /** The model's `identifier`: written by the export, not read. */
+  /** The model's `identifier` (AX-23). */
   identifier?: string;
   name?: string;
   documentation?: string;
@@ -309,14 +341,34 @@ export interface ExchangeModel {
   /** The folders at the top of its `<organizations>`, when it has any. */
   folders?: ExchangeFolder[];
   /**
-   * The property definitions its properties name, as the export writes them: by them, each property's `propertyId`.
-   * Read from a file of the ArchiMate 4 draft, every one it has, in its order: a profile's attributes are among them.
+   * Its property definitions, every one in the file's order, whether a property names it or not (AX-23): a profile's
+   * attributes are among them.
    */
   propertyDefinitions?: ExchangePropertyDefinition[];
-  /** The ArchiMate 4 draft's type definitions, in the file's order. */
+  /** Its type definitions, in the file's order (AX-24). */
   typeDefinitions?: ExchangeTypeDefinition[];
-  /** The ArchiMate 4 draft's profile definitions, specializations among them, in the file's order. */
+  /** Its profile definitions, specializations among them, in the file's order (AX-24). */
   profileDefinitions?: ExchangeProfileDefinition[];
+  /** What the file holds that was not read, counted: set by {@link parseArchiMateExchange} (AX-25). */
+  notRead?: ExchangeNotRead;
+}
+
+/** What a file holds that {@link parseArchiMateExchange} does not read, counted for the import to say (AX-25). */
+export interface ExchangeNotRead {
+  /** The values of a property beyond its last: one in another language, or another value. */
+  values: number;
+  /** References to a stereotype (`stereotypeRef`): the format declares the reference and no stereotype to refer to. */
+  stereotypeRefs: number;
+  /** The units of a value or a default (`unit`). */
+  units: number;
+  /** The places and sizes that are not in whole units, and the font sizes that are not whole: an export writes each rounded. */
+  fractions: number;
+  /**
+   * What nothing reads ({@link unreadOf}): each element as `<metadata>` and each attribute with the element it is on,
+   * as `<model version="…">`, with how many the file has. An element is counted once, with all it holds. The import
+   * adds what the model does not come to hold ({@link applyExchangeModel}), under the same names.
+   */
+  unread: Record<string, number>;
 }
 
 // ── XML helpers ───────────────────────────────────────────────────────────
@@ -331,6 +383,12 @@ export function getChildText(parent: Element, localName: string): string | null 
   const child = getChildElements(parent, localName)[0];
   const text = child?.textContent?.trim();
   return text ? text : null;
+}
+
+/** A `<style>`'s line width as a look has one: a whole number of at least 1. None for any other — the format's 0 is no line. */
+function lineWidthOf(style: Element): number | undefined {
+  const lineWidth = Number(style.getAttribute('lineWidth'));
+  return Number.isInteger(lineWidth) && lineWidth >= 1 ? lineWidth : undefined;
 }
 
 /**
@@ -356,8 +414,8 @@ export function parseExchangeStyle(el: Element, alignment = false): Appearance |
   if (fillColor) appearance.fillColor = fillColor;
   const lineColor = colour(style, 'lineColor');
   if (lineColor) appearance.lineColor = lineColor;
-  const lineWidth = Number(style.getAttribute('lineWidth'));
-  if (Number.isInteger(lineWidth) && lineWidth >= 1) appearance.lineWidth = lineWidth;
+  const lineWidth = lineWidthOf(style);
+  if (lineWidth !== undefined) appearance.lineWidth = lineWidth;
   const font = getChildElements(style, 'font')[0];
   if (font) {
     const name = font.getAttribute('name')?.trim();
@@ -427,6 +485,15 @@ export function langTexts(parent: Element, localName: string): LangText[] {
   return texts;
 }
 
+/** The texts of `parent`'s `localName` children, each trimmed with its language: every one with text, in the file's order. */
+function allTexts(parent: Element, localName: string): LangText[] {
+  return getChildElements(parent, localName).flatMap((child) => {
+    const value = child.textContent?.trim();
+    const lang = langOf(child);
+    return value ? [{ value, ...(lang ? { lang } : {}) }] : [];
+  });
+}
+
 /** `{ [key]: texts }`, or nothing when there are none. */
 function textsOf<K extends string>(key: K, texts: LangText[]): { [P in K]?: LangText[] } {
   return (texts.length > 0 ? { [key]: texts } : {}) as { [P in K]?: LangText[] };
@@ -453,20 +520,35 @@ export function folderSlug(label: string): string {
  * The folders of `<organizations>` (`<organization>` in ArchiMate 2.1), read as the converter reads them (AX-9). An
  * item naming something (`identifierRef`, `identifierref` in 2.1) puts it in the folder the item is in — none, at the
  * top — and holds nothing itself. An item with a label is a folder named by its first label; one with neither is
- * none, and nor is anything in it.
+ * none, and nor is anything in it: `unread` is told of each, and of each item at the top that names something
+ * (AX-25). A folder keeps the identifier of its item (AX-29); that of an item naming something has no place, and
+ * `unread` is told of it.
  */
-function readFolders(root: Element): ExchangeFolder[] {
+function readFolders(root: Element, unread?: (name: string) => void): ExchangeFolder[] {
   const top: ExchangeFolder[] = [];
   const read = (parent: Element, path: string[], folder?: ExchangeFolder): void => {
     for (const item of getChildElements(parent, 'item')) {
       const ref = (item.getAttribute('identifierRef') ?? item.getAttribute('identifierref'))?.trim();
+      const identifier = item.getAttribute('identifier')?.trim();
       if (ref) {
-        folder?.members.push(ref);
+        if (folder) folder.members.push(ref);
+        else unread?.('<item identifierRef="…">');
+        if (identifier) unread?.('<item identifier="…">');
         continue;
       }
       const name = getChildText(item, 'label');
-      if (!name) continue;
-      const inner: ExchangeFolder = { id: [...path, name].map(folderSlug).join('--'), name, folders: [], members: [] };
+      if (!name) {
+        unread?.('<item>');
+        continue;
+      }
+      const inner: ExchangeFolder = {
+        id: [...path, name].map(folderSlug).join('--'),
+        name,
+        ...textsOf('labels', langTexts(item, 'label')),
+        folders: [],
+        members: [],
+        ...(identifier ? { identifier } : {}),
+      };
       read(item, [...path, name], inner);
       (folder ? folder.folders : top).push(inner);
     }
@@ -475,6 +557,175 @@ function readFolders(root: Element): ExchangeFolder[] {
     read(organizations, []);
   }
   return top;
+}
+
+// ── What is read ──────────────────────────────────────────────────────────
+
+/** What {@link parseArchiMateExchange} reads of an element of one name: its attributes, and the elements in it. */
+interface Reads {
+  attributes?: readonly string[];
+  children?: readonly string[];
+  /** Read from a file of the ArchiMate 4 draft alone (`ExchangeVersion.additions`). */
+  draftAttributes?: readonly string[];
+  draftChildren?: readonly string[];
+}
+
+const TEXT: Reads = { attributes: ['xml:lang'] };
+const POINT: Reads = { attributes: ['x', 'y'] };
+const COLOUR: Reads = { attributes: ['r', 'g', 'b', 'a'] };
+// A concept's `<label>` is its name where it has no `<name>`, as ArchiMate 2.1's files write one.
+const CONCEPT = ['name', 'label', 'documentation', 'properties', 'property', 'profiles'];
+
+/**
+ * What the parser reads, by element name (AX-25): kept beside it, each line saying what its code reads. An element
+ * or an attribute that is not here is read by nothing, and {@link unreadOf} counts it. Among them are a value's
+ * `unit` and a view's and a line's `xsi:type`, which are accounted for: the first counted for itself, the others
+ * given by what the element is.
+ */
+const READS: Readonly<Record<string, Reads>> = {
+  model: {
+    attributes: ['identifier'],
+    children: ['name', 'documentation', 'properties', 'elements', 'relationships', 'organizations', 'organization', 'propertyDefinitions', 'typeDefinitions', 'profileDefinitions', 'views'],
+  },
+  name: TEXT,
+  documentation: TEXT,
+  label: TEXT,
+  properties: { children: ['property'] },
+  property: { attributes: ['propertyDefinitionRef', 'propertydefinitionref', 'propertyDefinition', 'propertyDefinitionId', 'key', 'name', 'value'], children: ['value'] },
+  value: { attributes: ['xml:lang', 'unit'], children: ['field'] },
+  defaultValue: { attributes: ['xml:lang', 'unit'] },
+  elements: { children: ['element'] },
+  element: { attributes: ['identifier', 'xsi:type', 'type'], children: CONCEPT },
+  relationships: { children: ['relationship'] },
+  relationship: {
+    attributes: ['identifier', 'xsi:type', 'type', 'source', 'target', 'accessType', 'isDirected', 'modifier'],
+    draftAttributes: ['sourceMultiplicity', 'targetMultiplicity'],
+    children: CONCEPT,
+  },
+  profiles: { children: ['profile'] },
+  profile: { attributes: ['profileDefinitionRef'] },
+  organizations: { children: ['item'] },
+  organization: { children: ['item'] },
+  item: { attributes: ['identifier', 'identifierRef', 'identifierref'], children: ['label', 'item'] },
+  propertyDefinitions: { children: ['propertyDefinition'] },
+  propertyDefinition: { attributes: ['identifier', 'id', 'type', 'profileDefinitionRef'], children: ['name', 'documentation', 'defaultValue'] },
+  typeDefinitions: { children: ['typeDefinition'] },
+  typeDefinition: { attributes: ['identifier', 'kind'], children: ['name', 'literal', 'field'] },
+  literal: { attributes: ['identifier'], children: ['name'] },
+  // A structure's field, and a field of a value written as fields.
+  field: { attributes: ['identifier', 'fieldRef', 'type'], children: ['name'] },
+  profileDefinitions: { children: ['profileDefinition'] },
+  profileDefinition: { attributes: ['identifier', 'specialization'], children: ['name', 'documentation', 'assignableType'] },
+  assignableType: {},
+  views: { children: ['diagrams'] },
+  diagrams: { children: ['view'] },
+  view: { attributes: ['identifier', 'xsi:type', 'viewpoint'], children: ['name', 'documentation', 'properties', 'property', 'node', 'connection'] },
+  node: { attributes: ['identifier', 'xsi:type', 'type', 'elementRef', 'x', 'y', 'w', 'h'], draftAttributes: ['notation'], children: ['label', 'style', 'viewRef', 'node'] },
+  viewRef: { attributes: ['ref'] },
+  connection: {
+    attributes: ['identifier', 'xsi:type', 'relationshipRef', 'source', 'target'],
+    children: ['label', 'style', 'bendpoint', 'sourceAttachment', 'targetAttachment'],
+    draftChildren: ['labelPosition'],
+  },
+  bendpoint: POINT,
+  sourceAttachment: POINT,
+  targetAttachment: POINT,
+  labelPosition: { attributes: ['x', 'y', 'w', 'h'] },
+  style: { attributes: ['lineWidth'], children: ['fillColor', 'lineColor', 'font'], draftChildren: ['labelAlignment'] },
+  fillColor: COLOUR,
+  lineColor: COLOUR,
+  color: COLOUR,
+  font: { attributes: ['name', 'size', 'style'], children: ['color'] },
+  labelAlignment: { attributes: ['horizontal', 'vertical'] },
+};
+
+/**
+ * An attribute's name as a file writes it, whatever prefix it chose (`xsi:type`, `xml:lang`). None for what says
+ * nothing of the model: a namespace's declaration, and the place of a schema, a hint to whoever checks the file.
+ */
+function attributeName(attribute: Attr): string | undefined {
+  if (attribute.namespaceURI === XMLNS_NS || attribute.name === 'xmlns' || attribute.name.startsWith('xmlns:')) return undefined;
+  if (attribute.namespaceURI === XSI) return attribute.localName === 'type' ? 'xsi:type' : undefined;
+  if (attribute.namespaceURI === XML_NS) return `xml:${attribute.localName}`;
+  return attribute.localName;
+}
+
+/** The texts read one a language, the first (AX-13). */
+const ONE_A_LANGUAGE = new Set(['name', 'documentation', 'label']);
+
+/** The numbers an export writes whole, by their element: a place and a size in the format's units, and a font's size. */
+const WHOLE: Record<string, readonly string[]> = {
+  node: ['x', 'y', 'w', 'h'],
+  bendpoint: ['x', 'y'],
+  sourceAttachment: ['x', 'y'],
+  targetAttachment: ['x', 'y'],
+  labelPosition: ['x', 'y', 'w', 'h'],
+  font: ['size'],
+};
+
+/**
+ * What a file holds that nothing reads (AX-25): each element and each attribute {@link READS} does not list, by name
+ * with how many there are — an element once, with all it holds. So are a text beyond the first its parent has in one
+ * language, and a concept's `<label>` beside its `<name>`; and a line width a look has no place for, the format's 0
+ * among them. A reference to a stereotype is counted for itself. With them, `fractions`: how many numbers an export
+ * writes whole are not.
+ */
+function unreadOf(root: Element, additions: boolean): { unread: Record<string, number>; fractions: number } {
+  /** The language a name or a documentation that says none is written in: the model's first name's, else English. */
+  const modelLanguage = (langOf(getChildElements(root, 'name')[0]) ?? 'en').toLowerCase();
+  const unread: Record<string, number> = {};
+  let fractions = 0;
+  const count = (name: string) => {
+    unread[name] = (unread[name] ?? 0) + 1;
+  };
+  const known = new Map<string, { attributes: Set<string>; children: Set<string> }>();
+  const knownOf = (name: string) => {
+    let found = known.get(name);
+    if (!found) {
+      const reads = READS[name] ?? {};
+      found = {
+        attributes: new Set([...(reads.attributes ?? []), ...(additions ? (reads.draftAttributes ?? []) : [])]),
+        children: new Set([...(reads.children ?? []), ...(additions ? (reads.draftChildren ?? []) : [])]),
+      };
+      known.set(name, found);
+    }
+    return found;
+  };
+  const walk = (el: Element): void => {
+    const { attributes, children } = knownOf(el.localName);
+    for (let at = 0; at < el.attributes.length; at += 1) {
+      const name = attributeName(el.attributes[at]!);
+      if (name !== undefined && name !== 'stereotypeRef' && !attributes.has(name)) count(`<${el.localName} ${name}="…">`);
+    }
+    if (el.localName === 'style' && el.hasAttribute('lineWidth') && lineWidthOf(el) === undefined) count('<style lineWidth="…">');
+    for (const attribute of WHOLE[el.localName] ?? []) {
+      const n = Number(el.getAttribute(attribute) ?? NaN);
+      if (Number.isFinite(n) && !Number.isInteger(n)) fractions += 1;
+    }
+    const concept = el.localName === 'element' || el.localName === 'relationship';
+    const named = concept && getChildElements(el, 'name').length > 0;
+    const languages = new Set<string>();
+    /**
+     * Whether `child` is a text in a language `el` has a text of that name in already. A name or a documentation that
+     * says no language is in the model's, as it is written; a folder's, a figure's or a line's label in none.
+     */
+    const repeats = (child: Element): boolean => {
+      const name = child.localName;
+      if (!ONE_A_LANGUAGE.has(name) || !child.textContent?.trim()) return false;
+      const text = `${name} ${langOf(child)?.toLowerCase() ?? (name !== 'label' || concept ? modelLanguage : '')}`;
+      if (languages.has(text)) return true;
+      languages.add(text);
+      return false;
+    };
+    for (let child = el.firstElementChild; child; child = child.nextElementSibling) {
+      const name = child.localName;
+      if (name === 'stereotypeRef') continue;
+      if (children.has(name) && !(named && name === 'label') && !repeats(child)) walk(child);
+      else count(`<${name}>`);
+    }
+  };
+  walk(root);
+  return { unread, fractions };
 }
 
 // ── Parse ─────────────────────────────────────────────────────────────────
@@ -493,22 +744,39 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   if (root.localName !== 'model') {
     throw new Error(`Not an ArchiMate exchange file (root element <${root.localName}>)`);
   }
-  // Which version it is, by its namespace (AX4-4); what the ArchiMate 4 draft adds is read from its files alone.
+  // Which version it is, by its namespace (AX4-4); what the ArchiMate 4 draft adds to a relationship and a view is
+  // read from its files alone, a file's definitions and profiles from any (AX-24).
   const version = exchangeVersionOfNamespace(root.namespaceURI);
   const additions = version.additions;
+  /** What is not read, counted (AX-25). */
+  const notRead: ExchangeNotRead = { values: 0, stereotypeRefs: 0, units: 0, ...unreadOf(root, additions) };
+  /** One more of what nothing reads, found where the reading itself passes it by. */
+  const unread = (name: string) => {
+    notRead.unread[name] = (notRead.unread[name] ?? 0) + 1;
+  };
+  // A file of another namespace than the draft's is read as a 3.x file — ArchiMate 2.1's is — and an export is one.
+  if ((root.namespaceURI ?? '').trim() !== version.xmlns) unread('<model xmlns="…">');
+  // A reference to a stereotype, as an attribute or an element, and a value's unit, wherever a file has one: in one
+  // walk from element to element, which a large file is read in as fast as it is long.
+  const everyElement = (el: Element): void => {
+    if (el.localName === 'stereotypeRef' || el.hasAttribute('stereotypeRef')) notRead.stereotypeRefs += 1;
+    if ((el.localName === 'value' || el.localName === 'defaultValue') && el.hasAttribute('unit')) notRead.units += 1;
+    for (let child = el.firstElementChild; child; child = child.nextElementSibling) everyElement(child);
+  };
+  everyElement(root);
 
   // Property definitions: id → name. Read as the ArchiMate converter reads them, so that a property's pair is named
   // as it names it: the last of a definition's names (one a language), trimmed.
   const trimmed = (text: string | null | undefined) => text?.trim() || undefined;
   const propertyNames = new Map<string, string>();
-  /** The definitions whole, from a file of the ArchiMate 4 draft: one may be a profile's attribute, of a type of its own. */
+  /** The definitions whole (AX-23): one may be a profile's attribute, of a type of its own, and one may be named by no property. */
   const propertyDefinitions: ExchangePropertyDefinition[] = [];
   for (const defs of getChildElements(root, 'propertyDefinitions')) {
     for (const def of getChildElements(defs, 'propertyDefinition')) {
       const id = def.getAttribute('identifier') ?? def.getAttribute('id');
       const name = trimmed(getChildElements(def, 'name').at(-1)?.textContent);
       if (id && name) propertyNames.set(id, name);
-      if (!additions || !id) continue;
+      if (!id) continue;
       const profile = trimmed(def.getAttribute('profileDefinitionRef'));
       propertyDefinitions.push({
         id,
@@ -517,6 +785,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
         ...textsOf('documentations', langTexts(def, 'documentation')),
         type: trimmed(def.getAttribute('type')) ?? 'string',
         ...(profile ? { profile } : {}),
+        ...textsOf('defaults', allTexts(def, 'defaultValue')),
       });
     }
   }
@@ -535,18 +804,23 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
           prop.getAttribute('propertyDefinitionId') ??
           undefined;
         const name = prop.getAttribute('key') ?? prop.getAttribute('name') ?? (ref ? propertyNames.get(ref) : undefined);
-        // Its last <value> (one a language), else its value attribute, else the text written in it.
+        // Its last <value> (one a language), else its value attribute, else the text written in it. The values before
+        // the last are counted (AX-25).
         const values = getChildElements(prop, 'value');
+        notRead.values += Math.max(0, values.length - 1);
         const own = [...prop.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').find((t) => t.trim());
-        // A structure's value, in the ArchiMate 4 draft: that value's fields, each by the field it is of. It has no
-        // text of its own: as one, its fields' texts in the file's order, whatever the file's layout puts between them.
-        const fields = additions && values.length > 0 ? fieldValuesOf(values.at(-1)!) : [];
+        // A value written as fields — a structure's, an amount's with its unit: that value's fields, each by the field
+        // it is of. It has no text of its own: as one, its fields' texts in the file's order, whatever the file's
+        // layout puts between them.
+        const fields = values.length > 0 ? fieldValuesOf(values.at(-1)!) : [];
         const text = values.length > 0 ? values.at(-1)!.textContent : (prop.getAttribute('value') ?? own);
         const value = trimmed(fields.length > 0 ? fields.flatMap((f) => f.value || []).join(', ') : text);
+        const lang = value !== undefined ? langOf(values.at(-1)) : undefined;
         out.push({
           ...(ref ? { propertyId: ref } : {}),
           ...(name ? { name } : {}),
           ...(value !== undefined ? { value } : {}),
+          ...(lang ? { lang } : {}),
           ...(fields.length > 0 ? { fields } : {}),
         });
       }
@@ -554,16 +828,19 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
     return out;
   };
   const concept = (el: Element): ExchangeConcept => {
-    const nameEl = getChildElements(el, 'name')[0];
+    // Its names: its <name>s, or, where it has none, its <label>s — as ArchiMate 2.1's files name a concept, and as
+    // the converter reads one.
+    const named = getChildElements(el, 'name').length > 0 ? 'name' : 'label';
+    const nameEl = getChildElements(el, named)[0];
     const lang = langOf(nameEl);
-    const profiles = additions ? profilesOf(el) : [];
+    const profiles = profilesOf(el);
     return {
       id: el.getAttribute('identifier') ?? '',
       type: getXsiType(el) ?? '',
-      ...(getChildText(el, 'name') ? { name: getChildText(el, 'name') as string } : {}),
+      ...(getChildText(el, named) ? { name: getChildText(el, named) as string } : {}),
       ...(getChildText(el, 'documentation') ? { documentation: getChildText(el, 'documentation') as string } : {}),
       ...(lang ? { lang } : {}),
-      ...textsOf('names', langTexts(el, 'name')),
+      ...textsOf('names', langTexts(el, named)),
       ...textsOf('documentations', langTexts(el, 'documentation')),
       properties: propertiesOf(el),
       ...(profiles.length > 0 ? { profiles } : {}),
@@ -571,6 +848,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   };
 
   const model: ExchangeModel = { version: version.id, elements: [], relationships: [], views: [] };
+  const identifier = trimmed(root.getAttribute('identifier'));
+  if (identifier) model.identifier = identifier;
   const modelName = getChildText(root, 'name');
   if (modelName) model.name = modelName;
   const modelDoc = getChildText(root, 'documentation');
@@ -600,7 +879,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
         source: el.getAttribute('source') ?? '',
         target: el.getAttribute('target') ?? '',
         ...(accessType ? { accessType } : {}),
-        ...(el.getAttribute('isDirected') === 'true' ? { isDirected: true } : {}),
+        // True as XML Schema writes it: `true`, or `1`.
+        ...(['true', '1'].includes(el.getAttribute('isDirected')?.trim() ?? '') ? { isDirected: true } : {}),
         ...(sourceMultiplicity ? { sourceMultiplicity } : {}),
         ...(targetMultiplicity ? { targetMultiplicity } : {}),
         ...(modifier ? { modifier } : {}),
@@ -633,6 +913,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
               ...(parentId ? { parentId } : {}),
               ...(nodeEl.getAttribute('elementRef') ? { elementRef: nodeEl.getAttribute('elementRef') as string } : {}),
               ...(getChildText(nodeEl, 'label') ? { label: getChildText(nodeEl, 'label') as string } : {}),
+              ...textsOf('labels', langTexts(nodeEl, 'label')),
               ...(getChildElements(nodeEl, 'viewRef')[0]?.getAttribute('ref')
                 ? { viewRef: getChildElements(nodeEl, 'viewRef')[0]!.getAttribute('ref') as string }
                 : {}),
@@ -659,6 +940,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
             bendpoints: getChildElements(connEl, 'bendpoint').map((bp) => ({ x: num(bp, 'x'), y: num(bp, 'y') })),
             ...styleOf(connEl, additions),
             ...(getChildText(connEl, 'label') ? { label: getChildText(connEl, 'label') as string } : {}),
+            ...textsOf('labels', langTexts(connEl, 'label')),
             ...lineEndsOf(connEl),
             ...(additions ? namePlaceOf(connEl) : {}),
           });
@@ -668,14 +950,15 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
     }
   }
 
-  const folders = readFolders(root);
+  const folders = readFolders(root, unread);
   if (folders.length > 0) model.folders = folders;
-  // The ArchiMate 4 draft's definitions: its property definitions whole, its types and its profiles.
+  // Its definitions (AX-23, AX-24): its property definitions whole, its types and its profiles.
   if (propertyDefinitions.length > 0) model.propertyDefinitions = propertyDefinitions;
-  const typeDefinitions = additions ? typeDefinitionsOf(root) : [];
+  const typeDefinitions = typeDefinitionsOf(root);
   if (typeDefinitions.length > 0) model.typeDefinitions = typeDefinitions;
-  const profileDefinitions = additions ? profileDefinitionsOf(root) : [];
+  const profileDefinitions = profileDefinitionsOf(root);
   if (profileDefinitions.length > 0) model.profileDefinitions = profileDefinitions;
+  if (notRead.values > 0 || notRead.stereotypeRefs > 0 || notRead.units > 0 || notRead.fractions > 0 || Object.keys(notRead.unread).length > 0) model.notRead = notRead;
   return model;
 }
 
@@ -684,7 +967,7 @@ function attributeOf(el: Element, name: string): string | undefined {
   return el.getAttribute(name)?.trim() || undefined;
 }
 
-/** The fields of a structure's value (the ArchiMate 4 draft): each `<field fieldRef>` of a `<value>`, with its text. */
+/** The fields of a value written as fields: each `<field fieldRef>` of a `<value>`, with its text. */
 function fieldValuesOf(valueEl: Element): ExchangeFieldValue[] {
   return getChildElements(valueEl, 'field').flatMap((field) => {
     const ref = attributeOf(field, 'fieldRef');
@@ -692,7 +975,7 @@ function fieldValuesOf(valueEl: Element): ExchangeFieldValue[] {
   });
 }
 
-/** The profiles a concept is assigned (the ArchiMate 4 draft): what its `<profiles>` name, each once, in the file's order. */
+/** The profiles a concept is assigned: what its `<profiles>` name, each once, in the file's order. */
 function profilesOf(el: Element): string[] {
   const refs = getChildElements(el, 'profiles')
     .flatMap((profiles) => getChildElements(profiles, 'profile'))
@@ -706,14 +989,19 @@ function namedOf(el: Element): ExchangeNamed {
 }
 
 /**
- * The ArchiMate 4 draft's type definitions: each an enumeration with its literals, or a structure with its fields —
- * by its `kind`, or, where it says neither, by what it holds.
+ * A file's type definitions: each an enumeration with its literals, or a structure with its fields — by its `kind`,
+ * or, where it says neither, as a 3.x file does, by what it holds. A field is identified by its `identifier`, else by
+ * its `fieldRef`.
  */
 function typeDefinitionsOf(root: Element): ExchangeTypeDefinition[] {
   return getChildElements(root, 'typeDefinitions')
     .flatMap((block) => getChildElements(block, 'typeDefinition'))
     .map((el) => {
-      const fields = getChildElements(el, 'field').map((field) => ({ ...namedOf(field), type: attributeOf(field, 'type') ?? 'string' }));
+      const fields = getChildElements(el, 'field').map((field) => ({
+        ...namedOf(field),
+        id: attributeOf(field, 'identifier') ?? attributeOf(field, 'fieldRef') ?? '',
+        type: attributeOf(field, 'type') ?? 'string',
+      }));
       const said = attributeOf(el, 'kind');
       const structure = said === 'structure' || (said !== 'enumeration' && fields.length > 0);
       return structure
@@ -722,7 +1010,7 @@ function typeDefinitionsOf(root: Element): ExchangeTypeDefinition[] {
     });
 }
 
-/** The ArchiMate 4 draft's profile definitions, a specialization one that says so (`true`, or `1`, as XML Schema writes it). */
+/** A file's profile definitions, a specialization one that says so (`true`, or `1`, as XML Schema writes it). */
 function profileDefinitionsOf(root: Element): ExchangeProfileDefinition[] {
   return getChildElements(root, 'profileDefinitions')
     .flatMap((block) => getChildElements(block, 'profileDefinition'))
@@ -841,8 +1129,126 @@ export interface ImportReport {
   figureCount: number;
   /** The folders written: one for two of the file's that the converter names alike. */
   folderCount: number;
-  /** What was made of the file's profiles (the ArchiMate 4 draft's), and what was not (AX4-12). */
+  /** What was made of the file's profiles, and what was not (AX4-12). */
   profiles: ProfileImportReport;
+  /** What the file holds that the model does not keep, counted (AX-25). */
+  notKept: ImportNotKept;
+}
+
+/** What a file holds that the model imported from it does not keep, so that its export would not hold it (AX-25). */
+export interface ImportNotKept extends ExchangeNotRead {
+  /** The labels of a folder, a group, a note and a line beyond its first. */
+  labels: number;
+  /** The labels of an element's placement and of a relationship's line, each drawn with its concept's own name. */
+  conceptLabels: number;
+  /** The values written as fields that are of no structure the file defines — an amount with its unit: kept as one text. */
+  fieldValues: number;
+  /** The property definitions of a type that is neither the format's nor one the file defines: read as text. */
+  undefinedTypes: number;
+  /** The property values kept as text that the file gives a language: a custom property's, and a text attribute's. */
+  valueLanguages: number;
+  /** The views whose viewpoint an export names another way than the file does: as the format's list spells it. */
+  viewpointNames: number;
+  /** The relationships whose type the file names as ArchiMate 2.1's files do, `ServingRelationship`: an export names it as 3.x lists it. */
+  typeNames: number;
+  /** The views the file gives no name: each is named *View*. */
+  unnamedViews: number;
+  /** The definitions the file gives no name — a profile's, a type's, a property's: an export names each, as the format asks. */
+  unnamedDefinitions: number;
+  /** The specializations the file names no type for, on a concept: a class is under a type, so an export names the types of the concepts each is on. */
+  specializationTypes: number;
+  /** The ends of lines the file gives off what the line joins: kept, as a bend, since a line here ends on what it joins. */
+  lineEnds: number;
+  /** The views with a place left of or above their origin, which the format has none of: an export moves such a view, whole. */
+  movedViews: number;
+  /** The `Label` nodes that hold nodes, which only a `Container` or an `Element` does in the format: each is read as a group (AX-27). */
+  notesHoldingNodes: number;
+}
+
+/** Nothing not kept. */
+export const ALL_KEPT: Readonly<ImportNotKept> = {
+  values: 0,
+  stereotypeRefs: 0,
+  units: 0,
+  fractions: 0,
+  unread: {},
+  labels: 0,
+  conceptLabels: 0,
+  fieldValues: 0,
+  undefinedTypes: 0,
+  valueLanguages: 0,
+  viewpointNames: 0,
+  typeNames: 0,
+  unnamedViews: 0,
+  unnamedDefinitions: 0,
+  specializationTypes: 0,
+  lineEnds: 0,
+  movedViews: 0,
+  notesHoldingNodes: 0,
+};
+
+/**
+ * What an import did not keep of a file, as it is said after the import (AX-25): *Not kept: 2 values where a property
+ * has several (its last is kept); 1 reference to a stereotype; what the import does not read: <metadata>, 3 × <view
+ * viewpointRef="…">.* None when everything was kept.
+ */
+export function notKeptMessage(notKept: ImportNotKept): string | undefined {
+  const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, unread } = notKept;
+  const { viewpointNames, typeNames, unnamedViews, unnamedDefinitions, specializationTypes, lineEnds, movedViews, notesHoldingNodes, fractions } = notKept;
+  const spellings = [...(viewpointNames > 0 ? [count(viewpointNames, 'viewpoint name')] : []), ...(typeNames > 0 ? [count(typeNames, 'relationship type')] : [])];
+  // What nothing reads, by name: the first few, each with how many where there are several.
+  const names = Object.keys(unread).sort();
+  const shown = names.slice(0, UNREAD_SHOWN).map((name) => (unread[name]! > 1 ? `${unread[name]} × ${name}` : name));
+  const more = names.length - shown.length;
+  const parts = [
+    ...(values > 0 ? [`${count(values, 'value')} where a property has several (its last is kept)`] : []),
+    ...(labels > 0 ? [`${count(labels, 'label')} where a folder, a group, a note or a line has several (its first is kept)`] : []),
+    ...(conceptLabels > 0 ? [`${count(conceptLabels, 'label')} on an element’s placement or a relationship’s line (drawn with its own name)`] : []),
+    ...(valueLanguages > 0 ? [`the language of ${count(valueLanguages, 'property value')} (kept as text in no language)`] : []),
+    ...(fieldValues > 0 ? [`the fields of ${count(fieldValues, 'value')}, such as an amount with its unit (kept as one text)`] : []),
+    ...(units > 0 ? [`the unit of ${count(units, 'value')}`] : []),
+    ...(undefinedTypes > 0 ? [`the type of ${count(undefinedTypes, 'property definition')}, which the file does not define (read as text)`] : []),
+    ...(stereotypeRefs > 0 ? [`${count(stereotypeRefs, 'reference')} to a stereotype`] : []),
+    ...(spellings.length > 0 ? [`the spelling of ${spellings.join(' and ')} (written as the format lists ${viewpointNames + typeNames === 1 ? 'it' : 'them'})`] : []),
+    ...(unnamedViews > 0 ? [`${count(unnamedViews, 'view')} with no name (named View)`] : []),
+    ...(unnamedDefinitions > 0 ? [`${count(unnamedDefinitions, 'definition')} with no name (an export names ${unnamedDefinitions === 1 ? 'it' : 'each'})`] : []),
+    ...(specializationTypes > 0
+      ? [
+          `${count(specializationTypes, 'specialization')} that ${specializationTypes === 1 ? 'names' : 'name'} no type ` +
+            `(an export names the types of what ${specializationTypes === 1 ? 'it' : 'each'} is assigned to)`,
+        ]
+      : []),
+    ...(lineEnds > 0 ? [`${count(lineEnds, 'line end')} given off what the line joins (kept as a bend)`] : []),
+    ...(movedViews > 0 ? [`the place of ${count(movedViews, 'view')} that ${movedViews === 1 ? 'has' : 'have'} something left of or above the origin (an export moves ${movedViews === 1 ? 'it' : 'each'} whole)`] : []),
+    ...(notesHoldingNodes > 0 ? [`${count(notesHoldingNodes, 'note')} that ${notesHoldingNodes === 1 ? 'holds' : 'hold'} other nodes (read as a group)`] : []),
+    ...(fractions > 0 ? [`${count(fractions, 'number')} of a place or a size that ${fractions === 1 ? 'is' : 'are'} not whole (written rounded)`] : []),
+    ...(names.length > 0 ? [`what the import does not read: ${shown.join(', ')}${more > 0 ? ` and ${count(more, 'other')}` : ''}`] : []),
+  ];
+  return parts.length > 0 ? `Not kept: ${parts.join('; ')}.` : undefined;
+}
+
+/** How many names of what nothing reads the message lists. */
+const UNREAD_SHOWN = 8;
+
+/**
+ * What an import made of a file, as it is said after it: *Imported 45 elements, 19 relationships, 2 views, 2 folders,
+ * 4 profiles.* A model opens on a view, and one that places nothing has its elements laid out, so that it is not an
+ * empty canvas: `autoPlaced` is how many were. A view made for a file that has none, and a layout the file does not
+ * give, are what an export of the model holds and the file does not, and are said (AX-25).
+ */
+export function importedMessage(result: ImportReport & { autoPlaced: number }): string {
+  const folders = result.folderCount > 0 ? `, ${result.folderCount} folders` : '';
+  const profiles = result.profiles.profiles > 0 ? `, ${result.profiles.profiles} profiles` : '';
+  const placed = result.autoPlaced;
+  const elements = placed === 1 ? 'its element is' : `its ${placed} elements are`;
+  const made =
+    result.viewCount === 0
+      ? ` The file has no view: ${placed > 0 ? `${elements} laid out on one made for the model` : 'an empty one is made for the model'}, which an export holds.`
+      : placed > 0
+        ? ` The file places nothing on a view: ${elements} laid out on one of its views, which an export holds.`
+        : '';
+  return `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}${profiles}.${made}`;
 }
 
 /** An exchange identifier as one path segment, encoded as the converters encode it (`pathSegment`). */
@@ -874,8 +1280,17 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     figureCount: 0,
     folderCount: 0,
     profiles: NO_PROFILES_WRITTEN.report,
+    notKept: { ...ALL_KEPT, ...model.notRead, unread: { ...model.notRead?.unread } },
   };
   const unrecognized = new Set<string>();
+  /**
+   * One more of what the model does not come to hold, by its element's name, as what nothing reads is counted (AX-25):
+   * what says no type, what is of or between something that is not imported, and what names something the file or
+   * the metamodel does not have.
+   */
+  const passedBy = (name: string) => {
+    report.notKept.unread[name] = (report.notKept.unread[name] ?? 0) + 1;
+  };
   const iriOf = new Map<string, string>();
   // Exchange identifiers are kept — a re-import names the same concepts alike — and named as the ArchiMate
   // converter names them (DD-41): `element/{id}`, `relationship/{id}`, `view/{id}`, and a view's nodes and
@@ -893,12 +1308,20 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   const literal = (value: string, lang?: string) =>
     DataFactory.literal(value, lang ?? model.lang ?? 'en') as unknown as Term;
 
+  /** The structures the file defines, by identifier, and each property definition's type: a value in fields is of one, or kept as text. */
+  const structures = new Set((model.typeDefinitions ?? []).filter((type) => type.kind === 'structure').map((type) => type.id));
+  const typeOfDefinition = new Map((model.propertyDefinitions ?? []).map((definition) => [definition.id, definition.type]));
   // Each property a custom property, as the ArchiMate converter writes it: its pair named by what it says, so a
   // property imported and the same one converted are one resource; two of one name are two values (Req 13.7). A
-  // property of a profile's attribute, in the ArchiMate 4 draft, is a value of that attribute where it takes it (AX4-12).
+  // property of a profile's attribute is a value of that attribute where it takes it (AX4-12).
   const writeProperties = (iri: string, properties: readonly ExchangeProperty[]) => {
     for (const prop of properties) {
+      // A value in fields that is of no structure — an amount with its unit — is kept as its fields' text (AX-25).
+      if (prop.fields?.length && !structures.has(typeOfDefinition.get(prop.propertyId ?? '') ?? '')) report.notKept.fieldValues += 1;
       const value = profiles.valueOf(prop);
+      // A value kept as text is in no language: a custom property's, as the converter writes it (Req 13.7), and a text
+      // attribute's. One of a number, a date or a list has no place for a language.
+      if (prop.lang && (!value || isPlainText(value.object))) report.notKept.valueLanguages += 1;
       deps.store.addQuads(
         value ? [triple(nn(iri), nn(value.predicate), value.object)] : customPropertyQuads(deps.store, iri, prop.name, prop.value, prop.propertyId),
       );
@@ -951,34 +1374,44 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     );
   };
 
-  // The ArchiMate 4 draft's profiles (AX4-12), before the concepts: a concept is made of its specialization's class.
-  // A type a profile names is an element type, else a relationship type, spelled either way a relationship's is.
+  // The file's profiles and definitions (AX4-12, AX-24), before the concepts: a concept is made of its
+  // specialization's class. A type a profile names is an element type, else a relationship type, spelled either way a
+  // relationship's is.
   const classOfType = (type: string): string | undefined => {
     const cls = version.elementTypes.includes(type) ? exchangeTypeIri(type, ns, version) : ns + type.replace(/(.)Relationship$/, '$1');
     return known(cls) ? cls : undefined;
   };
   const assigned: AssignedConcept[] = [];
-  if (version.additions) {
-    for (const el of model.elements) {
-      const cls = classOfType(el.type);
-      if (el.profiles?.length && cls) assigned.push({ concept: el, type: cls, cls });
-    }
-    for (const rel of model.relationships) {
-      const type = classOfType(rel.type);
-      if (rel.profiles?.length && type) assigned.push({ concept: rel, type, cls: exchangeRelationshipTypeIri(rel, ns, known) });
-    }
+  for (const el of model.elements) {
+    const cls = classOfType(el.type);
+    if (el.profiles?.length && cls) assigned.push({ concept: el, type: cls, cls });
+  }
+  for (const rel of model.relationships) {
+    const type = classOfType(rel.type);
+    if (rel.profiles?.length && type) assigned.push({ concept: rel, type, cls: exchangeRelationshipTypeIri(rel, ns, known) });
   }
   // A file that assigns profiles and defines none has each assignment counted.
-  const defined = version.additions && Boolean(model.profileDefinitions?.length || model.typeDefinitions?.length || assigned.length);
+  const defined = Boolean(model.propertyDefinitions?.length || model.profileDefinitions?.length || model.typeDefinitions?.length || assigned.length);
   const profiles = defined
-    ? writeExchangeProfiles(model, assigned, { store: deps.store, modelIri: deps.modelIri, classOfType, language: model.lang ?? 'en' })
+    ? writeExchangeProfiles(model, assigned, { store: deps.store, modelIri: deps.modelIri, classOfType, language: model.lang ?? 'en', version })
     : NO_PROFILES_WRITTEN;
   report.profiles = profiles.report;
+  report.notKept.undefinedTypes = profiles.undefinedTypes;
+  report.notKept.unnamedDefinitions = profiles.unnamed;
+  report.notKept.specializationTypes = profiles.typesNamed;
   for (const type of profiles.unknownTypes) unrecognized.add(type);
   /** A concept's classes besides the one it was made of: typed with each. */
   const alsoOf = (iri: string, classes: readonly string[]) => deps.store.addQuads(classes.map((cls) => triple(nn(iri), nn(RDF_TYPE), nn(cls))));
 
-  // The model's own names, documentation and properties (AX-13), on the model the caller made.
+  // The identifier the file gives the model, each element, relationship and view, and each node and connection, kept
+  // as it gives it (AX-29): a `dcterms:identifier`, and nothing else. An export identifies a thing by that, and by the
+  // last part of its IRI only where it keeps none. Written at once, below.
+  const identifiers: Quad[] = [];
+  const identifiedBy = (iri: string, id: string): void => {
+    if (id.trim()) identifiers.push(triple(nn(iri), nn(DCTERMS_IDENTIFIER), DataFactory.literal(id.trim()) as unknown as Term));
+  };
+  // The model's own identifier, names, documentation and properties (AX-13), on the model the caller made.
+  if (model.identifier) identifiedBy(deps.modelIri, model.identifier);
   writeNamesAndDocumentation(deps.modelIri, model);
   writeProperties(deps.modelIri, model.properties ?? []);
 
@@ -986,17 +1419,20 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     const typeIri = exchangeTypeIri(el.type, ns, version);
     if (!el.type || !known(typeIri)) {
       if (el.type) unrecognized.add(el.type);
+      else passedBy('<element>');
       continue;
     }
     // Of its specializations' classes in place of its type's, and of its other profiles' beside them (AX4-12).
     const own = profiles.specializationsOf(el);
+    // An element the file gives no name has none (AX-23).
     const iri = deps.elements.createElement(own[0] ?? typeIri, deps.modelIri, {
       iri: `${base}element/${safeId(el.id)}`,
-      label: el.name ?? el.type,
+      ...(el.name ? { label: el.name } : {}),
       ...(el.lang ?? model.lang ? { language: el.lang ?? model.lang } : {}),
     }).value;
     alsoOf(iri, [...own.slice(1), ...profiles.othersOf(el)]);
     iriOf.set(el.id, iri);
+    identifiedBy(iri, el.id);
     writeExtras(iri, el);
     report.elementCount += 1;
   }
@@ -1011,6 +1447,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       const typeIri = exchangeRelationshipTypeIri(rel, ns, known);
       if (!rel.type || !known(typeIri)) {
         if (rel.type) unrecognized.add(rel.type);
+        else passedBy('<relationship>');
         pending.splice(i, 1);
         continue;
       }
@@ -1036,13 +1473,18 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         alsoOf(iri, [...own.slice(1), ...profiles.othersOf(rel)]);
       }
       iriOf.set(rel.id, iri);
+      identifiedBy(iri, rel.id);
       writeExtras(iri, rel);
       writeRelationshipAdditions(iri, rel);
+      // Named as ArchiMate 2.1's files name it: an export names it as 3.x lists it (AX-25).
+      if (/.Relationship$/.test(rel.type)) report.notKept.typeNames += 1;
       report.relationshipCount += 1;
       pending.splice(i, 1);
       progressed = true;
     }
   }
+  // Those left have an end the model does not hold.
+  pending.forEach(() => passedBy('<relationship>'));
 
   /** The views a diagram model reference may open: those of the file. */
   const viewIds = new Set(model.views.map((view) => view.id));
@@ -1050,12 +1492,25 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   const writtenViews: string[] = [];
   const viewpointFor = deps.viewpointFor ?? ((name: string) => viewpointIriOf(version, name));
   for (const view of model.views) {
-    const viewIri = deps.views.createView('Diagram', view.viewpoint ? viewpointFor(view.viewpoint) : undefined, {
+    // A viewpoint the metamodel has none of that name for is none.
+    const viewpoint = view.viewpoint ? viewpointFor(view.viewpoint) : undefined;
+    if (view.viewpoint && !viewpoint) passedBy('<view viewpoint="…">');
+    // One an export names another way than the file does — *Application Co-operation*, which the format lists without
+    // its hyphen — is counted (AX-25).
+    else if (viewpoint && viewpointNameOf(version, viewpoint) !== view.viewpoint) report.notKept.viewpointNames += 1;
+    // A view has a name here: one the file gives none is counted (AX-25).
+    if (!view.name) report.notKept.unnamedViews += 1;
+    // The format has no place below zero, and an export moves a view that has one, whole, until it has none: counted.
+    const below = (at: Point | undefined) => at !== undefined && (at.x < 0 || at.y < 0);
+    const lineBelow = (conn: ExchangeConnection) => conn.bendpoints.some(below) || below(conn.sourceAttachment) || below(conn.targetAttachment) || below(conn.labelPosition);
+    if (view.nodes.some(below) || view.connections.some(lineBelow)) report.notKept.movedViews += 1;
+    const viewIri = deps.views.createView('Diagram', viewpoint, {
       iri: `${base}view/${safeId(view.id)}`,
       label: view.name ?? 'View',
       modelIri: deps.modelIri,
     }).value;
     writtenViews.push(viewIri);
+    identifiedBy(viewIri, view.id);
     report.viewCount += 1;
     writeNamesAndDocumentation(viewIri, view);
     writeProperties(viewIri, view.properties ?? []);
@@ -1065,44 +1520,73 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     const nodeElement = new Map<string, string>();
     const nodeIds = new Set(view.nodes.map((node) => node.id));
     const linkIds = new Set(view.connections.map((conn) => conn.id));
+    /**
+     * A figure's or a line's text in the language its file gives it, the model's where it gives none (AX-23): the view
+     * manager writes one in English. Its first label is its text — the view manager reads one — and the others are
+     * counted (AX-25).
+     */
+    const writeLabel = (shape: string, labels: readonly LangText[] | undefined) => {
+      if (labels?.[0]) writeTexts(shape, NAMESPACES.skos + 'prefLabel', [labels[0]]);
+      report.notKept.labels += Math.max(0, (labels?.length ?? 0) - 1);
+    };
+    const byId = new Map(view.nodes.map((node) => [node.id, node]));
+    /** Whether a node of the file is drawn: a figure, or a placement of an element imported. */
+    const drawable = (node: ExchangeNode | undefined): boolean =>
+      node !== undefined && (node.kind === 'Container' || node.kind === 'Label' ? Boolean(deps.views.addFigure) : Boolean(node.elementRef && iriOf.get(node.elementRef)));
+    /** The nodes that hold a node drawn: for each node drawn, the nearest node drawn around it. */
+    const holders = new Set<string>();
+    for (const node of view.nodes) {
+      if (!drawable(node)) continue;
+      let around = node.parentId;
+      while (around && !drawable(byId.get(around))) around = byId.get(around)?.parentId;
+      if (around) holders.add(around);
+    }
     for (const node of view.nodes) {
       const bounds = { x: node.x, y: node.y, width: node.w || 120, height: node.h || 55 };
+      // A Label that holds nodes is a group (AX-27): only a `Container` or an `Element` holds nodes in the format, as
+      // only a group or an element does on the canvas. An export writes it as a Container, so it is counted (AX-25).
+      const holds = node.kind === 'Label' && holders.has(node.id);
+      if (holds) report.notKept.notesHoldingNodes += 1;
       // A Label with a viewRef naming a view of the file is a reference to that view, named after its id as the
       // view is, so a view later in the file is opened as well. One naming
       // no view of the file is a note, as a Label without one is.
-      const opens = node.kind === 'Label' && node.viewRef && viewIds.has(node.viewRef) ? `${base}view/${safeId(node.viewRef)}` : undefined;
+      const opens = !holds && node.kind === 'Label' && node.viewRef && viewIds.has(node.viewRef) ? `${base}view/${safeId(node.viewRef)}` : undefined;
+      if (node.viewRef && !opens) passedBy('<viewRef>');
       // A visual group, a note, or a reference to another view: no element behind it.
-      const figure = node.kind === 'Container' ? 'group' : opens ? 'reference' : node.kind === 'Label' ? 'note' : undefined;
+      const figure = node.kind === 'Container' || holds ? 'group' : opens ? 'reference' : node.kind === 'Label' ? 'note' : undefined;
       if (figure && deps.views.addFigure) {
-        nodeElement.set(
-          node.id,
-          deps.views.addFigure(
-            viewIri,
-            { kind: figure, ...(opens ? { view: opens } : {}), bounds, ...(node.label ? { text: node.label } : {}), ...node.style },
-            shapeIri(viewIri, 'node', node.id, nodeIds),
-          ),
+        const drawn = deps.views.addFigure(
+          viewIri,
+          { kind: figure, ...(opens ? { view: opens } : {}), bounds, ...(node.label ? { text: node.label } : {}), ...node.style },
+          shapeIri(viewIri, 'node', node.id, nodeIds),
         );
+        nodeElement.set(node.id, drawn);
+        identifiedBy(drawn, node.id);
+        writeLabel(drawn, node.labels);
         report.figureCount += 1;
         continue;
       }
       const elementIri = node.elementRef ? iriOf.get(node.elementRef) : undefined;
       if (!elementIri) {
         report.skippedNodes += 1;
+        passedBy('<node>');
         continue;
       }
       // Placed again when the file places it again: each node a placement of its own.
       const nodeIri = shapeIri(viewIri, 'node', node.id, nodeIds);
       const placed = deps.views.addElementToView(viewIri, elementIri, bounds, { another: true, ...(nodeIri ? { iri: nodeIri } : {}) });
       nodeElement.set(node.id, placed);
+      identifiedBy(placed, node.id);
       // Looking as it did in the tool that wrote the file: drawn as its icon where the ArchiMate 4 draft says so (AX4-7).
       const look = node.notation === 'icon' ? { ...node.style, renderingMode: 'IconCentric' as const } : node.style;
       if (look) deps.views.setAppearance?.(viewIri, placed, look);
       nodeRect.set(node.id, node);
       report.nodeCount += 1;
+      // A placement is drawn with its element's name: a label of its own is counted (AX-25).
+      report.notKept.conceptLabels += node.labels?.length ?? 0;
     }
 
     // Nested nodes: inside their nearest ancestor that is drawn — an element or a figure.
-    const byId = new Map(view.nodes.map((node) => [node.id, node]));
     const drawnAncestor = (nodeId: string) => {
       let ancestor = byId.get(nodeId)?.parentId;
       while (ancestor && !nodeElement.has(ancestor)) ancestor = byId.get(ancestor)?.parentId;
@@ -1143,6 +1627,19 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       ...(conn.sourceAttachment ? { start: conn.sourceAttachment } : {}),
       ...(conn.targetAttachment ? { end: conn.targetAttachment } : {}),
     });
+    /** The route of each line drawn, by its connection's id: what a line that ends on it ends on. */
+    const routes = new Map<string, readonly Point[]>();
+    /**
+     * A line drawn, with its route. An end its file gives off what the line joins — its node's bounds, or the route
+     * of the line it ends on — is kept as the route's point it is, and counted (AX-25): the export tells an end from
+     * a bend by where it lies, and writes this one as a bend.
+     */
+    const drew = (conn: ExchangeConnection, route: readonly Point[] | undefined, source: Box | undefined, target: Box | undefined) => {
+      routes.set(conn.id, route ?? []);
+      const off = (given: Point | undefined, box: Box | undefined, joined: string) =>
+        given !== undefined && !(box ? endsOnBox(given, box) : endsOnRoute(given, routes.get(joined) ?? []));
+      report.notKept.lineEnds += Number(off(conn.sourceAttachment, source, conn.source)) + Number(off(conn.targetAttachment, target, conn.target));
+    };
     /** A line's name where the file moved it to (the ArchiMate 4 draft's `labelPosition`, AX4-9). */
     const placeName = (line: string, conn: ExchangeConnection) => {
       const at = conn.labelPosition;
@@ -1163,14 +1660,20 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
         if (!conn.relationshipRef) {
           const sourceNodeIri = nodeElement.get(conn.source);
           const targetNodeIri = nodeElement.get(conn.target);
-          if (!sourceNodeIri || !targetNodeIri || !byId.has(conn.source) || !byId.has(conn.target) || !deps.views.addConnector) return false;
-          const route = routeWithEnds(box(conn.source), box(conn.target), conn.bendpoints, givenEnds(conn));
-          const line = deps.views.addConnector(viewIri, { sourceNodeIri, targetNodeIri }, route, shapeIri(viewIri, 'link', conn.id, linkIds));
+          const drawable = sourceNodeIri && targetNodeIri && byId.has(conn.source) && byId.has(conn.target) && deps.views.addConnector;
+          const between = drawable ? routeWithEnds(box(conn.source), box(conn.target), conn.bendpoints, givenEnds(conn)) : undefined;
+          const line = drawable
+            ? deps.views.addConnector!(viewIri, { sourceNodeIri, targetNodeIri }, between, shapeIri(viewIri, 'link', conn.id, linkIds))
+            : undefined;
+          if (!line) passedBy('<connection>');
           if (line) {
+            identifiedBy(line, conn.id);
+            drew(conn, between, box(conn.source), box(conn.target));
             report.connectionCount += 1;
             if (conn.style) deps.views.setAppearance?.(viewIri, line, conn.style);
-            // What it says (AX-13).
+            // What it says (AX-13), in its language.
             if (conn.label) deps.views.setConnectorText?.(viewIri, line, conn.label);
+            writeLabel(line, conn.labels);
             placeName(line, conn);
           }
           return false;
@@ -1195,23 +1698,45 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
           ...(linkIri ? { iri: linkIri } : {}),
         });
         if (line) {
+          identifiedBy(line, conn.id);
+          drew(conn, route, src ? box(conn.source) : undefined, tgt ? box(conn.target) : undefined);
           if (conn.style) deps.views.setAppearance?.(viewIri, line, conn.style);
           placeName(line, conn);
           report.connectionCount += 1;
+          // A relationship's line is drawn with its relationship's name: a label of its own is counted (AX-25).
+          report.notKept.conceptLabels += conn.labels?.length ?? 0;
           drawnConnections.add(conn.id);
           drawnRelationships.add(relIri);
+        } else {
+          passedBy('<connection>');
         }
         return false;
       });
-      if (waiting.length === pending.length) break;
+      if (waiting.length === pending.length) {
+        // Those left are of a relationship, or between placements, the model does not hold.
+        waiting.forEach(() => passedBy('<connection>'));
+        break;
+      }
       pending = waiting;
     }
   }
 
-  // The folders, now that every concept and view has its IRI.
-  report.folderCount = writeFolders(model, deps.store, deps.modelIri, base, new Set([...iriOf.values(), ...writtenViews]));
+  deps.store.addQuads(identifiers);
+
+  // The folders, now that every concept and view has its IRI. A folder's name is its first label, in its language, as
+  // the converter writes it: its others are counted (AX-25).
+  report.folderCount = writeFolders(model, deps.store, deps.modelIri, base, new Set([...iriOf.values(), ...writtenViews]), passedBy);
+  const otherLabels = (folders: readonly ExchangeFolder[]): number =>
+    folders.reduce((n, folder) => n + Math.max(0, (folder.labels?.length ?? 0) - 1) + otherLabels(folder.folders), 0);
+  report.notKept.labels += otherLabels(model.folders ?? []);
   report.unrecognizedTypes = [...unrecognized].sort();
   return report;
+}
+
+/** Whether a term is text: a literal of no datatype but a string's, in no language. */
+function isPlainText(term: Term): boolean {
+  const literal = term as { termType: string; language?: string; datatype?: { value: string } };
+  return literal.termType === 'Literal' && !literal.language && literal.datatype?.value === NAMESPACES.xsd + 'string';
 }
 
 const RDF_TYPE = NAMESPACES.rdf + 'type';
@@ -1223,25 +1748,38 @@ const SCHEMA_POSITION = NAMESPACES.schema + 'position';
 const SCHEMA_ITEM = NAMESPACES.schema + 'item';
 const SKOS_NOTATION = NAMESPACES.skos + 'notation';
 const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+/** The identifier a file gives a thing, kept as the file gives it (AX-29). */
+const DCTERMS_IDENTIFIER = NAMESPACES.dcterms + 'identifier';
 const XSD_INTEGER = NAMESPACES.xsd + 'integer';
 
 /**
  * Write the file's folders as the ArchiMate converter writes them (AX-10), so that a file imported and the same file
  * converted hold the same folders — the same IRIs, the same statements (key design decision 72):
  *
- * - each folder `{ns}folder/{id}`, an `arch:Folder` with its name and its id (`skos:notation`) as plain text, in the
- *   folder it is in or, at the top, in the model;
+ * - each folder `{ns}folder/{id}`, an `arch:Folder` with its name — in the language its label is in, where the file
+ *   says (AX-23), else plain text — and its id (`skos:notation`) as plain text, in the folder it is in or, at the top,
+ *   in the model; with the identifier the file gives its item (`dcterms:identifier`, AX-29), its id being its path;
  * - one list entry for each thing it holds, named by the kernel's `folderEntryIri`, with its position from 1: the
  *   folders in it first, then what its items name, in the file's order, each once, at its first place;
  * - each concept and view in the folder whose item names it — the last, in the file's order, when several do.
  *
  * An item names its member as the converter resolves it: an element, a relationship or a view of the file, else an
  * element. What la-gram did not write — an element of a type the ontology lacks — is listed nowhere, its place kept,
- * so that the positions are the converter's. Two folders the converter names alike, side by side, are one, as there.
+ * so that the positions are the converter's. Two folders the converter names alike, side by side, are one, as there,
+ * with the first identifier given.
+ * `passedBy` is told of each item the model does not come to hold as the file has it (AX-25): one naming what was not
+ * written or what its folder lists already, and a folder named as one beside it.
  *
  * @returns how many folders were written
  */
-function writeFolders(model: ExchangeModel, store: RdfStore, modelIri: string, base: string, written: ReadonlySet<string>): number {
+function writeFolders(
+  model: ExchangeModel,
+  store: RdfStore,
+  modelIri: string,
+  base: string,
+  written: ReadonlySet<string>,
+  passedBy?: (name: string) => void,
+): number {
   if (!model.folders?.length) return 0;
   const inFile = new Map<string, string>();
   for (const el of model.elements) inFile.set(el.id.trim(), `${base}element/${safeId(el.id)}`);
@@ -1253,6 +1791,7 @@ function writeFolders(model: ExchangeModel, store: RdfStore, modelIri: string, b
   const quads: Quad[] = [];
   const add = (subject: string, predicate: string, object: Term) => quads.push(triple(nn(subject), nn(predicate), object));
   const folders = new Set<string>();
+  const identified = new Set<string>();
   /** Each member's folder: the last, in the file's order, that names it. */
   const placed = new Map<string, string>();
   const place = (folder: ExchangeFolder): void => {
@@ -1263,15 +1802,21 @@ function writeFolders(model: ExchangeModel, store: RdfStore, modelIri: string, b
 
   const write = (folder: ExchangeFolder, parentIri: string): void => {
     const iri = folderIri(folder);
+    if (folders.has(iri)) passedBy?.('<item>');
     folders.add(iri);
     add(iri, RDF_TYPE, nn(ARCH_FOLDER));
-    add(iri, SCHEMA_NAME, DataFactory.literal(folder.name) as unknown as Term);
+    add(iri, SCHEMA_NAME, DataFactory.literal(folder.name, folder.labels?.[0]?.lang) as unknown as Term);
     add(iri, SKOS_NOTATION, DataFactory.literal(folder.id) as unknown as Term);
+    if (folder.identifier && !identified.has(iri)) {
+      identified.add(iri);
+      add(iri, DCTERMS_IDENTIFIER, DataFactory.literal(folder.identifier) as unknown as Term);
+    }
     add(iri, IS_PART_OF, nn(parentIri));
     let position = 1;
     const listed = new Set<string>();
     /** The member listed at the next position, the first time it is named; written when la-gram has it. */
-    const list = (member: string, has: boolean): void => {
+    const list = (member: string, has: boolean, item = false): void => {
+      if (item && (listed.has(member) || !has)) passedBy?.('<item identifierRef="…">');
       if (listed.has(member)) return;
       listed.add(member);
       const at = position++;
@@ -1283,7 +1828,7 @@ function writeFolders(model: ExchangeModel, store: RdfStore, modelIri: string, b
       add(entry, SCHEMA_ITEM, nn(member));
     };
     for (const inner of folder.folders) list(folderIri(inner), true);
-    for (const ref of folder.members) list(memberIri(ref), written.has(memberIri(ref)));
+    for (const ref of folder.members) list(memberIri(ref), written.has(memberIri(ref)), true);
     for (const inner of folder.folders) write(inner, iri);
   };
   for (const folder of model.folders) write(folder, modelIri);
