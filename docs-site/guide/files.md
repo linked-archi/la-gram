@@ -286,12 +286,16 @@ A file may define viewpoints of its own, beside the ones ArchiMate has. Each is 
 | `<view viewpoint="Principles">`, a name the format lists and ArchiMate 3.2 has no viewpoint of | the view conforms to a viewpoint of the model's own, `viewpoint/PrinciplesViewpoint`, that has that name and says nothing else |
 
 One that has a name is in the toolbar's viewpoint list, beside ArchiMate's, and an export writes each back as the
-file had it. Three things are not as they are for ArchiMate's viewpoints yet:
+file had it. Some things are not as they are for ArchiMate's viewpoints yet:
 
 - The model tree lists a viewpoint of the model's own under *Unclassified*, as it lists what no loaded metamodel
   defines.
-- A view of one is not held to the types it allows: the palette offers every type.
-- One with no name is not in the toolbar's list. Its views conform to it all the same, and an export writes it.
+- Just after an import the toolbar's list may not have the file's viewpoints yet, and a view of one is then
+  offered every type.
+- A view of one is held to the element types it allows, not to the relationship types: the palette offers every
+  relationship type.
+- One with no name is not in the toolbar's list; its views conform to it all the same, and an export writes it.
+  One named in several languages may be listed under any of its names.
 
 ### Line ends {#line-ends}
 
