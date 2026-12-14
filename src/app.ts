@@ -663,7 +663,7 @@ export class App {
   }
 
   /**
-   * Take an upload of several files or a folder (Req 1.15–1.17; `.agents/tasks/local-asset-upload/`, LU-DD-6): every
+   * Take an upload of several files or a folder (Req 1.15–1.17; LU-DD-6): every
    * file is indexed before anything loads, so the order does not matter. Each `arch:Metamodel` it declares is loaded —
    * again from these files when it is loaded already; with none, each document is added to the first loaded
    * metamodel, as a single file is. The upload is kept for the next session.

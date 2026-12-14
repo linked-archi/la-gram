@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The ArchiMate 4 draft of the exchange format, a test feature (`.agents/tasks/archimate4-exchange/`): read by its
+ * The ArchiMate 4 draft of the exchange format, a test feature (AX4-1): read by its
  * namespace into an ArchiMate 4 model, with what the draft adds (AX4-3–AX4-12), written back so (AX4-13), and read back
  * the same (AX4-14). `archimate4-roundtrip.xml` holds one of each.
  */

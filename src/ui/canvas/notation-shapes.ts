@@ -977,7 +977,7 @@ const DIRECT_HREF_PREFIXES = ['https://', 'http://', 'data:', '/', './', '../'];
 let uploadedIcon: ((iri: string) => string | null) | null = null;
 
 /**
- * Draw icons from uploaded images first (Req 1.17, `.agents/tasks/local-asset-upload/` LU-DD-5): an icon IRI of an
+ * Draw icons from uploaded images first (Req 1.17, LU-DD-5): an icon IRI of an
  * uploaded notation resolves nowhere, and its image came with the upload. Every icon is drawn through
  * {@link iconHref} — canvas, palette, menus, tree — so this one hook reaches them all, and an export inlines the
  * `data:` URL as it stands.

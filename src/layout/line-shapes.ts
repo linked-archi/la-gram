@@ -1,5 +1,5 @@
 /**
- * *Line shape* (Req 22.9; `.agents/tasks/line-shape/`): the selected lines given a shape, set once as their route —
+ * *Line shape* (Req 22.9): the selected lines given a shape, set once as their route —
  * *Straight*, *Right angles*, *Horizontal first*, *Vertical first*. *Straight* is the canvas's (a new line's route),
  * *Right angles* the router's (`orthogonal-router.ts`); the elbows are here.
  */

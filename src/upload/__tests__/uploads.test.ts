@@ -1,6 +1,5 @@
 /**
- * A metamodel uploaded as several files or a folder whose IRIs resolve nowhere (Req 1.15–1.18,
- * `.agents/tasks/local-asset-upload/`): loaded from the files alone, kept for the next session, replaced by an upload
+ * A metamodel uploaded as several files or a folder whose IRIs resolve nowhere (Req 1.15–1.18): loaded from the files alone, kept for the next session, replaced by an upload
  * again, forgotten; its icons drawn from the upload.
  */
 import { afterEach, describe, it, expect } from 'vitest';

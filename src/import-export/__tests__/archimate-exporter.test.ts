@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * *File › Export ArchiMate exchange…*: the model read from the store and written as an ArchiMate Model Exchange File
- * (`.agents/tasks/archimate-exchange/`, AX-13–AX-17). Each case writes something into a store — by the import, or as
+ * (AX-13–AX-17). Each case writes something into a store — by the import, or as
  * la-gram's editor writes it — exports it, and reads the file back with the import's parser.
  */
 

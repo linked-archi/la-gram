@@ -23,7 +23,7 @@
  * (`rdf-select`). The selection scope shows every selected concept.
  *
  * 🔍 — or Ctrl/⌘+F in the panel, through the host — opens a find bar over the
- * text (Req 23.6; `.agents/tasks/search/`): every match painted as a highlight
+ * text (Req 23.6): every match painted as a highlight
  * (the CSS Custom Highlight API), not markup, so the text and its blocks stay
  * as they are; searched again whenever the text is shown anew.
  */

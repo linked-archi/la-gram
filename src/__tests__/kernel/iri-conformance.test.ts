@@ -1,7 +1,7 @@
 /**
  * A model's IRIs against the Linked.Archi layout (DD-41, the guide's *Conformance check*): a model named in it has
  * nothing to report; la-gram's names from before it and the converters' are legacy; what is in neither is reported
- * by what is wrong with it; and the namespace itself is checked (`.agents/tasks/iri-layout/requirements.md`, R18).
+ * by what is wrong with it; and the namespace itself is checked (R18).
  */
 import { describe, it, expect } from 'vitest';
 import { DataFactory, Parser } from 'n3';

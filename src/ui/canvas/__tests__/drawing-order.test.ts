@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * Drawing order on the canvas (`.agents/tasks/drawing-order/`, core-vis 0.10 `arch-vis:zOrder`), against the real
+ * Drawing order on the canvas (core-vis 0.10 `arch-vis:zOrder`), against the real
  * managers and the bundled ArchiMate 4.0 metamodel: shapes drawn in the store's order; *Bring to front* and the rest
  * as one undo step; a move keeping the order; a new shape in front of what it overlaps; a collaborator's change
  * followed; the right-click group.

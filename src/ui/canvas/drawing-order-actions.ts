@@ -1,5 +1,5 @@
 /**
- * The four ways to change what is drawn above what (DO-2; `.agents/tasks/drawing-order/`), as the right-click menu,
+ * The four ways to change what is drawn above what (DO-2), as the right-click menu,
  * the canvas toolbar's *Order* menu and the keys name them.
  */
 

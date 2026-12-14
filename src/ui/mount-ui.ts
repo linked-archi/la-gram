@@ -2901,7 +2901,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     showPanes();
   };
 
-  // ── Two views at once: the panes (Req 24; `.agents/tasks/split-view/`) ────
+  // ── Two views at once: the panes (Req 24) ────
   /** The marker on what the pane in use has selected, in the other pane (SV-8). */
   const SELECTED_ELSEWHERE_MARKER = 'la-selected-elsewhere';
   let syncSelection = syncSelectionOn();
@@ -3085,7 +3085,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // pause, so what others have is current (Req 3.24).
   const stopPanelWatch = (store as Partial<ObservableRdfStore>).subscribe?.(() => propertyPanel.storeChanged());
 
-  // ── Search on the canvas (Req 23.1–23.5; `.agents/tasks/search/`) ──────
+  // ── Search on the canvas (Req 23.1–23.5) ──────
   // Its find bar over the diagram's top right, inside the host: hidden with it while a catalog or a matrix is open.
   const canvasFind = document.createElement('find-bar');
   canvasFind.floating = true;

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Synthetic: an ArchiMate 4 model in the draft ArchiMate 4 exchange format, for the ArchiMate 4 exchange tests
-  (.agents/tasks/archimate4-exchange/, AX4-1 to AX4-14). One element of each ArchiMate 4 type, each kind of relationship,
+  (AX4-1 to AX4-14). One element of each ArchiMate 4 type, each kind of relationship,
   and one of each thing the draft adds: multiplicities, an influence's strength, box or icon, text alignment, a moved
   relationship name, a line's ends, and profiles: a specialization of an element type and a relationship type with an
   attribute of an enumeration, a specialization of accesses, on a read access too, a profile that is none, for

@@ -3,7 +3,7 @@
 /**
  * The arrange options on the canvas (Req 22), against the real managers and the bundled ArchiMate 4.0
  * metamodel: each writes the view's bounds or routes, as one undo step, and what the selection allows is said.
- * *Line shape* (Req 22.9, `.agents/tasks/line-shape/`) too: the selected lines' routes.
+ * *Line shape* (Req 22.9) too: the selected lines' routes.
  */
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest';

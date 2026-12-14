@@ -1,6 +1,5 @@
 /**
- * The versions of the ArchiMate Model Exchange File Format la-gram reads and writes (`.agents/tasks/archimate4-exchange/`,
- * AX4-1): what differs between them, in one place, so that the import (`archimate-importer.ts`) and the export
+ * The versions of the ArchiMate Model Exchange File Format la-gram reads and writes (AX4-1): what differs between them, in one place, so that the import (`archimate-importer.ts`) and the export
  * (`archimate-exporter.ts`) are one piece of code for both.
  *
  * - **3.x** — the exchange format of ArchiMate 3.0 to 3.2: its namespace, the ArchiMate 3.2 ontology, metamodel and

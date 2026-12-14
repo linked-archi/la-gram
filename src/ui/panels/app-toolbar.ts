@@ -8,7 +8,7 @@
  * guides and la-gram's pages.
  * ```
  *
- * The bar cuts nothing off (Req 15.7; `.agents/tasks/narrow-windows/`): as it
+ * The bar cuts nothing off (Req 15.7): as it
  * narrows, its selectors narrow and lose their names and the panel toggles their
  * words (by the bar's own width), then it takes the steps of {@link STEPS} — la-gram's
  * menu as its icon and *Share* as its dot, then what it has no room for into

@@ -1,6 +1,5 @@
 /**
- * Where a line read from an ArchiMate exchange file meets its two nodes (`.agents/tasks/archimate-exchange/`,
- * AX-1–AX-5).
+ * Where a line read from an ArchiMate exchange file meets its two nodes (AX-1–AX-5).
  *
  * An exchange file gives a connection's bends, never its ends: the tool that wrote it places them when it draws.
  * Archi, which writes most of the files read here, places them by default so that a line leaves its node

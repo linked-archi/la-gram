@@ -64,6 +64,10 @@ const DC_NS = 'http://purl.org/dc/elements/1.1/';
  * A stand-in for Dublin Core's schema, which a file with metadata names beside the format's: the format's schemas ask
  * that an element in `<metadata>` be declared, and declare none themselves. It declares Dublin Core's fifteen
  * elements, each a text that may say its language, and is no copy of the schema Dublin Core publishes.
+ *
+ * Compared on 2026-12-14 with the schema an export names (`DUBLIN_CORE_SCHEMA` in `archimate-importer.ts`; of
+ * 2008-02-11): that one declares the same fifteen elements, each of a type that takes text and an optional
+ * `xml:lang` and no child element, so for these elements a file valid against the one is valid against the other.
  */
 const DUBLIN_CORE: SchemaFile = {
   fileName: 'dublin-core-stand-in.xsd',

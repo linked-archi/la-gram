@@ -239,7 +239,7 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * and dragged onto the canvas, or clicked and then placed, as a palette entry
  * is. Closed by default; the host remembers it.
  *
- * The toolbar keeps to one row while it can (Req 15.15; `.agents/tasks/narrow-windows/`):
+ * The toolbar keeps to one row while it can (Req 15.15):
  * what does not fit folds into the ▾ beside *Arrange view*, in the steps of
  * {@link FOLDS} — measured as its width changes, on a ruler as wide as it and no
  * height, as folding changes its height. Narrower than its last step, it wraps.

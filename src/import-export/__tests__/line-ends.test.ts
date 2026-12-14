@@ -1,5 +1,5 @@
 /**
- * Where a line read from an exchange file meets its nodes (`.agents/tasks/archimate-exchange/`, AX-2–AX-5). The
+ * Where a line read from an exchange file meets its nodes (AX-2–AX-5). The
  * first cases are lines of a real diagram, its coordinates only, whose ends were measured where they are drawn.
  */
 

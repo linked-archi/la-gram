@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The ArchiMate exchange export read back (`.agents/tasks/archimate-exchange/`, AX-18): a file imported, exported and
+ * The ArchiMate exchange export read back (AX-18): a file imported, exported and
  * imported again; the exported file against the original; a model made in la-gram and a converted one, exported and
  * imported. `archimate-roundtrip.xml` holds one of each thing the import reads (AX-13).
  */

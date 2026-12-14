@@ -1,5 +1,5 @@
 /**
- * Where uploaded files are kept between sessions (`.agents/tasks/local-asset-upload/`, LU-DD-7; Req 1.18): one record
+ * Where uploaded files are kept between sessions (LU-DD-7; Req 1.18): one record
  * per upload, in IndexedDB — named by channel, as the checkpoints' database is (`scopedName`) — or in memory where the
  * browser has none or refuses it.
  */

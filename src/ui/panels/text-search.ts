@@ -1,5 +1,5 @@
 /**
- * Plain-text search over what a panel shows (Req 23.6; `.agents/tasks/search/`): where a query is in a text, and
+ * Plain-text search over what a panel shows (Req 23.6): where a query is in a text, and
  * those places as DOM ranges over an element's text nodes — which the RDF panel paints as highlights (SR-DD-3),
  * leaving its markup as it is.
  */
