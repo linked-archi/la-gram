@@ -61,6 +61,12 @@ export interface ExchangeVersion {
    * `string`.
    */
   basicTypes: Readonly<Record<string, string>>;
+  /**
+   * Whether its files write an amount with its unit, as the `unit` and `value` fields of a value (AX-35): a 3.x file
+   * does. The ArchiMate 4 draft's `currency` is an amount alone, and a field of a value is one a type definition
+   * declares: an amount's currency is left out of its file, and counted.
+   */
+  amountUnits: boolean;
   /** A test feature: imported and exported only with its module on (AX4-2). */
   experimental: boolean;
 }
@@ -190,6 +196,7 @@ export const ARCHIMATE3_EXCHANGE: ExchangeVersion = {
   typeKinds: false,
   // 3.x's six types: a number is a `number`, whole or not, and an address is text.
   basicTypes: { ...BASIC_TYPES, ...each([...WHOLE_NUMBERS, ...OTHER_NUMBERS], 'number') },
+  amountUnits: true,
   experimental: false,
 };
 
@@ -222,6 +229,7 @@ export const ARCHIMATE4_EXCHANGE: ExchangeVersion = {
   multiplicities: true,
   typeKinds: true,
   basicTypes: { ...BASIC_TYPES, ...each(WHOLE_NUMBERS, 'integer'), ...each(OTHER_NUMBERS, 'real'), anyURI: 'url' },
+  amountUnits: false,
   experimental: true,
 };
 

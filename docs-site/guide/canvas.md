@@ -863,8 +863,10 @@ its two ends: a relationship with only one end selected is not copied.
 | another model | **copies**, always — *Paste as references* says so and makes copies |
 
 - **A copy** is a new element or relationship of the same type, with the original's names, in every
-  language, and its definition. Its other properties are left out, and la-gram says how many. In the
-  model it was copied from, a copy goes into the original's folder.
+  language, and its definition. Its other properties are left out, and la-gram says how many. What
+  identifies the original, an identifier a source gave it, and the record of its edits are the original's
+  alone: a copy has neither, and they are not counted. In the model it was copied from, a copy goes into
+  the original's folder.
 - **A reference** is the element itself, placed again: pasted into the view it came from, the element is
   placed a second time ([Placed twice](#placed-twice)). One deleted from the model since it was copied is
   pasted as a copy, and la-gram says so.

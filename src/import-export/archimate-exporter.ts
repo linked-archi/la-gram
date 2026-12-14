@@ -76,10 +76,13 @@ import { readExchangeProfiles, type ReadProfiles } from './exchange-profiles.js'
 import {
   folderSlug,
   type ExchangeBox,
+  AMOUNT_UNIT_FIELD,
+  AMOUNT_VALUE_FIELD,
   DUBLIN_CORE_ELEMENTS,
   DUBLIN_CORE_SCHEMA,
   type ExchangeConcept,
   type ExchangeConnection,
+  type ExchangeFieldValue,
   type ExchangeFolder,
   type ExchangeModel,
   type ExchangeNamed,
@@ -87,6 +90,7 @@ import {
   type ExchangeProperty,
   type ExchangePropertyDefinition,
   type ExchangeRelationship,
+  type ExchangeValue,
   type ExchangeView,
   type ExchangeViewpoint,
   type LangText,
@@ -167,6 +171,8 @@ export interface ExportLeftOut {
   viewpointStatements: number;
   /** Multiplicities the ArchiMate 4 draft cannot hold — more than one at an end, or not in its notation (AX4-13). */
   multiplicities: number;
+  /** The currencies of amounts, which the ArchiMate 4 draft has no place for: each amount is written without its own (AX-35). */
+  currencies: number;
 }
 
 /** What {@link readExchangeModel} read. */
@@ -262,6 +268,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     viewpoints: 0,
     viewpointStatements: 0,
     multiplicities: 0,
+    currencies: 0,
   };
   const objects = (iri: string, predicate: string): Term[] => store.getQuads(nn(iri), nn(predicate), null, MODEL_GRAPH).map((q) => q.object);
   /**
@@ -302,15 +309,32 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
   const firstName = (iri: string) => texts(iri, PREF_LABEL)[0]?.value ?? '';
   /** The model's profiles and definitions, read once the concepts written are known (AX4-12, AX-24). */
   let profiles: ReadProfiles | undefined;
-  /** Its custom properties, then its values of the profiles' attributes. */
+  /**
+   * Its custom properties, then its values of the profiles' attributes. A custom property with each value its pair
+   * says (AX-35): a text in its language, where the model says it in one (AX-23), and an amount with its currency,
+   * where the version's files write one.
+   */
   const propertiesOf = (iri: string): ExchangeProperty[] => [
-    ...customPropertiesOf(store, iri).map((p) => ({
-      ...(p.propertyId !== undefined ? { propertyId: p.propertyId } : {}),
-      ...(p.name ? { name: p.name } : {}),
-      ...(p.value ? { value: p.value } : {}),
-      // In its language, where the model says it in one (AX-23).
-      ...(p.value && p.language ? { lang: p.language } : {}),
-    })),
+    ...customPropertiesOf(store, iri).map((p) => {
+      const said = p.values
+        .filter((v) => v.value)
+        .map((v): ExchangeValue => {
+          if (v.currency && !version.amountUnits) leftOut.currencies += 1;
+          return {
+            value: v.value,
+            ...(v.currency ? (version.amountUnits ? { currency: v.currency } : {}) : v.language ? { lang: v.language } : {}),
+          };
+        });
+      const first = said[0];
+      return {
+        ...(p.propertyId !== undefined ? { propertyId: p.propertyId } : {}),
+        ...(p.name ? { name: p.name } : {}),
+        ...(first ? { value: first.value } : {}),
+        ...(first?.lang ? { lang: first.lang } : {}),
+        ...(first?.currency ? { currency: first.currency } : {}),
+        ...(said.length > 1 ? { values: said } : {}),
+      };
+    }),
     ...(profiles?.propertiesOf(iri) ?? []),
   ];
   /** A concept's, a view's or the model's names, documentation and properties. */
@@ -951,6 +975,14 @@ function countFolders(folders: readonly ExchangeFolder[]): number {
   return folders.reduce((n, f) => n + 1 + countFolders(f.folders), 0);
 }
 
+/** Whether a property is written as fields: a structure's value, or an amount with its unit. */
+const saysFields = (property: ExchangeProperty): boolean =>
+  Boolean(property.fields?.length) || saysAmount(property) || (property.values?.some((value) => value.fields?.length) ?? false);
+
+/** Whether a value of a property is an amount with its unit (AX-35). */
+const saysAmount = (property: ExchangeProperty): boolean =>
+  property.currency !== undefined || (property.values?.some((value) => value.currency !== undefined) ?? false);
+
 /**
  * The property definitions the model's properties name (AX-13): one for each property identifier and name, its
  * identifier the property's where it has one and that is free, else `propid-1`, `propid-2`… Each property is given its
@@ -978,6 +1010,8 @@ function propertyDefinitions(model: ExchangeModel, ids: Identifiers, profiles?: 
   // Each identifier a property has is its definition's, for the first name it comes with: claimed before any is made up.
   const claimed = new Set(all.flatMap((p) => (p.propertyId !== undefined ? [p.propertyId] : [])));
   const given = new Set<string>();
+  /** The definitions made here: one is a `currency` where a property of it is an amount with its unit (AX-35), else text. */
+  const made = new Set<ExchangePropertyDefinition>();
   let next = 1;
   const define = (property: ExchangeProperty): void => {
     const key = `${property.propertyId ?? ''}\u0000${property.name ?? ''}`;
@@ -1000,9 +1034,11 @@ function propertyDefinitions(model: ExchangeModel, ids: Identifiers, profiles?: 
       given.add(id);
       const names = property.name ? { name: property.name, names: [{ value: property.name, lang: model.lang ?? 'en' }] } : {};
       definition = { id: ids.take(id), ...names, type: 'string' };
+      made.add(definition);
       byKey.set(key, definition);
       definitions.push(definition);
     }
+    if (made.has(definition) && saysAmount(property)) definition.type = 'currency';
     property.propertyId = definition.id;
   };
   all.filter((p) => p.propertyId !== undefined).forEach(define);
@@ -1080,12 +1116,13 @@ const SCHEMA_TYPES: ReadonlySet<string> = new Set(['string', 'boolean', 'currenc
 /**
  * Whether a model holds what the format's published schemas do not declare (AX-26). Profiles and what comes with them
  * (AX-24): a concept's profiles, profile and type definitions, a property definition's profile, the values it starts
- * with or a type that is not one of the schema's six, a value written as fields. And what the ArchiMate 4 draft adds
+ * with or a type that is not one of the schema's six, a value written as fields — a structure's, or an amount with
+ * its unit (AX-35). And what the ArchiMate 4 draft adds
  * to a view (AX-30): a node drawn as its icon, a text's alignment or position, where a line's name was moved to. Its
  * file names no schema then, rather than one it does not validate against.
  */
 export function beyondTheSchema(model: ExchangeModel): boolean {
-  const fields = (list: readonly ExchangeProperty[] | undefined) => list?.some((p) => p.fields?.length) ?? false;
+  const fields = (list: readonly ExchangeProperty[] | undefined) => list?.some(saysFields) ?? false;
   const concept = (c: { profiles?: readonly string[]; properties?: readonly ExchangeProperty[] }) => Boolean(c.profiles?.length) || fields(c.properties);
   const aligned = (shape: { style?: Appearance }) => Boolean(shape.style?.textAlignment || shape.style?.textPosition);
   const drawn = (view: ExchangeView) =>
@@ -1119,16 +1156,27 @@ export function writeArchiMateExchange(model: ExchangeModel): string {
   };
   /** A folder's, a figure's or a line's labels, each in its language (AX-23); with none, its text. */
   const labels = (all: readonly LangText[] | undefined, text: string | undefined) => texts('label', all, text);
+  /**
+   * One value of a property. A structure's is its fields, each naming the field it is of; an amount with its unit is
+   * the two fields a 3.x file writes one in (AX-35); any other is its text, in its language.
+   */
+  const value = (v: { value?: string; lang?: string; currency?: string; fields?: readonly ExchangeFieldValue[] }) => {
+    const fields =
+      v.currency !== undefined
+        ? [
+            { field: AMOUNT_UNIT_FIELD, value: v.currency },
+            { field: AMOUNT_VALUE_FIELD, value: v.value ?? '' },
+          ]
+        : v.fields;
+    if (fields?.length) xml.element('value', {}, () => fields.forEach((f) => xml.text('field', { fieldRef: f.field }, f.value)));
+    else xml.text('value', { 'xml:lang': v.lang }, v.value ?? '');
+  };
   const properties = (list: readonly ExchangeProperty[] | undefined) => {
     if (!list?.length) return;
     xml.element('properties', {}, () => {
       for (const p of list) {
-        xml.element('property', { propertyDefinitionRef: p.propertyId }, () => {
-          // A structure's value: its fields, each naming the field it is of.
-          const fields = p.fields;
-          if (fields?.length) xml.element('value', {}, () => fields.forEach((f) => xml.text('field', { fieldRef: f.field }, f.value)));
-          else xml.text('value', { 'xml:lang': p.lang }, p.value ?? '');
-        });
+        // Each value it has (AX-35), in the order given; with none, one that says nothing.
+        xml.element('property', { propertyDefinitionRef: p.propertyId }, () => (p.values?.length ? p.values : [p]).forEach(value));
       }
     });
   };
@@ -1398,5 +1446,6 @@ export function exportMessage(report: ExportReport, fileName: string): string {
   if (l.viewpoints) parts.push(`the viewpoint of ${count(l.viewpoints, 'view')}, which the format does not name`);
   if (l.viewpointStatements) parts.push(`${count(l.viewpointStatements, 'statement')} of the model’s own viewpoints that an export does not write`);
   if (l.multiplicities) parts.push(`${count(l.multiplicities, 'multiplicity', 'multiplicities')} the format cannot hold`);
+  if (l.currencies) parts.push(`the currency of ${count(l.currencies, 'amount')}, which the format has no place for`);
   return parts.length > 0 ? `${said} Left out: ${parts.join('; ')}.` : said;
 }

@@ -21,8 +21,8 @@
  * - a text that says nothing — a `<name>`, a `<documentation>`, a `<label>` or a `<value>` with no text, as a file
  *   writes what has none — left out;
  * - a text that names no language coming back in the model's ({@link contentDifference});
- * - the language of a value that is a number, a date, true or false, or one of a list, which a typed value has no
- *   place for.
+ * - the language of a value that is a number, a date, true or false, or one of a list, and of an amount with its
+ *   unit, which a typed value has no place for.
  */
 
 import { lineEnds, type Box, type Point } from '../line-ends.js';
@@ -105,8 +105,10 @@ function sayOneWay(root: Element): void {
       // An amount's fields are its unit and its value; a structure's are its type definition's.
       const types = fieldTypes.get(definition.type) ?? (definition.type === 'currency' ? new Map([['value', 'number']]) : undefined);
       for (const field of fields) if (NUMBERS.has(types?.get(attributeOf(field, 'fieldRef') ?? '') ?? '')) worth(field);
-      // A typed value has no place for a language: a profile's attribute that is not text.
-      if (definition.profile && typed.has(definition.type)) value.removeAttributeNS(XML_NS, 'lang');
+      // A typed value has no place for a language: a profile's attribute that is not text, and an amount with its unit.
+      const refs = fields.map((field) => attributeOf(field, 'fieldRef'));
+      const amount = definition.type === 'currency' && refs.length === 2 && refs.includes('unit') && refs.includes('value') && fields.every(textOf);
+      if ((definition.profile && typed.has(definition.type)) || amount) value.removeAttributeNS(XML_NS, 'lang');
     }
   }
   for (const el of [...all('relationship'), ...all('profileDefinition')]) {
@@ -232,7 +234,9 @@ function linesOf(root: Element, language: string): Line[] {
       const lang = languageOf(el);
       lines.push({ line: `${here} @${lang ?? '-'}${rest}`, ...(lang ? {} : { inLanguage: `${here} @${language}${rest}` }) });
     } else {
-      lines.push({ line: `${here}${rest}` });
+      // A value written as fields may name a language too.
+      const lang = TEXTS.has(el.localName) ? languageOf(el) : undefined;
+      lines.push({ line: `${here}${lang ? ` @${lang}` : ''}${rest}` });
     }
     for (const child of inner) walk(child, here);
   };

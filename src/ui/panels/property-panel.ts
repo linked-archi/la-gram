@@ -36,6 +36,7 @@ import {
   imageUri,
 } from '@linked.archi/kernel/model-manager/appearance.js';
 import { APPEARANCE_FIELDS, type AppearanceSelection, type FigureChoices, type ImageChoices, type ImageScope, type LabelChoices } from '../appearance-selection.js';
+import type { PairValue } from '../custom-property-values.js';
 import { lookFieldStyles, renderLookFields, renderLookPreview } from './look-fields.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
@@ -58,6 +59,7 @@ import {
   customPropertyOwners,
   propertyOwners,
   type ConversionTarget,
+  type CustomPropertyValue,
 } from '@linked.archi/kernel/model-manager/custom-properties.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
@@ -156,10 +158,15 @@ export interface PropertyEntry {
   subject?: string;
   /**
    * A custom property (the kernel's KD-12, Req 3.28): its pair's IRI, and its name, as written. `predicate` is
-   * `schema:additionalProperty`, `label` the name, `value` the pair's `schema:value`.
+   * `schema:additionalProperty`, `label` the name, `value` one `schema:value` of the pair: a pair with several is a
+   * row for each (the kernel's KD-42).
    */
   pair?: string;
   customName?: string;
+  /** The currency of a custom property's value that is an amount in one — `EUR` (the kernel's KD-43). */
+  currency?: string;
+  /** Where the row's value is among its pair's values, from 0, when the pair has several. */
+  pairIndex?: number;
 }
 
 /** What a row is listed, grouped and added to by: its property's IRI, or a custom property's key. */
@@ -197,6 +204,8 @@ export interface PropertyEditDetail {
   previousLanguage?: string;
   /** A custom property's value edited: its pair, whose `schema:value` is replaced (the kernel's KD-12). */
   pair?: string;
+  /** Which of the pair's values is replaced, where it may have several: the one the row shows (the kernel's KD-42). */
+  pairValue?: PairValue;
   /** Several selected (Req 3.34): the custom property's name, whose value `previous` is replaced on each of them. */
   customName?: string;
   /** Several selected (Req 3.34): every one of them, `elementIri` the first; the value is replaced on each. */
@@ -218,6 +227,8 @@ export interface PropertyChangeDetail {
   customName?: string;
   /** A custom property removed: its pair. */
   pair?: string;
+  /** Which of the pair's values is removed, where it has several: the one the row shows. Its only value goes with the pair. */
+  pairValue?: PairValue;
   /** Several selected (Req 3.34): every one of them, `elementIri` the first; the change is made to each. */
   elementIris?: string[];
   /** Removed: every value of the property, not `value` alone (a property whose values differ among those selected). */
@@ -731,9 +742,15 @@ function typedValue(text: string): TypedOption | undefined {
     : { iri: value, label: value, text: true, prefix: 'Text: ' };
 }
 
-/** A row, for showing its IRIs: its property and its value. */
+/** A row, for showing its IRIs: its property and its value — a custom property's pair, and which of its values where it has several. */
 function rowKey(entry: PropertyEntry): string {
-  return `${entry.predicate} ${entry.pair ?? entry.value}`;
+  const several = entry.pairIndex !== undefined ? ` ${entry.language ?? ''} ${entry.currency ?? ''} ${entry.value}` : '';
+  return `${entry.predicate} ${entry.pair ? `${entry.pair}${several}` : entry.value}`;
+}
+
+/** Which of its pair's values a custom property's row shows. */
+function pairValueOf(entry: PropertyEntry): PairValue {
+  return { value: entry.value, ...(entry.language ? { language: entry.language } : {}), ...(entry.currency ? { currency: entry.currency } : {}) };
 }
 
 /** The ID row's key; no property row's, which all have a space. */
@@ -2585,17 +2602,22 @@ export class PropertyPanel extends LitElement {
       const range = entry.custom && !entry.datatype && !entry.isIri ? this.catalog?.datatypeOf?.(entry.predicate) : undefined;
       return range ? { ...entry, datatype: range } : entry;
     });
-    const custom: PropertyEntry[] = pairs.map((p) => ({
-      predicate: CUSTOM_PROPERTY,
-      label: p.name || 'Unnamed property',
-      value: p.value,
-      readonly: false,
-      custom: true,
-      pair: p.iri,
-      customName: p.name,
-      ...(p.language ? { language: p.language } : {}),
-      ...(p.datatype ? { valueDatatype: p.datatype } : {}),
-    }));
+    // A row for each value a pair has (the kernel's KD-42); one with no value, one row that says nothing.
+    const custom: PropertyEntry[] = pairs.flatMap((p) =>
+      (p.values.length > 0 ? p.values : [{ value: '' }]).map((said: CustomPropertyValue, index) => ({
+        predicate: CUSTOM_PROPERTY,
+        label: p.name || 'Unnamed property',
+        value: said.value,
+        readonly: false,
+        custom: true,
+        pair: p.iri,
+        customName: p.name,
+        ...(said.language ? { language: said.language } : {}),
+        ...(said.datatype ? { valueDatatype: said.datatype } : {}),
+        ...(said.currency ? { currency: said.currency } : {}),
+        ...(p.values.length > 1 ? { pairIndex: index } : {}),
+      })),
+    );
     // The added properties as the add-property list orders them (Req 3.6, the kernel's KD-10): by prefixed name, those
     // no prefix covers after them, then by name — a custom property, all `schema:additionalProperty`, by its own — each
     // property's values together, then by value.
@@ -2644,6 +2666,7 @@ export class PropertyPanel extends LitElement {
         predicate: entry.predicate,
         value: newValue,
         pair: entry.pair,
+        pairValue: pairValueOf(entry),
         previous: entry.value,
         ...(this._multiple() && entry.customName !== undefined ? { customName: entry.customName } : {}),
       });
@@ -2720,7 +2743,7 @@ export class PropertyPanel extends LitElement {
       elementIri: entry.subject ?? this.selectedIri,
       predicate: entry.predicate,
       value: entry.value,
-      ...(entry.pair ? { pair: entry.pair } : {}),
+      ...(entry.pair ? { pair: entry.pair, pairValue: pairValueOf(entry) } : {}),
       // Several selected: each has its own pair, found by the name and the value.
       ...(this._multiple() && entry.customName !== undefined ? { customName: entry.customName } : {}),
     });
@@ -3204,9 +3227,11 @@ export class PropertyPanel extends LitElement {
           @click=${() => this._toggleIris(key)}
         >${entry.label}</button>${isRequired ? html`<span class="required">*</span>` : nothing}
         ${count > 1 ? html`<span class="value-count" title=${`${count} values`}>${count}</span>` : nothing}
-        ${withLanguage && entry.language && entry.language !== NAMES_LANGUAGE
-          ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
-          : nothing}
+        ${withLanguage && entry.currency
+          ? html`<span class="lang" title="Currency">${entry.currency}</span>`
+          : withLanguage && entry.language && entry.language !== NAMES_LANGUAGE
+            ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
+            : nothing}
         ${withRemove ? this._renderRemove(entry) : nothing}
       </div>
     `;
@@ -4939,10 +4964,13 @@ export class PropertyPanel extends LitElement {
    */
   private _renderPropertyRow(entry: PropertyEntry, first: boolean, group?: { count: number; place: 'first' | 'middle' | 'last' }) {
     const kind = this._valueKind(entry);
+    // A text's language, where it is not the names', and an amount's currency (the kernel's KD-43).
     const language =
-      kind === 'field' && entry.language && entry.language !== NAMES_LANGUAGE
-        ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
-        : nothing;
+      kind === 'field' && entry.currency
+        ? html`<span class="lang" title="Currency">${entry.currency}</span>`
+        : kind === 'field' && entry.language && entry.language !== NAMES_LANGUAGE
+          ? html`<span class="lang" title=${entry.language}>${languageName(entry.language)}</span>`
+          : nothing;
     return html`<li
       class="property-row compact-row"
       data-kind=${kind}
@@ -4970,7 +4998,10 @@ export class PropertyPanel extends LitElement {
       </div>
       ${this._renderIris(entry)}
       ${entry.pair
-        ? this._renderFindings(this._pairFindings(entry.pair))
+        ? // A pair's findings once: beside the first of its values.
+          (entry.pairIndex ?? 0) === 0
+          ? this._renderFindings(this._pairFindings(entry.pair))
+          : nothing
         : first && entry.customName === undefined
           ? this._renderFindings(this._findingsOf(entry.predicate))
           : nothing}

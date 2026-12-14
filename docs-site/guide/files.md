@@ -145,7 +145,8 @@ says *The ArchiMate 4 exchange format is a draft, read and written as a test fea
 | the `identifier` of the model, an element, a relationship, a view, a folder, a node and a connection | kept as the file gives it (`dcterms:identifier`), and written back when the model is exported. An element's, a relationship's and a view's is its *Identifier* in the Properties tab |
 | names, documentation | names, definitions, each in its language: the first in each. A text that names no language is in the model's: its first name's, else English. An element or a view with no name has none: such a view is listed by its identifier, and its pane is titled *Untitled view* |
 | the model's `version`, and its `<metadata>` in Dublin Core's elements (`<dc:title>`, `<dc:creator>`) | kept on the model as written: its version (`owl:versionInfo`), and each element as the property of its name (`dc:title`), in its language where it says one |
-| properties of the model, its elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values |
+| properties of the model, its elements, relationships and views | [custom properties](properties.md#custom-properties), as the ArchiMate converter writes them: the same property in a file imported and the same file converted is one resource, and two of one name are two values. A property with several `<value>`s — a text in each language, or several values — keeps each, a value in the language the file gives it (`xml:lang`) |
+| an amount with its unit: the `unit` and `value` fields of a value, in a property whose definition is a `currency` | the amount in that currency (a `schema:MonetaryAmount`): *450.50* with *EUR* beside it in the [Properties tab](properties.md#custom-properties) |
 | property definitions | kept with the model, whether a property names one or not: its identifier, names, documentation, type and default value |
 | diagrams, their viewpoints | diagram views, with ArchiMate 3.2's viewpoint of the name the file gives (*Application Cooperation*). A name the format lists and ArchiMate 3.2 has no viewpoint of — *Application Platform*, *Goal Contribution*, *Principles* — is a viewpoint of the model's own, with that name and nothing else; any other name is none |
 | the viewpoints the file defines (`<viewpoints>`), and a view's reference to one (`viewpointRef`) | viewpoints of the model's own, each under its identifier with its names, its documentation, what it is for (`<viewpointPurpose>`) and the element and relationship types it allows; the view conforms to the one it refers to ([a model's own viewpoints](#own-viewpoints)) |
@@ -179,7 +180,8 @@ views, 2 folders, 4 profiles.*
 What it did not make of them it says, such as *Not imported: 1 structure (a value of it is kept as text) and 2
 assignments of a specialization to a concept of a type it is not for.* A property whose value is not what its
 profile takes stays a [custom property](properties.md#custom-properties): *Kept as custom properties: 3 properties
-whose value is not what their profile takes.*
+whose value is not what their profile takes.* So does a property of a profile that has several `<value>`s, or an
+amount with its currency, so that an export writes it as the file has it.
 
 ### What is not kept {#not-kept}
 
@@ -191,11 +193,12 @@ lists it); 1 line end given off what the line joins (kept as a bend).*
 
 | The message says | Of the file | The model keeps |
 |---|---|---|
-| *3 values where a property has several (its last is kept)* | a property's `<value>`s beyond one: a value in each language, or several values | the last |
+| *2 values that a property says twice (each is kept once)* | a `<value>` that says what another `<value>` of its property says: the same text in the same language | one of them |
+| *1 property that says what another of its concept says (the two are kept as one)* | a second `<property>` of the same definition and name whose last value is the first's, on one element, relationship or view, or on the model | one property, with the values of both |
 | *3 labels where a group, a note or a line has several (its first is kept)* | their `<label>`s beyond the first | the first |
 | *1 label on an element’s placement or a relationship’s line (drawn with its own name)* | a `<label>` of a node that places an element, or of a connection that draws a relationship | none: both are drawn with the name of what they show |
-| *the language of 2 property values (kept as text in no language)* | the `xml:lang` of a property's value | the text |
-| *the fields of 1 value, such as an amount with its unit (kept as one text)* | a value written as `<field>`s | its fields as one text: `EUR, 450.50` |
+| *the language of 2 values of a profile’s text attribute (kept as text in no language)* | the `xml:lang` of a value of a profile's property that takes text | the text |
+| *the fields of 1 value of no structure the file defines (kept as one text)* | a value written as `<field>`s that is neither an amount with its unit nor of a structure the file defines | its fields as one text: `steel, 54` |
 | *the unit of 1 value* | a value's `unit` | the value |
 | *the type of 1 property definition, which the file does not define (read as text)* | a `type` that is neither one of the format's nor a type the file defines | the definition, as text |
 | *1 reference to a stereotype* | a `stereotypeRef` | nothing |
@@ -285,17 +288,15 @@ A file may define viewpoints of its own, beside the ones ArchiMate has. Each is 
 | `<view viewpointRef="vp-fleet">` | the view conforms to it |
 | `<view viewpoint="Principles">`, a name the format lists and ArchiMate 3.2 has no viewpoint of | the view conforms to a viewpoint of the model's own, `viewpoint/PrinciplesViewpoint`, that has that name and says nothing else |
 
-One that has a name is in the toolbar's viewpoint list, beside ArchiMate's, and an export writes each back as the
-file had it. Some things are not as they are for ArchiMate's viewpoints yet:
+Each is in the toolbar's viewpoint list, beside ArchiMate's: under its name, the English one where it has one,
+and one with no name under the end of its address (*vp bare* for `viewpoint/vp-bare`). A view of one is held to
+the types it allows, as a view of one of ArchiMate's is ([Viewpoints](models-and-views.md#viewpoints)): the
+palette offers the element types it names, with the types that specialize them, and the relationship types it
+names, or every relationship type where it names none. One that names no element type leaves a view every type.
+An export writes each back as the file had it.
 
-- The model tree lists a viewpoint of the model's own under *Unclassified*, as it lists what no loaded metamodel
-  defines.
-- Just after an import the toolbar's list may not have the file's viewpoints yet, and a view of one is then
-  offered every type.
-- A view of one is held to the element types it allows, not to the relationship types: the palette offers every
-  relationship type.
-- One with no name is not in the toolbar's list; its views conform to it all the same, and an export writes it.
-  One named in several languages may be listed under any of its names.
+The model tree shows the model's concepts, not viewpoints: a model's own viewpoints, like ArchiMate's, are in
+the toolbar's viewpoint list.
 
 ### Line ends {#line-ends}
 
@@ -359,8 +360,9 @@ Core's schema beside it, which declares the elements the metadata is written in:
 !!! note
     Profiles, type definitions and default values are written in a 3.x file as the draft ArchiMate 4 exchange
     format writes them, and so are a placement drawn as its icon, a text's alignment and a relationship's name
-    moved along its line. The published schemas do not declare them, so a file that has one of them names no
-    schema: a tool that checks a file against the 3.1 schema may not accept it.
+    moved along its line. The published schemas do not declare them, nor a value written as fields, as an amount
+    with its currency is. A file that has one of them names no schema: a tool that checks a file against the 3.1
+    schema may not accept it.
 
 The file holds everything the import reads, so the import reads it back as the same model:
 
@@ -370,7 +372,7 @@ The file holds everything the import reads, so the import reads it back as the s
 | the model's version (`owl:versionInfo`), and what it says of itself in Dublin Core's elements (`dc:title`, `dc:creator`) | its `version`, and its `<metadata>`: `<schema>Dublin Core</schema>`, `<schemaversion>1.1</schemaversion>` and an element for each, in Dublin Core's order |
 | elements and relationships | `<element>`s and `<relationship>`s: an access with its kind (`accessType`, *Write* too), a directed association with `isDirected`, an influence with its strength (`modifier`), junctions as `AndJunction` and `OrJunction`; one of a type that specializes an ArchiMate type, from a metamodel of your own or the model's own, as the most specific ArchiMate type it specializes, with that type as its profile: a *Microservice* that specializes *Application Component* as an `ApplicationComponent` of the profile *Microservice* |
 | names and definitions | a `<name>` and a `<documentation>` for each language; an element or a view with no name is written with an empty one, `<name></name>`, as the format asks every element but a junction, and every view, for a name |
-| custom properties | `<property>` values, each naming a property definition: one for each property identifier, or for each name where a property has none; a value in its language (`xml:lang`) where the model says it in one |
+| custom properties | `<property>`s, each naming a property definition: one for each property identifier, or for each name where a property has none. Each holds a `<value>` for every value it was imported with, a value in its language (`xml:lang`) where the model says it in one; an amount in a currency is written in a `unit` and a `value` field, and a definition made for it is a `currency` |
 | the property definitions and the lists of values the model keeps | `<propertyDefinition>`s, whether a property names one or not, each with its type and default value, and `<typeDefinition>`s |
 | the model's folders | `<organizations>`, nested, each with a `<label>` for each of its names, in that name's language (one a language, the one its path is named by first), and the `identifier` it keeps, listing its folders, then what it holds in its order |
 | diagram views, their viewpoints | `<view>`s, with the viewpoint's name in the format (*Application Cooperation*), or a reference to a viewpoint the model defines (`viewpointRef`) |
@@ -396,6 +398,7 @@ hold is left out:
 | a viewpoint of another metamodel that ArchiMate 3.2 does not have | the format names its own |
 | what a viewpoint of the model's own says beyond its names, its documentation, what it is for and the types it allows — its concerns, the kinds of view it is for — and a type or a purpose the format does not list | an export does not write them |
 | how many may be at a relationship's ends (its multiplicities) | the format has no place for them |
+| the currency of an amount, in a file of the draft ArchiMate 4 exchange format | the format has no place for it: the amount is written alone, and the export says *Left out: the currency of 1 amount, which the format has no place for.* |
 
 Other parts of a look — a gradient, a picture, a look for one presentation — are not written, nor are the model's
 styles and an element's own look themselves: a placement given one is written with its values. A view reference to
@@ -426,10 +429,10 @@ count as the same:
 | a text with no `xml:lang` | `xml:lang`, the model's language |
 | a text that says nothing, `<name xml:lang="en"/>` | left out; an element's or a view's name is written, empty: `<name></name>` |
 | an element or a view with no `<name>` | `<name></name>`, which says the same |
-| the schema a file names (`xsi:schemaLocation`) | the published 3.1 schema, and Dublin Core's at `dublincore.org` where the model has metadata; or none for a file with what the format's schema does not declare: profiles, or what the draft ArchiMate 4 exchange format adds to a view |
+| the schema a file names (`xsi:schemaLocation`) | the published 3.1 schema, and Dublin Core's at `dublincore.org` where the model has metadata; or none for a file with what the format's schema does not declare: profiles, an amount with its currency, or what the draft ArchiMate 4 exchange format adds to a view |
 | metadata in Dublin Core's elements with no `<schema>` or `<schemaversion>` | written with them: *Dublin Core*, *1.1* |
 | `notation="box"` | left out: a placement is drawn as a box without it |
-| `xml:lang` on a value that is a number, a date, true or false, or one of a list | left out: such a value has no language |
+| `xml:lang` on a value that is a number, a date, true or false, or one of a list, and on an amount with its unit | left out: such a value has no language |
 
 For example, a model imported from an Archi exchange file and exported again holds the same elements,
 relationships, folders and diagrams, under the identifiers Archi gave them; its lines have no

@@ -16,6 +16,7 @@ import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamo
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
+import { addCustomProperty, addCustomPropertyValues } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { ALL_KEPT, applyExchangeModel, notKeptMessage, parseArchiMateExchange, type ImportReport } from '../archimate-importer.js';
 import { exportMessage, readExchangeModel, writeArchiMateExchange } from '../archimate-exporter.js';
@@ -1032,6 +1033,24 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
     expect(exportMessage(report, 'parcels.xml')).toBe(
       'Exported 45 elements, 19 relationships and 2 views to parcels.xml. Left out: 2 multiplicities the format cannot hold.',
     );
+  });
+
+  it('writes an amount without its currency, which the draft has no place for, and counts it (AX-35)', () => {
+    importXml(DRAFT);
+    // An amount in a currency, as the import of a 3.x file keeps one; and one in two currencies.
+    addCustomProperty(store, MODEL, 'Budget', '1200', undefined, undefined, 'EUR');
+    const rates = addCustomProperty(store, MODEL, 'Day rate', '12.50', undefined, undefined, 'EUR');
+    addCustomPropertyValues(store, rates, [{ value: '14', currency: 'USD' }]);
+    const { model, report, xml } = exportModel();
+    const own = (name: string) => model.properties!.find((p) => p.name === name)!;
+    expect([own('Budget').value, own('Budget').currency, own('Budget').values]).toEqual(['1200', undefined, undefined]);
+    expect(own('Day rate').values).toEqual([{ value: '12.50' }, { value: '14' }]);
+    expect(report.leftOut.currencies).toBe(3);
+    expect(xml).not.toContain('<field');
+    expect(exportMessage(report, 'parcels.xml')).toBe(
+      'Exported 45 elements, 19 relationships and 2 views to parcels.xml. Left out: the currency of 3 amounts, which the format has no place for.',
+    );
+    expect(exportMessage({ ...report, leftOut: { ...report.leftOut, currencies: 1 } }, 'parcels.xml')).toContain('the currency of 1 amount, which');
   });
 
   it('writes a concept of a class under one of ArchiMate 4’s as that type, the class a specialization it is assigned (gap X1, AX4-12)', () => {

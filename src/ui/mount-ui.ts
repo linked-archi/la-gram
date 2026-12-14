@@ -166,6 +166,7 @@ import { fieldName } from './panels/property-panel.js';
 import { hasFolders } from './panels/model-explorer.js';
 import { conceptsInViews, readConceptProperties } from './model-tree-facts.js';
 import { elementCopyQuads } from './element-duplicate.js';
+import { collectCustomPropertyValue, type PairValue } from './custom-property-values.js';
 import './panels/validation-panel.js';
 import './panels/sparql-editor.js';
 import './views/catalog-view.js';
@@ -1593,11 +1594,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const changedConcepts = (d: { elementIri: string; elementIris?: string[] }): string[] =>
     d.elementIris && d.elementIris.length > 1 ? d.elementIris : [d.elementIri];
 
-  /** A concept's custom properties called `name` — and, given, with `value` (Req 3.28, 3.34). */
+  /** A concept's custom properties called `name` — and, given, with `value` among their values (Req 3.28, 3.34). */
   const pairsNamed = (iri: string, name: string, value?: string): string[] =>
     customPropertiesOf(store, iri)
-      .filter((p) => p.name === name && (value === undefined || p.value === value))
+      .filter((p) => p.name === name && (value === undefined || p.value === value || p.values.some((v) => v.value === value)))
       .map((p) => p.iri);
+
+  /** The value of the pair `pair` of `iri` that says `value`: the one to change, where the pair has several (the kernel's KD-42). */
+  const pairValueSaying = (iri: string, pair: string, value: string): PairValue | undefined =>
+    customPropertiesOf(store, iri)
+      .find((p) => p.iri === pair)
+      ?.values.find((v) => v.value === value);
 
   /** Every value of a property on a concept, in the model (not the metamodel's). */
   const allValuesOf = (iri: string, predicate: string): Quad[] =>
@@ -1616,11 +1623,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const removeValues = (iri: string, d: PropertyChangeDetail): void => {
     const custom = d.customName !== undefined ? pairsNamed(iri, d.customName, d.all ? undefined : d.value) : undefined;
+    // One value of a pair, where the row shows one: the others stay, and a pair's only value goes with its pair.
+    const valueOf = (pair: string, of: PairValue | undefined) => (of ? collectCustomPropertyValue(store, iri, pair, of) : collectCustomProperty(store, iri, pair));
     // A custom property goes with its pair: the one shown, or — several selected — each one's by its name and value.
     const stale = d.pair && !d.elementIris
-      ? collectCustomProperty(store, iri, d.pair)
+      ? valueOf(d.pair, d.pairValue)
       : custom
-        ? custom.flatMap((pair) => collectCustomProperty(store, iri, pair))
+        ? custom.flatMap((pair) => valueOf(pair, d.all ? undefined : pairValueSaying(iri, pair, d.value)))
         : d.all
           ? allValuesOf(iri, d.predicate)
           : valuesOf(iri, d.predicate, d.value);
@@ -1632,12 +1641,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     changeProperties(d.elementIri, () => {
       for (const iri of changedConcepts(d)) {
         // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
+        // The value the row shows, where its pair has several (the kernel's KD-42).
         if (d.pair && !d.elementIris) {
-          setCustomPropertyValue(store, d.pair, d.value);
+          setCustomPropertyValue(store, d.pair, d.value, d.pairValue);
           continue;
         }
         if (d.customName !== undefined) {
-          for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) setCustomPropertyValue(store, pair, d.value);
+          for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) {
+            setCustomPropertyValue(store, pair, d.value, pairValueSaying(iri, pair, d.previous ?? ''));
+          }
           continue;
         }
         // The value edited — an empty one too, a view reference's text written empty.

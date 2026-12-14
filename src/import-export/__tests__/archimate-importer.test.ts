@@ -8,7 +8,7 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { SparqlViewpointManager } from '@linked.archi/kernel/metamodel-manager/viewpoint-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { customPropertiesOf, customPropertyIri } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { customPropertiesOf, customPropertyIri, customPropertyValueIri } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
@@ -135,7 +135,7 @@ describe('parseArchiMateExchange', () => {
     expect(view.connections[0].bendpoints).toEqual([{ x: 230, y: 150 }]);
   });
 
-  it('reads a property as the ArchiMate converter reads it: its key, else its definition’s last name; its last value, trimmed', () => {
+  it('reads a property as the ArchiMate converter reads it: its key, else its definition’s last name; its values, trimmed, the last naming it', () => {
     const model = parseArchiMateExchange(`<?xml version="1.0" encoding="UTF-8"?>
 <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
   <elements>
@@ -152,13 +152,51 @@ describe('parseArchiMateExchange', () => {
     <propertyDefinition identifier="pd-cost"><name xml:lang="en">Cost</name><name xml:lang="de"> Kosten </name></propertyDefinition>
   </propertyDefinitions>
 </model>`);
-    // Its value's language is its last value's; one with no text has none.
+    // Its value and its value's language are its last value's, and it has each of its values (AX-35); one with no text
+    // has none.
     expect(model.elements[0]!.properties).toEqual([
-      { propertyId: 'pd-cost', name: 'Kosten', value: '100,00', lang: 'de' },
+      { propertyId: 'pd-cost', name: 'Kosten', value: '100,00', lang: 'de', values: [{ value: '100', lang: 'en' }, { value: '100,00', lang: 'de' }] },
       { name: 'Cost center', value: '4711' },
       { propertyId: 'pd-cost', name: 'Kosten' },
       { propertyId: 'pd-none', value: 'x' },
     ]);
+    expect(model.notRead).toBeUndefined();
+  });
+
+  it('reads each value of a property once, an amount with its unit as the amount in its currency, and counts a value said twice (AX-35)', () => {
+    const model = parseArchiMateExchange(`<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+  <elements>
+    <element identifier="e" xsi:type="ApplicationComponent">
+      <properties>
+        <property propertyDefinitionRef="pd-tags"><value>city</value><value xml:lang="en">city</value><value> cargo </value><value>city</value><value xml:lang="EN">city</value><value/></property>
+        <property propertyDefinitionRef="pd-tags"><value>one</value><value xml:lang="nl">  </value></property>
+        <property propertyDefinitionRef="pd-price"><value><field fieldRef="unit">EUR</field><field fieldRef="value"> 450.50 </field></value></property>
+        <property propertyDefinitionRef="pd-price"><value xml:lang="en"><field fieldRef="value">12</field><field fieldRef="unit">USD</field></value><value>about 15</value></property>
+        <property propertyDefinitionRef="pd-price"><value><field fieldRef="unit">EUR</field><field fieldRef="value"></field></value></property>
+        <property propertyDefinitionRef="pd-weight"><value><field fieldRef="unit">kg</field><field fieldRef="value">14</field></value></property>
+      </properties>
+    </element>
+  </elements>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-tags" type="string"><name>Tags</name></propertyDefinition>
+    <propertyDefinition identifier="pd-price" type="currency"><name>Price</name></propertyDefinition>
+    <propertyDefinition identifier="pd-weight" type="number"><name>Weight</name></propertyDefinition>
+  </propertyDefinitions>
+</model>`);
+    expect(model.elements[0]!.properties).toEqual([
+      // The same text in the same language is one value, whatever the case of the language; in another, or in none, another.
+      { propertyId: 'pd-tags', name: 'Tags', value: 'cargo', values: [{ value: 'city' }, { value: 'city', lang: 'en' }, { value: 'cargo' }] },
+      // One value that says something is its value: one that says nothing is none.
+      { propertyId: 'pd-tags', name: 'Tags', value: 'one' },
+      // The unit and the amount of a currency's value, in either order: an amount has no language.
+      { propertyId: 'pd-price', name: 'Price', value: '450.50', currency: 'EUR' },
+      { propertyId: 'pd-price', name: 'Price', value: 'about 15', values: [{ value: '12', currency: 'USD' }, { value: 'about 15' }] },
+      // No amount, and the fields of a definition that is no currency: fields, kept as one text.
+      { propertyId: 'pd-price', name: 'Price', value: 'EUR', fields: [{ field: 'unit', value: 'EUR' }, { field: 'value', value: '' }] },
+      { propertyId: 'pd-weight', name: 'Weight', value: 'kg, 14', fields: [{ field: 'unit', value: 'kg' }, { field: 'value', value: '14' }] },
+    ]);
+    expect(model.notRead?.values).toBe(2);
   });
 
   it('rejects text that is not an exchange model', () => {
@@ -377,9 +415,11 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
   it('gives an exchange file’s properties the pairs the converter gives them — the same IRIs, saying the same', async () => {
     const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
     const SCHEMA = NAMESPACES.schema;
-    // What says what, pair by pair: its concept, its IRI, its propertyID, name and value.
+    // What says what, pair by pair: its concept, its IRI, its propertyID, name and value — the value in its language,
+    // which is part of what names the pair (AX-35).
     const pairsIn = (quads: readonly Quad[]) => {
-      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      const said = (t: Quad['object'] | undefined) => (t && (t as { language?: string }).language ? `${t.value}@${(t as { language?: string }).language}` : t?.value);
+      const objectOf = (s: string, p: string) => said(quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object);
       return quads
         .filter((q) => q.predicate.value === `${SCHEMA}additionalProperty`)
         .map((q) => [q.subject.value, q.object.value, ...['propertyID', 'name', 'value'].map((p) => objectOf(q.object.value, SCHEMA + p))].join(' | '))
@@ -387,6 +427,8 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
     };
     const converted = pairsIn(new Parser({ format: 'application/trig' }).parse(fixture('archimate-payment-platform.trig')) as unknown as Quad[]);
     expect(converted).toHaveLength(12);
+    // The file writes each value in English.
+    expect(converted.every((pair) => pair.endsWith('@en'))).toBe(true);
 
     const imported = new OxigraphRdfStore();
     try {
@@ -445,8 +487,8 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
   it('says in words what the converter says, each text in its language, identifies each thing alike, and draws the same figures and line ends (AX-23, AX-22, AX-27, AX-29)', () => {
     const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
     // The namespace `archimate-texts.trig` was converted into (`--base https://example.org/la/ --model-id texts`), by
-    // the converters 1.4.0-SNAPSHOT, which read each name in its language, a folder's label's language, given ends and
-    // the identifiers the file gives.
+    // the converters at `53a0efa` (1.4.0-SNAPSHOT), which read each name in its language, a folder's label's language,
+    // given ends, the identifiers the file gives, and each value of a property in its language (AX-35).
     const TEXTS_NS = 'https://example.org/la/model/texts/';
     const { skos: SKOS, schema: SCHEMA, rdf: RDF, 'arch-vis': VIS } = NAMESPACES;
     const text = (t: Quad['object']) => ((t as { language?: string }).language ? `"${t.value}"@${(t as { language?: string }).language}` : `"${t.value}"`);
@@ -470,7 +512,10 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       quads.filter((q) => q.predicate.value === VIS + 'inNode').map((q) => `${local(q.subject.value)} in ${local(q.object.value)}`).sort();
     // The model's own properties, pair by pair.
     const pairsIn = (quads: readonly Quad[]) => {
-      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      const objectOf = (s: string, p: string) => {
+        const said = quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object;
+        return said && text(said).replace(/^"(.*)"/, '$1');
+      };
       return quads
         .filter((q) => q.predicate.value === `${SCHEMA}additionalProperty`)
         .map((q) => [local(q.subject.value), local(q.object.value), ...['propertyID', 'name', 'value'].map((p) => objectOf(q.object.value, SCHEMA + p))].join(' | '))
@@ -598,11 +643,11 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       expect(nestingIn(quads)).toEqual(nestingIn(converted));
       expect(pairsIn(quads)).toEqual(pairsIn(converted));
       expect(routesIn(quads)).toEqual(routesIn(converted));
-      // What neither keeps, which la-gram says: the labels beyond a figure's and a line's first, the language of a
-      // property's value, and a name said a second time in one language.
+      // What neither keeps, which la-gram says: the labels beyond a figure's and a line's first, and a name said a
+      // second time in one language. Both keep the language of a property's value (AX-35).
       expect(notKeptMessage(report.notKept)).toBe(
-        'Not kept: 4 labels where a group, a note or a line has several (its first is kept); the language of 1 property value ' +
-          '(kept as text in no language); 1 note that holds other nodes (read as a group); what the import does not read: 2 × <name>.',
+        'Not kept: 4 labels where a group, a note or a line has several (its first is kept); 1 note that holds other nodes (read as a group); ' +
+          'what the import does not read: 2 × <name>.',
       );
     } finally {
       imported.dispose();
@@ -689,13 +734,19 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     expect(q(web, NAMESPACES.rdf + 'type')).toEqual([AM3 + 'ApplicationComponent']);
     expect(q(web, NAMESPACES.skos + 'prefLabel')).toEqual(['Web Shop']);
     expect(q(web, NAMESPACES.skos + 'definition')).toEqual(['Customer-facing web front end.']);
-    // Its properties: custom properties, as the ArchiMate converter writes them — two of one name, two values; and
-    // no property in the model's namespace (Req 13.7).
-    expect(customPropertiesOf(store, web)).toEqual([
-      { iri: customPropertyIri(web, 'Owner', 'Team A', 'pd-owner'), name: 'Owner', value: 'Team A', propertyId: 'pd-owner' },
-      { iri: customPropertyIri(web, 'Owner', 'Team B', 'pd-owner'), name: 'Owner', value: 'Team B', propertyId: 'pd-owner' },
-    ]);
-    expect(customPropertyIri(web, 'Owner', 'Team A', 'pd-owner')).toMatch(new RegExp(`^${ns}element/id-web/property/[0-9a-f]{20}$`));
+    // Its properties: custom properties, as the ArchiMate converter writes them — two of one name, two values, each in
+    // the language the file gives it and named with it (AX-35); and no property in the model's namespace (Req 13.7).
+    const owner = (team: string) => ({
+      iri: customPropertyIri(web, 'Owner', team, 'pd-owner', undefined, 'en'),
+      name: 'Owner',
+      value: team,
+      language: 'en',
+      values: [{ value: team, language: 'en' }],
+      propertyId: 'pd-owner',
+    });
+    expect(customPropertiesOf(store, web)).toEqual([owner('Team A'), owner('Team B')]);
+    expect(owner('Team A').iri).toMatch(new RegExp(`^${ns}element/id-web/property/[0-9a-f]{20}$`));
+    expect(owner('Team A').iri).not.toBe(customPropertyIri(web, 'Owner', 'Team A', 'pd-owner'));
     expect(store.getQuads(nn(web)).some((x) => x.predicate.value.startsWith(`${ns}property`))).toBe(false);
     expect(customPropertiesOf(store, `${ns}view/id-v1`).map((p) => [p.name, p.value])).toEqual([['Owner', 'Architecture']]);
     expect(q(`${ns}element/id-j`, NAMESPACES.rdf + 'type')).toEqual([AM3 + 'Junction_And']);
@@ -1370,9 +1421,10 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     const report = imported(`<elements>
         <element identifier="a" xsi:type="Equipment" stereotypeRef="st-smart"><name>A</name>
           <properties>
-            <property propertyDefinitionRef="pd-tags"><value>city</value><value>cargo</value><value>electric</value></property>
+            <property propertyDefinitionRef="pd-tags"><value>city</value><value>cargo</value><value>electric</value><value>city</value></property>
             <property propertyDefinitionRef="pd-price"><value><field fieldRef="unit">EUR</field><field fieldRef="value">450.50</field></value></property>
             <property propertyDefinitionRef="pd-weight"><value unit="kg">14</value></property>
+            <property propertyDefinitionRef="pd-load"><value><field fieldRef="unit">kg</field><field fieldRef="value">120</field></value></property>
             <property propertyDefinitionRef="pd-odd"><value>1200</value></property>
           </properties></element></elements>
       <organizations><item><label xml:lang="en">Fleet</label><label xml:lang="nl">Vloot</label><item identifierRef="a"/></item></organizations>
@@ -1380,27 +1432,46 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         <propertyDefinition identifier="pd-tags" type="string"><name>Tags</name></propertyDefinition>
         <propertyDefinition identifier="pd-price" type="currency"><name>Price</name></propertyDefinition>
         <propertyDefinition identifier="pd-weight" type="number"><name>Weight</name></propertyDefinition>
+        <propertyDefinition identifier="pd-load" type="number"><name>Load</name></propertyDefinition>
         <propertyDefinition identifier="pd-odd" type="Mileage"><name>Mileage</name></propertyDefinition>
       </propertyDefinitions>`);
-    expect(report.notKept).toEqual({ ...ALL_KEPT, values: 2, fieldValues: 1, units: 1, undefinedTypes: 1, stereotypeRefs: 1 });
+    // The tag said twice, the fields of a load that is no amount of money, the weight's unit, the type nothing defines.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, values: 1, fieldValues: 1, units: 1, undefinedTypes: 1, stereotypeRefs: 1 });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: 2 values where a property has several (its last is kept); the fields of 1 value, such as an amount with its unit (kept as ' +
+      'Not kept: 1 value that a property says twice (it is kept once); the fields of 1 value of no structure the file defines (kept as ' +
         'one text); the unit of 1 value; the type of 1 property definition, which the file does not define (read as text); 1 reference to a ' +
         'stereotype.',
     );
+    expect(notKeptMessage({ ...ALL_KEPT, values: 2 })).toBe('Not kept: 2 values that a property says twice (each is kept once).');
     // The folder has a name for each of its labels, in its language, and its path is named by the first (AX-33).
     expect(said(`${ns}folder/fleet`, SCHEMA + 'name')).toEqual(['Fleet@en', 'Vloot@nl']);
-    // What is kept of them: the last value, the fields as one text, the type as text.
-    expect(customPropertiesOf(store, `${ns}element/a`).map((p) => [p.propertyId, p.value])).toEqual([
-      ['pd-odd', '1200'],
-      ['pd-price', 'EUR, 450.50'],
-      ['pd-tags', 'electric'],
-      ['pd-weight', '14'],
+    // What is kept of them (AX-35): each value of the tags, the price with its currency, the load's fields as one text,
+    // the type as text.
+    const a = `${ns}element/a`;
+    expect(customPropertiesOf(store, a).map((p) => [p.propertyId, p.values])).toEqual([
+      ['pd-load', [{ value: 'kg, 120' }]],
+      ['pd-odd', [{ value: '1200' }]],
+      ['pd-price', [{ value: '450.50', currency: 'EUR' }]],
+      ['pd-tags', [{ value: 'cargo' }, { value: 'city' }, { value: 'electric' }]],
+      ['pd-weight', [{ value: '14' }]],
     ]);
+    // The tags' pair is named by the file's last value, and the price's by its amount, as the converter names them.
+    const price = customPropertyIri(a, 'Price', '450.50', 'pd-price');
+    expect(customPropertiesOf(store, a).map((p) => p.iri)).toEqual([
+      customPropertyIri(a, 'Load', 'kg, 120', 'pd-load'),
+      customPropertyIri(a, 'Mileage', '1200', 'pd-odd'),
+      price,
+      customPropertyIri(a, 'Tags', 'electric', 'pd-tags'),
+      customPropertyIri(a, 'Weight', '14', 'pd-weight'),
+    ]);
+    // The amount in its currency is a part of its pair.
+    const amount = customPropertyValueIri(price, '450.50', 'EUR');
+    expect(said(price, SCHEMA + 'value')).toEqual([amount]);
+    expect([said(amount, RDF + 'type'), said(amount, SCHEMA + 'value'), said(amount, SCHEMA + 'currency')]).toEqual([[SCHEMA + 'MonetaryAmount'], ['450.50'], ['EUR']]);
     expect(said(`${ATTRIBUTE}pd-odd`, RDFS + 'range')).toEqual([XSD + 'string']);
   });
 
-  it('counts the language of a value kept as text — a custom property’s, a text attribute’s; a date or one of a list has no place for one, and a folder’s name keeps its own', () => {
+  it('keeps the language of a custom property’s value, and counts a text attribute’s; a date or one of a list has no place for one, and a folder’s name keeps its own', () => {
     const report = imported(`<elements>
         <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">A</name>
           <properties>
@@ -1424,9 +1495,15 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       </propertyDefinitions>
       <profileDefinitions><profileDefinition identifier="pr-shop"><name>Shop</name><assignableType>BusinessActor</assignableType></profileDefinition></profileDefinitions>
       <typeDefinitions><typeDefinition identifier="td-size"><name>Size</name><literal identifier="large"><name>Large</name></literal></typeDefinition></typeDefinitions>`);
-    // The owner's and the note's: the date and the size are kept as what they are.
-    expect(report.notKept).toEqual({ ...ALL_KEPT, valueLanguages: 2 });
-    expect(notKeptMessage(report.notKept)).toBe('Not kept: the language of 2 property values (kept as text in no language).');
+    // The note's, a statement of a text attribute, which is plain text: the date and the size are kept as what they are.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, valueLanguages: 1 });
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: the language of 1 value of a profile’s text attribute (kept as text in no language).');
+    // The owner's is a custom property's: in its language, and its pair named with it (AX-35). The team's is in none.
+    const element = `${ns}element/a`;
+    expect(customPropertiesOf(store, element).map((p) => [p.iri, p.values])).toEqual([
+      [customPropertyIri(element, 'Owner', 'Verkoop', 'pd-owner', undefined, 'nl'), [{ value: 'Verkoop', language: 'nl' }]],
+      [customPropertyIri(element, 'Team', 'Sales', 'pd-team'), [{ value: 'Sales' }]],
+    ]);
     // A folder's name is in its label's language, and in none where the file gives none (AX-23).
     expect([said(`${ns}folder/business`, SCHEMA + 'name'), said(`${ns}folder/other`, SCHEMA + 'name')]).toEqual([['Business@en'], ['Other']]);
     expect(report.profiles.kept).toBe(0);
@@ -1435,6 +1512,40 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       ['Seasonal'],
       ['2026-01-31'],
     ]);
+  });
+
+  it('counts a property that says what another of its concept says: the two are one pair, or one statement of a profile’s attribute (AX-35)', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">A</name>
+          <properties>
+            <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Sales</value></property>
+            <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Sales</value></property>
+            <property propertyDefinitionRef="pd-tags"><value>city</value><value>cargo</value></property>
+            <property propertyDefinitionRef="pd-tags"><value>electric</value><value>cargo</value></property>
+            <property propertyDefinitionRef="pd-tags"><value>cargo</value><value>city</value></property>
+            <property propertyDefinitionRef="pd-since"><value>2026-01-31</value></property>
+            <property propertyDefinitionRef="pd-since"><value>2026-01-31</value></property>
+          </properties>
+          <profiles><profile profileDefinitionRef="pr-shop"/></profiles></element></elements>
+      <propertyDefinitions>
+        <propertyDefinition identifier="pd-owner" type="string"><name>Owner</name></propertyDefinition>
+        <propertyDefinition identifier="pd-tags" type="string"><name>Tags</name></propertyDefinition>
+        <propertyDefinition identifier="pd-since" type="date" profileDefinitionRef="pr-shop"><name>Since</name></propertyDefinition>
+      </propertyDefinitions>
+      <profileDefinitions><profileDefinition identifier="pr-shop"><name>Shop</name><assignableType>BusinessActor</assignableType></profileDefinition></profileDefinitions>`);
+    // The second owner, the second tags — named by the same last value as the first — and the second date. The third
+    // tags end in another value: a pair of their own.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, sameProperties: 3 });
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: 3 properties that say what another of their concept says (the two are kept as one).');
+    expect(notKeptMessage({ ...ALL_KEPT, sameProperties: 1 })).toBe('Not kept: 1 property that says what another of its concept says (the two are kept as one).');
+    const element = `${ns}element/a`;
+    expect(customPropertiesOf(store, element).map((p) => [p.iri, p.values])).toEqual([
+      [customPropertyIri(element, 'Owner', 'Sales', 'pd-owner', undefined, 'en'), [{ value: 'Sales', language: 'en' }]],
+      // One pair with the values of both.
+      [customPropertyIri(element, 'Tags', 'cargo', 'pd-tags'), [{ value: 'cargo' }, { value: 'city' }, { value: 'electric' }]],
+      [customPropertyIri(element, 'Tags', 'city', 'pd-tags'), [{ value: 'cargo' }, { value: 'city' }]],
+    ]);
+    expect(said(element, `${ATTRIBUTE}pd-since`)).toEqual(['2026-01-31']);
   });
 
   it('counts each element and each attribute nothing reads, by name, and the labels of an element’s placement and of a relationship’s line', () => {
@@ -1560,10 +1671,21 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     expect(notKeptMessage({ ...ALL_KEPT, viewpointNames: 1, typeNames: 2, allowedTypeNames: 3 })).toBe(
       'Not kept: the spelling of 1 viewpoint name, 2 relationship types and 3 types a viewpoint allows (written as the format lists them).',
     );
-    // The kernel lists each that has a name, beside the metamodel's: what the toolbar offers a view.
-    const listed = new SparqlViewpointManager(store).getViewpoints().filter((v) => v.iri.startsWith(ns));
-    expect(listed.map((v) => v.iri).sort()).toEqual([goals, principles, desk].sort());
-    expect(['Front desk', 'Balie']).toContain(listed.find((v) => v.iri === desk)!.label);
+    // The kernel lists each beside the metamodel's, by its name in the language asked for, and one with no name by
+    // the end of its IRI: what the toolbar offers a view. And it holds a view of one to the types it allows.
+    const viewpoints = new SparqlViewpointManager(store);
+    const listed = (language?: string) => viewpoints.getViewpoints(language).filter((v) => v.iri.startsWith(ns)).map((v) => [v.iri, v.label]);
+    expect(listed()).toEqual([[goals, 'Goal Contribution'], [principles, 'Principles'], [desk, 'Front desk'], [plain, 'vp plain']]);
+    expect(listed('nl')).toEqual([[goals, 'Goal Contribution'], [principles, 'Principles'], [desk, 'Balie'], [plain, 'vp plain']]);
+    // A view of one is held to the types it allows, an element type with those under it, the relationship types
+    // apart; one that allows no type by name holds a view to none.
+    const permits = (iri: string) => {
+      const { elements, relationships } = viewpoints.getPermittedTypes(iri);
+      return [elements.map((t) => t.slice(AM.length)).sort(), relationships.map((t) => t.slice(AM.length)).sort()];
+    };
+    expect(permits(desk)).toEqual([['BusinessActor', 'BusinessRole', 'Junction_And'], ['Assignment', 'Serving']]);
+    expect(permits(plain)).toEqual([['BusinessObject', 'Contract'], []]);
+    expect(permits(principles)).toEqual([[], []]);
   });
 
   it('keeps what the model’s metadata says in Dublin Core’s elements, on the model, and counts what else the metadata holds (AX-32)', () => {

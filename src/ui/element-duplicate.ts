@@ -16,14 +16,18 @@ import { DataFactory } from 'n3';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { partIri, uuid } from '@linked.archi/kernel/rdf-engine/iri.js';
-import { IRI, T, nn, quadKey, triple, tripleTerm } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { IDENTIFYING_PREDICATES, IRI, T, nn, quadKey, triple, tripleTerm } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { isQualifiedPredicate } from '@linked.archi/kernel/model-manager/cascade.js';
 import {
+  AMOUNT_CURRENCY,
   CUSTOM_PROPERTY,
   PAIR_NAME,
   PAIR_PROPERTY_ID,
   PAIR_VALUE,
+  customPropertiesOf,
   customPropertyIri,
+  customPropertyValueIri,
+  isCustomPropertyValuePart,
 } from '@linked.archi/kernel/model-manager/custom-properties.js';
 
 const MODEL_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
@@ -38,16 +42,6 @@ const NOT_COPIED: ReadonlySet<string> = new Set([
   IRI.dctermsIsPartOf,
   IRI.dctermsCreated,
   IRI.dctermsModified,
-]);
-
-/** What identifies the original — an identifier a source gave it, the same thing elsewhere — and so is not the copy's. */
-const IDENTIFYING: ReadonlySet<string> = new Set([
-  NAMESPACES.dcterms + 'identifier',
-  NAMESPACES.schema + 'identifier',
-  'http://schema.org/identifier',
-  NAMESPACES.owl + 'sameAs',
-  NAMESPACES.schema + 'sameAs',
-  'http://schema.org/sameAs',
 ]);
 
 const SCHEMA_DESCRIPTION = NAMESPACES.schema + 'description';
@@ -104,15 +98,30 @@ export function elementCopyQuads(store: RdfStore, iri: string, copyIri: string, 
   // the copy, saying the same (`customPropertyIri`); any other part, the same name under the copy.
   const renamed = new Map<string, Term>();
   const taken = new Set<string>();
+  const pairs = new Map(customPropertiesOf(store, iri).map((p) => [p.iri, p]));
   const pairName = (pair: string): string => {
-    const name = customPropertyIri(
-      copyIri,
-      textOf(store, pair, PAIR_NAME),
-      textOf(store, pair, PAIR_VALUE),
-      textOf(store, pair, PAIR_PROPERTY_ID),
-      textOf(store, pair, SCHEMA_DESCRIPTION),
-    );
+    const said = [textOf(store, pair, PAIR_NAME), textOf(store, pair, PAIR_PROPERTY_ID), textOf(store, pair, SCHEMA_DESCRIPTION)] as const;
+    const named = (owner: string, value?: { value: string; language?: string }) =>
+      customPropertyIri(owner, said[0], value?.value, said[1], said[2], value?.language);
+    // A pair of several values is named by one of them (the kernel's KD-42), with its language (KD-39): the copy's by
+    // the same one, else — the original's named another way, an edited one's — by the first it is read with.
+    const values = pairs.get(pair)?.values ?? [];
+    const name = named(copyIri, values.find((value) => named(iri, value) === pair) ?? values[0]);
     return taken.has(name) ? partIri(copyIri, 'property', uuid()) : name;
+  };
+  /**
+   * The copy's name for the part of a pair that holds an amount in a currency (the kernel's KD-43): named under the
+   * copy's pair by what it says, as the original's is under its own.
+   */
+  const amountName = (pair: string, part: NamedNode): Term => {
+    let name = renamed.get(part.value);
+    if (!name) {
+      const copyPair = renamed.get(pair)?.value ?? pair;
+      const value = customPropertyValueIri(copyPair, textOf(store, part.value, PAIR_VALUE) ?? '', textOf(store, part.value, AMOUNT_CURRENCY) ?? '');
+      taken.add(value);
+      renamed.set(part.value, (name = nn(value)));
+    }
+    return name;
   };
   const blanks = new Map<string, BlankNode>();
   const rename = (term: Term, predicate?: string): Term => {
@@ -140,7 +149,7 @@ export function elementCopyQuads(store: RdfStore, iri: string, copyIri: string, 
   const parts: Term[] = [];
   for (const q of own) {
     const predicate = q.predicate.value;
-    if (NOT_COPIED.has(predicate) || IDENTIFYING.has(predicate) || predicate.startsWith(NAMESPACES.prov)) continue;
+    if (NOT_COPIED.has(predicate) || IDENTIFYING_PREDICATES.has(predicate) || predicate.startsWith(NAMESPACES.prov)) continue;
     if (relates(store, q, sourceOf)) continue;
     const object = predicate === named && q.object.termType === 'Literal' ? suffixed(q.object, suffix) : rename(q.object, predicate);
     add(triple(copy, q.predicate, object));
@@ -156,7 +165,9 @@ export function elementCopyQuads(store: RdfStore, iri: string, copyIri: string, 
     seen.add(key);
     for (const q of store.getQuads(part as NamedNode, null, null, MODEL_GRAPH)) {
       const literalForm = q.predicate.value === IRI.skosxlLiteralForm && q.object.termType === 'Literal';
-      add(triple(rename(part), q.predicate, literalForm ? suffixed(q.object, suffix) : rename(q.object, q.predicate.value)));
+      const amount = q.predicate.value === PAIR_VALUE && isCustomPropertyValuePart(part.value, q.object);
+      const object = literalForm ? suffixed(q.object, suffix) : amount ? amountName(part.value, q.object as NamedNode) : rename(q.object, q.predicate.value);
+      add(triple(rename(part), q.predicate, object));
       if (q.object.termType === 'BlankNode' || isPart(q.object)) parts.push(q.object);
     }
   }

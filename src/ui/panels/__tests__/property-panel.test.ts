@@ -1315,12 +1315,61 @@ describe('PropertyPanel', () => {
         ctx._onPropertyChange(teamA, 'Team C');
         expect(elementManager.updateProperty).not.toHaveBeenCalled();
         const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
-        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team C', pair: `${E}/property/b`, previous: 'Team A' });
+        // Which of its pair's values: the one the row shows.
+        const shown = { pair: `${E}/property/b`, pairValue: { value: 'Team A' } };
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team C', ...shown, previous: 'Team A' });
         ctx._remove(teamA);
-        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team A', pair: `${E}/property/b` });
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team A', ...shown });
         // A value proposed in a language is added as plain text all the same.
         ctx._emitAdd(customKey('Cost center'), '4711', undefined, { value: '4711', language: 'en', count: 1 });
         expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: '4711', customName: 'Cost center' });
+      });
+
+      it('lists a row for each value of a property that has several, an amount with its currency, and edits and removes the one shown', async () => {
+        const store = await OxigraphRdfStore.create();
+        store.addQuads(
+          new Parser().parse(`
+            @prefix schema: <https://schema.org/> .
+            <${E}> a <https://example.org/lang#Component> ; schema:additionalProperty <${E}/property/s>, <${E}/property/p>, <${E}/property/n> .
+            <${E}/property/s> a schema:PropertyValue ; schema:name "Segment" ; schema:value "Tourist"@en, "Toerist"@nl, "leisure" .
+            <${E}/property/p> a schema:PropertyValue ; schema:name "Price" ; schema:value <${E}/property/p/value/0123456789abcdef0123> .
+            <${E}/property/p/value/0123456789abcdef0123> a schema:MonetaryAmount ; schema:value "450.50" ; schema:currency "EUR" .
+            <${E}/property/n> a schema:PropertyValue ; schema:name "Note" .`) as unknown as Quad[],
+        );
+        const ctx = makeCtx({ selectedIri: E, rdfStore: store, _tab: 'properties' });
+        ctx._loadProperties();
+        const rows = ctx._entries.filter((e: PropertyEntry) => e.custom);
+        // The values of one pair together, by value as a property's values are listed; each knows where it is among
+        // its pair's, as the kernel lists them: one in no language first, then by language.
+        expect(rows.map((e: PropertyEntry) => [e.label, e.value, e.language, e.currency, e.pair!.slice(E.length), e.pairIndex])).toEqual([
+          ['Note', '', undefined, undefined, '/property/n', undefined],
+          ['Price', '450.50', undefined, 'EUR', '/property/p', undefined],
+          ['Segment', 'leisure', undefined, undefined, '/property/s', 0],
+          ['Segment', 'Toerist', 'nl', undefined, '/property/s', 2],
+          ['Segment', 'Tourist', 'en', undefined, '/property/s', 1],
+        ]);
+        // Drawn as a group of three values, the amount with its currency beside it and the Dutch text with its language.
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toMatch(new RegExp(`data-key=${esc(CUSTOM)} Segment\\s+data-group=first`));
+        expect(o).toMatch(/<span class="lang" title="Currency">EUR<\/span>/);
+        expect(o).toMatch(/<span class="lang" title=nl>/);
+        // Each row has IRIs of its own to show.
+        ctx._toggleIris(`${CUSTOM} ${E}/property/s nl  Toerist`);
+        expect(flat((PropertyPanel.prototype as any).render.call(ctx)).match(/<dt>Property value IRI<\/dt>/g)).toHaveLength(1);
+        // Edited and removed, the row names which value of its pair.
+        const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
+        const dutch = rows[3]!;
+        ctx._onPropertyChange(dutch, 'Toeristen');
+        expect(detail()).toEqual({
+          elementIri: E,
+          predicate: CUSTOM,
+          value: 'Toeristen',
+          pair: `${E}/property/s`,
+          pairValue: { value: 'Toerist', language: 'nl' },
+          previous: 'Toerist',
+        });
+        ctx._remove(rows[1]!);
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: '450.50', pair: `${E}/property/p`, pairValue: { value: '450.50', currency: 'EUR' } });
       });
 
       it('renames one from its name, shown with its IRIs: every value of it; emptied or unchanged, its name stays (Req 3.29)', async () => {

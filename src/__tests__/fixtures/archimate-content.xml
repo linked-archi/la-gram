@@ -98,6 +98,12 @@
             <field fieldRef="value">450.50</field>
           </value>
         </property>
+        <property propertyDefinitionRef="pd-rate">
+          <value xml:lang="en">
+            <field fieldRef="unit">EUR</field>
+            <field fieldRef="value">9.00</field>
+          </value>
+        </property>
         <property propertyDefinitionRef="pd-frame">
           <value>
             <field fieldRef="material">steel</field>

@@ -404,8 +404,7 @@ describe('a model exported and imported', () => {
         // A name said a second time in one language: the first is kept.
         'model > elements > element#id-desk > name @en = "Counter"',
         'model > elements > element#id-mechanic > name @en = "Repairer"',
-        // The language of a property's value: a pair's value is text in no language.
-        'model > properties > property[id-owner](Front office) > value @en = "Front office"',
+        // A property's value comes back in its language, which the converter keeps as the import does (AX-35).
         // A figure's and a line's labels beyond its first.
         'model > views > diagrams > view#id-v-office > connection#id-c-note > label @en = "in season"',
         'model > views > diagrams > view#id-v-office > node#id-n-box > label @nl = "Balie"',
@@ -415,7 +414,7 @@ describe('a model exported and imported', () => {
         'model > views > diagrams > view#id-v-office > node#id-n-note > label @nl = "Alleen in het seizoen"',
         // The model comes back under its file's identifier, `id-texts`, which the converter keeps as its `dcterms:identifier`.
       ],
-      onlyInExport: ['model > properties > property[id-owner](Front office) > value @- = "Front office"', `${box} xsi:type="Container" y="20"`],
+      onlyInExport: [`${box} xsi:type="Container" y="20"`],
     });
     expect(await schemaErrors(converted.xml)).toEqual([]);
   });

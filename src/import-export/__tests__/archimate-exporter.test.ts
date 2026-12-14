@@ -245,6 +245,58 @@ describe('the exported file', () => {
     expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'value')].map((v) => v.getAttribute('xml:lang'))).toEqual([null, 'nl']);
   });
 
+  it('writes each value a property has in its one <property>, each in its language, as the schema lets it (AX-35)', async () => {
+    importXml(
+      file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name>
+        <properties>
+          <property propertyDefinitionRef="pd-segment"><value xml:lang="en">Tourist</value><value xml:lang="nl">Toerist</value></property>
+          <property propertyDefinitionRef="pd-tags"><value>city</value><value>cargo</value><value>electric</value><value>city</value></property>
+          <property propertyDefinitionRef="pd-tags"><value>fast</value></property>
+        </properties></element></elements>
+      <propertyDefinitions>
+        <propertyDefinition identifier="pd-segment" type="string"><name xml:lang="en">Segment</name></propertyDefinition>
+        <propertyDefinition identifier="pd-tags" type="string"><name xml:lang="en">Tags</name></propertyDefinition>
+      </propertyDefinitions>`),
+    );
+    const { back, doc, xml } = exported();
+    // A pair a <property>, two of one definition two; its values as the model lists them — one in no language first,
+    // then by language and by text —, the one said twice once.
+    expect(back.elements[0]!.properties).toEqual([
+      { propertyId: 'pd-segment', name: 'Segment', value: 'Toerist', lang: 'nl', values: [{ value: 'Tourist', lang: 'en' }, { value: 'Toerist', lang: 'nl' }] },
+      { propertyId: 'pd-tags', name: 'Tags', value: 'electric', values: [{ value: 'cargo' }, { value: 'city' }, { value: 'electric' }] },
+      { propertyId: 'pd-tags', name: 'Tags', value: 'fast' },
+    ]);
+    expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'property')].map((p) => p.children.length)).toEqual([2, 3, 1]);
+    // The published schema lets a property have several values, so the file names it.
+    expect(await schemaErrors(xml)).toEqual([]);
+    expect(doc.documentElement.getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'schemaLocation')).not.toBeNull();
+  });
+
+  it('writes an amount with its currency as a 3.x file writes one, its definition a currency, in a file that names no schema (AX-35)', () => {
+    importXml(file('<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>'));
+    const actor = `${NS}element/a`;
+    // As la-gram's import writes one, and as a model made elsewhere may hold one: no definition is kept for it.
+    addCustomProperty(store, actor, 'Budget', '450.50', undefined, undefined, 'EUR');
+    addCustomProperty(store, actor, 'Region', 'EU');
+    const { back, doc, report } = exported();
+    expect(back.elements[0]!.properties).toEqual([
+      { propertyId: 'propid-1', name: 'Budget', value: '450.50', currency: 'EUR' },
+      { propertyId: 'propid-2', name: 'Region', value: 'EU' },
+    ]);
+    // The unit, then the amount; and the definition made for it a currency, which the import reads an amount of.
+    expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'field')].map((f) => [f.getAttribute('fieldRef'), f.textContent])).toEqual([
+      ['unit', 'EUR'],
+      ['value', '450.50'],
+    ]);
+    expect(back.propertyDefinitions!.map((d) => [d.id, d.type])).toEqual([
+      ['propid-1', 'currency'],
+      ['propid-2', 'string'],
+    ]);
+    expect(report.leftOut.currencies).toBe(0);
+    // The published schemas have no fields in a value.
+    expect(doc.documentElement.getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'schemaLocation')).toBeNull();
+  });
+
   it('writes back each property definition the model keeps, named by a property or not: its names, its type and the value it starts with (AX-23)', () => {
     importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name>
         <properties><property propertyDefinitionRef="pd-rate"><value>12.50</value></property></properties></element></elements>
@@ -855,6 +907,7 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
       viewpoints: 1,
       viewpointStatements: 0,
       multiplicities: 0,
+      currencies: 0,
     });
     expect(exportMessage(report, 'shop.xml')).toBe(
       'Exported 1 element, 0 relationships and 1 view to shop.xml. Left out: 1 element and 1 relationship of types the exchange format ' +

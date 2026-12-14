@@ -92,7 +92,7 @@ import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { ensureNamespace, pathSegment } from '@linked.archi/kernel/rdf-engine/iri.js';
 import { appearanceOrNone, fontStyleOf, withAlpha, type Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import { derivedNamespace } from '@linked.archi/kernel/model-manager/model-namespace.js';
-import { customPropertyQuads } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { addCustomProperty, addCustomPropertyValues } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { folderEntryIri } from '@linked.archi/kernel/model-manager/folders.js';
 import { dedupe, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
@@ -134,7 +134,8 @@ const ACCESS_KINDS: Record<string, string> = {
 /**
  * A property on an element, a relationship or a view, as the ArchiMate converter reads it: the definition it names
  * (`propertyDefinitionRef`), its name — a `key` or `name` attribute, else the definition's — and its value, trimmed;
- * whichever the file lacks, absent.
+ * whichever the file lacks, absent. Of a property with several values, `value` and what goes with it are the last's:
+ * the one its custom property's pair is named by, as the converter names it.
  */
 export interface ExchangeProperty {
   propertyId?: string;
@@ -142,7 +143,29 @@ export interface ExchangeProperty {
   value?: string;
   /** Its value's language (`xml:lang`), where the file gives it one. */
   lang?: string;
+  /** Its value's currency, where the file writes it as an amount with its unit ({@link ExchangeValue.currency}). */
+  currency?: string;
   /** A structure's value, as the ArchiMate 4 draft writes one: each field's text, in the file's order. */
+  fields?: ExchangeFieldValue[];
+  /**
+   * Each of its values, where it has several (AX-35): a text in each language, or texts that are no translations, in
+   * the file's order, each once.
+   */
+  values?: ExchangeValue[];
+}
+
+/** One `<value>` of a property: its text, trimmed, and what the file says with it. */
+export interface ExchangeValue {
+  /** Its text; an amount's, the amount; a structure's, its fields' texts as one. */
+  value: string;
+  /** Its language (`xml:lang`), where the file gives it one. */
+  lang?: string;
+  /**
+   * Its currency, where it is an amount written with its unit: the `unit` and `value` fields of a value of a
+   * `currency` definition, as a 3.x file writes one (AX-35).
+   */
+  currency?: string;
+  /** A structure's value: each field's text, in the file's order. */
   fields?: ExchangeFieldValue[];
 }
 
@@ -391,7 +414,7 @@ export interface ExchangeMetadata {
 
 /** What a file holds that {@link parseArchiMateExchange} does not read, counted for the import to say (AX-25). */
 export interface ExchangeNotRead {
-  /** The values of a property beyond its last: one in another language, or another value. */
+  /** The values a property says again: the same text in the same language, twice in one property. Each is kept once (AX-35). */
   values: number;
   /** References to a stereotype (`stereotypeRef`): the format declares the reference and no stereotype to refer to. */
   stereotypeRefs: number;
@@ -875,6 +898,8 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
   // as it names it: the last of a definition's names (one a language), trimmed.
   const trimmed = (text: string | null | undefined) => text?.trim() || undefined;
   const propertyNames = new Map<string, string>();
+  /** Each definition's type: a value in a `unit` and a `value` field is an amount with its unit where it is a `currency` (AX-35). */
+  const propertyTypes = new Map<string, string>();
   /** The definitions whole (AX-23): one may be a profile's attribute, of a type of its own, and one may be named by no property. */
   const propertyDefinitions: ExchangePropertyDefinition[] = [];
   for (const defs of getChildElements(root, 'propertyDefinitions')) {
@@ -883,6 +908,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
       const name = trimmed(getChildElements(def, 'name').at(-1)?.textContent);
       if (id && name) propertyNames.set(id, name);
       if (!id) continue;
+      propertyTypes.set(id, trimmed(def.getAttribute('type')) ?? 'string');
       const profile = trimmed(def.getAttribute('profileDefinitionRef'));
       propertyDefinitions.push({
         id,
@@ -910,24 +936,45 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
           prop.getAttribute('propertyDefinitionId') ??
           undefined;
         const name = prop.getAttribute('key') ?? prop.getAttribute('name') ?? (ref ? propertyNames.get(ref) : undefined);
-        // Its last <value> (one a language), else its value attribute, else the text written in it. The values before
-        // the last are counted (AX-25).
-        const values = getChildElements(prop, 'value');
-        notRead.values += Math.max(0, values.length - 1);
+        // Each <value> that says something (AX-35), once: a text in each language, or texts that are no translations.
+        // One said twice is counted (AX-25).
+        const said: ExchangeValue[] = [];
+        const keys = new Set<string>();
+        for (const el of getChildElements(prop, 'value')) {
+          // A value written as fields: that value's fields, each by the field it is of. An amount with its unit, of a
+          // definition that is a `currency`, is the amount in that currency. A structure's has no text of its own: as
+          // one, its fields' texts in the file's order, whatever the file's layout puts between them.
+          const fields = fieldValuesOf(el);
+          const amount = ref !== undefined && propertyTypes.get(ref) === 'currency' ? amountOf(fields) : undefined;
+          const text = trimmed(amount ? amount.value : fields.length > 0 ? fields.flatMap((f) => f.value || []).join(', ') : el.textContent);
+          if (text === undefined) continue;
+          // An amount is a number: it has no place for a language.
+          const lang = amount ? undefined : langOf(el);
+          const key = JSON.stringify([text, lang?.toLowerCase() ?? '', amount?.currency ?? '']);
+          if (keys.has(key)) {
+            notRead.values += 1;
+            continue;
+          }
+          keys.add(key);
+          said.push({
+            value: text,
+            ...(lang ? { lang } : {}),
+            ...(amount ? { currency: amount.currency } : fields.length > 0 ? { fields } : {}),
+          });
+        }
+        // With no <value>, its value attribute, else the text written in it.
         const own = [...prop.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent ?? '').find((t) => t.trim());
-        // A value written as fields — a structure's, an amount's with its unit: that value's fields, each by the field
-        // it is of. It has no text of its own: as one, its fields' texts in the file's order, whatever the file's
-        // layout puts between them.
-        const fields = values.length > 0 ? fieldValuesOf(values.at(-1)!) : [];
-        const text = values.length > 0 ? values.at(-1)!.textContent : (prop.getAttribute('value') ?? own);
-        const value = trimmed(fields.length > 0 ? fields.flatMap((f) => f.value || []).join(', ') : text);
-        const lang = value !== undefined ? langOf(values.at(-1)) : undefined;
+        const written = getChildElements(prop, 'value').length > 0 ? undefined : trimmed(prop.getAttribute('value') ?? own);
+        // Its last value is the one the converter names its pair by.
+        const last: ExchangeValue | undefined = said.at(-1) ?? (written !== undefined ? { value: written } : undefined);
         out.push({
           ...(ref ? { propertyId: ref } : {}),
           ...(name ? { name } : {}),
-          ...(value !== undefined ? { value } : {}),
-          ...(lang ? { lang } : {}),
-          ...(fields.length > 0 ? { fields } : {}),
+          ...(last ? { value: last.value } : {}),
+          ...(last?.lang ? { lang: last.lang } : {}),
+          ...(last?.currency ? { currency: last.currency } : {}),
+          ...(last?.fields ? { fields: last.fields } : {}),
+          ...(said.length > 1 ? { values: said } : {}),
         });
       }
     }
@@ -1100,6 +1147,21 @@ function fieldValuesOf(valueEl: Element): ExchangeFieldValue[] {
   });
 }
 
+/** The field an amount's currency is in, and the one its amount is in, as a 3.x file writes an amount with its unit. */
+export const AMOUNT_UNIT_FIELD = 'unit';
+export const AMOUNT_VALUE_FIELD = 'value';
+
+/**
+ * A value's fields as an amount in a currency (AX-35): a `unit` and a `value` field that each say something, and no
+ * other. Any other fields are a structure's, or none.
+ */
+function amountOf(fields: readonly ExchangeFieldValue[]): { value: string; currency: string } | undefined {
+  if (fields.length !== 2) return undefined;
+  const currency = fields.find((f) => f.field === AMOUNT_UNIT_FIELD)?.value;
+  const value = fields.find((f) => f.field === AMOUNT_VALUE_FIELD)?.value;
+  return currency && value ? { value, currency } : undefined;
+}
+
 /** The profiles a concept is assigned: what its `<profiles>` name, each once, in the file's order. */
 function profilesOf(el: Element): string[] {
   const refs = getChildElements(el, 'profiles')
@@ -1266,12 +1328,23 @@ export interface ImportNotKept extends ExchangeNotRead {
   labels: number;
   /** The labels of an element's placement and of a relationship's line, each drawn with its concept's own name. */
   conceptLabels: number;
-  /** The values written as fields that are of no structure the file defines — an amount with its unit: kept as one text. */
+  /**
+   * The values written as fields that are of no structure the file defines and are no amount with its unit — fields
+   * of a definition that is no `currency`, or other than a unit and an amount: kept as one text.
+   */
   fieldValues: number;
   /** The property definitions of a type that is neither the format's nor one the file defines: read as text. */
   undefinedTypes: number;
-  /** The property values kept as text that the file gives a language: a custom property's, and a text attribute's. */
+  /**
+   * The values of a profile's text attribute that the file gives a language: a statement of the attribute is plain
+   * text, as its shape asks. A custom property's value is kept in its language (AX-35).
+   */
   valueLanguages: number;
+  /**
+   * The properties that say what another property of their concept says — the same definition, name and last value,
+   * so the same pair, or the same value of a profile's attribute: the two are one, with the values of both (AX-35).
+   */
+  sameProperties: number;
   /** The views whose viewpoint an export names another way than the file does: as the format's list spells it. */
   viewpointNames: number;
   /** The relationships whose type the file names as ArchiMate 2.1's files do, `ServingRelationship`: an export names it as 3.x lists it. */
@@ -1302,6 +1375,7 @@ export const ALL_KEPT: Readonly<ImportNotKept> = {
   fieldValues: 0,
   undefinedTypes: 0,
   valueLanguages: 0,
+  sameProperties: 0,
   viewpointNames: 0,
   typeNames: 0,
   allowedTypeNames: 0,
@@ -1313,14 +1387,14 @@ export const ALL_KEPT: Readonly<ImportNotKept> = {
 };
 
 /**
- * What an import did not keep of a file, as it is said after the import (AX-25): *Not kept: 2 values where a property
- * has several (its last is kept); 1 reference to a stereotype; what the import does not read: <metadata>, 3 × <view
+ * What an import did not keep of a file, as it is said after the import (AX-25): *Not kept: 2 values that a property
+ * says twice (each is kept once); 1 reference to a stereotype; what the import does not read: <metadata>, 3 × <view
  * viewpointRef="…">.* None when everything was kept.
  */
 export function notKeptMessage(notKept: ImportNotKept): string | undefined {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const listed = (items: string[]) => (items.length > 2 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join(' and '));
-  const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, unread } = notKept;
+  const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, sameProperties, unread } = notKept;
   const { viewpointNames, typeNames, allowedTypeNames, unnamedDefinitions, specializationTypes, lineEnds, movedViews, notesHoldingNodes, fractions } = notKept;
   const spellings = [
     ...(viewpointNames > 0 ? [count(viewpointNames, 'viewpoint name')] : []),
@@ -1332,11 +1406,17 @@ export function notKeptMessage(notKept: ImportNotKept): string | undefined {
   const shown = names.slice(0, UNREAD_SHOWN).map((name) => (unread[name]! > 1 ? `${unread[name]} × ${name}` : name));
   const more = names.length - shown.length;
   const parts = [
-    ...(values > 0 ? [`${count(values, 'value')} where a property has several (its last is kept)`] : []),
+    ...(values > 0 ? [`${count(values, 'value')} that a property says twice (${values === 1 ? 'it' : 'each'} is kept once)`] : []),
+    ...(sameProperties > 0
+      ? [
+          `${count(sameProperties, 'property', 'properties')} that ${sameProperties === 1 ? 'says' : 'say'} what another of ` +
+            `${sameProperties === 1 ? 'its' : 'their'} concept says (the two are kept as one)`,
+        ]
+      : []),
     ...(labels > 0 ? [`${count(labels, 'label')} where a group, a note or a line has several (its first is kept)`] : []),
     ...(conceptLabels > 0 ? [`${count(conceptLabels, 'label')} on an element’s placement or a relationship’s line (drawn with its own name)`] : []),
-    ...(valueLanguages > 0 ? [`the language of ${count(valueLanguages, 'property value')} (kept as text in no language)`] : []),
-    ...(fieldValues > 0 ? [`the fields of ${count(fieldValues, 'value')}, such as an amount with its unit (kept as one text)`] : []),
+    ...(valueLanguages > 0 ? [`the language of ${count(valueLanguages, 'value')} of a profile’s text attribute (kept as text in no language)`] : []),
+    ...(fieldValues > 0 ? [`the fields of ${count(fieldValues, 'value')} of no structure the file defines (kept as one text)`] : []),
     ...(units > 0 ? [`the unit of ${count(units, 'value')}`] : []),
     ...(undefinedTypes > 0 ? [`the type of ${count(undefinedTypes, 'property definition')}, which the file does not define (read as text)`] : []),
     ...(stereotypeRefs > 0 ? [`${count(stereotypeRefs, 'reference')} to a stereotype`] : []),
@@ -1444,16 +1524,33 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   // property imported and the same one converted are one resource; two of one name are two values (Req 13.7). A
   // property of a profile's attribute is a value of that attribute where it takes it (AX4-12).
   const writeProperties = (iri: string, properties: readonly ExchangeProperty[]) => {
+    // What the concept has been given: a property that says it again is one with the first, and counted (AX-25).
+    const given = new Set<string>();
+    const again = (key: string) => {
+      if (given.has(key)) report.notKept.sameProperties += 1;
+      given.add(key);
+    };
     for (const prop of properties) {
-      // A value in fields that is of no structure — an amount with its unit — is kept as its fields' text (AX-25).
-      if (prop.fields?.length && !structures.has(typeOfDefinition.get(prop.propertyId ?? '') ?? '')) report.notKept.fieldValues += 1;
+      // A value in fields that is of no structure and is no amount with its unit is kept as its fields' text (AX-25).
+      const ofStructure = structures.has(typeOfDefinition.get(prop.propertyId ?? '') ?? '');
+      if (!ofStructure) report.notKept.fieldValues += (prop.values ?? [prop]).filter((value) => value.fields?.length).length;
       const value = profiles.valueOf(prop);
-      // A value kept as text is in no language: a custom property's, as the converter writes it (Req 13.7), and a text
-      // attribute's. One of a number, a date or a list has no place for a language.
-      if (prop.lang && (!value || isPlainText(value.object))) report.notKept.valueLanguages += 1;
-      deps.store.addQuads(
-        value ? [triple(nn(iri), nn(value.predicate), value.object)] : customPropertyQuads(deps.store, iri, prop.name, prop.value, prop.propertyId),
-      );
+      if (value) {
+        // A statement of a text attribute is plain text: one of a number, a date or a list has no place for a language.
+        if (prop.lang && isPlainText(value.object)) report.notKept.valueLanguages += 1;
+        const said = value.object as { termType: string; value: string; language?: string; datatype?: { value: string } };
+        again(JSON.stringify([value.predicate, said.termType, said.value, said.language ?? '', said.datatype?.value ?? '']));
+        deps.store.addQuads([triple(nn(iri), nn(value.predicate), value.object)]);
+        continue;
+      }
+      // A custom property says each value the file gives it (AX-35): a text in its language, an amount in its
+      // currency. The pair is named by its last, as the converter names it, and has the others beside it.
+      const pair = addCustomProperty(deps.store, iri, prop.name, prop.value, prop.propertyId, prop.lang, prop.currency);
+      again(pair);
+      if (prop.values) {
+        const others = prop.values.map((said) => ({ value: said.value, ...(said.lang ? { language: said.lang } : {}), ...(said.currency ? { currency: said.currency } : {}) }));
+        addCustomPropertyValues(deps.store, pair, others);
+      }
     }
   };
   /**

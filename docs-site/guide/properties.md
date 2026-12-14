@@ -270,6 +270,26 @@ ws:a4de9f5d61c99ad2beaf a schema:PropertyValue ;
     schema:value "4711" .
 ```
 
+A custom property imported from an ArchiMate exchange file may hold more than la-gram gives one: several values
+under one *Property value IRI* — a text in each language, say — and an amount in a currency. Each value is a row. A
+value in another language than English has its language beside it, *Dutch*; an amount has its currency, *EUR*.
+Editing a row changes that value, which keeps its language or its currency, and its bin removes that value alone;
+the last one goes with the property. *+ Add a value* adds a value of the name as it does for any custom property:
+plain text, under a *Property value IRI* of its own. An export writes each back as the file had it.
+
+```turtle
+m:web-shop schema:additionalProperty ws:bea72aa52557e430ef54, ws:eda4a5f61230cd650a9b .
+ws:bea72aa52557e430ef54 a schema:PropertyValue ;
+    schema:name "Owner" ;
+    schema:value "Shop team"@en, "Winkelteam"@nl .
+ws:eda4a5f61230cd650a9b a schema:PropertyValue ;
+    schema:name "Licence cost" ;
+    schema:value <https://example.org/acme/shop/web-shop/property/eda4a5f61230cd650a9b/value/c4cfd6f577fc2e72d076> .
+<https://example.org/acme/shop/web-shop/property/eda4a5f61230cd650a9b/value/c4cfd6f577fc2e72d076> a schema:MonetaryAmount ;
+    schema:value "450.50" ;
+    schema:currency "EUR" .
+```
+
 ### Rename a custom property {#rename-a-custom-property}
 
 Click a custom property's name. Its details open with *Name* first, the name as a field. When anything else in

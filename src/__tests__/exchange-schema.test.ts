@@ -43,6 +43,8 @@ const FILES: Record<string, string[]> = {
     ...Array<string>(6).fill("Element 'propertyDefinition', attribute 'profileDefinitionRef': The attribute 'profileDefinitionRef' is not allowed."),
     ...Array<string>(3).fill("Element 'defaultValue': This element is not expected."),
     "Element 'profileDefinitions': This element is not expected.",
+    // The bicycle's price and its day rate, each an amount with its unit in a value's two fields (AX-35).
+    ...Array<string>(2).fill("Element 'value': Element content is not allowed, because the content type is a simple type definition."),
   ],
 };
 

@@ -18,6 +18,7 @@ import type { NamedPicker } from '../ui/panels/named-picker.js';
 import { labelOf, modelQuads, readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { namedStyleOf, styleSetsOf, type StyleSetEdit } from '@linked.archi/kernel/model-manager/style-sets.js';
 import { savedLookOf } from '@linked.archi/kernel/model-manager/concept-styles.js';
+import { addCustomProperty, addCustomPropertyValues, customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
@@ -1736,6 +1737,42 @@ describe('the workbench', () => {
     expect(notes()).toEqual(['Counter staff']);
     await ui.runCommand({ command: 'undo' });
     expect(notes()).toEqual([]);
+    els.deleteElement(placed);
+  });
+
+  it('edits and removes one value of a custom property that has several, the others staying, each a step to undo', async () => {
+    const els = app.components.elementManager;
+    const store = app.components.store;
+    const placed = els.createElement(`${AM4}BusinessActor`, app.session.modelIri!, { label: 'Renter' }).value;
+    app.components.viewManager.addElementToView(app.session.activeViewIri!, placed, { x: 100, y: 360, width: 120, height: 55 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    // As an import writes them (the kernel's KD-42, KD-43): a text in two languages; an amount in a currency beside a text.
+    const segment = addCustomProperty(store, placed, 'Segment', 'Toerist', undefined, 'nl');
+    addCustomPropertyValues(store, segment, [{ value: 'Tourist', language: 'en' }]);
+    const rate = addCustomProperty(store, placed, 'Day rate', '12.50', undefined, undefined, 'EUR');
+    addCustomPropertyValues(store, rate, [{ value: 'on request' }]);
+    const values = () => customPropertiesOf(store, placed).map((p) => [p.name, p.values]);
+    const before = values();
+    expect(before).toEqual([
+      ['Day rate', [{ value: '12.50', currency: 'EUR' }, { value: 'on request' }]],
+      ['Segment', [{ value: 'Tourist', language: 'en' }, { value: 'Toerist', language: 'nl' }]],
+    ]);
+    const send = (name: string, detail: Record<string, unknown>) =>
+      ui.propertyPanel.dispatchEvent(new CustomEvent(name, { detail: { elementIri: placed, predicate: NAMESPACES.schema + 'additionalProperty', ...detail } }));
+
+    // The row edited changes its own value, in its language; the pair keeps its IRI and its other value.
+    send('property-edit', { value: 'Toeristen', pair: segment, pairValue: { value: 'Toerist', language: 'nl' }, previous: 'Toerist' });
+    expect(values()[1]).toEqual(['Segment', [{ value: 'Tourist', language: 'en' }, { value: 'Toeristen', language: 'nl' }]]);
+    // The row removed takes its own value, with the part that held the amount and its currency.
+    send('property-remove', { value: '12.50', pair: rate, pairValue: { value: '12.50', currency: 'EUR' } });
+    expect(values()[0]).toEqual(['Day rate', [{ value: 'on request' }]]);
+    expect(store.getQuads(null, nn(NAMESPACES.schema + 'currency'), null)).toHaveLength(0);
+    // The last value takes the property with it.
+    send('property-remove', { value: 'on request', pair: rate, pairValue: { value: 'on request' } });
+    expect(values().map(([name]) => name)).toEqual(['Segment']);
+
+    for (let step = 0; step < 3; step += 1) await ui.runCommand({ command: 'undo' });
+    expect(values()).toEqual(before);
     els.deleteElement(placed);
   });
 

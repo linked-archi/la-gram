@@ -34,12 +34,9 @@ interface NotKept {
   export?: string[];
 }
 
-// Not kept, and said after the import (AX-25). A property's pair is written as the converter writes it, which has no
-// language for its value.
-const VALUE_LANGUAGE = "the language of a property's value";
-const SEVERAL_VALUES = 'the values of a property that has several, but its last';
+// Not kept, and said after the import (AX-25). A property's values are kept, each in its language, and an amount with
+// its unit (AX-35): `archimate-roundtrip.xml` and `archimate4-roundtrip.xml` come back whole.
 const FURTHER_LABELS = 'the labels of a group, a note and a line beyond its first';
-const AMOUNT = 'an amount with its unit: its fields are kept as one text, a custom property';
 const STEREOTYPE = 'a reference to a stereotype';
 const UNDEFINED_TYPE = 'a type the file does not define: its property definition is read as text';
 const OWN_LABEL = 'the label of an element’s placement, which is drawn with its element’s name';
@@ -51,39 +48,6 @@ const END_OFF = 'that a line’s end is one, where the file gives it off the lin
 // Not made of the file's profiles, and said after the import (AX4-12).
 const STRUCTURE = 'a structure: an attribute of it is text, and a value of it its fields as one text';
 const NO_TYPE = 'a specialization that names no type, and that no concept has';
-
-/** Lines whose text names a language, as they are where it names none. */
-const inNoLanguage = (lines: readonly string[]) => lines.map((line) => line.replace(/ @[a-z-]+ = /, ' @- = '));
-
-const ROUNDTRIP_VALUES = [
-  'model > elements > element#id-customer > properties > property[pd-cost](100) > value @en = "100"',
-  'model > elements > element#id-customer > properties > property[pd-owner](Sales) > value @en = "Sales"',
-  'model > properties > property[pd-owner](Architecture) > value @en = "Architecture"',
-  'model > relationships > relationship#id-about > properties > property[pd-cost](5) > value @en = "5"',
-  'model > views > diagrams > view#id-main > properties > property[pd-owner](Architecture) > value @en = "Architecture"',
-];
-const ROUNDTRIP4_VALUES = ['model > properties > property[pd-owner](Logistics) > value @en = "Logistics"'];
-const SHOP_TEAM = ['model > elements > element#e-app > properties > property[pd-owner](Shop team) > value @en = "Shop team"'];
-
-/** The values of the renter's two properties that have several, and the one of each an export has: the same in both content files. */
-const RENTER_VALUES: NotKept = {
-  what: SEVERAL_VALUES,
-  file: [
-    'model > elements > element#e-renter > properties > property[pd-segment](Toerist | Tourist)',
-    'model > elements > element#e-renter > properties > property[pd-segment](Toerist | Tourist) > value @en = "Tourist"',
-    'model > elements > element#e-renter > properties > property[pd-segment](Toerist | Tourist) > value @nl = "Toerist"',
-    'model > elements > element#e-renter > properties > property[pd-tags](cargo | city | electric)',
-    'model > elements > element#e-renter > properties > property[pd-tags](cargo | city | electric) > value @- = "cargo"',
-    'model > elements > element#e-renter > properties > property[pd-tags](cargo | city | electric) > value @- = "city"',
-    'model > elements > element#e-renter > properties > property[pd-tags](cargo | city | electric) > value @- = "electric"',
-  ],
-  export: [
-    'model > elements > element#e-renter > properties > property[pd-segment](Toerist)',
-    'model > elements > element#e-renter > properties > property[pd-segment](Toerist) > value @- = "Toerist"',
-    'model > elements > element#e-renter > properties > property[pd-tags](electric)',
-    'model > elements > element#e-renter > properties > property[pd-tags](electric) > value @- = "electric"',
-  ],
-};
 
 /** The frame's value in its structure's fields, and its attribute's type, with what an export has: the same in both content files. */
 const FRAME_FILE = [
@@ -100,23 +64,14 @@ const FRAME_EXPORT = [
 ];
 
 const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
-  'archimate-roundtrip.xml': {
-    said: ['Not kept: the language of 5 property values (kept as text in no language).'],
-    notKept: [{ what: VALUE_LANGUAGE, file: ROUNDTRIP_VALUES, export: inNoLanguage(ROUNDTRIP_VALUES) }],
-  },
-  'archimate4-roundtrip.xml': {
-    said: ['Not kept: the language of 1 property value (kept as text in no language).'],
-    notKept: [{ what: VALUE_LANGUAGE, file: ROUNDTRIP4_VALUES, export: inNoLanguage(ROUNDTRIP4_VALUES) }],
-  },
+  'archimate-roundtrip.xml': { said: [], notKept: [] },
+  'archimate4-roundtrip.xml': { said: [], notKept: [] },
   'archimate-content.xml': {
     said: [
       'Not imported: 1 structure (a value of it is kept as text) and 1 specialization that names no type and is assigned to no concept. ' +
         'Kept as a custom property: 1 property whose value is not what its profile takes.',
-      'Not kept: 3 values where a property has several (its last is kept); ' +
-        '2 labels where a group, a note or a line has several (its first is kept); ' +
+      'Not kept: 2 labels where a group, a note or a line has several (its first is kept); ' +
         '1 label on an element’s placement or a relationship’s line (drawn with its own name); ' +
-        'the language of 2 property values (kept as text in no language); ' +
-        'the fields of 1 value, such as an amount with its unit (kept as one text); ' +
         'the type of 1 property definition, which the file does not define (read as text); ' +
         '1 reference to a stereotype; ' +
         'the spelling of 1 viewpoint name (written as the format lists it); ' +
@@ -126,26 +81,11 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
         'what the import does not read: <concern>, <documentation>, <modelingNote>, <name>, <style lineWidth="…">, <viewpointContent>.',
     ],
     notKept: [
-      { what: VALUE_LANGUAGE, file: SHOP_TEAM, export: inNoLanguage(SHOP_TEAM) },
-      RENTER_VALUES,
       {
         what: FURTHER_LABELS,
         file: [
           'model > views > diagrams > view#v-main > connection#c-note > label @nl = "in het seizoen"',
           'model > views > diagrams > view#v-main > node#n-front > label @nl = "Balie"',
-        ],
-      },
-      {
-        what: AMOUNT,
-        file: [
-          'model > elements > element#e-bike > properties > property[pd-price](unit=EUR, value=450.5)',
-          'model > elements > element#e-bike > properties > property[pd-price](unit=EUR, value=450.5) > value(unit=EUR, value=450.5)',
-          'model > elements > element#e-bike > properties > property[pd-price](unit=EUR, value=450.5) > value(unit=EUR, value=450.5) > field[unit] = "EUR"',
-          'model > elements > element#e-bike > properties > property[pd-price](unit=EUR, value=450.5) > value(unit=EUR, value=450.5) > field[value] = "450.5"',
-        ],
-        export: [
-          'model > elements > element#e-bike > properties > property[pd-price](EUR, 450.50)',
-          'model > elements > element#e-bike > properties > property[pd-price](EUR, 450.50) > value @- = "EUR, 450.50"',
         ],
       },
       {
@@ -219,13 +159,9 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
   'archimate4-content.xml': {
     said: [
       'Not imported: 1 structure (a value of it is kept as text).',
-      'Not kept: 3 values where a property has several (its last is kept); ' +
-        '3 labels where a group, a note or a line has several (its first is kept); ' +
-        'the language of 2 property values (kept as text in no language).',
+      'Not kept: 3 labels where a group, a note or a line has several (its first is kept).',
     ],
     notKept: [
-      { what: VALUE_LANGUAGE, file: SHOP_TEAM, export: inNoLanguage(SHOP_TEAM) },
-      RENTER_VALUES,
       {
         what: FURTHER_LABELS,
         file: [

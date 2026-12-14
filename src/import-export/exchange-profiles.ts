@@ -144,7 +144,10 @@ export interface ProfileImportReport {
   misassigned: number;
   /** A profile a concept is assigned that the file does not define: each assignment. */
   undefined: number;
-  /** The properties of a profile's attribute kept as custom properties: the attribute does not take their value. */
+  /**
+   * The properties of a profile's attribute kept as custom properties: the attribute does not take their value — one
+   * that is not of its type, several values in one property, an amount with its currency.
+   */
   kept: number;
 }
 
@@ -168,7 +171,9 @@ export interface WrittenProfiles {
   othersOf(concept: ExchangeConcept): readonly string[];
   /**
    * A property as a value of its attribute — the statement to make of what has it — where it names a profile's
-   * attribute and the attribute takes its value; none for any other, which stays a custom property.
+   * attribute and the attribute takes its value; none for any other, which stays a custom property. An attribute
+   * takes one value a property: a property with several values, or with an amount in a currency, stays a custom
+   * property whole, which holds each value and the currency (AX-35).
    */
   valueOf(property: ExchangeProperty): { predicate: string; object: Term } | undefined;
 }
@@ -469,6 +474,11 @@ export function writeExchangeProfiles(model: ExchangeModel, assigned: readonly A
     valueOf: (property) => {
       const attribute = property.propertyId !== undefined ? attributes.get(property.propertyId) : undefined;
       if (!attribute) return undefined;
+      // Several values, or an amount with its currency: a statement would hold one of them, or the amount alone.
+      if ((property.values?.length ?? 0) > 1 || property.currency !== undefined) {
+        report.kept += 1;
+        return undefined;
+      }
       const value = property.value;
       const literal = value !== undefined ? attribute.literals?.get(value) : undefined;
       if (literal) return { predicate: attribute.iri, object: nn(literal) };

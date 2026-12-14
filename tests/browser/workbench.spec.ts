@@ -5543,10 +5543,8 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     await page.locator('.la-toast', { hasText: 'Imported 45 elements, 19 relationships, 2 views, 2 folders, 4 profiles.' }).waitFor({ state: 'visible', timeout: 30_000 });
     // Every one imported: nothing more to say.
     expect(await page.locator('.la-toast', { hasText: 'Not imported' }).count()).toBe(0);
-    // What the model does not keep of the file is said (AX-25).
-    await page
-      .locator('.la-toast', { hasText: 'Not kept: the language of 1 property value (kept as text in no language).' })
-      .waitFor({ state: 'visible', timeout: 10_000 });
+    // The model keeps all the file holds, a property's value in its language too (AX-35): nothing is said not kept.
+    expect(await page.locator('.la-toast', { hasText: 'Not kept' }).count()).toBe(0);
 
     const { model, orders, handle } = await page.evaluate(() => {
       const app = (window as any).__LA_GRAM_APP__;
@@ -5699,6 +5697,94 @@ x:Microservice a owl:Class ; rdfs:subClassOf am4:ApplicationComponent ; skos:pre
     expect(await page.locator(PALETTE_ACTOR).count()).toBe(1);
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('a type declared in the open model: listed, and gone when it is taken away: ok');
+  }, 120_000);
+});
+
+describe('a property’s values in an ArchiMate exchange file (AX-35)', () => {
+  it('are listed a row each, a text with its language and an amount with its currency; one is removed alone, and a value said twice is said', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const bar = page.locator('app-toolbar');
+    await bar.locator('button[data-menu="file"]').click();
+    const chooser = page.waitForEvent('filechooser');
+    await bar.locator('button[data-command="import-archimate"]').click();
+    const anyway = page.locator('.la-dialog .la-button.primary');
+    if (await anyway.isVisible({ timeout: 1_000 }).catch(() => false)) await anyway.click();
+    // A bicycle with a segment in two languages, a price in a currency, and a tag said twice.
+    const text = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-rental">
+  <name xml:lang="en">Bicycle rental</name>
+  <elements>
+    <element identifier="id-bike" xsi:type="Equipment">
+      <name xml:lang="en">City bicycle</name>
+      <properties>
+        <property propertyDefinitionRef="pd-segment"><value xml:lang="en">Tourist</value><value xml:lang="nl">Toerist</value></property>
+        <property propertyDefinitionRef="pd-price"><value><field fieldRef="unit">EUR</field><field fieldRef="value">450.50</field></value></property>
+        <property propertyDefinitionRef="pd-tags"><value>city</value><value>city</value></property>
+      </properties>
+    </element>
+  </elements>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-segment" type="string"><name xml:lang="en">Segment</name></propertyDefinition>
+    <propertyDefinition identifier="pd-price" type="currency"><name xml:lang="en">Purchase price</name></propertyDefinition>
+    <propertyDefinition identifier="pd-tags" type="string"><name xml:lang="en">Tags</name></propertyDefinition>
+  </propertyDefinitions>
+</model>`;
+    await (await chooser).setFiles({ name: 'rental.xml', mimeType: 'application/xml', buffer: Buffer.from(text) });
+    await page.locator('.la-toast', { hasText: 'Imported 1 elements' }).waitFor({ state: 'visible', timeout: 30_000 });
+    // The tag said twice is kept once, and said (AX-25); nothing else is not kept.
+    await page.locator('.la-toast', { hasText: 'Not kept: 1 value that a property says twice (it is kept once).' }).waitFor({ state: 'visible', timeout: 10_000 });
+
+    const bike = await page.evaluate(() => `${((window as any).__LA_GRAM_APP__.session.modelIri as string).replace(/model$/, '')}element/id-bike`);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), bike);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    const rows = panel.locator('.pane li.property-row.compact-row[data-predicate="https://schema.org/additionalProperty"]');
+    /** Each custom property's row: its name where the row has it, its value, and its tag as `title: text`. */
+    const listed = async () => {
+      const all: string[][] = [];
+      for (let i = 0; i < (await rows.count()); i++) {
+        const row = rows.nth(i);
+        const name = row.locator('.field-name');
+        const tag = row.locator('.lang');
+        all.push([
+          (await name.count()) > 0 ? (await name.first().innerText()).trim() : '',
+          await row.locator('.compact-value input, .compact-value textarea').first().inputValue(),
+          (await tag.count()) > 0 ? `${await tag.first().getAttribute('title')}: ${(await tag.first().innerText()).trim()}` : '',
+        ]);
+      }
+      return all;
+    };
+    const tagged = (all: string[][]) => all.map(([name, value, tag]) => [name, value, tag!.replace(/^nl: .+$/, 'nl')]);
+    // A row for each value: the price with its currency, the segment in Dutch named so and in English untagged, as
+    // names are; the tag once.
+    await until(async () => (await rows.count()) === 4, 'the bicycle’s custom properties, a row for each value');
+    expect(tagged(await listed())).toEqual([
+      ['Purchase price', '450.50', 'Currency: EUR'],
+      ['Segment', 'Toerist', 'nl'],
+      ['', 'Tourist', ''],
+      ['Tags', 'city', ''],
+    ]);
+    await session.screenshot('archimate-property-values');
+
+    // The bin of one value removes that value alone: the pair stays, with the other.
+    const dutch = rows.nth(1);
+    await dutch.hover();
+    expect(await dutch.locator('button.remove').getAttribute('aria-label')).toBe('Remove Segment: Toerist');
+    await dutch.locator('button.remove').click();
+    await until(async () => (await rows.count()) === 3, 'the Dutch value removed');
+    expect(tagged(await listed())).toEqual([
+      ['Purchase price', '450.50', 'Currency: EUR'],
+      ['Segment', 'Tourist', ''],
+      ['Tags', 'city', ''],
+    ]);
+    const pairs = await page.evaluate(
+      ([iri, p]) => (window as any).__LA_GRAM_APP__.components.store.getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: p }).length,
+      [bike, 'https://schema.org/additionalProperty'],
+    );
+    expect(pairs).toBe(3);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('ArchiMate exchange, a property’s values: a row each, language and currency beside them, one removed alone: ok');
   }, 120_000);
 });
 

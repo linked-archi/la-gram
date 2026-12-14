@@ -214,8 +214,13 @@ properties](../guide/properties.md#custom-properties)) — is a `schema:Property
 `schema:additionalProperty`, with its `schema:name` and `schema:value` as plain text. It is named under the
 concept: `property/` and the first 20 hex characters of the SHA-256 of the concept's IRI, `property`, and the
 pair's property ID, name, value and description, each written as its length, `:`, itself and `;` — an absent one as
-`-;`. That is the name the Linked.Archi converters give it, so the same name and value on the same concept are one
-resource whichever wrote them. A pair keeps its IRI when its value is edited or the property is
+`-;` — and after them, for a value in a language, its language tag in lower case, written the same way. That is the
+name the Linked.Archi converters give it, so the same name and value on the same concept are one
+resource whichever wrote them. A pair an [ArchiMate exchange file](../guide/files.md#import-archimate-exchange) gave
+several values has a `schema:value` for each, a text in its language, and is named by the file's last. An amount in
+a currency is a part of its pair: a `schema:MonetaryAmount` with its `schema:value` and `schema:currency`, named
+`value/` under the pair and the first 20 hex characters of the SHA-256 of the pair's IRI, `value`, the amount and
+the currency, written as above. A pair keeps its IRI when its value is edited or the property is
 [renamed](../guide/properties.md#rename-a-custom-property), so it may no longer match what the pair says. A pair made
 when a name and value are already taken by an edited one is named `property/` and a UUID instead.
 

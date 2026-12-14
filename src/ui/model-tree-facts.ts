@@ -115,7 +115,8 @@ export function readConceptProperties(store: RdfStore, concepts: ReadonlySet<str
     for (const pair of customPropertiesOf(store, owner)) {
       const key = customPropertyKey(pair.name);
       customNames.set(key, pair.name);
-      add(owner, key, { value: pair.value, label: pair.value });
+      // Each value the pair has (the kernel's KD-42); one with none, as saying nothing.
+      for (const said of pair.values.length > 0 ? pair.values : [{ value: '' }]) add(owner, key, { value: said.value, label: said.value });
     }
   }
 

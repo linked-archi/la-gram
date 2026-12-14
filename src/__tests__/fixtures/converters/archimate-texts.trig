@@ -54,11 +54,11 @@ schema:itemListElement <https://example.org/la/model/texts/folder/views/item/cd7
 <https://example.org/la/model/texts/folder/views/item/cd70cf949a09e24deda1> a schema:ListItem;
 schema:position "1"^^xsd:int;
 schema:item <https://example.org/la/model/texts/view/id-v-office> .
-<https://example.org/la/model/texts/model> schema:additionalProperty <https://example.org/la/model/texts/model/property/9d3e4cb5a6a70c93e805> .
-<https://example.org/la/model/texts/model/property/9d3e4cb5a6a70c93e805> a schema:PropertyValue;
+<https://example.org/la/model/texts/model> schema:additionalProperty <https://example.org/la/model/texts/model/property/3d46d73a3c8ef5da38c9> .
+<https://example.org/la/model/texts/model/property/3d46d73a3c8ef5da38c9> a schema:PropertyValue;
 schema:propertyID "id-owner";
 schema:name "owner";
-schema:value "Front office" .
+schema:value "Front office"@en .
 <https://example.org/la/model/texts/element/id-desk> dcterms:isPartOf <https://example.org/la/model/texts/folder/bedrijf--people> .
 <https://example.org/la/model/texts/element/id-mechanic> dcterms:isPartOf <https://example.org/la/model/texts/folder/bedrijf--people> .
 <https://example.org/la/model/texts/element/id-bicycle> dcterms:isPartOf <https://example.org/la/model/texts/folder/bedrijf> .
@@ -68,30 +68,30 @@ schema:value "Front office" .
 <https://example.org/la/model/texts/graph/provenance> {<https://example.org/la/model/texts/model> dcterms:replaces <https://example.org/la/model/texts> .
 <https://example.org/la/model/texts> owl:sameAs <https://example.org/la/model/texts/model>;
 dcterms:isReplacedBy <https://example.org/la/model/texts/model> .
-<https://example.org/la/provenance/run/a4dbd2b5> a prov:Activity;
-prov:startedAtTime "2026-12-14T02:15:52.019211+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-12-14T02:15:52.040947+01:00"^^xsd:dateTime;
+<https://example.org/la/provenance/run/097acd44> a prov:Activity;
+prov:startedAtTime "2026-12-14T20:28:37.900925+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-14T20:28:37.92342+01:00"^^xsd:dateTime;
 prov:wasAssociatedWith <https://example.org/la/provenance/agent/86b040b3> .
-<https://example.org/la/model/texts/model> prov:generatedAtTime "2026-12-14T02:15:52.040947+01:00"^^xsd:dateTime .
+<https://example.org/la/model/texts/model> prov:generatedAtTime "2026-12-14T20:28:37.92342+01:00"^^xsd:dateTime .
 <https://example.org/la/provenance/agent/86b040b3> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
 schema:softwareVersion "1.4.0-SNAPSHOT" .
 <https://example.org/la/provenance/source/archimate-texts-xml> a prov:Entity;
 schema:name "archimate-texts.xml" .
-<https://example.org/la/provenance/run/a4dbd2b5> prov:used <https://example.org/la/provenance/source/archimate-texts-xml> .
-<https://example.org/la/model/texts/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/a4dbd2b5>;
+<https://example.org/la/provenance/run/097acd44> prov:used <https://example.org/la/provenance/source/archimate-texts-xml> .
+<https://example.org/la/model/texts/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/097acd44>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-texts-xml> .
 <https://example.org/la/model/texts/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/a4dbd2b5>;
-prov:generatedAtTime "2026-12-14T02:15:52.040947+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/097acd44>;
+prov:generatedAtTime "2026-12-14T20:28:37.92342+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-texts-xml> .
 <https://example.org/la/model/texts/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/a4dbd2b5>;
-prov:generatedAtTime "2026-12-14T02:15:52.040947+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/097acd44>;
+prov:generatedAtTime "2026-12-14T20:28:37.92342+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-texts-xml> .
 <https://example.org/la/model/texts/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/a4dbd2b5>;
-prov:generatedAtTime "2026-12-14T02:15:52.040947+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/097acd44>;
+prov:generatedAtTime "2026-12-14T20:28:37.92342+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/texts/graph/semantic> {<https://example.org/la/model/texts/element/id-desk> a arch:Element,arch:ModelConcept;
