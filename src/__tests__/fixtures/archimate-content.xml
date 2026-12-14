@@ -11,13 +11,19 @@
   type with fields; a stereotype reference;
   folders named in two languages, in one that is not the model's and in none, one with an identifier; a group and a
   line with a label in two languages, and notes in one language and in none; texts that say nothing, as a file
-  writes what has no name, no documentation or no value; what the import reads nothing of: the model's version and
-  metadata, a second name in one language, a placement's documentation and a label of its own; and a view with no
-  name, of a viewpoint spelt as the format's list does not spell it, with a node drawn with no line around it and a
-  line whose end is given off its node.
+  writes what has no name, no documentation or no value; the model's version, and its metadata in Dublin Core's
+  elements, one of them twice and one in a language; what the import reads nothing of: a second name in one
+  language, a placement's documentation and a label of its own; a node drawn as its icon, an element's and a note's
+  text aligned, and a relationship's name moved along its line, as the draft ArchiMate 4 exchange format writes them;
+  and a view with no name, of a viewpoint spelt as the format's list does not spell it, with a node drawn with no
+  line around it and a line whose end is given off its node; viewpoints the file defines, one with names in two
+  languages, what it is for and the types it allows, which a view refers to, and with a concern, its content and a
+  modelling note, which nothing reads, and one with no name that no view refers to; and a view of a viewpoint the
+  format lists and ArchiMate 3.2 does not have.
 -->
 <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns:dc="http://purl.org/dc/elements/1.1/"
        xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd"
        identifier="id-bicycle-rental" version="1.2">
   <name xml:lang="en">Bicycle rental</name>
@@ -30,6 +36,11 @@
   <metadata>
     <schema>Dublin Core</schema>
     <schemaversion>1.1</schemaversion>
+    <dc:title>Bicycle rental, as it is run</dc:title>
+    <dc:creator>Acme Architecture</dc:creator>
+    <dc:creator>Acme Operations</dc:creator>
+    <dc:date>2026-03-01</dc:date>
+    <dc:rights xml:lang="en">For the shop's own use.</dc:rights>
   </metadata>
   <elements>
     <element identifier="e-renter" xsi:type="BusinessActor">
@@ -228,6 +239,32 @@
     </typeDefinition>
   </typeDefinitions>
   <views>
+    <viewpoints>
+      <viewpoint identifier="vp-fleet">
+        <name xml:lang="en">Fleet</name>
+        <name xml:lang="nl">Vloot</name>
+        <documentation xml:lang="en">What is rented out, and where it stands.</documentation>
+        <concern>
+          <label xml:lang="en">Bicycles out of service</label>
+          <stakeholders>
+            <stakeholder><label xml:lang="en">Shop owner</label></stakeholder>
+          </stakeholders>
+        </concern>
+        <viewpointPurpose>Designing Deciding</viewpointPurpose>
+        <viewpointContent>Overview</viewpointContent>
+        <allowedElementType type="Facility"/>
+        <allowedElementType type="Equipment"/>
+        <allowedRelationshipType type="Composition"/>
+        <allowedRelationshipType type="Aggregation"/>
+        <modelingNote>
+          <documentation xml:lang="en">One docking station to a view.</documentation>
+        </modelingNote>
+      </viewpoint>
+      <viewpoint identifier="vp-bare">
+        <name xml:lang="en"></name>
+        <allowedElementType type="BusinessActor"/>
+      </viewpoint>
+    </viewpoints>
     <diagrams>
       <view identifier="v-main" xsi:type="Diagram" viewpoint="Layered">
         <name xml:lang="en">Rental at a glance</name>
@@ -245,11 +282,18 @@
         <node identifier="n-book" elementRef="e-book" xsi:type="Element" x="280" y="300" w="120" h="55">
           <label xml:lang="en">Booking</label>
         </node>
-        <node identifier="n-data" elementRef="e-data" xsi:type="Element" x="520" y="300" w="120" h="55"/>
-        <node identifier="n-bike" elementRef="e-bike" xsi:type="Element" x="520" y="80" w="120" h="55"/>
+        <node identifier="n-data" elementRef="e-data" xsi:type="Element" x="520" y="300" w="120" h="55">
+          <style>
+            <labelAlignment horizontal="left" vertical="top"/>
+          </style>
+        </node>
+        <node identifier="n-bike" elementRef="e-bike" xsi:type="Element" notation="icon" x="520" y="80" w="120" h="55"/>
         <node identifier="n-unnamed" elementRef="e-unnamed" xsi:type="Element" x="520" y="420" w="120" h="55"/>
         <node identifier="n-note" xsi:type="Label" x="700" y="80" w="180" h="60">
           <label xml:lang="nl">Alleen in het seizoen</label>
+          <style>
+            <labelAlignment horizontal="center" vertical="middle"/>
+          </style>
         </node>
         <node identifier="n-plain" xsi:type="Label" x="700" y="300" w="180" h="60">
           <label>Checked every Monday</label>
@@ -260,6 +304,7 @@
           <targetAttachment x="340" y="300"/>
         </connection>
         <connection identifier="c-serve" relationshipRef="r-serve" xsi:type="Relationship" source="n-app" target="n-book">
+          <labelPosition x="180" y="410" w="80" h="20"/>
           <bendpoint x="100" y="400"/>
           <bendpoint x="340" y="400"/>
         </connection>
@@ -272,7 +317,7 @@
           <label xml:lang="nl">in het seizoen</label>
         </connection>
       </view>
-      <view identifier="v-fleet" xsi:type="Diagram">
+      <view identifier="v-fleet" xsi:type="Diagram" viewpointRef="vp-fleet">
         <name>Fleet</name>
         <node identifier="n-dock" elementRef="e-dock" xsi:type="Element" x="20" y="20" w="260" h="140">
           <node identifier="n-bike-2" elementRef="e-bike" xsi:type="Element" x="80" y="70" w="120" h="55"/>
@@ -292,6 +337,9 @@
           <sourceAttachment x="150" y="47"/>
           <targetAttachment x="300" y="47"/>
         </connection>
+      </view>
+      <view identifier="v-principles" xsi:type="Diagram" viewpoint="Principles">
+        <name xml:lang="en">What the shop holds to</name>
       </view>
     </diagrams>
   </views>

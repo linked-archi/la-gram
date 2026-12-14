@@ -9,7 +9,8 @@
   and a relationship type, profiles that are none for several types) and their attributes; defaults, of an
   attribute and of a definition of no profile, in a language, in two and in none; an amount; an enumeration and a
   structure; folders named in three languages and in none; a group, a note and a line with labels in several
-  languages.
+  languages; a viewpoint the file defines, with names in two languages, what it is for and the types it allows,
+  which a view refers to; and a view of a viewpoint the draft lists and ArchiMate 4 does not have.
 -->
 <model xmlns="http://www.opengroup.org/xsd/archimate/4.0/"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -202,6 +203,19 @@
     </typeDefinition>
   </typeDefinitions>
   <views>
+    <viewpoints>
+      <viewpoint identifier="vp-desk">
+        <name xml:lang="en">Desk</name>
+        <name xml:lang="de">Schalter</name>
+        <documentation xml:lang="en">Who does what at the hire desk.</documentation>
+        <viewpointPurpose>Informing</viewpointPurpose>
+        <allowedElementType type="Role"/>
+        <allowedElementType type="Process"/>
+        <allowedElementType type="BusinessActor"/>
+        <allowedRelationshipType type="Assignment"/>
+        <allowedRelationshipType type="Serving"/>
+      </viewpoint>
+    </viewpoints>
     <diagrams>
       <view identifier="v-main" xsi:type="Diagram" viewpoint="Layered">
         <name xml:lang="en">Rental at a glance</name>
@@ -240,6 +254,13 @@
           <label xml:lang="nl">in het seizoen</label>
           <label xml:lang="de">in der Saison</label>
         </connection>
+      </view>
+      <view identifier="v-desk" xsi:type="Diagram" viewpointRef="vp-desk">
+        <name xml:lang="en">At the desk</name>
+        <node identifier="n-desk-2" elementRef="e-desk" xsi:type="Element" x="20" y="20" w="120" h="55"/>
+      </view>
+      <view identifier="v-goals" xsi:type="Diagram" viewpoint="Goal Contribution">
+        <name xml:lang="en">What the shop is after</name>
       </view>
     </diagrams>
   </views>

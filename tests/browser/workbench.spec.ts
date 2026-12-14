@@ -5454,14 +5454,31 @@ describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
     const bar = page.locator('app-toolbar');
     const file = () => bar.locator('button[data-menu="file"]').click();
 
-    // The ArchiMate 4.0 model it starts with: greyed out, saying how to switch on the draft ArchiMate 4 exchange
-    // format's module, off by default (Req 13.12, 13.19; AX4-2).
+    // The ArchiMate 4.0 model it starts with: exported in the draft ArchiMate 4 exchange format, whose module is on
+    // unless switched off (Req 13.12, 13.19; AX4-2).
     await file();
     const entry = bar.locator('button[data-command="export-archimate"]');
+    expect(await entry.isDisabled()).toBe(false);
+    /** *File › Settings… › Modules*, from the open File menu: the draft's module switched, and the menu open again. */
+    const switchDraft = async (on: boolean) => {
+      await bar.locator('button[data-command="settings"]').click();
+      const dialog = page.locator('.la-dialog');
+      await dialog.locator('.la-form-tab', { hasText: 'Modules' }).click();
+      const box = dialog.locator('input[name="modules.archimate4-exchange"]');
+      expect(await box.isChecked()).toBe(!on);
+      await box.setChecked(on);
+      await dialog.locator('.la-button.primary').click();
+      await dialog.waitFor({ state: 'detached' });
+      await file();
+    };
+    // Switched off: greyed out, saying how to switch it on.
+    await switchDraft(false);
     expect([await entry.isDisabled(), await entry.getAttribute('title')]).toEqual([
       true,
       'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.',
     ]);
+    await switchDraft(true);
+    expect(await entry.isDisabled()).toBe(false);
     await page.keyboard.press('Escape');
 
     /** *File › Import ArchiMate exchange…* of `text`, named `name`. */
@@ -5515,8 +5532,6 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
   it('are the model’s own once imported: said after the import, among the types, drawn above a concept’s name, and its attributes in Properties, a relationship’s too', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
-    // The draft's module, off by default (AX4-2).
-    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setArchimate4Exchange(true));
     const bar = page.locator('app-toolbar');
     await bar.locator('button[data-menu="file"]').click();
     const chooser = page.waitForEvent('filechooser');

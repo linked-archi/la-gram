@@ -6,9 +6,10 @@
  * - **3.x** — the exchange format of ArchiMate 3.0 to 3.2: its namespace, the ArchiMate 3.2 ontology, metamodel and
  *   viewpoints.
  * - **The ArchiMate 4 draft** — a test feature (AX4-2): the draft exchange format for ArchiMate 4, its own namespace,
- *   ArchiMate 4's types, and what it adds — relationship multiplicities, the strength of an influence, text alignment,
- *   box or icon, where a relationship's name was moved to, and a line's ends ({@link ExchangeVersion.additions}). It
- *   follows the draft as the draft changes.
+ *   ArchiMate 4's types, and what it adds — relationship multiplicities ({@link ExchangeVersion.multiplicities}) and,
+ *   in a view, text alignment, box or icon and where a relationship's name was moved to. What it adds to a view is
+ *   read from a 3.x file too, and written to one, since 3.x files hold it (AX-30). It follows the draft as the draft
+ *   changes.
  *
  * A file says which it is by its root element's namespace ({@link exchangeVersionOfNamespace}).
  */
@@ -33,16 +34,22 @@ export interface ExchangeVersion {
   viewpointNamespace: string;
   /** The format's viewpoint names this metamodel has a viewpoint of, each with the viewpoint's local name. */
   viewpoints: ReadonlyArray<readonly [name: string, local: string]>;
+  /**
+   * The format's viewpoint names this metamodel has no viewpoint of (AX-34): a view that names one conforms to a
+   * viewpoint of the model's own, which has that name and says nothing else.
+   */
+  otherViewpoints: readonly string[];
   /** Its element types, in the order a file lists them: its specification's. */
   elementTypes: readonly string[];
   /** The element types the ontology spells differently: the format's name, the class's local name. */
   classOfType: Readonly<Record<string, string>>;
   /**
-   * Whether it holds what the ArchiMate 4 draft adds (AX4-5–AX4-10): a relationship's `sourceMultiplicity` and
-   * `targetMultiplicity`; an element node's `notation`; a style's `labelAlignment`; a connection's `labelPosition`.
-   * Read and written for its files alone. Profile, type and property definitions are every version's (AX-24).
+   * Whether it holds how many there are at each end of a relationship, the ArchiMate 4 draft's `sourceMultiplicity`
+   * and `targetMultiplicity` (AX4-5): read and written for its files alone, since ArchiMate 3.2 has no place for
+   * them. What the draft adds to a view — an element node's `notation`, a style's `labelAlignment`, a connection's
+   * `labelPosition` (AX4-7–AX4-9) — is every version's (AX-30), as profile, type and property definitions are (AX-24).
    */
-  additions: boolean;
+  multiplicities: boolean;
   /**
    * How its files write a type definition (AX-24): the draft says its `kind`, identifies a field by `identifier` and
    * lists the type definitions before the profile definitions; a 3.x file says no kind, names a field by `fieldRef`
@@ -164,6 +171,7 @@ export const ARCHIMATE3_EXCHANGE: ExchangeVersion = {
   metamodel: ARCHIMATE3_METAMODEL,
   viewpointNamespace: ARCHIMATE3_VIEWPOINTS_NS,
   viewpoints: VIEWPOINTS3,
+  otherViewpoints: ['Application Platform', 'Goal Contribution', 'Principles'],
   // The layers, then the other elements and the junctions.
   elementTypes: [
     'BusinessActor', 'BusinessRole', 'BusinessCollaboration', 'BusinessInterface', 'BusinessProcess', 'BusinessFunction',
@@ -179,7 +187,7 @@ export const ARCHIMATE3_EXCHANGE: ExchangeVersion = {
     'Grouping', 'Location', 'AndJunction', 'OrJunction',
   ],
   classOfType: { AndJunction: 'Junction_And', OrJunction: 'Junction_Or' },
-  additions: false,
+  multiplicities: false,
   typeKinds: false,
   // 3.x's six types: a number is a `number`, whole or not, and an address is text.
   basicTypes: { ...BASIC_TYPES, ...each([...WHOLE_NUMBERS, ...OTHER_NUMBERS], 'number') },
@@ -196,6 +204,7 @@ export const ARCHIMATE4_EXCHANGE: ExchangeVersion = {
   metamodel: ARCHIMATE4_METAMODEL,
   viewpointNamespace: ARCHIMATE4_VIEWPOINTS_NS,
   viewpoints: VIEWPOINTS4,
+  otherViewpoints: ['Goal Contribution', 'Principles'],
   // ArchiMate 4's domains in its specification's order — Common, Motivation, Strategy, Business, Application,
   // Technology, Implementation and Migration — then the junctions, as the ontology lists them (AX4-3).
   elementTypes: [
@@ -211,7 +220,7 @@ export const ARCHIMATE4_EXCHANGE: ExchangeVersion = {
   ],
   // The ontology names its junctions as the draft does.
   classOfType: {},
-  additions: true,
+  multiplicities: true,
   typeKinds: true,
   basicTypes: { ...BASIC_TYPES, ...each(WHOLE_NUMBERS, 'integer'), ...each(OTHER_NUMBERS, 'real'), anyURI: 'url' },
   experimental: true,
@@ -264,6 +273,18 @@ export function viewpointIriOf(version: ExchangeVersion, name: string): string |
   const found = key ? version.viewpoints.find(([n]) => viewpointKey(n) === key) : undefined;
   return found ? version.viewpointNamespace + found[1] : undefined;
 }
+
+/**
+ * The name the format lists a viewpoint under that the version's metamodel has no viewpoint of (AX-34): a file's
+ * `viewpoint` in any case, *Viewpoint* after it or not, as {@link viewpointIriOf} reads one; `undefined` for any other.
+ */
+export function listedViewpointOf(version: ExchangeVersion, name: string): string | undefined {
+  const key = viewpointKey(name);
+  return key ? version.otherViewpoints.find((other) => viewpointKey(other) === key) : undefined;
+}
+
+/** What a viewpoint is for, as the format lists it and as each version's viewpoint catalogue names it (AX-34). */
+export const VIEWPOINT_PURPOSES: readonly string[] = ['Designing', 'Deciding', 'Informing'];
 
 /** The format's name of one of the version's viewpoints ({@link viewpointIriOf} reversed); `undefined` for any other. */
 export function viewpointNameOf(version: ExchangeVersion, viewpointIri: string): string | undefined {

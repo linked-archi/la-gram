@@ -28,6 +28,7 @@ import {
   writeArchiMateExchange,
   type ExportReport,
 } from '../archimate-exporter.js';
+import { schemaErrors } from './exchange-schema.js';
 
 const nn = (v: string) => DataFactory.namedNode(v) as unknown as NamedNode;
 const AM3 = ARCHIMATE_NS;
@@ -332,19 +333,163 @@ describe('the exported file', () => {
   it('writes a folder’s label in the language its name is in: its file’s, none where the file gave none, and that of one made here (AX-23)', () => {
     importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements>
       <organizations>
-        <item><label xml:lang="nl">Bedrijf</label><label xml:lang="en">Business</label><item identifierRef="a"/></item>
+        <item><label xml:lang="nl">Winkel</label><item identifierRef="a"/></item>
         <item><label>Other</label></item>
       </organizations>`));
     const made = newFolder(store, MODEL, 'Made here');
     store.addQuads(made.change.add);
     const { back, xml } = exported();
     expect(back.folders?.map((f) => [f.name, f.labels])).toEqual([
-      ['Bedrijf', [{ value: 'Bedrijf', lang: 'nl' }]],
       ['Made here', [{ value: 'Made here', lang: 'en' }]],
       ['Other', [{ value: 'Other' }]],
+      ['Winkel', [{ value: 'Winkel', lang: 'nl' }]],
     ]);
-    expect(xml).toContain('<label xml:lang="nl">Bedrijf</label>');
+    expect(xml).toContain('<label xml:lang="nl">Winkel</label>');
     expect(xml).toContain('<label>Other</label>');
+  });
+
+  it('writes a label for each name of a folder, the one its path is named by first, so that the file read again names the folder alike (AX-33)', () => {
+    // The first label names the folder's path. The kernel shows the English name, which is not the first here.
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements>
+      <organizations>
+        <item>
+          <label xml:lang="nl">Bedrijf</label><label xml:lang="en">Business</label><label xml:lang="de">Geschäft</label>
+          <item><label xml:lang="fr">Rôles</label><label xml:lang="en">Roles</label><item identifierRef="a"/></item>
+        </item>
+      </organizations>`));
+    const { back, xml } = exported();
+    const [top] = back.folders ?? [];
+    expect([top.id, top.name, top.labels]).toEqual([
+      'bedrijf',
+      'Bedrijf',
+      [{ value: 'Bedrijf', lang: 'nl' }, { value: 'Geschäft', lang: 'de' }, { value: 'Business', lang: 'en' }],
+    ]);
+    expect([top.folders[0].id, top.folders[0].name, top.folders[0].labels]).toEqual([
+      'bedrijf--r-les',
+      'Rôles',
+      [{ value: 'Rôles', lang: 'fr' }, { value: 'Roles', lang: 'en' }],
+    ]);
+    expect([...xml.matchAll(/<label xml:lang="(\w+)">([^<]+)</g)].map((label) => `${label[2]}@${label[1]}`)).toEqual([
+      'Bedrijf@nl',
+      'Geschäft@de',
+      'Business@en',
+      'Rôles@fr',
+      'Roles@en',
+    ]);
+
+    // Read again, the folders are the ones they were, each saying the same.
+    const ofFolders = () =>
+      store
+        .getQuads(null, null, null, DEFAULT_GRAPH)
+        .filter((q) => q.subject.value.includes('/folder/'))
+        .map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`)
+        .sort();
+    const before = ofFolders();
+    expect(before.filter((line) => line.includes('schema.org/name'))).toHaveLength(5);
+    store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+    importXml(xml);
+    expect(ofFolders()).toEqual(before);
+
+    // A second name in a language its path's name is in is not written: a label once a language.
+    store.addQuads([DataFactory.quad(nn(`${NS}folder/bedrijf`), nn(NAMESPACES.schema + 'name'), DataFactory.literal('Aanbod', 'nl')) as unknown as Quad]);
+    expect(exported().back.folders?.[0].labels?.filter((label) => label.lang === 'nl')).toEqual([{ value: 'Bedrijf', lang: 'nl' }]);
+  });
+
+  it('writes the model’s own viewpoints as a file defines them, each view referring to its own, and one of a listed name by that name (AX-34)', async () => {
+    const defined = `<viewpoints>
+        <viewpoint identifier="vp-desk">
+          <name xml:lang="en">Front desk</name><name xml:lang="nl">Balie</name>
+          <documentation xml:lang="en">Who does what at the desk.</documentation>
+          <viewpointPurpose>Informing Designing</viewpointPurpose>
+          <allowedElementType type="AndJunction"/><allowedElementType type="BusinessRole"/><allowedElementType type="BusinessActor"/>
+          <allowedRelationshipType type="Serving"/><allowedRelationshipType type="Assignment"/>
+        </viewpoint>
+        <viewpoint identifier="vp-plain"><name></name><allowedElementType type="BusinessObject"/></viewpoint>
+      </viewpoints>`;
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements>
+      <views>${defined}
+        <diagrams>
+          <view identifier="v-desk" xsi:type="Diagram" viewpointRef="vp-desk"><name>Desk</name></view>
+          <view identifier="v-layered" xsi:type="Diagram" viewpoint="Layered"><name>Layered</name></view>
+          <view identifier="v-plain" xsi:type="Diagram" viewpointRef="vp-plain"><name>Plain</name></view>
+          <view identifier="v-principles" xsi:type="Diagram" viewpoint="Principles"><name>Principles</name></view>
+        </diagrams>
+      </views>`));
+    // Each is in the model, as the app leaves what it has imported: a viewpoint is no element left out for that, and
+    // one of a listed name still says nothing but its name.
+    store.addQuads(
+      ['vp-desk', 'vp-plain', 'PrinciplesViewpoint'].map((local) => DataFactory.quad(nn(`${NS}viewpoint/${local}`), nn(NAMESPACES.arch + 'inModel'), nn(MODEL)) as unknown as Quad),
+    );
+    const first = exported();
+    // Each definition under its identifier, its parts in the format's order; one with no name written with an empty one.
+    expect(first.back.viewpoints).toEqual([
+      {
+        id: 'vp-desk',
+        names: [{ value: 'Front desk', lang: 'en' }, { value: 'Balie', lang: 'nl' }],
+        documentations: [{ value: 'Who does what at the desk.', lang: 'en' }],
+        purposes: ['Designing', 'Informing'],
+        elementTypes: ['BusinessActor', 'BusinessRole', 'AndJunction'],
+        relationshipTypes: ['Assignment', 'Serving'],
+      },
+      { id: 'vp-plain', elementTypes: ['BusinessObject'], relationshipTypes: [] },
+    ]);
+    // A view names the metamodel's viewpoint, or the one the format lists and the metamodel lacks; it refers to one
+    // the model defines.
+    expect(first.back.views.map((v) => [v.id, v.viewpoint, v.viewpointRef])).toEqual([
+      ['v-desk', undefined, 'vp-desk'],
+      ['v-layered', 'Layered', undefined],
+      ['v-plain', undefined, 'vp-plain'],
+      ['v-principles', 'Principles', undefined],
+    ]);
+    expect(first.report.leftOut).toMatchObject({ elements: 0, viewpoints: 0, viewpointStatements: 0 });
+    // The format's schema takes it: the viewpoints before the diagrams, and a reference to one of them.
+    expect(first.xml.indexOf('<viewpoints>')).toBeLessThan(first.xml.indexOf('<diagrams>'));
+    expect(await schemaErrors(first.xml)).toEqual([]);
+
+    // Read again, the viewpoints are the ones they were, each saying the same, and each view conforms to its own.
+    const ofViewpoints = () =>
+      store
+        .getQuads(null, null, null, DEFAULT_GRAPH)
+        .filter((q) => (q.subject.value.includes('/viewpoint/') && q.predicate.value !== NAMESPACES.arch + 'inModel') || q.predicate.value === NAMESPACES.arch + 'viewConformsToViewpoint')
+        .map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`)
+        .sort();
+    const before = ofViewpoints();
+    expect(before.filter((line) => line.includes('viewConformsToViewpoint'))).toHaveLength(4);
+    store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+    importXml(first.xml);
+    expect(ofViewpoints()).toEqual(before);
+    expect(exported().xml).toBe(first.xml);
+
+    // One made here, which keeps no identifier, is written under the last part of its IRI. What it says that the
+    // format has no name for, and what an export does not write, is counted and said.
+    const byHand = nn(`${NS}viewpoint/by-hand`);
+    const AM = 'https://meta.linked.archi/archimate3/onto#';
+    const says = (predicate: string, object: Quad['object']) => DataFactory.quad(byHand, nn(predicate), object) as unknown as Quad;
+    store.addQuads([
+      says(NAMESPACES.rdf + 'type', nn(NAMESPACES.arch + 'Viewpoint')),
+      says(NAMESPACES.skos + 'prefLabel', DataFactory.literal('By hand', 'en') as unknown as Quad['object']),
+      says(NAMESPACES.arch + 'includesConcept', nn(AM + 'BusinessActor')),
+      says(NAMESPACES.arch + 'includesConcept', nn('https://example.org/other#Thing')),
+      says(NAMESPACES.arch + 'viewpointHasPurpose', nn('https://meta.linked.archi/archimate3/viewpoints#Governing')),
+      says(NAMESPACES.arch + 'viewType', nn(NAMESPACES.arch + 'Diagram')),
+    ]);
+    const second = exported();
+    expect(second.back.viewpoints?.find((v) => v.id === 'by-hand')).toEqual({
+      id: 'by-hand',
+      names: [{ value: 'By hand', lang: 'en' }],
+      elementTypes: ['BusinessActor'],
+      relationshipTypes: [],
+    });
+    expect(second.report.leftOut.viewpointStatements).toBe(3);
+    expect(exportMessage(second.report, 'shop.xml')).toContain('Left out: 3 statements of the model’s own viewpoints that an export does not write.');
+    expect(await schemaErrors(second.xml)).toEqual([]);
+
+    // A model that defines a viewpoint and has no view still writes it.
+    store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements><views>${defined}</views>`));
+    const third = exported();
+    expect([third.back.views.length, third.back.viewpoints?.map((v) => v.id)]).toEqual([0, ['vp-desk', 'vp-plain']]);
+    expect(await schemaErrors(third.xml)).toEqual([]);
   });
 
   it('identifies an element, a relationship, a view and a folder by the identifier it keeps, and by the last part of its IRI where it keeps none (AX-29)', () => {
@@ -708,6 +853,7 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
       shapes: 1,
       views: 2,
       viewpoints: 1,
+      viewpointStatements: 0,
       multiplicities: 0,
     });
     expect(exportMessage(report, 'shop.xml')).toBe(

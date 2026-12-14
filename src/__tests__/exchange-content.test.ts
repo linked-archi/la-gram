@@ -35,9 +35,8 @@ interface NotKept {
 }
 
 // Not kept, and said after the import (AX-25). A property's pair is written as the converter writes it, which has no
-// language for its value. A folder is named by its first label, in its language (AX-10).
+// language for its value.
 const VALUE_LANGUAGE = "the language of a property's value";
-const FOLDER_LABELS = "a folder's labels but its first";
 const SEVERAL_VALUES = 'the values of a property that has several, but its last';
 const FURTHER_LABELS = 'the labels of a group, a note and a line beyond its first';
 const AMOUNT = 'an amount with its unit: its fields are kept as one text, a custom property';
@@ -46,7 +45,6 @@ const UNDEFINED_TYPE = 'a type the file does not define: its property definition
 const OWN_LABEL = 'the label of an element’s placement, which is drawn with its element’s name';
 const UNREAD = 'what the import reads nothing of';
 const VIEWPOINT_NAME = 'how a viewpoint’s name is spelt: an export names it as the format lists it';
-const NO_NAME = 'that a view has no name: it is named View';
 const DEFINITION_NO_NAME = 'that a definition has no name: an export names it, as the format asks';
 const ANY_TYPE = 'that a specialization names no type: it is a class under the type of each concept it is on, which an export names';
 const END_OFF = 'that a line’s end is one, where the file gives it off the line’s node: it is kept as a bend';
@@ -115,35 +113,20 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
       'Not imported: 1 structure (a value of it is kept as text) and 1 specialization that names no type and is assigned to no concept. ' +
         'Kept as a custom property: 1 property whose value is not what its profile takes.',
       'Not kept: 3 values where a property has several (its last is kept); ' +
-        '3 labels where a folder, a group, a note or a line has several (its first is kept); ' +
+        '2 labels where a group, a note or a line has several (its first is kept); ' +
         '1 label on an element’s placement or a relationship’s line (drawn with its own name); ' +
         'the language of 2 property values (kept as text in no language); ' +
         'the fields of 1 value, such as an amount with its unit (kept as one text); ' +
         'the type of 1 property definition, which the file does not define (read as text); ' +
         '1 reference to a stereotype; ' +
         'the spelling of 1 viewpoint name (written as the format lists it); ' +
-        '1 view with no name (named View); ' +
         '1 definition with no name (an export names it); ' +
         '1 specialization that names no type (an export names the types of what it is assigned to); ' +
         '1 line end given off what the line joins (kept as a bend); ' +
-        'what the import does not read: <documentation>, <metadata>, <model version="…">, <name>, <style lineWidth="…">.',
+        'what the import does not read: <concern>, <documentation>, <modelingNote>, <name>, <style lineWidth="…">, <viewpointContent>.',
     ],
     notKept: [
       { what: VALUE_LANGUAGE, file: SHOP_TEAM, export: inNoLanguage(SHOP_TEAM) },
-      {
-        what: FOLDER_LABELS,
-        file: [
-          'model > organizations > item(Bedrijf | Business)',
-          'model > organizations > item(Bedrijf | Business) > item→e-renter',
-          'model > organizations > item(Bedrijf | Business) > label @en = "Business"',
-          'model > organizations > item(Bedrijf | Business) > label @nl = "Bedrijf"',
-        ],
-        export: [
-          'model > organizations > item(Business)',
-          'model > organizations > item(Business) > item→e-renter',
-          'model > organizations > item(Business) > label @en = "Business"',
-        ],
-      },
       RENTER_VALUES,
       {
         what: FURTHER_LABELS,
@@ -202,7 +185,6 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
         file: ['model > views > diagrams > view#v-apps viewpoint="Application Co-operation"'],
         export: ['model > views > diagrams > view#v-apps viewpoint="Application Cooperation"'],
       },
-      { what: NO_NAME, file: [], export: ['model > views > diagrams > view#v-apps > name @en = "View"'] },
       { what: DEFINITION_NO_NAME, file: [], export: ['model > propertyDefinitions > propertyDefinition#pd-plain > name @- = "pd plain"'] },
       { what: ANY_TYPE, file: [], export: ['model > profileDefinitions > profileDefinition#pr-seasonal > assignableType = "BusinessRole"'] },
       {
@@ -213,17 +195,24 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
       {
         what: UNREAD,
         file: [
-          'model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="id-bicycle-rental" version="1.2"',
-          'model > metadata',
-          'model > metadata > schema = "Dublin Core"',
-          'model > metadata > schemaversion = "1.1"',
+          // The model's version and its metadata in Dublin Core's elements are kept (AX-32), and come back.
           'model > elements > element#e-desk > name @en-gb = "Rental desk"',
           // The folder `org-relations` keeps its identifier (AX-29), and comes back with it.
           'model > views > diagrams > view#v-main > node#n-app > documentation @en = "The app the desk uses."',
           // A line of no width: a look's is 1 or more.
           'model > views > diagrams > view#v-apps > node#n-data-2 > style lineWidth="0"',
+          // Of a viewpoint the file defines, its concerns, its content and its modelling notes. The rest of it is
+          // kept and comes back (AX-34): its names, its documentation, what it is for and the types it allows, the
+          // view that refers to it, and the view of a viewpoint the format lists and ArchiMate 3.2 does not have.
+          'model > views > viewpoints > viewpoint#vp-fleet > concern',
+          'model > views > viewpoints > viewpoint#vp-fleet > concern > label @en = "Bicycles out of service"',
+          'model > views > viewpoints > viewpoint#vp-fleet > concern > stakeholders',
+          'model > views > viewpoints > viewpoint#vp-fleet > concern > stakeholders > stakeholder',
+          'model > views > viewpoints > viewpoint#vp-fleet > concern > stakeholders > stakeholder > label @en = "Shop owner"',
+          'model > views > viewpoints > viewpoint#vp-fleet > modelingNote',
+          'model > views > viewpoints > viewpoint#vp-fleet > modelingNote > documentation @en = "One docking station to a view."',
+          'model > views > viewpoints > viewpoint#vp-fleet > viewpointContent = "Overview"',
         ],
-        export: ['model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="id-bicycle-rental"'],
       },
     ],
   },
@@ -231,26 +220,11 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
     said: [
       'Not imported: 1 structure (a value of it is kept as text).',
       'Not kept: 3 values where a property has several (its last is kept); ' +
-        '5 labels where a folder, a group, a note or a line has several (its first is kept); ' +
+        '3 labels where a group, a note or a line has several (its first is kept); ' +
         'the language of 2 property values (kept as text in no language).',
     ],
     notKept: [
       { what: VALUE_LANGUAGE, file: SHOP_TEAM, export: inNoLanguage(SHOP_TEAM) },
-      {
-        what: FOLDER_LABELS,
-        file: [
-          'model > organizations > item(Bedrijf | Business | Geschäft)',
-          'model > organizations > item(Bedrijf | Business | Geschäft) > item→e-renter',
-          'model > organizations > item(Bedrijf | Business | Geschäft) > label @de = "Geschäft"',
-          'model > organizations > item(Bedrijf | Business | Geschäft) > label @en = "Business"',
-          'model > organizations > item(Bedrijf | Business | Geschäft) > label @nl = "Bedrijf"',
-        ],
-        export: [
-          'model > organizations > item(Business)',
-          'model > organizations > item(Business) > item→e-renter',
-          'model > organizations > item(Business) > label @en = "Business"',
-        ],
-      },
       RENTER_VALUES,
       {
         what: FURTHER_LABELS,

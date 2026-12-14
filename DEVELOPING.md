@@ -608,6 +608,18 @@ import — copied unchanged into `src/__tests__/fixtures/xsd/`, with `xmllint-wa
 WebAssembly: no network and no `xmllint` installed. `exchange-schema.test.ts` pins the schemas' digests, and lists
 what an export holds that they do not declare.
 
+An ArchiMate 4 model is exported in the draft ArchiMate 4 exchange format, whose schemas change with the draft and
+are not in the repository. `exchange-draft-schema.test.ts` checks an export against them where a folder that holds
+them is named to it, and is skipped everywhere else, CI included:
+
+```sh
+LA_GRAM_DRAFT_SCHEMAS=<the folder of the draft's schemas> \
+LA_GRAM_DRAFT_SCHEMAS_INCREMENTAL=<the folder of its incremental set> \
+npx vitest run src/__tests__/exchange-draft-schema.test.ts
+```
+
+Either variable alone runs its part. The schemas are read where they are: do not copy them into the repository.
+
 The suite includes benchmark tests (`*-bench.test.ts`, `bench-*.test.ts`), which time the machine they
 run on. `npm test` runs them last and on their own — Vitest's *timing* project, after the *unit* project's
 files, which run side by side — so they time the code and not the other tests; CI leaves them out with

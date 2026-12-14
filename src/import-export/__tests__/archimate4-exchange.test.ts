@@ -233,16 +233,21 @@ describe('a file of the ArchiMate 4 draft imported (AX4-3–AX4-12)', () => {
     expect(link('id-c-assign').label).toBeUndefined();
   });
 
-  it('reads from a 3.x file what a 3.x file has too — an influence’s strength, a line’s ends, its profiles — and not what the draft adds (AX4-4, AX-21, AX-22, AX-24)', () => {
+  it('reads from a 3.x file what a 3.x file has too — an influence’s strength, a line’s ends, its profiles, what the draft adds to a view — and not its multiplicities (AX4-4, AX-21, AX-22, AX-24, AX-30)', () => {
     const as3 = DRAFT.replace(EXCHANGE4_XMLNS, EXCHANGE3_XMLNS);
     const parsed = parseArchiMateExchange(as3);
     expect(parsed.version).toBe('archimate3');
+    // ArchiMate 3.2 has no place for how many there are at an end: not read, and counted as what nothing reads.
     expect(parsed.relationships.find((r) => r.id === 'id-assign')).not.toHaveProperty('sourceMultiplicity');
+    expect(Object.keys(parsed.notRead.unread).filter((name) => /Multiplicity|notation|label/.test(name))).toEqual([
+      '<relationship sourceMultiplicity="…">',
+      '<relationship targetMultiplicity="…">',
+    ]);
     expect(parsed.relationships.find((r) => r.id === 'id-worse')?.modifier).toBe('-');
     const nodes = parsed.views[0]!.nodes;
-    expect(nodes.find((n) => n.id === 'id-n-clerk')).not.toHaveProperty('notation');
-    expect(nodes.find((n) => n.id === 'id-n-front')).not.toHaveProperty('style');
-    expect(parsed.views[0]!.connections.find((c) => c.id === 'id-c-realize')).not.toHaveProperty('labelPosition');
+    expect(nodes.find((n) => n.id === 'id-n-clerk')?.notation).toBe('icon');
+    expect(nodes.find((n) => n.id === 'id-n-front')?.style).toMatchObject({ textAlignment: 'left', textPosition: 'top' });
+    expect(parsed.views[0]!.connections.find((c) => c.id === 'id-c-realize')?.labelPosition).toEqual({ x: 310, y: 180, w: 80, h: 20 });
     expect(parsed.views[0]!.connections.find((c) => c.id === 'id-c-assign')).toMatchObject({
       sourceAttachment: { x: 160, y: 87 },
       targetAttachment: { x: 240, y: 87 },
@@ -1218,13 +1223,24 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
     ]);
   });
 
-  it('writes only what 3.1 has of it for a 3.x export of the same file: an influence’s strength (AX-21)', () => {
+  it('writes to a 3.x export of the same file an influence’s strength and what the draft adds to a view, and no multiplicity (AX-21, AX-30)', () => {
     importXml(DRAFT.replace(EXCHANGE4_XMLNS, EXCHANGE3_XMLNS));
     const xml = writeArchiMateExchange(readExchangeModel(store, MODEL, { views: views() }).model);
-    for (const added of ['sourceMultiplicity', 'targetMultiplicity', 'notation=', 'labelAlignment', 'labelPosition']) {
-      expect(xml, added).not.toContain(added);
-    }
+    for (const added of ['sourceMultiplicity', 'targetMultiplicity']) expect(xml, added).not.toContain(added);
     expect(xml).toContain('modifier="-"');
+    // Of what 3.x has a type for: the conveyor drawn as its icon, the group's and the note's text where the file puts
+    // it. (A moved name is on a line of a process, which 3.x has no type for: `exchange-content.test` has one.)
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const nodes = [...doc.getElementsByTagNameNS(EXCHANGE3_XMLNS, 'node')];
+    expect(nodes.filter((n) => n.hasAttribute('notation')).map((n) => [n.getAttribute('identifier'), n.getAttribute('notation')])).toEqual([['id-n-conveyor', 'icon']]);
+    expect(
+      [...doc.getElementsByTagNameNS(EXCHANGE3_XMLNS, 'labelAlignment')]
+        .map((a) => [a.parentElement!.parentElement!.getAttribute('identifier'), a.getAttribute('horizontal'), a.getAttribute('vertical')])
+        .sort(),
+    ).toEqual([
+      ['id-n-front', 'left', 'top'],
+      ['id-n-note', 'center', 'middle'],
+    ]);
   });
 });
 

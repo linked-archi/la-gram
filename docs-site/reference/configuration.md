@@ -78,7 +78,7 @@ ls dist/web | grep config    # la-gram.config.json
 `modules.<id>` says how a deployment offers a module: Git storage, `git`; *Suggested properties*,
 `suggestions`, which is off unless the deployment or a user switches it on; *Validation*, `validation`
 ([Switching validation off](../guide/validation.md#switching-validation-off)); and *ArchiMate 4 exchange (draft)*,
-`archimate4-exchange`, off unless the deployment or a user switches it on. Made `unavailable`, nothing mentions the
+`archimate4-exchange`, a test feature that follows the draft as it changes. Made `unavailable`, nothing mentions the
 draft: importing a file in the draft format says *This version of the ArchiMate exchange format cannot be imported.*,
 and an ArchiMate 4 model's export is greyed out as that of every model not of ArchiMate 3.2, or of a metamodel built
 on it, is.
@@ -89,8 +89,8 @@ on it, is.
 | `off` | off, until a user switches it on in *File › Settings…*; the choice is then kept |
 | `unavailable` | not offered: nothing of it, nothing in *Settings* — for Git storage, no Git entries, and `?git=<link>` does nothing |
 
-- **Default:** `on` for Git storage, when the build has it, and for *Validation*; `off` for *Suggested
-  properties* and *ArchiMate 4 exchange (draft)*.
+- **Default:** `on` for Git storage, when the build has it, for *Validation* and for *ArchiMate 4 exchange
+  (draft)*; `off` for *Suggested properties*.
 - **Values:** exactly `on`, `off` or `unavailable`. Any other value fails the check, for example
   `la-gram.config.json: modules.git must be "on", "off" or "unavailable", not "yes".`
 - **Any id is accepted**, also one for a module la-gram does not have, and without a word: a misspelt

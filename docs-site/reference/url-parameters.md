@@ -227,8 +227,8 @@ shows nothing, loads none of its code and talks to no one. There are four: Git s
 *Suggested properties*, id `suggestions` — off at first; once switched on, `?suggestions=off` hides *Suggested for
 ‹type›* for the session; *Validation*, id `validation`: `?validation=off` opens la-gram without validation, its
 tab saying so ([Switching validation off](../guide/validation.md#switching-validation-off)); and *ArchiMate 4
-exchange (draft)*, id `archimate4-exchange` — off at first; once switched on, `?archimate4-exchange=off` neither
-imports nor exports the draft format for the session.
+exchange (draft)*, id `archimate4-exchange`: `?archimate4-exchange=off` neither imports nor exports the draft
+ArchiMate 4 exchange format for the session.
 
 - **Default:** every module as the deployment and your *File › Settings…* have it, on unless one says
   otherwise.

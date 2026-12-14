@@ -634,7 +634,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return [
       ...named(contents.elements).map((c) => ({ iri: c.iri, label: c.label, detail: c.typeLabel, groupLabel: 'Elements' })),
       ...named(contents.relationships).map((r) => ({ iri: r.iri, label: r.label, detail: r.typeLabel, groupLabel: 'Relationships' })),
-      ...named(contents.views).map((v) => ({ iri: v.iri, label: v.label, detail: 'View', groupLabel: 'Views' })),
+      // A view with no name by the end of its IRI, as the tree lists it.
+      ...named(contents.views).map((v) => ({ iri: v.iri, label: v.label || localNameOf(v.iri), detail: 'View', groupLabel: 'Views' })),
     ];
   };
 
@@ -1022,7 +1023,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (!info) return undefined;
     const views = (typeof viewManager.viewsContaining === 'function' ? viewManager.viewsContaining(iri) : []).map((v) => ({
       iri: v,
-      label: viewManager.getView?.(v)?.label ?? v,
+      label: viewManager.getView?.(v)?.label || localNameOf(v),
     }));
     const rel = relationshipManager.getRelationship?.(iri);
     if (rel) {

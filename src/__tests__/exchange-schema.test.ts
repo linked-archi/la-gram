@@ -2,9 +2,9 @@
 /**
  * An ArchiMate 3.2 model's export, checked against the format's published schemas (AX-26): those of 3.1, the only ones
  * published for ArchiMate 3.x, which hold for a 3.2 model (`exchange-schema.ts`). An export validates against the
- * schema it names. One that holds what the schemas do not declare — profiles and what comes with them (AX-24) — names
- * none, and its errors are listed here, a file at a time: an error that comes fails the test, and so does one that
- * goes.
+ * schema it names. One that holds what the schemas do not declare — profiles and what comes with them (AX-24), or what
+ * the ArchiMate 4 draft adds to a view, which 3.x files hold too (AX-30) — names none, and its errors are listed here,
+ * a file at a time: an error that comes fails the test, and so does one that goes.
  *
  * The exports of a model made in la-gram and of the converted models are checked where the read-back test makes them
  * (`archimate-exchange-roundtrip.test.ts`), and a custom metamodel's where its export is tested
@@ -35,7 +35,8 @@ const FILES: Record<string, string[]> = {
   'converters/archimate-folders.xml': [],
   'converters/archimate-line-ends.xml': [],
   'converters/archimate-payment-platform.xml': [],
-  // A 3.x file's profiles, written as the draft ArchiMate 4 exchange format has them (AX-24).
+  // A 3.x file's profiles, written as the draft ArchiMate 4 exchange format has them (AX-24). The check stops at
+  // them: what the file's views hold beyond the schemas is in the test of its own below.
   'archimate-content.xml': [
     // One for each concept that has profiles: four elements and two relationships.
     ...Array<string>(6).fill("Element 'profiles': This element is not expected."),
@@ -98,6 +99,72 @@ describe('an ArchiMate 3.2 model’s export, against the published exchange sche
       expect(namesTheSchema(exported)).toBe(undeclared.length === 0);
     }, 60_000);
   }
+
+  // What the ArchiMate 4 draft adds to a view, in a 3.x file that has nothing else beyond the schemas (AX-30).
+  const BEYOND: Array<[what: string, from: string, to: string, error: string]> = [
+    [
+      'a node drawn as its icon',
+      '<node identifier="n-api" elementRef="id-api" xsi:type="Element" x="500" y="40" w="120" h="55"/>',
+      '<node identifier="n-api" elementRef="id-api" xsi:type="Element" notation="icon" x="500" y="40" w="120" h="55"/>',
+      "Element 'node', attribute 'notation': The attribute 'notation' is not allowed.",
+    ],
+    [
+      'a text’s alignment',
+      '<node identifier="n-order" elementRef="id-order" xsi:type="Element" x="500" y="300" w="120" h="55"/>',
+      '<node identifier="n-order" elementRef="id-order" xsi:type="Element" x="500" y="300" w="120" h="55"><style><labelAlignment horizontal="left" vertical="top"/></style></node>',
+      "Element 'labelAlignment': This element is not expected.",
+    ],
+    [
+      'where a line’s name was moved to',
+      '<connection identifier="c-dir" relationshipRef="id-dir" xsi:type="Relationship" source="n-customer" target="n-web"/>',
+      '<connection identifier="c-dir" relationshipRef="id-dir" xsi:type="Relationship" source="n-customer" target="n-web"><labelPosition x="170" y="40" w="80" h="20"/></connection>',
+      "Element 'labelPosition': This element is not expected.",
+    ],
+  ];
+  for (const [what, from, to, error] of BEYOND) {
+    it(`names no schema for a file with ${what}, which it writes back: the one thing the schemas do not declare (AX-30)`, async () => {
+      const file = fixture('archimate-roundtrip.xml').replace(from, to);
+      expect(file).toContain(to);
+      const app = await createApp({ assetMode: 'offline', validate: false });
+      await app.importArchiMate(file, 'shop.xml');
+      const exported = app.exportArchiMate().text;
+      expect(await schemaErrors(exported)).toEqual([error]);
+      expect(namesTheSchema(exported)).toBe(false);
+    }, 60_000);
+  }
+
+  it('names Dublin Core’s schema beside the format’s for a file with a version and metadata, which it writes back, and validates (AX-32)', async () => {
+    const metadata = `  <metadata>
+    <schema>Dublin Core</schema>
+    <schemaversion>1.1</schemaversion>
+    <dc:title>The shop, as built</dc:title>
+    <dc:creator>Acme Architecture</dc:creator>
+    <dc:creator>Acme Operations</dc:creator>
+    <dc:rights xml:lang="en">For Acme’s own use.</dc:rights>
+  </metadata>
+`;
+    const file = fixture('archimate-roundtrip.xml')
+      .replace(/<model /, '<model xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.4" ')
+      .replace(/^ *<elements>/m, (elements) => metadata + elements);
+    expect(file).toContain(metadata);
+    expect(await schemaErrors(file)).toEqual([]);
+    const app = await createApp({ assetMode: 'offline', validate: false });
+    const imported = await app.importArchiMate(file, 'shop.xml');
+    expect(imported.notKept.unread).toEqual({});
+    const exported = app.exportArchiMate().text;
+    expect(await schemaErrors(exported)).toEqual([]);
+    expect(exported).toContain(
+      ' xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd' +
+        ' http://purl.org/dc/elements/1.1/ http://dublincore.org/schemas/xmls/qdc/2008/02/11/dc.xsd"',
+    );
+    expect(exported).toContain(' version="2.4"');
+    // After the model's properties, as the schema orders them, in Dublin Core's order of elements.
+    expect(exported).toContain(metadata);
+    // An element the metadata's schema does not declare is found: the stand-in for Dublin Core's is read.
+    expect(await schemaErrors(exported.replace('<dc:title>The shop, as built</dc:title>', '<dc:heading>The shop</dc:heading>'))).toEqual([
+      "Element 'dc:heading': No matching global element declaration available, but demanded by the strict wildcard.",
+    ]);
+  }, 60_000);
 
   it('validates where the file it was imported from does not: a note that holds nodes a group, an element with no name given an empty one (AX-27, AX-23)', async () => {
     expect(await schemaErrors(NOT_THE_FORMATS)).toEqual([

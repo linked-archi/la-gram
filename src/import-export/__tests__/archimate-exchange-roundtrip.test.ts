@@ -84,7 +84,7 @@ describe('a file imported, exported and imported again (AX-18)', () => {
     ['archimate-roundtrip.xml', 554],
     ['converters/archimate-line-ends.xml', 340],
     ['converters/archimate-payment-platform.xml', 278],
-    ['converters/archimate-texts.xml', 204],
+    ['converters/archimate-texts.xml', 205],
   ])('%s holds the same triples as after the first import', (path, count) => {
     const { first, second } = readBack(fixture(path), 'https://example.org/la/model/roundtrip/');
     expect(first).toHaveLength(count);
@@ -404,9 +404,6 @@ describe('a model exported and imported', () => {
         // A name said a second time in one language: the first is kept.
         'model > elements > element#id-desk > name @en = "Counter"',
         'model > elements > element#id-mechanic > name @en = "Repairer"',
-        // A folder's label beyond its first, which the folder is named by. The folder is found by its identifier, which
-        // the converter and the import keep (AX-29).
-        'model > organizations > item#id-f-business > label @en = "Business"',
         // The language of a property's value: a pair's value is text in no language.
         'model > properties > property[id-owner](Front office) > value @en = "Front office"',
         // A figure's and a line's labels beyond its first.
