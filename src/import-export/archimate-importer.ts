@@ -52,12 +52,14 @@
  * | `<property propertyDefinitionRef>` on the model, an element, a relationship or a view | a custom property: a `schema:PropertyValue`, its `schema:propertyID` the definition's id, `schema:name` its name, `schema:value` the value, named `{concept}/property/{digest}` as the ArchiMate converter names it (Req 13.7) |
  * | `<view xsi:type="Diagram" viewpoint="Layered">` | `arch:Diagram`, conforming to ArchiMate 3.2's viewpoint of that name, as the converter resolves it ({@link exchangeViewpointIri}); for a name the format lists and the metamodel has no viewpoint of (*Principles*), to a viewpoint of the model's own, `{ns}viewpoint/PrinciplesViewpoint`, with that name alone (AX-34) |
  * | `<viewpoint identifier>` of `<viewpoints>`, and `<view viewpointRef>` | a viewpoint of the model's own, `{ns}viewpoint/{id}`: an `arch:Viewpoint` with its identifier, its names and documentation, what it is for (`arch:viewpointHasPurpose`, the catalogue's *Designing*, *Deciding*, *Informing*) and the types it allows (`arch:includesConcept`); the view conforms to it (AX-34). Its concerns, its content and its modelling notes are not read |
- * | `<node elementRef x y w h>`           | `arch-vis:ArchNode` with bounds                 |
+ * | a `<view>` straight in `<views>`, named by its `<label>`s, as a file in ArchiMate 2.1's form has it | a diagram as one in `<diagrams>` is, its labels its names in their languages (AX-38) |
+ * | `<node elementRef x y w h>` (`elementref` in ArchiMate 2.1) | `arch-vis:ArchNode` with bounds |
+ * | a `<node>` with no `xsi:type` that names no element, as ArchiMate 2.1 writes a group and a note | a group where it is marked one (`type="group"`) or holds nodes, else a note, its first `<label>` its text (AX-38) |
  * | `<node xsi:type="Container">`         | a group: `arch-vis:ContainerNode`, its first `<label>` its text, in its language (AX-23) |
  * | `<node xsi:type="Label">`             | a note: `arch-vis:LabelNode`, its first `<label>` its text, in its language |
  * | `<node xsi:type="Label">` with a `<viewRef>` naming a view of the file | a reference to that view: `arch-vis:ViewReferenceNode`, `arch-vis:referencesView` the view, which is `arch:inView` this one |
  * | a `<node>` inside another             | `arch-vis:inNode` to it                         |
- * | `<connection relationshipRef>`        | `arch-vis:Link`; its route the bendpoints, with the ends placed where its neighbouring points put them (`line-ends.ts`) |
+ * | `<connection relationshipRef>` (`relationshipref` in ArchiMate 2.1) | `arch-vis:Link`; its route the bendpoints, with the ends placed where its neighbouring points put them (`line-ends.ts`) |
  * | `<connection>` with no `relationshipRef` | a line standing for no relationship (an `arch-vis:Link` with no `archRelationship`) — a note's to what it is about —, its first `<label>` its text, in its language |
  * | a node's or a connection's `<style>`  | its own `arch-vis:style`: fill and line colours (the alpha a percentage, written `#rrggbbaa`), `lineWidth`, the font's name, size, style and colour — its look in the Appearance tab |
  * | `<organizations>`: an `<item>` with a `<label>`, and the items in it naming elements, relationships and views | an `arch:Folder` in its folder, each concept and view in it, written as the ArchiMate converter writes them (AX-9, AX-10) |
@@ -228,7 +230,10 @@ export interface ExchangeBox {
 /** A node on a diagram, absolute coordinates. */
 export interface ExchangeNode {
   id: string;
-  /** The `xsi:type` of the node — `Element`, `Container`, `Label`. */
+  /**
+   * What the node is, as its `xsi:type` says — `Element`, `Container`, `Label` — and, for a node that says none, as
+   * ArchiMate 2.1 writes one ({@link nodeKindOf}).
+   */
   kind: string;
   elementRef?: string;
   /** The node it is drawn inside, when nested. */
@@ -463,7 +468,7 @@ export const NOT_READ = {
   secondName: 'second-name',
   secondDocumentation: 'second-documentation',
   secondLabel: 'second-label',
-  /** An element's or a relationship's `<label>` beside its `<name>`. */
+  /** An element's, a relationship's or a view's `<label>` beside its `<name>`. */
   labelBesideName: 'label-beside-name',
   /** A viewpoint the file defines with no identifier, or with another's: no view can refer to it (AX-34). */
   viewpointWithoutIdentifier: 'viewpoint-without-identifier',
@@ -588,6 +593,31 @@ function boxOf(el: Element | undefined): ExchangeBox | undefined {
 /** `xsi:type`, however the file spelled it. */
 export function getXsiType(el: Element): string | null {
   return el.getAttributeNS(XSI, 'type') || el.getAttribute('xsi:type') || el.getAttribute('type') || null;
+}
+
+/**
+ * What an attribute refers to, under its name as 3.x writes it (`elementRef`) or all in small letters, as ArchiMate
+ * 2.1 does (`elementref`): the format's two spellings, as the converter tries them (`ExchangeParser.refAttr`), and
+ * no other case — `Elementref` is not read.
+ */
+function referenceOf(el: Element, name: string): string | undefined {
+  return el.getAttribute(name) || el.getAttribute(name.toLowerCase()) || undefined;
+}
+
+/** How ArchiMate 2.1 marks a node that is a group: `type="group"`. */
+const GROUP_TYPE = 'group';
+
+/**
+ * What a node is (AX-38). A 3.x file says so in its `xsi:type`: `Element`, `Container`, `Label`. A node that says
+ * none is read as ArchiMate 2.1 writes one: one that names an element is that element's; of the others, a group is
+ * marked one (`type="group"`) or holds nodes, as only a group or an element does, and any other is a note, its label
+ * its text.
+ */
+function nodeKindOf(nodeEl: Element, namesElement: boolean): string {
+  const said = getXsiType(nodeEl);
+  if (said && said !== GROUP_TYPE) return said;
+  if (namesElement) return 'Element';
+  return said === GROUP_TYPE || getChildElements(nodeEl, 'node').length > 0 ? 'Container' : 'Label';
 }
 
 function langOf(el: Element | undefined): string | undefined {
@@ -761,7 +791,8 @@ const READS: Readonly<Record<string, Reads>> = {
   profileDefinitions: { children: ['profileDefinition'] },
   profileDefinition: { attributes: ['identifier', 'specialization'], children: ['name', 'documentation', 'assignableType'] },
   assignableType: {},
-  views: { children: ['viewpoints', 'diagrams'] },
+  // Its diagrams are in `<diagrams>`, or — as ArchiMate 2.1 writes them — straight in it (AX-38).
+  views: { children: ['viewpoints', 'diagrams', 'view'] },
   // A viewpoint the file defines (AX-34). Its concerns, its content, its modelling notes and its properties are not read.
   viewpoints: { children: ['viewpoint'] },
   viewpoint: { attributes: ['identifier'], children: ['name', 'documentation', 'viewpointPurpose', 'allowedElementType', 'allowedRelationshipType'] },
@@ -769,11 +800,13 @@ const READS: Readonly<Record<string, Reads>> = {
   allowedElementType: { attributes: ['type'] },
   allowedRelationshipType: { attributes: ['type'] },
   diagrams: { children: ['view'] },
-  view: { attributes: ['identifier', 'xsi:type', 'viewpoint', 'viewpointRef'], children: ['name', 'documentation', 'properties', 'property', 'node', 'connection'] },
-  node: { attributes: ['identifier', 'xsi:type', 'type', 'elementRef', 'x', 'y', 'w', 'h', 'notation'], children: ['label', 'style', 'viewRef', 'node'] },
+  // A view's `<label>` is its name where it has no `<name>`, as a concept's is: ArchiMate 2.1 names a view so.
+  view: { attributes: ['identifier', 'xsi:type', 'viewpoint', 'viewpointRef'], children: ['name', 'label', 'documentation', 'properties', 'property', 'node', 'connection'] },
+  // `elementref` and `relationshipref` are ArchiMate 2.1's spellings; a node's `type` its mark of a group.
+  node: { attributes: ['identifier', 'xsi:type', 'type', 'elementRef', 'elementref', 'x', 'y', 'w', 'h', 'notation'], children: ['label', 'style', 'viewRef', 'node'] },
   viewRef: { attributes: ['ref'] },
   connection: {
-    attributes: ['identifier', 'xsi:type', 'relationshipRef', 'source', 'target'],
+    attributes: ['identifier', 'xsi:type', 'relationshipRef', 'relationshipref', 'source', 'target'],
     children: ['label', 'style', 'bendpoint', 'sourceAttachment', 'targetAttachment', 'labelPosition'],
   },
   bendpoint: POINT,
@@ -917,7 +950,8 @@ function unreadOf(root: Element, multiplicities: boolean): { unread: Record<stri
       const n = Number(el.getAttribute(attribute) ?? NaN);
       if (Number.isFinite(n) && !Number.isInteger(n)) fractions += 1;
     }
-    const concept = el.localName === 'element' || el.localName === 'relationship';
+    // What is named by its <name>s, or by its <label>s where it has none: an element, a relationship and a view.
+    const concept = el.localName === 'element' || el.localName === 'relationship' || el.localName === 'view';
     const named = concept && getChildElements(el, 'name').length > 0;
     const languages = new Set<string>();
     /**
@@ -1148,66 +1182,71 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
         relationshipTypes: typesOf('allowedRelationshipType'),
       });
     }
-    for (const diagrams of getChildElements(views, 'diagrams')) {
-      for (const viewEl of getChildElements(diagrams, 'view')) {
-        const view: ExchangeView = {
-          id: viewEl.getAttribute('identifier') ?? '',
-          nodes: [],
-          connections: [],
-        };
-        const name = getChildText(viewEl, 'name');
-        if (name) view.name = name;
-        Object.assign(view, textsOf('names', langTexts(viewEl, 'name')), textsOf('documentations', langTexts(viewEl, 'documentation')));
-        const viewpoint = viewEl.getAttribute('viewpoint');
-        if (viewpoint) view.viewpoint = viewpoint;
-        const viewpointRef = viewEl.getAttribute('viewpointRef')?.trim();
-        if (viewpointRef) view.viewpointRef = viewpointRef;
-        const properties = propertiesOf(viewEl);
-        if (properties.length > 0) view.properties = properties;
+    // Its diagrams, in the file's order: in <diagrams>, as 3.x writes them, or straight in <views>, as ArchiMate 2.1
+    // does — read alike, as the converter reads them (AX-38).
+    const viewEls = [...views.children].flatMap((child) =>
+      child.localName === 'diagrams' ? getChildElements(child, 'view') : child.localName === 'view' ? [child] : [],
+    );
+    for (const viewEl of viewEls) {
+      const view: ExchangeView = {
+        id: viewEl.getAttribute('identifier') ?? '',
+        nodes: [],
+        connections: [],
+      };
+      // Its names: its <name>s, or, where it has none, its <label>s, as ArchiMate 2.1 names a view — and a concept.
+      const named = getChildElements(viewEl, 'name').length > 0 ? 'name' : 'label';
+      const name = getChildText(viewEl, named);
+      if (name) view.name = name;
+      Object.assign(view, textsOf('names', langTexts(viewEl, named)), textsOf('documentations', langTexts(viewEl, 'documentation')));
+      const viewpoint = viewEl.getAttribute('viewpoint');
+      if (viewpoint) view.viewpoint = viewpoint;
+      const viewpointRef = viewEl.getAttribute('viewpointRef')?.trim();
+      if (viewpointRef) view.viewpointRef = viewpointRef;
+      const properties = propertiesOf(viewEl);
+      if (properties.length > 0) view.properties = properties;
 
-        const walk = (parent: Element, parentId?: string): void => {
-          for (const nodeEl of getChildElements(parent, 'node')) {
-            const id = nodeEl.getAttribute('identifier') ?? '';
-            view.nodes.push({
-              id,
-              kind: getXsiType(nodeEl) ?? 'Element',
-              ...(parentId ? { parentId } : {}),
-              ...(nodeEl.getAttribute('elementRef') ? { elementRef: nodeEl.getAttribute('elementRef') as string } : {}),
-              ...(getChildText(nodeEl, 'label') ? { label: getChildText(nodeEl, 'label') as string } : {}),
-              ...textsOf('labels', langTexts(nodeEl, 'label')),
-              ...(getChildElements(nodeEl, 'viewRef')[0]?.getAttribute('ref')
-                ? { viewRef: getChildElements(nodeEl, 'viewRef')[0]!.getAttribute('ref') as string }
-                : {}),
-              ...styleOf(nodeEl),
-              ...(nodeEl.getAttribute('notation')?.trim() ? { notation: nodeEl.getAttribute('notation')!.trim() } : {}),
-              x: num(nodeEl, 'x'),
-              y: num(nodeEl, 'y'),
-              w: num(nodeEl, 'w'),
-              h: num(nodeEl, 'h'),
-            });
-            walk(nodeEl, id);
-          }
-        };
-        walk(viewEl);
-
-        for (const connEl of getChildElements(viewEl, 'connection')) {
-          view.connections.push({
-            id: connEl.getAttribute('identifier') ?? '',
-            ...(connEl.getAttribute('relationshipRef')
-              ? { relationshipRef: connEl.getAttribute('relationshipRef') as string }
+      const walk = (parent: Element, parentId?: string): void => {
+        for (const nodeEl of getChildElements(parent, 'node')) {
+          const id = nodeEl.getAttribute('identifier') ?? '';
+          const elementRef = referenceOf(nodeEl, 'elementRef');
+          view.nodes.push({
+            id,
+            kind: nodeKindOf(nodeEl, elementRef !== undefined),
+            ...(parentId ? { parentId } : {}),
+            ...(elementRef ? { elementRef } : {}),
+            ...(getChildText(nodeEl, 'label') ? { label: getChildText(nodeEl, 'label') as string } : {}),
+            ...textsOf('labels', langTexts(nodeEl, 'label')),
+            ...(getChildElements(nodeEl, 'viewRef')[0]?.getAttribute('ref')
+              ? { viewRef: getChildElements(nodeEl, 'viewRef')[0]!.getAttribute('ref') as string }
               : {}),
-            source: connEl.getAttribute('source') ?? '',
-            target: connEl.getAttribute('target') ?? '',
-            bendpoints: getChildElements(connEl, 'bendpoint').map((bp) => ({ x: num(bp, 'x'), y: num(bp, 'y') })),
-            ...styleOf(connEl),
-            ...(getChildText(connEl, 'label') ? { label: getChildText(connEl, 'label') as string } : {}),
-            ...textsOf('labels', langTexts(connEl, 'label')),
-            ...lineEndsOf(connEl),
-            ...namePlaceOf(connEl),
+            ...styleOf(nodeEl),
+            ...(nodeEl.getAttribute('notation')?.trim() ? { notation: nodeEl.getAttribute('notation')!.trim() } : {}),
+            x: num(nodeEl, 'x'),
+            y: num(nodeEl, 'y'),
+            w: num(nodeEl, 'w'),
+            h: num(nodeEl, 'h'),
           });
+          walk(nodeEl, id);
         }
-        model.views.push(view);
+      };
+      walk(viewEl);
+
+      for (const connEl of getChildElements(viewEl, 'connection')) {
+        const relationshipRef = referenceOf(connEl, 'relationshipRef');
+        view.connections.push({
+          id: connEl.getAttribute('identifier') ?? '',
+          ...(relationshipRef ? { relationshipRef } : {}),
+          source: connEl.getAttribute('source') ?? '',
+          target: connEl.getAttribute('target') ?? '',
+          bendpoints: getChildElements(connEl, 'bendpoint').map((bp) => ({ x: num(bp, 'x'), y: num(bp, 'y') })),
+          ...styleOf(connEl),
+          ...(getChildText(connEl, 'label') ? { label: getChildText(connEl, 'label') as string } : {}),
+          ...textsOf('labels', langTexts(connEl, 'label')),
+          ...lineEndsOf(connEl),
+          ...namePlaceOf(connEl),
+        });
       }
+      model.views.push(view);
     }
   }
 
@@ -1517,8 +1556,6 @@ function notKeptParts(notKept: ImportNotKept): string[] {
   say(take(NOT_READ.elementWithoutType), (n) => `${count(n, 'element')} that ${one(n, 'says', 'say')} no type (not imported)`);
   say(take(NOT_READ.relationshipWithoutType), (n) => `${count(n, 'relationship')} that ${one(n, 'says', 'say')} no type (not imported)`);
   say(take(NOT_READ.relationshipOfNotImported), (n) => `${count(n, 'relationship')} to or from what was not imported (not imported)`);
-  // ArchiMate 2.1 writes a view straight in <views>; 3.x in <diagrams>, which is what is read.
-  say(take(unreadIn('view', 'views')), (n) => `${count(n, 'view')} in ArchiMate 2.1’s form, outside the file’s diagrams (not imported)`);
   const notDiagrams = [...(take(unreadIn('catalogs', 'views')) > 0 ? ['catalogs'] : []), ...(take(unreadIn('matrices', 'views')) > 0 ? ['matrices'] : [])];
   if (notDiagrams.length > 0) parts.push(`the file’s ${listed(notDiagrams)}, views that are not diagrams (not imported)`);
   say(take(NOT_READ.placementOfNotImported), (n) => `${count(n, 'placement')} in a view of what was not imported`);
@@ -1547,7 +1584,7 @@ function notKeptParts(notKept: ImportNotKept): string[] {
   else if (definitions21 > 0) parts.push('the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one)');
   say(labels, (n) => `${count(n, 'label')} where a group, a note or a line has several (its first is kept)`);
   say(conceptLabels, (n) => `${count(n, 'label')} on an element’s placement or a relationship’s line (drawn with its own name)`);
-  say(take(NOT_READ.labelBesideName), (n) => `${count(n, 'label')} of an element or a relationship beside ${one(n, 'its', 'their')} name (the name is kept)`);
+  say(take(NOT_READ.labelBesideName), (n) => `${count(n, 'label')} of an element, a relationship or a view beside ${one(n, 'its', 'their')} name (the name is kept)`);
   say(take(NOT_READ.secondName), (n) => `${count(n, 'name')} beyond the first in one language (the first is kept)`);
   say(take(NOT_READ.secondDocumentation), (n) => `${count(n, 'documentation', 'documentations')} beyond the first in one language (the first is kept)`);
   say(take(NOT_READ.secondLabel), (n) => `${count(n, 'label')} beyond the first in one language (the first is kept)`);

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A file in ArchiMate 2.1's form, for la-gram's import and the ArchiMate converter (archimate-2-1-views.trig is its
+  conversion): its namespace; elements and views named by labels; types under ArchiMate 2.1's names; the folders in
+  <organization>, an item naming what it holds with identifierref; the views straight in <views>; a node's element
+  and a connection's relationship named in small letters; a node marked a group; a node that holds nodes and says
+  nothing of itself, one of its nodes holding another; a note; a line of no relationship, with a label; a bendpoint;
+  a style; a view with no node, its label in no language, its viewpoint one of ArchiMate 2.1's that 3.x does not have.
+-->
+<model xmlns="http://www.opengroup.org/xsd/archimate"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       identifier="id-rental">
+  <name xml:lang="en">Bicycle rental</name>
+  <elements>
+    <element identifier="id-desk" xsi:type="BusinessActor">
+      <label xml:lang="en">Front desk</label>
+      <label xml:lang="nl">Balie</label>
+    </element>
+    <element identifier="id-mechanic" xsi:type="BusinessRole">
+      <label xml:lang="en">Mechanic</label>
+    </element>
+    <element identifier="id-planner" xsi:type="ApplicationComponent">
+      <label xml:lang="en">Rental planner</label>
+    </element>
+    <element identifier="id-booking" xsi:type="ApplicationService">
+      <label xml:lang="en">Booking</label>
+    </element>
+    <element identifier="id-hosting" xsi:type="InfrastructureService">
+      <label xml:lang="en">Hosting</label>
+    </element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-r-helps" source="id-desk" target="id-mechanic" xsi:type="AssociationRelationship"/>
+    <relationship identifier="id-r-books" source="id-booking" target="id-desk" xsi:type="UsedByRelationship"/>
+    <relationship identifier="id-r-realises" source="id-planner" target="id-booking" xsi:type="RealisationRelationship"/>
+    <relationship identifier="id-r-hosts" source="id-hosting" target="id-planner" xsi:type="UsedByRelationship"/>
+  </relationships>
+  <organization>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item identifierref="id-desk"/>
+      <item identifierref="id-mechanic"/>
+    </item>
+    <item>
+      <label xml:lang="en">Views</label>
+      <item identifierref="id-v-shop"/>
+      <item identifierref="id-v-empty"/>
+    </item>
+  </organization>
+  <views>
+    <view identifier="id-v-shop" viewpoint="Layered">
+      <label xml:lang="en">The shop</label>
+      <label xml:lang="nl">De winkel</label>
+      <documentation xml:lang="en">Who uses what.</documentation>
+      <node identifier="id-n-front" x="20" y="20" w="400" h="140" type="group">
+        <label xml:lang="en">Front office</label>
+        <node identifier="id-n-desk" elementref="id-desk" x="40" y="60" w="120" h="55">
+          <style>
+            <fillColor r="255" g="255" b="181"/>
+            <lineColor r="92" g="92" b="92"/>
+          </style>
+        </node>
+        <node identifier="id-n-mechanic" elementref="id-mechanic" x="280" y="60" w="120" h="55"/>
+      </node>
+      <node identifier="id-n-systems" x="20" y="200" w="400" h="260">
+        <label xml:lang="en">Systems</label>
+        <node identifier="id-n-booking" elementref="id-booking" x="40" y="240" w="120" h="55"/>
+        <node identifier="id-n-planner" elementref="id-planner" x="40" y="360" w="360" h="80">
+          <node identifier="id-n-hosting" elementref="id-hosting" x="260" y="380" w="120" h="40"/>
+        </node>
+      </node>
+      <node identifier="id-n-note" x="480" y="60" w="160" h="60">
+        <label xml:lang="en">Only in season</label>
+      </node>
+      <connection identifier="id-c-helps" relationshipref="id-r-helps" source="id-n-desk" target="id-n-mechanic"/>
+      <connection identifier="id-c-books" relationshipref="id-r-books" source="id-n-booking" target="id-n-desk">
+        <bendpoint x="60" y="180"/>
+        <style lineWidth="2">
+          <lineColor r="0" g="0" b="255"/>
+        </style>
+      </connection>
+      <connection identifier="id-c-realises" relationshipref="id-r-realises" source="id-n-planner" target="id-n-booking"/>
+      <connection identifier="id-c-note" source="id-n-note" target="id-n-mechanic">
+        <label xml:lang="en">in summer</label>
+      </connection>
+    </view>
+    <view identifier="id-v-empty" viewpoint="Introductory">
+      <label>Nothing yet</label>
+    </view>
+  </views>
+</model>

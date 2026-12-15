@@ -242,6 +242,86 @@ describe('parseArchiMateExchange', () => {
   });
 });
 
+describe('parseArchiMateExchange and a view in ArchiMate 2.1’s form (AX-38)', () => {
+  const parsed = (views: string) =>
+    parseArchiMateExchange(`<?xml version="1.0" encoding="UTF-8"?>
+      <model xmlns="http://www.opengroup.org/xsd/archimate" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+        <name xml:lang="en">Shop</name>
+        <elements><element identifier="a" xsi:type="BusinessActor"><label xml:lang="en">Clerk</label></element></elements>
+        <relationships><relationship identifier="r" source="a" target="a" xsi:type="AssociationRelationship"/></relationships>
+        <views>${views}</views>
+      </model>`);
+
+  it('reads the views straight in <views> and those in <diagrams>, in the file’s order, each named by its names, else by its labels', () => {
+    const model = parsed(`
+      <view identifier="v1" viewpoint="Layered"><label xml:lang="en">First</label><label xml:lang="nl">Eerste</label><documentation>Of two.</documentation></view>
+      <diagrams>
+        <view identifier="v2" xsi:type="Diagram"><name xml:lang="en">Second</name></view>
+        <view identifier="v3" xsi:type="Diagram"><name xml:lang="en">Third</name><label xml:lang="en">Not its name</label></view>
+      </diagrams>
+      <view identifier="v4"><label xml:lang="en"></label><label>Fourth</label></view>
+      <view identifier="v5"/>`);
+    expect(model.views.map((view) => [view.id, view.name, view.names, view.viewpoint])).toEqual([
+      ['v1', 'First', [{ value: 'First', lang: 'en' }, { value: 'Eerste', lang: 'nl' }], 'Layered'],
+      ['v2', 'Second', [{ value: 'Second', lang: 'en' }], undefined],
+      // A label beside a name is not a name, and is counted.
+      ['v3', 'Third', [{ value: 'Third', lang: 'en' }], undefined],
+      // A label that says nothing is none: the one that says something is among its names, as a concept's is.
+      ['v4', undefined, [{ value: 'Fourth' }], undefined],
+      ['v5', undefined, undefined, undefined],
+    ]);
+    expect(model.views[0]!.documentations).toEqual([{ value: 'Of two.' }]);
+    // The file's namespace, which is ArchiMate 2.1's, and the label beside a name: nothing of a view's form.
+    expect(model.notRead?.unread).toEqual({ namespace: 1, 'label-beside-name': 1 });
+  });
+
+  it('reads what a node and a line refer to in either spelling, and what a node that says no kind is: an element’s, a group, a note', () => {
+    const model = parsed(`<view identifier="v"><label>V</label>
+        <node identifier="g" x="0" y="0" w="300" h="200" type="group"><label>Group</label>
+          <node identifier="n1" elementref="a" x="10" y="30" w="120" h="55"/>
+          <node identifier="n2" elementRef="a" x="150" y="30" w="120" h="55"/>
+        </node>
+        <node identifier="g2" x="0" y="220" w="300" h="100" type="group"/>
+        <node identifier="h" x="0" y="340" w="300" h="100"><node identifier="t2" x="10" y="350" w="100" h="40"><label>Inside</label></node></node>
+        <node identifier="t" x="320" y="0" w="100" h="40"><label>Note</label></node>
+        <node identifier="eg" elementref="a" type="group" x="320" y="60" w="100" h="40"/>
+        <node identifier="w" type="widget" x="320" y="120" w="100" h="40"/>
+        <node identifier="c" xsi:type="Container" x="320" y="180" w="100" h="40"/>
+        <node identifier="l" xsi:type="Label" x="320" y="240" w="100" h="40"><node identifier="x" xsi:type="Element" x="330" y="250" w="20" h="20"/></node>
+        <node identifier="o" ElementRef="a" x="320" y="300" w="100" h="40"/>
+        <connection identifier="c1" relationshipref="r" source="n1" target="n2"/>
+        <connection identifier="c2" relationshipRef="r" source="n2" target="n1"/>
+        <connection identifier="c3" source="t" target="n1"/>
+        <connection identifier="c4" RelationshipRef="r" source="n1" target="n2"/>
+      </view>`);
+    const [view] = model.views;
+    expect(view!.nodes.map((node) => [node.id, node.kind, node.elementRef, node.parentId])).toEqual([
+      // Marked a group, with what it holds: an element's node in either spelling.
+      ['g', 'Container', undefined, undefined],
+      ['n1', 'Element', 'a', 'g'],
+      ['n2', 'Element', 'a', 'g'],
+      // Marked a group and holding nothing; not marked one and holding a node, as only a group or an element does.
+      ['g2', 'Container', undefined, undefined],
+      ['h', 'Container', undefined, undefined],
+      // Naming no element and holding nothing: a note, wherever it is.
+      ['t2', 'Label', undefined, 'h'],
+      ['t', 'Label', undefined, undefined],
+      // An element's node is its element's, whatever else it says; a type that is not the format's stays as said.
+      ['eg', 'Element', 'a', undefined],
+      ['w', 'widget', undefined, undefined],
+      // A node that says its kind, as 3.x writes one, is that: a Label that holds a node too (AX-27).
+      ['c', 'Container', undefined, undefined],
+      ['l', 'Label', undefined, undefined],
+      ['x', 'Element', undefined, 'l'],
+      // A reference in another case than the format's two is none: the node names no element, and is a note.
+      ['o', 'Label', undefined, undefined],
+    ]);
+    expect(view!.connections.map((line) => [line.id, line.relationshipRef])).toEqual([['c1', 'r'], ['c2', 'r'], ['c3', undefined], ['c4', undefined]]);
+    // The two attributes in a case that is not read are counted, by name; the file's namespace is ArchiMate 2.1's.
+    expect(model.notRead?.unread).toEqual({ namespace: 1, '<node ElementRef="…">': 1, '<connection RelationshipRef="…">': 1 });
+  });
+});
+
 const converterFixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
 
 /** The namespace `archimate-folders.trig` was converted into (`--base https://example.org/la/ --model-id folders`). */
@@ -712,6 +792,155 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       expect(notKeptMessage(report.notKept)).toBe(
         'Not kept:\n• 4 labels where a group, a note or a line has several (its first is kept)\n' +
           '• 2 names beyond the first in one language (the first is kept)\n• 1 note that holds other nodes (read as a group)',
+      );
+    } finally {
+      imported.dispose();
+    }
+  });
+
+  it('reads a file in ArchiMate 2.1’s form as the converter reads it — its views, their names, what is drawn where and in what, each look and each route; its groups and its note are figures here (AX-38)', () => {
+    // The namespace `archimate-2-1-views.trig` was converted into (`--base https://example.org/la/ --model-id views-2-1`),
+    // by the converters' 1.5.0 in the making (after commit acb8f92, with a folder with no name kept).
+    const VIEWS_NS = 'https://example.org/la/model/views-2-1/';
+    const { skos: SKOS, schema: SCHEMA, rdf: RDF, arch: ARCH, dcterms: DCTERMS, 'arch-vis': VIS } = NAMESPACES;
+    const local = (iri: string) => (iri.startsWith(VIEWS_NS) ? iri.slice(VIEWS_NS.length) : iri);
+    const said = (t: Quad['object']) => (t.termType !== 'Literal' ? local(t.value) : (t as { language?: string }).language ? `"${t.value}"@${(t as { language?: string }).language}` : `"${Number.isNaN(Number(t.value)) ? t.value : Number(t.value)}"`);
+    /** Every statement of the model's with one of `predicates`, as a line: what says it, how, and what. */
+    const saying = (quads: readonly Quad[], ...predicates: string[]) =>
+      quads
+        .filter((q) => predicates.includes(q.predicate.value) && q.subject.value.startsWith(VIEWS_NS))
+        .map((q) => `${local(q.subject.value)} ${q.predicate.value.replace(/^.*[#/]/, '')} ${said(q.object)}`)
+        .sort();
+    // Each name and documentation, a folder's name, a figure's and a line's text; what identifies each thing.
+    const wordsIn = (quads: readonly Quad[]) => saying(quads, SKOS + 'prefLabel', SKOS + 'definition', SCHEMA + 'name');
+    const identifiersIn = (quads: readonly Quad[]) => saying(quads, DCTERMS + 'identifier');
+    // The views, what each conforms to, what is in each, and each view's folder.
+    const viewsIn = (quads: readonly Quad[]) => {
+      const views = new Set(quads.filter((q) => q.predicate.value === RDF + 'type' && q.object.value === ARCH + 'Diagram').map((q) => q.subject.value));
+      return [
+        ...saying(quads, ARCH + 'viewConformsToViewpoint', ARCH + 'inView'),
+        ...saying(quads.filter((q) => views.has(q.subject.value) && q.object.value.includes('/folder/')), DCTERMS + 'isPartOf'),
+        ...[...views].map((view) => `${local(view)} a Diagram`).sort(),
+      ];
+    };
+    // What is drawn: each shape's and each line's view, what it draws, where it is, what it is in and what it joins.
+    const drawnIn = (quads: readonly Quad[]) =>
+      saying(quads, VIS + 'view', VIS + 'archElement', VIS + 'archRelationship', VIS + 'bounds-x', VIS + 'bounds-y', VIS + 'bounds-w', VIS + 'bounds-h', VIS + 'inNode', VIS + 'source', VIS + 'target');
+    // Each look, by what has it: the style is named by its owner in both, so its own statements are told by that.
+    const looksIn = (quads: readonly Quad[]) => {
+      const owner = new Map(quads.filter((q) => q.predicate.value === VIS + 'style').map((q) => [q.object.value, q.subject.value]));
+      return quads
+        .filter((q) => owner.has(q.subject.value) && q.predicate.value !== RDF + 'type')
+        .map((q) => `${local(owner.get(q.subject.value)!)} ${q.predicate.value.slice(VIS.length)} ${said(q.object)}`)
+        .sort();
+    };
+    const routesIn = (quads: readonly Quad[]) => {
+      const objectOf = (s: string, p: string) => quads.find((q) => q.subject.value === s && q.predicate.value === p)?.object.value;
+      const routes: Record<string, string[]> = {};
+      for (const link of quads.filter((q) => q.predicate.value === RDF + 'type' && q.object.value === VIS + 'Link').map((q) => q.subject.value).sort()) {
+        const points: string[] = [];
+        for (let cell = objectOf(link, VIS + 'points'); cell && cell !== RDF + 'nil'; cell = objectOf(cell, RDF + 'rest')) {
+          const point = objectOf(cell, RDF + 'first')!;
+          points.push(`${Number(objectOf(point, VIS + 'point-x'))},${Number(objectOf(point, VIS + 'point-y'))}`);
+        }
+        routes[link.slice(link.indexOf('#link-') + '#link-'.length)] = points;
+      }
+      return routes;
+    };
+    // What each shape is.
+    const kindsIn = (quads: readonly Quad[]) =>
+      quads
+        .filter((q) => q.predicate.value === RDF + 'type' && q.object.value.startsWith(VIS) && q.object.value !== VIS + 'Style' && q.subject.value.includes('#node-'))
+        .map((q) => `${local(q.subject.value)} ${q.object.value.slice(VIS.length)}`)
+        .sort();
+
+    const converted = new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-2-1-views.trig')) as unknown as Quad[];
+    // The converter reads both views, straight in <views>: each named by its labels, the first conforming to the
+    // viewpoint it names, the second to none — *Introductory* is no viewpoint of ArchiMate 3.2.
+    expect(viewsIn(converted)).toEqual([
+      'element/id-booking inView view/id-v-shop',
+      'element/id-desk inView view/id-v-shop',
+      'element/id-hosting inView view/id-v-shop',
+      'element/id-mechanic inView view/id-v-shop',
+      'element/id-planner inView view/id-v-shop',
+      'relationship/id-r-books inView view/id-v-shop',
+      'relationship/id-r-helps inView view/id-v-shop',
+      'relationship/id-r-realises inView view/id-v-shop',
+      `view/id-v-shop viewConformsToViewpoint ${exchangeViewpointIri('Layered')}`,
+      'view/id-v-empty isPartOf folder/views',
+      'view/id-v-shop isPartOf folder/views',
+      'view/id-v-empty a Diagram',
+      'view/id-v-shop a Diagram',
+    ]);
+    expect(wordsIn(converted).filter((line) => line.startsWith('view/'))).toEqual([
+      'view/id-v-empty prefLabel "Nothing yet"@en',
+      'view/id-v-shop definition "Who uses what."@en',
+      'view/id-v-shop prefLabel "De winkel"@nl',
+      'view/id-v-shop prefLabel "The shop"@en',
+      'view/id-v-shop#link-id-c-note prefLabel "in summer"@en',
+      'view/id-v-shop#node-id-n-front prefLabel "Front office"@en',
+      'view/id-v-shop#node-id-n-note prefLabel "Only in season"@en',
+      'view/id-v-shop#node-id-n-systems prefLabel "Systems"@en',
+    ]);
+    // A node that names no element is a shape of no kind to the converter, which reads a node's kind from its
+    // `xsi:type` alone: ArchiMate 2.1's mark of a group (`type="group"`) is not read, and a note has none.
+    expect(kindsIn(converted)).toEqual([
+      'view/id-v-shop#node-id-n-booking ArchNode',
+      'view/id-v-shop#node-id-n-desk ArchNode',
+      'view/id-v-shop#node-id-n-front Node',
+      'view/id-v-shop#node-id-n-hosting ArchNode',
+      'view/id-v-shop#node-id-n-mechanic ArchNode',
+      'view/id-v-shop#node-id-n-note Node',
+      'view/id-v-shop#node-id-n-planner ArchNode',
+      'view/id-v-shop#node-id-n-systems Node',
+    ]);
+    expect(routesIn(converted)).toEqual({
+      'id-c-books': ['60,240', '60,180', '60,115'],
+      'id-c-helps': ['160,87', '280,87'],
+      'id-c-note': ['480,87', '400,87'],
+      'id-c-realises': ['100,360', '100,295'],
+    });
+    expect(looksIn(converted)).toEqual([
+      'view/id-v-shop#link-id-c-books lineColor "#0000ff"',
+      'view/id-v-shop#link-id-c-books lineWidth "2"',
+      'view/id-v-shop#node-id-n-desk fillColor "#ffffb5"',
+      'view/id-v-shop#node-id-n-desk lineColor "#5c5c5c"',
+    ]);
+    // Eight shapes and four lines, each in its view: five of an element with what they draw, three lines of a
+    // relationship; four bounds a shape; five shapes in another; a source and a target a line. And an identifier for
+    // the model, each of its five elements, four relationships and two views, and each shape and line.
+    expect(drawnIn(converted)).toHaveLength(12 + 5 + 3 + 8 * 4 + 5 + 4 + 4);
+    expect(identifiersIn(converted)).toHaveLength(1 + 5 + 4 + 2 + 8 + 4);
+
+    const imported = new OxigraphRdfStore();
+    try {
+      const report = applyExchangeModel(parseArchiMateExchange(converterFixture('archimate-2-1-views.xml')), {
+        store: imported,
+        elements: new OxigraphElementManager(imported),
+        relationships: new OxigraphRelationshipManager(imported),
+        views: new OxigraphViewManager(imported),
+        modelIri: `${VIEWS_NS}model`,
+        modelNamespace: VIEWS_NS,
+      });
+      const quads = imported.getQuads(null, null, null);
+      expect([report.viewCount, report.nodeCount, report.figureCount, report.connectionCount, report.skippedNodes]).toEqual([2, 5, 3, 4, 0]);
+      expect(viewsIn(quads)).toEqual(viewsIn(converted));
+      expect(wordsIn(quads)).toEqual(wordsIn(converted));
+      expect(identifiersIn(quads)).toEqual(identifiersIn(converted));
+      expect(drawnIn(quads)).toEqual(drawnIn(converted));
+      expect(looksIn(quads)).toEqual(looksIn(converted));
+      expect(routesIn(quads)).toEqual(routesIn(converted));
+      // What differs: the group that says it is one, the one that holds nodes and the note are figures here, which
+      // la-gram draws; a shape of no kind it does not.
+      const figure: Record<string, string> = { 'id-n-front': 'ContainerNode', 'id-n-systems': 'ContainerNode', 'id-n-note': 'LabelNode' };
+      expect(kindsIn(quads)).toEqual(kindsIn(converted).map((line) => line.replace(/#node-(\S+) Node$/, (_, id: string) => `#node-${id} ${figure[id]}`)));
+      // Said: the file is ArchiMate 2.1's, read as a 3.x file; its types are spelt as 2.1 spelt them; and the second
+      // view names a viewpoint ArchiMate 3.2 has none of.
+      expect(notKeptMessage(report.notKept)).toBe(
+        'Not kept:\n' +
+          '• 1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)\n' +
+          '• the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one)\n' +
+          '• the spelling of 1 element type and 4 relationship types (written as the format lists them)',
       );
     } finally {
       imported.dispose();
@@ -1494,7 +1723,7 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         <element identifier="c" xsi:type="BusinessObject"><name>Shop</name><name xml:lang="en">Store</name></element>
       </elements>
       <relationships><relationship identifier="r" source="a" target="b" xsi:type="Association"><name xml:lang="en"></name></relationship></relationships>
-      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name><label xml:lang="en">The view</label>
         <node identifier="g" xsi:type="Container" x="0" y="0" w="200" h="100"><label>Front</label><label xml:lang="en">Front office</label></node>
       </view></diagrams></views>`);
     // A name that says no language is in the model's, English here: one in English beside it is a second.
@@ -1504,12 +1733,14 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       said(`${ns}element/b`, SKOS + 'definition'),
       said(`${ns}element/c`, LABEL),
       said(`${ns}relationship/r`, LABEL),
-    ]).toEqual([['Buyer@en'], ['Seller@en-gb', 'Verkoper@nl'], ['Sells.@en'], ['Shop@en'], []]);
+      // A view's label beside its name is not its name either (AX-38).
+      said(`${ns}view/v`, LABEL),
+    ]).toEqual([['Buyer@en'], ['Seller@en-gb', 'Verkoper@nl'], ['Sells.@en'], ['Shop@en'], [], ['V@en']]);
     // A group's label in no language and one in English are two labels: the second is counted as a further label.
-    expect(report.notKept).toEqual({ ...ALL_KEPT, labels: 1, unread: { 'label-beside-name': 1, 'second-name': 2, 'second-documentation': 1 } });
+    expect(report.notKept).toEqual({ ...ALL_KEPT, labels: 1, unread: { 'label-beside-name': 2, 'second-name': 2, 'second-documentation': 1 } });
     expect(notKeptMessage(report.notKept)).toBe(
       'Not kept:\n• 1 label where a group, a note or a line has several (its first is kept)\n' +
-        '• 1 label of an element or a relationship beside its name (the name is kept)\n' +
+        '• 2 labels of an element, a relationship or a view beside their name (the name is kept)\n' +
         '• 2 names beyond the first in one language (the first is kept)\n' +
         '• 1 documentation beyond the first in one language (the first is kept)',
     );
@@ -2204,7 +2435,7 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     expect(draft.notRead).toBeUndefined();
   });
 
-  it('says what of a file in ArchiMate 2.1’s form is not imported, and why: a view outside the diagrams, a property named by 2.1’s definitions', () => {
+  it('imports the view of a file in ArchiMate 2.1’s form, and says what of the file is not kept: a property named by 2.1’s definitions', () => {
     const report = imported(`<elements>
         <element identifier="a" xsi:type="BusinessActor"><label xml:lang="en">Clerk</label>
           <properties><property identifierref="pd-owner"><value xml:lang="en">Sales</value></property></properties>
@@ -2218,25 +2449,70 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       <views><view identifier="v-main" viewpoint="Layered"><label xml:lang="en">Main</label>
         <node identifier="n-a" elementref="a" x="0" y="0" w="120" h="55"/>
       </view></views>`);
-    // The element and its property's value are kept, the property with no name; the view is not imported, and the
-    // folder that lists it holds nothing; the one whose label says nothing is a folder with no name (AX-37).
-    expect([report.elementCount, report.viewCount, report.folderCount]).toEqual([1, 0, 2]);
-    expect(report.notKept.unread).toEqual({
-      '<view> in <views>': 1,
-      '<propertydefs> in <model>': 1,
-      '<property identifierref="…">': 1,
-      'entry-of-not-imported': 1,
-    });
+    // The element and its property's value are kept, the property with no name; the view, straight in <views>, is
+    // imported with its placement (AX-38), named by its label, and the folder that lists it holds it; the folder
+    // whose label says nothing is a folder with no name (AX-37).
+    expect([report.elementCount, report.viewCount, report.nodeCount, report.folderCount]).toEqual([1, 1, 1, 2]);
+    expect(said(`${ns}view/v-main`, LABEL)).toEqual(['Main@en']);
+    expect(said(`${ns}view/v-main`, NAMESPACES.dcterms + 'isPartOf')).toContain(`${ns}folder/views`);
+    expect(said(`${ns}view/v-main#node-n-a`, NAMESPACES['arch-vis'] + 'archElement')).toEqual([`${ns}element/a`]);
+    expect(report.notKept.unread).toEqual({ '<propertydefs> in <model>': 1, '<property identifierref="…">': 1 });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept:\n' +
-        '• 1 view in ArchiMate 2.1’s form, outside the file’s diagrams (not imported)\n' +
-        '• 1 folder entry for what was not imported\n' +
-        '• 1 property named by ArchiMate 2.1’s property definitions, which la-gram does not read (kept without a name)',
+      'Not kept: 1 property named by ArchiMate 2.1’s property definitions, which la-gram does not read (kept without a name).',
     );
     // Its definitions alone, named by no property.
     expect(notKeptMessage({ ...ALL_KEPT, unread: { '<propertydefs> in <model>': 1 } })).toBe(
       'Not kept: the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one).',
     );
+  });
+
+  it('reads a view as ArchiMate 2.1 writes one, among the file’s diagrams: named by its labels, 2.1’s spellings, a group marked one or holding nodes, a note (AX-38)', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><label xml:lang="en">Clerk</label></element>
+        <element identifier="b" xsi:type="BusinessRole"><label xml:lang="en">Cashier</label></element>
+      </elements>
+      <relationships><relationship identifier="r" source="a" target="b" xsi:type="Assignment"/></relationships>
+      <views>
+        <view identifier="v-old" viewpoint="Layered">
+          <label xml:lang="en">Front office</label><label xml:lang="nl">Balie</label><label xml:lang="en">Counter</label>
+          <documentation xml:lang="en">Who sits where.</documentation>
+          <node identifier="g" x="0" y="0" w="400" h="200" type="group"><label xml:lang="en">Desk</label>
+            <node identifier="n-a" elementref="a" x="20" y="40" w="120" h="55"/>
+          </node>
+          <node identifier="h" x="0" y="220" w="400" h="120"><label xml:lang="en">Till</label>
+            <node identifier="n-b" elementref="b" x="20" y="250" w="120" h="55"/>
+          </node>
+          <node identifier="t" x="440" y="0" w="160" h="60"><label xml:lang="en">Closed on Sunday</label></node>
+          <node identifier="e" x="440" y="100" w="160" h="60"/>
+          <node identifier="w" x="440" y="200" w="160" h="60" type="widget"><label>Clock</label></node>
+          <connection identifier="c-r" relationshipref="r" source="n-a" target="n-b"><bendpoint x="80" y="210"/></connection>
+          <connection identifier="c-t" source="t" target="n-a"><label xml:lang="en">see the sign</label></connection>
+        </view>
+        <diagrams>
+          <view identifier="v-new" xsi:type="Diagram"><name xml:lang="en">Later</name>
+            <node identifier="n2" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+          </view>
+        </diagrams>
+      </views>`);
+    const { 'arch-vis': VIS, dcterms: DCTERMS } = NAMESPACES;
+    const view = `${ns}view/v-old`;
+    // Both views; the one straight in <views> named by its labels, one a language.
+    expect(store.getQuads(null, nn(RDF + 'type'), nn(ARCH + 'Diagram'), DEFAULT_GRAPH).map((q) => q.subject.value).sort()).toEqual([`${ns}view/v-new`, view]);
+    expect([said(view, LABEL), said(view, SKOS + 'definition'), said(view, DCTERMS + 'identifier')]).toEqual([['Balie@nl', 'Front office@en'], ['Who sits where.@en'], ['v-old']]);
+    expect(said(view, ARCH + 'viewConformsToViewpoint')).toEqual([exchangeViewpointIri('Layered')]);
+    // What each node is: a placement where it names an element (`elementref`); a group where it is marked one, or
+    // holds nodes; a note else, with a label or without. One of a type la-gram does not know is not drawn.
+    const kind = (id: string) => said(`${view}#node-${id}`, RDF + 'type').map((type) => type.slice(VIS.length));
+    expect(['g', 'h', 't', 'e', 'w', 'n-a', 'n-b'].map(kind)).toEqual([['ContainerNode'], ['ContainerNode'], ['LabelNode'], ['LabelNode'], [], ['ArchNode'], ['ArchNode']]);
+    expect(['g', 'h', 't', 'e'].map((id) => said(`${view}#node-${id}`, LABEL))).toEqual([['Desk@en'], ['Till@en'], ['Closed on Sunday@en'], []]);
+    expect(['n-a', 'n-b'].map((id) => said(`${view}#node-${id}`, VIS + 'archElement'))).toEqual([[`${ns}element/a`], [`${ns}element/b`]]);
+    expect(['n-a', 'n-b'].map((id) => said(`${view}#node-${id}`, VIS + 'inNode'))).toEqual([[`${view}#node-g`], [`${view}#node-h`]]);
+    // A line's relationship (`relationshipref`), and a line of no relationship with what it says.
+    expect(said(`${view}#link-c-r`, VIS + 'archRelationship')).toEqual([`${ns}relationship/r`]);
+    expect([said(`${view}#link-c-t`, VIS + 'archRelationship'), said(`${view}#link-c-t`, LABEL)]).toEqual([[], ['see the sign@en']]);
+    expect([report.viewCount, report.nodeCount, report.figureCount, report.connectionCount, report.skippedNodes]).toEqual([2, 3, 4, 2, 1]);
+    // Said: the view's second label in English, and the shape of a type la-gram does not know.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { 'second-label': 1, 'placement-of-not-imported': 1 } });
   });
 
   it('names the first eight of what la-gram has no place for, with where each is, and says how many others', () => {

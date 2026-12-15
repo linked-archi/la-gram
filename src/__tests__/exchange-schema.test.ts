@@ -35,6 +35,8 @@ const FILES: Record<string, string[]> = {
   'converters/archimate-folders.xml': [],
   'converters/archimate-line-ends.xml': [],
   'converters/archimate-payment-platform.xml': [],
+  // A file in ArchiMate 2.1's form, which is not the schemas': its export is a 3.x file, and is (AX-38).
+  'converters/archimate-2-1-views.xml': [],
   // A 3.x file's profiles, written as the draft ArchiMate 4 exchange format has them (AX-24). The check stops at
   // them: what the file's views hold beyond the schemas is in the test of its own below.
   'archimate-content.xml': [

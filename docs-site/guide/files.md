@@ -158,6 +158,8 @@ says *The ArchiMate 4 exchange format is a draft, read and written as a test fea
 | groups and notes, and the lines from them | groups, notes and lines from figures, a line's label what it says: its first label, in its language |
 | a note that holds other nodes (a `Label` with `<node>`s in it) | a group: in the format only a group or an element holds nodes, as on the canvas |
 | a reference to another view (a `Label` with a `viewRef`) | a [view reference](canvas.md#view-references) to that view; a note when the file has no such view |
+| the views of a file in ArchiMate 2.1's form: each `<view>` straight in `<views>`, named by its `<label>`s, its nodes and connections naming what they show in lower case, `elementref` and `relationshipref` | diagram views as any other, each named by its labels in their languages, with its placements and its lines, as the ArchiMate converter reads them. An [export](#export-archimate-exchange) writes them as a 3.x file has them |
+| a node of such a view that names no element: nothing says what it is, as `xsi:type` does in a 3.x file | a group where it is marked one (`type="group"`) or holds other nodes; else a note |
 | folders (`<organizations>`) | the [model's folders](model-tree.md#folders), nested, each element, relationship and view in its folder, as the ArchiMate converter writes them ([folders](#folders)) |
 
 It says what it imported (*Imported … elements, … relationships, … views, … folders.*, the folders when the
@@ -209,7 +211,6 @@ does not define is not imported either, and is named in *Skipped unknown types: 
 |---|---|---|
 | *1 element that says no type (not imported)*, and the same of a relationship | an `<element>` or a `<relationship>` with no `xsi:type` | nothing |
 | *1 relationship to or from what was not imported (not imported)* | a relationship whose source or target was not imported | nothing |
-| *1 view in ArchiMate 2.1’s form, outside the file’s diagrams (not imported)* | a `<view>` straight in `<views>`, as a file in ArchiMate 2.1's form has it: the import reads the views in `<diagrams>` | nothing |
 | *the file’s catalogs and matrices, views that are not diagrams (not imported)* | `<catalogs>` and `<matrices>` in `<views>` | nothing |
 | *2 placements in a view of what was not imported* | a `<node>` that places an element not imported | nothing |
 | *1 line in a view of or to what was not imported* | a `<connection>` of a relationship not imported, or to a node not drawn | nothing |
@@ -237,7 +238,7 @@ does not define is not imported either, and is named in *Skipped unknown types: 
 | *the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one)* | `<propertydefs>` that no property names | nothing |
 | *3 labels where a group, a note or a line has several (its first is kept)* | their `<label>`s beyond the first | the first |
 | *1 label on an element’s placement or a relationship’s line (drawn with its own name)* | a `<label>` of a node that places an element, or of a connection that draws a relationship | none: both are drawn with the name of what they show |
-| *1 label of an element or a relationship beside its name (the name is kept)* | a `<label>` of an `<element>` or a `<relationship>` that has a `<name>` | the name; one with no `<name>` is named by its labels |
+| *1 label of an element, a relationship or a view beside its name (the name is kept)* | a `<label>` of an `<element>`, a `<relationship>` or a `<view>` that has a `<name>` | the name; one with no `<name>` is named by its labels |
 | *2 names beyond the first in one language (the first is kept)*, and the same of documentation and labels | a second `<name>`, `<documentation>` or `<label>` in one language | the first |
 | *the documentation of 1 shape in a view (no place for it)*, and the same of a line | a `<node>`'s or a `<connection>`'s `<documentation>` | the shape, the line |
 | *the language of 2 values of a profile’s text attribute (kept as text in no language)* | the `xml:lang` of a value of a profile's property that takes text | the text |

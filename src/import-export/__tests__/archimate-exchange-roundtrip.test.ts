@@ -85,6 +85,8 @@ describe('a file imported, exported and imported again (AX-18)', () => {
     ['converters/archimate-line-ends.xml', 340],
     ['converters/archimate-payment-platform.xml', 278],
     ['converters/archimate-texts.xml', 205],
+    // A file in ArchiMate 2.1's form, its views straight in <views> (AX-38).
+    ['converters/archimate-2-1-views.xml', 254],
   ])('%s holds the same triples as after the first import', (path, count) => {
     const { first, second } = readBack(fixture(path), 'https://example.org/la/model/roundtrip/');
     expect(first).toHaveLength(count);
@@ -390,6 +392,40 @@ describe('a file that names types as ArchiMate 2.1 did (AX-36)', () => {
   });
 });
 
+describe('a file in ArchiMate 2.1’s form (AX-38)', () => {
+  it('is exported as a 3.x file that validates, with its views — the groups and the note as 3.x writes them — and read back as the same triples', async () => {
+    const { first, second, exported } = readBack(fixture('converters/archimate-2-1-views.xml'), 'https://example.org/la/model/views-2-1/');
+    expect(second).toEqual(first);
+    expect(await schemaErrors(exported)).toEqual([]);
+    // Its views, each under its identifier and named as it was by its labels; the viewpoint ArchiMate 3.2 has.
+    const model = parseArchiMateExchange(exported);
+    expect(model.views.map((view) => [view.id, view.names, view.viewpoint])).toEqual([
+      ['id-v-empty', [{ value: 'Nothing yet', lang: 'en' }], undefined],
+      ['id-v-shop', [{ value: 'The shop', lang: 'en' }, { value: 'De winkel', lang: 'nl' }], 'Layered'],
+    ]);
+    const shop = model.views.find((view) => view.id === 'id-v-shop')!;
+    // Each node says what it is, as 3.x has it: the group marked one and the one that held nodes a Container, the
+    // note a Label. In the export's order: a view's nodes by their identifier, each followed by what it holds.
+    expect(shop.nodes.map((node) => [node.id, node.kind, node.elementRef, node.parentId, node.label])).toEqual([
+      ['id-n-front', 'Container', undefined, undefined, 'Front office'],
+      ['id-n-desk', 'Element', 'id-desk', 'id-n-front', undefined],
+      ['id-n-mechanic', 'Element', 'id-mechanic', 'id-n-front', undefined],
+      ['id-n-note', 'Label', undefined, undefined, 'Only in season'],
+      ['id-n-systems', 'Container', undefined, undefined, 'Systems'],
+      ['id-n-booking', 'Element', 'id-booking', 'id-n-systems', undefined],
+      ['id-n-planner', 'Element', 'id-planner', 'id-n-systems', undefined],
+      ['id-n-hosting', 'Element', 'id-hosting', 'id-n-planner', undefined],
+    ]);
+    expect(shop.connections.map((line) => [line.id, line.relationshipRef, line.source, line.target, line.bendpoints, line.label])).toEqual([
+      ['id-c-books', 'id-r-books', 'id-n-booking', 'id-n-desk', [{ x: 60, y: 180 }], undefined],
+      ['id-c-helps', 'id-r-helps', 'id-n-desk', 'id-n-mechanic', [], undefined],
+      ['id-c-note', undefined, 'id-n-note', 'id-n-mechanic', [], 'in summer'],
+      ['id-c-realises', 'id-r-realises', 'id-n-planner', 'id-n-booking', [], undefined],
+    ]);
+    expect(shop.nodes.find((node) => node.id === 'id-n-desk')!.style).toEqual({ fillColor: '#ffffb5', lineColor: '#5c5c5c' });
+  });
+});
+
 describe('a model exported and imported', () => {
   const ns = 'https://example.org/la/model/made/';
   const model = `${ns}model`;
@@ -482,6 +518,7 @@ describe('a model exported and imported', () => {
     ['converters/archimate-folders.trig', 'folders', [8, 4, 2, 8]],
     ['converters/archimate-line-ends.trig', 'line-ends', [9, 7, 1, 0]],
     ['converters/archimate-texts.trig', 'texts', [3, 2, 1, 2]],
+    ['converters/archimate-2-1-views.trig', 'views-2-1', [5, 4, 2, 2]],
   ])('converted: %s, exported and imported, the same concepts, folders, views and look', async (path, id, counts) => {
     const ns = `https://example.org/la/model/${id}/`;
     // Opened as la-gram opens a TriG file: its graphs' statements in the model (DD-15).
