@@ -15,6 +15,11 @@
  * after it first (DD-41), and the driver says so; sides that moved it to two
  * namespaces are not merged, and the file is left as ours.
  *
+ * The rules and the prefixes are those of the metamodels ours declares, from
+ * the bundle or the `--metamodels` documents. One that neither has is merged
+ * without, as before, and the driver says so: no single value or count limit
+ * of its is applied, and its names are written in full (Req 20.11).
+ *
  * `.gitattributes` routes files by extension, so an ontology or a shapes file
  * comes here too. A file that is not a la-gram model on both sides — or does
  * not parse — is merged as Git merges text without the driver (`git
@@ -30,7 +35,7 @@ import { RdfShaclValidator } from '@linked.archi/kernel/rdf-engine/shacl-validat
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { mergeSnapshots, shaclCountCheck, snapshotOfText, type MergeConflict, type NamespaceMove } from '@linked.archi/kernel/model-manager/model-merge.js';
 import { literalValue, parseLine } from '@linked.archi/kernel/model-manager/snapshot-lines.js';
-import { asLaGramWrites, describe, isModel, openModel, wordsOf, type OpenModel } from './models.js';
+import { asLaGramWrites, describe, isModel, openModel, wordsOf, type MetamodelDocuments, type OpenModel } from './models.js';
 
 /** What the merge did. */
 export interface MergeOutcome {
@@ -40,14 +45,17 @@ export interface MergeOutcome {
   conflicts: string[];
   /** The model was moved to another namespace, and the other side's changes were moved after it (DD-41). */
   moved?: NamespaceMove;
+  /** Declared metamodels the tool does not have: none of their rules applied, their names written in full. */
+  missingMetamodels: string[];
 }
 
-/** Merge the three versions of the model file at `path`. */
-export async function mergeFiles(base: string, ours: string, theirs: string, path: string): Promise<MergeOutcome> {
+/** Merge the three versions of the model file at `path`, with the metamodel documents given. */
+export async function mergeFiles(base: string, ours: string, theirs: string, path: string, metamodels?: MetamodelDocuments): Promise<MergeOutcome> {
   const name = basename(path);
+  const read = metamodels ? { metamodels } : {};
   const snapshots = [base, ours, theirs].map((text) => snapshotOfText(text, name));
   // The rules — single values, count limits — are the metamodels' that ours declares.
-  const rules = await openModel(ours, path);
+  const rules = await openModel(ours, path, read);
   const store = rules.app.components.store;
   const result = mergeSnapshots(snapshots[0]!, snapshots[1]!, snapshots[2]!, {
     singleValued: rules.app.singleValued(),
@@ -58,26 +66,43 @@ export async function mergeFiles(base: string, ours: string, theirs: string, pat
     ),
   });
   const merged = `${result.merged.join('\n')}\n`;
-  const text = await asLaGramWrites(merged, path, `${name}.nt`);
+  const written = await asLaGramWrites(merged, path, { readAs: `${name}.nt`, ...read });
   // Named as the merged model names them.
-  const named = await openModel(merged, `${name}.nt`);
-  return { text, conflicts: result.conflicts.map((c) => conflictText(named, c)), ...(result.moved ? { moved: result.moved } : {}) };
+  const named = await openModel(merged, `${name}.nt`, read);
+  return {
+    text: written.text,
+    conflicts: result.conflicts.map((c) => conflictText(named, c)),
+    ...(result.moved ? { moved: result.moved } : {}),
+    missingMetamodels: [...new Set([...rules.missingMetamodels, ...written.missingMetamodels])],
+  };
 }
 
 /** Git's merge driver: read %O %A %B, write %A; 0 when merged cleanly, 1 with conflicts. */
-export async function runMergeDriver(basePath: string, oursPath: string, theirsPath: string, path: string, log: (line: string) => void): Promise<number> {
+export async function runMergeDriver(
+  basePath: string,
+  oursPath: string,
+  theirsPath: string,
+  path: string,
+  log: (line: string) => void,
+  metamodels?: MetamodelDocuments,
+): Promise<number> {
   const read = (p: string) => readFileSync(p, 'utf8');
   const ours = read(oursPath);
   const theirs = read(theirsPath);
   if (!isModelText(ours, path) || !isModelText(theirs, path)) return mergeAsText(basePath, oursPath, theirsPath, path, log);
   let outcome: MergeOutcome;
   try {
-    outcome = await mergeFiles(read(basePath), ours, theirs, path);
+    outcome = await mergeFiles(read(basePath), ours, theirs, path, metamodels);
   } catch (err: unknown) {
     log(`la-gram-git: ${path} was not merged: ${err instanceof Error ? err.message : String(err)}. It is left as your version.`);
     return 1;
   }
   writeFileSync(oursPath, outcome.text);
+  const missing = outcome.missingMetamodels;
+  if (missing.length > 0) {
+    const [it, its] = missing.length === 1 ? ['it', 'its'] : ['them', 'their'];
+    log(`la-gram-git: ${path}: written without ${missing.join(', ')}: la-gram-git does not have ${it}, so ${its} rules for single values and counts were not applied.`);
+  }
   if (outcome.moved) log(`la-gram-git: ${path}: ${movedText(outcome.moved)}`);
   if (outcome.conflicts.length === 0) return 0;
   log(`la-gram-git: ${path}: ${outcome.conflicts.length} change${outcome.conflicts.length === 1 ? '' : 's'} made on both sides to the same thing:`);

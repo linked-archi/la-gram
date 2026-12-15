@@ -10,7 +10,7 @@ import { diffByElement } from '@linked.archi/kernel/model-manager/model-diff.js'
 import { markdownOfDiff } from '@linked.archi/kernel/model-manager/model-diff-text.js';
 import { snapshotOfText } from '@linked.archi/kernel/model-manager/model-merge.js';
 import { changedFiles, fileAt, mergeBase } from './git.js';
-import { hasModelExtension, isModel, openModel, wordsOf } from './models.js';
+import { hasModelExtension, isModel, openModel, wordsOf, type MetamodelDocuments } from './models.js';
 
 /** The marker that finds la-gram-git's comment again, to update it. */
 export const COMMENT_MARKER = '<!-- la-gram-git:diff -->';
@@ -23,6 +23,8 @@ export interface DiffOptions {
   head?: string;
   /** Model files to compare; those changed when absent. */
   paths?: readonly string[];
+  /** Documents of metamodels the tool does not bundle, whose words name what changed (`--metamodels`). */
+  metamodels?: MetamodelDocuments;
   cwd?: string;
 }
 
@@ -44,7 +46,7 @@ export async function diffMarkdown(options: DiffOptions): Promise<string> {
     };
     if (!model(before) && !model(after)) continue;
     // Named as the later version's metamodels name things.
-    const open = await openModel((model(after) ? after : before)!, path);
+    const open = await openModel((model(after) ? after : before)!, path, options.metamodels ? { metamodels: options.metamodels } : {});
     const words = wordsOf(open.app);
     const diff = diffByElement(before !== undefined ? snapshotOfText(before, basename(path)) : [], after !== undefined ? snapshotOfText(after, basename(path)) : [], {
       singleValued: open.app.singleValued(),
