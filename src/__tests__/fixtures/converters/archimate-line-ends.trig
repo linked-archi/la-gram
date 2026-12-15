@@ -24,30 +24,30 @@ dcterms:identifier "id-line-ends" .
 <https://example.org/la/model/line-ends/graph/provenance> {<https://example.org/la/model/line-ends/model> dcterms:replaces <https://example.org/la/model/line-ends> .
 <https://example.org/la/model/line-ends> owl:sameAs <https://example.org/la/model/line-ends/model>;
 dcterms:isReplacedBy <https://example.org/la/model/line-ends/model> .
-<https://example.org/la/provenance/run/a5f7e996> a prov:Activity;
-prov:startedAtTime "2026-12-13T07:17:23.124946+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-12-13T07:17:23.15006+01:00"^^xsd:dateTime;
-prov:wasAssociatedWith <https://example.org/la/provenance/agent/86b040b3> .
-<https://example.org/la/model/line-ends/model> prov:generatedAtTime "2026-12-13T07:17:23.15006+01:00"^^xsd:dateTime .
-<https://example.org/la/provenance/agent/86b040b3> a prov:SoftwareAgent,schema:SoftwareApplication;
+<https://example.org/la/provenance/run/19859fba> a prov:Activity;
+prov:startedAtTime "2026-12-15T05:56:29.921+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/6eeb993d> .
+<https://example.org/la/model/line-ends/model> prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/6eeb993d> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
-schema:softwareVersion "1.4.0-SNAPSHOT" .
+schema:softwareVersion "1.4.0" .
 <https://example.org/la/provenance/source/archimate-line-ends-xml> a prov:Entity;
 schema:name "archimate-line-ends.xml" .
-<https://example.org/la/provenance/run/a5f7e996> prov:used <https://example.org/la/provenance/source/archimate-line-ends-xml> .
-<https://example.org/la/model/line-ends/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/a5f7e996>;
+<https://example.org/la/provenance/run/19859fba> prov:used <https://example.org/la/provenance/source/archimate-line-ends-xml> .
+<https://example.org/la/model/line-ends/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-line-ends-xml> .
 <https://example.org/la/model/line-ends/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/a5f7e996>;
-prov:generatedAtTime "2026-12-13T07:17:23.15006+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
+prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-line-ends-xml> .
 <https://example.org/la/model/line-ends/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/a5f7e996>;
-prov:generatedAtTime "2026-12-13T07:17:23.15006+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
+prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-line-ends-xml> .
 <https://example.org/la/model/line-ends/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/a5f7e996>;
-prov:generatedAtTime "2026-12-13T07:17:23.15006+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
+prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/line-ends/graph/semantic> {<https://example.org/la/model/line-ends/element/e-group> a arch:Element,arch:ModelConcept;

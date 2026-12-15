@@ -91,30 +91,30 @@ schema:item <https://example.org/la/model/payment-platform/element/id-af-ledger>
 <https://example.org/la/model/payment-platform/graph/provenance> {<https://example.org/la/model/payment-platform/model> dcterms:replaces <https://example.org/la/model/payment-platform> .
 <https://example.org/la/model/payment-platform> owl:sameAs <https://example.org/la/model/payment-platform/model>;
 dcterms:isReplacedBy <https://example.org/la/model/payment-platform/model> .
-<https://example.org/la/provenance/run/efafd35e> a prov:Activity;
-prov:startedAtTime "2026-12-14T20:28:37.650085+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-12-14T20:28:37.673055+01:00"^^xsd:dateTime;
-prov:wasAssociatedWith <https://example.org/la/provenance/agent/86b040b3> .
-<https://example.org/la/model/payment-platform/model> prov:generatedAtTime "2026-12-14T20:28:37.673055+01:00"^^xsd:dateTime .
-<https://example.org/la/provenance/agent/86b040b3> a prov:SoftwareAgent,schema:SoftwareApplication;
+<https://example.org/la/provenance/run/af49cd4e> a prov:Activity;
+prov:startedAtTime "2026-12-15T05:56:30.229533+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/6eeb993d> .
+<https://example.org/la/model/payment-platform/model> prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/6eeb993d> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
-schema:softwareVersion "1.4.0-SNAPSHOT" .
+schema:softwareVersion "1.4.0" .
 <https://example.org/la/provenance/source/archimate-payment-platform-xml> a prov:Entity;
 schema:name "archimate-payment-platform.xml" .
-<https://example.org/la/provenance/run/efafd35e> prov:used <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
-<https://example.org/la/model/payment-platform/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/efafd35e>;
+<https://example.org/la/provenance/run/af49cd4e> prov:used <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
+<https://example.org/la/model/payment-platform/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
 <https://example.org/la/model/payment-platform/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/efafd35e>;
-prov:generatedAtTime "2026-12-14T20:28:37.673055+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
+prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
 <https://example.org/la/model/payment-platform/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/efafd35e>;
-prov:generatedAtTime "2026-12-14T20:28:37.673055+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
+prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
 <https://example.org/la/model/payment-platform/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/efafd35e>;
-prov:generatedAtTime "2026-12-14T20:28:37.673055+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
+prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/payment-platform/graph/semantic> {<https://example.org/la/model/payment-platform/element/id-ba-merchant> a arch:Element,arch:ModelConcept;

@@ -2,7 +2,7 @@
 /**
  * An ArchiMate exchange file's folders, imported by *File › Import ArchiMate exchange…* and converted by
  * archimate2linkedarchi: the same folders either way (AX-9–AX-11). `archimate-folders.trig` is the converter's output
- * for `archimate-folders.xml` (`--base https://example.org/la/ --model-id folders`), from the converters at `4ab17e9`.
+ * for `archimate-folders.xml` (`--base https://example.org/la/ --model-id folders`), by the converters' release 1.4.0.
  */
 
 import { describe, it, expect } from 'vitest';

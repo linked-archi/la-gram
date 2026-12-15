@@ -488,7 +488,7 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
   it('says in words what the converter says, each text in its language, identifies each thing alike, and draws the same figures and line ends (AX-23, AX-22, AX-27, AX-29)', () => {
     const fixture = (name: string) => readFileSync(join(__dirname, '..', '..', '__tests__', 'fixtures', 'converters', name), 'utf8');
     // The namespace `archimate-texts.trig` was converted into (`--base https://example.org/la/ --model-id texts`), by
-    // the converters at `53a0efa` (1.4.0-SNAPSHOT), which read each name in its language, a folder's label's language,
+    // the converters' release 1.4.0, which reads each name in its language, a folder's label's language,
     // given ends, the identifiers the file gives, and each value of a property in its language (AX-35).
     const TEXTS_NS = 'https://example.org/la/model/texts/';
     const { skos: SKOS, schema: SCHEMA, rdf: RDF, 'arch-vis': VIS } = NAMESPACES;
