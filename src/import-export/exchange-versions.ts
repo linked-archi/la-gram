@@ -43,6 +43,11 @@ export interface ExchangeVersion {
   /** The element types the ontology spells differently: the format's name, the class's local name. */
   classOfType: Readonly<Record<string, string>>;
   /**
+   * The types ArchiMate 2.1's files name otherwise than the version lists them, each with the name it lists (AX-36),
+   * as the converter reads them (`EXCHANGE_TYPE_ALIASES`); a relationship's without *Relationship* after it.
+   */
+  olderTypes: { elements: Readonly<Record<string, string>>; relationships: Readonly<Record<string, string>> };
+  /**
    * Whether it holds how many there are at each end of a relationship, the ArchiMate 4 draft's `sourceMultiplicity`
    * and `targetMultiplicity` (AX4-5): read and written for its files alone, since ArchiMate 3.2 has no place for
    * them. What the draft adds to a view — an element node's `notation`, a style's `labelAlignment`, a connection's
@@ -192,6 +197,18 @@ export const ARCHIMATE3_EXCHANGE: ExchangeVersion = {
     'Grouping', 'Location', 'AndJunction', 'OrJunction',
   ],
   classOfType: { AndJunction: 'Junction_And', OrJunction: 'Junction_Or' },
+  // A 2.1 file is read as a 3.x file: its infrastructure is 3.x's technology, and its one junction an and-junction.
+  olderTypes: {
+    elements: {
+      Junction: 'AndJunction',
+      InfrastructureService: 'TechnologyService',
+      InfrastructureFunction: 'TechnologyFunction',
+      InfrastructureInterface: 'TechnologyInterface',
+      Network: 'CommunicationNetwork',
+      CommunicationPath: 'Path',
+    },
+    relationships: { UsedBy: 'Serving', Realisation: 'Realization', Specialisation: 'Specialization' },
+  },
   multiplicities: false,
   typeKinds: false,
   // 3.x's six types: a number is a `number`, whole or not, and an address is text.
@@ -226,6 +243,8 @@ export const ARCHIMATE4_EXCHANGE: ExchangeVersion = {
   ],
   // The ontology names its junctions as the draft does.
   classOfType: {},
+  // A file of the draft is ArchiMate 4's, which names no type as 2.1 did.
+  olderTypes: { elements: {}, relationships: {} },
   multiplicities: true,
   typeKinds: true,
   basicTypes: { ...BASIC_TYPES, ...each(WHOLE_NUMBERS, 'integer'), ...each(OTHER_NUMBERS, 'real'), anyURI: 'url' },
@@ -298,6 +317,24 @@ export function viewpointNameOf(version: ExchangeVersion, viewpointIri: string):
   if (!viewpointIri.startsWith(version.viewpointNamespace)) return undefined;
   const local = viewpointIri.slice(version.viewpointNamespace.length);
   return version.viewpoints.find(([, l]) => l === local)?.[0];
+}
+
+/** A table's entry for a name, none for a name it does not hold (`constructor` too). */
+const entryOf = (table: Readonly<Record<string, string>>, name: string): string | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
+
+/** The element type the version lists a file's as (AX-36): ArchiMate 2.1's `InfrastructureService` is `TechnologyService`. */
+export function listedElementType(version: ExchangeVersion, type: string): string {
+  return entryOf(version.olderTypes.elements, type) ?? type;
+}
+
+/**
+ * The relationship type the version lists a file's as: without *Relationship* after it, as ArchiMate 2.1's files and
+ * some tools write it (`ServingRelationship` is `Serving`), and ArchiMate 2.1's name of it read as the converter reads
+ * it (`UsedByRelationship` is `Serving`, AX-36).
+ */
+export function listedRelationshipType(version: ExchangeVersion, type: string): string {
+  const name = type.replace(/(.)Relationship$/, '$1');
+  return entryOf(version.olderTypes.relationships, name) ?? name;
 }
 
 /** The class an element type of the version maps to. */

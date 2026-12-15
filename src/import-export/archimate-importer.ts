@@ -43,8 +43,8 @@
  *
  * | Exchange                              | RDF                                            |
  * |---------------------------------------|------------------------------------------------|
- * | `<element xsi:type="BusinessActor">`  | `am3:BusinessActor` (`AndJunction` → `am3:Junction_And`) |
- * | `<relationship xsi:type="Serving">`   | `am3:Serving` + `source am3:serves target` (`ServingRelationship` too: the suffix dropped, as the converter drops it) |
+ * | `<element xsi:type="BusinessActor">`  | `am3:BusinessActor` (`AndJunction` → `am3:Junction_And`; ArchiMate 2.1's names as the converter reads them, `InfrastructureService` → `am3:TechnologyService`, `Junction` → `am3:Junction_And`: AX-36) |
+ * | `<relationship xsi:type="Serving">`   | `am3:Serving` + `source am3:serves target` (`ServingRelationship` too: the suffix dropped, as the converter drops it; ArchiMate 2.1's `UsedBy`, `Realisation`, `Specialisation` as 3.x's: AX-36) |
  * | `<relationship xsi:type="Access" accessType="Read">` | `am3:ReadAccess` (`Write`, the default → `am3:WriteAccess`; `ReadWrite` → `am3:ReadWriteAccess`; `Access` → `am3:Access`) |
  * | `<relationship xsi:type="Association" isDirected="true">` | `am3:DirectedAssociation` |
  * | the model's `identifier`, and an element's, a relationship's, a view's, a folder's, a node's and a connection's | its `dcterms:identifier`, and nothing else (AX-29): what an export identifies it by, where the last part of its IRI was all that held it |
@@ -105,6 +105,8 @@ import {
   ARCHIMATE3_VIEWPOINTS_NS,
   ARCHIMATE_NS,
   exchangeVersionOfNamespace,
+  listedElementType,
+  listedRelationshipType,
   listedViewpointOf,
   viewpointIriOf,
   viewpointNameOf,
@@ -1246,10 +1248,11 @@ export function exchangeRelationshipTypeIri(
   rel: ExchangeRelationship,
   namespace = ARCHIMATE_NS,
   known: (iri: string) => boolean = () => true,
+  version: ExchangeVersion = ARCHIMATE3_EXCHANGE,
 ): string {
-  // `ServingRelationship`, as ArchiMate 2.1's files and some tools spell it, is `Serving`: the converter drops the
-  // suffix too.
-  const type = rel.type.replace(/(.)Relationship$/, '$1');
+  // `ServingRelationship`, as ArchiMate 2.1's files and some tools spell it, is `Serving`, and 2.1's `UsedBy` is too:
+  // the converter reads them so (AX-36).
+  const type = listedRelationshipType(version, rel.type);
   const kind =
     type === 'Access'
       ? ACCESS_KINDS[rel.accessType ?? 'Write']
@@ -1347,8 +1350,13 @@ export interface ImportNotKept extends ExchangeNotRead {
   sameProperties: number;
   /** The views whose viewpoint an export names another way than the file does: as the format's list spells it. */
   viewpointNames: number;
-  /** The relationships whose type the file names as ArchiMate 2.1's files do, `ServingRelationship`: an export names it as 3.x lists it. */
+  /**
+   * The relationships, and the relationship types a profile is for, that the file names as ArchiMate 2.1's files do,
+   * `ServingRelationship`, `UsedBy`: an export names each as 3.x lists it (AX-36).
+   */
   typeNames: number;
+  /** The elements, and the element types a profile is for, that the file names as ArchiMate 2.1 did, `InfrastructureService`: as {@link typeNames}. */
+  elementTypeNames: number;
   /** The types a viewpoint allows that an export names another way than the file does: as the format lists them (AX-34). */
   allowedTypeNames: number;
   /** The definitions the file gives no name — a profile's, a type's, a property's: an export names each, as the format asks. */
@@ -1378,6 +1386,7 @@ export const ALL_KEPT: Readonly<ImportNotKept> = {
   sameProperties: 0,
   viewpointNames: 0,
   typeNames: 0,
+  elementTypeNames: 0,
   allowedTypeNames: 0,
   unnamedDefinitions: 0,
   specializationTypes: 0,
@@ -1395,9 +1404,10 @@ export function notKeptMessage(notKept: ImportNotKept): string | undefined {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const listed = (items: string[]) => (items.length > 2 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join(' and '));
   const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, sameProperties, unread } = notKept;
-  const { viewpointNames, typeNames, allowedTypeNames, unnamedDefinitions, specializationTypes, lineEnds, movedViews, notesHoldingNodes, fractions } = notKept;
+  const { viewpointNames, typeNames, elementTypeNames, allowedTypeNames, unnamedDefinitions, specializationTypes, lineEnds, movedViews, notesHoldingNodes, fractions } = notKept;
   const spellings = [
     ...(viewpointNames > 0 ? [count(viewpointNames, 'viewpoint name')] : []),
+    ...(elementTypeNames > 0 ? [count(elementTypeNames, 'element type')] : []),
     ...(typeNames > 0 ? [count(typeNames, 'relationship type')] : []),
     ...(allowedTypeNames > 0 ? [count(allowedTypeNames, 'type a viewpoint allows', 'types a viewpoint allows')] : []),
   ];
@@ -1420,7 +1430,9 @@ export function notKeptMessage(notKept: ImportNotKept): string | undefined {
     ...(units > 0 ? [`the unit of ${count(units, 'value')}`] : []),
     ...(undefinedTypes > 0 ? [`the type of ${count(undefinedTypes, 'property definition')}, which the file does not define (read as text)`] : []),
     ...(stereotypeRefs > 0 ? [`${count(stereotypeRefs, 'reference')} to a stereotype`] : []),
-    ...(spellings.length > 0 ? [`the spelling of ${listed(spellings)} (written as the format lists ${viewpointNames + typeNames + allowedTypeNames === 1 ? 'it' : 'them'})`] : []),
+    ...(spellings.length > 0
+      ? [`the spelling of ${listed(spellings)} (written as the format lists ${viewpointNames + elementTypeNames + typeNames + allowedTypeNames === 1 ? 'it' : 'them'})`]
+      : []),
     ...(unnamedDefinitions > 0 ? [`${count(unnamedDefinitions, 'definition')} with no name (an export names ${unnamedDefinitions === 1 ? 'it' : 'each'})`] : []),
     ...(specializationTypes > 0
       ? [
@@ -1601,11 +1613,19 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   };
 
   // The file's profiles and definitions (AX4-12, AX-24), before the concepts: a concept is made of its
-  // specialization's class. A type a profile names is an element type, else a relationship type, spelled either way a
-  // relationship's is.
+  // specialization's class. A type a profile names is an element type, else a relationship type, each spelled any way
+  // a concept's is (AX-36).
   const classOfType = (type: string): string | undefined => {
-    const cls = version.elementTypes.includes(type) ? exchangeTypeIri(type, ns, version) : ns + type.replace(/(.)Relationship$/, '$1');
+    const element = listedElementType(version, type);
+    const cls = version.elementTypes.includes(element) ? exchangeTypeIri(element, ns, version) : ns + listedRelationshipType(version, type);
     return known(cls) ? cls : undefined;
+  };
+  /** A type a profile is for, as {@link classOfType} reads it, counted where an export spells it as the format lists it. */
+  const assignableClassOf = (type: string): string | undefined => {
+    const cls = classOfType(type);
+    if (cls && listedElementType(version, type) !== type) report.notKept.elementTypeNames += 1;
+    else if (cls && listedRelationshipType(version, type) !== type) report.notKept.typeNames += 1;
+    return cls;
   };
   const assigned: AssignedConcept[] = [];
   for (const el of model.elements) {
@@ -1614,12 +1634,12 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   }
   for (const rel of model.relationships) {
     const type = classOfType(rel.type);
-    if (rel.profiles?.length && type) assigned.push({ concept: rel, type, cls: exchangeRelationshipTypeIri(rel, ns, known) });
+    if (rel.profiles?.length && type) assigned.push({ concept: rel, type, cls: exchangeRelationshipTypeIri(rel, ns, known, version) });
   }
   // A file that assigns profiles and defines none has each assignment counted.
   const defined = Boolean(model.propertyDefinitions?.length || model.profileDefinitions?.length || model.typeDefinitions?.length || assigned.length);
   const profiles = defined
-    ? writeExchangeProfiles(model, assigned, { store: deps.store, modelIri: deps.modelIri, classOfType, language: model.lang ?? 'en', version })
+    ? writeExchangeProfiles(model, assigned, { store: deps.store, modelIri: deps.modelIri, classOfType: assignableClassOf, language: model.lang ?? 'en', version })
     : NO_PROFILES_WRITTEN;
   report.profiles = profiles.report;
   report.notKept.undefinedTypes = profiles.undefinedTypes;
@@ -1647,7 +1667,8 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   ]);
 
   for (const el of model.elements) {
-    const typeIri = exchangeTypeIri(el.type, ns, version);
+    const type = listedElementType(version, el.type);
+    const typeIri = exchangeTypeIri(type, ns, version);
     if (!el.type || !known(typeIri)) {
       if (el.type) unrecognized.add(el.type);
       else passedBy('<element>');
@@ -1665,6 +1686,8 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     iriOf.set(el.id, iri);
     identifiedBy(iri, el.id);
     writeExtras(iri, el);
+    // Named as ArchiMate 2.1 named it: an export names it as 3.x lists it (AX-36).
+    if (type !== el.type) report.notKept.elementTypeNames += 1;
     report.elementCount += 1;
   }
 
@@ -1675,7 +1698,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     progressed = false;
     for (let i = 0; i < pending.length; ) {
       const rel = pending[i];
-      const typeIri = exchangeRelationshipTypeIri(rel, ns, known);
+      const typeIri = exchangeRelationshipTypeIri(rel, ns, known, version);
       if (!rel.type || !known(typeIri)) {
         if (rel.type) unrecognized.add(rel.type);
         else passedBy('<relationship>');
@@ -1707,8 +1730,8 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       identifiedBy(iri, rel.id);
       writeExtras(iri, rel);
       writeRelationshipAdditions(iri, rel);
-      // Named as ArchiMate 2.1's files name it: an export names it as 3.x lists it (AX-25).
-      if (/.Relationship$/.test(rel.type)) report.notKept.typeNames += 1;
+      // Named as ArchiMate 2.1's files name it: an export names it as 3.x lists it (AX-25, AX-36).
+      if (listedRelationshipType(version, rel.type) !== rel.type) report.notKept.typeNames += 1;
       report.relationshipCount += 1;
       pending.splice(i, 1);
       progressed = true;
@@ -1728,7 +1751,11 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   // identifier, or another's, is none: no view can refer to it.
   const definedViewpoints = new Map<string, string>();
   const typeKey = (type: string) => type.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const elementTypeOfKey = new Map(version.elementTypes.map((type) => [typeKey(type), type]));
+  const elementTypeOfKey = new Map([
+    ...version.elementTypes.map((type) => [typeKey(type), type] as const),
+    // ArchiMate 2.1's names, as a concept's type is read (AX-36).
+    ...Object.entries(version.olderTypes.elements).map(([older, type]) => [typeKey(older), type] as const),
+  ]);
   for (const defined of model.viewpoints ?? []) {
     const id = defined.id.trim();
     const iri = `${base}viewpoint/${safeId(id)}`;
@@ -1750,8 +1777,8 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       }
     }
     for (const type of defined.relationshipTypes) {
-      // As a relationship's own type is read: `ServingRelationship` is `Serving`.
-      const listed = type.replace(/(.)Relationship$/, '$1');
+      // As a relationship's own type is read: `ServingRelationship` and `UsedBy` are `Serving`.
+      const listed = listedRelationshipType(version, type);
       const cls = ns + listed;
       if (!known(cls)) passedBy('<allowedRelationshipType type="…">');
       else {

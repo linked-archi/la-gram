@@ -286,6 +286,75 @@ describe('what 3.1 has beyond the 3.0 format: an influence’s strength and a li
   });
 });
 
+describe('a file that names types as ArchiMate 2.1 did (AX-36)', () => {
+  const NS = 'https://example.org/la/model/hosting/';
+  const FILE = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="hosting">
+  <name xml:lang="en">Hosting</name>
+  <elements>
+    <element identifier="id-host" xsi:type="InfrastructureService"><name xml:lang="en">Hosting</name></element>
+    <element identifier="id-run" xsi:type="InfrastructureFunction"><name xml:lang="en">Running</name></element>
+    <element identifier="id-lan" xsi:type="Network"><name xml:lang="en">LAN</name></element>
+    <element identifier="id-vpn" xsi:type="CommunicationPath"><name xml:lang="en">VPN</name></element>
+    <element identifier="id-j" xsi:type="Junction"/>
+    <element identifier="id-shop" xsi:type="ApplicationComponent"><name xml:lang="en">Shop</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-r-j" source="id-host" target="id-j" xsi:type="UsedBy"/>
+    <relationship identifier="id-r-shop" source="id-j" target="id-shop" xsi:type="UsedByRelationship"/>
+    <relationship identifier="id-r-run" source="id-run" target="id-host" xsi:type="Realisation"/>
+    <relationship identifier="id-r-vpn" source="id-vpn" target="id-lan" xsi:type="Specialisation"/>
+  </relationships>
+  <views>
+    <diagrams>
+      <view identifier="id-v" xsi:type="Diagram">
+        <name xml:lang="en">Hosting</name>
+        <node identifier="n-host" elementRef="id-host" xsi:type="Element" x="40" y="40" w="120" h="55"/>
+        <node identifier="n-j" elementRef="id-j" xsi:type="Element" x="240" y="60" w="15" h="15"/>
+        <node identifier="n-shop" elementRef="id-shop" xsi:type="Element" x="340" y="40" w="120" h="55"/>
+        <connection identifier="c-j" relationshipRef="id-r-j" xsi:type="Relationship" source="n-host" target="n-j"/>
+        <connection identifier="c-shop" relationshipRef="id-r-shop" xsi:type="Relationship" source="n-j" target="n-shop"/>
+      </view>
+    </diagrams>
+  </views>
+</model>
+`;
+
+  it('writes each as 3.x lists it, the file’s content else the same, and reads the export back as the same triples', async () => {
+    const { first, second, exported } = readBack(FILE, NS);
+    expect(second).toEqual(first);
+    // What differs is the spelling of each type, which the import counts (AX-25): 2.1's in the file, 3.x's in the export.
+    const element = (id: string, type: string) => `model > elements > element#${id} xsi:type="${type}"`;
+    const relationship = (id: string, source: string, target: string, type: string) =>
+      `model > relationships > relationship#${id} source="${source}" target="${target}" xsi:type="${type}"`;
+    expect(contentDifference(FILE, exported)).toEqual({
+      onlyInFile: [
+        element('id-host', 'InfrastructureService'),
+        element('id-j', 'Junction'),
+        element('id-lan', 'Network'),
+        element('id-run', 'InfrastructureFunction'),
+        element('id-vpn', 'CommunicationPath'),
+        relationship('id-r-j', 'id-host', 'id-j', 'UsedBy'),
+        relationship('id-r-run', 'id-run', 'id-host', 'Realisation'),
+        relationship('id-r-shop', 'id-j', 'id-shop', 'UsedByRelationship'),
+        relationship('id-r-vpn', 'id-vpn', 'id-lan', 'Specialisation'),
+      ],
+      onlyInExport: [
+        element('id-host', 'TechnologyService'),
+        element('id-j', 'AndJunction'),
+        element('id-lan', 'CommunicationNetwork'),
+        element('id-run', 'TechnologyFunction'),
+        element('id-vpn', 'Path'),
+        relationship('id-r-j', 'id-host', 'id-j', 'Serving'),
+        relationship('id-r-run', 'id-run', 'id-host', 'Realization'),
+        relationship('id-r-shop', 'id-j', 'id-shop', 'Serving'),
+        relationship('id-r-vpn', 'id-vpn', 'id-lan', 'Specialization'),
+      ],
+    });
+    expect(await schemaErrors(exported)).toEqual([]);
+  });
+});
+
 describe('a model exported and imported', () => {
   const ns = 'https://example.org/la/model/made/';
   const model = `${ns}model`;

@@ -25,6 +25,7 @@ import {
   parseArchiMateExchange,
   type ExchangeFolder,
 } from '../archimate-importer.js';
+import { ARCHIMATE3_EXCHANGE, ARCHIMATE4_EXCHANGE, ARCHIMATE4_NS, listedElementType, listedRelationshipType } from '../exchange-versions.js';
 import { DataFactory, Parser } from 'n3';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -1342,6 +1343,82 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     expect(notKeptMessage({ ...ALL_KEPT, typeNames: 2, viewpointNames: 1 })).toBe(
       'Not kept: the spelling of 1 viewpoint name and 2 relationship types (written as the format lists them).',
     );
+  });
+
+  it('reads the types ArchiMate 2.1 names otherwise as the converter reads them, and counts their spelling (AX-36)', () => {
+    // As 3.x lists them; a relationship's after its suffix is dropped. The draft's types are ArchiMate 4's alone.
+    expect(['Junction', 'InfrastructureService', 'Network', 'CommunicationPath', 'Node', 'constructor'].map((type) => listedElementType(ARCHIMATE3_EXCHANGE, type))).toEqual([
+      'AndJunction',
+      'TechnologyService',
+      'CommunicationNetwork',
+      'Path',
+      'Node',
+      'constructor',
+    ]);
+    expect(['UsedByRelationship', 'UsedBy', 'Realisation', 'SpecialisationRelationship', 'ServingRelationship'].map((type) => listedRelationshipType(ARCHIMATE3_EXCHANGE, type))).toEqual([
+      'Serving',
+      'Serving',
+      'Realization',
+      'Specialization',
+      'Serving',
+    ]);
+    expect([listedElementType(ARCHIMATE4_EXCHANGE, 'Network'), listedRelationshipType(ARCHIMATE4_EXCHANGE, 'UsedBy')]).toEqual(['Network', 'UsedBy']);
+    const rel = { id: 'r', type: 'UsedByRelationship', source: 'a', target: 'b', properties: [] };
+    expect([exchangeRelationshipTypeIri(rel), exchangeRelationshipTypeIri(rel, ARCHIMATE4_NS, () => true, ARCHIMATE4_EXCHANGE)]).toEqual([
+      AM3 + 'Serving',
+      ARCHIMATE4_NS + 'UsedBy',
+    ]);
+
+    const report = imported(`<elements>
+        <element identifier="host" xsi:type="InfrastructureService"><name>Hosting</name></element>
+        <element identifier="run" xsi:type="InfrastructureFunction"><name>Running</name></element>
+        <element identifier="api" xsi:type="InfrastructureInterface"><name>Gateway</name></element>
+        <element identifier="lan" xsi:type="Network"><name>LAN</name></element>
+        <element identifier="wan" xsi:type="Network"><name>WAN</name></element>
+        <element identifier="vpn" xsi:type="CommunicationPath"><name>VPN</name></element>
+        <element identifier="j" xsi:type="Junction"/>
+        <element identifier="shop" xsi:type="ApplicationComponent"><name>Shop</name></element>
+      </elements>
+      <relationships>
+        <relationship identifier="r-to-j" source="host" target="j" xsi:type="UsedByRelationship"/>
+        <relationship identifier="r-to-shop" source="j" target="shop" xsi:type="UsedBy"/>
+        <relationship identifier="r-realizes" source="run" target="host" xsi:type="Realisation"/>
+        <relationship identifier="r-kind" source="wan" target="lan" xsi:type="SpecialisationRelationship"/>
+        <relationship identifier="r-assigned" source="api" target="host" xsi:type="Assignment"/>
+      </relationships>
+      <profileDefinitions>
+        <profileDefinition identifier="pr-hosted"><name>Hosted</name><assignableType>InfrastructureService</assignableType><assignableType>UsedBy</assignableType></profileDefinition>
+      </profileDefinitions>
+      <views><viewpoints><viewpoint identifier="vp-hosting"><name>Hosting</name>
+        <allowedElementType type="INFRASTRUCTURE_SERVICE"/><allowedElementType type="Junction"/><allowedRelationshipType type="UsedBy"/>
+      </viewpoint></viewpoints></views>`);
+    const typeOf = (kind: string, id: string) => said(`${ns}${kind}/${id}`, RDF + 'type').map((t) => t.replace(AM3, ''));
+    expect(['host', 'run', 'api', 'lan', 'wan', 'vpn', 'j', 'shop'].flatMap((id) => typeOf('element', id))).toEqual([
+      'TechnologyService',
+      'TechnologyFunction',
+      'TechnologyInterface',
+      'CommunicationNetwork',
+      'CommunicationNetwork',
+      'Path',
+      'Junction_And',
+      'ApplicationComponent',
+    ]);
+    expect(['r-to-j', 'r-to-shop', 'r-realizes', 'r-kind', 'r-assigned'].flatMap((id) => typeOf('relationship', id))).toEqual([
+      'Serving',
+      'Serving',
+      'Realization',
+      'Specialization',
+      'Assignment',
+    ]);
+    expect(said(`${ns}viewpoint/vp-hosting`, ARCH + 'includesConcept')).toEqual([AM3 + 'Junction_And', AM3 + 'Serving', AM3 + 'TechnologyService']);
+    // Each concept and each type a profile is for, spelt as 2.1 spelt it: 7 elements and the profile's element type, 4
+    // relationships and its relationship type. Nothing is skipped as a type the ontology lacks.
+    expect(report.unrecognizedTypes).toEqual([]);
+    expect(report.notKept).toEqual({ ...ALL_KEPT, elementTypeNames: 8, typeNames: 5, allowedTypeNames: 3 });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept: the spelling of 8 element types, 5 relationship types and 3 types a viewpoint allows (written as the format lists them).',
+    );
+    expect(notKeptMessage({ ...ALL_KEPT, elementTypeNames: 1 })).toBe('Not kept: the spelling of 1 element type (written as the format lists it).');
   });
 
   it('counts a label beside a name and a text beyond the first in one language, which nothing reads; a text that says nothing is none', () => {
