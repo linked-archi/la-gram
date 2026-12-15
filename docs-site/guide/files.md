@@ -163,7 +163,9 @@ says *The ArchiMate 4 exchange format is a draft, read and written as a test fea
 It says what it imported (*Imported … elements, … relationships, … views, … folders.*, the folders when the
 file has them), and names the types it skipped (*Skipped unknown types: …*): types the ArchiMate 3.2
 ontology does not define are reported, not invented. What the model does not keep of the file it says too
-([what is not kept](#not-kept)).
+([what is not kept](#not-kept)). These messages stay in the bottom right corner until you close each with its ×;
+several stack, the newest last. So does why a file could not be imported: *Not an ArchiMate exchange file (root
+element &lt;notes&gt;)*.
 
 A file's profiles are imported as [types the model keeps itself](metamodels.md#model-own-types), from a 3.x file
 as from one in the draft ArchiMate 4 exchange format, and counted: *Imported 45 elements, 19 relationships, 2
@@ -187,22 +189,91 @@ amount with its currency, so that an export writes it as the file has it.
 ### What is not kept {#not-kept}
 
 A model keeps what its file holds, so that the model [exported](#export-archimate-exchange) at once
-[holds it again](#imported-and-exported). What it does not keep, the import counts and says in one message, after
-what it imported. For example, a file whose view names the viewpoint *Application Co-operation*, and gives a line
-an end 10 units off its element, imports with *Not kept: the spelling of 1 viewpoint name (written as the format
-lists it); 1 line end given off what the line joins (kept as a bend).*
+[holds it again](#imported-and-exported). What it does not keep, the import says in one message, after what it
+imported: each part what of the file it is and, in brackets, what the model made of it, or why. A file whose
+folder lists an element twice imports with *Not kept: 1 element, relationship or view listed twice in a folder
+(listed once).* Several parts are listed, each on a line of its own, in the order of the tables below. A
+file whose view names the viewpoint *Application Co-operation*, and gives a line an end 10 units off its element,
+imports with:
+
+```text
+Not kept:
+• the spelling of 1 viewpoint name (written as the format lists it)
+• 1 line end given off what the line joins (kept as a bend)
+```
+
+**Not imported.** What the model has nothing of comes first. An element or a relationship of a type ArchiMate 3.2
+does not define is not imported either, and is named in *Skipped unknown types: …*
+
+| The message says | Of the file | The model keeps |
+|---|---|---|
+| *1 element that says no type (not imported)*, and the same of a relationship | an `<element>` or a `<relationship>` with no `xsi:type` | nothing |
+| *1 relationship to or from what was not imported (not imported)* | a relationship whose source or target was not imported | nothing |
+| *1 view in ArchiMate 2.1’s form, outside the file’s diagrams (not imported)* | a `<view>` straight in `<views>`, as a file in ArchiMate 2.1's form has it: the import reads the views in `<diagrams>` | nothing |
+| *the file’s catalogs and matrices, views that are not diagrams (not imported)* | `<catalogs>` and `<matrices>` in `<views>` | nothing |
+| *2 placements in a view of what was not imported* | a `<node>` that places an element not imported | nothing |
+| *1 line in a view of or to what was not imported* | a `<connection>` of a relationship not imported, or to a node not drawn | nothing |
+| *1 reference to a view the file does not have* | a note's `viewRef` that names no view of the file | the note |
+| *1 reference to a view on a shape that is no note (only a note opens a view)* | a `viewRef` on an element's placement or on a group | the shape |
+
+**Folders** ([folders](#folders)):
+
+| The message says | Of the file | The model keeps |
+|---|---|---|
+| *2 folders named as another beside them (kept as one with the first of their name)* | a folder with the name of another in the same folder | one folder, holding what both hold |
+| *1 element, relationship or view listed outside any folder (imported, in no folder: an export lists what a folder holds)* | an `<item identifierRef="…">` straight in `<organizations>` | what it names, in no folder |
+| *1 element, relationship or view listed twice in a folder (listed once)* | a folder's second item that names the same | it, listed once |
+| *3 folder entries for what was not imported* | an `<item identifierRef="…">` that names what was not imported | nothing |
+| *the identifiers of 2 folder entries (only a folder keeps one)* | `<item identifier="…" identifierRef="…">`: the identifier of an item that names an element, a relationship or a view | the item, without it |
+| *the documentation of 1 folder (no place for it)* | a folder's `<documentation>` | the folder |
+
+**Properties and texts:**
 
 | The message says | Of the file | The model keeps |
 |---|---|---|
 | *2 values that a property says twice (each is kept once)* | a `<value>` that says what another `<value>` of its property says: the same text in the same language | one of them |
 | *1 property that says what another of its concept says (the two are kept as one)* | a second `<property>` of the same definition and name whose last value is the first's, on one element, relationship or view, or on the model | one property, with the values of both |
+| *3 properties named by ArchiMate 2.1’s property definitions, which la-gram does not read (kept without a name)* | `<property identifierref="…">`, which names a definition in `<propertydefs>`, as a file in ArchiMate 2.1's form has it | each property's values, without a name |
+| *the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one)* | `<propertydefs>` that no property names | nothing |
 | *3 labels where a group, a note or a line has several (its first is kept)* | their `<label>`s beyond the first | the first |
 | *1 label on an element’s placement or a relationship’s line (drawn with its own name)* | a `<label>` of a node that places an element, or of a connection that draws a relationship | none: both are drawn with the name of what they show |
+| *1 label of an element or a relationship beside its name (the name is kept)* | a `<label>` of an `<element>` or a `<relationship>` that has a `<name>` | the name; one with no `<name>` is named by its labels |
+| *2 names beyond the first in one language (the first is kept)*, and the same of documentation and labels | a second `<name>`, `<documentation>` or `<label>` in one language | the first |
+| *the documentation of 1 shape in a view (no place for it)*, and the same of a line | a `<node>`'s or a `<connection>`'s `<documentation>` | the shape, the line |
 | *the language of 2 values of a profile’s text attribute (kept as text in no language)* | the `xml:lang` of a value of a profile's property that takes text | the text |
 | *the fields of 1 value of no structure the file defines (kept as one text)* | a value written as `<field>`s that is neither an amount with its unit nor of a structure the file defines | its fields as one text: `steel, 54` |
-| *the unit of 1 value* | a value's `unit` | the value |
+| *the unit of 1 value (the value is kept)* | a value's `unit` | the value |
 | *the type of 1 property definition, which the file does not define (read as text)* | a `type` that is neither one of the format's nor a type the file defines | the definition, as text |
-| *1 reference to a stereotype* | a `stereotypeRef` | nothing |
+| *1 reference to a stereotype (the format defines none to refer to)* | a `stereotypeRef` | nothing |
+| *2 multiplicities of a relationship in an ArchiMate 3.x file (ArchiMate 3.2 has none)* | a relationship's `sourceMultiplicity` and `targetMultiplicity`, which the draft ArchiMate 4 exchange format adds, in a 3.x file | nothing |
+
+**Viewpoints** ([a model's own viewpoints](#own-viewpoints)):
+
+| The message says | Of the file | The model keeps |
+|---|---|---|
+| *1 viewpoint the file defines with no identifier of its own (no view can refer to it)* | a `<viewpoint>` with no `identifier`, or with another's | nothing |
+| *2 types a viewpoint allows that the metamodel does not have* | an `<allowedElementType>` or `<allowedRelationshipType>` whose `type` ArchiMate 3.2 does not have | the viewpoint, without them |
+| *1 purpose of a viewpoint that the format does not list* | a word of `<viewpointPurpose>` other than *Designing*, *Deciding* and *Informing* | the viewpoint's other purposes |
+| *what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: 2 concerns with their stakeholders, 1 description of content, 1 modelling note, the properties of 1 viewpoint* | `<concern>`, `<viewpointContent>`, `<modelingNote>` and `<properties>` in a `<viewpoint>` | the viewpoint, without them |
+| *the reference of 1 view to a viewpoint the file does not define* | `<view viewpointRef="…">` that names no viewpoint of the file | the view, with the viewpoint it names, if any |
+| *1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)* | `<view viewpoint="…">`, a name that is neither a viewpoint of ArchiMate 3.2 nor one the format lists | the view, with no viewpoint |
+| *1 viewpoint name beside a reference to a viewpoint (a view conforms to the one it refers to)* | a view's `viewpoint` beside its `viewpointRef` | the view, conforming to the viewpoint it refers to |
+
+**The model and its metadata:**
+
+| The message says | Of the file | The model keeps |
+|---|---|---|
+| *the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one)* | `<model xmlns="…">` in a namespace that is not the format's, as a file in ArchiMate 2.1's form is | the model, read as a 3.x file's |
+| *the model’s metadata, which holds none of Dublin Core’s elements (only those are kept)* | `<metadata>` with none of Dublin Core's elements, such as one that names a schema and holds nothing else | nothing |
+| *the grouping of the model’s metadata by schema (its Dublin Core elements are kept)* | a `<schemaInfo>` around the metadata of one schema | the Dublin Core elements in it: an export writes them straight in `<metadata>` |
+| *the name of the metadata’s schema (an export writes Dublin Core)*, and the same of its version | a `<schema>` other than *Dublin Core*, a `<schemaversion>` other than *1.1* | nothing |
+| *1 Dublin Core element of the metadata said twice (kept once)* | two `<dc:creator>`s with the same text | one of them |
+| *1 element of the metadata that is not Dublin Core’s: reviewed (only Dublin Core’s are kept)* | an element of another vocabulary in `<metadata>`, named | nothing |
+
+**Read otherwise.** What the model holds as the format would say it, and an export writes so:
+
+| The message says | Of the file | The model keeps |
+|---|---|---|
 | *the spelling of 1 viewpoint name and 2 relationship types (written as the format lists them)* | `viewpoint="Application Co-operation"`, `xsi:type="ServingRelationship"` | the viewpoint and the type: an export writes `Application Cooperation` and `Serving` |
 | *the spelling of 4 element types and 3 relationship types (written as the format lists them)* | a type named as ArchiMate 2.1 named it, `xsi:type="InfrastructureService"`, `xsi:type="UsedBy"`, on a concept or in a profile's `<assignableType>` | the type: an export writes `TechnologyService` and `Serving` |
 | *the spelling of 3 types a viewpoint allows (written as the format lists them)* | `<allowedElementType type="BUSINESS_ACTOR"/>`, `<allowedRelationshipType type="ServingRelationship"/>`, `<allowedRelationshipType type="UsedBy"/>` in a viewpoint the file defines | the types: an export writes `BusinessActor` and `Serving` |
@@ -212,33 +283,12 @@ lists it); 1 line end given off what the line joins (kept as a bend).*
 | *the place of 1 view that has something left of or above the origin (an export moves it whole)* | an `x` or a `y` below zero | the places as given: an export moves the view right and down |
 | *1 note that holds other nodes (read as a group)* | a `Label` node with nodes in it, which the format's schemas do not allow | a group holding them: an export writes a `Container` |
 | *3 numbers of a place or a size that are not whole (written rounded)* | `y="86.5"`, a font's `size="9.5"` | a place as given, a font's size rounded: an export writes whole numbers |
-| *what the import does not read: &lt;metadata&gt;, 3 × &lt;concern&gt;* | each element and attribute it reads nothing of, by name: the first eight, then *and 2 others* | nothing |
+| *1 line width of 0 or not a whole number (drawn at the usual width)* | `<style lineWidth="0">`, `lineWidth="1.5"`: a look's is a whole number, 1 or more | the look, with no line width |
 
-The last part names an element as `<metadata>`, with all it holds, and an attribute with the element it is on, as
-`<model version="…">`:
-
-| Name | What it is |
-|---|---|
-| `<metadata>` | metadata with none of Dublin Core's elements, such as one that names a schema and holds nothing else |
-| `<schemaInfo>` | a wrapper around the metadata of one schema: the Dublin Core elements in it are kept, and an export writes them straight in `<metadata>` |
-| `<schema>`, `<schemaversion>` | the name and the version of the metadata's schema, where they are not *Dublin Core* and *1.1*, which an export writes |
-| `<creator>`, or another element of the metadata | a Dublin Core element said twice with the same text, and an element of another vocabulary |
-| `<model xmlns="…">` | a namespace that is not the format's: the file is read as a 3.x file — an ArchiMate 2.1 file is — and exported as one |
-| `<item identifier="…">` | the identifier of an item that names an element, a relationship or a view: a folder keeps its own, such an item has no place for one |
-| `<item>` | an item with no label that names nothing, and a second folder of one name ([folders](#folders)) |
-| `<item identifierRef="…">` | an item in no folder, one a folder lists twice, and one naming what was not imported |
-| `<concern>`, `<viewpointContent>`, `<modelingNote>`, and `<properties>` in a `<viewpoint>` | what a viewpoint the file defines says beyond its names, its documentation, what it is for and the types it allows |
-| `<viewpoint>` | a viewpoint the file defines with no identifier, or with another's: no view can refer to it |
-| `<allowedElementType type="…">`, `<allowedRelationshipType type="…">`, `<viewpointPurpose>` | a type the ontology does not have, and a purpose the format does not list |
-| `<view viewpointRef="…">` | a reference to a viewpoint the file does not define |
-| `<view viewpoint="…">` | a name that is neither a viewpoint of ArchiMate 3.2 nor one the format lists, and a name beside a reference: a view conforms to the viewpoint it refers to |
-| `<catalogs>`, `<matrices>` | views that are not diagrams |
-| `<name>`, `<documentation>`, `<label>` | a second text in one language; an element's or a relationship's label beside its name; the documentation of a placement or a folder |
-| `<element>`, `<relationship>` | one that says no type, and a relationship to or from what was not imported |
-| `<node>`, `<connection>` | a placement of what was not imported, and a line of it or to it |
-| `<viewRef>` | a reference to a view the file does not have, or on an element's placement |
-| `<style lineWidth="…">` | a line width of 0, or one that is not a whole number: a look's is 1 or more |
-| `<relationship sourceMultiplicity="…">`, `<relationship targetMultiplicity="…">` | how many there are at a relationship's ends, which the draft ArchiMate 4 exchange format adds, in a 3.x file: ArchiMate 3.2 has no place for them |
+**What la-gram has no place for** comes last: each element and attribute it reads nothing of, by its name and
+where it is, the first eight, then *and 2 others*. The model keeps nothing of them. A file with an `<extensions>`
+element in its model, and a `strength` attribute on two relationships, imports with *Not kept: what la-gram has no
+place for: &lt;extensions&gt; in the model, the attribute strength on 2 relationships.*
 
 A namespace's declaration and the place of a schema (`xsi:schemaLocation`) are not counted: they say nothing of
 the model. Nor is a text that says nothing, `<name xml:lang="en"/>`, as a file writes what has no name.
@@ -253,10 +303,10 @@ file has no view: its 2 elements are laid out on one made for the model, which a
 ### Folders {#folders}
 
 Each folder of the file is a folder of the model, in the folder it is in, with a name for each of its labels in
-that label's language (the first in each language). The first label names the folder's path; the model tree shows
-a folder's English name where it has one, else its name in no language, else another, and renaming a folder there
-leaves it that one name. The model tree shows the folders under *Views*, *Elements* and *Relationships*, by what
-each holds. They are written as `archimate2linkedarchi` writes them, so the same file
+that label's language (the first in each language). The first label that says something names the folder's path;
+the model tree shows a folder's English name where it has one, else its name in no language, else another, and
+renaming a folder there leaves it that one name. The model tree shows the folders under *Views*, *Elements* and
+*Relationships*, by what each holds. They are written as `archimate2linkedarchi` writes them, so the same file
 imported and converted holds the same folders, under the same names:
 
 | In the exchange file | In la-gram |
@@ -266,12 +316,17 @@ imported and converted holds the same folders, under the same names:
 | an element listed in two folders | in both |
 | two folders of one name side by side | one folder, holding what both hold, with the first identifier either gives |
 | a folder's own identifier (`<item identifier="…">`) | kept, beside the path that names the folder |
-| an item with no label | no folder: what is inside it is in none |
+| a folder whose labels say nothing, `<label xml:lang="en"></label>`, or that has none | a folder with no name, holding what it holds: `folder/untitled`, the second beside it `folder/untitled-2`, and one in *Business* `folder/business--untitled` |
 | an element of a type the ontology does not define | not imported, so in no folder |
 
 For example, an Archi model exported with its folders imports with *Business*, *Application*, *Relations*
 and *Views*, each holding what it held in Archi. A label written only in another script, such as Cyrillic,
 adds nothing to the folder's IRI, so two such folders side by side are one folder.
+
+Some tools write their folders with no name: every label empty, or no label at all. Such a folder is imported
+with what it holds and no name, and its path is its place among the folders with no name beside it. The model
+tree shows it as *Untitled*, the second beside it as *Untitled 2*; rename it there to give it a name. An export
+writes it with no label, as the file had it, so that the file imported again has the same folders.
 
 1. Choose *File › Import ArchiMate exchange…* and pick a file exported with its folders.
 2. In the model tree, click *Folders*: the file's folders are in *Elements*, *Relationships* and *Views*.
@@ -304,7 +359,10 @@ the toolbar's viewpoint list.
 
 An exchange file gives a line's bends, and seldom where it meets its elements: the tool that wrote the file works
 that out when it draws. Where the file gives an end — a connection's `<sourceAttachment>` or `<targetAttachment>` —
-the line ends there. Otherwise the import places each end by where the line's next point is, and keeps it with the
+the line ends there. An end the file gives inside its element is the point the line is aimed at: the line is drawn
+from where it meets the element's outline. `<sourceAttachment x="360" y="37"/>`, the centre of an element 120 × 55
+at 300, 10, has the line leave that element's side; the model keeps the point as the file gives it, and an export
+writes it back. Otherwise the import places each end by where the line's next point is, and keeps it with the
 line:
 
 | Where the line's next point is | Where the line meets the element |
@@ -376,7 +434,7 @@ The file holds everything the import reads, so the import reads it back as the s
 | names and definitions | a `<name>` and a `<documentation>` for each language; an element or a view with no name is written with an empty one, `<name></name>`, as the format asks every element but a junction, and every view, for a name |
 | custom properties | `<property>`s, each naming a property definition: one for each property identifier, or for each name where a property has none. Each holds a `<value>` for every value it was imported with, a value in its language (`xml:lang`) where the model says it in one; an amount in a currency is written in a `unit` and a `value` field, and a definition made for it is a `currency` |
 | the property definitions and the lists of values the model keeps | `<propertyDefinition>`s, whether a property names one or not, each with its type and default value, and `<typeDefinition>`s |
-| the model's folders | `<organizations>`, nested, each with a `<label>` for each of its names, in that name's language (one a language, the one its path is named by first), and the `identifier` it keeps, listing its folders, then what it holds in its order |
+| the model's folders | `<organizations>`, nested, each with a `<label>` for each of its names, in that name's language (one a language, the one its path is named by first), and the `identifier` it keeps, listing its folders, then what it holds in its order. A folder with no name has no label; at the top, where folders have no order, it comes after those with a name, in its order among those without |
 | diagram views, their viewpoints | `<view>`s, with the viewpoint's name in the format (*Application Cooperation*), or a reference to a viewpoint the model defines (`viewpointRef`) |
 | the model's own viewpoints | `<viewpoints>`, before the diagrams: each a `<viewpoint>` under the identifier it keeps, else the last part of its IRI, with its names, its documentation, its `<viewpointPurpose>` and an `<allowedElementType>` or `<allowedRelationshipType>` for each type it allows. One that has a name the format lists and says nothing else is written as that name on its views ([a model's own viewpoints](#own-viewpoints)) |
 | placements, groups, notes, view references | `<node>`s, nested as drawn, those that overlap in drawing order, in whole units |
@@ -408,8 +466,9 @@ a catalog or a matrix is written as a note with its text. A diagram drawn left o
 right and down, whole: the format's coordinates are not negative.
 
 While a large model is written, a spinner says so (*Exporting Shop…*). It says what it exported, *Exported 120
-elements, 340 relationships and 12 views to shop.xml.*, and, when something was left out, what, such as *Left
-out: 3 elements of types the exchange format does not have.*
+elements, 340 relationships and 12 views to shop.xml.*, and the message goes by itself. When something was left
+out, it says what, such as *Left out: 3 elements of types the exchange format does not have.*, each part on a line
+of its own where there are several, and the message stays in the bottom right corner until you close it with its ×.
 
 ### A file imported and exported {#imported-and-exported}
 

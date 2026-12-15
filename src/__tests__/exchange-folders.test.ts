@@ -2,7 +2,8 @@
 /**
  * An ArchiMate exchange file's folders, imported by *File › Import ArchiMate exchange…* and converted by
  * archimate2linkedarchi: the same folders either way (AX-9–AX-11). `archimate-folders.trig` is the converter's output
- * for `archimate-folders.xml` (`--base https://example.org/la/ --model-id folders`), by the converters' release 1.4.0.
+ * for `archimate-folders.xml` (`--base https://example.org/la/ --model-id folders`), by the converters' 1.5.0 in the
+ * making (after commit acb8f92), which keeps a folder with no name (AX-37).
  */
 
 import { describe, it, expect } from 'vitest';
@@ -11,14 +12,17 @@ import { join } from 'node:path';
 import { createApp } from '../app.js';
 import { readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { buildModelTree, type TreeNode } from '../ui/panels/model-explorer.js';
+import { withUntitledFolders } from '../import-export/untitled-folders.js';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', 'converters', name), 'utf8');
 
 /** Labels, nested: a row with children as `[label, children]`. */
 const outline = (nodes: TreeNode[]): unknown[] => nodes.map((n) => (n.children.length > 0 ? [n.label, outline(n.children)] : n.label));
 
+/** The tree as la-gram shows it: a folder with no name as *Untitled* (AX-37). */
 const tree = (app: Awaited<ReturnType<typeof createApp>>) => {
-  const contents = readModelContents(app.components.store, app.components.viewManager.getViews());
+  const { store } = app.components;
+  const contents = withUntitledFolders(store, readModelContents(store, app.components.viewManager.getViews()));
   return outline(buildModelTree(contents, undefined, new Set(), 'folders')[0]!.children);
 };
 
@@ -26,12 +30,12 @@ describe('an exchange file imported, and the same file converted', () => {
   it('shows the same folders in the model tree (AX-11)', async () => {
     const imported = await createApp();
     const report = await imported.importArchiMate(fixture('archimate-folders.xml'), 'archimate-folders.xml');
-    expect(report.folderCount).toBe(14);
+    expect(report.folderCount).toBe(16);
     const converted = await createApp();
     await converted.openModel(fixture('archimate-folders.trig'), 'archimate-folders.trig');
 
     // Each folder under the group of what it holds, nested, by name; *Views* is the group itself. A concept two
-    // folders list is in both, as the file has it.
+    // folders list is in both, as the file has it. The folder with no name is *Untitled*.
     const folders = [
       ['Views', [['Detail views', ['Payments']], 'Overview']],
       [
@@ -42,6 +46,7 @@ describe('an exchange file imported, and the same file converted', () => {
           ['Motivation', ['Grow sales']],
           ['Other', [['Misc', ['Grow sales', 'Order']]]],
           ['Technology & Physical', ['Cluster']],
+          ['Untitled', [['Inside an unnamed item', ['Buyer']], 'Customer']],
         ],
       ],
       ['Relationships', [['Relations', [['Access', ['Payment Gateway → Order']], 'Checkout → Payment', 'Customer → Buyer', 'Payment → Customer']]]],

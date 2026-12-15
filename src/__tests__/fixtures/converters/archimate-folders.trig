@@ -171,8 +171,27 @@ schema:itemListElement <https://example.org/la/model/folders/folder/views--detai
 <https://example.org/la/model/folders/folder/views--detail-views/item/96be7b208363ae536c25> a schema:ListItem;
 schema:position "1"^^xsd:int;
 schema:item <https://example.org/la/model/folders/view/id-v2> .
-<https://example.org/la/model/folders/element/id-actor> dcterms:isPartOf <https://example.org/la/model/folders/folder/business--actors-roles> .
-<https://example.org/la/model/folders/element/id-role> dcterms:isPartOf <https://example.org/la/model/folders/folder/business--actors-roles> .
+<https://example.org/la/model/folders/folder/untitled> a arch:Folder;
+skos:notation "untitled";
+dcterms:isPartOf <https://example.org/la/model/folders/model>;
+schema:itemListElement <https://example.org/la/model/folders/folder/untitled/item/b77d8d11ebec8dec5371> .
+<https://example.org/la/model/folders/folder/untitled/item/b77d8d11ebec8dec5371> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/untitled--inside-an-unnamed-item> .
+<https://example.org/la/model/folders/folder/untitled> schema:itemListElement <https://example.org/la/model/folders/folder/untitled/item/b7ed76e2a1d87d73bd57> .
+<https://example.org/la/model/folders/folder/untitled/item/b7ed76e2a1d87d73bd57> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-actor> .
+<https://example.org/la/model/folders/folder/untitled--inside-an-unnamed-item> a arch:Folder;
+schema:name "Inside an unnamed item"@en;
+skos:notation "untitled--inside-an-unnamed-item";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/untitled>;
+schema:itemListElement <https://example.org/la/model/folders/folder/untitled--inside-an-unnamed-item/item/205f7e6136cada71acf6> .
+<https://example.org/la/model/folders/folder/untitled--inside-an-unnamed-item/item/205f7e6136cada71acf6> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-role> .
+<https://example.org/la/model/folders/element/id-actor> dcterms:isPartOf <https://example.org/la/model/folders/folder/untitled> .
+<https://example.org/la/model/folders/element/id-role> dcterms:isPartOf <https://example.org/la/model/folders/folder/untitled--inside-an-unnamed-item> .
 <https://example.org/la/model/folders/element/id-process> dcterms:isPartOf <https://example.org/la/model/folders/folder/business--processes--checkout-2026> .
 <https://example.org/la/model/folders/element/id-service> dcterms:isPartOf <https://example.org/la/model/folders/folder/business> .
 <https://example.org/la/model/folders/element/id-app> dcterms:isPartOf <https://example.org/la/model/folders/folder/application> .
@@ -191,30 +210,30 @@ schema:item <https://example.org/la/model/folders/view/id-v2> .
 <https://example.org/la/model/folders/graph/provenance> {<https://example.org/la/model/folders/model> dcterms:replaces <https://example.org/la/model/folders> .
 <https://example.org/la/model/folders> owl:sameAs <https://example.org/la/model/folders/model>;
 dcterms:isReplacedBy <https://example.org/la/model/folders/model> .
-<https://example.org/la/provenance/run/fdbaaac8> a prov:Activity;
-prov:startedAtTime "2026-12-15T05:56:29.611991+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-12-15T05:56:29.635744+01:00"^^xsd:dateTime;
-prov:wasAssociatedWith <https://example.org/la/provenance/agent/6eeb993d> .
-<https://example.org/la/model/folders/model> prov:generatedAtTime "2026-12-15T05:56:29.635744+01:00"^^xsd:dateTime .
-<https://example.org/la/provenance/agent/6eeb993d> a prov:SoftwareAgent,schema:SoftwareApplication;
+<https://example.org/la/provenance/run/eb3251a0> a prov:Activity;
+prov:startedAtTime "2026-12-15T19:48:51.226398+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/234f0436> .
+<https://example.org/la/model/folders/model> prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/234f0436> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
-schema:softwareVersion "1.4.0" .
+schema:softwareVersion "1.5.0-SNAPSHOT" .
 <https://example.org/la/provenance/source/archimate-folders-xml> a prov:Entity;
 schema:name "archimate-folders.xml" .
-<https://example.org/la/provenance/run/fdbaaac8> prov:used <https://example.org/la/provenance/source/archimate-folders-xml> .
-<https://example.org/la/model/folders/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/fdbaaac8>;
+<https://example.org/la/provenance/run/eb3251a0> prov:used <https://example.org/la/provenance/source/archimate-folders-xml> .
+<https://example.org/la/model/folders/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/fdbaaac8>;
-prov:generatedAtTime "2026-12-15T05:56:29.635744+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
+prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/fdbaaac8>;
-prov:generatedAtTime "2026-12-15T05:56:29.635744+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
+prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/fdbaaac8>;
-prov:generatedAtTime "2026-12-15T05:56:29.635744+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
+prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/folders/graph/semantic> {<https://example.org/la/model/folders/element/id-actor> a arch:Element,arch:ModelConcept;

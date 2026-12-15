@@ -23,6 +23,7 @@ import {
   importedMessage,
   notKeptMessage,
   parseArchiMateExchange,
+  untitledSegment,
   type ExchangeFolder,
 } from '../archimate-importer.js';
 import { ARCHIMATE3_EXCHANGE, ARCHIMATE4_EXCHANGE, ARCHIMATE4_NS, listedElementType, listedRelationshipType } from '../exchange-versions.js';
@@ -266,7 +267,7 @@ describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
   const outline = (folders: readonly ExchangeFolder[] = []): unknown[] =>
     folders.map((f) => [f.id, f.name, f.members, outline(f.folders)]);
 
-  it('reads each item with a label as a folder, nested, named by its first label, with what its items name in order', () => {
+  it('reads each item that names nothing as a folder, nested, named by its first label that says something, with what its items name in order', () => {
     expect(outline(parseArchiMateExchange(converterFixture('archimate-folders.xml')).folders)).toEqual([
       [
         'business',
@@ -285,7 +286,9 @@ describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
       ['other', 'Other', [], [['other--misc', 'Misc', ['id-data'], []], ['other--misc', 'Misc', ['id-goal'], []]]],
       ['relations', 'Relations', ['id-r1', 'id-r2', 'id-r3'], [['relations--access', 'Access', ['id-r4'], []]]],
       ['views', 'Views', ['id-v1'], [['views--detail-views', 'Detail views', ['id-v2'], []]]],
-      // The item with an empty label is no folder, nor is anything in it; the member at the top is in none.
+      // The item with an empty label is a folder with no name, with what is in it (AX-37); the member at the top is in
+      // none.
+      ['untitled', '', ['id-actor'], [['untitled--inside-an-unnamed-item', 'Inside an unnamed item', ['id-role'], []]]],
     ]);
   });
 
@@ -301,7 +304,46 @@ describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
     <item><item><label>Inside an item with no label</label><item identifierref="e1"/></item></item>
   </organization>
 </model>`;
-    expect(outline(parseArchiMateExchange(xml).folders)).toEqual([['business', 'Business', ['e1'], []]]);
+    expect(outline(parseArchiMateExchange(xml).folders)).toEqual([
+      ['business', 'Business', ['e1'], []],
+      ['untitled', '', [], [['untitled--inside-an-item-with-no-label', 'Inside an item with no label', ['e1'], []]]],
+    ]);
+  });
+
+  it('keeps a folder no label of which says anything, with no name, its path its place among those beside it (AX-37)', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="m">
+  <organizations>
+    <item>
+      <label xml:lang="en"></label>
+      <item identifierRef="e1"/>
+      <item><item identifierRef="e2"/></item>
+    </item>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item><label xml:lang="en"> </label><item identifierRef="e3"/></item>
+      <item><label xml:lang="en">Processes</label></item>
+      <item identifier="f-loose"><item identifierRef="e4"/></item>
+    </item>
+    <item><label xml:lang="en">  </label><label xml:lang="nl">Zaken</label><item identifierRef="e5"/></item>
+    <item/>
+  </organizations>
+</model>`;
+    const folders = parseArchiMateExchange(xml).folders;
+    expect(outline(folders)).toEqual([
+      // Every label empty, as some tools write their folders, or none at all, as others do inside a folder.
+      ['untitled', '', ['e1'], [['untitled--untitled', '', ['e2'], []]]],
+      // Counted among those beside it alone: the second in Business is Business's `untitled-2`.
+      ['business', 'Business', [], [['business--untitled', '', ['e3'], []], ['business--processes', 'Processes', [], []], ['business--untitled-2', '', ['e4'], []]]],
+      // Named by the first label that says something, in whatever language.
+      ['zaken', 'Zaken', ['e5'], []],
+      ['untitled-2', '', [], []],
+    ]);
+    // No name in any language, and the identifier of its item kept (AX-29).
+    const loose = folders![1]!.folders[2]!;
+    expect([loose.labels, loose.identifier]).toEqual([undefined, 'f-loose']);
+    expect(folders![2]!.labels).toEqual([{ value: 'Zaken', lang: 'nl' }]);
+    expect([untitledSegment(1), untitledSegment(2), untitledSegment(12)]).toEqual(['untitled', 'untitled-2', 'untitled-12']);
   });
 
   it('has no folders for a file without them', () => {
@@ -339,7 +381,7 @@ describe('applyExchangeModel and the file’s folders (AX-10)', () => {
   it('writes each folder with its name in its label’s language and its path as plain text, in the folder it is in or the model', () => {
     const { store, report } = importFolders();
     try {
-      expect(report.folderCount).toBe(14);
+      expect(report.folderCount).toBe(16);
       const folder = nn(`${FOLDERS_NS}folder/business--processes--checkout-2026`);
       const said = Object.fromEntries(
         store.getQuads(folder, null, null).filter((q) => q.predicate.value !== SCHEMA + 'itemListElement').map((q) => [q.predicate.value, q.object]),
@@ -394,6 +436,26 @@ describe('applyExchangeModel and the file’s folders (AX-10)', () => {
       expect(folderOf(store, 'view/id-v2')).toEqual(['folder/views--detail-views']);
       // The member at the top of the file's folders is in the folder that names it, not at the top.
       expect(folderOf(store, 'element/id-node')).toEqual(['folder/technology-physical']);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('writes a folder with no name as it writes any other, with no name, its path its notation and the end of its IRI (AX-37)', () => {
+    const { store } = importFolders();
+    try {
+      const said = store
+        .getQuads(nn(`${FOLDERS_NS}folder/untitled`), null, null)
+        .filter((q) => q.predicate.value !== SCHEMA + 'itemListElement')
+        .map((q) => `${q.predicate.value} ${q.object.value}`);
+      expect(said.sort()).toEqual(
+        [`${NAMESPACES.rdf}type ${NAMESPACES.arch}Folder`, `${NAMESPACES.skos}notation untitled`, `${IS_PART_OF} ${FOLDERS_NS}model`].sort(),
+      );
+      expect(entriesOf(store, 'folder/untitled')).toEqual(['1 folder/untitled--inside-an-unnamed-item', '2 element/id-actor']);
+      expect(folderOf(store, 'folder/untitled--inside-an-unnamed-item')).toEqual(['folder/untitled']);
+      // What it holds is in it, each in the last folder that names it.
+      expect(folderOf(store, 'element/id-actor')).toEqual(['folder/untitled']);
+      expect(folderOf(store, 'element/id-role')).toEqual(['folder/untitled--inside-an-unnamed-item']);
     } finally {
       store.dispose();
     }
@@ -469,8 +531,9 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
         .sort();
     };
     const converted = foldersIn(new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-folders.trig')) as unknown as Quad[]);
-    // 14 folders of 4 statements, one of them with a second name, 24 entries of 4, and 15 concepts and views in a folder.
-    expect(converted).toHaveLength(168);
+    // 15 folders of 4 statements, one of them with a second name, and one with no name of 3; 27 entries of 4; and 15
+    // concepts and views in a folder.
+    expect(converted).toHaveLength(187);
     // What la-gram leaves out: the element of a type the ontology lacks, which it does not import, and its entry.
     const proprietary = `${FOLDERS_NS}element/id-x`;
     const left = [`<${proprietary}>`, `<${folderEntryIri(`${FOLDERS_NS}folder/application`, proprietary)}>`];
@@ -647,8 +710,8 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       // What neither keeps, which la-gram says: the labels beyond a figure's and a line's first, and a name said a
       // second time in one language. Both keep the language of a property's value (AX-35).
       expect(notKeptMessage(report.notKept)).toBe(
-        'Not kept: 4 labels where a group, a note or a line has several (its first is kept); 1 note that holds other nodes (read as a group); ' +
-          'what the import does not read: 2 × <name>.',
+        'Not kept:\n• 4 labels where a group, a note or a line has several (its first is kept)\n' +
+          '• 2 names beyond the first in one language (the first is kept)\n• 1 note that holds other nodes (read as a group)',
       );
     } finally {
       imported.dispose();
@@ -1443,10 +1506,12 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       said(`${ns}relationship/r`, LABEL),
     ]).toEqual([['Buyer@en'], ['Seller@en-gb', 'Verkoper@nl'], ['Sells.@en'], ['Shop@en'], []]);
     // A group's label in no language and one in English are two labels: the second is counted as a further label.
-    expect(report.notKept).toEqual({ ...ALL_KEPT, labels: 1, unread: { '<label>': 1, '<name>': 2, '<documentation>': 1 } });
+    expect(report.notKept).toEqual({ ...ALL_KEPT, labels: 1, unread: { 'label-beside-name': 1, 'second-name': 2, 'second-documentation': 1 } });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: 1 label where a group, a note or a line has several (its first is kept); what the import does not read: ' +
-        '<documentation>, <label>, 2 × <name>.',
+      'Not kept:\n• 1 label where a group, a note or a line has several (its first is kept)\n' +
+        '• 1 label of an element or a relationship beside its name (the name is kept)\n' +
+        '• 2 names beyond the first in one language (the first is kept)\n' +
+        '• 1 documentation beyond the first in one language (the first is kept)',
     );
   });
 
@@ -1515,9 +1580,10 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     // The tag said twice, the fields of a load that is no amount of money, the weight's unit, the type nothing defines.
     expect(report.notKept).toEqual({ ...ALL_KEPT, values: 1, fieldValues: 1, units: 1, undefinedTypes: 1, stereotypeRefs: 1 });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: 1 value that a property says twice (it is kept once); the fields of 1 value of no structure the file defines (kept as ' +
-        'one text); the unit of 1 value; the type of 1 property definition, which the file does not define (read as text); 1 reference to a ' +
-        'stereotype.',
+      'Not kept:\n• 1 value that a property says twice (it is kept once)\n' +
+        '• the fields of 1 value of no structure the file defines (kept as one text)\n• the unit of 1 value (the value is kept)\n' +
+        '• the type of 1 property definition, which the file does not define (read as text)\n' +
+        '• 1 reference to a stereotype (the format defines none to refer to)',
     );
     expect(notKeptMessage({ ...ALL_KEPT, values: 2 })).toBe('Not kept: 2 values that a property says twice (each is kept once).');
     // The folder has a name for each of its labels, in its language, and its path is named by the first (AX-33).
@@ -1625,7 +1691,7 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     expect(said(element, `${ATTRIBUTE}pd-since`)).toEqual(['2026-01-31']);
   });
 
-  it('counts each element and each attribute nothing reads, by name, and the labels of an element’s placement and of a relationship’s line', () => {
+  it('counts what nothing reads, by why, else by name and where it is, and says each; and the labels of an element’s placement and of a relationship’s line', () => {
     const report = imported(`<metadata><schema>Dublin Core</schema><schemaversion>1.1</schemaversion></metadata>
       <elements>
         <element identifier="a" xsi:type="BusinessActor"><name>A</name></element>
@@ -1643,27 +1709,34 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
             <label xml:lang="en">assigned</label><label xml:lang="nl">toegewezen</label><documentation>Why.</documentation>
           </connection>
         </view></diagrams></views>`);
-    // An element once, with all it holds: the metadata, a viewpoint's concern, the folder item with no label. A 3.x
-    // file's multiplicity is read from the draft's files alone.
+    // An element once, with all it holds: the metadata, a viewpoint's concern. The folder with no name is kept, and is
+    // not counted (AX-37). A 3.x file's multiplicity is read from the draft's files alone.
     expect(report.notKept).toEqual({
       ...ALL_KEPT,
       conceptLabels: 3,
       unread: {
-        '<concern>': 1,
-        '<documentation>': 2,
-        '<item>': 1,
-        '<metadata>': 1,
+        '<concern> in <viewpoint>': 1,
+        '<documentation> in <connection>': 1,
+        '<documentation> in <node>': 1,
+        'metadata-without-dublin-core': 1,
         '<node conceptRef="…">': 1,
         '<node xpathPart="…">': 1,
         '<relationship sourceMultiplicity="…">': 1,
       },
     });
+    // Each said in words, with what came of it; what la-gram has no place for named last, with where it is.
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: 3 labels on an element’s placement or a relationship’s line (drawn with its own name); what the import does not read: ' +
-        '<concern>, 2 × <documentation>, <item>, <metadata>, <node conceptRef="…">, <node xpathPart="…">, <relationship sourceMultiplicity="…">.',
+      'Not kept:\n' +
+        '• 3 labels on an element’s placement or a relationship’s line (drawn with its own name)\n' +
+        '• the documentation of 1 shape in a view (no place for it)\n' +
+        '• the documentation of 1 line in a view (no place for it)\n' +
+        '• 1 multiplicity of a relationship in an ArchiMate 3.x file (ArchiMate 3.2 has none)\n' +
+        '• what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: 1 concern with its stakeholders\n' +
+        '• the model’s metadata, which holds none of Dublin Core’s elements (only those are kept)\n' +
+        '• what la-gram has no place for: the attribute conceptRef on a shape, the attribute xpathPart on a shape',
     );
     // What is read of them is kept: the placements, the relationship's line and the note.
-    expect([report.nodeCount, report.connectionCount, report.figureCount]).toEqual([2, 1, 1]);
+    expect([report.nodeCount, report.connectionCount, report.figureCount, report.folderCount]).toEqual([2, 1, 1, 1]);
     expect(said(`${ns}view/v#node-l`, LABEL)).toEqual(['Shown@en']);
   });
 
@@ -1734,15 +1807,27 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       viewpointNames: 1,
       allowedTypeNames: 2,
       unread: {
-        '<viewpoint>': 1,
-        '<allowedElementType type="…">': 1,
-        '<view viewpointRef="…">': 1,
-        '<view viewpoint="…">': 2,
-        '<concern>': 1,
-        '<viewpointContent>': 1,
-        '<modelingNote>': 1,
+        'viewpoint-without-identifier': 1,
+        'viewpoint-type-unknown': 1,
+        'view-viewpoint-reference': 1,
+        'view-viewpoint-name': 1,
+        'view-viewpoint-name-beside-reference': 1,
+        '<concern> in <viewpoint>': 1,
+        '<viewpointContent> in <viewpoint>': 1,
+        '<modelingNote> in <viewpoint>': 1,
       },
     });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept:\n' +
+        '• 1 viewpoint the file defines with no identifier of its own (no view can refer to it)\n' +
+        '• 1 type a viewpoint allows that the metamodel does not have\n' +
+        '• what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: ' +
+        '1 concern with its stakeholders, 1 description of content and 1 modelling note\n' +
+        '• the reference of 1 view to a viewpoint the file does not define\n' +
+        '• 1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)\n' +
+        '• 1 viewpoint name beside a reference to a viewpoint (a view conforms to the one it refers to)\n' +
+        '• the spelling of 1 viewpoint name and 2 types a viewpoint allows (written as the format lists them)',
+    );
     expect(notKeptMessage({ ...ALL_KEPT, allowedTypeNames: 2 })).toBe('Not kept: the spelling of 2 types a viewpoint allows (written as the format lists them).');
     expect(notKeptMessage({ ...ALL_KEPT, allowedTypeNames: 1 })).toBe('Not kept: the spelling of 1 type a viewpoint allows (written as the format lists it).');
     expect(notKeptMessage({ ...ALL_KEPT, viewpointNames: 1, typeNames: 2, allowedTypeNames: 3 })).toBe(
@@ -1784,13 +1869,19 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       subject: [],
       rights: ['For Acme’s own use.@en-gb'],
     });
-    expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { '<creator>': 1, '<reviewed>': 1 } });
-    expect(notKeptMessage(report.notKept)).toBe('Not kept: what the import does not read: <creator>, <reviewed>.');
+    expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { 'metadata-said-twice': 1, '<reviewed> in <metadata>': 1 } });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept:\n• 1 Dublin Core element of the metadata said twice (kept once)\n' +
+        '• 1 element of the metadata that is not Dublin Core’s: reviewed (only Dublin Core’s are kept)',
+    );
 
     // Under another name for the schema: the elements kept, the name and the version an export does not write counted.
     const named = imported(`<metadata xmlns:dc="${DC}"><schema>Our own</schema><schemaversion>2</schemaversion><dc:title>The shop</dc:title></metadata>`);
     expect(dublinCore(`${ns}model`).title).toEqual(['The shop']);
-    expect(named.notKept.unread).toEqual({ '<schema>': 1, '<schemaversion>': 1 });
+    expect(named.notKept.unread).toEqual({ 'metadata-schema-name': 1, 'metadata-schema-version': 1 });
+    expect(notKeptMessage(named.notKept)).toBe(
+      'Not kept:\n• the name of the metadata’s schema (an export writes Dublin Core)\n• the version of the metadata’s schema (an export writes 1.1)',
+    );
 
     // Each schema's in a `<schemaInfo>`: Dublin Core's elements kept, each wrapper counted, with what else it holds.
     const wrapped = imported(`<metadata xmlns:dc="${DC}">
@@ -1798,12 +1889,12 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         <schemaInfo><schema>Another</schema><schemaversion>1.0</schemaversion></schemaInfo>
       </metadata>`);
     expect(dublinCore(`${ns}model`).title).toEqual(['The shop']);
-    expect(wrapped.notKept.unread).toEqual({ '<schemaInfo>': 2 });
+    expect(wrapped.notKept.unread).toEqual({ 'metadata-grouped-by-schema': 2 });
 
     // None of Dublin Core's: not read at all, the metadata counted once.
     const other = imported('<metadata><schema>Another</schema><schemaversion>1.0</schemaversion></metadata>');
     expect(dublinCore(`${ns}model`)).toEqual({ title: [], creator: [], subject: [], rights: [] });
-    expect(other.notKept.unread).toEqual({ '<metadata>': 1 });
+    expect(other.notKept.unread).toEqual({ 'metadata-without-dublin-core': 1 });
   });
 
   it('counts what the model does not come to hold for want of a type, an end, a view or a name, and a folder’s item it has no place for', () => {
@@ -1842,22 +1933,42 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       ...ALL_KEPT,
       unread: {
         // The one of no type; the one of a type ArchiMate has not is named with its type.
-        '<element>': 1,
+        'element-without-type': 1,
         // The one of no type, and the one that ends on what was not imported.
-        '<relationship>': 2,
+        'relationship-without-type': 1,
+        'relationship-of-not-imported': 1,
         // The placement of what was not imported, and the lines that are of or end on something that is not there.
-        '<node>': 1,
-        '<connection>': 2,
+        'placement-of-not-imported': 1,
+        'line-of-not-imported': 2,
         // A viewpoint ArchiMate 3.2 has none of that name for.
-        '<view viewpoint="…">': 1,
+        'view-viewpoint-name': 1,
         // On a placement, which opens no view, and on a note, naming a view the file has not.
-        '<viewRef>': 2,
+        'view-reference-off-note': 1,
+        'view-reference-without-view': 1,
         // The second folder of one name, which is one folder with the first.
-        '<item>': 1,
+        'folder-named-as-another': 1,
         // In no folder; listed twice in one; and naming what was not imported.
-        '<item identifierRef="…">': 3,
+        'entry-outside-folders': 1,
+        'entry-listed-twice': 1,
+        'entry-of-not-imported': 1,
       },
     });
+    // What was not imported at all first, then the folders, then the views' viewpoints.
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept:\n' +
+        '• 1 element that says no type (not imported)\n' +
+        '• 1 relationship that says no type (not imported)\n' +
+        '• 1 relationship to or from what was not imported (not imported)\n' +
+        '• 1 placement in a view of what was not imported\n' +
+        '• 2 lines in a view of or to what was not imported\n' +
+        '• 1 reference to a view the file does not have\n' +
+        '• 1 reference to a view on a shape that is no note (only a note opens a view)\n' +
+        '• 1 folder named as another beside it (kept as one with the first of its name)\n' +
+        '• 1 element, relationship or view listed outside any folder (imported, in no folder: an export lists what a folder holds)\n' +
+        '• 1 element, relationship or view listed twice in a folder (listed once)\n' +
+        '• 1 folder entry for what was not imported\n' +
+        '• 1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)',
+    );
     expect(report.folderCount).toBe(1);
   });
 
@@ -1898,8 +2009,8 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       lineEnds: 2,
     });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: the spelling of 2 viewpoint names (written as the format lists them); ' +
-        '2 line ends given off what the line joins (kept as a bend).',
+      'Not kept:\n• the spelling of 2 viewpoint names (written as the format lists them)\n' +
+        '• 2 line ends given off what the line joins (kept as a bend)',
     );
     // The view the file gives no name has none, as an element has; the others theirs.
     expect(['v', 'w', 'u'].map((id) => said(`${ns}view/${id}`, SKOS + 'prefLabel'))).toEqual([[], ['W@en'], ['U@en']]);
@@ -1932,8 +2043,12 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       ['n-a', undefined, undefined, 'box'],
       ['opens', 'group', 'Details', undefined],
     ]);
-    expect(report.notKept).toEqual({ ...ALL_KEPT, notesHoldingNodes: 2, unread: { '<node>': 1, '<viewRef>': 1 } });
-    expect(notKeptMessage(report.notKept)).toBe('Not kept: 2 notes that hold other nodes (read as a group); what the import does not read: <node>, <viewRef>.');
+    // The placement of what was not imported, and the view a note named that is read as a group, which opens none.
+    expect(report.notKept).toEqual({ ...ALL_KEPT, notesHoldingNodes: 2, unread: { 'placement-of-not-imported': 1, 'view-reference-off-note': 1 } });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept:\n• 1 placement in a view of what was not imported\n' +
+        '• 1 reference to a view on a shape that is no note (only a note opens a view)\n• 2 notes that hold other nodes (read as a group)',
+    );
     expect(notKeptMessage({ ...ALL_KEPT, notesHoldingNodes: 1 })).toBe('Not kept: 1 note that holds other nodes (read as a group).');
   });
 
@@ -1994,8 +2109,11 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         .sort(),
     ).toEqual(['folder/business business', 'folder/business--people business--people', 'folder/sites sites', 'folder/views views']);
     // An item that names something has no place for an identifier of its own; a folder named as one beside it is one.
-    expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { '<item identifier="…">': 1, '<item>': 2 } });
-    expect(notKeptMessage(report.notKept)).toBe('Not kept: what the import does not read: <item identifier="…">, 2 × <item>.');
+    expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { 'entry-identifier': 1, 'folder-named-as-another': 2 } });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept:\n• 2 folders named as another beside them (kept as one with the first of their name)\n' +
+        '• the identifier of 1 folder entry (only a folder keeps one)',
+    );
   });
 
   it('counts a line’s width a look has no place for, the format’s 0; a place, a size and a font’s size that are not whole; and a view with a place below zero', () => {
@@ -2018,9 +2136,9 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         </view>
       </diagrams></views>`);
     // 10.5, 9.5 and 86.5; 120.0 is whole.
-    expect(report.notKept).toEqual({ ...ALL_KEPT, fractions: 3, unread: { '<style lineWidth="…">': 1 } });
+    expect(report.notKept).toEqual({ ...ALL_KEPT, fractions: 3, unread: { 'line-width': 1 } });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: 3 numbers of a place or a size that are not whole (written rounded); what the import does not read: <style lineWidth="…">.',
+      'Not kept:\n• 3 numbers of a place or a size that are not whole (written rounded)\n• 1 line width of 0 or not a whole number (drawn at the usual width)',
     );
     // A place below zero, which the format has none of: its view is moved whole when written.
     const below = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
@@ -2075,18 +2193,68 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
   it('counts the namespace of a file that is not the format’s, which is read as a 3.x file and exported as one', () => {
     const older = parseArchiMateExchange(`<?xml version="1.0"?>
       <model xmlns="http://www.opengroup.org/xsd/archimate" identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
-    expect(older.notRead?.unread).toEqual({ '<model xmlns="…">': 1 });
+    expect(older.notRead?.unread).toEqual({ namespace: 1 });
+    expect(notKeptMessage({ ...ALL_KEPT, ...older.notRead })).toBe(
+      'Not kept: the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one).',
+    );
     const none = parseArchiMateExchange(`<?xml version="1.0"?><model identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
-    expect(none.notRead?.unread).toEqual({ '<model xmlns="…">': 1 });
+    expect(none.notRead?.unread).toEqual({ namespace: 1 });
     const draft = parseArchiMateExchange(`<?xml version="1.0"?>
       <model xmlns="http://www.opengroup.org/xsd/archimate/4.0/" identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
     expect(draft.notRead).toBeUndefined();
   });
 
-  it('names the first eight of what nothing reads, and says how many others', () => {
-    const unread = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((name, at) => [`<${name}>`, at + 1]));
+  it('says what of a file in ArchiMate 2.1’s form is not imported, and why: a view outside the diagrams, a property named by 2.1’s definitions', () => {
+    const report = imported(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><label xml:lang="en">Clerk</label>
+          <properties><property identifierref="pd-owner"><value xml:lang="en">Sales</value></property></properties>
+        </element>
+      </elements>
+      <organization>
+        <item><label xml:lang="en">Views</label><item identifierref="v-main"/></item>
+        <item><label xml:lang="en"></label><item identifierref="a"/></item>
+      </organization>
+      <propertydefs><propertydef identifier="pd-owner" name="Owner" type="string"/></propertydefs>
+      <views><view identifier="v-main" viewpoint="Layered"><label xml:lang="en">Main</label>
+        <node identifier="n-a" elementref="a" x="0" y="0" w="120" h="55"/>
+      </view></views>`);
+    // The element and its property's value are kept, the property with no name; the view is not imported, and the
+    // folder that lists it holds nothing; the one whose label says nothing is a folder with no name (AX-37).
+    expect([report.elementCount, report.viewCount, report.folderCount]).toEqual([1, 0, 2]);
+    expect(report.notKept.unread).toEqual({
+      '<view> in <views>': 1,
+      '<propertydefs> in <model>': 1,
+      '<property identifierref="…">': 1,
+      'entry-of-not-imported': 1,
+    });
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept:\n' +
+        '• 1 view in ArchiMate 2.1’s form, outside the file’s diagrams (not imported)\n' +
+        '• 1 folder entry for what was not imported\n' +
+        '• 1 property named by ArchiMate 2.1’s property definitions, which la-gram does not read (kept without a name)',
+    );
+    // Its definitions alone, named by no property.
+    expect(notKeptMessage({ ...ALL_KEPT, unread: { '<propertydefs> in <model>': 1 } })).toBe(
+      'Not kept: the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one).',
+    );
+  });
+
+  it('names the first eight of what la-gram has no place for, with where each is, and says how many others', () => {
+    const unread = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'].map((name, at) => [`<${name}> in <model>`, at + 1]));
     expect(notKeptMessage({ ...ALL_KEPT, unread })).toBe(
-      'Not kept: what the import does not read: <a>, 2 × <b>, 3 × <c>, 4 × <d>, 5 × <e>, 6 × <f>, 7 × <g>, 8 × <h> and 2 others.',
+      'Not kept: what la-gram has no place for: <a> in the model, 2 × <b> in the model, 3 × <c> in the model, 4 × <d> in the model, ' +
+        '5 × <e> in the model, 6 × <f> in the model, 7 × <g> in the model, 8 × <h> in the model and 2 others.',
+    );
+    // An element in one element or in several, an attribute on one or on several, and what is in an element it has no
+    // words for.
+    expect(
+      notKeptMessage({
+        ...ALL_KEPT,
+        unread: { '<extensions> in <model>': 1, '<relationship strength="…">': 15, '<type> in <connection>': 2, '<x> in <odd>': 1, '<view revision="…">': 1 },
+      }),
+    ).toBe(
+      'Not kept: what la-gram has no place for: <extensions> in the model, the attribute strength on 15 relationships, ' +
+        '2 × <type> in lines, the attribute revision on a view, <x> in <odd>.',
     );
   });
 
@@ -2094,6 +2262,6 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     const report = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>`);
     expect(report.notKept).toEqual(ALL_KEPT);
     expect(notKeptMessage(report.notKept)).toBeUndefined();
-    expect(notKeptMessage({ ...ALL_KEPT, stereotypeRefs: 2 })).toBe('Not kept: 2 references to a stereotype.');
+    expect(notKeptMessage({ ...ALL_KEPT, stereotypeRefs: 2 })).toBe('Not kept: 2 references to a stereotype (the format defines none to refer to).');
   });
 });

@@ -73,8 +73,10 @@ import {
 } from './exchange-versions.js';
 import { endsOnBox, endsOnRoute, lineEnds } from './line-ends.js';
 import { readExchangeProfiles, type ReadProfiles } from './exchange-profiles.js';
+import { folderNotationOf, untitledFolderPlace } from './untitled-folders.js';
 import {
   folderSlug,
+  untitledSegment,
   type ExchangeBox,
   AMOUNT_UNIT_FIELD,
   AMOUNT_VALUE_FIELD,
@@ -906,8 +908,11 @@ function exchangeFolders(
     const order = (a: { iri: string; name: string }, b: { iri: string; name: string }) =>
       at(a.iri) - at(b.iri) || a.name.localeCompare(b.name) || (a.iri < b.iri ? -1 : a.iri > b.iri ? 1 : 0);
     const labels = folderLabels(store, folder);
-    const name = labels[0]?.value ?? folder.label;
-    const named = [...path, name];
+    // A folder an import or a conversion keeps with no name is written with no label, as its file has it (AX-37), not
+    // under the name the kernel shows it by, made of its IRI.
+    const place = untitledFolderPlace(store, folder.iri);
+    const name = place === undefined ? (labels[0]?.value ?? folder.label) : '';
+    const named = [...path, place === undefined ? name : untitledSegment(place)];
     const subfolders = (inside.get(folder.iri) ?? []).filter((f) => !seen.has(f.iri)).map((f) => ({ iri: f.iri, name: f.label, folder: f }));
     const listed = [...new Set(folder.members)].filter((m) => idOf.has(m)).map((iri) => ({ iri, name: nameOf(iri) }));
     const identifier = identifierFor(folder.iri);
@@ -920,9 +925,17 @@ function exchangeFolders(
       members: listed.sort(order).map((m) => idOf.get(m.iri)!),
     };
   };
-  return (inside.get('') ?? [])
+  // At the top, where no folder has a place, those with a name by it, then those with none by their place among them
+  // (AX-37): an import of the file names each as before, `untitled-10` after `untitled-2`.
+  const top = inside.get('') ?? [];
+  const placeAtTop = new Map(top.map((f) => [f.iri, untitledFolderPlace(store, f.iri)]));
+  return top
     .slice()
-    .sort((a, b) => a.label.localeCompare(b.label) || (a.iri < b.iri ? -1 : 1))
+    .sort((a, b) => {
+      const [first, second] = [placeAtTop.get(a.iri), placeAtTop.get(b.iri)];
+      if ((first === undefined) !== (second === undefined)) return first === undefined ? -1 : 1;
+      return (first ?? 0) - (second ?? 0) || a.label.localeCompare(b.label) || (a.iri < b.iri ? -1 : 1);
+    })
     .filter((f) => !seen.has(f.iri))
     .map((f) => build(f, []));
 }
@@ -940,11 +953,7 @@ function folderLabels(store: RdfStore, folder: FolderSummary): LangText[] {
     .filter((name) => name.termType === 'Literal' && name.value.trim() !== '')
     .map((name) => ({ value: name.value, lang: name.language ?? '' }))
     .sort((a, b) => byCodePoints(a.lang, b.lang) || byCodePoints(a.value, b.value));
-  const id = store
-    .getQuads(nn(folder.iri), nn(NAMESPACES.skos + 'notation'), null, MODEL_GRAPH)
-    .map((q) => q.object.value)
-    .sort(byCodePoints)[0];
-  const slug = id?.split('--').at(-1);
+  const slug = folderNotationOf(store, folder.iri)?.split('--').at(-1);
   const ofPath = slug ? names.filter((name) => folderSlug(name.value) === slug) : [];
   const first = ofPath.find((name) => name.value === folder.label) ?? ofPath[0] ?? names.find((name) => name.value === folder.label);
   const said = new Set<string>();
@@ -1430,7 +1439,8 @@ const list = (parts: readonly string[]) => (parts.length <= 1 ? parts.join('') :
 
 /**
  * What the export says (AX-17): *Exported 120 elements, 340 relationships and 12 views to shop.xml.* — and when
- * something was left out, what: *Left out: 3 elements of types the exchange format does not have.*
+ * something was left out, what: *Left out: 3 elements of types the exchange format does not have.* Several parts
+ * left out are each on a line of their own, as what an import did not keep is (AX-25).
  */
 export function exportMessage(report: ExportReport, fileName: string): string {
   const said = `Exported ${list([count(report.elementCount, 'element'), count(report.relationshipCount, 'relationship'), count(report.viewCount, 'view')])} to ${fileName}.`;
@@ -1447,5 +1457,6 @@ export function exportMessage(report: ExportReport, fileName: string): string {
   if (l.viewpointStatements) parts.push(`${count(l.viewpointStatements, 'statement')} of the model’s own viewpoints that an export does not write`);
   if (l.multiplicities) parts.push(`${count(l.multiplicities, 'multiplicity', 'multiplicities')} the format cannot hold`);
   if (l.currencies) parts.push(`the currency of ${count(l.currencies, 'amount')}, which the format has no place for`);
-  return parts.length > 0 ? `${said} Left out: ${parts.join('; ')}.` : said;
+  if (parts.length === 0) return said;
+  return parts.length === 1 ? `${said} Left out: ${parts[0]}.` : `${said}\nLeft out:\n${parts.map((part) => `• ${part}`).join('\n')}`;
 }

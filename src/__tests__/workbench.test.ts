@@ -3402,6 +3402,66 @@ describe('the workbench', () => {
     }
   }, 60_000);
 
+  it('says why a file could not be imported until its × closes it, and keeps the open model (Req 13.36)', async () => {
+    const open = app.session.modelIri;
+    files.push({ name: 'notes.xml', text: '<?xml version="1.0"?><notes/>' });
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(script.dialogs.toast).toHaveBeenLastCalledWith('Not an ArchiMate exchange file (root element <notes>)', 'error', { sticky: true });
+    expect(app.session.modelIri).toBe(open);
+  });
+
+  it('keeps what an import warns of until each × closes it: the types it skipped, what the model does not keep (Req 13.36)', async () => {
+    files.push({
+      name: 'gadgets.xml',
+      text: `<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          <name xml:lang="en">Gadgets</name>
+          <metadata xmlns:x="https://example.org/x#"><x:reviewed>2026-03-01</x:reviewed></metadata>
+          <elements>
+            <element identifier="a" xsi:type="ApplicationComponent"><name xml:lang="en">Web</name></element>
+            <element identifier="g" xsi:type="SomethingProprietary"><name xml:lang="en">Gadget</name></element>
+          </elements>
+        </model>`,
+    });
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(app.session.modelLabel()).toBe('Gadgets');
+    const toast = script.dialogs.toast;
+    expect(toast).toHaveBeenCalledWith('Skipped unknown types: SomethingProprietary', 'warning', { sticky: true });
+    expect(toast).toHaveBeenLastCalledWith(
+      'Not kept: the model’s metadata, which holds none of Dublin Core’s elements (only those are kept).',
+      'warning',
+      { sticky: true },
+    );
+  });
+
+  it('keeps a folder of the file that has no name, shown in the tree as Untitled, the second beside it as Untitled 2 (AX-37)', async () => {
+    files.push({
+      name: 'rental.xml',
+      text: `<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          <name xml:lang="en">Bicycle rental</name>
+          <elements>
+            <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">Front desk</name></element>
+            <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Mechanic</name></element>
+          </elements>
+          <organizations>
+            <item><label xml:lang="en"></label><item identifierRef="a"/></item>
+            <item><label xml:lang="en"></label><item identifierRef="b"/></item>
+          </organizations>
+        </model>`,
+    });
+    const said = vi.mocked(script.dialogs.toast).mock.calls.length;
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(app.session.modelLabel()).toBe('Bicycle rental');
+    // Imported, and not among what is not kept.
+    const toasts = vi.mocked(script.dialogs.toast).mock.calls.slice(said).map(([text]) => text);
+    expect(toasts.filter((text) => text.startsWith('Not kept'))).toEqual([]);
+    expect(toasts[0]).toMatch(/, 2 folders/);
+    const shown = () =>
+      [...ui.modelExplorer.shadowRoot!.querySelectorAll<HTMLElement>('.row.folder[data-iri]')].map((r) => r.querySelector('.label')?.textContent);
+    await vi.waitFor(() => expect(shown()).toEqual(['Untitled', 'Untitled 2']));
+  });
+
   it('imports an ArchiMate exchange file as an ArchiMate 3.2 model with its diagram', async () => {
     files.push({
       name: 'shop.xml',
@@ -3416,13 +3476,25 @@ describe('the workbench', () => {
           <views><diagrams><view identifier="v" xsi:type="Diagram" viewpoint="Application Cooperation"><name xml:lang="en">Main</name>
             <node identifier="na" elementRef="a" xsi:type="Element" x="10" y="10" w="120" h="55"/>
             <node identifier="nb" elementRef="b" xsi:type="Element" x="300" y="10" w="120" h="55"/>
-            <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="nb" target="na"/>
+            <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="nb" target="na">
+              <sourceAttachment x="360" y="37"/><targetAttachment x="120" y="37"/>
+            </connection>
           </view></diagrams></views>
         </model>`,
     });
     await ui.runCommand({ command: 'import-archimate' });
 
+    // What it says stays until its × closes it (Req 13.36).
+    expect(script.dialogs.toast).toHaveBeenLastCalledWith('Imported 2 elements, 1 relationships, 1 views.', 'info', { sticky: true });
     expect(app.session.modelLabel()).toBe('Imported shop');
+    // The line's ends, which the file gives inside API and inside Web, are where it is aimed: it is drawn from API's
+    // side to Web's, its arrow into Web (Req 13.9). The model keeps them as given, for the export below.
+    const djs = ui.diagramCanvas.getDiagram() as unknown as { get(n: string): any };
+    const [line] = djs.get('elementRegistry').filter((e: any) => e.waypoints);
+    expect(line.waypoints.map((p: { x: number; y: number }) => [Math.round(p.x), Math.round(p.y)])).toEqual([
+      [300, 37],
+      [130, 37],
+    ]);
     // Its viewpoint, by the format's name: ArchiMate 3.2's of that name.
     expect(ui.appToolbar.views.map((v) => v.viewpointIri)).toEqual([
       'https://meta.linked.archi/archimate3/viewpoints#ApplicationCooperationViewpoint',
@@ -3472,7 +3544,25 @@ describe('the workbench', () => {
     expect(back.views.map((v) => [v.id, v.viewpoint, v.nodes.map((n) => n.id), v.connections.map((c) => c.id)])).toEqual([
       ['v', 'Application Cooperation', ['na', 'nb'], ['c']],
     ]);
+    // The line's ends as the file gave them, inside its elements: the canvas drew them from the outlines (AX-22).
+    expect(back.views[0]!.connections.map((c) => [c.sourceAttachment, c.targetAttachment])).toEqual([[{ x: 360, y: 37 }, { x: 120, y: 37 }]]);
     expect(script.dialogs.toast).toHaveBeenCalledWith('Exported 2 elements, 1 relationship and 1 view to Imported-shop.xml.', 'info', undefined);
+  });
+
+  it('keeps what an export left out until its × closes it: a catalog, which the format does not hold (Req 13.36, AX-17)', async () => {
+    const catalog = app.session.createView('Catalog', { label: 'Orders', open: false });
+    try {
+      vi.mocked(script.dialogs.toast).mockClear();
+      await ui.runCommand({ command: 'export-archimate' });
+      expect(script.dialogs.toast).toHaveBeenLastCalledWith(
+        'Exported 2 elements, 1 relationship and 1 view to Imported-shop.xml. Left out: 1 view that is not a diagram.',
+        'warning',
+        { sticky: true },
+      );
+    } finally {
+      app.components.viewManager.deleteView(catalog);
+      app.components.eventBus.emit('views-changed', {});
+    }
   });
 
   it('moves the model into a team namespace from Model settings, keeping the open view', async () => {

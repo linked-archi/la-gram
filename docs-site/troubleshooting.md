@@ -212,9 +212,11 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **Shared uploads.** Files uploaded with *Metamodels › Upload metamodel or asset files…* are kept in your
   browser only, not shared with a collaboration room ([Kept](guide/metamodels.md#upload-kept)).
 - **A file with several models.** A file holds one model.
-- **Everything an ArchiMate exchange file holds.** A model does not keep a property's values beyond one, the
-  language of a property's value or a folder's name, a folder's identifier or a file's metadata, among others; the
-  import says what it did not keep ([What is not kept](guide/files.md#not-kept)).
+- **Everything an ArchiMate exchange file holds.** The import does not read the views of a file in ArchiMate
+  2.1's form, outside its diagrams, nor its property definitions; a model does not keep a file's catalogs and
+  matrices, what a viewpoint the file defines says beyond its names, documentation, purpose and allowed types, or
+  metadata other than Dublin Core's, among others. The import says what it did not keep
+  ([What is not kept](guide/files.md#not-kept)).
 - **Making a type of a model's own.** la-gram reads the types a model's file declares for itself
   ([Types a model keeps itself](guide/metamodels.md#model-own-types)); no command makes one, or gives a
   concept one of them beside its type.

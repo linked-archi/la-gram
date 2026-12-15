@@ -132,6 +132,7 @@ import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/ke
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
 import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
+import { withUntitledFolders } from '../import-export/untitled-folders.js';
 import { profilesNotImported } from '../import-export/exchange-profiles.js';
 import { importedMessage, notKeptMessage } from '../import-export/archimate-importer.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
@@ -575,7 +576,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // to date by the store's changes rather than read whole after each (Task 22).
   const contentsIndex = new ModelContentsIndex(store, () => closure);
   const stopIndexing = (store as Partial<ObservableRdfStore>).subscribe?.((change) => contentsIndex.note(change));
-  const modelContents = () => contentsIndex.contents(viewManager.getViews());
+  // A folder with no name shown as *Untitled 2*, not by its IRI (AX-37).
+  const modelContents = () => withUntitledFolders(store, contentsIndex.contents(viewManager.getViews()));
   let classClosure: ClassClosure = buildClassClosure(store);
   const closureLookup: ClassClosure = (typeIri) => classClosure(typeIri);
   // The types a model keeps itself are in the class hierarchy too (key design decision 99): one declared or taken
@@ -4609,23 +4611,32 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           if (!(await guardUnsaved('Import'))) return;
           const file = await pickFile('.xml');
           if (!file) return;
-          const result = await busy.while(`Importing ${file.name}…`, async () => {
-            const imported = await app.importArchiMate(file.text, file.name);
-            if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
-            return imported;
-          });
+          // What the import says stays until its × closes it, why it failed too (Req 13.36): a file's import is read
+          // at the reader's pace, as a Git action's result is (Req 20.31).
+          const untilClosed: ToastOptions = { sticky: true };
+          const result = await busy
+            .while(`Importing ${file.name}…`, async () => {
+              const imported = await app.importArchiMate(file.text, file.name);
+              if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
+              return imported;
+            })
+            .catch((err: unknown) => {
+              report(err instanceof Error ? err.message : String(err), 'error', untilClosed);
+              return undefined;
+            });
+          if (!result) return;
           // The folders too, when the file has them (AX-9), and its profiles (AX4-12, AX-24); and a view made for a
           // file that draws nothing (AX-25).
-          report(importedMessage(result));
+          report(importedMessage(result), 'info', untilClosed);
           if (result.unrecognizedTypes.length > 0) {
-            report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
+            report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning', untilClosed);
           }
           // What was not made of the profiles, and the properties kept as custom properties (AX4-12).
           const notImported = profilesNotImported(result.profiles);
-          if (notImported) report(notImported, 'warning');
+          if (notImported) report(notImported, 'warning', untilClosed);
           // What the file holds that the model does not keep: its export would not hold it (AX-25).
           const notKept = notKeptMessage(result.notKept);
-          if (notKept) report(notKept, 'warning');
+          if (notKept) report(notKept, 'warning', untilClosed);
           return;
         }
         case 'export-archimate': {
@@ -4637,8 +4648,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           }
           const exported = await busy.while(`Exporting ${session.modelLabel()}…`, async () => app.exportArchiMate());
           await Promise.resolve(saveFile(exported.text, exported.fileName, exported.mediaType));
-          // What was written, and what the format could not hold (AX-17).
-          report(exportMessage(exported.report, exported.fileName), leftOutAnything(exported.report.leftOut) ? 'warning' : 'info');
+          // What was written, and what the format could not hold (AX-17): that stays until its × closes it, as what an
+          // import did not keep does (Req 13.36); what was written alone goes by itself.
+          const leftOut = leftOutAnything(exported.report.leftOut);
+          report(exportMessage(exported.report, exported.fileName), leftOut ? 'warning' : 'info', leftOut ? { sticky: true } : undefined);
           return;
         }
         case 'save':

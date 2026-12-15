@@ -909,10 +909,18 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
       multiplicities: 0,
       currencies: 0,
     });
+    // Several parts, each on a line of its own (AX-25).
     expect(exportMessage(report, 'shop.xml')).toBe(
-      'Exported 1 element, 0 relationships and 1 view to shop.xml. Left out: 1 element and 1 relationship of types the exchange format ' +
-        'does not have; 1 relationship to what was left out; 1 placement and 1 line of what was left out; 1 shape, which the format ' +
-        'does not draw; 2 views that are not diagrams; the viewpoint of 1 view, which the format does not name.',
+      [
+        'Exported 1 element, 0 relationships and 1 view to shop.xml.',
+        'Left out:',
+        '• 1 element and 1 relationship of types the exchange format does not have',
+        '• 1 relationship to what was left out',
+        '• 1 placement and 1 line of what was left out',
+        '• 1 shape, which the format does not draw',
+        '• 2 views that are not diagrams',
+        '• the viewpoint of 1 view, which the format does not name',
+      ].join('\n'),
     );
   });
 

@@ -307,9 +307,12 @@ export interface ExchangeViewpoint {
  * one (`ExchangeParser.parseFolders`).
  */
 export interface ExchangeFolder {
-  /** Its path as the converter names it: the labels from the top folder down, each {@link folderSlug}, joined with `--`. */
+  /**
+   * Its path as the converter names it: the labels from the top folder down, each {@link folderSlug}, joined with `--`;
+   * for a folder with no name, its place among those beside it, {@link untitledSegment}.
+   */
   id: string;
-  /** Its first `<label>`, trimmed. */
+  /** Its first `<label>` that says something, trimmed; empty for a folder with no name. */
   name: string;
   /** Each of its `<label>`s, in its language ({@link ExchangeNode.labels}). */
   labels?: LangText[];
@@ -425,11 +428,74 @@ export interface ExchangeNotRead {
   /** The places and sizes that are not in whole units, and the font sizes that are not whole: an export writes each rounded. */
   fractions: number;
   /**
-   * What nothing reads ({@link unreadOf}): each element as `<metadata>` and each attribute with the element it is on,
-   * as `<model version="…">`, with how many the file has. An element is counted once, with all it holds. The import
-   * adds what the model does not come to hold ({@link applyExchangeModel}), under the same names.
+   * What nothing reads, with how many the file has, by why ({@link NOT_READ}): where the reading knows why, under
+   * that; else an element under the element it is in, `<catalogs> in <views>`, counted once with all it holds, and an
+   * attribute with its element, `<model revision="…">` ({@link unreadOf}). The import adds what the model does not
+   * come to hold ({@link applyExchangeModel}), by why.
    */
   unread: Record<string, number>;
+}
+
+/**
+ * Why a part of a file is not kept, as {@link ExchangeNotRead.unread} counts it and {@link notKeptMessage} says it
+ * (AX-25), so that the message says what each part is and what came of it. What the reading has no reason for is
+ * counted by its name instead, and said as what la-gram has no place for.
+ */
+export const NOT_READ = {
+  elementWithoutType: 'element-without-type',
+  relationshipWithoutType: 'relationship-without-type',
+  relationshipOfNotImported: 'relationship-of-not-imported',
+  placementOfNotImported: 'placement-of-not-imported',
+  lineOfNotImported: 'line-of-not-imported',
+  /** A `<viewRef>` naming no view of the file. */
+  viewReferenceWithoutView: 'view-reference-without-view',
+  /** A `<viewRef>` on a node that is no note, or on a note that holds nodes: only a note opens a view (AX-27). */
+  viewReferenceOffNote: 'view-reference-off-note',
+  /** A folder named as one beside it, which the converter names alike: the two are one. */
+  folderNamedAsAnother: 'folder-named-as-another',
+  /** An item at the top of the folders naming something: it is in no folder, and an export lists what folders hold. */
+  entryOutsideFolders: 'entry-outside-folders',
+  entryListedTwice: 'entry-listed-twice',
+  entryOfNotImported: 'entry-of-not-imported',
+  /** The identifier of an item naming something: a folder keeps its own (AX-29), such an item has no place for one. */
+  entryIdentifier: 'entry-identifier',
+  /** A name, a documentation or a label beyond the first in one language (AX-13). */
+  secondName: 'second-name',
+  secondDocumentation: 'second-documentation',
+  secondLabel: 'second-label',
+  /** An element's or a relationship's `<label>` beside its `<name>`. */
+  labelBesideName: 'label-beside-name',
+  /** A viewpoint the file defines with no identifier, or with another's: no view can refer to it (AX-34). */
+  viewpointWithoutIdentifier: 'viewpoint-without-identifier',
+  viewpointTypeUnknown: 'viewpoint-type-unknown',
+  viewpointPurposeUnknown: 'viewpoint-purpose-unknown',
+  /** A view's `viewpointRef` to a viewpoint the file does not define. */
+  viewViewpointReference: 'view-viewpoint-reference',
+  /** A view's `viewpoint` that is neither the metamodel's nor a name the format lists. */
+  viewViewpointName: 'view-viewpoint-name',
+  viewViewpointNameBesideReference: 'view-viewpoint-name-beside-reference',
+  /** A namespace that is not the format's: the file is read as a 3.x file — an ArchiMate 2.1 file is — and exported as one. */
+  namespace: 'namespace',
+  metadataWithoutDublinCore: 'metadata-without-dublin-core',
+  metadataGroupedBySchema: 'metadata-grouped-by-schema',
+  metadataSchemaName: 'metadata-schema-name',
+  metadataSchemaVersion: 'metadata-schema-version',
+  /** A Dublin Core element said twice with the same text. */
+  metadataSaidTwice: 'metadata-said-twice',
+  /** A line width a look has no place for: 0, the format's for no line, or one that is not whole. */
+  lineWidth: 'line-width',
+} as const;
+
+/** A name, a documentation and a label beyond the first in one language, as they are counted. */
+const SECOND_TEXT: Readonly<Record<string, string>> = {
+  name: NOT_READ.secondName,
+  documentation: NOT_READ.secondDocumentation,
+  label: NOT_READ.secondLabel,
+};
+
+/** What an element nothing reads is counted as: by its name and that of the element it is in. */
+function unreadIn(name: string, parent: string): string {
+  return `<${name}> in <${parent}>`;
 }
 
 // ── XML helpers ───────────────────────────────────────────────────────────
@@ -578,39 +644,56 @@ export function folderSlug(label: string): string {
 }
 
 /**
+ * The part of the path of the `n`th folder with no name among those beside it: `untitled`, `untitled-2` (AX-37), as
+ * the converter names it. A folder named *Untitled* beside the first is one folder with it, as two of one name are.
+ */
+export function untitledSegment(n: number): string {
+  return n === 1 ? 'untitled' : `untitled-${n}`;
+}
+
+/** The place among those beside it that a folder's part of the path says, named by {@link untitledSegment}: 2 for `untitled-2`. */
+export function untitledPlace(segment: string): number | undefined {
+  if (segment === 'untitled') return 1;
+  const n = /^untitled-([1-9]\d*)$/.exec(segment)?.[1];
+  return n === undefined ? undefined : Number(n);
+}
+
+/**
  * The folders of `<organizations>` (`<organization>` in ArchiMate 2.1), read as the converter reads them (AX-9). An
  * item naming something (`identifierRef`, `identifierref` in 2.1) puts it in the folder the item is in — none, at the
- * top — and holds nothing itself. An item with a label is a folder named by its first label; one with neither is
- * none, and nor is anything in it: `unread` is told of each, and of each item at the top that names something
- * (AX-25). A folder keeps the identifier of its item (AX-29); that of an item naming something has no place, and
- * `unread` is told of it.
+ * top — and holds nothing itself: `unread` is told of each at the top (AX-25), by why ({@link NOT_READ}). Any other
+ * item is a folder, named by its first label that says something. One no label of which says anything — some tools
+ * write their folders so, every label empty — is a folder with no name, which holds what it holds, its part of the
+ * path its place among the folders with no name beside it ({@link untitledSegment}, AX-37). A folder keeps the
+ * identifier of its item (AX-29); that of an item naming something has no place, and `unread` is told of it.
  */
-function readFolders(root: Element, unread?: (name: string) => void): ExchangeFolder[] {
+function readFolders(root: Element, unread?: (why: string) => void): ExchangeFolder[] {
   const top: ExchangeFolder[] = [];
   const read = (parent: Element, path: string[], folder?: ExchangeFolder): void => {
+    let untitled = 0;
     for (const item of getChildElements(parent, 'item')) {
       const ref = (item.getAttribute('identifierRef') ?? item.getAttribute('identifierref'))?.trim();
       const identifier = item.getAttribute('identifier')?.trim();
       if (ref) {
         if (folder) folder.members.push(ref);
-        else unread?.('<item identifierRef="…">');
-        if (identifier) unread?.('<item identifier="…">');
+        else unread?.(NOT_READ.entryOutsideFolders);
+        if (identifier) unread?.(NOT_READ.entryIdentifier);
         continue;
       }
-      const name = getChildText(item, 'label');
-      if (!name) {
-        unread?.('<item>');
-        continue;
-      }
+      // A label that says nothing names nothing: the first that says something names the folder. One that has none
+      // is a folder with no name (AX-37).
+      const labels = langTexts(item, 'label');
+      const name = labels[0]?.value ?? '';
+      const segment = name ? folderSlug(name) : untitledSegment((untitled += 1));
       const inner: ExchangeFolder = {
-        id: [...path, name].map(folderSlug).join('--'),
+        id: [...path, segment].join('--'),
         name,
-        ...textsOf('labels', langTexts(item, 'label')),
+        ...textsOf('labels', labels),
         folders: [],
         members: [],
         ...(identifier ? { identifier } : {}),
       };
-      read(item, [...path, name], inner);
+      read(item, [...path, segment], inner);
       (folder ? folder.folders : top).push(inner);
     }
   };
@@ -744,9 +827,10 @@ export const DUBLIN_CORE_SCHEMA = { name: 'Dublin Core', version: '1.1', locatio
 /**
  * A model's `<metadata>` (AX-32): the Dublin Core elements it holds, straight in it or in a `<schemaInfo>`, each with
  * its text, trimmed, and its language — one that says nothing is none, as a name is. With them what nothing reads, by
- * name as {@link unreadOf} counts: a `<schemaInfo>`, which an export does not wrap them in; a `<schema>` or a
- * `<schemaversion>` an export would not write the same ({@link DUBLIN_CORE_SCHEMA}); an element of another
- * vocabulary; an element said twice. Metadata with no Dublin Core element is not read at all: `<metadata>`, once.
+ * why ({@link NOT_READ}) as {@link unreadOf} counts: a `<schemaInfo>`, which an export does not wrap them in; a
+ * `<schema>` or a `<schemaversion>` an export would not write the same ({@link DUBLIN_CORE_SCHEMA}); an element said
+ * twice; and an element of another vocabulary, by its name (`<reviewed> in <metadata>`). Metadata with no Dublin Core
+ * element is not read at all, and is counted once.
  */
 function metadataOf(metadata: Element | undefined): { kept: ExchangeMetadata[]; unread: string[] } {
   const kept: ExchangeMetadata[] = [];
@@ -759,7 +843,7 @@ function metadataOf(metadata: Element | undefined): { kept: ExchangeMetadata[]; 
     if (!value) return true;
     const lang = langOf(child);
     const key = `${child.localName}\n${lang?.toLowerCase() ?? ''}\n${value}`;
-    if (said.has(key)) unread.push(`<${child.localName}>`);
+    if (said.has(key)) unread.push(NOT_READ.metadataSaidTwice);
     else kept.push({ name: child.localName, value, ...(lang ? { lang } : {}) });
     said.add(key);
     return true;
@@ -768,31 +852,32 @@ function metadataOf(metadata: Element | undefined): { kept: ExchangeMetadata[]; 
   for (let child = metadata.firstElementChild; child; child = child.nextElementSibling) {
     const name = child.localName;
     if (name === 'schemaInfo') {
-      unread.push('<schemaInfo>');
+      unread.push(NOT_READ.metadataGroupedBySchema);
       for (let inner = child.firstElementChild; inner; inner = inner.nextElementSibling) dublinCore(inner);
     } else if (name === 'schema' || name === 'schemaversion') {
       continue;
     } else {
       const before = kept.length;
-      if (!dublinCore(child)) unread.push(`<${name}>`);
+      if (!dublinCore(child)) unread.push(unreadIn(name, 'metadata'));
       own += kept.length - before;
     }
   }
-  if (kept.length === 0) return { kept, unread: ['<metadata>'] };
+  if (kept.length === 0) return { kept, unread: [NOT_READ.metadataWithoutDublinCore] };
   // The schema its own elements are of, named as an export names it, or not kept.
   const names: Array<[string, string]> = [['schema', DUBLIN_CORE_SCHEMA.name], ['schemaversion', DUBLIN_CORE_SCHEMA.version]];
   for (const [name, written] of names) {
     const given = getChildElements(metadata, name)[0]?.textContent?.trim();
-    if (given !== undefined && (own === 0 || given !== written)) unread.push(`<${name}>`);
+    if (given !== undefined && (own === 0 || given !== written)) unread.push(name === 'schema' ? NOT_READ.metadataSchemaName : NOT_READ.metadataSchemaVersion);
   }
   return { kept, unread };
 }
 
 /**
- * What a file holds that nothing reads (AX-25): each element and each attribute {@link READS} does not list, by name
- * with how many there are — an element once, with all it holds. So are a text beyond the first its parent has in one
- * language, and a concept's `<label>` beside its `<name>`; and a line width a look has no place for, the format's 0
- * among them. A reference to a stereotype is counted for itself. With them, `fractions`: how many numbers an export
+ * What a file holds that nothing reads (AX-25), with how many there are: each element {@link READS} does not list in
+ * the element it is in, by both names (`<catalogs> in <views>`), once with all it holds; each attribute it does not
+ * list, with its element (`<model revision="…">`). By why ({@link NOT_READ}): a text beyond the first its parent has
+ * in one language, a concept's `<label>` beside its `<name>`, and a line width a look has no place for, the format's
+ * 0 among them. A reference to a stereotype is counted for itself. With them, `fractions`: how many numbers an export
  * writes whole are not.
  */
 function unreadOf(root: Element, multiplicities: boolean): { unread: Record<string, number>; fractions: number } {
@@ -827,7 +912,7 @@ function unreadOf(root: Element, multiplicities: boolean): { unread: Record<stri
       const name = attributeName(el.attributes[at]!);
       if (name !== undefined && name !== 'stereotypeRef' && !attributes.has(name)) count(`<${el.localName} ${name}="…">`);
     }
-    if (el.localName === 'style' && el.hasAttribute('lineWidth') && lineWidthOf(el) === undefined) count('<style lineWidth="…">');
+    if (el.localName === 'style' && el.hasAttribute('lineWidth') && lineWidthOf(el) === undefined) count(NOT_READ.lineWidth);
     for (const attribute of WHOLE[el.localName] ?? []) {
       const n = Number(el.getAttribute(attribute) ?? NaN);
       if (Number.isFinite(n) && !Number.isInteger(n)) fractions += 1;
@@ -850,8 +935,10 @@ function unreadOf(root: Element, multiplicities: boolean): { unread: Record<stri
     for (let child = el.firstElementChild; child; child = child.nextElementSibling) {
       const name = child.localName;
       if (name === 'stereotypeRef') continue;
-      if (children.has(name) && !(named && name === 'label') && !repeats(child)) walk(child);
-      else count(`<${name}>`);
+      if (!children.has(name)) count(unreadIn(name, el.localName));
+      else if (named && name === 'label') count(NOT_READ.labelBesideName);
+      else if (repeats(child)) count(SECOND_TEXT[name]!);
+      else walk(child);
     }
   };
   walk(root);
@@ -886,7 +973,7 @@ export function parseArchiMateExchange(xml: string): ExchangeModel {
     notRead.unread[name] = (notRead.unread[name] ?? 0) + 1;
   };
   // A file of another namespace than the draft's is read as a 3.x file — ArchiMate 2.1's is — and an export is one.
-  if ((root.namespaceURI ?? '').trim() !== version.xmlns) unread('<model xmlns="…">');
+  if ((root.namespaceURI ?? '').trim() !== version.xmlns) unread(NOT_READ.namespace);
   // A reference to a stereotype, as an attribute or an element, and a value's unit, wherever a file has one: in one
   // walk from element to element, which a large file is read in as fast as it is long.
   const everyElement = (el: Element): void => {
@@ -1396,57 +1483,185 @@ export const ALL_KEPT: Readonly<ImportNotKept> = {
 };
 
 /**
- * What an import did not keep of a file, as it is said after the import (AX-25): *Not kept: 2 values that a property
- * says twice (each is kept once); 1 reference to a stereotype; what the import does not read: <metadata>, 3 × <view
- * viewpointRef="…">.* None when everything was kept.
+ * What an import did not keep of a file, as it is said after the import (AX-25; Req 13.25): each part what it is and
+ * what came of it, or why — *Not kept: 2 elements, relationships or views listed twice in a folder (listed once).* — and, where
+ * there are several, each on a line of its own, what was not imported at all first. What la-gram has no reason for is
+ * named last, with where it is: the first eight, then how many others. None when everything was kept.
  */
 export function notKeptMessage(notKept: ImportNotKept): string | undefined {
+  const parts = notKeptParts(notKept);
+  if (parts.length === 0) return undefined;
+  return parts.length === 1 ? `Not kept: ${parts[0]}.` : `Not kept:\n${parts.map((part) => `• ${part}`).join('\n')}`;
+}
+
+/** The parts of {@link notKeptMessage}, in its order. */
+function notKeptParts(notKept: ImportNotKept): string[] {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const one = (n: number, single: string, several: string) => (n === 1 ? single : several);
   const listed = (items: string[]) => (items.length > 2 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join(' and '));
-  const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, sameProperties, unread } = notKept;
+  const left = new Map(Object.entries(notKept.unread));
+  /** How many the file has of what nothing reads for one reason: said here, it is not among what la-gram has no place for. */
+  const take = (why: string): number => {
+    const n = left.get(why) ?? 0;
+    left.delete(why);
+    return n;
+  };
+  const parts: string[] = [];
+  const say = (n: number, part: (n: number) => string): void => {
+    if (n > 0) parts.push(part(n));
+  };
+  const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, sameProperties } = notKept;
   const { viewpointNames, typeNames, elementTypeNames, allowedTypeNames, unnamedDefinitions, specializationTypes, lineEnds, movedViews, notesHoldingNodes, fractions } = notKept;
+
+  // What was not imported at all.
+  say(take(NOT_READ.elementWithoutType), (n) => `${count(n, 'element')} that ${one(n, 'says', 'say')} no type (not imported)`);
+  say(take(NOT_READ.relationshipWithoutType), (n) => `${count(n, 'relationship')} that ${one(n, 'says', 'say')} no type (not imported)`);
+  say(take(NOT_READ.relationshipOfNotImported), (n) => `${count(n, 'relationship')} to or from what was not imported (not imported)`);
+  // ArchiMate 2.1 writes a view straight in <views>; 3.x in <diagrams>, which is what is read.
+  say(take(unreadIn('view', 'views')), (n) => `${count(n, 'view')} in ArchiMate 2.1’s form, outside the file’s diagrams (not imported)`);
+  const notDiagrams = [...(take(unreadIn('catalogs', 'views')) > 0 ? ['catalogs'] : []), ...(take(unreadIn('matrices', 'views')) > 0 ? ['matrices'] : [])];
+  if (notDiagrams.length > 0) parts.push(`the file’s ${listed(notDiagrams)}, views that are not diagrams (not imported)`);
+  say(take(NOT_READ.placementOfNotImported), (n) => `${count(n, 'placement')} in a view of what was not imported`);
+  say(take(NOT_READ.lineOfNotImported), (n) => `${count(n, 'line')} in a view of or to what was not imported`);
+  say(take(NOT_READ.viewReferenceWithoutView), (n) => `${count(n, 'reference')} to a view the file does not have`);
+  say(take(NOT_READ.viewReferenceOffNote), (n) => `${count(n, 'reference')} to a view on a shape that is no note (only a note opens a view)`);
+
+  // The folders.
+  say(take(NOT_READ.folderNamedAsAnother), (n) => `${count(n, 'folder')} named as another beside ${one(n, 'it', 'them')} (kept as one with the first of ${one(n, 'its', 'their')} name)`);
+  say(
+    take(NOT_READ.entryOutsideFolders),
+    (n) => `${count(n, 'element, relationship or view', 'elements, relationships or views')} listed outside any folder (imported, in no folder: an export lists what a folder holds)`,
+  );
+  say(take(NOT_READ.entryListedTwice), (n) => `${count(n, 'element, relationship or view', 'elements, relationships or views')} listed twice in a folder (listed once)`);
+  say(take(NOT_READ.entryOfNotImported), (n) => `${count(n, 'folder entry', 'folder entries')} for what was not imported`);
+  say(take(NOT_READ.entryIdentifier), (n) => `the ${one(n, 'identifier', 'identifiers')} of ${count(n, 'folder entry', 'folder entries')} (only a folder keeps one)`);
+  say(take(unreadIn('documentation', 'item')), (n) => `the documentation of ${count(n, 'folder')} (no place for it)`);
+
+  // Properties and texts.
+  say(values, (n) => `${count(n, 'value')} that a property says twice (${one(n, 'it', 'each')} is kept once)`);
+  say(sameProperties, (n) => `${count(n, 'property', 'properties')} that ${one(n, 'says', 'say')} what another of ${one(n, 'its', 'their')} concept says (the two are kept as one)`);
+  // ArchiMate 2.1's <propertydefs>, and a property's `identifierref` to one: read by neither the import nor the converter.
+  const definitions21 = take(unreadIn('propertydefs', 'model'));
+  const named21 = take('<property identifierref="…">');
+  if (named21 > 0) parts.push(`${count(named21, 'property', 'properties')} named by ArchiMate 2.1’s property definitions, which la-gram does not read (kept without a name)`);
+  else if (definitions21 > 0) parts.push('the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one)');
+  say(labels, (n) => `${count(n, 'label')} where a group, a note or a line has several (its first is kept)`);
+  say(conceptLabels, (n) => `${count(n, 'label')} on an element’s placement or a relationship’s line (drawn with its own name)`);
+  say(take(NOT_READ.labelBesideName), (n) => `${count(n, 'label')} of an element or a relationship beside ${one(n, 'its', 'their')} name (the name is kept)`);
+  say(take(NOT_READ.secondName), (n) => `${count(n, 'name')} beyond the first in one language (the first is kept)`);
+  say(take(NOT_READ.secondDocumentation), (n) => `${count(n, 'documentation', 'documentations')} beyond the first in one language (the first is kept)`);
+  say(take(NOT_READ.secondLabel), (n) => `${count(n, 'label')} beyond the first in one language (the first is kept)`);
+  say(take(unreadIn('documentation', 'node')), (n) => `the documentation of ${count(n, 'shape')} in a view (no place for it)`);
+  say(take(unreadIn('documentation', 'connection')), (n) => `the documentation of ${count(n, 'line')} in a view (no place for it)`);
+  say(valueLanguages, (n) => `the language of ${count(n, 'value')} of a profile’s text attribute (kept as text in no language)`);
+  say(fieldValues, (n) => `the fields of ${count(n, 'value')} of no structure the file defines (kept as one text)`);
+  say(units, (n) => `the unit of ${count(n, 'value')} (the value is kept)`);
+  say(undefinedTypes, (n) => `the type of ${count(n, 'property definition')}, which the file does not define (read as text)`);
+  say(stereotypeRefs, (n) => `${count(n, 'reference')} to a stereotype (the format defines none to refer to)`);
+  // A multiplicity is the ArchiMate 4 draft's, and read from a file of the draft alone.
+  const multiplicities = take('<relationship sourceMultiplicity="…">') + take('<relationship targetMultiplicity="…">');
+  say(multiplicities, (n) => `${count(n, 'multiplicity', 'multiplicities')} of a relationship in an ArchiMate 3.x file (ArchiMate 3.2 has none)`);
+
+  // The viewpoints.
+  say(take(NOT_READ.viewpointWithoutIdentifier), (n) => `${count(n, 'viewpoint')} the file defines with no identifier of ${one(n, 'its', 'their')} own (no view can refer to ${one(n, 'it', 'them')})`);
+  say(take(NOT_READ.viewpointTypeUnknown), (n) => `${count(n, 'type')} a viewpoint allows that the metamodel does not have`);
+  say(take(NOT_READ.viewpointPurposeUnknown), (n) => `${count(n, 'purpose')} of a viewpoint that the format does not list`);
+  const concerns = take(unreadIn('concern', 'viewpoint'));
+  const contents = take(unreadIn('viewpointContent', 'viewpoint'));
+  const notes = take(unreadIn('modelingNote', 'viewpoint'));
+  const properties = take(unreadIn('properties', 'viewpoint'));
+  const beyond = [
+    ...(concerns > 0 ? [`${count(concerns, 'concern')} with ${one(concerns, 'its', 'their')} stakeholders`] : []),
+    ...(contents > 0 ? [`${count(contents, 'description')} of content`] : []),
+    ...(notes > 0 ? [count(notes, 'modelling note')] : []),
+    ...(properties > 0 ? [`the properties of ${count(properties, 'viewpoint')}`] : []),
+  ];
+  if (beyond.length > 0) parts.push(`what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: ${listed(beyond)}`);
+  say(take(NOT_READ.viewViewpointReference), (n) => `the ${one(n, 'reference', 'references')} of ${count(n, 'view')} to a viewpoint the file does not define`);
+  say(
+    take(NOT_READ.viewViewpointName),
+    (n) => `${count(n, 'viewpoint name')} that ${one(n, 'is', 'are')} neither the metamodel’s nor in the format’s list (${one(n, 'its view has', 'their views have')} no viewpoint)`,
+  );
+  say(take(NOT_READ.viewViewpointNameBesideReference), (n) => `${count(n, 'viewpoint name')} beside a reference to a viewpoint (a view conforms to the one it refers to)`);
+
+  // The model.
+  say(take(NOT_READ.namespace), () => 'the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one)');
+  say(take(NOT_READ.metadataWithoutDublinCore), () => 'the model’s metadata, which holds none of Dublin Core’s elements (only those are kept)');
+  say(take(NOT_READ.metadataGroupedBySchema), () => 'the grouping of the model’s metadata by schema (its Dublin Core elements are kept)');
+  say(take(NOT_READ.metadataSchemaName), () => `the name of the metadata’s schema (an export writes ${DUBLIN_CORE_SCHEMA.name})`);
+  say(take(NOT_READ.metadataSchemaVersion), () => `the version of the metadata’s schema (an export writes ${DUBLIN_CORE_SCHEMA.version})`);
+  say(take(NOT_READ.metadataSaidTwice), (n) => `${count(n, 'Dublin Core element')} of the metadata said twice (kept once)`);
+  const otherMetadata = [...left.keys()].sort().flatMap((key) => /^<([^>]+)> in <metadata>$/.exec(key)?.[1] ?? []);
+  const others = otherMetadata.reduce((n, name) => n + take(unreadIn(name, 'metadata')), 0);
+  if (others > 0) parts.push(`${count(others, 'element')} of the metadata that ${one(others, 'is', 'are')} not Dublin Core’s: ${otherMetadata.join(', ')} (only Dublin Core’s are kept)`);
+
+  // What is kept, and written otherwise.
   const spellings = [
     ...(viewpointNames > 0 ? [count(viewpointNames, 'viewpoint name')] : []),
     ...(elementTypeNames > 0 ? [count(elementTypeNames, 'element type')] : []),
     ...(typeNames > 0 ? [count(typeNames, 'relationship type')] : []),
     ...(allowedTypeNames > 0 ? [count(allowedTypeNames, 'type a viewpoint allows', 'types a viewpoint allows')] : []),
   ];
-  // What nothing reads, by name: the first few, each with how many where there are several.
-  const names = Object.keys(unread).sort();
-  const shown = names.slice(0, UNREAD_SHOWN).map((name) => (unread[name]! > 1 ? `${unread[name]} × ${name}` : name));
-  const more = names.length - shown.length;
-  const parts = [
-    ...(values > 0 ? [`${count(values, 'value')} that a property says twice (${values === 1 ? 'it' : 'each'} is kept once)`] : []),
-    ...(sameProperties > 0
-      ? [
-          `${count(sameProperties, 'property', 'properties')} that ${sameProperties === 1 ? 'says' : 'say'} what another of ` +
-            `${sameProperties === 1 ? 'its' : 'their'} concept says (the two are kept as one)`,
-        ]
-      : []),
-    ...(labels > 0 ? [`${count(labels, 'label')} where a group, a note or a line has several (its first is kept)`] : []),
-    ...(conceptLabels > 0 ? [`${count(conceptLabels, 'label')} on an element’s placement or a relationship’s line (drawn with its own name)`] : []),
-    ...(valueLanguages > 0 ? [`the language of ${count(valueLanguages, 'value')} of a profile’s text attribute (kept as text in no language)`] : []),
-    ...(fieldValues > 0 ? [`the fields of ${count(fieldValues, 'value')} of no structure the file defines (kept as one text)`] : []),
-    ...(units > 0 ? [`the unit of ${count(units, 'value')}`] : []),
-    ...(undefinedTypes > 0 ? [`the type of ${count(undefinedTypes, 'property definition')}, which the file does not define (read as text)`] : []),
-    ...(stereotypeRefs > 0 ? [`${count(stereotypeRefs, 'reference')} to a stereotype`] : []),
-    ...(spellings.length > 0
-      ? [`the spelling of ${listed(spellings)} (written as the format lists ${viewpointNames + elementTypeNames + typeNames + allowedTypeNames === 1 ? 'it' : 'them'})`]
-      : []),
-    ...(unnamedDefinitions > 0 ? [`${count(unnamedDefinitions, 'definition')} with no name (an export names ${unnamedDefinitions === 1 ? 'it' : 'each'})`] : []),
-    ...(specializationTypes > 0
-      ? [
-          `${count(specializationTypes, 'specialization')} that ${specializationTypes === 1 ? 'names' : 'name'} no type ` +
-            `(an export names the types of what ${specializationTypes === 1 ? 'it' : 'each'} is assigned to)`,
-        ]
-      : []),
-    ...(lineEnds > 0 ? [`${count(lineEnds, 'line end')} given off what the line joins (kept as a bend)`] : []),
-    ...(movedViews > 0 ? [`the place of ${count(movedViews, 'view')} that ${movedViews === 1 ? 'has' : 'have'} something left of or above the origin (an export moves ${movedViews === 1 ? 'it' : 'each'} whole)`] : []),
-    ...(notesHoldingNodes > 0 ? [`${count(notesHoldingNodes, 'note')} that ${notesHoldingNodes === 1 ? 'holds' : 'hold'} other nodes (read as a group)`] : []),
-    ...(fractions > 0 ? [`${count(fractions, 'number')} of a place or a size that ${fractions === 1 ? 'is' : 'are'} not whole (written rounded)`] : []),
-    ...(names.length > 0 ? [`what the import does not read: ${shown.join(', ')}${more > 0 ? ` and ${count(more, 'other')}` : ''}`] : []),
-  ];
-  return parts.length > 0 ? `Not kept: ${parts.join('; ')}.` : undefined;
+  if (spellings.length > 0) {
+    parts.push(`the spelling of ${listed(spellings)} (written as the format lists ${one(viewpointNames + elementTypeNames + typeNames + allowedTypeNames, 'it', 'them')})`);
+  }
+  say(unnamedDefinitions, (n) => `${count(n, 'definition')} with no name (an export names ${one(n, 'it', 'each')})`);
+  say(specializationTypes, (n) => `${count(n, 'specialization')} that ${one(n, 'names', 'name')} no type (an export names the types of what ${one(n, 'it', 'each')} is assigned to)`);
+  say(lineEnds, (n) => `${count(n, 'line end')} given off what the line joins (kept as a bend)`);
+  say(movedViews, (n) => `the place of ${count(n, 'view')} that ${one(n, 'has', 'have')} something left of or above the origin (an export moves ${one(n, 'it', 'each')} whole)`);
+  say(notesHoldingNodes, (n) => `${count(n, 'note')} that ${one(n, 'holds', 'hold')} other nodes (read as a group)`);
+  say(fractions, (n) => `${count(n, 'number')} of a place or a size that ${one(n, 'is', 'are')} not whole (written rounded)`);
+  say(take(NOT_READ.lineWidth), (n) => `${count(n, 'line width')} of 0 or not a whole number (drawn at the usual width)`);
+
+  // What la-gram has no place for, by its name and where it is: the first few.
+  const unknown = [...left.keys()].sort();
+  if (unknown.length > 0) {
+    const shown = unknown.slice(0, UNREAD_SHOWN).map((key) => unknownPart(key, left.get(key)!));
+    const more = unknown.length - shown.length;
+    parts.push(`what la-gram has no place for: ${shown.join(', ')}${more > 0 ? ` and ${count(more, 'other')}` : ''}`);
+  }
+  return parts;
+}
+
+/**
+ * Where a part la-gram has no place for is, in words: in one element of a name and in several. One there is a single
+ * of is *the* one.
+ */
+const WHERE: Readonly<Record<string, readonly [string, string]>> = {
+  model: ['the model', 'the model'],
+  elements: ['the elements', 'the elements'],
+  element: ['an element', 'elements'],
+  relationships: ['the relationships', 'the relationships'],
+  relationship: ['a relationship', 'relationships'],
+  organizations: ['the folders', 'the folders'],
+  organization: ['the folders', 'the folders'],
+  item: ['a folder', 'folders'],
+  views: ['the views', 'the views'],
+  diagrams: ['the diagrams', 'the diagrams'],
+  view: ['a view', 'views'],
+  node: ['a shape', 'shapes'],
+  connection: ['a line', 'lines'],
+  style: ['a style', 'styles'],
+  properties: ['properties', 'properties'],
+  property: ['a property', 'properties'],
+  value: ['a property’s value', 'property values'],
+  propertyDefinitions: ['the property definitions', 'the property definitions'],
+  propertyDefinition: ['a property definition', 'property definitions'],
+  viewpoints: ['the viewpoints', 'the viewpoints'],
+  viewpoint: ['a viewpoint', 'viewpoints'],
+};
+
+/** A part la-gram has no place for, as the message names it: `2 × <type> in relationships`, `the attribute strength on 15 relationships`. */
+function unknownPart(key: string, n: number): string {
+  const where = (name: string) => WHERE[name] ?? [`<${name}>`, `<${name}>`];
+  const element = /^<([^>\s]+)> in <([^>]+)>$/.exec(key);
+  if (element) return `${n > 1 ? `${n} × ` : ''}<${element[1]}> in ${where(element[2]!)[n === 1 ? 0 : 1]}`;
+  const attribute = /^<([^>\s]+) ([^=\s]+)="…">$/.exec(key);
+  if (attribute) {
+    const [single, several] = where(attribute[1]!);
+    return `the attribute ${attribute[2]} on ${n === 1 || single.startsWith('the ') ? single : `${n} ${several}`}`;
+  }
+  return n > 1 ? `${n} × ${key}` : key;
 }
 
 /** How many names of what nothing reads the message lists. */
@@ -1505,12 +1720,12 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
   };
   const unrecognized = new Set<string>();
   /**
-   * One more of what the model does not come to hold, by its element's name, as what nothing reads is counted (AX-25):
-   * what says no type, what is of or between something that is not imported, and what names something the file or
-   * the metamodel does not have.
+   * One more of what the model does not come to hold, by why ({@link NOT_READ}), with what nothing reads (AX-25): what
+   * says no type, what is of or between something that is not imported, and what names something the file or the
+   * metamodel does not have.
    */
-  const passedBy = (name: string) => {
-    report.notKept.unread[name] = (report.notKept.unread[name] ?? 0) + 1;
+  const passedBy = (why: string) => {
+    report.notKept.unread[why] = (report.notKept.unread[why] ?? 0) + 1;
   };
   const iriOf = new Map<string, string>();
   // Exchange identifiers are kept — a re-import names the same concepts alike — and named as the ArchiMate
@@ -1671,7 +1886,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     const typeIri = exchangeTypeIri(type, ns, version);
     if (!el.type || !known(typeIri)) {
       if (el.type) unrecognized.add(el.type);
-      else passedBy('<element>');
+      else passedBy(NOT_READ.elementWithoutType);
       continue;
     }
     // Of its specializations' classes in place of its type's, and of its other profiles' beside them (AX4-12).
@@ -1701,7 +1916,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       const typeIri = exchangeRelationshipTypeIri(rel, ns, known, version);
       if (!rel.type || !known(typeIri)) {
         if (rel.type) unrecognized.add(rel.type);
-        else passedBy('<relationship>');
+        else passedBy(NOT_READ.relationshipWithoutType);
         pending.splice(i, 1);
         continue;
       }
@@ -1738,7 +1953,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     }
   }
   // Those left have an end the model does not hold.
-  pending.forEach(() => passedBy('<relationship>'));
+  pending.forEach(() => passedBy(NOT_READ.relationshipOfNotImported));
 
   /** The views a diagram model reference may open: those of the file. */
   const viewIds = new Set(model.views.map((view) => view.id));
@@ -1760,7 +1975,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     const id = defined.id.trim();
     const iri = `${base}viewpoint/${safeId(id)}`;
     if (!id || [...definedViewpoints.values()].includes(iri)) {
-      passedBy('<viewpoint>');
+      passedBy(NOT_READ.viewpointWithoutIdentifier);
       continue;
     }
     definedViewpoints.set(id, iri);
@@ -1770,7 +1985,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       // By its letters and digits, in any case, as a viewpoint's name is read: `BUSINESS_ACTOR` is `BusinessActor`.
       const listed = elementTypeOfKey.get(typeKey(type)) ?? type;
       const cls = exchangeTypeIri(listed, ns, version);
-      if (!known(cls)) passedBy('<allowedElementType type="…">');
+      if (!known(cls)) passedBy(NOT_READ.viewpointTypeUnknown);
       else {
         quads.push(says(INCLUDES_CONCEPT, cls));
         if (listed !== type) report.notKept.allowedTypeNames += 1;
@@ -1780,7 +1995,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       // As a relationship's own type is read: `ServingRelationship` and `UsedBy` are `Serving`.
       const listed = listedRelationshipType(version, type);
       const cls = ns + listed;
-      if (!known(cls)) passedBy('<allowedRelationshipType type="…">');
+      if (!known(cls)) passedBy(NOT_READ.viewpointTypeUnknown);
       else {
         quads.push(says(INCLUDES_CONCEPT, cls));
         if (listed !== type) report.notKept.allowedTypeNames += 1;
@@ -1789,7 +2004,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     // What it is for, as the version's viewpoint catalogue names it.
     for (const purpose of defined.purposes ?? []) {
       if (VIEWPOINT_PURPOSES.includes(purpose)) quads.push(says(VIEWPOINT_HAS_PURPOSE, version.viewpointNamespace + purpose));
-      else passedBy('<viewpointPurpose>');
+      else passedBy(NOT_READ.viewpointPurposeUnknown);
     }
     deps.store.addQuads(quads);
     writeNamesAndDocumentation(iri, defined);
@@ -1825,9 +2040,10 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
     // The viewpoint of the file's own it refers to (AX-34). A view conforms to one viewpoint: the one it refers to,
     // where it names another too.
     const referred = view.viewpointRef ? definedViewpoints.get(view.viewpointRef) : undefined;
-    if (view.viewpointRef && !referred) passedBy('<view viewpointRef="…">');
+    if (view.viewpointRef && !referred) passedBy(NOT_READ.viewViewpointReference);
     const viewpoint = referred ?? named;
-    if (view.viewpoint && (!named || referred)) passedBy('<view viewpoint="…">');
+    if (view.viewpoint && referred) passedBy(NOT_READ.viewViewpointNameBesideReference);
+    else if (view.viewpoint && !named) passedBy(NOT_READ.viewViewpointName);
     // One an export names another way than the file does — *Application Co-operation*, which the format lists without
     // its hyphen — is counted (AX-25).
     else if (named && (ofMetamodel ? viewpointNameOf(version, named) : listedViewpointOf(version, view.viewpoint!)) !== view.viewpoint) report.notKept.viewpointNames += 1;
@@ -1883,7 +2099,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       // view is, so a view later in the file is opened as well. One naming
       // no view of the file is a note, as a Label without one is.
       const opens = !holds && node.kind === 'Label' && node.viewRef && viewIds.has(node.viewRef) ? `${base}view/${safeId(node.viewRef)}` : undefined;
-      if (node.viewRef && !opens) passedBy('<viewRef>');
+      if (node.viewRef && !opens) passedBy(viewIds.has(node.viewRef) ? NOT_READ.viewReferenceOffNote : NOT_READ.viewReferenceWithoutView);
       // A visual group, a note, or a reference to another view: no element behind it.
       const figure = node.kind === 'Container' || holds ? 'group' : opens ? 'reference' : node.kind === 'Label' ? 'note' : undefined;
       if (figure && deps.views.addFigure) {
@@ -1901,7 +2117,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
       const elementIri = node.elementRef ? iriOf.get(node.elementRef) : undefined;
       if (!elementIri) {
         report.skippedNodes += 1;
-        passedBy('<node>');
+        passedBy(NOT_READ.placementOfNotImported);
         continue;
       }
       // Placed again when the file places it again: each node a placement of its own.
@@ -1997,7 +2213,7 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
           const line = drawable
             ? deps.views.addConnector!(viewIri, { sourceNodeIri, targetNodeIri }, between, shapeIri(viewIri, 'link', conn.id, linkIds))
             : undefined;
-          if (!line) passedBy('<connection>');
+          if (!line) passedBy(NOT_READ.lineOfNotImported);
           if (line) {
             identifiedBy(line, conn.id);
             drew(conn, between, box(conn.source), box(conn.target));
@@ -2040,13 +2256,13 @@ export function applyExchangeModel(model: ExchangeModel, deps: ApplyExchangeDeps
           drawnConnections.add(conn.id);
           drawnRelationships.add(relIri);
         } else {
-          passedBy('<connection>');
+          passedBy(NOT_READ.lineOfNotImported);
         }
         return false;
       });
       if (waiting.length === pending.length) {
         // Those left are of a relationship, or between placements, the model does not hold.
-        waiting.forEach(() => passedBy('<connection>'));
+        waiting.forEach(() => passedBy(NOT_READ.lineOfNotImported));
         break;
       }
       pending = waiting;
@@ -2100,8 +2316,9 @@ const XSD_INTEGER = NAMESPACES.xsd + 'integer';
  * element. What la-gram did not write — an element of a type the ontology lacks — is listed nowhere, its place kept,
  * so that the positions are the converter's. Two folders the converter names alike, side by side, are one, as there,
  * with the first identifier given.
- * `passedBy` is told of each item the model does not come to hold as the file has it (AX-25): one naming what was not
- * written or what its folder lists already, and a folder named as one beside it.
+ * `passedBy` is told of each item the model does not come to hold as the file has it (AX-25), by why
+ * ({@link NOT_READ}): one naming what was not written or what its folder lists already, and a folder named as one
+ * beside it.
  *
  * @returns how many folders were written
  */
@@ -2111,7 +2328,7 @@ function writeFolders(
   modelIri: string,
   base: string,
   written: ReadonlySet<string>,
-  passedBy?: (name: string) => void,
+  passedBy?: (why: string) => void,
 ): number {
   if (!model.folders?.length) return 0;
   const inFile = new Map<string, string>();
@@ -2135,10 +2352,11 @@ function writeFolders(
 
   const write = (folder: ExchangeFolder, parentIri: string): void => {
     const iri = folderIri(folder);
-    if (folders.has(iri)) passedBy?.('<item>');
+    if (folders.has(iri)) passedBy?.(NOT_READ.folderNamedAsAnother);
     folders.add(iri);
     add(iri, RDF_TYPE, nn(ARCH_FOLDER));
-    add(iri, SCHEMA_NAME, DataFactory.literal(folder.name, folder.labels?.[0]?.lang) as unknown as Term);
+    // A folder with no name has none (AX-37): the tree shows it by its place, *Untitled 2*, and an export writes no label.
+    if (folder.name) add(iri, SCHEMA_NAME, DataFactory.literal(folder.name, folder.labels?.[0]?.lang) as unknown as Term);
     for (const other of folder.labels?.slice(1) ?? []) add(iri, SCHEMA_NAME, DataFactory.literal(other.value, other.lang) as unknown as Term);
     add(iri, SKOS_NOTATION, DataFactory.literal(folder.id) as unknown as Term);
     if (folder.identifier && !identified.has(iri)) {
@@ -2150,7 +2368,8 @@ function writeFolders(
     const listed = new Set<string>();
     /** The member listed at the next position, the first time it is named; written when la-gram has it. */
     const list = (member: string, has: boolean, item = false): void => {
-      if (item && (listed.has(member) || !has)) passedBy?.('<item identifierRef="…">');
+      if (item && listed.has(member)) passedBy?.(NOT_READ.entryListedTwice);
+      else if (item && !has) passedBy?.(NOT_READ.entryOfNotImported);
       if (listed.has(member)) return;
       listed.add(member);
       const at = position++;

@@ -199,6 +199,41 @@ describe('a file imported, exported and imported again (AX-18)', () => {
     });
   });
 
+  it('writes a folder with no name with no label, those at the top after the others by their place, and reads each back as it was (AX-37)', async () => {
+    const ns = 'https://example.org/la/model/rental/';
+    // Eleven folders at the top whose labels say nothing, as some tools write all their folders, each listing a desk;
+    // and one named, with one in it that has no label at all, listing the workshop.
+    const desks = Array.from({ length: 11 }, (_, i) => i + 1);
+    const { first, second, exported } = readBack(
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-rental">
+        <name xml:lang="en">Bicycle rental</name>
+        <elements>
+          ${desks.map((n) => `<element identifier="e${n}" xsi:type="BusinessActor"><name xml:lang="en">Desk ${n}</name></element>`).join('')}
+          <element identifier="w" xsi:type="BusinessRole"><name xml:lang="en">Workshop</name></element>
+        </elements>
+        <organizations>
+          ${desks.map((n) => `<item><label xml:lang="en"></label><item identifierRef="e${n}"/></item>`).join('')}
+          <item><label xml:lang="en">Business</label><item><item identifierRef="w"/></item></item>
+        </organizations>
+      </model>`,
+      ns,
+    );
+    // The same folders, of the same IRIs, holding the same: the tenth after the second, not before it.
+    expect(second).toEqual(first);
+    expect(first.filter((t) => t.startsWith(`<${ns}folder/untitled-10> <${NAMESPACES.skos}notation> "untitled-10"`))).toHaveLength(1);
+    const folders = parseArchiMateExchange(exported).folders!;
+    expect(folders.map((f) => [f.id, f.name, f.members])).toEqual([
+      ['business', 'Business', []],
+      ...desks.map((n) => [n === 1 ? 'untitled' : `untitled-${n}`, '', [`e${n}`]]),
+    ]);
+    expect(folders[0]!.folders.map((f) => [f.id, f.name, f.members])).toEqual([['business--untitled', '', ['w']]]);
+    // Written with no label: the file's one label is *Business*.
+    const organizations = /<organizations>[\s\S]*<\/organizations>/.exec(exported)![0];
+    expect(organizations.match(/<label/g)).toHaveLength(1);
+    expect(await schemaErrors(exported)).toEqual([]);
+  });
+
   it('writes a file holding the original’s model: every element, relationship, property, folder, view, node, bendpoint and style, under its own identifiers', () => {
     const original = fixture('archimate-roundtrip.xml');
     importXml(original, 'https://example.org/la/model/roundtrip/');
@@ -442,9 +477,9 @@ describe('a model exported and imported', () => {
 
   it.each([
     // Elements, relationships, views and top folders written: of the folders model, all but the element of a type the
-    // format does not have.
+    // format does not have, and its folder with no name with no label (AX-37).
     ['converters/archimate-payment-platform.trig', 'payment-platform', [11, 10, 0, 3]],
-    ['converters/archimate-folders.trig', 'folders', [8, 4, 2, 7]],
+    ['converters/archimate-folders.trig', 'folders', [8, 4, 2, 8]],
     ['converters/archimate-line-ends.trig', 'line-ends', [9, 7, 1, 0]],
     ['converters/archimate-texts.trig', 'texts', [3, 2, 1, 2]],
   ])('converted: %s, exported and imported, the same concepts, folders, views and look', async (path, id, counts) => {

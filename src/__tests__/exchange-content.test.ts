@@ -70,15 +70,20 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
     said: [
       'Not imported: 1 structure (a value of it is kept as text) and 1 specialization that names no type and is assigned to no concept. ' +
         'Kept as a custom property: 1 property whose value is not what its profile takes.',
-      'Not kept: 2 labels where a group, a note or a line has several (its first is kept); ' +
-        '1 label on an element’s placement or a relationship’s line (drawn with its own name); ' +
-        'the type of 1 property definition, which the file does not define (read as text); ' +
-        '1 reference to a stereotype; ' +
-        'the spelling of 1 viewpoint name (written as the format lists it); ' +
-        '1 definition with no name (an export names it); ' +
-        '1 specialization that names no type (an export names the types of what it is assigned to); ' +
-        '1 line end given off what the line joins (kept as a bend); ' +
-        'what the import does not read: <concern>, <documentation>, <modelingNote>, <name>, <style lineWidth="…">, <viewpointContent>.',
+      'Not kept:\n' +
+        '• 2 labels where a group, a note or a line has several (its first is kept)\n' +
+        '• 1 label on an element’s placement or a relationship’s line (drawn with its own name)\n' +
+        '• 1 name beyond the first in one language (the first is kept)\n' +
+        '• the documentation of 1 shape in a view (no place for it)\n' +
+        '• the type of 1 property definition, which the file does not define (read as text)\n' +
+        '• 1 reference to a stereotype (the format defines none to refer to)\n' +
+        '• what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: ' +
+        '1 concern with its stakeholders, 1 description of content and 1 modelling note\n' +
+        '• the spelling of 1 viewpoint name (written as the format lists it)\n' +
+        '• 1 definition with no name (an export names it)\n' +
+        '• 1 specialization that names no type (an export names the types of what it is assigned to)\n' +
+        '• 1 line end given off what the line joins (kept as a bend)\n' +
+        '• 1 line width of 0 or not a whole number (drawn at the usual width)',
     ],
     notKept: [
       {

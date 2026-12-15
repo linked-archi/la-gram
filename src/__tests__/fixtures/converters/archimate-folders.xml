@@ -4,7 +4,8 @@
   conversion): folders three deep; a member listed twice in one folder; a member in two folders; a folder holding
   folders and members, the members listed before a folder in the file; an empty folder; two folders of one name side
   by side; labels with punctuation, and a second label in another language; relationships and views in folders; an
-  element of a type no ontology defines; an item with an empty label and what is in it; a member at the top.
+  element of a type no ontology defines; a folder whose only label says nothing, which has no name, and what is in
+  it; a member at the top.
 -->
 <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
