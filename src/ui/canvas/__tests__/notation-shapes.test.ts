@@ -295,14 +295,14 @@ describe('badgeBox', () => {
     expect(new Set(positions).size).toBe(ICON_PLACEMENTS.length);
   });
 
-  it('puts TopRight against the right edge and TopLeft against the left', () => {
-    expect(badgeBox('TopLeft', 120, 60)).toEqual({ x: 4, y: 4, size: 20 });
-    expect(badgeBox('TopRight', 120, 60)).toEqual({ x: 96, y: 4, size: 20 });
+  it('puts TopRight against the right edge and TopLeft against the left, 16px, as the published pictures draw the glyph', () => {
+    expect(badgeBox('TopLeft', 120, 60)).toEqual({ x: 4, y: 4, size: 16 });
+    expect(badgeBox('TopRight', 120, 60)).toEqual({ x: 100, y: 4, size: 16 });
   });
 
   it('centres TopCenter, Center and BottomCenter horizontally', () => {
     for (const placement of ['TopCenter', 'Center', 'BottomCenter'] as IconPlacement[]) {
-      expect(badgeBox(placement, 120, 60).x).toBe(50);
+      expect(badgeBox(placement, 120, 60).x).toBe(52);
     }
   });
 

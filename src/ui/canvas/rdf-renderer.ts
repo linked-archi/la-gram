@@ -17,7 +17,7 @@
  *
  * | mode | shape | icon | label |
  * | --- | --- | --- | --- |
- * | `ShapeWithBadge` | `shapeType`, filled/stroked from the style | glyph as a 20px badge at `iconPlacement` | centred inside |
+ * | `ShapeWithBadge` | `shapeType`, filled/stroked from the style | glyph as a 16px badge at `iconPlacement` | centred inside |
  * | `IconCentric` | invisible hit container only | glyph at full size | below the icon |
  * | `ShapeOnly` | `shapeType`, filled/stroked from the style | none at all | centred inside |
  *
