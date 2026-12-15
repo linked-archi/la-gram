@@ -4803,8 +4803,31 @@ describe('the Appearance tab', () => {
     const shape = page.locator(`.djs-shape[data-element-id="${a}"]`);
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
     await panel.locator('.vtab[data-tab="figure"]').click();
+    // What its box is filled with — its colour, and the gradient an earlier test may have left it — which its icon is
+    // filled in with (Req 2.14).
+    const look = await page.evaluate(() => {
+      const { own, defaults } = (window as any).__LA_GRAM_UI__.diagramCanvas.selectedAppearance();
+      return { fill: (own.fillColor ?? defaults.fillColor) as string, gradient: (own.gradient ?? defaults.gradient) as string | undefined };
+    });
+    expect(look.fill).toMatch(/^#[0-9a-f]{6}$/i);
     await panel.locator('.figure-choice[data-mode="IconCentric"]').click();
     await until(async () => (await shape.locator('[data-rendering-mode]').getAttribute('data-rendering-mode')) === 'IconCentric', 'drawn as its icon');
+    // Its glyph's insides — the actor's head — filled so, under the glyph, once the glyph has been read; and in the
+    // tab's Icon preview, in the colour alone, as its previews of a box are.
+    // Its SVG is in base64, as the pictures of a view saved as SVG are.
+    const insidesOf = async (image: ReturnType<typeof page.locator>) => {
+      const [, svg] = /^data:image\/svg\+xml;base64,(.*)$/.exec((await image.getAttribute('href').catch(() => null)) ?? '') ?? [];
+      return svg === undefined ? '' : Buffer.from(svg, 'base64').toString('utf8');
+    };
+    const flat = (svg: string) => svg.includes(`fill:${look.fill};stroke:none`);
+    const asItsBox = (svg: string) =>
+      look.gradient ? svg.includes('fill:url(#la-insides-gradient);stroke:none') && svg.includes(`stop-color="${look.fill}"`) : flat(svg);
+    await until(async () => asItsBox(await insidesOf(shape.locator('.la-shape-icon-insides'))), 'its icon filled in as its box was');
+    expect(await shape.locator('image').evaluateAll((images) => images.map((image) => image.getAttribute('class')))).toEqual(['la-shape-icon-insides', 'la-shape-icon']);
+    // Drawn where the glyph is: an inside is under its outline.
+    const [under, over] = [await shape.locator('.la-shape-icon-insides').boundingBox(), await shape.locator('.la-shape-icon').boundingBox()];
+    expect(under).toEqual(over);
+    await until(async () => flat(await insidesOf(panel.locator('.figure-choice[data-mode="IconCentric"] .figure-icon-insides'))), 'the Icon preview filled in');
     await session.screenshot('appearance-figure');
     // Renamed in place: the box is the band under the icon, not the whole shape.
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);

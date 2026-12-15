@@ -177,6 +177,7 @@ import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked.archi/kernel/model-manager/label-expression.js';
 import { assetUrl } from '../../bundled-assets.js';
 import { iconHref, shapeGeometry, shapePath } from './notation-shapes.js';
+import { glyphInsidesAt } from './glyph-insides.js';
 import {
   APPEARANCE_FIELDS,
   appearanceOfFigure,
@@ -2802,12 +2803,17 @@ export class DiagramCanvas {
       : own.renderingMode
         ? options.findIndex((option) => !option.shapeIri && (option.notation ? notationMode : option.mode) === own.renderingMode)
         : 0;
+    const fillColor = own.fillColor ?? defaults.fillColor ?? NOTATION_DEFAULTS.fillColor;
+    // The icon's preview filled in as the canvas draws it (Req 2.14), once the glyph has been read.
+    const insides = glyphInsidesAt(iconHrefOfFirst);
+    const iconInsides = insides instanceof Promise ? insides.then((read) => read?.filled(fillColor)) : insides?.filled(fillColor);
     return {
       options,
       selected: pictured ? -1 : Math.max(0, selectedIndex),
       iconHref: iconHrefOfFirst,
-      fillColor: own.fillColor ?? defaults.fillColor ?? NOTATION_DEFAULTS.fillColor,
+      fillColor,
       lineColor: own.lineColor ?? defaults.lineColor ?? NOTATION_DEFAULTS.lineColor,
+      ...(iconInsides ? { iconInsides } : {}),
     };
   }
 

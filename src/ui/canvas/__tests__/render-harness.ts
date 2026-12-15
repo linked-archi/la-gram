@@ -2,13 +2,16 @@
  * Test harness for the RDF renderer.
  *
  * Boots a real diagram-js `Diagram` with the RDF renderer module, draws shapes
- * and connections through it, and hands back the produced DOM. Nothing is
+ * and connections through it, and hands back the produced DOM. An element is
+ * drawn again on `element.changed`, as on la-gram's canvas — so what the
+ * renderer draws once something has loaded can be awaited. Nothing is
  * stubbed except the SVG *layout* APIs jsdom lacks — the renderer, diagram-js's
  * graphics factory and the element registry are all the real thing, so what
  * these tests assert on is what a browser would be handed.
  */
 
 import Diagram from 'diagram-js';
+import ChangeSupportModule from 'diagram-js/lib/features/change-support/index.js';
 import type {
   PaletteDefinition,
   ElementTypeInfo,
@@ -59,7 +62,7 @@ export function createRenderHarness(palette: PaletteDefinition, renderOptions?: 
   const notationStyles = new NotationStyleRegistry(palette);
   const diagram = new Diagram({
     canvas: { container },
-    modules: [rdfRendererModule(notationStyles, renderOptions)] as never[],
+    modules: [ChangeSupportModule, rdfRendererModule(notationStyles, renderOptions)] as never[],
   });
 
   const get = <T>(name: string): T => (diagram as unknown as { get(n: string): T }).get(name);

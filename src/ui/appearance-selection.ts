@@ -144,6 +144,11 @@ export interface FigureChoices {
   iconHref: string;
   fillColor: string;
   lineColor: string;
+  /**
+   * The glyph's insides in that fill, drawn under it where it is the figure (Req 2.14): an image's address, or the
+   * promise of one while the glyph is read; none where the glyph leaves nothing unfilled.
+   */
+  iconInsides?: string | Promise<string | undefined>;
 }
 
 /** A named style the Style row offers (core-vis 0.11): a style set's, or an element's own look. */

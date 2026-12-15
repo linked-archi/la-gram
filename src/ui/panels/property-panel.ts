@@ -23,6 +23,7 @@ import { LitElement, html, css, nothing, svg, type TemplateResult } from 'lit';
 import { customElement, property, query, state } from 'lit/decorators.js';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
+import { until } from 'lit/directives/until.js';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import { DataFactory } from 'n3';
 import type { RdfStore, ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
@@ -3994,7 +3995,12 @@ export class PropertyPanel extends LitElement {
     const preview = (option: FigureChoices['options'][number]) => {
       const drawn = option.preview;
       if ('icon' in drawn) {
+        // Filled in as the canvas draws it (Req 2.14): its insides under it, once the glyph has been read.
+        const insides = (href: string | undefined) =>
+          href ? svg`<image class="figure-icon-insides" href=${href} x="24" y="2" width="32" height="34"></image>` : nothing;
+        const { iconInsides } = choices;
         return html`<svg viewBox="0 0 80 48" aria-hidden="true">
+          ${iconInsides instanceof Promise ? until(iconInsides.then(insides), nothing) : insides(iconInsides)}
           <image href=${choices.iconHref} x="24" y="2" width="32" height="34"></image>
           <rect x="22" y="40" width="36" height="4" rx="1" fill="#9aa0a6"></rect>
         </svg>`;

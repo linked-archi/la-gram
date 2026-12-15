@@ -58,7 +58,7 @@ export const NOTATION_DEFAULTS = {
   strokeWidth: 1,
   fontSize: 11,
   fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
-  /** Badge edge length: 16px, as the published pictures draw the glyph in a box (Req 3.18); core-vis asks for 16–24px. */
+  /** Badge edge length: 16px, as the published pictures draw the glyph in a box (Req 2.18); core-vis asks for 16–24px. */
   badgeSize: 16,
   /** Gap between the badge and the shape edge. */
   badgePadding: 4,

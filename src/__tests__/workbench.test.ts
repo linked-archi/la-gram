@@ -7,7 +7,9 @@
  * scripted; nothing else is stubbed.
  */
 
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DEFAULT_OFFERED_METAMODELS } from '../offered-metamodels.js';
 import { DataFactory } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
@@ -22,6 +24,7 @@ import { addCustomProperty, addCustomPropertyValues, customPropertiesOf } from '
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
+import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
 
@@ -599,7 +602,27 @@ describe('the workbench', () => {
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     const panel = ui.propertyPanel;
     const root = panel.shadowRoot!;
-    const drawnMode = () => document.querySelector(`[data-element-iri="${actor}"]`)?.getAttribute('data-rendering-mode');
+    const drawn = () => document.querySelector(`[data-element-iri="${actor}"]`);
+    const drawnMode = () => drawn()?.getAttribute('data-rendering-mode');
+    // The glyphs read from the kernel's files, as a browser reads them from the app's: an icon is filled in from its
+    // glyph's text (Req 2.14).
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const glyph = /\/assets\/([\w-]+\/icons\/glyphs\/[\w-]+\.svg)/.exec(String(url))?.[1];
+      if (!glyph) return originalFetch(url, init);
+      return { ok: true, text: async () => readFileSync(join(process.cwd(), 'node_modules/@linked.archi/kernel/assets', glyph), 'utf8') };
+    }) as unknown as typeof fetch;
+    forgetGlyphInsides();
+    // Back as they were for the tests that follow, which read no glyph.
+    onTestFinished(() => {
+      globalThis.fetch = originalFetch;
+      forgetGlyphInsides();
+    });
+    /** What an image of a glyph's insides fills them with: its SVG is in base64, as a saved view's pictures are. */
+    const insidesFill = (image: Element | null | undefined) => {
+      const [, svg] = /^data:image\/svg\+xml;base64,(.*)$/.exec(image?.getAttribute('href') ?? '') ?? [];
+      return svg === undefined ? undefined : /fill:([^;"]+);stroke:none/.exec(Buffer.from(svg, 'base64').toString('utf8'))?.[1];
+    };
 
     ui.diagramCanvas.selectIris([actor]);
     await panel.updateComplete;
@@ -612,10 +635,24 @@ describe('the workbench', () => {
     await panel.updateComplete;
     const choice = (mode: string) => root.querySelector<HTMLButtonElement>(`.figure-choice[data-mode="${mode}"]`)!;
     expect(choice('ShapeWithBadge').getAttribute('aria-checked')).toBe('true');
+    // Its box's fill, which its icon is filled in with: in the Icon preview, under the glyph, once the glyph is read.
+    const boxFill = drawn()!.querySelector('.la-shape-body')!.getAttribute('fill')!;
+    expect(boxFill).toMatch(/^#[0-9a-f]{6}$/i);
+    await vi.waitFor(() => expect(insidesFill(choice('IconCentric').querySelector('.figure-icon-insides'))).toBe(boxFill));
+    expect([...choice('IconCentric').querySelectorAll('image')].map((image) => image.getAttribute('class'))).toEqual(['figure-icon-insides', null]);
+    expect(choice('ShapeWithBadge').querySelector('.figure-icon-insides')).toBeNull();
 
     choice('IconCentric').click();
     expect(views.getNode(view, node)?.appearance).toEqual({ renderingMode: 'IconCentric' });
     expect(drawnMode()).toBe('IconCentric');
+    // And on the canvas: the actor's head in the fill, under the glyph; in its own fill once it has one.
+    expect(insidesFill(drawn()!.querySelector('.la-shape-icon-insides'))).toBe(boxFill);
+    expect([...drawn()!.querySelectorAll('image')].map((image) => image.getAttribute('class'))).toEqual(['la-shape-icon-insides', 'la-shape-icon']);
+    views.setAppearance!(view, node, { fillColor: '#c0ffee' });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    expect(insidesFill(drawn()!.querySelector('.la-shape-icon-insides'))).toBe('#c0ffee');
+    views.setAppearance!(view, node, { fillColor: null });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
     await panel.updateComplete;
     expect(choice('IconCentric').getAttribute('aria-checked')).toBe('true');
     // The notation's figure: its own taken away.
