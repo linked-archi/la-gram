@@ -257,6 +257,122 @@ describe('a private repository', () => {
   });
 });
 
+describe('a link to a file at a commit (Req 18.34)', () => {
+  const COMMIT = '1f0c2d3e4a5b6c7d8e9f00112233445566778899';
+  const MODEL = 'https://example.org/m/shop';
+  const AT_COMMIT = `https://gitlab.com/acme/arch/-/blob/${COMMIT}/models/shop.ttl`;
+
+  beforeEach(() => {
+    repo.files.set(`${COMMIT}:models/shop.ttl`, { text: '# shop, as it was', version: 'v-old' });
+    repo.files.set(`${COMMIT}:models/plant/line.trig`, { text: '# line, as it was', version: 'v-old-line' });
+    // The file and its earlier version are one model, under one IRI.
+    ctx.open = async (text, fileName) => {
+      opened.push({ text, fileName });
+      return MODEL;
+    };
+  });
+
+  it('opens the file as the commit had it, bound to no branch: no branch is asked about, and a binding the model had goes', async () => {
+    await openFromGit(ctx, 'https://gitlab.com/acme/arch/-/blob/main/models/shop.ttl');
+    expect(ctx.bindings.get(MODEL)).toMatchObject({ branch: 'main', version: 'v-shop', commit: 'mainhead1' });
+    const heads = vi.spyOn(repo, 'branchHead');
+
+    const iri = await openFromGit(ctx, AT_COMMIT);
+    expect(iri).toBe(MODEL);
+    expect(opened.at(-1)).toEqual({ text: '# shop, as it was', fileName: 'shop.ttl' });
+    expect(heads).not.toHaveBeenCalled();
+    expect(asked.at(-1)).toBe('replace:Open from Git');
+    // Bound, the old version would be committed on top of main, as a change to the version last seen there.
+    expect(ctx.bindings.get(MODEL)).toBeUndefined();
+    expect(storage.dump()).not.toContain('"version":"v-old"');
+    expect(reports.at(-1)?.message).toBe(
+      'From acme/arch · models/shop.ttl as commit 1f0c2d3e had it: a version to look at, bound to no branch. Save to Git… asks where to commit it.',
+    );
+  });
+
+  it('Save to Git then asks where, with the repository it came from; committing over the file there asks first', async () => {
+    await openFromGit(ctx, AT_COMMIT);
+    const save: GitSaveContext = {
+      modelIri: () => MODEL,
+      modelLabel: () => 'Shop',
+      serialize: () => '# shop, as it was',
+      saved: () => undefined,
+      dialogs: ctx.dialogs,
+      report: ctx.report,
+      tokens: ctx.tokens,
+      bindings: ctx.bindings,
+      provider: ctx.provider,
+    };
+    // As a host reads a file on a branch: at its head.
+    repo.files.set('main:models/shop.ttl', repo.files.get('mainhead1:models/shop.ttl')!);
+    forms.push({ branch: 'main', path: 'models/shop.ttl' }, { token: TOKEN });
+    await saveToGit(save);
+    const [title, fields] = vi.mocked(ctx.dialogs.form).mock.calls[0]!;
+    expect(title).toBe('Save to Git');
+    expect(fields.find((f) => f.name === 'repository')?.value).toBe('https://gitlab.com/acme/arch');
+    // The file is on main: replacing it is asked, and names the version there — never a version it did not see.
+    expect(vi.mocked(ctx.dialogs.confirm).mock.calls.at(-1)?.[0]).toBe('The file is there');
+    expect(repo.commits.at(-1)).toMatchObject({ branch: 'main', path: 'models/shop.ttl', expectedVersion: 'v-shop' });
+  });
+
+  it('given in the dialog, or as a commit in its Branch field: the same', async () => {
+    forms.push({ repository: AT_COMMIT });
+    await openFromGit(ctx);
+    expect(opened.at(-1)?.text).toBe('# shop, as it was');
+    forms.push({ repository: 'https://gitlab.com/acme/arch/-/blob/main/models/shop.ttl', branch: COMMIT });
+    await openFromGit(ctx);
+    expect(opened).toHaveLength(2);
+    expect(opened.at(-1)?.text).toBe('# shop, as it was');
+    expect(ctx.bindings.get(MODEL)).toBeUndefined();
+  });
+
+  it('a folder or the repository at a commit lists the model files it had; the one chosen opens as it was', async () => {
+    chooses.push('models/plant/line.trig');
+    await openFromGit(ctx, `https://gitlab.com/acme/arch/-/tree/${COMMIT}/models`);
+    expect(asked[0]).toBe('choose:Open from acme/arch · commit 1f0c2d3e');
+    expect(chooseOptions[0]!.filter((o) => !o.disabled).map((o) => o.value)).toEqual(['models/shop.ttl', 'models/plant/line.trig', '\u0000branch']);
+    expect(chooseOptions[0]!.at(-1)?.detail).toBe('This is commit 1f0c2d3e.');
+    expect(opened.at(-1)).toEqual({ text: '# line, as it was', fileName: 'line.trig' });
+    expect(ctx.bindings.get(MODEL)).toBeUndefined();
+  });
+
+  it('a file the commit did not have, or a commit the repository does not have, says so; nothing is opened', async () => {
+    await openFromGit(ctx, `https://gitlab.com/acme/arch/-/blob/${COMMIT}/models/gone.ttl`);
+    expect(reports.at(-1)).toMatchObject({ level: 'error', message: 'models/gone.ttl is not in acme/arch at commit 1f0c2d3e.' });
+    await openFromGit(ctx, `https://gitlab.com/acme/arch/-/blob/${'0'.repeat(40)}/models/shop.ttl`);
+    expect(reports.at(-1)?.message).toBe('models/shop.ttl is not in acme/arch at commit 00000000.');
+    expect(opened).toEqual([]);
+  });
+
+  it('kept from replacing the model: nothing opened, and the model stays bound as it was', async () => {
+    await openFromGit(ctx, 'https://gitlab.com/acme/arch/-/blob/main/models/shop.ttl');
+    replaceAnswers.push(false);
+    expect(await openFromGit(ctx, AT_COMMIT)).toBeUndefined();
+    expect(opened).toHaveLength(1);
+    expect(ctx.bindings.get(MODEL)).toMatchObject({ branch: 'main', commit: 'mainhead1' });
+  });
+
+  it('a private repository answers a reader without a token as if the file were not there: the token is asked for, and the file read with it', async () => {
+    // As the hosts answer: "not found" for the file — which reads as not there — and for the repository.
+    const read = repo.readFile.bind(repo);
+    repo.readFile = async (ref, path) => (repo.token ? read(ref, path) : undefined);
+    repo.private = true;
+    forms.push({ token: TOKEN, remember: false });
+    await openFromGit(ctx, AT_COMMIT);
+    expect(asked).toEqual(['form:Access token for gitlab.com', 'replace:Open from Git']);
+    expect(opened).toEqual([{ text: '# shop, as it was', fileName: 'shop.ttl' }]);
+
+    // No token given: nothing opened, and nothing said of a file that may well be there.
+    await ctx.tokens.forget('gitlab.com');
+    opened.length = 0;
+    reports.length = 0;
+    forms.push(null);
+    expect(await openFromGit(ctx, AT_COMMIT)).toBeUndefined();
+    expect(opened).toEqual([]);
+    expect(reports).toEqual([]);
+  });
+});
+
 describe('the newer version, on a conflict (Req 18.7)', () => {
   it('reopenFromGit asks, reads the head, and binds the model at the newer version', async () => {
     const link = parseRepositoryLink('https://gitlab.com/acme/arch');

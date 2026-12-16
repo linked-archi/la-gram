@@ -27,6 +27,8 @@ export interface GitSettingsDeps {
   changed?(): void;
   autoCommits?: AutoCommitStore;
   target?(): { modelIri: string; binding: GitBinding } | undefined;
+  /** Forget what the History tab kept from a host — its versions, and what its commits changed: with its token, what it read goes too. */
+  forgetVersions?(host: string): Promise<void>;
 }
 
 /** The kind's name, as people know it. */
@@ -199,7 +201,9 @@ export function gitSettingsSection(deps: GitSettingsDeps): SettingsSection {
         if (name.startsWith('forget:') && value === true) {
           const host = name.slice('forget:'.length);
           await tokens.forget(host);
-          deps.report(`The token for ${host} is forgotten.`);
+          await deps.forgetVersions?.(host);
+          // What History kept: the versions it read with the token, and what their commits changed (Req 18.32, 18.33).
+          deps.report(`The token for ${host} is forgotten${deps.forgetVersions ? ', with what History kept from it' : ''}.`);
         }
       }
       if (values['forgetKinds'] === true) hostKinds.clear();

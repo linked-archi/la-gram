@@ -198,7 +198,7 @@ field's hint says what an empty one means.
 | *Commit interval* | 5 minutes, **10 minutes**, 15 minutes, 30 minutes | **10 minutes**; applies to At interval, and skips unchanged content |
 | *Remember tokens* | read only, when the deployment says `never`: *Never: a token is kept for the session only* | — |
 | *Offer to remember a new token, ticked* | a checkbox: whether the access token dialog's *Remember* starts ticked | **off** in the web app, **on** in the desktop app |
-| *Forget the token for* a host | a checkbox for each host with a token kept: ticked, *Apply* forgets it, in memory and remembered | — |
+| *Forget the token for* a host | a checkbox for each host with a token kept: ticked, *Apply* forgets it, in memory and remembered, and the versions of its files History kept ([Git versions](../reference/stored-data.md#git-versions)), with what it kept of their commits' changes ([Git changes](../reference/stored-data.md#git-changes)) | — |
 | *Forget the host kinds learned* | a checkbox, with the hosts la-gram has learned to be GitHub or GitLab: ticked, *Apply* forgets them | — |
 
 *Apply* checks the fields first, and a problem opens the tab: a repository link it cannot read (or on a

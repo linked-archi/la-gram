@@ -390,6 +390,8 @@ export interface DiagramCanvasOptions {
 export type CanvasContextAction =
   | 'properties'
   | 'reveal-tree'
+  /** The History tab filtered to the concept (Req 18.33). */
+  | 'history'
   | 'graph'
   | 'ask'
   | 'copy-iri'
@@ -4112,10 +4114,14 @@ export class DiagramCanvas {
     if (this.onContextAction && reference) {
       actions.push({ id: 'properties', label: 'Properties', section: 'show', run: ofView('properties') });
       actions.push({ id: 'reveal-tree', label: 'Show in model tree', section: 'show', run: ofView('reveal-tree') });
+      actions.push({ id: 'history', label: 'Show history', section: 'show', run: ofView('history') });
       actions.push({ id: 'copy-iri', label: 'Copy IRI', section: 'copy', run: ofView('copy-iri') });
     } else if (this.onContextAction) {
       actions.push({ id: 'properties', label: 'Properties', section: 'show', run: host('properties') });
       if (concept) actions.push({ id: 'reveal-tree', label: 'Show in model tree', section: 'show', run: host('reveal-tree') });
+      // The versions that changed it (Req 18.33): its own — a shape's history is its element's. A derivation the
+      // model does not state is in no version.
+      if (concept && !shown.derivation) actions.push({ id: 'history', label: 'Show history', section: 'show', run: host('history') });
       if (shown.kind === 'element') {
         actions.push({ id: 'graph', label: 'Show relationship graph', section: 'show', run: host('graph') });
         actions.push({ id: 'ask', label: 'Ask about this element…', section: 'show', run: host('ask') });
@@ -4251,6 +4257,8 @@ export class DiagramCanvas {
       actions.push(
         { id: 'properties', label: 'View properties', section: 'show', run: host('properties') },
         { id: 'reveal-tree', label: 'Show in model tree', section: 'show', run: host('reveal-tree') },
+        // The versions that changed the view, its shapes' changes among them (Req 18.33).
+        { id: 'history', label: 'Show history', section: 'show', run: host('history') },
         { id: 'copy-iri', label: 'Copy IRI', section: 'copy', run: host('copy-iri') },
         // The picture, to paste into a document or a slide (Req 14.4).
         { id: 'copy-png', label: 'Copy view as PNG', section: 'copy', run: host('copy-png') },

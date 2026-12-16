@@ -111,6 +111,10 @@ describe('buildModelTree', () => {
     expect(actions(potential)).toContain('confirm-derivation');
     expect(actions(valid)).not.toContain('confirm-derivation');
     expect(actions(valid)).not.toContain('rename');
+    // A derivation the model does not state is in no version; a relationship it states has a history (Req 18.33).
+    expect(actions(valid)).not.toContain('show-history');
+    expect(actions(potential)).not.toContain('show-history');
+    expect(actions(find(root.children[2].children, (n) => n.iri === `${M}/rel/1`)!)).toContain('show-history');
     expect(actions(find(root.children[2].children, (n) => n.iri === `${M}/rel/1`)!)).not.toContain('confirm-derivation');
   });
 
@@ -306,8 +310,11 @@ describe('actionsFor', () => {
       'copy',
       'duplicate',
       'move-to-folder',
+      // The versions that changed it (Req 18.33): last of what does not delete.
+      'show-history',
       'delete-from-model',
     ]);
+    expect(actionsFor(element).find((a) => a.action === 'show-history')?.label).toBe('Show history');
     expect(actionsFor(element).find((a) => a.action === 'duplicate')?.label).toBe('Duplicate');
     expect(actionsFor({ ...element, kind: 'unclassified' }).map((a) => a.action)).toContain('duplicate');
     expect(actionsFor({ ...element, kind: 'relationship' }).map((a) => a.action)).not.toContain('duplicate');
@@ -322,6 +329,7 @@ describe('actionsFor', () => {
       'rename-view',
       'set-viewpoint',
       'duplicate-view',
+      'show-history',
       'delete-view',
     ]);
     expect(actionsFor({ id: 'm', iri: 'm', kind: 'model', label: 'M', children: [] }).map((a) => a.action)).toContain(

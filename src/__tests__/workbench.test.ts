@@ -2084,7 +2084,7 @@ describe('the workbench', () => {
       // The Assignment to Cashier, its line undone: drawn later, from here (Req 10.29).
       'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'draw-relationships', 'fit-text', 'fit-text-width', 'fit-text-height',
       'order-front', 'order-forward', 'order-backward', 'order-back',
-      'properties', 'reveal-tree', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
+      'properties', 'reveal-tree', 'history', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
     ]);
     entries['graph']!.action();
     expect([ui.shell.bottomTab, ui.graphPanel.rootIri]).toEqual(['graph', placed]);
@@ -2102,7 +2102,7 @@ describe('the workbench', () => {
     const line = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry.get(drawn)) as Record<string, { action: () => void }>;
     expect(Object.keys(line)).toEqual([
       'rename', 'change-type', 'line-straight', 'line-right-angles', 'line-horizontal-first', 'line-vertical-first',
-      'properties', 'reveal-tree', 'show-source', 'show-target', 'copy-iri', 'delete', 'delete-model',
+      'properties', 'reveal-tree', 'history', 'show-source', 'show-target', 'copy-iri', 'delete', 'delete-model',
     ]);
     // Line shape (Req 22.9): the line, selected as right-clicking selects it, given one bend; then so already.
     ui.diagramCanvas.selectIris([drawn]);
@@ -2116,7 +2116,7 @@ describe('the workbench', () => {
     const onView = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(canvasRoot) as Record<string, { action: () => void }>;
     expect(Object.keys(onView)).toEqual([
       'rename-view', 'set-viewpoint', 'duplicate-view', 'arrange-view', 'arrange-relationships', 'align-to-grid', 'sizes', 'draw-relationships',
-      'select-all', 'zoom-fit', 'properties', 'reveal-tree', 'copy-iri', 'copy-png', 'copy-svg', 'export-svg', 'export-png', 'delete-view',
+      'select-all', 'zoom-fit', 'properties', 'reveal-tree', 'history', 'copy-iri', 'copy-png', 'copy-svg', 'export-svg', 'export-png', 'delete-view',
     ]);
     onView['properties']!.action();
     expect([ui.propertyPanel.selectedIri, ui.propertyPanel.heading?.kind]).toEqual([view, 'View']);
@@ -3699,5 +3699,83 @@ describe('the workbench', () => {
     const label = app.components.store.getQuads(nn(web.iri), nn(NAMESPACES.skos + 'prefLabel'))[0].object as { language?: string };
     expect(label.language).toBe('en');
     expect(ui.validationPanel.results.some((r) => r.focusNode.value === web.iri && r.resultPath.value === NAMESPACES.skos + 'prefLabel')).toBe(false);
+  });
+
+  it('Show history, on the canvas and in the tree: the History tab filtered to the concept, its name following a rename; Show all and another model take the filter off (Req 18.33)', async () => {
+    const els = app.components.elementManager;
+    const history = ui.historyPanel;
+    const model = app.session.modelIri!;
+    const view = app.session.activeViewIri!;
+    const type = ui.palettePanel.palette.elementGroups[0]!.elements[0]!.iri;
+    const PREF_LABEL = NAMESPACES.skos + 'prefLabel';
+    const changed = () => app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const commit = async (message: string) => {
+      const before = history.commits.length;
+      history.dispatchEvent(new CustomEvent('history-commit', { detail: { message } }));
+      await vi.waitFor(() => expect(history.commits.length).toBe(before + 1));
+    };
+    const rename = async (iri: string, from: string, to: string) => {
+      ui.propertyPanel.dispatchEvent(new CustomEvent('property-edit', {
+        detail: { elementIri: iri, predicate: PREF_LABEL, value: to, language: 'en', previous: from, previousLanguage: 'en' },
+      }));
+      await vi.waitFor(() => expect(history.working?.some((line) => line.includes(`"${to}"@en`))).toBe(true));
+    };
+    /** The list's rows of this test's checkpoints, as `message — what it did to the concept`. */
+    const rows = async () => {
+      await history.updateComplete;
+      return [...history.shadowRoot!.querySelectorAll('ul.commits li[role="option"]')]
+        .map((li) => `${li.querySelector('.message')!.textContent!.trim()} — ${li.querySelector('.what')?.textContent?.trim()}`)
+        .filter((row) => row.startsWith('History: '));
+    };
+
+    const teller = els.createElement(type, model, { label: 'History teller' }).value;
+    app.components.viewManager.addElementToView(view, teller, { x: 640, y: 520, width: 120, height: 55 });
+    const clerk = els.createElement(type, model, { label: 'History clerk' }).value;
+    changed();
+    ui.shell.showTab('history');
+    await vi.waitFor(() => expect(history.working?.some((line) => line.includes('"History clerk"@en'))).toBe(true));
+    await commit('History: two made');
+    await rename(teller, 'History teller', 'History cashier');
+    await commit('History: one renamed');
+    app.components.viewManager.addElementToView(view, clerk, { x: 800, y: 520, width: 120, height: 55 });
+    changed();
+    await vi.waitFor(() => expect(history.working).not.toBe(history.commits[0]!.triples));
+    await commit('History: the other placed');
+    ui.shell.showTab('properties');
+
+    // On the canvas, the shape's menu: its element's history, named as the tree lists it.
+    const registry = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry');
+    const onShape = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry.get(teller)) as Record<string, { action: () => void }>;
+    onShape['history']!.action();
+    expect([ui.shell.bottomTab, history.concept]).toEqual(['history', { iri: teller, name: 'History cashier' }]);
+    expect(await rows()).toEqual(['History: one renamed — changed', 'History: two made — added']);
+    expect(history.shadowRoot!.querySelector('.concept-name')?.textContent).toBe('History of History cashier');
+
+    // In the tree, the row's menu: the other element — placed since, which is its view's change and not its own.
+    ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'show-history', iri: clerk, kind: 'element' } }));
+    expect(history.concept).toEqual({ iri: clerk, name: 'History clerk' });
+    expect(await rows()).toEqual(['History: two made — added']);
+    // Renamed while the tab shows its history: the line above the list follows.
+    await rename(clerk, 'History clerk', 'History registrar');
+    expect(history.concept).toEqual({ iri: clerk, name: 'History registrar' });
+
+    // On the empty canvas, the view's menu: a view's history has its shapes' changes.
+    const canvasRoot = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { getRootElement(): unknown } }).get('canvas').getRootElement();
+    const onView = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(canvasRoot) as Record<string, { action: () => void }>;
+    onView['history']!.action();
+    expect(history.concept?.iri).toBe(view);
+    expect((await rows())[0]).toBe('History: the other placed — changed');
+
+    // Show all: the whole history again.
+    history.shadowRoot!.querySelector<HTMLButtonElement>('button.show-all')!.click();
+    expect(history.concept).toBeUndefined();
+    await history.updateComplete;
+    expect(history.shadowRoot!.querySelector('.concept')).toBeNull();
+
+    // Another model: the concept is not in it.
+    onShape['history']!.action();
+    expect(history.concept?.iri).toBe(teller);
+    app.components.eventBus.emit('model-loaded', { modelIri: model });
+    expect(history.concept).toBeUndefined();
   });
 });

@@ -164,6 +164,116 @@ describe('GitHub', () => {
     expect(await new GitHubProvider(github, TOKEN, fetchFn).readFile('main', 'big.ttl')).toEqual({ text: TEXT, version: 'big1' });
   });
 
+  it('a version for the history, raw in one request; one not there is undefined', async () => {
+    const host = fakeHost([
+      { method: 'GET', url: `${GH}/contents/models/shop.ttl?ref=c0ffee`, text: TEXT },
+      { method: 'GET', url: `${GH}/contents/models/shop.ttl?ref=old`, status: 404, body: { message: 'Not Found' } },
+    ]);
+    const provider = new GitHubProvider(github, TOKEN, host.fetch);
+    expect(await provider.readText('c0ffee', 'models/shop.ttl')).toBe(TEXT);
+    expect(await provider.readText('old', 'models/shop.ttl')).toBeUndefined();
+    expect(host.calls.map((c) => [c.headers['Accept'], c.headers['Authorization']])).toEqual([
+      ['application/vnd.github.raw', `Bearer ${TOKEN}`],
+      ['application/vnd.github.raw', `Bearer ${TOKEN}`],
+    ]);
+  });
+
+  it('a version asked for raw and answered as JSON all the same: the file’s content, never the JSON around it', async () => {
+    const json = { 'content-type': 'application/json; charset=utf-8' };
+    const entry = { type: 'file', sha: 'blob1', size: 60, encoding: 'base64', content: toBase64(TEXT) };
+    const host = fakeHost([
+      // A server that speaks this API without its media types: the JSON form whatever is asked.
+      { method: 'GET', url: `${GH}/contents/models/shop.ttl?ref=c0ffee`, headers: json, body: entry },
+      { method: 'GET', url: `${GH}/contents/models/empty.ttl?ref=c0ffee`, headers: json, body: { ...entry, size: 0, content: '' } },
+      // GitHub answers a folder as JSON whatever is asked.
+      { method: 'GET', url: `${GH}/contents/models?ref=c0ffee`, headers: json, body: [{ type: 'file', sha: 'x', size: 1, path: 'models/shop.ttl' }] },
+      { method: 'GET', url: `${GH}/contents/link?ref=c0ffee`, headers: json, body: { type: 'submodule', sha: 'x', size: 0 } },
+      // Neither raw nor the content: nothing to read.
+      { method: 'GET', url: `${GH}/contents/big.ttl?ref=c0ffee`, headers: json, body: { ...entry, size: 2_000_000, encoding: 'none', content: '' } },
+    ]);
+    const provider = new GitHubProvider(github, TOKEN, host.fetch);
+    expect(await provider.readText('c0ffee', 'models/shop.ttl')).toBe(TEXT);
+    expect(await provider.readText('c0ffee', 'models/empty.ttl')).toBe('');
+    expect((await failure(provider.readText('c0ffee', 'models'))).kind).toBe('invalid');
+    expect((await failure(provider.readText('c0ffee', 'link'))).kind).toBe('invalid');
+    const withheld = await failure(provider.readText('c0ffee', 'big.ttl'));
+    expect(withheld.kind).toBe('server');
+    expect(withheld.message).toContain('big.ttl');
+    // The same answer to a file over a megabyte, asked again raw: not taken for its text.
+    expect((await failure(provider.readFile('c0ffee', 'big.ttl'))).kind).toBe('server');
+  });
+
+  it('a version that is JSON itself is the text asked for: raw as GitHub answers it, or under a JSON content type', async () => {
+    const model = JSON.stringify({ '@id': 'https://example.org/m/a', type: 'file', sha: 1 });
+    const list = JSON.stringify([{ '@id': 'https://example.org/m/a' }]);
+    const host = fakeHost([
+      { method: 'GET', url: `${GH}/contents/models/shop.jsonld?ref=raw`, headers: { 'content-type': 'application/vnd.github.raw; charset=utf-8' },
+        text: JSON.stringify({ type: 'file', sha: 'blob1', encoding: 'base64', content: toBase64(TEXT) }) },
+      { method: 'GET', url: `${GH}/contents/models/shop.jsonld?ref=object`, headers: { 'content-type': 'application/json' }, text: model },
+      { method: 'GET', url: `${GH}/contents/models/shop.jsonld?ref=array`, headers: { 'content-type': 'application/json' }, text: list },
+      { method: 'GET', url: `${GH}/contents/models/shop.jsonld?ref=empty`, headers: { 'content-type': 'application/json' }, text: '[]' },
+      { method: 'GET', url: `${GH}/contents/models/shop.jsonld?ref=broken`, headers: { 'content-type': 'application/json' }, text: '{ "@id": ' },
+    ]);
+    const provider = new GitHubProvider(github, TOKEN, host.fetch);
+    // Raw, as GitHub says it is: whatever the text looks like, it is the file's.
+    expect(await provider.readText('raw', 'models/shop.jsonld')).toContain('"content"');
+    expect(await provider.readText('object', 'models/shop.jsonld')).toBe(model);
+    expect(await provider.readText('array', 'models/shop.jsonld')).toBe(list);
+    expect(await provider.readText('empty', 'models/shop.jsonld')).toBe('[]');
+    expect(await provider.readText('broken', 'models/shop.jsonld')).toBe('{ "@id": ');
+  });
+
+  it('a commit’s patch for one file: its status, the hunks and the lines they add and remove', async () => {
+    const patch = '@@ -1,2 +1,2 @@\n m:a m:p 1 .\n-m:b m:p 2 .\n+m:b m:p 3 .';
+    const others = Array.from({ length: 100 }, (_, i) => ({ filename: `docs/${i}.md`, status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-a\n+b' }));
+    const host = fakeHost([
+      {
+        method: 'GET',
+        url: `${GH}/commits/c1?per_page=100&page=1`,
+        body: { sha: 'c1', files: [{ filename: 'models/shop.ttl', status: 'modified', additions: 1, deletions: 1, patch }] },
+      },
+      { method: 'GET', url: `${GH}/commits/c2?per_page=100&page=1`, body: { sha: 'c2', files: others } },
+      {
+        method: 'GET',
+        url: `${GH}/commits/c2?per_page=100&page=2`,
+        body: { sha: 'c2', files: [{ filename: 'models/shop.ttl', status: 'modified', additions: 900, deletions: 4000 }] },
+      },
+      { method: 'GET', url: `${GH}/commits/c3?per_page=100&page=1`, body: { sha: 'c3', files: [{ filename: 'models/shop.ttl', status: 'added', additions: 2, deletions: 0, patch: '@@ -0,0 +1,2 @@\n+a\n+b' }] } },
+      { method: 'GET', url: `${GH}/commits/c4?per_page=100&page=1`, body: { sha: 'c4', files: [{ filename: 'models/shop.ttl', status: 'renamed', previous_filename: 'shop.ttl', additions: 0, deletions: 0 }] } },
+      { method: 'GET', url: `${GH}/commits/c5?per_page=100&page=1`, body: { sha: 'c5', files: [{ filename: 'README.md', status: 'modified', additions: 1, deletions: 0 }] } },
+    ]);
+    const provider = new GitHubProvider(github, TOKEN, host.fetch);
+    expect(await provider.commitPatch('c1', 'models/shop.ttl')).toEqual({ status: 'modified', patch, counts: { added: 1, removed: 1 } });
+    // On the second page of the commit's files; the patch left out, as GitHub does for a large change.
+    expect(await provider.commitPatch('c2', 'models/shop.ttl')).toEqual({ status: 'modified', counts: { added: 900, removed: 4000 } });
+    expect((await provider.commitPatch('c3', 'models/shop.ttl'))?.status).toBe('added');
+    expect((await provider.commitPatch('c4', 'models/shop.ttl'))?.status).toBe('other');
+    // Not among the commit's changes.
+    expect(await provider.commitPatch('c5', 'models/shop.ttl')).toBeUndefined();
+    expect(host.calls.every((c) => c.headers['Authorization'] === `Bearer ${TOKEN}`)).toBe(true);
+  });
+
+  it('a commit’s patch with the file’s blob id after it; none for a file removed, or an id that is not one', async () => {
+    const blob = '81e42b64f2d3b7bf86f395644b1313958cb46782';
+    const entry = (status: string, sha: string) => ({ filename: 'models/shop.ttl', status, sha, additions: 0, deletions: 0 });
+    const host = fakeHost([
+      { method: 'GET', url: `${GH}/commits/c1?per_page=100&page=1`, body: { sha: 'c1', files: [entry('modified', blob)] } },
+      { method: 'GET', url: `${GH}/commits/c2?per_page=100&page=1`, body: { sha: 'c2', files: [entry('removed', blob)] } },
+      { method: 'GET', url: `${GH}/commits/c3?per_page=100&page=1`, body: { sha: 'c3', files: [entry('modified', 'not-a-blob')] } },
+    ]);
+    const provider = new GitHubProvider(github, TOKEN, host.fetch);
+    expect((await provider.commitPatch('c1', 'models/shop.ttl'))?.blob).toBe(blob);
+    expect(await provider.commitPatch('c2', 'models/shop.ttl')).not.toHaveProperty('blob');
+    expect(await provider.commitPatch('c3', 'models/shop.ttl')).not.toHaveProperty('blob');
+  });
+
+  it('a file not in the first pages of a commit’s changes: no patch, past three pages', async () => {
+    const page = (n: number) => Array.from({ length: 100 }, (_, i) => ({ filename: `docs/${n}-${i}.md`, status: 'added' }));
+    const host = fakeHost([{ method: 'GET', url: /\/commits\/big\?per_page=100&page=\d$/, body: { sha: 'big', files: page(0) } }]);
+    expect(await new GitHubProvider(github, TOKEN, host.fetch).commitPatch('big', 'models/shop.ttl')).toBeUndefined();
+    expect(host.calls.map((c) => c.url.slice(-6))).toEqual(['page=1', 'page=2', 'page=3']);
+  });
+
   it('the default branch and a branch’s head', async () => {
     const host = fakeHost([
       { method: 'GET', url: GH, body: { default_branch: 'trunk' } },
@@ -241,6 +351,41 @@ describe('GitLab', () => {
     const provider = new GitLabProvider(gitlab, TOKEN, host.fetch);
     expect(await provider.readFile('dev', 'models/shop.ttl')).toEqual({ text: TEXT, version: 'last7' });
     expect(await provider.readFile('dev', 'none.ttl')).toBeUndefined();
+  });
+
+  it('a version for the history, raw; one not there is undefined', async () => {
+    const host = fakeHost([
+      { method: 'GET', url: `${GL}/repository/files/models%2Fshop.ttl/raw?ref=c0ffee`, text: TEXT },
+      { method: 'GET', url: `${GL}/repository/files/models%2Fshop.ttl/raw?ref=old`, status: 404, body: { message: '404 File Not Found' } },
+    ]);
+    const provider = new GitLabProvider(gitlab, TOKEN, host.fetch);
+    expect(await provider.readText('c0ffee', 'models/shop.ttl')).toBe(TEXT);
+    expect(await provider.readText('old', 'models/shop.ttl')).toBeUndefined();
+    expect(host.calls[0]?.headers['Authorization']).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it('a commit’s patch for one file: the diff, or nothing where GitLab leaves it out', async () => {
+    const diff = '@@ -1,2 +1,2 @@\n m:a m:p 1 .\n-m:b m:p 2 .\n+m:b m:p 3 .\n';
+    const others = Array.from({ length: 100 }, (_, i) => ({ new_path: `docs/${i}.md`, old_path: `docs/${i}.md`, diff: '@@ -1 +1 @@\n-a\n+b\n' }));
+    const entry = (fields: Record<string, unknown>) => [{ new_path: 'models/shop.ttl', old_path: 'models/shop.ttl', new_file: false, renamed_file: false, deleted_file: false, ...fields }];
+    const host = fakeHost([
+      { method: 'GET', url: `${GL}/repository/commits/c1/diff?per_page=100&page=1`, body: entry({ diff }) },
+      { method: 'GET', url: `${GL}/repository/commits/c2/diff?per_page=100&page=1`, body: others },
+      { method: 'GET', url: `${GL}/repository/commits/c2/diff?per_page=100&page=2`, body: entry({ diff: '', too_large: true }) },
+      { method: 'GET', url: `${GL}/repository/commits/c3/diff?per_page=100&page=1`, body: entry({ diff: '', collapsed: true }) },
+      { method: 'GET', url: `${GL}/repository/commits/c4/diff?per_page=100&page=1`, body: entry({ diff: '' }) },
+      { method: 'GET', url: `${GL}/repository/commits/c5/diff?per_page=100&page=1`, body: entry({ diff: '@@ -0,0 +1 @@\n+a\n', new_file: true }) },
+      { method: 'GET', url: `${GL}/repository/commits/c6/diff?per_page=100&page=1`, body: entry({ diff, renamed_file: true, old_path: 'shop.ttl' }) },
+      { method: 'GET', url: `${GL}/repository/commits/c7/diff?per_page=100&page=1`, body: [] },
+    ]);
+    const provider = new GitLabProvider(gitlab, TOKEN, host.fetch);
+    expect(await provider.commitPatch('c1', 'models/shop.ttl')).toEqual({ status: 'modified', patch: diff });
+    expect(await provider.commitPatch('c2', 'models/shop.ttl')).toEqual({ status: 'modified' });
+    expect(await provider.commitPatch('c3', 'models/shop.ttl')).toEqual({ status: 'modified' });
+    expect(await provider.commitPatch('c4', 'models/shop.ttl')).toEqual({ status: 'modified' });
+    expect((await provider.commitPatch('c5', 'models/shop.ttl'))?.status).toBe('added');
+    expect((await provider.commitPatch('c6', 'models/shop.ttl'))?.status).toBe('other');
+    expect(await provider.commitPatch('c7', 'models/shop.ttl')).toBeUndefined();
   });
 
   it('the default branch and a branch’s head', async () => {

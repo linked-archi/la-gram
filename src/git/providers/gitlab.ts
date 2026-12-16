@@ -11,6 +11,8 @@
  * | default branch | `GET /projects/{id}` → `default_branch` |
  * | branch head | `GET /projects/{id}/repository/branches/{branch}` → `commit.id` |
  * | read | `GET /projects/{id}/repository/files/{path}?ref=` → base64 `content`, `last_commit_id` (the version) |
+ * | read, no version | `GET /projects/{id}/repository/files/{path}/raw?ref=` — the text as it is, for a history |
+ * | a commit's patch | `GET /projects/{id}/repository/commits/{sha}/diff?per_page=100&page=` → `new_path`, `new_file`, `deleted_file`, `renamed_file`, `diff`; `collapsed` or `too_large` where the diff is left out |
  * | commit | `POST /projects/{id}/repository/commits` — one `create` or `update` action with `last_commit_id` = the version replaced (400 when the file moved on); `start_sha` / `start_branch` for a new branch. The commit is the file's new version |
  * | files | `GET /projects/{id}/repository/tree?recursive=true&ref=`, paged |
  * | branches | `GET /projects/{id}/repository/branches`, paged |
@@ -43,6 +45,8 @@ import {
   type GitFile,
   type MergeRequest,
   type MergeRequestChange,
+  type FilePatch,
+  PATCH_PAGES,
 } from './provider.js';
 
 interface CommitEntry {
@@ -54,6 +58,17 @@ interface CommitEntry {
   authored_date?: string;
   committed_date?: string;
   web_url: string;
+}
+
+/** A file of a commit, as `GET /projects/{id}/repository/commits/{sha}/diff` lists them. */
+interface DiffEntry {
+  new_path: string;
+  diff?: string;
+  new_file?: boolean;
+  deleted_file?: boolean;
+  renamed_file?: boolean;
+  collapsed?: boolean;
+  too_large?: boolean;
 }
 
 interface GitLabMergeRequest {
@@ -96,6 +111,35 @@ export class GitLabProvider extends RestProvider {
     );
     if (file === undefined) return undefined;
     return { text: file.encoding === 'base64' ? fromBase64(file.content) : file.content, version: file.last_commit_id };
+  }
+
+  async readText(ref: string, path: string): Promise<string | undefined> {
+    return this.request<string>(
+      'GET',
+      `/projects/${this.project}/repository/files/${encodeURIComponent(path)}/raw?ref=${encodeURIComponent(ref)}`,
+      path,
+      { accept: '*/*', text: true, missingOk: true },
+    );
+  }
+
+  async commitPatch(commit: string, path: string): Promise<FilePatch | undefined> {
+    for (let page = 1; page <= PATCH_PAGES; page++) {
+      const entries =
+        (await this.request<DiffEntry[]>(
+          'GET',
+          `/projects/${this.project}/repository/commits/${encodeURIComponent(commit)}/diff?per_page=100&page=${page}`,
+          `the commit ${commit.slice(0, 8)}`,
+        )) ?? [];
+      const entry = entries.find((e) => e.new_path === path);
+      if (entry) {
+        const status = entry.new_file ? 'added' : entry.deleted_file ? 'removed' : entry.renamed_file ? 'other' : 'modified';
+        // Left out past the host's limits: `collapsed`, `too_large` (GitLab 18.4 says so), an empty diff before.
+        const left = entry.collapsed === true || entry.too_large === true || !entry.diff;
+        return { status, ...(left ? {} : { patch: entry.diff }) };
+      }
+      if (entries.length < 100) return undefined;
+    }
+    return undefined;
   }
 
   async commitFile(change: FileChange): Promise<CommitResult> {

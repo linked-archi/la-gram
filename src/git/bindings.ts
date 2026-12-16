@@ -94,6 +94,18 @@ export class GitBindings {
     this.forget(from);
   }
 
+  /**
+   * A repository a model was opened from without being bound to it — a version to look at (Req 18.34): offered
+   * as {@link lastRepository} is, where a save asks where.
+   */
+  openedFrom(webUrl: string): void {
+    try {
+      this.storage?.setItem(LAST, webUrl);
+    } catch {
+      // Not kept: the save asks with what it has.
+    }
+  }
+
   /** The repository last committed to, to offer for a model that has none. */
   lastRepository(): string | undefined {
     try {

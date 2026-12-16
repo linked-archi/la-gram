@@ -10,6 +10,8 @@
  * | default branch | `GET /repos/{repo}` → `default_branch` |
  * | branch head | `GET /repos/{repo}/branches/{branch}` → `commit.sha` |
  * | read | `GET /repos/{repo}/contents/{path}?ref=` → base64 `content`, the blob `sha` (the version); over 1 MB the content comes raw, asked again |
+ * | read, no version | the same, raw at once (`Accept: application/vnd.github.raw`) — a history's version, in one request; answered as JSON all the same (`Content-Type`), its base64 `content` |
+ * | a commit's patch | `GET /repos/{repo}/commits/{sha}?per_page=100&page=` → `files[]`: `filename`, `status`, `patch` (left out for a large or binary change), `additions`, `deletions` |
  * | new branch | `POST /repos/{repo}/git/refs` from the commit the model was at, or the base branch's head |
  * | commit | `PUT /repos/{repo}/contents/{path}` — `message`, base64 `content`, `branch`, `sha` = the version replaced; 409 when the file moved on |
  * | files | `GET /repos/{repo}/git/trees/{ref}?recursive=1` — the whole tree in one answer, `truncated` past GitHub's limit |
@@ -40,7 +42,9 @@ import {
   type CommitPage,
   type MergeRequest,
   type MergeRequestChange,
+  type FilePatch,
   COMMITS_PER_PAGE,
+  PATCH_PAGES,
 } from './provider.js';
 
 interface CommitEntry {
@@ -66,6 +70,20 @@ interface ContentsFile {
   content?: string;
   encoding?: string;
 }
+
+/** A file of a commit, as `GET /repos/{repo}/commits/{sha}` lists them. */
+interface DiffEntry {
+  filename: string;
+  status: string;
+  /** The file's blob after the commit. */
+  sha?: string;
+  patch?: string;
+  additions?: number;
+  deletions?: number;
+}
+
+/** A file's text as it is, in one answer: up to 100 MB, where the JSON leaves out what is over 1 MB. */
+const RAW = 'application/vnd.github.raw';
 
 export class GitHubProvider extends RestProvider {
   private get repo(): string {
@@ -99,8 +117,67 @@ export class GitHubProvider extends RestProvider {
       return { text: fromBase64(file.content), version: file.sha };
     }
     // Over a megabyte the JSON leaves the content out; the raw media type gives it.
-    const text = await this.request<string>('GET', at, path, { accept: 'application/vnd.github.raw', text: true });
+    const text = await this.rawText(at, path, false);
     return { text: text ?? '', version: file.sha };
+  }
+
+  async readText(ref: string, path: string): Promise<string | undefined> {
+    const at = `/repos/${this.repo}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`;
+    return this.rawText(at, path, true);
+  }
+
+  /**
+   * A file's text, asked for raw, read by what the answer says it is. GitHub answers a file raw
+   * (`application/vnd.github.raw`), and a folder as JSON whatever is asked. A server that speaks this API
+   * without its media types — a proxy, a test's stand-in — answers a file as JSON too: the text is its
+   * base64 `content` then, never the JSON around it.
+   */
+  private async rawText(at: string, path: string, missingOk: boolean): Promise<string | undefined> {
+    const response = await this.respond('GET', at, path, { accept: RAW, missingOk });
+    if (response === undefined) return undefined;
+    const text = await response.text();
+    const type = response.headers.get('content-type') ?? '';
+    if (!/json/i.test(type) || /raw/i.test(type)) return text;
+    let answer: unknown;
+    try {
+      answer = JSON.parse(text);
+    } catch {
+      return text;
+    }
+    if (Array.isArray(answer) && answer.length > 0 && answer.every(isContentsEntry)) {
+      throw new GitError('invalid', `${path} is a folder, not a file.`);
+    }
+    // JSON of the file's own, a JSON-LD model's, under a JSON content type: the text asked for.
+    if (!isContentsEntry(answer)) return text;
+    if (answer.type !== 'file') throw new GitError('invalid', `${path} is a folder, not a file.`);
+    if (answer.encoding === 'base64' && typeof answer.content === 'string' && (answer.content !== '' || answer.size === 0)) {
+      return fromBase64(answer.content);
+    }
+    throw new GitError('server', `The host answered for ${path} without the file's text.`, response.status);
+  }
+
+  async commitPatch(commit: string, path: string): Promise<FilePatch | undefined> {
+    for (let page = 1; page <= PATCH_PAGES; page++) {
+      const found = await this.request<{ files?: DiffEntry[] }>(
+        'GET',
+        `/repos/${this.repo}/commits/${encodeURIComponent(commit)}?per_page=100&page=${page}`,
+        `the commit ${commit.slice(0, 8)}`,
+      );
+      const files = found?.files ?? [];
+      const file = files.find((f) => f.filename === path);
+      if (file) {
+        const status = file.status === 'added' || file.status === 'removed' || file.status === 'modified' ? file.status : 'other';
+        return {
+          status,
+          ...(typeof file.patch === 'string' ? { patch: file.patch } : {}),
+          ...(typeof file.additions === 'number' && typeof file.deletions === 'number' ? { counts: { added: file.additions, removed: file.deletions } } : {}),
+          // A removed file has no blob after the commit.
+          ...(status !== 'removed' && typeof file.sha === 'string' && /^[0-9a-f]{40}$/.test(file.sha) ? { blob: file.sha } : {}),
+        };
+      }
+      if (files.length < 100) return undefined;
+    }
+    return undefined;
   }
 
   async commitFile(change: FileChange): Promise<CommitResult> {
@@ -217,6 +294,13 @@ export class GitHubProvider extends RestProvider {
     });
     return pullRequest(opened!);
   }
+}
+
+/** Whether a JSON answer is an entry of the contents API: a file with its blob, or an entry of a folder's listing. */
+function isContentsEntry(value: unknown): value is ContentsFile {
+  if (typeof value !== 'object' || value === null) return false;
+  const entry = value as Partial<ContentsFile>;
+  return typeof entry.type === 'string' && typeof entry.sha === 'string';
 }
 
 function pullRequest(p: PullRequest): MergeRequest {

@@ -2597,6 +2597,7 @@ describe('changing an element’s type', () => {
       'Send to back',
       'Properties',
       'Show in model tree',
+      'Show history',
       'Show relationship graph',
       'Ask about this element…',
       'Copy IRI',
@@ -2799,7 +2800,7 @@ describe('changing an element’s type', () => {
     await menu.waitFor({ state: 'visible' });
     expect(await entries()).toEqual([
       'Rename', 'Change relationship type…', 'Straight', 'Right angles', 'Horizontal first', 'Vertical first',
-      'Properties', 'Show in model tree', 'Show source', 'Show target', 'Copy IRI',
+      'Properties', 'Show in model tree', 'Show history', 'Show source', 'Show target', 'Copy IRI',
       'Delete from view', 'Delete from model…',
     ]);
     await page.keyboard.press('Escape');
@@ -2811,8 +2812,8 @@ describe('changing an element’s type', () => {
     await menu.waitFor({ state: 'visible' });
     expect(await entries()).toEqual([
       'Rename view…', 'Set viewpoint…', 'Duplicate view', 'Arrange view…', 'Arrange relationships…', 'Align to grid…', 'Sizes…', 'Draw relationships…',
-      'Select all', 'Zoom to fit', 'View properties', 'Show in model tree', 'Copy IRI', 'Copy view as PNG', 'Copy view as SVG', 'Export view as SVG',
-      'Export view as PNG', 'Delete view…',
+      'Select all', 'Zoom to fit', 'View properties', 'Show in model tree', 'Show history', 'Copy IRI', 'Copy view as PNG', 'Copy view as SVG',
+      'Export view as SVG', 'Export view as PNG', 'Delete view…',
     ]);
     // Export from it: the pictures — the notation's glyphs — in the file, and a PNG drawn with them, at twice the size.
     const exported: Record<string, Buffer> = {};

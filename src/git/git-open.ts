@@ -15,6 +15,11 @@
  *     commit}, so Save to Git commits there
  * ```
  *
+ * A link that names a commit where a branch goes — the host's permanent link to
+ * a file, and what *Copy link to this version* gives — opens the file as that
+ * commit had it (Req 18.34): a version to look at, bound to no branch, so that
+ * Save to Git asks where.
+ *
  * A repository is read without a token first — a public one needs none — unless
  * a token is kept for its host; when the host refuses (private repositories
  * answer 404), the token is asked for and the read tried again.
@@ -25,7 +30,7 @@ import type { GitBindings } from './bindings.js';
 import type { TokenStore } from './credentials.js';
 import { GitError } from './errors.js';
 import { branchProblem, formatOfPath, tokenFor } from './git-save.js';
-import { type GitProviderKind, type RepositoryLink } from './link.js';
+import { isCommitId, type GitProviderKind, type RepositoryLink } from './link.js';
 import type { GitConfig } from '../config.js';
 import { learnKind, readLink, type HostKinds } from './host-kinds.js';
 import type { PersonalGitSettings } from './git-save.js';
@@ -228,8 +233,10 @@ async function chooseFile(
   let branch = start;
   const within = folder ? `${folder.replace(/\/+$/, '')}/` : '';
   for (;;) {
-    const head = await access.run((p) => p.branchHead(branch));
+    // A commit named where a branch goes: its files, as it had them (Req 18.34).
+    const head = isCommitId(branch) ? branch : await access.run((p) => p.branchHead(branch));
     if (head === null) return null;
+    const here = isCommitId(branch) ? `commit ${branch.slice(0, 8)}` : branch;
     const listed = await access.run((p) => p.listFiles(head));
     if (listed === null) return null;
     // By folder, then name, so a folder's files stay under one heading.
@@ -256,8 +263,8 @@ async function chooseFile(
         disabled: true,
       });
     }
-    options.push({ value: OTHER_BRANCH, label: 'Another branch…', detail: `This is ${branch}.`, group: 'Branch' });
-    const choice = await ctx.dialogs.choose(`Open from ${access.link.repository} · ${branch}`, options, models[0]?.path ?? OTHER_BRANCH);
+    options.push({ value: OTHER_BRANCH, label: 'Another branch…', detail: `This is ${here}.`, group: 'Branch' });
+    const choice = await ctx.dialogs.choose(`Open from ${access.link.repository} · ${here}`, options, models[0]?.path ?? OTHER_BRANCH);
     if (choice === null) return null;
     if (choice !== OTHER_BRANCH) return { branch, path: choice };
     const branches = await access.run((p) => p.listBranches());
@@ -277,6 +284,7 @@ async function chooseFile(
  * (`what` names the action); open it; bind the model to it.
  */
 async function openFile(ctx: GitOpenContext, access: Access, branch: string, path: string, what: string): Promise<string | undefined> {
+  if (isCommitId(branch)) return openVersion(ctx, access, branch, path, what);
   const head = await access.run((p) => p.branchHead(branch));
   if (head === null) return undefined;
   const file = await access.run((p) => p.readFile(head, path));
@@ -298,5 +306,33 @@ async function openFile(ctx: GitOpenContext, access: Access, branch: string, pat
     commit: head,
   });
   ctx.report(`From ${link.repository} · ${branch} · ${path} at ${head.slice(0, 8)}: Save to Git commits there.`);
+  return modelIri;
+}
+
+/**
+ * Open the file as a commit had it (Req 18.34): a version to look at, bound to no branch. A binding the model
+ * has on this machine goes — the version is the same model, under the same IRI, and bound it would be
+ * committed on top of its branch at the next save, as a change to the newest version it never saw. So the
+ * next Save to Git asks where, with the repository filled in.
+ */
+async function openVersion(ctx: GitOpenContext, access: Access, commit: string, path: string, what: string): Promise<string | undefined> {
+  const short = commit.slice(0, 8);
+  let file = await access.run((p) => p.readFile(commit, path));
+  if (file === undefined && !access.withToken) {
+    // Not there — or a private repository, which answers a reader without a token just so. Asked about itself,
+    // the repository says which: a token is asked for where one is needed, and the file read again with it.
+    if ((await access.run((p) => p.defaultBranch())) === null) return undefined;
+    if (access.withToken) file = await access.run((p) => p.readFile(commit, path));
+  }
+  if (file === null) return undefined;
+  if (file === undefined) throw new GitError('not-found', `${path} is not in ${access.link.repository} at commit ${short}.`);
+  if (!(await ctx.confirmReplace(what))) return undefined;
+  const modelIri = await ctx.open(file.text, path.split('/').pop() ?? path);
+  if (!modelIri) return undefined;
+  ctx.bindings.forget(modelIri);
+  ctx.bindings.openedFrom(access.link.webUrl);
+  ctx.report(
+    `From ${access.link.repository} · ${path} as commit ${short} had it: a version to look at, bound to no branch. Save to Git… asks where to commit it.`,
+  );
   return modelIri;
 }

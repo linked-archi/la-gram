@@ -15,6 +15,7 @@ describe('the web build', () => {
     await store.set('GitHub.com', 'tok-1', false);
     expect(await store.get('github.com')).toBe('tok-1');
     expect(storage.dump()).not.toContain('tok-1');
+    expect(await store.remembers('github.com')).toBe(false);
     expect(await new WebTokenStore(storage).get('github.com')).toBeUndefined();
   });
 
@@ -24,8 +25,10 @@ describe('the web build', () => {
     await store.set('gitlab.com', 'tok-2', true);
     expect(await new WebTokenStore(storage).get('gitlab.com')).toBe('tok-2');
     expect(await store.hosts()).toEqual(['gitlab.com']);
+    expect(await store.remembers('GitLab.com')).toBe(true);
     await store.forget('gitlab.com');
     expect(await store.get('gitlab.com')).toBeUndefined();
+    expect(await store.remembers('gitlab.com')).toBe(false);
     expect(storage.length).toBe(0);
   });
 
@@ -78,8 +81,10 @@ describe('the desktop build', () => {
     expect(kept.get('git:gitlab.example.org:8443')).toBe('tok');
     expect(await (await DesktopTokenStore.create(b))!.get('gitlab.example.org:8443')).toBe('tok');
     expect(await store.hosts()).toEqual(['gitlab.example.org:8443']);
+    expect(await store.remembers('gitlab.example.org:8443')).toBe(true);
     await store.forget('gitlab.example.org:8443');
     expect(kept.size).toBe(0);
+    expect(await store.remembers('gitlab.example.org:8443')).toBe(false);
   });
 
   it('without a keychain: the session only, and no checkbox', async () => {
@@ -89,6 +94,7 @@ describe('the desktop build', () => {
     await store.set('github.com', 'tok', true);
     expect(b.secretSet).not.toHaveBeenCalled();
     expect(await store.get('github.com')).toBe('tok');
+    expect(await store.remembers('github.com')).toBe(false);
   });
 
   it('an older bridge without secrets: no desktop store', async () => {

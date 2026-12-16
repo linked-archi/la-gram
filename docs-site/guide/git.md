@@ -191,6 +191,32 @@ A model can open from Git as la-gram starts, with `?git=` and the file's link:
 https://app.linked.archi/la-gram/?git=https://git.example.com/architecture/models/-/blob/main/shop.ttl
 ```
 
+### A version by its link {#version-link}
+
+A link that names a commit where the branch goes — the host's permanent link to a file, with the commit's
+id in full — opens the file as that commit had it, in the dialog or with `?git=`:
+
+```text
+https://github.com/acme/architecture/blob/1f0c2d3e4a5b6c7d8e9f00112233445566778899/models/shop.ttl
+```
+
+It is a version to look at, bound to no branch, and la-gram says so: *From acme/architecture ·
+models/shop.ttl as commit 1f0c2d3e had it: a version to look at, bound to no branch. Save to Git… asks
+where to commit it.* *Copy link to this version*, in the History tab, gives such a link
+([Git commits](history.md#git-commits)).
+
+- **Save to Git…** asks where, with the repository filled in, and asks before it replaces a file that is
+  there.
+- **A model bound on this machine before** is bound no longer: the version is the same model, and bound it
+  would be committed on top of its branch at the next save. Open the model from its branch to bind it
+  again.
+- **A repository or a folder at a commit** (`…/tree/1f0c2d3e…/models`) lists the model files that commit
+  had.
+- **A commit's id in the dialog's *Branch* field**, in full, opens the file the address names as that
+  commit had it.
+- **A commit's id cut short** (`1f0c2d3`) is read as a branch's name: give it in full, 40 characters (64
+  in a repository that uses SHA-256).
+
 ## Links {#links}
 
 The address is a link as the browser's address bar has it, or as *Clone* gives it.
@@ -200,6 +226,7 @@ The address is a link as the browser's address bar has it, or as *Clone* gives i
 | `https://github.com/acme/architecture` | a GitHub repository |
 | `…/tree/main`, `…/tree/main/models` | a branch, a folder on it |
 | `…/blob/main/models/shop.ttl` | a file on a branch |
+| `…/blob/1f0c2d3e4a5b6c7d8e9f00112233445566778899/models/shop.ttl` | a file as a commit had it ([A version by its link](#version-link)) |
 | `https://gitlab.com/acme/architecture/models/-/blob/main/shop.ttl` | GitLab, subgroups and all (`/-/` marks GitLab) |
 | `git@github.com:acme/architecture.git` | the SSH address, read as the HTTPS one |
 

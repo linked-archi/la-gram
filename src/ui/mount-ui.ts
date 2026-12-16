@@ -864,7 +864,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   validationPanel.validator = validator;
   validationPanel.labelFor = (iri) => labelOf(store, iri);
   // As the tree lists it: a relationship without a name by its ends, an element without one as unnamed.
-  validationPanel.describe = (iri) => {
+  const describeAsListed = (iri: string): { name: string; type?: string; unnamed?: boolean } => {
     const concept = contentsIndex.concept(iri);
     if (!concept) {
       const view = viewManager.getView?.(iri);
@@ -874,6 +874,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const unnamed = concept.kind !== 'relationship' && !hasLabel(store, iri);
     return { name: unnamed ? 'Unnamed' : concept.summary.label, type: concept.summary.typeLabel, ...(unnamed ? { unnamed } : {}) };
   };
+  validationPanel.describe = describeAsListed;
   validationPanel.fieldNameFor = (predicate) => fieldName(predicate, undefined, propertyPanel.nameOf);
   // No data graph: the panel shows the app's reports (`validation-updated`), and
   // a copy of every graph would only be held in memory (Task 22).
@@ -1476,6 +1477,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         setExplorerOpen(true);
         modelExplorer.revealIri(iri);
         return;
+      case 'history':
+        showConceptHistory(iri);
+        return;
       case 'graph':
         selectConcept(iri, { fromCanvas: true });
         graphPanel.rootIri = iri;
@@ -1983,6 +1987,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       }
       case 'confirm-derivation':
         confirmDerivation(iri);
+        return;
+      case 'show-history':
+        showConceptHistory(iri);
         return;
       case 'new-folder':
         return newFolderIn(detail.folderKind, detail.kind === 'folder' && iri ? iri : undefined);
@@ -3305,6 +3312,24 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       historyPanel.git = undefined;
     };
   };
+  /**
+   * *Show history* (Req 18.33): the History tab, its list the versions that changed the concept — named as the
+   * tree lists it. *Show all* takes the filter off, and so does another model.
+   */
+  const showConceptHistory = (iri: string): void => {
+    historyPanel.concept = { iri, name: describeAsListed(iri).name };
+    shell.showTab('history');
+  };
+  const onHistoryShowAll = (): void => {
+    historyPanel.concept = undefined;
+  };
+  /** The concept the History tab is filtered to, by the name it has now — while the model still has it. */
+  const followHistoryConcept = (): void => {
+    const shown = historyPanel.concept;
+    if (!shown || !(contentsIndex.concept(shown.iri) || viewManager.getView?.(shown.iri))) return;
+    const { name } = describeAsListed(shown.iri);
+    if (name !== shown.name) historyPanel.concept = { iri: shown.iri, name };
+  };
   const onDiffSelect = (e: Event): void => {
     const { iri } = (e as CustomEvent<{ iri: string }>).detail;
     // Only what the model has now: a concept the version compared had, and the model no longer does, is not there to show.
@@ -3343,6 +3368,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   historyPanel.addEventListener('history-commit', onHistoryCommit);
   historyPanel.addEventListener('history-restore', onHistoryRestore);
+  historyPanel.addEventListener('history-show-all', onHistoryShowAll);
   historyPanel.addEventListener('diff-select', onDiffSelect);
   shell.addEventListener('bottom-panel-changed', onBottomPanelChanged);
   // The Graph tab may be the one left open last time.
@@ -5089,6 +5115,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // Its own types, or none of the last model's, before its view is drawn.
     followOwnTypes();
     warmRelationshipTables();
+    // Another model, or this one under other IRIs: the concept the History tab was filtered to is not in it.
+    historyPanel.concept = undefined;
     void refreshHistory();
     guides.clear();
     diagramCanvas.setModelIri(session.modelIri ?? DEFAULT_MODEL_IRI);
@@ -5164,6 +5192,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (historyShown && session.modelIri) {
       historyPanel.working = versionHistory.workingSnapshot();
       showGitHistory();
+      followHistoryConcept();
     }
     // The reference shown pointed at another view — in the panel, by a collaborator, undone: its view is shown (VC-1).
     const shownReference = propertyPanel.heading?.reference?.nodeIri;
@@ -5326,6 +5355,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     shell.removeEventListener('bottom-panel-changed', onBottomPanelChanged);
     historyPanel.removeEventListener('history-commit', onHistoryCommit);
     historyPanel.removeEventListener('history-restore', onHistoryRestore);
+    historyPanel.removeEventListener('history-show-all', onHistoryShowAll);
     historyPanel.removeEventListener('diff-select', onDiffSelect);
     appToolbar.removeEventListener('toolbar-command', onToolbarCommand);
     palettePanel.removeEventListener('palette-axis-change', onAxisChange);
