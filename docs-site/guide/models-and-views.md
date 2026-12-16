@@ -81,14 +81,19 @@ many there are, *4 profiles, 6 property definitions and 1 list of values*, and e
 listed to read: nothing here makes, changes or removes one, and *Apply* leaves them as they are. A model
 that defines nothing has no such part.
 
+<figure markdown="span">
+  ![The Definitions part of Model settings. Under its heading: What this model defines for itself and keeps in its file: 4 profiles, 6 property definitions and 1 list of values. Listed to read: nothing here changes them. Under Profiles (4): Costed, for Application Component or Node, with 2 concepts; Customer-facing, for Service, 3; Microservice, a kind of Application Component, 1; Seasonal, for any concept, 1. Under Property definitions (6): Available until, a date, of Seasonal, 1; Instances, a whole number, of Microservice, 1; Monthly cost, an amount of money, of Costed, 2; Owner, text, of no profile, 1; Priority, one of Priority, of Customer-facing, 3; Review date, a date, of no profile, 0. Under Lists of values (1): Priority, with High, Medium and Low.](../assets/screenshots/guide/models-and-views/definitions.png)
+  <figcaption>Definitions, for the example with definitions of its own added.</figcaption>
+</figure>
+
 | Table | A row is | Its columns |
 |---|---|---|
-| *Profiles* | a profile | *Name*. *What it is*: *a kind of Process or Serving*, for a profile that is a kind of the language's types; *for Equipment or Facility*, for one a concept has beside its type and the types it is for; *for any concept*, where it names none. *Concepts*: how many of the model's concepts have it |
+| *Profiles* | a profile | *Name*. *What it is*: *a kind of Application Component*, for a profile that is a kind of the language's types; *for Application Component or Node*, for one a concept has beside its type and the types it is for; *for any concept*, where it names none. *Concepts*: how many of the model's concepts have it |
 | *Property definitions* | a property the model defines | *Name*. *Takes*: what a value of it is, such as *text*, *whole number*, *date* or *amount of money*, or *one of Priority* for a value from a list. *Of*: the profiles it is a property of, or *no profile*. *Concepts*: how many concepts have a value of it, the model itself among them where it has one |
 | *Lists of values* | a list of values | *Name*. *Values*: its values, in the order the model lists them |
 
 A profile that is a kind of several types is one row, as the import counts it. A table of more than about
-eight rows scrolls under its headings.
+six rows scrolls under its headings.
 
 1. Import an ArchiMate exchange file that defines profiles
    ([Import an ArchiMate exchange file](files.md#import-archimate-exchange)).

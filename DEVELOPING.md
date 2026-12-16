@@ -1211,6 +1211,11 @@ scale of 2, each in a fresh browser context, every wait for a state. It writes
 `docs-site/assets/screenshots/guide/<page>/*.png`, and only once all of them succeeded, so a failed run
 leaves the committed ones as they were. The PNGs are committed: CI has no Chrome.
 
+One of them, `models-and-views/definitions.png`, opens the example with definitions of its own added: four
+profiles, six property definitions and a list of values, which the script keeps (`SHOP_DEFINITIONS`) and
+serves beside the build. *Model settings* lists definitions only for a model that has some, and the example
+has none; it stays as it is ([The example model](#the-example-model)).
+
 - **Build first:** `npm run build:web` (and `npm run docs:build`, for the example model it serves).
 - **Chrome:** the system's, or `LA_GRAM_CHROME=<path>` ([Testing](#chrome)).
 - **Exit codes:** 0 when all are written; 1 when a shot fails (a wait timed out, the page threw), naming
@@ -1232,7 +1237,8 @@ docs-site/assets/screenshots/guide/graph/graph-tab.png  112 KiB
 docs-site/assets/screenshots/guide/rdf-panel/rdf-panel.png  388 KiB
 docs-site/assets/screenshots/guide/metamodels/metamodels-menu.png  146 KiB
 docs-site/assets/screenshots/guide/model-tree/filter-options.png  205 KiB
-11 screenshots, 1.79 MiB, at 1600×1000 × 2
+docs-site/assets/screenshots/guide/models-and-views/definitions.png  125 KiB
+12 screenshots, 1.91 MiB, at 1600×1000 × 2
 $ LA_GRAM_CHROME=/tmp/la-gram-docs-nowhere/chrome npm run docs:screenshots
 …
 Install Google Chrome, or set LA_GRAM_CHROME to the path of a Chrome or Chromium executable.
