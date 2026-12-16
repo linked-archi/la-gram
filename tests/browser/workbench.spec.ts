@@ -1804,6 +1804,66 @@ describe('appending from the context pad', () => {
     );
   }, 180_000);
 
+  it('draws the graph again where it was, at rest, under the camera it had, when the Graph tab is taken out of the page and put back; the SPARQL editor keeps its query and its keys (WB-DD-1)', async () => {
+    // Continues from the test before: five elements round "Dispatch", Force, at rest, the camera panned by the user.
+    // The workbench takes no panel out of the page (WB-DD-1); a panel moved elsewhere in the page would be.
+    const rest = (what: string) => until(async () => (await graphTab(page)).layout === 'settled', what);
+    /** Take a panel out of the page and put it back where it was, among the shell's children. */
+    const putBack = (selector: string) =>
+      page.evaluate((s) => {
+        const panel = document.querySelector(s)!;
+        const [parent, next] = [panel.parentNode!, panel.nextSibling];
+        panel.remove();
+        parent.insertBefore(panel, next);
+      }, selector);
+    await rest('the graph at rest');
+    const before = await graphTab(page);
+    const drawn = Object.keys(before.model);
+    expect(drawn).toHaveLength(5);
+
+    await putBack('graph-panel');
+    await until(async () => Object.keys((await graphTab(page)).model).length === drawn.length, 'the graph drawn again');
+    const after = await graphTab(page);
+    expect(after.layout).toBe('settled');
+    expect(after.stats).toBe(before.stats);
+    expect(after.root).toBe(before.root);
+    for (const iri of drawn) {
+      expect(apartBy(after.model[iri]!, before.model[iri]!), iri).toBeLessThanOrEqual(0.5);
+      expect(apartBy(after.rendered[iri]!, before.rendered[iri]!), iri).toBeLessThanOrEqual(1);
+    }
+    // At rest, it stays at rest; and the drawing made again takes a click.
+    await page.waitForTimeout(500);
+    const later = await graphTab(page);
+    expect(later.layout).toBe('settled');
+    for (const iri of drawn) expect(apartBy(later.model[iri]!, before.model[iri]!), iri).toBeLessThanOrEqual(0.5);
+    const other = drawn.find((iri) => iri !== later.selected)!;
+    const box = (await page.locator('graph-panel .cy').boundingBox())!;
+    await page.mouse.click(box.x + later.rendered[other]!.x, box.y + later.rendered[other]!.y);
+    await until(async () => (await graphTab(page)).selected === other, 'the element clicked selected');
+
+    // The SPARQL editor: made again with its query, which is typed into and run by Ctrl+Enter, its own key.
+    await openTab(page, 'sparql');
+    const editor = page.locator('sparql-editor');
+    const query = 'SELECT ?s WHERE { ?s a <https://meta.linked.archi/archimate4/onto#BusinessActor> }';
+    const asked = () => page.evaluate(() => (window as any).__LA_GRAM_UI__.sparqlEditor.getQuery() as string);
+    await page.evaluate((q) => (window as any).__LA_GRAM_UI__.sparqlEditor.setQuery(q), query);
+    await putBack('sparql-editor');
+    await editor.locator('.cm-content').waitFor({ state: 'visible' });
+    expect(await editor.locator('.cm-editor').count()).toBe(1);
+    expect(await asked()).toBe(query);
+    // To the query's end: it wraps, and End goes to the end of a row. Select all, then → collapses to the end.
+    await editor.locator('.cm-content').click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type(' LIMIT 1');
+    expect(await asked()).toBe(`${query} LIMIT 1`);
+    await page.keyboard.press('Control+Enter');
+    await until(async () => (await editor.locator('tbody tr').count()) === 1, 'the query run');
+    await openTab(page, 'graph');
+    await rest('the graph at rest again');
+    findings.push('graph and SPARQL editor taken out of the page and put back: drawn again where it was, at rest, same camera; query kept and run: ok');
+  }, 60_000);
+
   it('sets the forces with sliders (Req 17.13): keys on Link distance move the graph, framed at rest, the middle pinned; laid out at once only when let go; remembered across a reload; Reset forgets them; shown with Force only', async () => {
     // Continues from the test before: five elements round "Dispatch", Force, at rest, depth 2.
     const panel = page.locator('graph-panel');

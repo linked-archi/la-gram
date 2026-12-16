@@ -678,17 +678,23 @@ export class SparqlEditor extends LitElement {
   @state()
   private _editorView: EditorView | null = null;
 
+  /**
+   * The editor's state while the editor is out of the page: its query and where the cursor was, for the editor made
+   * again when it is put back (WB-DD-1's way out).
+   */
+  private _keptState: EditorState | null = null;
+
   private _editorContainer: HTMLDivElement | null = null;
 
   /**
    * Returns the current SPARQL query text from the editor.
    */
   getQuery(): string {
-    return this._editorView?.state.doc.toString() ?? '';
+    return (this._editorView?.state ?? this._keptState)?.doc.toString() ?? '';
   }
 
   /**
-   * Sets the SPARQL query text in the editor.
+   * Sets the SPARQL query text in the editor; out of the page, in what it keeps.
    */
   setQuery(sparql: string): void {
     if (this._editorView) {
@@ -699,6 +705,8 @@ export class SparqlEditor extends LitElement {
           insert: sparql,
         },
       });
+    } else if (this._keptState) {
+      this._keptState = this._keptState.update({ changes: { from: 0, to: this._keptState.doc.length, insert: sparql } }).state;
     }
   }
 
@@ -952,6 +960,12 @@ export class SparqlEditor extends LitElement {
     return `${count} ${noun}${count > MAX_RESULT_ROWS ? ` — the first ${MAX_RESULT_ROWS} shown` : ''}`;
   }
 
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // Put back in the page: the editor made again, from what it kept. The first time, firstUpdated makes it.
+    if (this._editorContainer && !this._editorView) this._initEditor(this._editorContainer);
+  }
+
   override firstUpdated(): void {
     this._editorContainer = this.renderRoot.querySelector('.editor-container');
     if (this._editorContainer) {
@@ -960,6 +974,11 @@ export class SparqlEditor extends LitElement {
   }
 
   private _initEditor(container: HTMLElement): void {
+    if (this._keptState) {
+      this._editorView = new EditorView({ state: this._keptState, parent: container });
+      this._keptState = null;
+      return;
+    }
     const extensions = [
       sparqlLanguage(),
       keymap.of([
@@ -988,6 +1007,8 @@ export class SparqlEditor extends LitElement {
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
+    // CodeMirror's listeners go with its view; its state is kept for the editor made again if it is put back.
+    if (this._editorView) this._keptState = this._editorView.state;
     this._editorView?.destroy();
     this._editorView = null;
   }

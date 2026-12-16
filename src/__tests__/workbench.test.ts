@@ -1593,6 +1593,7 @@ describe('the workbench', () => {
       pause: () => undefined,
       setForceParams: () => undefined,
       layoutStats: () => undefined,
+      drawing: () => ({ layout: 'force', positions: placed, zoom: 1, pan: { x: 0, y: 0 }, following: true, settled: true }),
       destroy: () => undefined,
     });
     ui.selectConcept(clerk);

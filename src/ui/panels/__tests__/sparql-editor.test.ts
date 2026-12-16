@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
+// @vitest-environment jsdom
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { RdfStore, SparqlResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import {
   SparqlEditor,
@@ -820,3 +821,37 @@ function makeStream(text: string) {
     backUp(n: number) { pos -= n; },
   };
 }
+
+describe('<sparql-editor> in the page (WB-DD-1)', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('taken out of the page and put back, makes its editor again with the query it had, and takes a query while out', async () => {
+    const editor = document.createElement('sparql-editor') as SparqlEditor;
+    document.body.append(editor);
+    await editor.updateComplete;
+    const editors = () => [...editor.shadowRoot!.querySelectorAll('.editor-container .cm-editor')];
+    expect(editors()).toHaveLength(1);
+    editor.setQuery('SELECT ?s WHERE { ?s ?p ?o }');
+
+    editor.remove();
+    // Out of the page, no editor is left, and the query is kept; a query set then is kept instead.
+    expect(editors()).toHaveLength(0);
+    expect(editor.getQuery()).toBe('SELECT ?s WHERE { ?s ?p ?o }');
+    editor.setQuery('ASK { ?s ?p ?o }');
+
+    document.body.append(editor);
+    await editor.updateComplete;
+    expect(editors()).toHaveLength(1);
+    expect(editors()[0]!.querySelector('.cm-content')!.textContent).toBe('ASK { ?s ?p ?o }');
+    expect(editor.getQuery()).toBe('ASK { ?s ?p ?o }');
+    // Its keys came with it: Ctrl+Enter runs the query.
+    const store = mockStore();
+    editor.rdfStore = store;
+    editors()[0]!
+      .querySelector('.cm-content')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true, bubbles: true, cancelable: true }));
+    expect(store.query).toHaveBeenCalledWith('ASK { ?s ?p ?o }');
+  });
+});

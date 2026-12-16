@@ -81,6 +81,24 @@ export interface GraphShowOptions {
   follow?: boolean;
 }
 
+/**
+ * A drawing as it stood, for the view made in its place when the panel is put back in the page (WB-DD-1's way out):
+ * where each element was, the camera, and whether a layout was still running. Its first `show()` of the same graph,
+ * with `follow: false`, goes on from it, as a return to the tab does.
+ */
+export interface GraphDrawing {
+  /** The layout it was drawn with. */
+  layout: GraphLayout;
+  /** Each element's centre, in the graph's coordinates. */
+  positions: ReadonlyMap<string, { x: number; y: number }>;
+  zoom: number;
+  pan: { x: number; y: number };
+  /** Whether a rest is framed: the user had not taken the camera since the last graph asked for, or Fit. */
+  following: boolean;
+  /** Whether it was at rest: no layout running. */
+  settled: boolean;
+}
+
 /** How the drawing was laid out, for the stats line, the bench and tests. */
 export interface GraphLayoutStats {
   /** The layout chosen. */
@@ -117,11 +135,16 @@ export interface GraphView {
   /** Stop moving; positions stay. The next `show()` resumes a layout that had not come to rest. */
   pause(): void;
   layoutStats(): GraphLayoutStats;
+  /** The drawing as it stands, asked before `destroy()`: for a view made again in its place. */
+  drawing(): GraphDrawing;
   destroy(): void;
 }
 
-/** Makes a {@link GraphView}; replaced in tests, where there is no canvas. */
-export type GraphViewFactory = (container: HTMLElement, handlers: GraphViewHandlers) => GraphView;
+/**
+ * Makes a {@link GraphView}; replaced in tests, where there is no canvas. `from`: a destroyed view's drawing, which
+ * the new one goes on from.
+ */
+export type GraphViewFactory = (container: HTMLElement, handlers: GraphViewHandlers, from?: GraphDrawing) => GraphView;
 
 /** Cytoscape arrow shape and fill for a notation decoration. */
 function arrow(decoration: Decoration | undefined): { shape: string; fill: 'filled' | 'hollow' } {
@@ -241,7 +264,7 @@ function edgeData(e: GraphViewEdge) {
 }
 
 /** The Cytoscape.js implementation. */
-export const createCytoscapeView: GraphViewFactory = (container, handlers) => {
+export const createCytoscapeView: GraphViewFactory = (container, handlers, from) => {
   // The wheel zooms by the distance scrolled, whatever sends it (Req 17.14, `wheel-zoom.ts`). Added before the
   // drawing is made, so that it runs before the drawing's own wheel zoom on the same element and stops it.
   const onWheel = (event: WheelEvent): void => {
@@ -271,7 +294,9 @@ export const createCytoscapeView: GraphViewFactory = (container, handlers) => {
   let lastEdges: GraphViewEdge[] = [];
   let drawn: Topology | undefined;
   /** Whether a run's rest is framed: the user has not pressed, scrolled or pinched since the last graph asked for, or Fit. */
-  let following = true;
+  let following = from?.following ?? true;
+  /** The destroyed view's drawing this one goes on from, until its first `show()`. */
+  let goOn = from;
   /** Whether the simulation laid out what is drawn (false: a static layout did). */
   let forceDrawn = false;
   /** The elements being dragged, as given to `force.dragStart`. */
@@ -352,7 +377,13 @@ export const createCytoscapeView: GraphViewFactory = (container, handlers) => {
     show(nodes, edges, root, next, { follow = true } = {}) {
       const after = topologyOf(nodes, edges, root);
       const change = topologyChange(drawn, after);
-      const previous = modelPositions();
+      // A destroyed view's drawing: its elements start where they were, under its camera. Shown the same graph as a
+      // return to the tab shows it (`follow: false`, the same layout, nothing new), nothing is laid out again, and a
+      // layout that was at rest stays at rest.
+      const kept = goOn;
+      goOn = undefined;
+      const resumed = kept !== undefined && !follow && kept.layout === next && nodes.every((n) => kept.positions.has(n.id));
+      const previous = kept ? new Map(kept.positions) : modelPositions();
       const layoutChanged = next !== layout;
       layout = next;
       rootId = root;
@@ -364,7 +395,9 @@ export const createCytoscapeView: GraphViewFactory = (container, handlers) => {
       let start: ReadonlyMap<string, { x: number; y: number }>;
       if (byForce) {
         // A switch to Force, and Force taking over from its own rings: the drawing was laid out by a static layout.
-        restart = !forceDrawn;
+        // Not so going on from a drawing at rest: the simulation takes it as it was, and stays cool.
+        const atRest = resumed && kept.settled;
+        restart = !forceDrawn && !atRest;
         forceDrawn = true;
         start = force.setGraph({
           nodes,
@@ -373,7 +406,7 @@ export const createCytoscapeView: GraphViewFactory = (container, handlers) => {
           at: previous,
           centre: centre(),
           aspect: aspect(),
-          reheat: restart ? 1 : change.reheat,
+          reheat: restart ? 1 : atRest ? 0 : change.reheat,
           kept: change.kept,
           restart,
         });
@@ -419,8 +452,9 @@ export const createCytoscapeView: GraphViewFactory = (container, handlers) => {
       byIri = new Map(cy.nodes().map((n) => [n.id(), n] as const));
       for (const id of [...dragged]) if (!nodeIds.has(id)) dragged.delete(id);
       drawn = after;
+      if (kept) cy.viewport({ zoom: kept.zoom, pan: { ...kept.pan } });
 
-      const moved = change.reheat > 0 || layoutChanged || restart;
+      const moved = !resumed && (change.reheat > 0 || layoutChanged || restart);
       if (moved && follow) following = true;
       // The run frames at rest (`state`); a static layout frames after it runs.
       if (byForce) force.run();
@@ -480,6 +514,14 @@ export const createCytoscapeView: GraphViewFactory = (container, handlers) => {
       drawnBy: forceDrawn ? 'force' : layout === 'tree' ? 'tree' : 'rings',
       ...(forceDrawn ? { run: force.stats() } : {}),
       limits,
+    }),
+    drawing: () => ({
+      layout,
+      positions: modelPositions(),
+      zoom: cy.zoom(),
+      pan: { ...cy.pan() },
+      following,
+      settled: force.state === 'settled',
     }),
     destroy() {
       container.removeEventListener('wheel', onWheel, { capture: true });

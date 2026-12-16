@@ -37,7 +37,14 @@ import {
   type RelationshipGraph,
 } from '@linked.archi/kernel/model-manager/relationship-graph.js';
 import { DEFAULT_FORCE_PARAMS, FORCE_CONTROLS, toForceParams, type ForceParams } from './graph-force.js';
-import { createCytoscapeView, type GraphLayout, type GraphLayoutStats, type GraphView, type GraphViewFactory } from './graph-view.js';
+import {
+  createCytoscapeView,
+  type GraphDrawing,
+  type GraphLayout,
+  type GraphLayoutStats,
+  type GraphView,
+  type GraphViewFactory,
+} from './graph-view.js';
 
 /** A type offered in a filter. */
 export interface GraphTypeOption {
@@ -422,6 +429,8 @@ export class GraphPanel extends LitElement {
   @query('.cy') private _container?: HTMLElement;
 
   private _view: GraphView | undefined;
+  /** The drawing as it stood when the panel was taken out of the page: the one made again goes on from it (WB-DD-1). */
+  private _keptDrawing: GraphDrawing | undefined;
   /** What the drawn graph was asked for; undefined until the first drawing. */
   private _drawnAsked: Asked | undefined;
   private _timer: ReturnType<typeof setTimeout> | null = null;
@@ -596,31 +605,46 @@ export class GraphPanel extends LitElement {
   override updated(changed: Map<string, unknown>): void {
     // Hidden or folded: the layout stops moving; shown again, the refresh resumes it.
     if (changed.has('active') && !this.active) this._view?.pause();
-    if (changed.has('active') && this.active) {
-      // Created on first showing: the container has no size while its tab is hidden.
-      if (!this._view && this._container) {
-        this._view = this.viewFactory(this._container, {
-          select: (iri) => this._emit('graph-select', { iri }),
-          root: (iri) => this._emit('graph-root', { iri }),
-        });
-        // The remembered forces, before the first drawing: the first force layout uses them.
-        this._view.setForceParams({ ...this._forces }, true);
-        if (typeof ResizeObserver !== 'undefined') {
-          // Cytoscape notices window resizes only; refit when the area changes.
-          this._sizeWatcher = new ResizeObserver(() => {
-            cancelAnimationFrame(this._resizeFrame);
-            this._resizeFrame = requestAnimationFrame(() => {
-              if (this.active && this._container && this._container.clientWidth > 0) this._view?.resize();
-            });
-          });
-          this._sizeWatcher.observe(this._container);
-        }
-      } else {
-        this._view?.resize();
-      }
-    }
-    if ((changed.has('active') || changed.has('rootIri') || changed.has('source')) && this.active) this.refresh();
+    // Made when shown: first, as the container has no size while its tab is hidden; and again, shown, after the panel
+    // was taken out of the page and put back (WB-DD-1's way out), going on from the drawing it had.
+    let made = false;
+    const container = this._container;
+    if (this.active && this.isConnected && !this._view && container) {
+      this._makeView(container);
+      made = true;
+    } else if (changed.has('active') && this.active) this._view?.resize();
+    if ((made || changed.has('active') || changed.has('rootIri') || changed.has('source')) && this.active) this.refresh();
     else if (changed.has('selectedIri')) this._view?.highlight(this.selectedIri || undefined);
+  }
+
+  private _makeView(container: HTMLElement): void {
+    this._view = this.viewFactory(
+      container,
+      {
+        select: (iri) => this._emit('graph-select', { iri }),
+        root: (iri) => this._emit('graph-root', { iri }),
+      },
+      this._keptDrawing,
+    );
+    this._keptDrawing = undefined;
+    // The remembered forces, before the first drawing: the first force layout uses them.
+    this._view.setForceParams({ ...this._forces }, true);
+    if (typeof ResizeObserver !== 'undefined') {
+      // Cytoscape notices window resizes only; refit when the area changes.
+      this._sizeWatcher = new ResizeObserver(() => {
+        cancelAnimationFrame(this._resizeFrame);
+        this._resizeFrame = requestAnimationFrame(() => {
+          if (this.active && this._container && this._container.clientWidth > 0) this._view?.resize();
+        });
+      });
+      this._sizeWatcher.observe(container);
+    }
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    // Put back in the page: an update makes the drawing again if the tab is shown (`updated`).
+    if (this.hasUpdated && !this._view) this.requestUpdate();
   }
 
   override disconnectedCallback(): void {
@@ -629,6 +653,8 @@ export class GraphPanel extends LitElement {
     this._sizeWatcher?.disconnect();
     this._sizeWatcher = undefined;
     if (typeof cancelAnimationFrame !== 'undefined') cancelAnimationFrame(this._resizeFrame);
+    // Its listeners and its frames go with it; where it drew what, and the camera, are kept for a drawing made again.
+    if (this._view) this._keptDrawing = this._view.drawing();
     this._view?.destroy();
     this._view = undefined;
   }
