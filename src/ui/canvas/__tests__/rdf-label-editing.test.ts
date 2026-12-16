@@ -261,8 +261,8 @@ describe('the box a name is typed in, set as the name is drawn', () => {
   it('at the bottom of a tall box, a long name starts as high as its lines reach — more than three (Req 22.14)', () => {
     const long = 'Customer onboarding and verification desk of the retail and business banking branches';
     const bottom = providerWith({ look: { textPosition: 'bottom' } }).provider.activate(shape({ label: long }, { width: 160, height: 200 }))!;
-    // Six lines of 13 px between the badges at 160 px: the first at 200 − 4 − 6 × 13, not where three would start.
-    expect(parseFloat(bottom.style!.paddingTop!)).toBe(200 - 4 - 6 * 13);
+    // Five lines of 13 px between the badges at 160 px: the first at 200 − 4 − 5 × 13, not where three would start.
+    expect(parseFloat(bottom.style!.paddingTop!)).toBe(200 - 4 - 5 * 13);
   });
 
   it('a group’s in its tab, a note’s from its top left', () => {

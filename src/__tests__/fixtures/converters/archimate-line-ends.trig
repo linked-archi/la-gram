@@ -17,96 +17,97 @@ vann:preferredNamespaceUri "https://example.org/la/model/line-ends/";
 vann:preferredNamespacePrefix "m";
 arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2>;
 skos:prefLabel "Line ends"@en;
-skos:notation "line-ends" .
+skos:notation "line-ends";
+dcterms:identifier "id-line-ends" .
 }
 
 <https://example.org/la/model/line-ends/graph/provenance> {<https://example.org/la/model/line-ends/model> dcterms:replaces <https://example.org/la/model/line-ends> .
 <https://example.org/la/model/line-ends> owl:sameAs <https://example.org/la/model/line-ends/model>;
 dcterms:isReplacedBy <https://example.org/la/model/line-ends/model> .
-<https://example.org/la/provenance/run/f16f11b2> a prov:Activity;
-prov:startedAtTime "2026-11-30T08:54:44.923858+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-11-30T08:54:44.946095+01:00"^^xsd:dateTime;
-prov:wasAssociatedWith <https://example.org/la/provenance/agent/fffb195e> .
-<https://example.org/la/model/line-ends/model> prov:generatedAtTime "2026-11-30T08:54:44.946095+01:00"^^xsd:dateTime .
-<https://example.org/la/provenance/agent/fffb195e> a prov:SoftwareAgent,schema:SoftwareApplication;
+<https://example.org/la/provenance/run/19859fba> a prov:Activity;
+prov:startedAtTime "2026-12-15T05:56:29.921+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/6eeb993d> .
+<https://example.org/la/model/line-ends/model> prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/6eeb993d> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
-schema:softwareVersion "1.3.0-SNAPSHOT" .
+schema:softwareVersion "1.4.0" .
 <https://example.org/la/provenance/source/archimate-line-ends-xml> a prov:Entity;
 schema:name "archimate-line-ends.xml" .
-<https://example.org/la/provenance/run/f16f11b2> prov:used <https://example.org/la/provenance/source/archimate-line-ends-xml> .
-<https://example.org/la/model/line-ends/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/f16f11b2>;
+<https://example.org/la/provenance/run/19859fba> prov:used <https://example.org/la/provenance/source/archimate-line-ends-xml> .
+<https://example.org/la/model/line-ends/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-line-ends-xml> .
 <https://example.org/la/model/line-ends/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/f16f11b2>;
-prov:generatedAtTime "2026-11-30T08:54:44.946095+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
+prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-line-ends-xml> .
 <https://example.org/la/model/line-ends/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/f16f11b2>;
-prov:generatedAtTime "2026-11-30T08:54:44.946095+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
+prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-line-ends-xml> .
 <https://example.org/la/model/line-ends/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/f16f11b2>;
-prov:generatedAtTime "2026-11-30T08:54:44.946095+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/19859fba>;
+prov:generatedAtTime "2026-12-15T05:56:29.94457+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/line-ends/graph/semantic> {<https://example.org/la/model/line-ends/element/e-group> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Grouping;
-skos:notation "e-group";
+dcterms:identifier "e-group";
 skos:prefLabel "Group"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-inside> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:ApplicationComponent;
-skos:notation "e-inside";
+dcterms:identifier "e-inside";
 skos:prefLabel "Inside"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-left> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:ApplicationComponent;
-skos:notation "e-left";
+dcterms:identifier "e-left";
 skos:prefLabel "Left"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-below> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:ApplicationComponent;
-skos:notation "e-below";
+dcterms:identifier "e-below";
 skos:prefLabel "Below"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-above> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:ApplicationComponent;
-skos:notation "e-above";
+dcterms:identifier "e-above";
 skos:prefLabel "Above"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-top> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:ApplicationComponent;
-skos:notation "e-top";
+dcterms:identifier "e-top";
 skos:prefLabel "Top"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-west> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:ApplicationComponent;
-skos:notation "e-west";
+dcterms:identifier "e-west";
 skos:prefLabel "West"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-south> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:ApplicationComponent;
-skos:notation "e-south";
+dcterms:identifier "e-south";
 skos:prefLabel "South"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-data> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:DataObject;
-skos:notation "e-data";
+dcterms:identifier "e-data";
 skos:prefLabel "Data"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/relationship/r-bend> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Association;
-skos:notation "r-bend";
+dcterms:identifier "r-bend";
 arch:source <https://example.org/la/model/line-ends/element/e-group>;
 arch:target <https://example.org/la/model/line-ends/element/e-left>;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
@@ -119,7 +120,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/relationship/r-corner> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Association;
-skos:notation "r-corner";
+dcterms:identifier "r-corner";
 arch:source <https://example.org/la/model/line-ends/element/e-group>;
 arch:target <https://example.org/la/model/line-ends/element/e-below>;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
@@ -129,7 +130,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/relationship/r-vertical> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Association;
-skos:notation "r-vertical";
+dcterms:identifier "r-vertical";
 arch:source <https://example.org/la/model/line-ends/element/e-group>;
 arch:target <https://example.org/la/model/line-ends/element/e-above>;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
@@ -139,7 +140,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/relationship/r-horizontal> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Association;
-skos:notation "r-horizontal";
+dcterms:identifier "r-horizontal";
 arch:source <https://example.org/la/model/line-ends/element/e-top>;
 arch:target <https://example.org/la/model/line-ends/element/e-west>;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
@@ -149,7 +150,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/relationship/r-two-bends> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Association;
-skos:notation "r-two-bends";
+dcterms:identifier "r-two-bends";
 arch:source <https://example.org/la/model/line-ends/element/e-above>;
 arch:target <https://example.org/la/model/line-ends/element/e-south>;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
@@ -159,7 +160,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/relationship/r-nested> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Association;
-skos:notation "r-nested";
+dcterms:identifier "r-nested";
 arch:source <https://example.org/la/model/line-ends/element/e-group>;
 arch:target <https://example.org/la/model/line-ends/element/e-inside>;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
@@ -169,7 +170,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/relationship/r-on-line> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a am:Association;
-skos:notation "r-on-line";
+dcterms:identifier "r-on-line";
 arch:source <https://example.org/la/model/line-ends/element/e-data>;
 arch:target <https://example.org/la/model/line-ends/relationship/r-horizontal>;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
@@ -179,7 +180,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/view/v-ends> a arch:View,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/line-ends/model>;
 a arch:Diagram;
-skos:notation "v-ends";
+dcterms:identifier "v-ends";
 skos:prefLabel "Ends"@en;
 dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 <https://example.org/la/model/line-ends/element/e-group> arch:inView <https://example.org/la/model/line-ends/view/v-ends> .
@@ -201,7 +202,7 @@ dcterms:isPartOf <https://example.org/la/model/line-ends/model> .
 }
 
 <https://example.org/la/model/line-ends/graph/views> {<https://example.org/la/model/line-ends/view/v-ends#node-n-group> a arch-vis:ArchNode;
-skos:notation "n-group";
+dcterms:identifier "n-group";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-group>;
 arch-vis:bounds-x "816.0"^^xsd:double;
@@ -209,7 +210,7 @@ arch-vis:bounds-y "324.0"^^xsd:double;
 arch-vis:bounds-w "340.0"^^xsd:double;
 arch-vis:bounds-h "197.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-inside> a arch-vis:ArchNode;
-skos:notation "n-inside";
+dcterms:identifier "n-inside";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-inside>;
 arch-vis:bounds-x "850.0"^^xsd:double;
@@ -217,7 +218,7 @@ arch-vis:bounds-y "400.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-left> a arch-vis:ArchNode;
-skos:notation "n-left";
+dcterms:identifier "n-left";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-left>;
 arch-vis:bounds-x "384.0"^^xsd:double;
@@ -225,7 +226,7 @@ arch-vis:bounds-y "420.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-below> a arch-vis:ArchNode;
-skos:notation "n-below";
+dcterms:identifier "n-below";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-below>;
 arch-vis:bounds-x "384.0"^^xsd:double;
@@ -233,7 +234,7 @@ arch-vis:bounds-y "520.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-above> a arch-vis:ArchNode;
-skos:notation "n-above";
+dcterms:identifier "n-above";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-above>;
 arch-vis:bounds-x "876.0"^^xsd:double;
@@ -241,7 +242,7 @@ arch-vis:bounds-y "186.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-top> a arch-vis:ArchNode;
-skos:notation "n-top";
+dcterms:identifier "n-top";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-top>;
 arch-vis:bounds-x "876.0"^^xsd:double;
@@ -249,7 +250,7 @@ arch-vis:bounds-y "84.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-west> a arch-vis:ArchNode;
-skos:notation "n-west";
+dcterms:identifier "n-west";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-west>;
 arch-vis:bounds-x "384.0"^^xsd:double;
@@ -257,7 +258,7 @@ arch-vis:bounds-y "72.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-south> a arch-vis:ArchNode;
-skos:notation "n-south";
+dcterms:identifier "n-south";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-south>;
 arch-vis:bounds-x "384.0"^^xsd:double;
@@ -265,7 +266,7 @@ arch-vis:bounds-y "192.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-data> a arch-vis:ArchNode;
-skos:notation "n-data";
+dcterms:identifier "n-data";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archElement <https://example.org/la/model/line-ends/element/e-data>;
 arch-vis:bounds-x "600.0"^^xsd:double;
@@ -273,7 +274,7 @@ arch-vis:bounds-y "600.0"^^xsd:double;
 arch-vis:bounds-w "120.0"^^xsd:double;
 arch-vis:bounds-h "55.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-note> a arch-vis:LabelNode;
-skos:notation "n-note";
+dcterms:identifier "n-note";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 skos:prefLabel "A note"@en;
 arch-vis:bounds-x "100.0"^^xsd:double;
@@ -282,7 +283,7 @@ arch-vis:bounds-w "150.0"^^xsd:double;
 arch-vis:bounds-h "60.0"^^xsd:double .
 <https://example.org/la/model/line-ends/view/v-ends#node-n-inside> arch-vis:inNode <https://example.org/la/model/line-ends/view/v-ends#node-n-group> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-bend> a arch-vis:Link;
-skos:notation "c-bend";
+dcterms:identifier "c-bend";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archRelationship <https://example.org/la/model/line-ends/relationship/r-bend>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-group>;
@@ -304,7 +305,7 @@ rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-bend-points-
 rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-bend-points-1> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-bend> arch-vis:points <https://example.org/la/model/line-ends/view/v-ends#link-c-bend-points-0> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-corner> a arch-vis:Link;
-skos:notation "c-corner";
+dcterms:identifier "c-corner";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archRelationship <https://example.org/la/model/line-ends/relationship/r-corner>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-group>;
@@ -326,7 +327,7 @@ rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-corner-point
 rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-corner-points-1> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-corner> arch-vis:points <https://example.org/la/model/line-ends/view/v-ends#link-c-corner-points-0> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-vertical> a arch-vis:Link;
-skos:notation "c-vertical";
+dcterms:identifier "c-vertical";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archRelationship <https://example.org/la/model/line-ends/relationship/r-vertical>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-group>;
@@ -343,7 +344,7 @@ rdf:rest rdf:nil .
 rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-vertical-points-1> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-vertical> arch-vis:points <https://example.org/la/model/line-ends/view/v-ends#link-c-vertical-points-0> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-horizontal> a arch-vis:Link;
-skos:notation "c-horizontal";
+dcterms:identifier "c-horizontal";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archRelationship <https://example.org/la/model/line-ends/relationship/r-horizontal>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-top>;
@@ -360,7 +361,7 @@ rdf:rest rdf:nil .
 rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-horizontal-points-1> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-horizontal> arch-vis:points <https://example.org/la/model/line-ends/view/v-ends#link-c-horizontal-points-0> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-two-bends> a arch-vis:Link;
-skos:notation "c-two-bends";
+dcterms:identifier "c-two-bends";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archRelationship <https://example.org/la/model/line-ends/relationship/r-two-bends>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-above>;
@@ -387,13 +388,13 @@ rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-two-bends-po
 rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-two-bends-points-1> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-two-bends> arch-vis:points <https://example.org/la/model/line-ends/view/v-ends#link-c-two-bends-points-0> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-nested> a arch-vis:Link;
-skos:notation "c-nested";
+dcterms:identifier "c-nested";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archRelationship <https://example.org/la/model/line-ends/relationship/r-nested>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-group>;
 arch-vis:target <https://example.org/la/model/line-ends/view/v-ends#node-n-inside> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-note> a arch-vis:Link;
-skos:notation "c-note";
+dcterms:identifier "c-note";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-note>;
 arch-vis:target <https://example.org/la/model/line-ends/view/v-ends#node-n-left> .
@@ -409,7 +410,7 @@ rdf:rest rdf:nil .
 rdf:rest <https://example.org/la/model/line-ends/view/v-ends#link-c-note-points-1> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-note> arch-vis:points <https://example.org/la/model/line-ends/view/v-ends#link-c-note-points-0> .
 <https://example.org/la/model/line-ends/view/v-ends#link-c-on-line> a arch-vis:Link;
-skos:notation "c-on-line";
+dcterms:identifier "c-on-line";
 arch-vis:view <https://example.org/la/model/line-ends/view/v-ends>;
 arch-vis:archRelationship <https://example.org/la/model/line-ends/relationship/r-on-line>;
 arch-vis:source <https://example.org/la/model/line-ends/view/v-ends#node-n-data>;

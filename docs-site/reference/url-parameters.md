@@ -210,6 +210,9 @@ The Git storage module ([Git storage](../guide/git.md)) reads this parameter.
   module starts, as *File › Git › Open from Git…* would. A link to a private repository asks for an access
   token first. A link on a host the [deployment](configuration.md#git-hosts) does not allow is refused.
   The link is used once: switching the module off and on does not open it again.
+- **A link to a model file as a commit had it**: the same link with the commit's id in full where the
+  branch goes, as *Copy link to this version* in the History tab gives it. la-gram opens that version,
+  bound to no branch ([A version by its link](../guide/git.md#version-link)).
 - **`off`**: Git storage is off for this session. See [`<module-id>=off`](#module-off).
 - **Default:** none. Git storage is on, and opens nothing.
 - In a build without Git storage, or where the deployment makes it `unavailable`, the parameter does
@@ -217,6 +220,7 @@ The Git storage module ([Git storage](../guide/git.md)) reads this parameter.
 
 ```text
 https://app.linked.archi/la-gram/?git=https://git.example.com/acme/architecture/-/blob/main/models/shop.ttl
+https://app.linked.archi/la-gram/?git=https://git.example.com/acme/architecture/-/blob/1f0c2d3e4a5b6c7d8e9f00112233445566778899/models/shop.ttl
 https://app.linked.archi/la-gram/?git=off
 ```
 
@@ -227,8 +231,8 @@ shows nothing, loads none of its code and talks to no one. There are four: Git s
 *Suggested properties*, id `suggestions` — off at first; once switched on, `?suggestions=off` hides *Suggested for
 ‹type›* for the session; *Validation*, id `validation`: `?validation=off` opens la-gram without validation, its
 tab saying so ([Switching validation off](../guide/validation.md#switching-validation-off)); and *ArchiMate 4
-exchange (draft)*, id `archimate4-exchange` — off at first; once switched on, `?archimate4-exchange=off` neither
-imports nor exports the draft format for the session.
+exchange (draft)*, id `archimate4-exchange`: `?archimate4-exchange=off` neither imports nor exports the draft
+ArchiMate 4 exchange format for the session.
 
 - **Default:** every module as the deployment and your *File › Settings…* have it, on unless one says
   otherwise.

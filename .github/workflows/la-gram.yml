@@ -1,5 +1,5 @@
-# la-gram's workflow: its tests, builds and releases, and la-gram-git's (.agents/tasks/pull-deploy/,
-# .agents/tasks/github-move/). The one place either is built for release.
+# la-gram's workflow: its tests, builds and releases, and la-gram-git's. The one place either is built for
+# release.
 #
 #   pull request, main        the tests, la-gram-git's package, la-gram's two packages for other apps, the
 #                             web app and its documentation

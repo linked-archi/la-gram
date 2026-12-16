@@ -4,7 +4,10 @@
  * the two, and the commit lands on the same branch — no new branch. Then a real
  * conflict, chosen in the Conflicts tab and saved. Then review (Phase 2): a
  * save to a new branch, the pull request it offers, described by element, and
- * the History tab's Git commits and the branch against main.
+ * the History tab's Git commits and the branch against main. Then a concept's
+ * history (Req 18.33): *Show history* on a shape, the commits that changed its
+ * element read from Git, and a link to a version, opened as that version, bound
+ * to no branch (Req 18.34).
  *
  * Each client is a browser context of its own (its own storage, its own token).
  * GitHub's API is played by a repository in this process, answered through
@@ -27,7 +30,7 @@ class FakeGitHub {
   readonly pulls: Array<{ number: number; title: string; body: string; head: string; base: string }> = [];
   refusals = 0;
   branchesMade = 0;
-  readonly reads = { heads: 0, files: 0, history: 0 };
+  readonly reads = { heads: 0, files: 0, history: 0, patches: 0 };
   readonly headReaders = new Map<Page, number>();
   private n = 0;
 
@@ -89,6 +92,10 @@ class FakeGitHub {
       const ref = url.searchParams.get('ref') ?? 'main';
       const text = this.commits.get(this.branches.get(ref) ?? ref)?.text;
       if (text === undefined) return reply(404, { message: 'Not Found' });
+      // The raw media type: the text as it is, as GitHub gives it up to 100 MB.
+      if ((request.headers()['accept'] ?? '').includes('raw')) {
+        return route.fulfill({ status: 200, headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' }, body: text });
+      }
       return reply(200, { type: 'file', sha: this.blob(text), size: text.length, encoding: 'base64', content: Buffer.from(text).toString('base64') });
     }
     if (at === `/contents/${PATH}` && method === 'PUT') {
@@ -125,6 +132,17 @@ class FakeGitHub {
         }),
       );
     }
+    if (at.startsWith('/commits/') && method === 'GET') {
+      // One commit, with the file's patch: every line removed and added again, in one hunk.
+      this.reads.patches++;
+      const sha = at.slice('/commits/'.length);
+      const commit = this.commits.get(sha);
+      if (!commit) return reply(404, { message: 'No commit found' });
+      const before = commit.parent ? this.commits.get(commit.parent)!.text : undefined;
+      if (before === commit.text) return reply(200, { sha, files: [] });
+      const { patch, additions, deletions } = wholeFilePatch(before ?? '', commit.text);
+      return reply(200, { sha, files: [{ filename: PATH, status: before === undefined ? 'added' : 'modified', additions, deletions, patch }] });
+    }
     if (at.startsWith('/compare/') && method === 'GET') {
       const [a, b] = at.slice('/compare/'.length).split('...');
       const ofA = new Set(this.ancestors(a!));
@@ -146,6 +164,18 @@ class FakeGitHub {
   };
 }
 
+/** A patch as GitHub gives one, without its last newline: one hunk, each line of `before` removed and each of `after` added. */
+function wholeFilePatch(before: string, after: string): { patch: string; additions: number; deletions: number } {
+  const split = (text: string) => (text === '' ? [] : (text.endsWith('\n') ? text.slice(0, -1) : text).split('\n'));
+  const [old, now] = [split(before), split(after)];
+  const lines = [`@@ -${old.length ? 1 : 0},${old.length} +${now.length ? 1 : 0},${now.length} @@`];
+  const add = (sign: string, list: string[], text: string) =>
+    list.forEach((line, i) => lines.push(`${sign}${line}`, ...(i === list.length - 1 && !text.endsWith('\n') ? ['\\ No newline at end of file'] : [])));
+  add('-', old, before);
+  add('+', now, after);
+  return { patch: lines.join('\n'), additions: now.length, deletions: old.length };
+}
+
 let server: StaticServer;
 const sessions: BrowserSession[] = [];
 const github = new FakeGitHub();
@@ -159,11 +189,11 @@ async function until(fn: () => Promise<boolean>, what: string, timeoutMs = 15_00
   throw new Error(`timed out waiting for ${what}`);
 }
 
-/** A client: a browser context of its own, the fake GitHub behind it. */
-async function client(query = ''): Promise<Page> {
+/** A client: a browser context of its own, the fake GitHub behind it — or another repository, `host`. */
+async function client(query = '', host: FakeGitHub = github): Promise<Page> {
   const session = await openSession();
   sessions.push(session);
-  await session.context.route('https://api.github.com/**', github.handle);
+  await session.context.route('https://api.github.com/**', host.handle);
   await session.page.goto(`${server.baseUrl}/index.html${query}`, { waitUntil: 'load' });
   await waitForAppReady(session.page);
   return session.page;
@@ -361,6 +391,17 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(edit).toMatch(/\d{4}/);
     expect((await row.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([`~ Portal (A3) Application Component ${edit} Name (en): “Portal (B)” → “Portal (A3)”`]);
     await sessions[0]!.screenshot('git-history-branch');
+
+    // The commit before: its version read for the branch already, the one before it worked out from the
+    // commit's patch — no file read.
+    const [files, patches] = [github.reads.files, github.reads.patches];
+    await history.locator('li[data-git]').nth(1).click();
+    await until(async () => (await row.count()) === 1 && (await row.first().innerText()).includes('“Billing (B2)” → “Billing (A2)”'), 'the commit’s changes');
+    expect(github.reads.patches).toBe(patches + 1);
+    expect(github.reads.files).toBe(files);
+    // Read with a token kept for the session: nothing of it kept on the machine. Compared in the worker, which did not fail.
+    expect(await a.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('la-gram-git-versions');
+    expect(sessions[0]!.diagnostics.console.filter((m) => /history worker/.test(m.text))).toEqual([]);
   }, 60_000);
 
   it('Pull from Git works from the keyboard, creates no commit, and is one undoable change; a no-op adds no undo step', async () => {
@@ -672,5 +713,158 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(github.file()).toContain(`<${NEWER}>`);
     expect(github.file()).not.toContain(NEW);
     await g.close();
+  }, 90_000);
+});
+
+describe('a concept’s history, and a link to a version (Req 18.33, 18.34)', () => {
+  // A repository of its own: four commits of the file, two of them changing Billing.
+  const host = new FakeGitHub();
+  let a: Page;
+  let billing: string;
+  let portal: string;
+  /** A's session: its screenshots, and what its console said. */
+  let session: (typeof sessions)[number];
+  const text = (value: string) => value.replace(/\s+/g, ' ').trim();
+  /** Save A's bound model to Git with a message of its own, the file then having `has`; over when the save says so. */
+  const commit = async (message: string, has: string) => {
+    const before = host.head;
+    // A bound model's save asks for the message alone, in a prompt: one field, with no name. The menu's entry
+    // does nothing while the save before it is finishing, so it is chosen until the prompt is there.
+    const prompt = a.locator('.la-dialog[aria-label="Save to Git"] input.la-input');
+    await until(async () => {
+      if ((await prompt.count()) === 0) await run(a, 'save');
+      return prompt.isVisible();
+    }, `the commit message of “${message}” to be asked`);
+    await prompt.fill(message);
+    await answer(a);
+    await until(async () => host.head !== before && host.file().includes(has), `the commit “${message}”`);
+    await a.locator('.la-toast', { hasText: `Committed ${host.head.slice(0, 8)} to acme/arch · main · ${PATH}` }).waitFor({ state: 'visible' });
+  };
+
+  it('Show history on a shape: the History tab lists the commits that changed its element, read from Git, and opens one at the element', async () => {
+    a = await client('', host);
+    session = sessions.at(-1)!;
+    [billing, portal] = await a.evaluate((type) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      app.newModel('Shop');
+      const model = app.session.modelIri;
+      const elements = app.components.elementManager;
+      const made = [elements.createElement(type, model, { label: 'Billing' }).value, elements.createElement(type, model, { label: 'Portal' }).value];
+      const view = app.session.activeViewIri ?? app.session.createView('Diagram', { label: 'Overview', open: true });
+      app.components.viewManager.addElementToView(view, made[0], { x: 160, y: 120, width: 120, height: 55 });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return made;
+    }, COMPONENT);
+    await run(a, 'save');
+    await answer(a, { repository: 'https://github.com/acme/arch', message: 'Add the shop' });
+    await answer(a, { token: TOKEN });
+    await until(async () => host.head !== '', 'the first commit');
+    const save = async (iri: string, name: string, message: string) => {
+      await rename(a, iri, name);
+      await commit(message, name);
+    };
+    await save(billing, 'Billing 2', 'Rename Billing');
+    const second = host.head;
+    await save(portal, 'Portal 2', 'Rename Portal');
+    await save(billing, 'Billing 3', 'Rename Billing again');
+    await closeMessages(a);
+
+    // On the canvas, the shape's menu, beside Show in model tree.
+    await a.locator(`.djs-container .djs-shape[data-element-id="${billing}"]`).click({ button: 'right' });
+    const menu = a.locator('.djs-popup.la-context-menu');
+    await menu.waitFor({ state: 'visible' });
+    const entries = (await menu.locator('.entry').allInnerTexts()).map((t) => t.trim());
+    expect(entries.slice(entries.indexOf('Show in model tree'), entries.indexOf('Show in model tree') + 2)).toEqual(['Show in model tree', 'Show history']);
+    await menu.locator('.entry', { hasText: 'Show history' }).click();
+
+    // The History tab, filtered: the element's commits, newest first, each saying what it did to it.
+    const history = a.locator('history-panel');
+    await history.locator('.concept').waitFor({ state: 'visible' });
+    expect(text(await history.locator('.concept').innerText())).toBe('History of Billing 3 Show all');
+    const status = history.locator('li.concept-status');
+    await until(async () => /looked at\./.test(await status.last().innerText().catch(() => '')), 'the element’s commits to be read');
+    expect(text(await status.last().innerText())).toBe('4 commits looked at. This is where it was made. Look further');
+    const rows = history.locator('ul.commits li[data-git]');
+    expect((await rows.locator('.message').allInnerTexts()).map(text)).toEqual(['Git Rename Billing again', 'Git Rename Billing', 'Git Add the shop']);
+    expect((await rows.locator('.what').allInnerTexts()).map(text)).toEqual(['changed', 'changed', 'added']);
+    await session.screenshot('git-history-concept');
+
+    // A commit chosen: its comparison, opened at the element — the commit changed nothing else.
+    await rows.nth(1).click();
+    const opened = history.locator('model-diff-view li.change.opened-at');
+    await opened.waitFor({ state: 'visible' });
+    expect(text(await opened.innerText())).toContain('Name (en): “Billing” → “Billing 2”');
+    // Each commit's change was worked out in the worker, which did not fail.
+    expect(session.diagnostics.console.filter((m) => /history worker/.test(m.text))).toEqual([]);
+
+    // Copy link to this version: la-gram's own address, with the host's link to the file at that commit.
+    await a.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(a.url()).origin });
+    await history.locator('button.copy-version-link').click();
+    await a.locator('.la-toast', { hasText: `Link copied: it opens ${PATH} as commit ${second.slice(0, 8)} had it.` }).waitFor({ state: 'visible' });
+    const link = await a.evaluate(() => navigator.clipboard.readText());
+    expect(link).toBe(`${server.baseUrl}/index.html?git=${encodeURIComponent(`https://github.com/acme/arch/blob/${second}/${PATH}`)}`);
+
+    // Show all: the whole history again, the file's four commits.
+    await history.locator('button.show-all').click();
+    await until(async () => (await history.locator('ul.commits li[data-git]').count()) === 4, 'the whole history');
+    expect(await history.locator('.concept').count()).toBe(0);
+  }, 120_000);
+
+  it('the link opens the file as that commit had it: a version to look at, bound to no branch', async () => {
+    const second = [...host.commits.entries()].find(([, commit]) => commit.message === 'Rename Billing')![0];
+    const heads = host.reads.heads;
+    const b = await client(`?git=${encodeURIComponent(`https://github.com/acme/arch/blob/${second}/${PATH}`)}`, host);
+    await until(async () => (await nameOf(b, billing)).includes('Billing 2'), 'the version to open');
+    // As that commit had it: the renames after it are not in it.
+    expect(await nameOf(b, portal)).toEqual(['Portal']);
+    await b
+      .locator('.la-toast', { hasText: `From acme/arch · ${PATH} as commit ${second.slice(0, 8)} had it: a version to look at, bound to no branch.` })
+      .waitFor({ state: 'visible' });
+    // No branch was asked about, and the model is bound to none: the History tab has no Git line for it.
+    expect(host.reads.heads).toBe(heads);
+    await closeMessages(b);
+    await b.locator('app-shell .tab[data-tab="history"]').click();
+    await b.locator('history-panel .status').first().waitFor({ state: 'visible' });
+    expect(await b.locator('history-panel .git-status').count()).toBe(0);
+    // Save to Git asks where, with the repository the version came from.
+    await run(b, 'save');
+    const dialog = b.locator('.la-dialog[aria-label="Save to Git"]');
+    await dialog.waitFor({ state: 'visible' });
+    expect(await dialog.locator('[name="repository"]').inputValue()).toBe('https://github.com/acme/arch');
+    await b.close();
+  }, 60_000);
+
+  it('a history stops at the commit that moved the model to another namespace, and says which IRI the concept had before (Req 18.27)', async () => {
+    const NEW = 'https://acme.example/shop/';
+    const old = billing.slice(0, billing.indexOf('element/'));
+    const moved = `${NEW}${billing.slice(old.length)}`;
+    // Moved in Model settings, which asks first for a model saved to Git; then committed.
+    await a.evaluate(() => { void (window as any).__LA_GRAM_UI__.runCommand({ command: 'model-settings' }); });
+    await a.locator('.la-dialog[aria-label="Model settings"]').waitFor({ state: 'visible' });
+    await answer(a, { namespace: NEW });
+    const warning = a.locator('.la-dialog[aria-label="Model saved to Git"]');
+    await warning.waitFor({ state: 'visible' });
+    await warning.locator('.la-button.primary').click();
+    await warning.waitFor({ state: 'detached' });
+    await until(async () => (await nameOf(a, moved)).length === 1, 'the move');
+    await commit('Move the shop', `<${NEW}>`);
+    await closeMessages(a);
+
+    // The element's history is its IRI's: made, under this one, by the move.
+    await a.locator(`.djs-container .djs-shape[data-element-id="${moved}"]`).click({ button: 'right' });
+    const menu = a.locator('.djs-popup.la-context-menu');
+    await menu.waitFor({ state: 'visible' });
+    await menu.locator('.entry', { hasText: 'Show history' }).click();
+    const history = a.locator('history-panel');
+    const status = history.locator('li.concept-status');
+    await until(async () => /looked at\./.test(await status.last().innerText().catch(() => '')), 'the moved element’s commits to be read');
+    expect(text(await status.last().innerText())).toBe(
+      `1 commit looked at. This is where the model was moved to this namespace: the history before it is under ${billing}. Look further`,
+    );
+    expect(text(await history.locator('.former-iri').innerText())).toBe(billing);
+    const rows = history.locator('ul.commits li[data-git]');
+    expect((await rows.locator('.message').allInnerTexts()).map(text)).toEqual(['Git Move the shop']);
+    expect((await rows.locator('.what').allInnerTexts()).map(text)).toEqual(['added']);
+    await session.screenshot('git-history-concept-moved');
   }, 90_000);
 });

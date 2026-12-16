@@ -2597,6 +2597,7 @@ describe('changing an element’s type', () => {
       'Send to back',
       'Properties',
       'Show in model tree',
+      'Show history',
       'Show relationship graph',
       'Ask about this element…',
       'Copy IRI',
@@ -2799,7 +2800,7 @@ describe('changing an element’s type', () => {
     await menu.waitFor({ state: 'visible' });
     expect(await entries()).toEqual([
       'Rename', 'Change relationship type…', 'Straight', 'Right angles', 'Horizontal first', 'Vertical first',
-      'Properties', 'Show in model tree', 'Show source', 'Show target', 'Copy IRI',
+      'Properties', 'Show in model tree', 'Show history', 'Show source', 'Show target', 'Copy IRI',
       'Delete from view', 'Delete from model…',
     ]);
     await page.keyboard.press('Escape');
@@ -2811,8 +2812,8 @@ describe('changing an element’s type', () => {
     await menu.waitFor({ state: 'visible' });
     expect(await entries()).toEqual([
       'Rename view…', 'Set viewpoint…', 'Duplicate view', 'Arrange view…', 'Arrange relationships…', 'Align to grid…', 'Sizes…', 'Draw relationships…',
-      'Select all', 'Zoom to fit', 'View properties', 'Show in model tree', 'Copy IRI', 'Copy view as PNG', 'Copy view as SVG', 'Export view as SVG',
-      'Export view as PNG', 'Delete view…',
+      'Select all', 'Zoom to fit', 'View properties', 'Show in model tree', 'Show history', 'Copy IRI', 'Copy view as PNG', 'Copy view as SVG',
+      'Export view as SVG', 'Export view as PNG', 'Delete view…',
     ]);
     // Export from it: the pictures — the notation's glyphs — in the file, and a PNG drawn with them, at twice the size.
     const exported: Record<string, Buffer> = {};
@@ -4803,8 +4804,31 @@ describe('the Appearance tab', () => {
     const shape = page.locator(`.djs-shape[data-element-id="${a}"]`);
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
     await panel.locator('.vtab[data-tab="figure"]').click();
+    // What its box is filled with — its colour, and the gradient an earlier test may have left it — which its icon is
+    // filled in with (Req 2.14).
+    const look = await page.evaluate(() => {
+      const { own, defaults } = (window as any).__LA_GRAM_UI__.diagramCanvas.selectedAppearance();
+      return { fill: (own.fillColor ?? defaults.fillColor) as string, gradient: (own.gradient ?? defaults.gradient) as string | undefined };
+    });
+    expect(look.fill).toMatch(/^#[0-9a-f]{6}$/i);
     await panel.locator('.figure-choice[data-mode="IconCentric"]').click();
     await until(async () => (await shape.locator('[data-rendering-mode]').getAttribute('data-rendering-mode')) === 'IconCentric', 'drawn as its icon');
+    // Its glyph's insides — the actor's head — filled so, under the glyph, once the glyph has been read; and in the
+    // tab's Icon preview, in the colour alone, as its previews of a box are.
+    // Its SVG is in base64, as the pictures of a view saved as SVG are.
+    const insidesOf = async (image: ReturnType<typeof page.locator>) => {
+      const [, svg] = /^data:image\/svg\+xml;base64,(.*)$/.exec((await image.getAttribute('href').catch(() => null)) ?? '') ?? [];
+      return svg === undefined ? '' : Buffer.from(svg, 'base64').toString('utf8');
+    };
+    const flat = (svg: string) => svg.includes(`fill:${look.fill};stroke:none`);
+    const asItsBox = (svg: string) =>
+      look.gradient ? svg.includes('fill:url(#la-insides-gradient);stroke:none') && svg.includes(`stop-color="${look.fill}"`) : flat(svg);
+    await until(async () => asItsBox(await insidesOf(shape.locator('.la-shape-icon-insides'))), 'its icon filled in as its box was');
+    expect(await shape.locator('image').evaluateAll((images) => images.map((image) => image.getAttribute('class')))).toEqual(['la-shape-icon-insides', 'la-shape-icon']);
+    // Drawn where the glyph is: an inside is under its outline.
+    const [under, over] = [await shape.locator('.la-shape-icon-insides').boundingBox(), await shape.locator('.la-shape-icon').boundingBox()];
+    expect(under).toEqual(over);
+    await until(async () => flat(await insidesOf(panel.locator('.figure-choice[data-mode="IconCentric"] .figure-icon-insides'))), 'the Icon preview filled in');
     await session.screenshot('appearance-figure');
     // Renamed in place: the box is the band under the icon, not the whole shape.
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
@@ -5288,6 +5312,63 @@ describe('the loader', () => {
   }, 120_000);
 });
 
+describe('the messages in the corner (Req 11.15)', () => {
+  it('take two fifths of the window’s height at most: past that the stack scrolls, to the newest, and a message’s × stays in view', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const say = (message: string, level: 'info' | 'warning') =>
+      page.evaluate(([text, as]) => (window as any).__LA_GRAM_UI__.report(text, as, { sticky: true }), [message, level] as const);
+    const stack = page.locator('.la-toasts');
+    const measured = () =>
+      stack.evaluate((host) => {
+        const box = host.getBoundingClientRect();
+        return { top: Math.round(box.top), height: Math.round(box.height), shown: host.clientHeight, all: host.scrollHeight, scrolled: Math.round(host.scrollTop) };
+      });
+    const window = page.viewportSize()!;
+    const lines = (count: number) => Array.from({ length: count }, (_, i) => `${i + 1} names beyond the first in one language (the first is kept).`).join('\n');
+
+    // One short message is as tall as what it says, 16 px from the corner, and nothing scrolls.
+    await say('Imported 3 elements, 2 relationships, 1 view.', 'info');
+    const short = (await page.locator('.la-toast').first().boundingBox())!;
+    expect([Math.round(window.width - short.x - short.width), Math.round(window.height - short.y - short.height)]).toEqual([16, 16]);
+    expect((await measured()).all).toBe((await measured()).shown);
+
+    // With a long one, and one taller than the stack may be: the stack stops at two fifths of the window and scrolls,
+    // the newest — the last — in view to its end.
+    await say(`Not kept: ${lines(12)}`, 'warning');
+    await say(`Kept, but exported differently: ${lines(40)}`, 'info');
+    const capped = await measured();
+    expect(capped.height).toBe(window.height * 0.4);
+    expect(capped.all).toBeGreaterThan(capped.shown);
+    expect(capped.scrolled).toBe(capped.all - capped.shown);
+
+    // The last message starts above what the stack shows; its × is in view all the same, and closes it.
+    const last = page.locator('.la-toast').last();
+    expect((await last.boundingBox())!.y).toBeLessThan(capped.top);
+    expect((await last.locator('.la-toast-close').boundingBox())!.y).toBeGreaterThanOrEqual(capped.top);
+    await last.locator('.la-toast-close').click();
+    await until(async () => (await page.locator('.la-toast').count()) === 2, 'the last message closed');
+
+    // The wheel over a message scrolls the stack, though the stack itself takes no click: back to the first message.
+    await say(`Kept, but exported differently: ${lines(12)}`, 'info');
+    const before = await measured();
+    expect(before.scrolled).toBeGreaterThan(0);
+    const over = (await page.locator('.la-toast').last().boundingBox())!;
+    await page.mouse.move(over.x + 40, window.height - 40);
+    await page.mouse.wheel(0, -before.all);
+    await until(async () => (await measured()).scrolled === 0, 'the stack scrolled to its first message');
+    expect((await page.locator('.la-toast').first().boundingBox())!.y).toBeGreaterThanOrEqual(before.top);
+
+    // Each closed by its ×, wherever the stack is scrolled to: none is left.
+    for (let close = page.locator('.la-toast-close').last(); (await close.count()) > 0; close = page.locator('.la-toast-close').last()) {
+      await close.click();
+    }
+    expect(await page.locator('.la-toast').count()).toBe(0);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('messages: the stack no taller than two fifths of the window, scrolled to the newest, each × in view: ok');
+  }, 120_000);
+});
+
 describe('the split view', () => {
   it('shows two views side by side: keys in the pane in use only, the selection outlined in the other, the divider dragged (Req 24)', async () => {
     const { session, page } = await openPage();
@@ -5454,14 +5535,31 @@ describe('the ArchiMate exchange export (AX-12, AX-18)', () => {
     const bar = page.locator('app-toolbar');
     const file = () => bar.locator('button[data-menu="file"]').click();
 
-    // The ArchiMate 4.0 model it starts with: greyed out, saying how to switch on the draft ArchiMate 4 exchange
-    // format's module, off by default (Req 13.12, 13.19; AX4-2).
+    // The ArchiMate 4.0 model it starts with: exported in the draft ArchiMate 4 exchange format, whose module is on
+    // unless switched off (Req 13.12, 13.19; AX4-2).
     await file();
     const entry = bar.locator('button[data-command="export-archimate"]');
+    expect(await entry.isDisabled()).toBe(false);
+    /** *File › Settings… › Modules*, from the open File menu: the draft's module switched, and the menu open again. */
+    const switchDraft = async (on: boolean) => {
+      await bar.locator('button[data-command="settings"]').click();
+      const dialog = page.locator('.la-dialog');
+      await dialog.locator('.la-form-tab', { hasText: 'Modules' }).click();
+      const box = dialog.locator('input[name="modules.archimate4-exchange"]');
+      expect(await box.isChecked()).toBe(!on);
+      await box.setChecked(on);
+      await dialog.locator('.la-button.primary').click();
+      await dialog.waitFor({ state: 'detached' });
+      await file();
+    };
+    // Switched off: greyed out, saying how to switch it on.
+    await switchDraft(false);
     expect([await entry.isDisabled(), await entry.getAttribute('title')]).toEqual([
       true,
       'The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.',
     ]);
+    await switchDraft(true);
+    expect(await entry.isDisabled()).toBe(false);
     await page.keyboard.press('Escape');
 
     /** *File › Import ArchiMate exchange…* of `text`, named `name`. */
@@ -5515,8 +5613,6 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
   it('are the model’s own once imported: said after the import, among the types, drawn above a concept’s name, and its attributes in Properties, a relationship’s too', async () => {
     const { page, session } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
-    // The draft's module, off by default (AX4-2).
-    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setArchimate4Exchange(true));
     const bar = page.locator('app-toolbar');
     await bar.locator('button[data-menu="file"]').click();
     const chooser = page.waitForEvent('filechooser');
@@ -5528,6 +5624,8 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     await page.locator('.la-toast', { hasText: 'Imported 45 elements, 19 relationships, 2 views, 2 folders, 4 profiles.' }).waitFor({ state: 'visible', timeout: 30_000 });
     // Every one imported: nothing more to say.
     expect(await page.locator('.la-toast', { hasText: 'Not imported' }).count()).toBe(0);
+    // The model keeps all the file holds, a property's value in its language too (AX-35): nothing is said not kept.
+    expect(await page.locator('.la-toast', { hasText: 'Not kept' }).count()).toBe(0);
 
     const { model, orders, handle } = await page.evaluate(() => {
       const app = (window as any).__LA_GRAM_APP__;
@@ -5569,6 +5667,11 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     expect((await priority.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Priority');
     expect((await priority.locator('select option').allInnerTexts()).map((o) => o.trim()).filter((o) => o === 'High' || o === 'Low')).toEqual(['High', 'Low']);
     expect(await priority.locator('select').inputValue()).toBe(`${model}/enumeration/td-priority/high`);
+    // The identifier its file gave it, kept beside its IRI: a property of its own, which an export writes (AX-29).
+    const identifier = panel.locator('.pane li.property-row[data-predicate="http://purl.org/dc/terms/identifier"]');
+    await until(async () => (await identifier.count()) === 1, 'the identifier’s row');
+    expect((await identifier.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Identifier');
+    expect(await identifier.locator('input, textarea').first().inputValue()).toBe('id-handle');
 
     // A relationship of a profile that is none, a class beside its type's: drawn as a flow, named a flow when it is
     // selected, and its profile's attribute among its properties, a date.
@@ -5588,8 +5691,89 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     expect((await auditedOn.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Audited on');
     expect(await auditedOn.locator('input').first().inputValue()).toBe('2026-11-30');
     await session.screenshot('archimate4-profiles-imported');
+
+    // Model settings lists them, with the file's property definitions and its list of values, to read (Req 2.29): a
+    // profile for two types once, as the import counted it.
+    await page.evaluate(() => { void (window as any).__LA_GRAM_UI__.runCommand({ command: 'model-settings' }); });
+    const settings = page.locator('.la-dialog[aria-label="Model settings"]');
+    await settings.waitFor({ state: 'visible' });
+    // After the dialog's other parts: the Git module's is before it.
+    expect(await settings.locator('.la-form-section-title').allInnerTexts()).toEqual(['Git', 'Definitions']);
+    const section = settings.locator('.la-form-section', { has: page.locator('.la-form-section-title', { hasText: 'Definitions' }) });
+    expect((await section.locator('.la-dialog-hint').innerText()).trim()).toBe(
+      'What this model defines for itself and keeps in its file: 4 profiles, 6 property definitions and 1 list of values. Listed to read: nothing here changes them.',
+    );
+    const definitions = settings.locator('own-definitions-list');
+    const cells = async (kind: string) => {
+      const rows = definitions.locator(`table[data-kind="${kind}"] tbody tr`);
+      const all: string[][] = [];
+      for (let i = 0; i < (await rows.count()); i++) all.push((await rows.nth(i).locator('td').allInnerTexts()).map((cell) => cell.trim()));
+      return all;
+    };
+    expect((await definitions.locator('h3').allInnerTexts()).map((heading) => heading.trim().toLowerCase())).toEqual([
+      'profiles (4)',
+      'property definitions (6)',
+      'lists of values (1)',
+    ]);
+    expect(await cells('profiles')).toEqual([
+      ['Audited', 'for Access or Flow', '3'],
+      ['Leased', 'for Equipment or Facility', '2'],
+      ['Logged', 'a kind of Access or Read Access', '2'],
+      ['Online order', 'a kind of Process or Serving', '2'],
+    ]);
+    expect(await cells('properties')).toEqual([
+      ['Audited on', 'date', 'Audited', '1'],
+      ['Cost', 'whole number', 'no profile', '1'],
+      ['Lease end', 'date', 'Leased', '1'],
+      ['Monthly rent', 'number', 'Leased', '1'],
+      ['Owner', 'text', 'no profile', '1'],
+      ['Priority', 'one of Priority', 'Online order', '1'],
+    ]);
+    expect(await cells('lists')).toEqual([['Priority', 'High, Low']]);
+    // Within the dialog, whose width its tables keep to.
+    const [dialogBox, listBox] = [(await settings.boundingBox())!, (await definitions.boundingBox())!];
+    expect(listBox.x).toBeGreaterThanOrEqual(dialogBox.x);
+    expect(listBox.x + listBox.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
+    await session.screenshot('model-settings-definitions');
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+
+    // The file's property definitions of no profile are offered for a concept that has neither, marked as the model's,
+    // and one picked is a value of its definition (Req 3.44): its pair says the definition's identifier.
+    const intake = `${model.replace(/model$/, '')}element/id-intake`;
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), intake);
+    await until(async () => (await panel.locator('.type-chip').innerText().catch(() => '')).trim() === 'Service', 'Order intake selected');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    await panel.locator('button.add-property').click();
+    const picker = panel.locator('.add-row property-picker');
+    await picker.locator('input').focus();
+    const CUSTOM = 'https://schema.org/additionalProperty';
+    const option = (name: string) => picker.locator(`.list .option[data-iri="${CUSTOM} ${name}"]`);
+    await until(async () => (await option('Cost').count()) === 1, 'Cost offered');
+    expect(await option('Owner').locator('.note').innerText()).toBe('defined by this model');
+    expect(await option('Cost').locator('.note').innerText()).toBe('defined by this model');
+    await session.screenshot('property-picker-defined-by-model');
+    await option('Owner').click();
+    await panel.locator('.add-row .new-value').fill('Intake desk');
+    await panel.locator('.add-row .new-value').press('Enter');
+    await panel.locator('.add-row').waitFor({ state: 'detached' });
+    const said = () =>
+      page.evaluate(
+        ([subject, custom]) => {
+          const store = (window as any).__LA_GRAM_APP__.components.store;
+          const node = (value: string) => ({ termType: 'NamedNode', value });
+          return store
+            .getQuads(node(subject), node(custom), null, null)
+            .flatMap((pair: any) => store.getQuads(pair.object, node('https://schema.org/propertyID'), null, null))
+            .map((q: any) => q.object.value as string);
+        },
+        [intake, CUSTOM],
+      );
+    await until(async () => (await said()).length === 1, 'the value added');
+    expect(await said()).toEqual(['pd-owner']);
+
     expect(session.diagnostics.pageErrors).toEqual([]);
-    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too: ok');
+    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too; listed in Model settings; a definition of no profile offered, marked and given: ok');
   }, 120_000);
 
   it('a type a model’s file declares for itself is among the types while that model is open, and gone with it', async () => {
@@ -5678,6 +5862,102 @@ x:Microservice a owl:Class ; rdfs:subClassOf am4:ApplicationComponent ; skos:pre
   }, 120_000);
 });
 
+describe('a property’s values in an ArchiMate exchange file (AX-35)', () => {
+  it('are listed a row each, a text with its language and an amount with its currency; one is removed alone, and a value said twice is said', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const bar = page.locator('app-toolbar');
+    await bar.locator('button[data-menu="file"]').click();
+    const chooser = page.waitForEvent('filechooser');
+    await bar.locator('button[data-command="import-archimate"]').click();
+    const anyway = page.locator('.la-dialog .la-button.primary');
+    if (await anyway.isVisible({ timeout: 1_000 }).catch(() => false)) await anyway.click();
+    // A bicycle with a segment in two languages, a price in a currency, and a tag said twice.
+    const text = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-rental">
+  <name xml:lang="en">Bicycle rental</name>
+  <elements>
+    <element identifier="id-bike" xsi:type="Equipment">
+      <name xml:lang="en">City bicycle</name>
+      <properties>
+        <property propertyDefinitionRef="pd-segment"><value xml:lang="en">Tourist</value><value xml:lang="nl">Toerist</value></property>
+        <property propertyDefinitionRef="pd-price"><value><field fieldRef="unit">EUR</field><field fieldRef="value">450.50</field></value></property>
+        <property propertyDefinitionRef="pd-tags"><value>city</value><value>city</value></property>
+      </properties>
+    </element>
+  </elements>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-segment" type="string"><name xml:lang="en">Segment</name></propertyDefinition>
+    <propertyDefinition identifier="pd-price" type="currency"><name xml:lang="en">Purchase price</name></propertyDefinition>
+    <propertyDefinition identifier="pd-tags" type="string"><name xml:lang="en">Tags</name></propertyDefinition>
+  </propertyDefinitions>
+</model>`;
+    await (await chooser).setFiles({ name: 'rental.xml', mimeType: 'application/xml', buffer: Buffer.from(text) });
+    await page.locator('.la-toast', { hasText: 'Imported 1 elements' }).waitFor({ state: 'visible', timeout: 30_000 });
+    // The tag said twice is kept, once, which is said apart from what is not kept (AX-25): nothing of this file is not.
+    await page
+      .locator('.la-toast.info', { hasText: 'Kept, but exported differently: 1 value that a property says twice (it is kept once).' })
+      .waitFor({ state: 'visible', timeout: 10_000 });
+    expect(await page.locator('.la-toast', { hasText: 'Not kept' }).count()).toBe(0);
+    // Both messages stay in the corner until closed, over the panel under them: closed, as a user closes them
+    // before working there.
+    for (let close = page.locator('.la-toast-close').first(); (await close.count()) > 0; close = page.locator('.la-toast-close').first()) {
+      await close.click();
+    }
+
+    const bike = await page.evaluate(() => `${((window as any).__LA_GRAM_APP__.session.modelIri as string).replace(/model$/, '')}element/id-bike`);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), bike);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    const rows = panel.locator('.pane li.property-row.compact-row[data-predicate="https://schema.org/additionalProperty"]');
+    /** Each custom property's row: its name where the row has it, its value, and its tag as `title: text`. */
+    const listed = async () => {
+      const all: string[][] = [];
+      for (let i = 0; i < (await rows.count()); i++) {
+        const row = rows.nth(i);
+        const name = row.locator('.field-name');
+        const tag = row.locator('.lang');
+        all.push([
+          (await name.count()) > 0 ? (await name.first().innerText()).trim() : '',
+          await row.locator('.compact-value input, .compact-value textarea').first().inputValue(),
+          (await tag.count()) > 0 ? `${await tag.first().getAttribute('title')}: ${(await tag.first().innerText()).trim()}` : '',
+        ]);
+      }
+      return all;
+    };
+    const tagged = (all: string[][]) => all.map(([name, value, tag]) => [name, value, tag!.replace(/^nl: .+$/, 'nl')]);
+    // A row for each value: the price with its currency, the segment in Dutch named so and in English untagged, as
+    // names are; the tag once.
+    await until(async () => (await rows.count()) === 4, 'the bicycle’s custom properties, a row for each value');
+    expect(tagged(await listed())).toEqual([
+      ['Purchase price', '450.50', 'Currency: EUR'],
+      ['Segment', 'Toerist', 'nl'],
+      ['', 'Tourist', ''],
+      ['Tags', 'city', ''],
+    ]);
+    await session.screenshot('archimate-property-values');
+
+    // The bin of one value removes that value alone: the pair stays, with the other.
+    const dutch = rows.nth(1);
+    await dutch.hover();
+    expect(await dutch.locator('button.remove').getAttribute('aria-label')).toBe('Remove Segment: Toerist');
+    await dutch.locator('button.remove').click();
+    await until(async () => (await rows.count()) === 3, 'the Dutch value removed');
+    expect(tagged(await listed())).toEqual([
+      ['Purchase price', '450.50', 'Currency: EUR'],
+      ['Segment', 'Tourist', ''],
+      ['Tags', 'city', ''],
+    ]);
+    const pairs = await page.evaluate(
+      ([iri, p]) => (window as any).__LA_GRAM_APP__.components.store.getQuads({ termType: 'NamedNode', value: iri }, { termType: 'NamedNode', value: p }).length,
+      [bike, 'https://schema.org/additionalProperty'],
+    );
+    expect(pairs).toBe(3);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('ArchiMate exchange, a property’s values: a row each, language and currency beside them, one removed alone: ok');
+  }, 120_000);
+});
+
 describe('a concept typed with classes beside its type (Req 2.28)', () => {
   it('is of its type wherever it is shown: drawn, headed in Properties, offered and grouped in a catalog, named in History', async () => {
     const { page, session } = await openPage();
@@ -5730,6 +6010,15 @@ describe('a concept typed with classes beside its type (Req 2.28)', () => {
       expect((await chip.innerText()).trim()).toBe(type);
     }
 
+    // Its classes beside its type are its profiles: a row each, named so, after the type's (Req 2.27).
+    await page.evaluate((concept) => (window as any).__LA_GRAM_UI__.selectConcept(concept), scanner);
+    await page.locator('property-panel .vtab[data-tab="info"]').click();
+    const profileRows = page.locator('property-panel .pane li.property-row', { has: page.locator('.field-name', { hasText: /^Profile$/ }) });
+    await until(async () => (await profileRows.count()) === 2, 'the scanner’s two profiles');
+    expect((await profileRows.locator('.property-value.named').allInnerTexts()).map((name) => name.trim())).toEqual(['Inspected', 'Insured']);
+    const fields = (await page.locator('property-panel .pane li.property-row .field-name').allInnerTexts()).map((name) => name.trim());
+    expect(fields.slice(fields.indexOf('Type'), fields.indexOf('Type') + 4)).toEqual(['Type', 'Profile', 'Profile', 'Model']);
+
     // A catalog offers the model's types to add from, a class beside as none, and lists a member under its type.
     await page.locator('app-toolbar button[data-menu="new-view"]').click();
     await page.locator('app-toolbar button[data-command="new-view"][data-value="Catalog"]').click();
@@ -5759,6 +6048,62 @@ describe('a concept typed with classes beside its type (Req 2.28)', () => {
     expect((await change(scans).locator('.ends').innerText()).trim()).toBe('Scanner → Sort parcels');
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('classes beside a concept’s type: drawn, headed, offered, grouped and named by its type: ok');
+  }, 120_000);
+});
+
+describe('a value chosen from a vocabulary’s, and a link removed, in Properties (Req 3.6)', () => {
+  it('chooses a relationship’s approval state among core’s, and takes a link away with its bin', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ARCH = 'https://meta.linked.archi/core#';
+    const SEE_ALSO = 'http://www.w3.org/2000/01/rdf-schema#seeAlso';
+    const D = 'https://example.org/la/model/depot/';
+    const [scanner, hall, scans] = [`${D}element/scanner`, `${D}element/hall`, `${D}relationship/scans`];
+    // The depot, its relationship proposed, and the scanner pointing at the hall it is in.
+    const depot = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/class-beside-type.ttl'), 'utf8');
+    const text = `${depot}\n<${scans}> arch:approvalState arch:Proposed .\n<${scanner}> rdfs:seeAlso <${hall}> .\n`;
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'depot.ttl'), text);
+    const dialog = page.locator('.la-dialog .la-button.primary');
+    if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.click();
+    await opening;
+    const values = (subject: string, predicate: string): Promise<string[]> =>
+      page.evaluate(
+        ([s, p]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: s }, { termType: 'NamedNode', value: p }, null)
+            .filter((q: any) => q.graph.termType === 'DefaultGraph')
+            .map((q: any) => q.object.value),
+        [subject, predicate] as const,
+      );
+    const panel = page.locator('property-panel');
+    const row = (name: string) => panel.locator('.pane li.property-row', { has: page.locator('.field-name', { hasText: new RegExp(`^${name}$`) }) });
+    const show = async (iri: string) => {
+      await page.evaluate((concept) => (window as any).__LA_GRAM_UI__.selectConcept(concept), iri);
+      await panel.locator('.vtab[data-tab="properties"]').click();
+    };
+
+    // The relationship's approval state: a choice of core's states, by name, at the one it has.
+    await show(scans);
+    const state = row('Approval state').locator('select.property-value');
+    await state.waitFor({ state: 'visible' });
+    expect((await state.locator('option').allInnerTexts()).map((t) => t.trim())).toEqual(['Approved', 'Proposed']);
+    expect(await state.inputValue()).toBe(`${ARCH}Proposed`);
+    // Its ends are drawn on the canvas, not taken away here.
+    expect(await row('Source').locator('button.remove').count()).toBe(0);
+    expect(await row('Target').locator('button.remove').count()).toBe(0);
+    await session.screenshot('workbench-approval-state-choice');
+    await state.selectOption(`${ARCH}Approved`);
+    await until(async () => JSON.stringify(await values(scans, `${ARCH}approvalState`)) === JSON.stringify([`${ARCH}Approved`]), 'the relationship approved');
+
+    // The scanner's link to the hall: shown by its name, taken away with its bin.
+    await show(scanner);
+    const seeAlso = row('See also');
+    await seeAlso.hover();
+    await seeAlso.locator('button.remove[aria-label="Remove See also: Sorting hall"]').click();
+    await until(async () => (await values(scanner, SEE_ALSO)).length === 0, 'the link removed');
+    expect(await values(scanner, `${ARCH}inModel`)).toEqual([`${D}model`]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('an approval state chosen among core’s, a link removed with its bin: ok');
   }, 120_000);
 });
 

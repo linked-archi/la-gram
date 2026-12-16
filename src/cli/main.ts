@@ -13,9 +13,10 @@ import { checkFiles, type FileCheck } from './check.js';
 import { commentTarget, diffMarkdown, postComment } from './diff.js';
 import { init } from './init.js';
 import { runMergeDriver } from './merge.js';
-import { asLaGramWrites, hasModelExtension, isModel, type ShapesFile } from './models.js';
+import { asLaGramWrites, hasModelExtension, isModel, type MetamodelDocuments, type ShapesFile } from './models.js';
+import { MAX_UPLOAD_FILES, type UploadFile } from '../upload/upload-files.js';
 import { parseModelText } from '@linked.archi/kernel/import-export/model-io.js';
-import { detectFormat } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
+import { UploadedAssetSource, detectFormat, uploadFileKind } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';
 
 export const USAGE = `la-gram-git — la-gram's models in Git: checked, rewritten, compared, merged.
 
@@ -44,6 +45,11 @@ export const USAGE = `la-gram-git — la-gram's models in Git: checked, rewritte
       Set this repository up: the CI file for GitHub or GitLab, or the merge
       driver for model files.
 
+Each command takes --metamodels <folder>: the documents of metamodels
+la-gram-git does not bundle (RDF files, subfolders included), asked before
+its own, so that a model loads from them the metamodels it declares. init
+writes the folder into the commands it sets up.
+
 Paths are files or folders (searched for model files: ${['ttl', 'trig', 'jsonld', 'nq', 'nt', 'rdf'].map((e) => `.${e}`).join(' ')}); the
 current folder when none is given.`;
 
@@ -61,14 +67,20 @@ export async function main(argv: readonly string[], io: { out(line: string): voi
       return 0;
     }
     if (command === 'check') {
-      const { values, positionals } = parseArgs({ args: [...rest], allowPositionals: true, options: { base: { type: 'string' }, shapes: { type: 'string' } } });
+      const { values, positionals } = parseArgs({
+        args: [...rest],
+        allowPositionals: true,
+        options: { base: { type: 'string' }, shapes: { type: 'string' }, metamodels: { type: 'string' } },
+      });
       const shapes = values.shapes ? shapesIn(resolve(cwd, values.shapes)) : [];
+      const metamodels = values.metamodels !== undefined ? metamodelsIn(values.metamodels, cwd) : undefined;
       const files = modelFiles(positionals, cwd);
-      const results = await checkFiles(files, { ...(values.base ? { base: values.base } : {}), shapes, cwd });
+      const results = await checkFiles(files, { ...(values.base ? { base: values.base } : {}), shapes, ...(metamodels ? { metamodels } : {}), cwd });
       return report(results, io, io.env ?? process.env);
     }
     if (command === 'fix') {
-      const { positionals } = parseArgs({ args: [...rest], allowPositionals: true, options: {} });
+      const { values, positionals } = parseArgs({ args: [...rest], allowPositionals: true, options: { metamodels: { type: 'string' } } });
+      const metamodels = values.metamodels !== undefined ? metamodelsIn(values.metamodels, cwd) : undefined;
       let changed = 0;
       for (const { path, explicit } of modelFiles(positionals, cwd)) {
         const full = resolve(cwd, path);
@@ -77,20 +89,34 @@ export async function main(argv: readonly string[], io: { out(line: string): voi
           if (explicit) io.err(`${path}: not a la-gram model, left as it is.`);
           continue;
         }
-        const written = await asLaGramWrites(text, path);
-        if (written === text) continue;
-        writeFileSync(full, written);
+        const written = await asLaGramWrites(text, path, metamodels ? { metamodels } : {});
+        if (written.text === text) continue;
+        writeFileSync(full, written.text);
         io.out(`Rewrote ${path}`);
+        // Its names in full: the next save by a tool that has the metamodel writes its prefixes again (Req 20.11).
+        const missing = written.missingMetamodels;
+        if (missing.length > 0) io.err(`${path}: written without ${missing.join(', ')}: la-gram-git does not have ${missing.length === 1 ? 'it' : 'them'}`);
         changed++;
       }
       io.out(changed === 0 ? 'Every model file is as la-gram writes it.' : `${changed} file${changed === 1 ? '' : 's'} rewritten.`);
       return 0;
     }
     if (command === 'diff') {
-      const { values, positionals } = parseArgs({ args: [...rest], allowPositionals: true, options: { head: { type: 'string' }, comment: { type: 'boolean' } } });
+      const { values, positionals } = parseArgs({
+        args: [...rest],
+        allowPositionals: true,
+        options: { head: { type: 'string' }, comment: { type: 'boolean' }, metamodels: { type: 'string' } },
+      });
       const [base, ...paths] = positionals;
       if (!base) throw new UsageError('diff needs the branch the change goes into: la-gram-git diff origin/main');
-      const markdown = await diffMarkdown({ base, ...(values.head ? { head: values.head } : {}), ...(paths.length > 0 ? { paths } : {}), cwd });
+      const metamodels = values.metamodels !== undefined ? metamodelsIn(values.metamodels, cwd) : undefined;
+      const markdown = await diffMarkdown({
+        base,
+        ...(values.head ? { head: values.head } : {}),
+        ...(paths.length > 0 ? { paths } : {}),
+        ...(metamodels ? { metamodels } : {}),
+        cwd,
+      });
       io.out(markdown);
       if (values.comment) {
         const target = commentTarget(io.env ?? process.env);
@@ -107,14 +133,19 @@ export async function main(argv: readonly string[], io: { out(line: string): voi
       return 0;
     }
     if (command === 'merge') {
-      const [base, ours, theirs, path] = rest;
+      const { value: folder, rest: files } = takeOption(rest, 'metamodels');
+      const [base, ours, theirs, path] = files;
       if (!base || !ours || !theirs || !path) throw new UsageError('merge takes four files, as Git gives a merge driver: %O %A %B %P');
-      return await runMergeDriver(resolve(cwd, base), resolve(cwd, ours), resolve(cwd, theirs), path, io.err);
+      const metamodels = folder !== undefined ? metamodelsIn(folder, cwd) : undefined;
+      return await runMergeDriver(resolve(cwd, base), resolve(cwd, ours), resolve(cwd, theirs), path, io.err, metamodels);
     }
     if (command === 'init') {
-      const [what] = rest;
+      const { values, positionals } = parseArgs({ args: [...rest], allowPositionals: true, options: { metamodels: { type: 'string' } } });
+      const [what] = positionals;
       if (!what) throw new UsageError('init takes github, gitlab or merge-driver');
-      for (const line of init(what, cwd)) io.out(line);
+      // Read as the commands will read it: a folder whose documents parse, before anything is written.
+      if (values.metamodels !== undefined) metamodelsIn(values.metamodels, cwd);
+      for (const line of init(what, cwd, undefined, values.metamodels !== undefined ? { metamodels: values.metamodels } : {})) io.out(line);
       return 0;
     }
     throw new UsageError(`No command "${command}".`);
@@ -173,6 +204,63 @@ function shapesIn(folder: string): ShapesFile[] {
     }
   }
   return files;
+}
+
+/**
+ * `--metamodels <folder>` (Req 20.11; key design decision 108): the documents of metamodels the tool does not bundle,
+ * read as la-gram's folder upload reads a folder (Req 1.15) — every RDF file, in subfolders too, hidden ones left out,
+ * each by its path with the folder's name first — but for images, which the command line has no use for. Refused
+ * before any model is opened, as `--shapes` is: a path that is no folder, a folder of more files than an upload
+ * takes, and a file that does not parse, by its path.
+ */
+function metamodelsIn(given: string, cwd: string): MetamodelDocuments {
+  const root = resolve(cwd, given);
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new UsageError(`--metamodels takes a folder: ${given} is not one.`);
+  const name = basename(root) || 'folder';
+  const files: UploadFile[] = [];
+  const shown = new Map<string, string>();
+  let count = 0;
+  const walk = (folder: string, path: string) => {
+    for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (entry.name.startsWith('.')) continue;
+      const full = join(folder, entry.name);
+      if (entry.isDirectory()) walk(full, `${path}/${entry.name}`);
+      else if (entry.isFile()) {
+        if (++count > MAX_UPLOAD_FILES) {
+          throw new UsageError(`--metamodels: ${given} holds more than ${MAX_UPLOAD_FILES.toLocaleString('en')} files: give the metamodels' own folder.`);
+        }
+        const file = `${path}/${entry.name}`;
+        if (uploadFileKind(file) !== 'rdf') continue;
+        files.push({ path: file, text: readFileSync(full, 'utf8') });
+        shown.set(file, join(given, relative(root, full)));
+      }
+    }
+  };
+  walk(root, name);
+  // Read as the kernel will read each, for every App: one that does not parse would fail each model.
+  const { unreadable } = new UploadedAssetSource().addFiles(files);
+  if (unreadable.length > 0) {
+    throw new UsageError(unreadable.map((u) => `--metamodels: ${shown.get(u.path) ?? u.path} does not parse: ${u.message}`).join('\n'));
+  }
+  return { folder: given, files };
+}
+
+/**
+ * An option taken out of a command line wherever it is, its value the next word or after `=`: what `merge` takes
+ * besides Git's four files, which `parseArgs` would refuse where a path starts with `-`.
+ */
+function takeOption(args: readonly string[], name: string): { value: string | undefined; rest: string[] } {
+  const rest: string[] = [];
+  let value: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === `--${name}`) {
+      value = args[++i];
+      if (value === undefined) throw new UsageError(`--${name} takes a folder.`);
+    } else if (arg.startsWith(`--${name}=`)) value = arg.slice(name.length + 3);
+    else rest.push(arg);
+  }
+  return { value, rest };
 }
 
 /** Print what `check` found; in GitHub Actions also as annotations on the files. */

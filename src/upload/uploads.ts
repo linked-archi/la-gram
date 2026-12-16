@@ -1,6 +1,5 @@
 /**
- * The uploaded files of this session and those kept from earlier ones (`.agents/tasks/local-asset-upload/`; Req
- * 1.15–1.18): the kernel's index of them (`UploadedAssetSource`, which the metamodel loader asks first), their images
+ * The uploaded files of this session and those kept from earlier ones (Req 1.15–1.18): the kernel's index of them (`UploadedAssetSource`, which the metamodel loader asks first), their images
  * as `data:` URLs for the icons (LU-DD-5), and the browser's copy (LU-DD-7).
  */
 import type { UploadedAssetSource, UploadedMetamodelInfo, UploadReport } from '@linked.archi/kernel/metamodel-manager/asset-sources.js';

@@ -795,6 +795,8 @@ export const domDialogs: Dialogs = {
       toast.append(close);
     }
     host.append(toast);
+    // The stack is no taller than part of the window and scrolls past that (Req 11.15): to the newest, the last.
+    host.scrollTop = host.scrollHeight;
     if (!options.sticky) setTimeout(() => toast.remove(), level === 'error' ? 8000 : 4000);
   },
 };

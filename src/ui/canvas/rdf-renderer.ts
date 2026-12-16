@@ -17,8 +17,8 @@
  *
  * | mode | shape | icon | label |
  * | --- | --- | --- | --- |
- * | `ShapeWithBadge` | `shapeType`, filled/stroked from the style | glyph as a 20px badge at `iconPlacement` | centred inside |
- * | `IconCentric` | invisible hit container only | glyph at full size | below the icon |
+ * | `ShapeWithBadge` | `shapeType`, filled/stroked from the style | glyph as a 16px badge at `iconPlacement` | centred inside |
+ * | `IconCentric` | invisible hit container only | glyph at full size, over its insides in the fill | below the icon |
  * | `ShapeOnly` | `shapeType`, filled/stroked from the style | none at all | centred inside |
  *
  * The label takes `arch-vis:fontColor`, else the line colour (under an
@@ -53,6 +53,14 @@
  * SVG filter instead — the glyph's opaque lines flooded with the colour, its
  * transparent parts left so. The trade-off is that a 404 is only visible at load time, so an
  * `error` listener removes the badge node when the browser reports one.
+ *
+ * Drawn as its icon, an element is its glyph filled in, as its box would be
+ * (Req 2.14): the parts the glyph leaves unfilled are drawn under it in the
+ * element's fill colour and gradient — another `<image>`, of the glyph's own
+ * document with its other parts taken away (`glyph-insides.ts`). That needs the
+ * glyph's text, read once by its address: until it is, the glyph is drawn as it
+ * is and the element drawn again when it has been. A picture of its own, or its
+ * element's, is drawn as it is.
  *
  * ## A relationship's name
  *
@@ -103,6 +111,7 @@ import {
   type TextPosition,
 } from '@linked.archi/kernel/model-manager/appearance.js';
 import { figureColours } from '../figure-bar.js';
+import { glyphInsidesAt } from './glyph-insides.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import {
   NOTATION_DEFAULTS,
@@ -485,6 +494,8 @@ export const RENDER_CLASSES = {
   details: 'la-shape-details',
   badge: 'la-shape-badge',
   icon: 'la-shape-icon',
+  /** Under an element's icon (`IconCentric`), the notation's glyph's insides in the element's fill. */
+  iconInsides: 'la-shape-icon-insides',
   label: 'la-shape-label',
   hitContainer: 'la-icon-container',
   connection: 'la-connection',
@@ -732,6 +743,8 @@ export class RdfRenderer extends BaseRenderer {
   private readonly bus: { fire(event: string, payload: unknown): unknown } | undefined;
   /** What was drawn without its picture, by the picture's address: redrawn once it loads. */
   private waitingForImage = new Map<string, Set<RenderableElement>>();
+  /** What was drawn as its icon before its glyph's insides were read, by the glyph's address: redrawn once they are. */
+  private waitingForInsides = new Map<string, Set<RenderableElement>>();
 
   constructor(eventBus: unknown, notationStyles: NotationStyleRegistry, renderOptions: RenderOptions) {
     // BaseRenderer's constructor wires the render.* listeners.
@@ -768,7 +781,12 @@ export class RdfRenderer extends BaseRenderer {
     const iconColor = own?.iconSymbol || elementPicture ? undefined : look.iconColor;
     if (mode === 'IconCentric') {
       this.drawImage(group, element, look, { x: 0, y: 0, width, height });
-      const icon = this.drawIconCentric(group, width, height, label, href as string, look.fontColor, font);
+      // The notation's glyph filled in as its box would be (Req 2.14); a picture of its own, or its element's, as it is.
+      const insides =
+        own?.iconSymbol || elementPicture
+          ? undefined
+          : this.glyphInsides(element, href as string, style?.fillColor ?? NOTATION_DEFAULTS.fillColor, look.gradient);
+      const icon = this.drawIconCentric(group, width, height, label, href as string, look.fontColor, font, insides);
       if (own?.iconSymbol) icon.setAttribute('data-own-icon', 'true');
       if (elementPicture) icon.setAttribute('data-element-picture', 'true');
       if (iconColor) colourGlyph(group, icon, iconColor);
@@ -1046,6 +1064,27 @@ export class RdfRenderer extends BaseRenderer {
   }
 
   /**
+   * The insides of the glyph at `href` in `fill`, shaded along `gradient` as a box is — an `<image>`'s address — or
+   * `undefined` where it has none, or until its text is read: `element` is drawn again once it has been.
+   */
+  private glyphInsides(element: RenderableElement, href: string, fill: string, gradient: Gradient | undefined): string | undefined {
+    const known = glyphInsidesAt(href);
+    if (!(known instanceof Promise)) return known?.filled(fill, gradient ? GRADIENT_VECTORS[gradient] : undefined);
+    let waiting = this.waitingForInsides.get(href);
+    if (!waiting) {
+      waiting = new Set<RenderableElement>();
+      this.waitingForInsides.set(href, waiting);
+      void known.then((insides) => {
+        const drawn = this.waitingForInsides.get(href) ?? new Set<RenderableElement>();
+        this.waitingForInsides.delete(href);
+        if (insides) for (const each of drawn) this.bus?.fire('element.changed', { element: each });
+      });
+    }
+    waiting.add(element);
+    return undefined;
+  }
+
+  /**
    * A figure's text in its area, wrapped to it, on at most its most lines: from
    * its top left unless its alignment and position say otherwise; one line alone
    * — a group's tab — centred down it.
@@ -1236,7 +1275,8 @@ export class RdfRenderer extends BaseRenderer {
   }
 
   /**
-   * IconCentric: the glyph is the element.
+   * IconCentric: the glyph is the element, over its insides (`insides`, an
+   * image's address) where it is filled in.
    *
    * A transparent rectangle over the full bounds gives diagram-js's hover and
    * selection something to sit on — without it only the icon's own painted
@@ -1250,6 +1290,7 @@ export class RdfRenderer extends BaseRenderer {
     href: string,
     fontColor: string | undefined,
     font: TextFont = fontOf(undefined),
+    insides?: string,
   ): SVGElement {
     const container = svgEl('rect', { x: 0, y: 0, width, height });
     container.setAttribute('class', RENDER_CLASSES.hitContainer);
@@ -1259,6 +1300,13 @@ export class RdfRenderer extends BaseRenderer {
     group.appendChild(container);
 
     const iconHeight = Math.max(1, height - NOTATION_DEFAULTS.iconCentricLabelBand);
+    if (insides) {
+      // Where the glyph is, fitted as it is, so that each inside lies under its outline.
+      const under = svgEl('image', { x: 0, y: 0, width, height: iconHeight, href: insides, preserveAspectRatio: 'xMidYMid meet' });
+      under.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', insides);
+      under.setAttribute('class', RENDER_CLASSES.iconInsides);
+      group.appendChild(under);
+    }
     const icon = svgEl('image', {
       x: 0,
       y: 0,

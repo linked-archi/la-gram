@@ -34,6 +34,7 @@ The first tab is named after what is selected: *Element information*, *Relations
 |---|---|
 | *ID* | its local name (`web-shop`); click *ID* for the full IRI, a link that opens it in a new window |
 | *Type* | its type: for an element, a choice of every element type; for a relationship, a choice of the types its two ends permit ([Change type](#change-type)). The *IRI* button beside the field shows or hides the current type's full IRI without opening the choice |
+| *Profile* | a profile it has beside its type, read-only: a class the model declares for itself under no type of a loaded metamodel ([Types a model keeps itself](metamodels.md#model-own-types)), as a profile of an ArchiMate exchange file that is no specialization is [imported](files.md#where-definitions-show). A row for each; none for a concept that has no profile |
 | *Model* | the model it is in |
 | *Name* | its name, `skos:prefLabel`, in English |
 | *Definition* | its definition, `skos:definition` (*Add a definition…* while empty) |
@@ -113,11 +114,33 @@ outside the model — and *Created* and *Modified*, which la-gram keeps as the c
 its provenance is not a property.
 
 The properties are a list, a row for each value: the property's name on the left and the value beside it,
-edited in place, in the order *Add a property…* lists them: by prefixed name, then by name. Click a name for its
-IRIs. A bin at the end of the row removes the value: it shows when the
+edited in place, in the order *Add a property…* lists them: by prefixed name, then by name. A link is shown by
+the name of what it links to, and is not typed over: to change it, remove it and add another. Click a name for its
+IRIs. A bin at the end of the row removes the value, a link's too: it shows when the
 pointer is over the row or the row is in use (on a touch screen, always), and is named for what it removes,
-*Remove Cost: 100*. Before the bin, + adds another value of the property (*Add a value of Cost*), and shows when
-the bin does.
+*Remove Cost: 100*, *Remove See also: Sorting hall*. Before the bin, + adds another value of the property
+(*Add a value of Cost*), and shows when the bin does. A relationship's *Source* and *Target* and a view's
+viewpoint have no bin: a line's ends are changed on the canvas, and a view's viewpoint with the toolbar's
+[*Viewpoint*](models-and-views.md#viewpoints).
+
+### Values from a vocabulary {#vocabulary-values}
+
+Where a property's shape says what its values are (`sh:class`), and that is a vocabulary's values — an approval
+state, a lifecycle stage — rather than the model's elements, the value is a choice of them by name: those the
+loaded metamodels declare, and those the model declares itself. A relationship's *Approval state*, from
+Linked.Archi Core, is *Approved* or *Proposed*. A value that is not among them stays, listed with them, until
+another is chosen. A property whose values are the model's concepts, a stakeholder say, links to them as any
+link does, and so does one whose vocabulary has more than 50 values.
+
+1. Select a relationship whose *Approval state* is *Proposed*, and open *Properties*.
+2. In *Approval state*, choose *Approved*.
+
+```turtle
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix m: <https://example.org/acme/shop/> .
+
+m:relationship-7c1e… arch:approvalState arch:Approved .
+```
 
 ### Filter and Show IRIs {#filter}
 
@@ -201,7 +224,7 @@ adding.
 |---|---|
 | *Add a property…* | what applies to its type (by the vocabularies' `rdfs:domain` and the SHACL shapes) — its links among them, `ad:hasDecisionGoal` for a decision, but not one drawn as a relationship on the canvas — what the model already uses — its [custom properties](#custom-properties) by name among it, and a property from a vocabulary that is not loaded once a concept has it, `https://schema.org/about` — and documentation properties; or a prefixed name or IRI typed, as a property, and any other name, as a custom property |
 | *Language* | beside a value added as text — not a choice, a link, a number, a date or a custom property — its language as a tag: `en`, `de`, `de-CH`, picked from the list or typed; **the language the concept's values of the property have**, else **`en`** for SKOS and Dublin Core text and text the metamodel asks a language of, else **empty**: none. What is no tag is refused. A value picked from those proposed keeps its own |
-| the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link — a property its vocabulary declares a link, or one from a vocabulary not loaded whose values in the model are links — the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
+| the value | a choice when the property's shape lists its values (`sh:in`), or says they are a vocabulary's ([Values from a vocabulary](#vocabulary-values)); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link — a property its vocabulary declares a link, or one from a vocabulary not loaded whose values in the model are links — the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
 
 The property's datatype — a boolean, a number, a date — is its shape's (`sh:datatype`), else the one its
 vocabulary declares as its range (`rdfs:range`), and the value is saved with it. *Is abstract*, which every
@@ -269,6 +292,46 @@ ws:a4de9f5d61c99ad2beaf a schema:PropertyValue ;
     schema:name "Cost center (EUR)" ;
     schema:value "4711" .
 ```
+
+A custom property imported from an ArchiMate exchange file may hold more than la-gram gives one: several values
+under one *Property value IRI* — a text in each language, say — and an amount in a currency. Each value is a row. A
+value in another language than English has its language beside it, *Dutch*; an amount has its currency, *EUR*.
+Editing a row changes that value, which keeps its language or its currency, and its bin removes that value alone;
+the last one goes with the property. *+ Add a value* adds a value of the name as it does for any custom property:
+plain text, under a *Property value IRI* of its own. An export writes each back as the file had it.
+
+```turtle
+m:web-shop schema:additionalProperty ws:bea72aa52557e430ef54, ws:eda4a5f61230cd650a9b .
+ws:bea72aa52557e430ef54 a schema:PropertyValue ;
+    schema:name "Owner" ;
+    schema:value "Shop team"@en, "Winkelteam"@nl .
+ws:eda4a5f61230cd650a9b a schema:PropertyValue ;
+    schema:name "Licence cost" ;
+    schema:value <https://example.org/acme/shop/web-shop/property/eda4a5f61230cd650a9b/value/c4cfd6f577fc2e72d076> .
+<https://example.org/acme/shop/web-shop/property/eda4a5f61230cd650a9b/value/c4cfd6f577fc2e72d076> a schema:MonetaryAmount ;
+    schema:value "450.50" ;
+    schema:currency "EUR" .
+```
+
+#### A property the model defines {#model-defined-properties}
+
+A model can define a property for its custom properties that belongs to no profile: an ArchiMate exchange file's
+property definitions are kept so when it is [imported](files.md#import-archimate-exchange), and
+[*Model settings*](models-and-views.md#model-settings-definitions) lists them. *Add a property…* offers each by its
+name under *Used in this model*, for every concept, whether one has it or not, with *defined by this model* at the
+end of its line: *defined by this model · on 1 of 4* where one of the 4 concepts of the type has it. Its tooltip
+gives the definition's description, or else *A custom property this model defines: a name and a value that no
+vocabulary declares.*
+
+A custom property added under that name is a value of the definition: besides its name and value, it says the
+definition's identifier as its `schema:propertyID`, and an [export](files.md#export-archimate-exchange) writes it
+under that definition. Where two definitions share a name, the name stands for the first by identifier.
+
+1. Import a file that defines *Review date*, `pd-review`, which no element has yet.
+2. Select "Web shop", open *Properties*, and choose *+ Add property*: *Review date* is under *Used in this model*,
+   *defined by this model* at the end of its line.
+3. Choose it, type "2027-03-01" in the value, and press ++enter++. Exported, the file's *Review date* has that
+   value for *Web shop*.
 
 ### Rename a custom property {#rename-a-custom-property}
 

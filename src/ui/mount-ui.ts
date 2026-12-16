@@ -57,6 +57,9 @@ import {
 } from '@linked.archi/kernel/model-manager/style-sets.js';
 import { stylesBasedOn } from '@linked.archi/kernel/model-manager/style-values.js';
 import './panels/style-sets-editor.js';
+import './panels/own-definitions-list.js';
+import { definitionsCount, definitionsText } from './panels/own-definitions-list.js';
+import { ownDefinitions } from './own-definitions.js';
 import { appearanceOfFigure, type AppearanceSelection } from './appearance-selection.js';
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
@@ -125,6 +128,7 @@ import {
   customPropertyQuads,
   customPropertyRename,
   customPropertyRenameInModel,
+  definedPropertyId,
   setCustomPropertyValue,
 } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { MODEL_FORMATS, formatInfo, partitionModel, storePartitionContext, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
@@ -132,7 +136,9 @@ import { conceptStatements, viewMembers, viewStatements } from '@linked.archi/ke
 import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
 import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
+import { withUntitledFolders } from '../import-export/untitled-folders.js';
 import { profilesNotImported } from '../import-export/exchange-profiles.js';
+import { exportedDifferentlyMessage, importedMessage, notKeptMessage } from '../import-export/archimate-importer.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
@@ -165,6 +171,7 @@ import { fieldName } from './panels/property-panel.js';
 import { hasFolders } from './panels/model-explorer.js';
 import { conceptsInViews, readConceptProperties } from './model-tree-facts.js';
 import { elementCopyQuads } from './element-duplicate.js';
+import { collectCustomPropertyValue, type PairValue } from './custom-property-values.js';
 import './panels/validation-panel.js';
 import './panels/sparql-editor.js';
 import './views/catalog-view.js';
@@ -573,7 +580,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // to date by the store's changes rather than read whole after each (Task 22).
   const contentsIndex = new ModelContentsIndex(store, () => closure);
   const stopIndexing = (store as Partial<ObservableRdfStore>).subscribe?.((change) => contentsIndex.note(change));
-  const modelContents = () => contentsIndex.contents(viewManager.getViews());
+  // A folder with no name shown as *Untitled 2*, not by its IRI (AX-37).
+  const modelContents = () => withUntitledFolders(store, contentsIndex.contents(viewManager.getViews()));
   let classClosure: ClassClosure = buildClassClosure(store);
   const closureLookup: ClassClosure = (typeIri) => classClosure(typeIri);
   // The types a model keeps itself are in the class hierarchy too (key design decision 99): one declared or taken
@@ -633,7 +641,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return [
       ...named(contents.elements).map((c) => ({ iri: c.iri, label: c.label, detail: c.typeLabel, groupLabel: 'Elements' })),
       ...named(contents.relationships).map((r) => ({ iri: r.iri, label: r.label, detail: r.typeLabel, groupLabel: 'Relationships' })),
-      ...named(contents.views).map((v) => ({ iri: v.iri, label: v.label, detail: 'View', groupLabel: 'Views' })),
+      // A view with no name by the end of its IRI, as the tree lists it.
+      ...named(contents.views).map((v) => ({ iri: v.iri, label: v.label || localNameOf(v.iri), detail: 'View', groupLabel: 'Views' })),
     ];
   };
 
@@ -856,7 +865,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   validationPanel.validator = validator;
   validationPanel.labelFor = (iri) => labelOf(store, iri);
   // As the tree lists it: a relationship without a name by its ends, an element without one as unnamed.
-  validationPanel.describe = (iri) => {
+  const describeAsListed = (iri: string): { name: string; type?: string; unnamed?: boolean } => {
     const concept = contentsIndex.concept(iri);
     if (!concept) {
       const view = viewManager.getView?.(iri);
@@ -866,6 +875,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const unnamed = concept.kind !== 'relationship' && !hasLabel(store, iri);
     return { name: unnamed ? 'Unnamed' : concept.summary.label, type: concept.summary.typeLabel, ...(unnamed ? { unnamed } : {}) };
   };
+  validationPanel.describe = describeAsListed;
   validationPanel.fieldNameFor = (predicate) => fieldName(predicate, undefined, propertyPanel.nameOf);
   // No data graph: the panel shows the app's reports (`validation-updated`), and
   // a copy of every graph would only be held in memory (Task 22).
@@ -1021,7 +1031,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (!info) return undefined;
     const views = (typeof viewManager.viewsContaining === 'function' ? viewManager.viewsContaining(iri) : []).map((v) => ({
       iri: v,
-      label: viewManager.getView?.(v)?.label ?? v,
+      label: viewManager.getView?.(v)?.label || localNameOf(v),
     }));
     const rel = relationshipManager.getRelationship?.(iri);
     if (rel) {
@@ -1468,6 +1478,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         setExplorerOpen(true);
         modelExplorer.revealIri(iri);
         return;
+      case 'history':
+        showConceptHistory(iri);
+        return;
       case 'graph':
         selectConcept(iri, { fromCanvas: true });
         graphPanel.rootIri = iri;
@@ -1591,11 +1604,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const changedConcepts = (d: { elementIri: string; elementIris?: string[] }): string[] =>
     d.elementIris && d.elementIris.length > 1 ? d.elementIris : [d.elementIri];
 
-  /** A concept's custom properties called `name` — and, given, with `value` (Req 3.28, 3.34). */
+  /** A concept's custom properties called `name` — and, given, with `value` among their values (Req 3.28, 3.34). */
   const pairsNamed = (iri: string, name: string, value?: string): string[] =>
     customPropertiesOf(store, iri)
-      .filter((p) => p.name === name && (value === undefined || p.value === value))
+      .filter((p) => p.name === name && (value === undefined || p.value === value || p.values.some((v) => v.value === value)))
       .map((p) => p.iri);
+
+  /** The value of the pair `pair` of `iri` that says `value`: the one to change, where the pair has several (the kernel's KD-42). */
+  const pairValueSaying = (iri: string, pair: string, value: string): PairValue | undefined =>
+    customPropertiesOf(store, iri)
+      .find((p) => p.iri === pair)
+      ?.values.find((v) => v.value === value);
 
   /** Every value of a property on a concept, in the model (not the metamodel's). */
   const allValuesOf = (iri: string, predicate: string): Quad[] =>
@@ -1604,9 +1623,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       .filter((q) => q.graph.termType === 'DefaultGraph');
 
   const addValue = (iri: string, d: PropertyChangeDetail | PropertySetDetail): void => {
-    // A custom property: a pair, as the converters write one (Req 3.28).
+    // A custom property: a pair, as the converters write one (Req 3.28). By the name of a property the model defines,
+    // a value of that definition, so that an export writes it under it (Req 3.44; the kernel's KD-47).
     if (d.customName !== undefined) {
-      store.addQuads(customPropertyQuads(store, iri, d.customName, d.value));
+      store.addQuads(customPropertyQuads(store, iri, d.customName, d.value, definedPropertyId(store, d.customName)));
       return;
     }
     store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
@@ -1614,11 +1634,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const removeValues = (iri: string, d: PropertyChangeDetail): void => {
     const custom = d.customName !== undefined ? pairsNamed(iri, d.customName, d.all ? undefined : d.value) : undefined;
+    // One value of a pair, where the row shows one: the others stay, and a pair's only value goes with its pair.
+    const valueOf = (pair: string, of: PairValue | undefined) => (of ? collectCustomPropertyValue(store, iri, pair, of) : collectCustomProperty(store, iri, pair));
     // A custom property goes with its pair: the one shown, or — several selected — each one's by its name and value.
     const stale = d.pair && !d.elementIris
-      ? collectCustomProperty(store, iri, d.pair)
+      ? valueOf(d.pair, d.pairValue)
       : custom
-        ? custom.flatMap((pair) => collectCustomProperty(store, iri, pair))
+        ? custom.flatMap((pair) => valueOf(pair, d.all ? undefined : pairValueSaying(iri, pair, d.value)))
         : d.all
           ? allValuesOf(iri, d.predicate)
           : valuesOf(iri, d.predicate, d.value);
@@ -1630,12 +1652,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     changeProperties(d.elementIri, () => {
       for (const iri of changedConcepts(d)) {
         // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
+        // The value the row shows, where its pair has several (the kernel's KD-42).
         if (d.pair && !d.elementIris) {
-          setCustomPropertyValue(store, d.pair, d.value);
+          setCustomPropertyValue(store, d.pair, d.value, d.pairValue);
           continue;
         }
         if (d.customName !== undefined) {
-          for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) setCustomPropertyValue(store, pair, d.value);
+          for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) {
+            setCustomPropertyValue(store, pair, d.value, pairValueSaying(iri, pair, d.previous ?? ''));
+          }
           continue;
         }
         // The value edited — an empty one too, a view reference's text written empty.
@@ -1964,6 +1989,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       }
       case 'confirm-derivation':
         confirmDerivation(iri);
+        return;
+      case 'show-history':
+        showConceptHistory(iri);
         return;
       case 'new-folder':
         return newFolderIn(detail.folderKind, detail.kind === 'folder' && iri ? iri : undefined);
@@ -2899,7 +2927,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     showPanes();
   };
 
-  // ── Two views at once: the panes (Req 24; `.agents/tasks/split-view/`) ────
+  // ── Two views at once: the panes (Req 24) ────
   /** The marker on what the pane in use has selected, in the other pane (SV-8). */
   const SELECTED_ELSEWHERE_MARKER = 'la-selected-elsewhere';
   let syncSelection = syncSelectionOn();
@@ -3083,7 +3111,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // pause, so what others have is current (Req 3.24).
   const stopPanelWatch = (store as Partial<ObservableRdfStore>).subscribe?.(() => propertyPanel.storeChanged());
 
-  // ── Search on the canvas (Req 23.1–23.5; `.agents/tasks/search/`) ──────
+  // ── Search on the canvas (Req 23.1–23.5) ──────
   // Its find bar over the diagram's top right, inside the host: hidden with it while a catalog or a matrix is open.
   const canvasFind = document.createElement('find-bar');
   canvasFind.floating = true;
@@ -3286,6 +3314,24 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       historyPanel.git = undefined;
     };
   };
+  /**
+   * *Show history* (Req 18.33): the History tab, its list the versions that changed the concept — named as the
+   * tree lists it. *Show all* takes the filter off, and so does another model.
+   */
+  const showConceptHistory = (iri: string): void => {
+    historyPanel.concept = { iri, name: describeAsListed(iri).name };
+    shell.showTab('history');
+  };
+  const onHistoryShowAll = (): void => {
+    historyPanel.concept = undefined;
+  };
+  /** The concept the History tab is filtered to, by the name it has now — while the model still has it. */
+  const followHistoryConcept = (): void => {
+    const shown = historyPanel.concept;
+    if (!shown || !(contentsIndex.concept(shown.iri) || viewManager.getView?.(shown.iri))) return;
+    const { name } = describeAsListed(shown.iri);
+    if (name !== shown.name) historyPanel.concept = { iri: shown.iri, name };
+  };
   const onDiffSelect = (e: Event): void => {
     const { iri } = (e as CustomEvent<{ iri: string }>).detail;
     // Only what the model has now: a concept the version compared had, and the model no longer does, is not there to show.
@@ -3324,6 +3370,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   historyPanel.addEventListener('history-commit', onHistoryCommit);
   historyPanel.addEventListener('history-restore', onHistoryRestore);
+  historyPanel.addEventListener('history-show-all', onHistoryShowAll);
   historyPanel.addEventListener('diff-select', onDiffSelect);
   shell.addEventListener('bottom-panel-changed', onBottomPanelChanged);
   // The Graph tab may be the one left open last time.
@@ -4481,13 +4528,42 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
   };
 
-  /** Name, namespace and prefix of the model, in one dialog; after them, what the modules show of it (Git). */
+  /**
+   * Name, namespace and prefix of the model, in one dialog; after them, what the modules show of it (Git), then what
+   * the model defines for itself (Req 2.29).
+   */
   const editModelSettings = async (): Promise<void> => {
     const current = session.namespace();
     if (!current) return;
     const modelIri = session.modelIri;
     // Shown, never applied: whatever a module gives is read-only.
     const shown = modelIri ? [...modelSettingsInfo].flatMap((fields) => fields(modelIri)) : [];
+    // Its profiles, property definitions and lists of values, to read (Req 2.29): a part of the dialog only where the
+    // model has some — la-gram makes none, so an empty one would offer nothing.
+    const definitions = ownDefinitions(store);
+    const defined = definitionsCount(definitions);
+    const ownDefinitionFields: FormField[] = defined
+      ? [
+          {
+            name: 'definitions',
+            label: 'Definitions',
+            type: 'section',
+            hint: `What this model defines for itself and keeps in its file: ${defined}. Listed to read: nothing here changes them.`,
+          },
+          {
+            name: 'definitions.list',
+            label: 'The model’s own definitions',
+            type: 'custom',
+            // As text, for a dialog that shows no control of its own (a scripted one).
+            value: definitionsText(definitions),
+            element: () => {
+              const list = document.createElement('own-definitions-list');
+              list.definitions = definitions;
+              return list;
+            },
+          },
+        ]
+      : [];
     const values = await dialogs.form(
       'Model settings',
       [
@@ -4507,6 +4583,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           hint: 'Otherwise only IRIs minted from now on use it.',
         },
         ...shown.map((field) => (field.type === 'section' || field.type === 'group' ? field : { ...field, readOnly: true })),
+        ...ownDefinitionFields,
       ],
       {
         confirmLabel: 'Apply',
@@ -4595,23 +4672,35 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           if (!(await guardUnsaved('Import'))) return;
           const file = await pickFile('.xml');
           if (!file) return;
-          const result = await busy.while(`Importing ${file.name}…`, async () => {
-            const imported = await app.importArchiMate(file.text, file.name);
-            if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
-            return imported;
-          });
-          // The folders too, when the file has them (AX-9), and the ArchiMate 4 draft's profiles (AX4-12).
-          const folders = result.folderCount > 0 ? `, ${result.folderCount} folders` : '';
-          const profiles = result.profiles.profiles > 0 ? `, ${result.profiles.profiles} profiles` : '';
-          report(
-            `Imported ${result.elementCount} elements, ${result.relationshipCount} relationships, ${result.viewCount} views${folders}${profiles}.`,
-          );
+          // What the import says stays until its × closes it, why it failed too (Req 13.36): a file's import is read
+          // at the reader's pace, as a Git action's result is (Req 18.31).
+          const untilClosed: ToastOptions = { sticky: true };
+          const result = await busy
+            .while(`Importing ${file.name}…`, async () => {
+              const imported = await app.importArchiMate(file.text, file.name);
+              if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
+              return imported;
+            })
+            .catch((err: unknown) => {
+              report(err instanceof Error ? err.message : String(err), 'error', untilClosed);
+              return undefined;
+            });
+          if (!result) return;
+          // The folders too, when the file has them (AX-9), and its profiles (AX4-12, AX-24); and a view made for a
+          // file that draws nothing (AX-25).
+          report(importedMessage(result), 'info', untilClosed);
           if (result.unrecognizedTypes.length > 0) {
-            report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning');
+            report(`Skipped unknown types: ${result.unrecognizedTypes.join(', ')}`, 'warning', untilClosed);
           }
           // What was not made of the profiles, and the properties kept as custom properties (AX4-12).
           const notImported = profilesNotImported(result.profiles);
-          if (notImported) report(notImported, 'warning');
+          if (notImported) report(notImported, 'warning', untilClosed);
+          // What the file holds that the model does not keep: its export would not hold it (AX-25).
+          const notKept = notKeptMessage(result.notKept);
+          if (notKept) report(notKept, 'warning', untilClosed);
+          // And what it keeps, which an export writes another way than the file does: nothing lost, so no warning.
+          const exportedDifferently = exportedDifferentlyMessage(result.notKept);
+          if (exportedDifferently) report(exportedDifferently, 'info', untilClosed);
           return;
         }
         case 'export-archimate': {
@@ -4623,8 +4712,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           }
           const exported = await busy.while(`Exporting ${session.modelLabel()}…`, async () => app.exportArchiMate());
           await Promise.resolve(saveFile(exported.text, exported.fileName, exported.mediaType));
-          // What was written, and what the format could not hold (AX-17).
-          report(exportMessage(exported.report, exported.fileName), leftOutAnything(exported.report.leftOut) ? 'warning' : 'info');
+          // What was written, and what the format could not hold (AX-17): that stays until its × closes it, as what an
+          // import did not keep does (Req 13.36); what was written alone goes by itself.
+          const leftOut = leftOutAnything(exported.report.leftOut);
+          report(exportMessage(exported.report, exported.fileName), leftOut ? 'warning' : 'info', leftOut ? { sticky: true } : undefined);
           return;
         }
         case 'save':
@@ -5026,6 +5117,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // Its own types, or none of the last model's, before its view is drawn.
     followOwnTypes();
     warmRelationshipTables();
+    // Another model, or this one under other IRIs: the concept the History tab was filtered to is not in it.
+    historyPanel.concept = undefined;
     void refreshHistory();
     guides.clear();
     diagramCanvas.setModelIri(session.modelIri ?? DEFAULT_MODEL_IRI);
@@ -5101,6 +5194,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (historyShown && session.modelIri) {
       historyPanel.working = versionHistory.workingSnapshot();
       showGitHistory();
+      followHistoryConcept();
     }
     // The reference shown pointed at another view — in the panel, by a collaborator, undone: its view is shown (VC-1).
     const shownReference = propertyPanel.heading?.reference?.nodeIri;
@@ -5263,6 +5357,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     shell.removeEventListener('bottom-panel-changed', onBottomPanelChanged);
     historyPanel.removeEventListener('history-commit', onHistoryCommit);
     historyPanel.removeEventListener('history-restore', onHistoryRestore);
+    historyPanel.removeEventListener('history-show-all', onHistoryShowAll);
     historyPanel.removeEventListener('diff-select', onDiffSelect);
     appToolbar.removeEventListener('toolbar-command', onToolbarCommand);
     palettePanel.removeEventListener('palette-axis-change', onAxisChange);

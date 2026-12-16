@@ -602,6 +602,24 @@ those. Two variants:
 The kernel’s own tests run in the kernel repository; the 14 app-dependent integrations stay in
 `src/__tests__/kernel/`. `kernel-package.test.ts` checks runtime dependency identity and build asset sources.
 
+An exported ArchiMate exchange file is checked against the format's published schemas — [the 3.1
+ones](https://www.opengroup.org/xsd/archimate/3.1/), with the [`xml.xsd`](https://www.w3.org/2001/xml.xsd) they
+import — copied unchanged into `src/__tests__/fixtures/xsd/`, with `xmllint-wasm`, libxml2 compiled to
+WebAssembly: no network and no `xmllint` installed. `exchange-schema.test.ts` pins the schemas' digests, and lists
+what an export holds that they do not declare.
+
+An ArchiMate 4 model is exported in the draft ArchiMate 4 exchange format, whose schemas change with the draft and
+are not in the repository. `exchange-draft-schema.test.ts` checks an export against them where a folder that holds
+them is named to it, and is skipped everywhere else, CI included:
+
+```sh
+LA_GRAM_DRAFT_SCHEMAS=<the folder of the draft's schemas> \
+LA_GRAM_DRAFT_SCHEMAS_INCREMENTAL=<the folder of its incremental set> \
+npx vitest run src/__tests__/exchange-draft-schema.test.ts
+```
+
+Either variable alone runs its part. The schemas are read where they are: do not copy them into the repository.
+
 The suite includes benchmark tests (`*-bench.test.ts`, `bench-*.test.ts`), which time the machine they
 run on. `npm test` runs them last and on their own — Vitest's *timing* project, after the *unit* project's
 files, which run side by side — so they time the code and not the other tests; CI leaves them out with
@@ -1193,6 +1211,11 @@ scale of 2, each in a fresh browser context, every wait for a state. It writes
 `docs-site/assets/screenshots/guide/<page>/*.png`, and only once all of them succeeded, so a failed run
 leaves the committed ones as they were. The PNGs are committed: CI has no Chrome.
 
+One of them, `models-and-views/definitions.png`, opens the example with definitions of its own added: four
+profiles, six property definitions and a list of values, which the script keeps (`SHOP_DEFINITIONS`) and
+serves beside the build. *Model settings* lists definitions only for a model that has some, and the example
+has none; it stays as it is ([The example model](#the-example-model)).
+
 - **Build first:** `npm run build:web` (and `npm run docs:build`, for the example model it serves).
 - **Chrome:** the system's, or `LA_GRAM_CHROME=<path>` ([Testing](#chrome)).
 - **Exit codes:** 0 when all are written; 1 when a shot fails (a wait timed out, the page threw), naming
@@ -1214,7 +1237,8 @@ docs-site/assets/screenshots/guide/graph/graph-tab.png  112 KiB
 docs-site/assets/screenshots/guide/rdf-panel/rdf-panel.png  388 KiB
 docs-site/assets/screenshots/guide/metamodels/metamodels-menu.png  146 KiB
 docs-site/assets/screenshots/guide/model-tree/filter-options.png  205 KiB
-11 screenshots, 1.79 MiB, at 1600×1000 × 2
+docs-site/assets/screenshots/guide/models-and-views/definitions.png  125 KiB
+12 screenshots, 1.91 MiB, at 1600×1000 × 2
 $ LA_GRAM_CHROME=/tmp/la-gram-docs-nowhere/chrome npm run docs:screenshots
 …
 Install Google Chrome, or set LA_GRAM_CHROME to the path of a Chrome or Chromium executable.

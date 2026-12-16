@@ -1,5 +1,5 @@
 /**
- * The panes' frame (Req 24; `.agents/tasks/split-view/`): one pane, or two with a divider between them — side by
+ * The panes' frame (Req 24): one pane, or two with a divider between them — side by
  * side, or one above the other. Dragged, the divider shares the room, neither pane under {@link MIN_SHARE} of it;
  * focused, ← → (↑ ↓) move it by {@link KEY_STEP}; a double-click shares it equally. The orientation, the divider's
  * place and *Sync selection* are remembered per browser.

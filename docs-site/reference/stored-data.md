@@ -13,18 +13,21 @@ own: a Git token goes only to its Git host, when you use Git storage.
 |---|---|
 | `localStorage`, keys starting `la-gram:` | settings, module switches, panel sizes and choices, Git bindings, and, if you ask, Git tokens in the web app |
 | IndexedDB `la-gram-history` | History checkpoints |
+| IndexedDB `la-gram-git-versions` | the versions of Git files History read, so that each is read once ([Git versions](#git-versions)) |
+| IndexedDB `la-gram-git-changes` | what each commit of a Git file changed, in short, for a concept's history ([Git changes](#git-changes)) |
 | IndexedDB `la-gram-uploads` | the files uploaded with *Metamodels › Upload metamodel or asset files…*, one record per upload: its RDF files' text and its images ([Kept](../guide/metamodels.md#upload-kept)) |
 | the desktop app's `secrets.json` | Git tokens, encrypted |
 
 The alpha, at app.linked.archi/la-gram-alpha/, keeps its own on the same site: the same keys, each
-starting `alpha:` (`alpha:la-gram:settings`), its checkpoints in `la-gram-history-alpha` and its uploads in
-`la-gram-uploads-alpha`. What you
+starting `alpha:` (`alpha:la-gram:settings`), its checkpoints in `la-gram-history-alpha`, its Git versions in
+`la-gram-git-versions-alpha`, what commits changed in `la-gram-git-changes-alpha` and its uploads in `la-gram-uploads-alpha`. What you
 set, remember or save in the alpha is not in the release, and the release's is not in the alpha: a token
 remembered in one is asked for again in the other.
 
 To see them in a Chromium-based browser: open the developer tools, then *Application* › *Storage*. To
 clear them all, clear the site's data for app.linked.archi in the browser's settings. That also forgets
-remembered tokens, History checkpoints and uploaded files, and cannot be undone. *Metamodels › Forget
+remembered tokens, History checkpoints, the Git versions History kept and uploaded files, and cannot be
+undone. *Metamodels › Forget
 uploaded files…* removes the uploaded files alone.
 
 What the storage held after opening the example model, choosing *Default branch* `main` in
@@ -145,7 +148,45 @@ IndexedDB database `la-gram-history`, store `commits`: the checkpoints of the Hi
 each with its message, its time, the model's triples, and its author: *File › Settings… › You*'s name,
 else your Git account's, else your collaboration name in a room ([`user`](url-parameters.md#user)). They stay when you close la-gram,
 and are not in the model file. Git commits of a model bound to Git are not kept here; History reads them
-from the repository.
+from the repository, and keeps the versions it read apart ([below](#git-versions)).
+
+## Git versions {#git-versions}
+
+IndexedDB database `la-gram-git-versions`: the bound file as the commits History compared had it, so
+that each version is read from the host once. What a commit has never changes, so a version kept is
+never read again.
+
+- **What**: the file's text at a commit, compressed, under its host, repository, path and commit; or
+  that the file was not there.
+- **When**: only for a version read from a public repository without a token, or with a token remembered
+  on this machine ([Git tokens](#git-tokens); in the desktop app, tokens are remembered unless you untick
+  *Remember*). A token kept for the session leaves nothing behind, and nothing it read either: those
+  versions are kept in memory for the session only, and la-gram does not make the database for them.
+- **How much**: 100 MiB at most, compressed; past it, the versions used longest ago go first. In memory,
+  for the session: 64 MiB of text, the same way.
+- **Forgetting**: *Forget the token for* a host, in *File › Settings…* › *Git storage*, forgets the versions
+  read from that host too, with what their commits changed ([Git changes](#git-changes)): *The token for
+  github.com is forgotten, with what History kept from it.* Clearing the site's data forgets them all.
+
+## Git changes {#git-changes}
+
+IndexedDB database `la-gram-git-changes`: what each commit of the bound file changed, in short, so that
+[a concept's history](../guide/history.md#concept-history) works a commit out once. What a commit changed
+never changes, so a record kept is worked out again only when a release of la-gram records a commit
+differently: a record an earlier release made is then made anew, the next time History reads its commit.
+
+- **What**: for a commit, the concepts it added, changed or removed: each by its IRI, its kind, which of
+  the three, and who made the change and when, where the version records the edit. Compressed, under the
+  file's host, repository, path and commit. Not what changed in a concept: that is the comparison History
+  works out when the commit is chosen. A commit of a session's edits is a few hundred bytes; the commit
+  that added the file names every concept in it.
+- **When**: as for [Git versions](#git-versions): only what was read from a public repository without a
+  token, or with a token remembered on this machine. With a token kept for the session the records are in
+  memory for the session only, and la-gram does not make the database.
+- **How much**: 32 MiB at most, compressed; past it, the records used longest ago go first. In memory,
+  for the session: 16 MiB, the same way.
+- **Forgetting**: with the versions. *Forget the token for* a host forgets its records too, and clearing
+  the site's data forgets them all.
 
 ## Desktop app secrets {#desktop-secrets}
 
@@ -173,5 +214,6 @@ These are **not kept** between visits, on purpose or for now:
 - **The presentation** chosen in the toolbar: each visit starts with *Default notation*.
 - **Recent folders** of *Move to folder…*: for the session only.
 - **A Git token** not remembered, as above.
-- **Git status and cached versions.** Last-check/last-commit times, observed remote snapshots and tab
-  ownership are kept only for this session. Regular-check preferences remain in personal settings.
+- **Git status, and the versions the checks read.** Last-check/last-commit times, observed remote
+  snapshots and tab ownership are kept only for this session. Regular-check preferences remain in
+  personal settings. The versions History reads are kept, [as above](#git-versions).

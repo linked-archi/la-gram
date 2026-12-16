@@ -25,6 +25,8 @@ export interface TokenStore {
   forget(host: string): Promise<void>;
   /** Hosts with a token, in the session or remembered. */
   hosts(): Promise<string[]>;
+  /** Whether a token for the host is remembered beyond the session: what was read with it may be kept too. */
+  remembers(host: string): Promise<boolean>;
   /** Forget the session's tokens (the module switched off). */
   clearSession(): void;
   /** The "remember" checkbox's label; `undefined` when tokens cannot be remembered here. */
@@ -79,6 +81,10 @@ export class WebTokenStore implements TokenStore {
 
   async hosts(): Promise<string[]> {
     return [...new Set([...this.session.keys(), ...Object.keys(this.remembered())])].sort();
+  }
+
+  async remembers(host: string): Promise<boolean> {
+    return key(host) in this.remembered();
   }
 
   clearSession(): void {
@@ -156,6 +162,11 @@ export class DesktopTokenStore implements TokenStore {
     const stored = this.rememberLabel ? await this.bridge.secretKeys().catch(() => [] as string[]) : [];
     const remembered = stored.filter((k) => k.startsWith('git:')).map((k) => k.slice('git:'.length));
     return [...new Set([...this.session.keys(), ...remembered])].sort();
+  }
+
+  async remembers(host: string): Promise<boolean> {
+    if (!this.rememberLabel) return false;
+    return (await this.bridge.secretKeys().catch(() => [] as string[])).includes(`git:${key(host)}`);
   }
 
   clearSession(): void {

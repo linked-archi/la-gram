@@ -34,7 +34,8 @@ the files by hand as well. Commit the result, and open a request.
 
 The checks use the metamodels bundled with la-gram-git: ArchiMate 4.0 and 3.2, la-gram's basic metamodel and
 Linked.Archi's core. A model declaring a metamodel the tool does not have is validated without it, and the
-output says so.
+output says so. The documents of your own metamodels are given with `--metamodels <folder>` (Variations,
+below).
 
 ## GitHub Actions
 
@@ -73,6 +74,13 @@ la-gram-git's own image (below).
 - **Your own shapes.** Add `--shapes <folder>` to the `check` line to validate against a folder of your
   repository's or organisation's shapes (`.ttl`) as well as the metamodels'. Each file names its graph
   with an `owl:Ontology`, as a shapes document does; one that does not is refused by name.
+- **Metamodels of your own.** A model on a metamodel la-gram-git does not bundle, such as your
+  organisation's own or a set published on the Linked.Archi platform, needs the metamodel's documents. Keep
+  them in a folder of the repository and add `--metamodels <folder>` to the `check` and `diff` lines, as a
+  path from the repository's top: `check --base … --metamodels metamodels`. Every RDF file in the folder is
+  read, subfolders included, and each model loads from it the metamodels it declares. Without it, a file
+  written by a tool that had the metamodel fails the check, which names the metamodel as the likely reason.
+  `init github --metamodels <folder>` and `init gitlab --metamodels <folder>` write the option for you.
 - **Only some files.** Name files or folders after the command: `check models/ --base …`.
 - **The container image instead of npx.** It has la-gram-git installed, with Node.js and Git, so the job
   downloads nothing more. On GitLab:
@@ -121,6 +129,7 @@ la-gram-git's own image (below).
 CI checks a merge; it does not do one. The host merges a request as text, and two changes to one model
 file can conflict as text even when they changed different elements. la-gram itself merges by element
 when it saves to Git, so most teams need nothing more. For people who merge with `git` on the command line,
-`la-gram-git init merge-driver` sets up la-gram's merge in their clone. GitHub and gitlab.com cannot run a
+`la-gram-git init merge-driver` sets up la-gram's merge in their clone, with `--metamodels <folder>` when the
+models are on metamodels of your own. GitHub and gitlab.com cannot run a
 merge driver when they merge a request; a self-managed GitLab can, configured by its administrator:
 see [la-gram's merge driver on Gitaly](https://github.com/linked-archi/la-gram/blob/main/packages/la-gram-git/docs/gitaly.md).

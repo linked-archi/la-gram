@@ -1,7 +1,7 @@
 /**
- * The arrange options on the canvas (Req 22; `.agents/tasks/arrange-options/`): align, distribute, align to a
+ * The arrange options on the canvas (Req 22): align, distribute, align to a
  * grid, match sizes, default sizes, fit to text, arrange relationships only, and the selected lines' shape
- * (`.agents/tasks/line-shape/`). The geometry is `layout/arrange-geometry.ts`, the router
+ * (Req 22.9). The geometry is `layout/arrange-geometry.ts`, the router
  * `layout/orthogonal-router.ts` and the elbows `layout/line-shapes.ts`; this collects the shapes, asks them, and runs the answer as one
  * command, {@link ARRANGE_APPLY_COMMAND}, whose nested `shape.move` / `shape.resize` /
  * `connection.updateWaypoints` the canvas writes to the store as a drag's — so it is one undo step, and an

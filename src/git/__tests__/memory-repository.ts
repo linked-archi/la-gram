@@ -1,13 +1,14 @@
 /**
  * A repository in memory for the Git flows' tests: commits with their parents,
  * files and messages, branches, file versions by content (GitHub) or by the
- * last commit that changed the file (GitLab), a file's history, merge requests.
- * GitHub's kind makes merge commits; GitLab's cannot.
+ * last commit that changed the file (GitLab), a file's history, a commit's patch
+ * for a file, merge requests. GitHub's kind makes merge commits; GitLab's cannot.
  */
 import { GitError } from '../errors.js';
 import type {
   CommitPage,
   CommitResult,
+  FilePatch,
   FileChange,
   GitCommit,
   GitHostProvider,
@@ -15,6 +16,7 @@ import type {
   MergeRequest,
   MergeRequestChange,
 } from '../providers/provider.js';
+import { blobId } from '../version-texts.js';
 
 export class Repository implements GitHostProvider {
   readonly commits = new Map<string, { parents: string[]; files: Map<string, string> }>();
@@ -84,6 +86,23 @@ export class Repository implements GitHostProvider {
   async readFile(ref: string, path: string) {
     const content = this.commits.get(this.branches.get(ref) ?? ref)?.files.get(path);
     return content === undefined ? undefined : { text: content, version: this.kind === 'github' ? this.version(content) : this.lastChange(ref, path) };
+  }
+  async readText(ref: string, path: string) {
+    return this.commits.get(this.branches.get(ref) ?? ref)?.files.get(path);
+  }
+  /** Patches as the hosts give them, for a merge against its first parent; one hunk, every line removed and added again. */
+  async commitPatch(commit: string, path: string): Promise<FilePatch | undefined> {
+    const { parents, files } = this.commits.get(commit)!;
+    const before = parents[0] === undefined ? undefined : this.commits.get(parents[0])!.files.get(path);
+    const after = files.get(path);
+    if (before === after) return undefined;
+    // The file's blob after the commit, as GitHub gives it; GitLab's diff has none.
+    const blob = this.kind === 'github' && after !== undefined ? { blob: (await blobId(after))! } : {};
+    if (before === undefined) return { status: 'added', patch: wholeFile('', after!), ...blob };
+    if (after === undefined) return { status: 'removed', patch: wholeFile(before, '') };
+    const patch = wholeFile(before, after);
+    const marks = patch.split('\n').map((line) => line[0]);
+    return { status: 'modified', patch, counts: { added: marks.filter((m) => m === '+').length, removed: marks.filter((m) => m === '-').length }, ...blob };
   }
   async commitFile(change: FileChange): Promise<CommitResult> {
     this.beforeCommit?.();
@@ -176,4 +195,12 @@ export class Repository implements GitHostProvider {
       commit = parent;
     }
   }
+}
+
+/** A patch of one hunk: each line of `before` removed, each of `after` added; texts ending with a newline. */
+function wholeFile(before: string, after: string): string {
+  const lines = (text: string) => (text === '' ? [] : text.slice(0, -1).split('\n'));
+  const [old, now] = [lines(before), lines(after)];
+  const header = `@@ -${old.length ? 1 : 0},${old.length} +${now.length ? 1 : 0},${now.length} @@`;
+  return [header, ...old.map((l) => `-${l}`), ...now.map((l) => `+${l}`)].join('\n') + '\n';
 }

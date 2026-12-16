@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       identifier="id-texts">
+  <name xml:lang="en">Bicycle rental</name>
+  <name xml:lang="nl">Fietsverhuur</name>
+  <documentation xml:lang="en">What the rental shop runs on.</documentation>
+  <documentation xml:lang="nl">Waar de verhuur op draait.</documentation>
+  <properties>
+    <property propertyDefinitionRef="id-owner">
+      <value xml:lang="en">Front office</value>
+    </property>
+  </properties>
+  <elements>
+    <element identifier="id-desk" xsi:type="BusinessActor">
+      <name xml:lang="en">Front desk</name>
+      <name xml:lang="nl">Balie</name>
+      <name xml:lang="en">Counter</name>
+      <documentation xml:lang="en">Hands out the bicycles.</documentation>
+      <documentation xml:lang="nl">Geeft de fietsen uit.</documentation>
+    </element>
+    <element identifier="id-mechanic" xsi:type="BusinessRole">
+      <name>Mechanic</name>
+      <name xml:lang="en">Repairer</name>
+    </element>
+    <element identifier="id-bicycle" xsi:type="BusinessObject">
+      <name xml:lang="en"></name>
+      <documentation xml:lang="en">Has no name of its own.</documentation>
+    </element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-r-helps" xsi:type="Association" source="id-desk" target="id-mechanic">
+      <name xml:lang="en"></name>
+    </relationship>
+    <relationship identifier="id-r-uses" xsi:type="Access" source="id-mechanic" target="id-bicycle" accessType="ReadWrite">
+      <name xml:lang="en">repairs</name>
+      <name xml:lang="nl">repareert</name>
+    </relationship>
+  </relationships>
+  <organizations>
+    <item identifier="id-f-business">
+      <label xml:lang="nl">Bedrijf</label>
+      <label xml:lang="en">Business</label>
+      <item identifier="id-f-people">
+        <label xml:lang="en">People</label>
+        <item identifierRef="id-desk"/>
+        <item identifierRef="id-mechanic"/>
+      </item>
+      <item identifierRef="id-bicycle"/>
+    </item>
+    <item>
+      <label>Views</label>
+      <item identifierRef="id-v-office"/>
+    </item>
+  </organizations>
+  <propertyDefinitions>
+    <propertyDefinition identifier="id-owner" type="string">
+      <name>owner</name>
+    </propertyDefinition>
+  </propertyDefinitions>
+  <views>
+    <diagrams>
+      <view identifier="id-v-office" xsi:type="Diagram">
+        <name xml:lang="en">Front office</name>
+        <name xml:lang="nl">Balie</name>
+        <documentation xml:lang="nl">Wie wat doet aan de balie.</documentation>
+        <node identifier="id-n-box" xsi:type="Label" x="20" y="20" w="400" h="300">
+          <label xml:lang="en">Front office</label>
+          <label xml:lang="nl">Balie</label>
+          <node identifier="id-n-desk" elementRef="id-desk" xsi:type="Element" x="40" y="60" w="120" h="55"/>
+        </node>
+        <node identifier="id-n-group" xsi:type="Container" x="480" y="20" w="300" h="300">
+          <label xml:lang="nl">Werkplaats</label>
+          <label xml:lang="en">Workshop</label>
+          <node identifier="id-n-mechanic" elementRef="id-mechanic" xsi:type="Element" x="520" y="60" w="120" h="55"/>
+          <node identifier="id-n-bicycle" elementRef="id-bicycle" xsi:type="Element" x="520" y="220" w="120" h="55"/>
+        </node>
+        <node identifier="id-n-note" xsi:type="Label" x="520" y="360" w="160" h="60">
+          <label xml:lang="en">Only in season</label>
+          <label xml:lang="nl">Alleen in het seizoen</label>
+        </node>
+        <connection identifier="id-c-helps" relationshipRef="id-r-helps" xsi:type="Relationship" source="id-n-desk" target="id-n-mechanic">
+          <sourceAttachment x="160" y="70"/>
+          <bendpoint x="300" y="70"/>
+        </connection>
+        <connection identifier="id-c-uses" relationshipRef="id-r-uses" xsi:type="Relationship" source="id-n-mechanic" target="id-n-bicycle">
+          <sourceAttachment x="600" y="115"/>
+          <targetAttachment x="600" y="220"/>
+        </connection>
+        <connection identifier="id-c-note" xsi:type="Line" source="id-n-note" target="id-n-bicycle">
+          <label xml:lang="nl">in het seizoen</label>
+          <label xml:lang="en">in season</label>
+          <targetAttachment x="560" y="275"/>
+        </connection>
+      </view>
+    </diagrams>
+  </views>
+</model>

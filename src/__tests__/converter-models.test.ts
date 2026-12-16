@@ -3,7 +3,7 @@
  *
  * The fixture is archimate2linkedarchi's output for its payment-platform
  * example (TriG: a model, a semantic and a provenance graph; the example draws
- * no diagram), from the converters at `1e3e315` (1.3.0-SNAPSHOT), in the IRI
+ * no diagram), by the converters' release 1.4.0, in the IRI
  * layout of DD-41. Besides the model, a converter records the conversion
  * itself — the run, the agent, the source file and the named graphs, typed
  * with PROV-O and schema.org. Those describe the model; they are not in it.

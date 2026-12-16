@@ -1,6 +1,6 @@
 /**
  * The files of an upload — several files, or a folder chosen or dropped — read as la-gram keeps them
- * (`.agents/tasks/local-asset-upload/`, LU-DD-1, LU-DD-8; Req 1.15).
+ * (LU-DD-1, LU-DD-8; Req 1.15).
  *
  * The kernel indexes them (`UploadedAssetSource.addFiles`): an RDF file by its text, an image by its path. la-gram
  * keeps an image's content as a `data:` URL, to draw it as an icon and to keep it across reloads.

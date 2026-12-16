@@ -128,9 +128,10 @@ async function bootstrap(): Promise<void> {
     },
   });
   ui.propertyPanel.suggestions = modules.enabled('suggestions');
-  // The ArchiMate 4 draft's exchange format as a module (AX4-2), listed in File › Settings… and off unless switched on: a
-  // test feature that follows the draft as it changes. Its code is the import's and the export's own, so there is
-  // nothing to load; switched, the File menu's *Export ArchiMate exchange…* says at once whether the open model can be
+  // The ArchiMate 4 draft's exchange format as a module (AX4-2), listed in File › Settings… and on unless switched off:
+  // an ArchiMate 4 model has no other exchange format. It stays a test feature that follows the draft as it changes,
+  // so a deployment or a user can switch it off. Its code is the import's and the export's own, so there is nothing
+  // to load; switched, the File menu's *Export ArchiMate exchange…* says at once whether the open model can be
   // exported. A deployment that makes it unavailable shows nothing of the draft.
   const showExportProblem = (): void => {
     ui.appToolbar.archimateExportProblem = app.archimateExportProblem() ?? '';
@@ -138,7 +139,6 @@ async function bootstrap(): Promise<void> {
   modules.register({
     id: 'archimate4-exchange',
     label: 'ArchiMate 4 exchange (draft)',
-    defaultOn: false,
     detail: 'import and export ArchiMate 4 models in the draft ArchiMate 4 exchange format: a test feature, which follows the draft as it changes',
     start: async () => {
       app.setArchimate4Exchange(true);
@@ -152,6 +152,8 @@ async function bootstrap(): Promise<void> {
     },
   });
   app.setArchimate4ExchangeOffered(modules.list().some((m) => m.id === 'archimate4-exchange'));
+  // As it is switched from the start, not once the modules before it have loaded: a model is open by then.
+  app.setArchimate4Exchange(modules.enabled('archimate4-exchange'));
   showExportProblem();
   // Validation as a module (Req 6.16), on unless switched off: off, the model is not validated, and the memory and the
   // time that takes on a large model are spared. Its code is the app's own: it started with the app (above) unless the

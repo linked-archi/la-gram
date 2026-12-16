@@ -375,7 +375,7 @@ describe('shape types through the renderer', () => {
     const shape = drawWithStyle({ ...badgeStyle, ...box3d }, { width: 130, height: 60, label: 'Server' });
     const badge = shape.querySelector(`.${RENDER_CLASSES.badge}`)!;
     // Front face: x 0–118, y 12–60; the badge in its top-right corner.
-    expect([badge.getAttribute('x'), badge.getAttribute('y')]).toEqual(['94', '16']);
+    expect([badge.getAttribute('x'), badge.getAttribute('y')]).toEqual(['98', '16']);
     const label = shape.querySelector(`.${RENDER_CLASSES.label}`)!;
     expect(label.getAttribute('x')).toBe('59');
     expect(Number(label.getAttribute('y'))).toBeGreaterThan(12 + 24);

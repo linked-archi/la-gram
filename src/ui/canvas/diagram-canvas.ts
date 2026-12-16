@@ -177,6 +177,7 @@ import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { labelFromExpression, parseLabelExpression, type LabelSource } from '@linked.archi/kernel/model-manager/label-expression.js';
 import { assetUrl } from '../../bundled-assets.js';
 import { iconHref, shapeGeometry, shapePath } from './notation-shapes.js';
+import { glyphInsidesAt } from './glyph-insides.js';
 import {
   APPEARANCE_FIELDS,
   appearanceOfFigure,
@@ -389,6 +390,8 @@ export interface DiagramCanvasOptions {
 export type CanvasContextAction =
   | 'properties'
   | 'reveal-tree'
+  /** The History tab filtered to the concept (Req 18.33). */
+  | 'history'
   | 'graph'
   | 'ask'
   | 'copy-iri'
@@ -1566,10 +1569,15 @@ export class DiagramCanvas {
    * when they lie on their shapes' outlines — as la-gram writes a route, and a
    * BPMN diagram has it — or on their bounding boxes, as an ArchiMate exchange
    * file's ends are placed (AX-7): such an end at a cut or rounded corner is
-   * carried on along its segment to the outline. Otherwise they are bends — as
-   * an older conversion of an exchange file has them — and the line runs from
-   * the shape through them, docked to the outline as a line drawn here is. One
-   * point is one bend.
+   * carried on along its segment to the outline. One inside its shape is the
+   * point its end is aimed at, as an exchange file may give it (AX-22): the
+   * line runs from it, drawn from where it meets the outline, and the point
+   * itself is not drawn, as the file's tool draws it. Taken for a bend, the
+   * line ran back into the shape and out again, its arrow turned round
+   * (Req 13.9, AX-DD-3). Otherwise they are bends — as an older conversion of
+   * an exchange file has them — and the line runs from the shape's centre
+   * through them, docked to the outline as a line drawn here is. One point is
+   * one bend, but inside a shape: there it is that end, aimed at.
    *
    * An end on a relationship — a relationship whose source or target is a
    * relationship — is on that relationship's line rather than an outline.
@@ -1586,10 +1594,15 @@ export class DiagramCanvas {
     const fromSource = points.length >= 2 && this.atEnd(first, source);
     const toTarget = points.length >= 2 && this.atEnd(last, target);
     if (fromSource && toTarget) return points;
+    // An end on the outline, or the point inside the shape it is aimed at: the line starts or stops there, and
+    // docking crops one inside to the outline. A route of one point may be that end alone — a line from a line has
+    // no point for the end on the line — and is aimed so too; a single point inside neither shape is a bend.
+    const startsThere = fromSource || (points.length >= 1 && insideBounds(first, source));
+    const stopsThere = toTarget || (points.length >= 1 && insideBounds(last, target) && !(points.length === 1 && startsThere));
     const centre = (shape: DjsShape) =>
       shape.waypoints ? pointAlong(shape.waypoints, 0.5) : { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 };
-    const bends = points.slice(fromSource ? 1 : 0, toTarget ? points.length - 1 : points.length).map((p) => ({ x: p.x, y: p.y }));
-    const route = [fromSource ? { x: first.x, y: first.y } : centre(source), ...bends, toTarget ? { x: last.x, y: last.y } : centre(target)];
+    const bends = points.slice(startsThere ? 1 : 0, stopsThere ? points.length - 1 : points.length).map((p) => ({ x: p.x, y: p.y }));
+    const route = [startsThere ? { x: first.x, y: first.y } : centre(source), ...bends, stopsThere ? { x: last.x, y: last.y } : centre(target)];
     const docking = this.diagram?.get('connectionDocking') as
       | { getCroppedWaypoints(connection: unknown, source?: unknown, target?: unknown): Array<{ x: number; y: number }> }
       | undefined;
@@ -2792,12 +2805,17 @@ export class DiagramCanvas {
       : own.renderingMode
         ? options.findIndex((option) => !option.shapeIri && (option.notation ? notationMode : option.mode) === own.renderingMode)
         : 0;
+    const fillColor = own.fillColor ?? defaults.fillColor ?? NOTATION_DEFAULTS.fillColor;
+    // The icon's preview filled in as the canvas draws it (Req 2.14), once the glyph has been read.
+    const insides = glyphInsidesAt(iconHrefOfFirst);
+    const iconInsides = insides instanceof Promise ? insides.then((read) => read?.filled(fillColor)) : insides?.filled(fillColor);
     return {
       options,
       selected: pictured ? -1 : Math.max(0, selectedIndex),
       iconHref: iconHrefOfFirst,
-      fillColor: own.fillColor ?? defaults.fillColor ?? NOTATION_DEFAULTS.fillColor,
+      fillColor,
       lineColor: own.lineColor ?? defaults.lineColor ?? NOTATION_DEFAULTS.lineColor,
+      ...(iconInsides ? { iconInsides } : {}),
     };
   }
 
@@ -4096,10 +4114,14 @@ export class DiagramCanvas {
     if (this.onContextAction && reference) {
       actions.push({ id: 'properties', label: 'Properties', section: 'show', run: ofView('properties') });
       actions.push({ id: 'reveal-tree', label: 'Show in model tree', section: 'show', run: ofView('reveal-tree') });
+      actions.push({ id: 'history', label: 'Show history', section: 'show', run: ofView('history') });
       actions.push({ id: 'copy-iri', label: 'Copy IRI', section: 'copy', run: ofView('copy-iri') });
     } else if (this.onContextAction) {
       actions.push({ id: 'properties', label: 'Properties', section: 'show', run: host('properties') });
       if (concept) actions.push({ id: 'reveal-tree', label: 'Show in model tree', section: 'show', run: host('reveal-tree') });
+      // The versions that changed it (Req 18.33): its own — a shape's history is its element's. A derivation the
+      // model does not state is in no version.
+      if (concept && !shown.derivation) actions.push({ id: 'history', label: 'Show history', section: 'show', run: host('history') });
       if (shown.kind === 'element') {
         actions.push({ id: 'graph', label: 'Show relationship graph', section: 'show', run: host('graph') });
         actions.push({ id: 'ask', label: 'Ask about this element…', section: 'show', run: host('ask') });
@@ -4235,6 +4257,8 @@ export class DiagramCanvas {
       actions.push(
         { id: 'properties', label: 'View properties', section: 'show', run: host('properties') },
         { id: 'reveal-tree', label: 'Show in model tree', section: 'show', run: host('reveal-tree') },
+        // The versions that changed the view, its shapes' changes among them (Req 18.33).
+        { id: 'history', label: 'Show history', section: 'show', run: host('history') },
         { id: 'copy-iri', label: 'Copy IRI', section: 'copy', run: host('copy-iri') },
         // The picture, to paste into a document or a slide (Req 14.4).
         { id: 'copy-png', label: 'Copy view as PNG', section: 'copy', run: host('copy-png') },
@@ -6715,6 +6739,14 @@ function sameRoute(current: Array<{ x: number; y: number }> | undefined, persist
   return current.every(
     (p, i) => Math.round(p.x) === persisted[i].x && Math.round(p.y) === persisted[i].y,
   );
+}
+
+/**
+ * Whether a point lies inside a shape's bounds: a stored route's end there, off the outline, is where it is aimed
+ * (Req 13.9). Never on a relationship's line, which has no inside.
+ */
+function insideBounds(point: Point, shape: DjsShape): boolean {
+  return !shape.waypoints && point.x > shape.x && point.x < shape.x + shape.width && point.y > shape.y && point.y < shape.y + shape.height;
 }
 
 /** Whether a point lies on the edge of a shape's bounds, within 3 pixels: on one of its sides, within its length. */

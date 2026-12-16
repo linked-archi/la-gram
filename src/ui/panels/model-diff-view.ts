@@ -4,7 +4,8 @@
  * its ends — and under it what changed: values old → new, values added and
  * removed, a view's shapes placed, moved, rerouted — and who made the change and
  * when, where the later version records it. A click on a concept's name asks the
- * host to show it (`diff-select`).
+ * host to show it (`diff-select`). A concept the comparison is opened at
+ * (`openedAt`, Req 18.33) has its row first, and marked.
  *
  * The words are `model-diff-text.ts`'s, as a merge request's description has
  * them.
@@ -42,6 +43,13 @@ export class ModelDiffView extends LitElement {
     li.change {
       padding: 4px 0;
       border-bottom: 1px solid #f1f3f4;
+    }
+    /* The concept the comparison is opened at. */
+    li.change.opened-at {
+      margin: 0 -6px;
+      padding: 4px 6px;
+      background: #e8f0fe;
+      border-radius: 3px;
     }
     .head {
       display: flex;
@@ -115,13 +123,23 @@ export class ModelDiffView extends LitElement {
   @property({ attribute: false })
   words?: DiffWords;
 
+  /**
+   * The concept the comparison is opened at (Req 18.33): its row comes first, marked, whatever its place among
+   * the changes — so it is there however many the comparison has.
+   */
+  @property({ attribute: false })
+  openedAt?: string;
+
   override render() {
     const diff = this.diff;
     if (!diff) return nothing;
     if (diff.changes.length === 0) return html`<div class="summary">No changes to the model.</div>`;
     const words = this.words ?? PLAIN_WORDS;
-    const shown = diff.changes.slice(0, MAX_DIFF_CONCEPTS);
-    const more = diff.changes.length - shown.length;
+    const openedAt = this.openedAt;
+    const first = openedAt === undefined ? [] : diff.changes.filter((change) => change.subject === openedAt);
+    const changes = first.length > 0 ? [...first, ...diff.changes.filter((change) => change.subject !== openedAt)] : diff.changes;
+    const shown = changes.slice(0, MAX_DIFF_CONCEPTS);
+    const more = changes.length - shown.length;
     return html`
       <div class="summary">${countsText(diff)}</div>
       <ul class="changes">
@@ -133,7 +151,7 @@ export class ModelDiffView extends LitElement {
           const details = detailLines(diff, change, words);
           const edit = editText(change, (iso) => new Date(iso).toLocaleString());
           const recorded = change.edit;
-          return html`<li class="change ${change.status}" data-subject=${change.subject} data-kind=${change.kind}>
+          return html`<li class="change ${change.status}${change.subject === openedAt ? ' opened-at' : ''}" data-subject=${change.subject} data-kind=${change.kind}>
             <div class="head">
               <span class="sign" aria-label=${change.status}>${change.status === 'added' ? '+' : change.status === 'removed' ? '−' : '~'}</span>
               <button class="name" ?disabled=${change.status === 'removed'} @click=${() => this._select(change.subject)}>

@@ -1,5 +1,5 @@
 /**
- * Search on the canvas (Req 23.2–23.5; `.agents/tasks/search/`): the open diagram's placements and lines whose name,
+ * Search on the canvas (Req 23.2–23.5): the open diagram's placements and lines whose name,
  * figure text or type's name holds the text, in reading order; the current one selected and scrolled into view;
  * each outlined (SR-DD-2). What the canvas is — its shapes, a type's name, selecting, scrolling, markers — is the
  * host's.

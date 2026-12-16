@@ -17,7 +17,9 @@
  *    failed — names given before the layout counted as legacy: a tool never
  *    renames, so a repository's models would otherwise fail for good.
  *
- * Warnings and info are counted, never failed.
+ * Warnings and info are counted, never failed. A declared metamodel the tool
+ * has neither bundled nor been given (`--metamodels`) is said, and named where
+ * it is the likely reason the file is not as la-gram writes it (Req 20.11).
  */
 import { readFileSync, realpathSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -37,7 +39,9 @@ import {
   isModel,
   openModel,
   wordsOf,
+  type MetamodelDocuments,
   type OpenModel,
+  type ReadOptions,
   type ShapesFile,
 } from './models.js';
 
@@ -60,8 +64,15 @@ export interface CheckOptions {
   base?: string;
   /** Extra shapes. */
   shapes?: readonly ShapesFile[];
+  /** Documents of metamodels the tool does not bundle, asked before its own (`--metamodels`). */
+  metamodels?: MetamodelDocuments;
   /** The repository's working folder (for `git`). */
   cwd?: string;
+}
+
+/** What a file is read with, of the options. */
+function readOptions(options: CheckOptions): ReadOptions {
+  return { ...(options.shapes ? { shapes: options.shapes } : {}), ...(options.metamodels ? { metamodels: options.metamodels } : {}) };
 }
 
 /** Check model files; `explicit` paths that are not models are failures, found ones are skipped. */
@@ -88,16 +99,16 @@ async function checkFile(path: string, explicit: boolean, since: string | undefi
 
   let open: OpenModel;
   try {
-    open = await openModel(text, path, options.shapes);
+    open = await openModel(text, path, readOptions(options));
   } catch (err: unknown) {
     result.failures.push(`could not be opened: ${message(err)}`);
     return result;
   }
   result.missingMetamodels = open.missingMetamodels;
 
-  const written = await asLaGramWrites(text, path);
-  const differs = firstDifference(text.replace(/\r\n/g, '\n'), written);
-  if (differs) result.failures.push(`not as la-gram writes it (${differs}): \`la-gram-git fix ${path}\` rewrites it`);
+  const written = await asLaGramWrites(text, path, options.metamodels ? { metamodels: options.metamodels } : {});
+  const differs = firstDifference(text.replace(/\r\n/g, '\n'), written.text);
+  if (differs) result.failures.push(formFailure(path, differs, open.missingMetamodels));
 
   const findings = findingsOf(open.app);
   const before = since ? await baseFindings(since, path, options) : undefined;
@@ -126,10 +137,26 @@ async function checkFile(path: string, explicit: boolean, since: string | undefi
   }
   // The file's own triples: opening it adds a default view, a layout.
   result.notes.push(...layoutNotes(layoutReport(parseModelText(text, detectFormat(null, path)))));
+  if (options.metamodels && open.fromFolder.length > 0) result.notes.push(`validated with ${open.fromFolder.join(', ')} from ${options.metamodels.folder}`);
   if (open.missingMetamodels.length > 0) {
     result.notes.push(`validated without ${open.missingMetamodels.join(', ')}: la-gram-git does not have ${open.missingMetamodels.length === 1 ? 'it' : 'them'}`);
   }
   return result;
+}
+
+/**
+ * Why a file is not as la-gram writes it, and what rewrites it. A declared metamodel the tool does not have is the
+ * likely reason (Req 20.11): a tool that has it writes the names in its namespaces with the prefixes it declares, and
+ * this one, which cannot know them, in full — so `fix` would write the file in a form the next save by such a tool
+ * turns back.
+ */
+export function formFailure(path: string, differs: string, missing: readonly string[]): string {
+  if (missing.length === 0) return `not as la-gram writes it (${differs}): \`la-gram-git fix ${path}\` rewrites it`;
+  const its = missing.length === 1 ? 'its' : 'their';
+  return (
+    `not as la-gram writes it (${differs}), likely because la-gram-git does not have ${missing.join(', ')}: ` +
+    `give ${its} documents with --metamodels <folder>; \`la-gram-git fix ${path}\` writes ${its} names in full`
+  );
 }
 
 /** The findings of the file at the base, keyed; none when it was not there or does not open. */
@@ -141,7 +168,7 @@ async function baseFindings(since: string, path: string, options: CheckOptions):
   if (text === undefined) return new Set();
   try {
     if (!isModel(text, path)) return new Set();
-    const open = await openModel(text, path, options.shapes);
+    const open = await openModel(text, path, readOptions(options));
     return new Set(findingsOf(open.app).map(findingKey));
   } catch {
     return new Set();

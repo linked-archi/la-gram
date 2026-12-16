@@ -167,7 +167,8 @@ it off the line; *Move name back to its place* undoes that.
 ## Icon colour {#icon-colour}
 
 *Icon colour* sets the colour of the glyph an element is drawn with (ArchiMate's small icon in the top
-right corner, or the whole figure when it is drawn as its icon). Default: **the notation's**.
+right corner, or the lines of the whole figure when it is drawn as its icon, which is
+[filled in](#figure-tab) with its fill colour). Default: **the notation's**.
 
 1. Select "Customer".
 2. Set *Icon colour* to blue: the actor glyph is drawn blue.
@@ -237,7 +238,7 @@ notation's own is marked *(notation)*.
 | Figure | Draws the element as |
 |---|---|
 | *Shape with icon* | its shape, with its icon as a badge (ArchiMate's box with the glyph in the corner) |
-| *Icon* | its icon, with its name under it |
+| *Icon* | its icon, filled in with its fill colour, with its name under it |
 | *Shape only* | its shape, without the icon |
 | the notation's alternatives | other figures the notation defines for the type, such as a banded box or a 3D box |
 
@@ -245,8 +246,14 @@ Picking the notation's takes the placement's own figure away. An element drawn w
 the notation's glyph (the Image tab: its own picture as the figure or the badge, or its element's picture
 as the badge) has none of these marked, and gets the glyph back when one is picked here.
 
+Drawn as its icon, an element is its notation's glyph filled in as its box would be: what the glyph
+encloses — an actor's head, an application component's body — takes its [fill](#fill), the notation's or
+its own *Fill colour*, *Gradient* and *Fill opacity*. The glyph's lines take its
+[*Icon colour*](#icon-colour). A picture in place of the glyph is drawn as it is.
+
 1. Select "Customer", and open *Properties › Figure*.
-2. Pick *Icon*: "Customer" is drawn as the actor figure, its name under it.
+2. Pick *Icon*: "Customer" is drawn as the actor figure, its head in the actor's yellow, its name under it.
+3. In *Appearance*, set *Fill colour* to a light green: the head is green.
 
 ## Label tab {#label-tab}
 

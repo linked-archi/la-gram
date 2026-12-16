@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DataFactory } from 'n3';
 import { createApp } from '../../app.js';
+import { MemoryUploadStore, newStoredUpload } from '../../upload/upload-store.js';
+import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { main } from '../main.js';
 import { commentTarget, postComment, COMMENT_MARKER } from '../diff.js';
 import { mergeFiles } from '../merge.js';
@@ -38,9 +40,13 @@ const commit = (message: string) => {
 };
 
 async function run(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
+  return runIn(repo, ...argv);
+}
+
+async function runIn(cwd: string, ...argv: string[]): Promise<{ code: number; out: string; err: string }> {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await main(argv, { out: (l) => out.push(l), err: (l) => err.push(l), cwd: repo, env: {} });
+  const code = await main(argv, { out: (l) => out.push(l), err: (l) => err.push(l), cwd, env: {} });
   return { code, out: out.join('\n'), err: err.join('\n') };
 }
 
@@ -368,4 +374,257 @@ describe('la-gram-git init', () => {
     const wrong = await run('frobnicate');
     expect([wrong.code, wrong.err]).toEqual([2, 'la-gram-git: No command "frobnicate".\n`la-gram-git --help` lists the commands.']);
   });
+});
+
+describe('la-gram-git --metamodels <folder> (Req 20.11)', () => {
+  /**
+   * A repository whose models are on metamodels la-gram-git does not bundle, their documents in a folder of it. Acme
+   * has a prefix of its own, a type, and a budget held to one amount, never below zero; a Ledger model is described.
+   */
+  const ACME = 'https://acme.example/ea/metamodel#Acme';
+  const ACME_ONTO = 'https://acme.example/ea/onto#';
+  const LEDGER = 'https://ledger.example/metamodel#Ledger';
+  /** A metamodel neither the folder nor the bundle has. */
+  const ELSEWHERE = 'https://elsewhere.example/metamodel#Elsewhere';
+  const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
+  const HEAD = [
+    '@prefix arch: <https://meta.linked.archi/core#> .',
+    '@prefix owl: <http://www.w3.org/2002/07/owl#> .',
+    '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .',
+    '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+    '@prefix skos: <http://www.w3.org/2004/02/skos/core#> .',
+    '@prefix vann: <http://purl.org/vocab/vann/> .',
+    '',
+  ].join('\n');
+  const documents: Record<string, string> = {
+    'acme/metamodel.ttl': `${HEAD}<https://acme.example/ea/metamodel#> a owl:Ontology .
+<${ACME}> a arch:Metamodel ; skos:prefLabel "Acme Metamodel"@en ;
+  arch:modelConcepts <${ACME_ONTO}> ; arch:formalRules <https://acme.example/ea/shapes#> .
+`,
+    'acme/onto.ttl': `${HEAD}<https://acme.example/ea/onto> a owl:Ontology ;
+  vann:preferredNamespacePrefix "acme" ; vann:preferredNamespaceUri "${ACME_ONTO}" .
+<${ACME_ONTO}Squad> a owl:Class ; rdfs:subClassOf arch:Element ; rdfs:label "Delivery team"@en .
+<${ACME_ONTO}budget> a owl:DatatypeProperty ; rdfs:label "Annual budget"@en .
+`,
+    'acme/rules/shapes.ttl': `${HEAD}<https://acme.example/ea/shapes> a owl:Ontology .
+<https://acme.example/ea/shapes#SquadShape> a sh:NodeShape ; sh:targetClass <${ACME_ONTO}Squad> ;
+  sh:property [ sh:path <${ACME_ONTO}budget> ; sh:maxCount 1 ; sh:minInclusive 0 ; sh:message "A budget is one amount, never below zero."@en ] .
+`,
+    'ledger/metamodel.ttl': `${HEAD}<https://ledger.example/metamodel> a owl:Ontology .
+<${LEDGER}> a arch:Metamodel ; skos:prefLabel "Ledger"@en ;
+  arch:modelConcepts <https://ledger.example/onto#> ; arch:formalRules <https://ledger.example/shapes#> .
+`,
+    'ledger/onto.ttl': `${HEAD}<https://ledger.example/onto> a owl:Ontology .
+<https://ledger.example/onto#Account> a owl:Class ; rdfs:subClassOf arch:Element ; rdfs:label "Account"@en .
+`,
+    'ledger/shapes.ttl': `${HEAD}<https://ledger.example/shapes> a owl:Ontology .
+<https://ledger.example/shapes#Described> a sh:NodeShape ; sh:targetClass arch:Model ;
+  sh:property [ sh:path <http://purl.org/dc/terms/description> ; sh:minCount 1 ; sh:message "Every ledger model is described."@en ] .
+`,
+  };
+  /** The Acme model as la-gram writes it, Payments's budget as it is in each. */
+  const acme: Record<'base' | 'ours' | 'theirs' | 'negative' | 'elsewhere', string> = { base: '', ours: '', theirs: '', negative: '', elsewhere: '' };
+  let at = '';
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const put = (path: string, text: string) => {
+    mkdirSync(join(at, path, '..'), { recursive: true });
+    writeFileSync(join(at, path), text);
+  };
+  const commitHere = (message: string) => {
+    git('add', '-A');
+    git('commit', '-q', '-m', message);
+  };
+
+  beforeAll(async () => {
+    // The models are written as la-gram writes them with the documents uploaded.
+    const on = async (metamodel: string) => {
+      const uploadStore = new MemoryUploadStore();
+      await uploadStore.put(newStoredUpload(Object.entries(documents).map(([path, text]) => ({ path: `metamodels/${path}`, text }))));
+      return createApp({ assetMode: 'offline', validationDelayMs: 1e9, validation: 'inline', uploadStore, metamodels: [metamodel] });
+    };
+    const app = await on(ACME);
+    const { modelIri } = app.newModel('Delivery');
+    const { elementManager, store } = app.components;
+    const squad = DataFactory.namedNode(elementManager.createElement(ACME_ONTO + 'Squad', modelIri, { label: 'Payments' }).value);
+    const budget = DataFactory.namedNode(ACME_ONTO + 'budget');
+    const withBudget = (amount: number) => {
+      store.removeQuads(store.getQuads(squad as never, budget as never, null));
+      store.addQuads([DataFactory.quad(squad, budget, DataFactory.literal(String(amount), DataFactory.namedNode(XSD_INTEGER))) as never]);
+      return app.saveModel('turtle').text;
+    };
+    acme.base = withBudget(120000);
+    acme.ours = withBudget(150000);
+    acme.theirs = withBudget(90000);
+    acme.negative = withBudget(-5);
+    withBudget(120000);
+    store.addQuads([DataFactory.quad(DataFactory.namedNode(modelIri), DataFactory.namedNode(IRI.modelConformsToMetamodel), DataFactory.namedNode(ELSEWHERE)) as never]);
+    acme.elsewhere = app.saveModel('turtle').text;
+    const ledger = await on(LEDGER);
+    ledger.newModel('Accounts');
+
+    at = mkdtempSync(join(tmpdir(), 'la-gram-git-metamodels-'));
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.org');
+    git('config', 'user.name', 'Test');
+    git('config', 'commit.gpgsign', 'false');
+    for (const [path, text] of Object.entries(documents)) put(`metamodels/${path}`, text);
+    put('models/delivery.ttl', acme.base);
+    put('models/accounts.ttl', ledger.saveModel('turtle').text);
+    commitHere('Delivery and accounts');
+  }, 120_000);
+
+  afterAll(() => {
+    if (at) rmSync(at, { recursive: true, force: true });
+  });
+
+  it('check: each model validated with the metamodels it declares, from the folder, and no other there', async () => {
+    expect(acme.base).toContain(`@prefix acme: <${ACME_ONTO}>`);
+    const delivery = await runIn(at, 'check', 'models/delivery.ttl', '--metamodels', 'metamodels');
+    expect(delivery.code).toBe(0);
+    expect(delivery.out).toContain('✓ models/delivery.ttl');
+    expect(delivery.out).toContain(`  · validated with ${ACME} from metamodels`);
+    expect(delivery.out).not.toContain('Every ledger model is described.');
+    const accounts = await runIn(at, 'check', 'models/accounts.ttl', '--metamodels=metamodels');
+    expect(accounts.code).toBe(1);
+    expect(accounts.out).toContain('Every ledger model is described.');
+    expect(accounts.out).toContain(`  · validated with ${LEDGER} from metamodels`);
+  }, 60_000);
+
+  it('check without the folder: the file fails, the metamodel it lacks named as the likely reason', async () => {
+    const { code, out } = await runIn(at, 'check', 'models/delivery.ttl');
+    expect(code).toBe(1);
+    expect(out).toMatch(/^ {4}not as la-gram writes it \(from line \d+\), likely because /m);
+    expect(out).toContain(
+      `, likely because la-gram-git does not have ${ACME}: give its documents with --metamodels <folder>; \`la-gram-git fix models/delivery.ttl\` writes its names in full`,
+    );
+    expect(out).toContain(`  · validated without ${ACME}: la-gram-git does not have it`);
+  }, 60_000);
+
+  it('a declared metamodel in neither the folder nor the bundle: validated without it, and said, as before', async () => {
+    put('models/delivery.ttl', acme.elsewhere);
+    try {
+      const { code, out } = await runIn(at, 'check', 'models/delivery.ttl', '--metamodels', 'metamodels');
+      expect(code).toBe(0);
+      expect(out).toContain(`  · validated with ${ACME} from metamodels\n  · validated without ${ELSEWHERE}: la-gram-git does not have it`);
+    } finally {
+      put('models/delivery.ttl', acme.base);
+    }
+  }, 60_000);
+
+  it('a rule of the folder’s shapes broken: fails, in the shape’s words', async () => {
+    put('models/delivery.ttl', acme.negative);
+    try {
+      const { code, out } = await runIn(at, 'check', 'models/delivery.ttl', '--metamodels', 'metamodels');
+      expect(code).toBe(1);
+      expect(out).toContain(
+        '    Payments (Delivery team) · Annual budget: A budget is one amount, never below zero. (https://acme.example/ea/shapes#SquadShape)',
+      );
+    } finally {
+      put('models/delivery.ttl', acme.base);
+    }
+  }, 60_000);
+
+  it('fix: with the folder, the file is left as it is; without it, its names are written in full, and that is said', async () => {
+    expect((await runIn(at, 'fix', 'models/delivery.ttl', '--metamodels', 'metamodels')).out).toBe('Every model file is as la-gram writes it.');
+    const without = await runIn(at, 'fix', 'models/delivery.ttl');
+    expect(without.out).toContain('Rewrote models/delivery.ttl');
+    expect(without.err).toBe(`models/delivery.ttl: written without ${ACME}: la-gram-git does not have it`);
+    const inFull = readFileSync(join(at, 'models/delivery.ttl'), 'utf8');
+    expect(inFull).not.toContain('@prefix acme:');
+    expect(inFull).toContain(`<${ACME_ONTO}Squad>`);
+    // The folder given again, the prefixes are written again.
+    expect((await runIn(at, 'fix', '--metamodels', 'metamodels')).out).toContain('Rewrote models/delivery.ttl');
+    expect(readFileSync(join(at, 'models/delivery.ttl'), 'utf8')).toBe(acme.base);
+  }, 60_000);
+
+  it('merge: with the folder, its rules hold — a budget changed on both sides conflicts; without, both kept, and that is said', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'la-gram-git-merge-'));
+    const file = (name: string, body: string) => (writeFileSync(join(dir, name), body), join(dir, name));
+    try {
+      // As Git runs the driver `init merge-driver --metamodels` defines: the option before the four files.
+      const given = await runIn(at, 'merge', '--metamodels', 'metamodels', file('base', acme.base), file('ours', acme.ours), file('theirs', acme.theirs), 'models/delivery.ttl');
+      expect(given.code).toBe(1);
+      expect(given.err).toContain('  Payments (Delivery team) · Annual budget — changed differently on each side: ours “150000”, theirs “90000”');
+      expect(given.err).not.toContain('written without');
+      expect(readFileSync(join(dir, 'ours'), 'utf8')).toBe(acme.base);
+
+      const without = await runIn(at, 'merge', file('base', acme.base), file('ours', acme.ours), file('theirs', acme.theirs), 'models/delivery.ttl');
+      expect(without.code).toBe(0);
+      expect(without.err).toBe(
+        `la-gram-git: models/delivery.ttl: written without ${ACME}: la-gram-git does not have it, so its rules for single values and counts were not applied.`,
+      );
+      const merged = readFileSync(join(dir, 'ours'), 'utf8');
+      expect(merged).toContain('150000');
+      expect(merged).toContain('90000');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it('diff: the changes in the words of the folder’s metamodels', async () => {
+    git('checkout', '-q', '-b', 'budget');
+    put('models/delivery.ttl', acme.ours);
+    commitHere('A bigger budget');
+    const { code, out } = await runIn(at, 'diff', 'main', '--metamodels', 'metamodels');
+    git('checkout', '-q', 'main');
+    expect(code).toBe(0);
+    // One budget, changed — not one added and one removed, as without the folder's rule of one value.
+    expect(out).toContain('- ✏️ **Payments** _Delivery team_\n  - Annual budget: 120000 → 150000\n');
+  }, 60_000);
+
+  it('a path that is no folder, or a document in it that does not parse: refused by its path, before anything is read or written', async () => {
+    const file = await runIn(at, 'check', '--metamodels', 'models/delivery.ttl');
+    expect([file.code, file.out, file.err]).toEqual([
+      2,
+      '',
+      'la-gram-git: --metamodels takes a folder: models/delivery.ttl is not one.\n`la-gram-git --help` lists the commands.',
+    ]);
+    put('metamodels/acme/broken.ttl', '<https://acme.example/ea/x> a ');
+    try {
+      for (const command of [['check'], ['fix'], ['diff', 'main'], ['merge', 'b', 'o', 't', 'models/delivery.ttl'], ['init', 'merge-driver']]) {
+        const broken = await runIn(at, ...command, '--metamodels', 'metamodels');
+        expect([broken.code, broken.out]).toEqual([2, '']);
+        expect(broken.err).toMatch(/^la-gram-git: --metamodels: metamodels\/acme\/broken\.ttl does not parse: /);
+      }
+      expect(existsSync(join(at, '.gitattributes'))).toBe(false);
+    } finally {
+      rmSync(join(at, 'metamodels/acme/broken.ttl'));
+    }
+  }, 60_000);
+
+  it('init: the folder, from the repository’s top, in the CI file’s check and diff lines and in the merge driver', async () => {
+    const models = join(at, 'models');
+    expect((await runIn(models, 'init', 'github', '--metamodels', '../metamodels')).out).toContain('Wrote .github/workflows/la-gram-git.yml');
+    const workflow = readFileSync(join(at, '.github/workflows/la-gram-git.yml'), 'utf8');
+    expect(workflow).toContain('la-gram-git@0 check --base "origin/${{ github.base_ref }}" --metamodels metamodels\n');
+    expect(workflow).toContain('la-gram-git@0 diff "origin/${{ github.base_ref }}" --comment --metamodels metamodels\n');
+    expect((await runIn(at, 'init', 'github', '--metamodels', 'metamodels')).out).toBe(
+      '.github/workflows/la-gram-git.yml is there already: left as it is. Add --metamodels metamodels to its check and diff lines.',
+    );
+
+    expect((await runIn(at, 'init', 'gitlab', '--metamodels', 'metamodels')).out).toContain('Wrote .gitlab-ci.yml');
+    expect(readFileSync(join(at, '.gitlab-ci.yml'), 'utf8').match(/la-gram-git@0 (check|diff) .* --metamodels metamodels$/gm)).toHaveLength(2);
+
+    const driver = await runIn(models, 'init', 'merge-driver', '--metamodels', '../metamodels');
+    expect(driver.out).toContain(
+      "Defined the la-gram-git merge driver in this clone's Git configuration, with the metamodels in metamodels; each clone runs `la-gram-git init merge-driver --metamodels metamodels` once",
+    );
+    expect(git('config', 'merge.la-gram-git.driver').trim()).toBe('la-gram-git merge --metamodels metamodels %O %A %B %P');
+  }, 60_000);
+
+  it('init: a folder outside the repository, or one whose path a command line could read otherwise, is refused', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'la-gram-git-outside-'));
+    mkdirSync(join(at, 'meta models'));
+    try {
+      const away = await runIn(at, 'init', 'merge-driver', '--metamodels', outside);
+      expect([away.code, away.out]).toEqual([2, '']);
+      expect(away.err).toBe(`la-gram-git: --metamodels: ${outside} is outside the repository; a merge driver and a CI job find the folder from the repository's top.`);
+      const spaced = await runIn(at, 'init', 'merge-driver', '--metamodels', 'meta models');
+      expect([spaced.code, spaced.out]).toEqual([2, '']);
+      expect(spaced.err).toContain('so its path has letters, digits, ".", "_", "-" and "/" only, not "meta models".');
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+      rmSync(join(at, 'meta models'), { recursive: true, force: true });
+    }
+  }, 60_000);
 });

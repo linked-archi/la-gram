@@ -3,7 +3,13 @@ import { Parser } from 'n3';
 import type { Quad } from '@rdfjs/types';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { IRI, nn, triple, tripleTerm } from '@linked.archi/kernel/model-manager/vocabulary.js';
-import { customPropertyIri } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import {
+  addCustomProperty,
+  addCustomPropertyValues,
+  customPropertiesOf,
+  customPropertyIri,
+  customPropertyValueIri,
+} from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { COPY_SUFFIX, elementCopyQuads } from '../element-duplicate.js';
 
 const M = 'https://example.org/m/';
@@ -134,6 +140,52 @@ describe('a duplicate of an element (Req 10.27)', () => {
     expect(pairs).toHaveLength(2);
     expect(pairs).toContain(customPropertyIri(COPY, 'Owner', 'Shop team'));
     expect(pairs.find((p) => p !== customPropertyIri(COPY, 'Owner', 'Shop team'))).toMatch(new RegExp(`^${COPY}/property/[0-9a-f-]{36}$`));
+  });
+
+  it('names a copy’s pair by the value the original’s is named by, in its language, and an amount’s part under the copy’s pair', async () => {
+    const store = await OxigraphRdfStore.create();
+    store.addQuads(new Parser().parse(`<${WEB}> a <urn:t#AppComponent> ; <${IRI.prefLabel}> "Web shop"@en .`) as unknown as Quad[]);
+    // As an import writes them (the kernel's KD-39, KD-42, KD-43): a text in two languages, named by the file's last;
+    // three texts; an amount in a currency.
+    const segment = addCustomProperty(store, WEB, 'Segment', 'Toerist', 'pd-segment', 'nl');
+    addCustomPropertyValues(store, segment, [{ value: 'Tourist', language: 'en' }]);
+    const tags = addCustomProperty(store, WEB, 'Tags', 'electric', 'pd-tags');
+    addCustomPropertyValues(store, tags, [{ value: 'city' }, { value: 'cargo' }]);
+    addCustomProperty(store, WEB, 'Price', '450.50', 'pd-price', undefined, 'EUR');
+
+    const quads = elementCopyQuads(store, WEB, COPY);
+    const copied = {
+      segment: customPropertyIri(COPY, 'Segment', 'Toerist', 'pd-segment', undefined, 'nl'),
+      tags: customPropertyIri(COPY, 'Tags', 'electric', 'pd-tags'),
+      price: customPropertyIri(COPY, 'Price', '450.50', 'pd-price'),
+    };
+    const pairs = quads.filter((q) => q.subject.value === COPY && q.predicate.value === 'https://schema.org/additionalProperty').map((q) => q.object.value);
+    expect(pairs.sort()).toEqual(Object.values(copied).sort());
+    expect(said(quads, copied.segment)).toEqual(
+      [
+        `${IRI.rdfType} <https://schema.org/PropertyValue>`,
+        'https://schema.org/name "Segment"',
+        'https://schema.org/propertyID "pd-segment"',
+        'https://schema.org/value "Toerist"@nl',
+        'https://schema.org/value "Tourist"@en',
+      ].sort(),
+    );
+    // The amount's part is the copy's pair's own, named by what it says.
+    const amount = customPropertyValueIri(copied.price, '450.50', 'EUR');
+    expect(said(quads, copied.price)).toContain(`https://schema.org/value <${amount}>`);
+    expect(said(quads, amount)).toEqual(
+      [`${IRI.rdfType} <https://schema.org/MonetaryAmount>`, 'https://schema.org/currency "EUR"', 'https://schema.org/value "450.50"'].sort(),
+    );
+    // Nothing of the copy is the original's or under it, and the copy reads as the original does.
+    expect(quads.some((q) => q.subject.value.startsWith(WEB) || q.object.value.startsWith(`${WEB}/`))).toBe(false);
+    store.addQuads(quads);
+    const read = (owner: string) => customPropertiesOf(store, owner).map((p) => [p.name, p.propertyId, p.values]);
+    expect(read(COPY)).toEqual(read(WEB));
+    expect(read(COPY)).toEqual([
+      ['Price', 'pd-price', [{ value: '450.50', currency: 'EUR' }]],
+      ['Segment', 'pd-segment', [{ value: 'Tourist', language: 'en' }, { value: 'Toerist', language: 'nl' }]],
+      ['Tags', 'pd-tags', [{ value: 'cargo' }, { value: 'city' }, { value: 'electric' }]],
+    ]);
   });
 
   it('names a copy by its rdfs:label when it has no skos:prefLabel', async () => {

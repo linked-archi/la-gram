@@ -1,0 +1,334 @@
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am: <https://meta.linked.archi/archimate3/onto#> .
+@prefix amvp: <https://meta.linked.archi/archimate3/viewpoints#> .
+@prefix arch-vis: <https://meta.linked.archi/core-vis#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix schema: <https://schema.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/la/model/views-2-1/graph/model> {<https://example.org/la/model/views-2-1/model> a arch:Model;
+vann:preferredNamespaceUri "https://example.org/la/model/views-2-1/";
+vann:preferredNamespacePrefix "m";
+arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2>;
+skos:prefLabel "Bicycle rental"@en;
+skos:notation "views-2-1";
+dcterms:identifier "id-rental" .
+<https://example.org/la/model/views-2-1/folder/business> a arch:Folder;
+schema:name "Business"@en;
+skos:notation "business";
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model>;
+schema:itemListElement <https://example.org/la/model/views-2-1/folder/business/item/c0d482a78b8d75028f7a> .
+<https://example.org/la/model/views-2-1/folder/business/item/c0d482a78b8d75028f7a> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/views-2-1/element/id-desk> .
+<https://example.org/la/model/views-2-1/folder/business> schema:itemListElement <https://example.org/la/model/views-2-1/folder/business/item/70b0c9310e9b25b3d39a> .
+<https://example.org/la/model/views-2-1/folder/business/item/70b0c9310e9b25b3d39a> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/views-2-1/element/id-mechanic> .
+<https://example.org/la/model/views-2-1/folder/views> a arch:Folder;
+schema:name "Views"@en;
+skos:notation "views";
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model>;
+schema:itemListElement <https://example.org/la/model/views-2-1/folder/views/item/bcd01dd41202024ffb8f> .
+<https://example.org/la/model/views-2-1/folder/views/item/bcd01dd41202024ffb8f> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/folder/views> schema:itemListElement <https://example.org/la/model/views-2-1/folder/views/item/baafe494a75d7a2cb11c> .
+<https://example.org/la/model/views-2-1/folder/views/item/baafe494a75d7a2cb11c> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/views-2-1/view/id-v-empty> .
+<https://example.org/la/model/views-2-1/element/id-desk> dcterms:isPartOf <https://example.org/la/model/views-2-1/folder/business> .
+<https://example.org/la/model/views-2-1/element/id-mechanic> dcterms:isPartOf <https://example.org/la/model/views-2-1/folder/business> .
+<https://example.org/la/model/views-2-1/view/id-v-shop> dcterms:isPartOf <https://example.org/la/model/views-2-1/folder/views> .
+<https://example.org/la/model/views-2-1/view/id-v-empty> dcterms:isPartOf <https://example.org/la/model/views-2-1/folder/views> .
+}
+
+<https://example.org/la/model/views-2-1/graph/provenance> {<https://example.org/la/model/views-2-1/model> dcterms:replaces <https://example.org/la/model/views-2-1> .
+<https://example.org/la/model/views-2-1> owl:sameAs <https://example.org/la/model/views-2-1/model>;
+dcterms:isReplacedBy <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/provenance/run/c6d8fb67> a prov:Activity;
+prov:startedAtTime "2026-12-16T00:59:17.108265+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/234f0436> .
+<https://example.org/la/model/views-2-1/model> prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/234f0436> a prov:SoftwareAgent,schema:SoftwareApplication;
+schema:name "archimate2linkedarchi";
+schema:softwareVersion "1.5.0-SNAPSHOT" .
+<https://example.org/la/provenance/source/archimate-2-1-views-xml> a prov:Entity;
+schema:name "archimate-2-1-views.xml" .
+<https://example.org/la/provenance/run/c6d8fb67> prov:used <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
+<https://example.org/la/model/views-2-1/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
+<https://example.org/la/model/views-2-1/graph/semantic> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
+prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
+<https://example.org/la/model/views-2-1/graph/views> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
+prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
+<https://example.org/la/model/views-2-1/graph/model> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
+prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime .
+}
+
+<https://example.org/la/model/views-2-1/graph/semantic> {<https://example.org/la/model/views-2-1/element/id-desk> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:BusinessActor;
+dcterms:identifier "id-desk";
+skos:prefLabel "Front desk"@en,"Balie"@nl;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-mechanic> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:BusinessRole;
+dcterms:identifier "id-mechanic";
+skos:prefLabel "Mechanic"@en;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-planner> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:ApplicationComponent;
+dcterms:identifier "id-planner";
+skos:prefLabel "Rental planner"@en;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-booking> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:ApplicationService;
+dcterms:identifier "id-booking";
+skos:prefLabel "Booking"@en;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-hosting> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:TechnologyService;
+dcterms:identifier "id-hosting";
+skos:prefLabel "Hosting"@en;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/relationship/id-r-helps> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:Association;
+dcterms:identifier "id-r-helps";
+arch:source <https://example.org/la/model/views-2-1/element/id-desk>;
+arch:target <https://example.org/la/model/views-2-1/element/id-mechanic>;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-desk> am:associatedWith <https://example.org/la/model/views-2-1/element/id-mechanic> .
+}
+@version "1.2" .
+
+<https://example.org/la/model/views-2-1/graph/semantic> {<https://example.org/la/model/views-2-1/relationship/id-r-helps> rdf:reifies <<( <https://example.org/la/model/views-2-1/element/id-desk> am:associatedWith <https://example.org/la/model/views-2-1/element/id-mechanic> )>> .
+<https://example.org/la/model/views-2-1/element/id-desk> am:qualifiedAssociation <https://example.org/la/model/views-2-1/relationship/id-r-helps> .
+<https://example.org/la/model/views-2-1/relationship/id-r-books> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:Serving;
+dcterms:identifier "id-r-books";
+arch:source <https://example.org/la/model/views-2-1/element/id-booking>;
+arch:target <https://example.org/la/model/views-2-1/element/id-desk>;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-booking> am:serves <https://example.org/la/model/views-2-1/element/id-desk> .
+<https://example.org/la/model/views-2-1/relationship/id-r-books> rdf:reifies <<( <https://example.org/la/model/views-2-1/element/id-booking> am:serves <https://example.org/la/model/views-2-1/element/id-desk> )>> .
+<https://example.org/la/model/views-2-1/element/id-booking> am:qualifiedServing <https://example.org/la/model/views-2-1/relationship/id-r-books> .
+<https://example.org/la/model/views-2-1/relationship/id-r-realises> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:Realization;
+dcterms:identifier "id-r-realises";
+arch:source <https://example.org/la/model/views-2-1/element/id-planner>;
+arch:target <https://example.org/la/model/views-2-1/element/id-booking>;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-planner> am:realizes <https://example.org/la/model/views-2-1/element/id-booking> .
+<https://example.org/la/model/views-2-1/relationship/id-r-realises> rdf:reifies <<( <https://example.org/la/model/views-2-1/element/id-planner> am:realizes <https://example.org/la/model/views-2-1/element/id-booking> )>> .
+<https://example.org/la/model/views-2-1/element/id-planner> am:qualifiedRealization <https://example.org/la/model/views-2-1/relationship/id-r-realises> .
+<https://example.org/la/model/views-2-1/relationship/id-r-hosts> a arch:QualifiedRelationship,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+a am:Serving;
+dcterms:identifier "id-r-hosts";
+arch:source <https://example.org/la/model/views-2-1/element/id-hosting>;
+arch:target <https://example.org/la/model/views-2-1/element/id-planner>;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-hosting> am:serves <https://example.org/la/model/views-2-1/element/id-planner> .
+<https://example.org/la/model/views-2-1/relationship/id-r-hosts> rdf:reifies <<( <https://example.org/la/model/views-2-1/element/id-hosting> am:serves <https://example.org/la/model/views-2-1/element/id-planner> )>> .
+<https://example.org/la/model/views-2-1/element/id-hosting> am:qualifiedServing <https://example.org/la/model/views-2-1/relationship/id-r-hosts> .
+<https://example.org/la/model/views-2-1/view/id-v-shop> a arch:View,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+dcterms:identifier "id-v-shop";
+a arch:Diagram;
+arch:viewConformsToViewpoint amvp:LayeredViewpoint;
+skos:prefLabel "The shop"@en,"De winkel"@nl;
+skos:definition "Who uses what."@en;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+<https://example.org/la/model/views-2-1/element/id-desk> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/element/id-mechanic> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/element/id-booking> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/element/id-planner> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/element/id-hosting> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/relationship/id-r-helps> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/relationship/id-r-books> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/relationship/id-r-realises> arch:inView <https://example.org/la/model/views-2-1/view/id-v-shop> .
+<https://example.org/la/model/views-2-1/view/id-v-empty> a arch:View,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/views-2-1/model>;
+dcterms:identifier "id-v-empty";
+a arch:Diagram .
+<https://example.org/la/model/views-2-1/viewpoint/IntroductoryViewpoint> a arch:Viewpoint;
+skos:prefLabel "Introductory"@en .
+<https://example.org/la/model/views-2-1/view/id-v-empty> arch:viewConformsToViewpoint <https://example.org/la/model/views-2-1/viewpoint/IntroductoryViewpoint>;
+skos:prefLabel "Nothing yet"@en;
+dcterms:isPartOf <https://example.org/la/model/views-2-1/model> .
+}
+
+<https://example.org/la/model/views-2-1/graph/views> {<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-front> a arch-vis:ContainerNode;
+dcterms:identifier "id-n-front";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+skos:prefLabel "Front office"@en;
+arch-vis:bounds-x "20.0"^^xsd:double;
+arch-vis:bounds-y "20.0"^^xsd:double;
+arch-vis:bounds-w "400.0"^^xsd:double;
+arch-vis:bounds-h "140.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-desk> a arch-vis:ArchNode;
+dcterms:identifier "id-n-desk";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archElement <https://example.org/la/model/views-2-1/element/id-desk>;
+arch-vis:bounds-x "40.0"^^xsd:double;
+arch-vis:bounds-y "60.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "55.0"^^xsd:double;
+arch-vis:style <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-desk-style> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-desk-style> a arch-vis:Style;
+arch-vis:fillColor "#ffffb5";
+arch-vis:lineColor "#5c5c5c" .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-mechanic> a arch-vis:ArchNode;
+dcterms:identifier "id-n-mechanic";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archElement <https://example.org/la/model/views-2-1/element/id-mechanic>;
+arch-vis:bounds-x "280.0"^^xsd:double;
+arch-vis:bounds-y "60.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "55.0"^^xsd:double;
+arch-vis:style <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-mechanic-style> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-mechanic-style> a arch-vis:Style;
+arch-vis:fillColor "#b5ffff" .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-systems> a arch-vis:ContainerNode;
+dcterms:identifier "id-n-systems";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+skos:prefLabel "Systems"@en;
+arch-vis:bounds-x "20.0"^^xsd:double;
+arch-vis:bounds-y "200.0"^^xsd:double;
+arch-vis:bounds-w "400.0"^^xsd:double;
+arch-vis:bounds-h "260.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-booking> a arch-vis:ArchNode;
+dcterms:identifier "id-n-booking";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archElement <https://example.org/la/model/views-2-1/element/id-booking>;
+arch-vis:bounds-x "40.0"^^xsd:double;
+arch-vis:bounds-y "240.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "55.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-planner> a arch-vis:ArchNode;
+dcterms:identifier "id-n-planner";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archElement <https://example.org/la/model/views-2-1/element/id-planner>;
+arch-vis:bounds-x "40.0"^^xsd:double;
+arch-vis:bounds-y "360.0"^^xsd:double;
+arch-vis:bounds-w "360.0"^^xsd:double;
+arch-vis:bounds-h "80.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-hosting> a arch-vis:ArchNode;
+dcterms:identifier "id-n-hosting";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archElement <https://example.org/la/model/views-2-1/element/id-hosting>;
+arch-vis:bounds-x "260.0"^^xsd:double;
+arch-vis:bounds-y "380.0"^^xsd:double;
+arch-vis:bounds-w "120.0"^^xsd:double;
+arch-vis:bounds-h "40.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-note> a arch-vis:LabelNode;
+dcterms:identifier "id-n-note";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+skos:prefLabel "Only in season"@en;
+arch-vis:bounds-x "480.0"^^xsd:double;
+arch-vis:bounds-y "60.0"^^xsd:double;
+arch-vis:bounds-w "160.0"^^xsd:double;
+arch-vis:bounds-h "60.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-desk> arch-vis:inNode <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-front> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-mechanic> arch-vis:inNode <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-front> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-booking> arch-vis:inNode <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-systems> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-planner> arch-vis:inNode <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-systems> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-hosting> arch-vis:inNode <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-planner> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps> a arch-vis:Link;
+dcterms:identifier "id-c-helps";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archRelationship <https://example.org/la/model/views-2-1/relationship/id-r-helps>;
+arch-vis:source <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-desk>;
+arch-vis:target <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-mechanic> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-point-0> a arch-vis:Point;
+arch-vis:point-x "160.0"^^xsd:double;
+arch-vis:point-y "87.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-point-1> a arch-vis:Point;
+arch-vis:point-x "280.0"^^xsd:double;
+arch-vis:point-y "87.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-points-1> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-point-1>;
+rdf:rest rdf:nil .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-points-0> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-point-0>;
+rdf:rest <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-points-1> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps> arch-vis:points <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-helps-points-0> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books> a arch-vis:Link;
+dcterms:identifier "id-c-books";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archRelationship <https://example.org/la/model/views-2-1/relationship/id-r-books>;
+arch-vis:source <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-booking>;
+arch-vis:target <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-desk>;
+arch-vis:style <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-style> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-style> a arch-vis:Style;
+arch-vis:lineColor "#0000ff";
+arch-vis:lineWidth "2"^^xsd:integer .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-point-0> a arch-vis:Point;
+arch-vis:point-x "60.0"^^xsd:double;
+arch-vis:point-y "240.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-point-1> a arch-vis:Point;
+arch-vis:point-x "60.0"^^xsd:double;
+arch-vis:point-y "180.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-point-2> a arch-vis:Point;
+arch-vis:point-x "60.0"^^xsd:double;
+arch-vis:point-y "115.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-points-2> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-point-2>;
+rdf:rest rdf:nil .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-points-1> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-point-1>;
+rdf:rest <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-points-2> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-points-0> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-point-0>;
+rdf:rest <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-points-1> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books> arch-vis:points <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-books-points-0> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises> a arch-vis:Link;
+dcterms:identifier "id-c-realises";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:archRelationship <https://example.org/la/model/views-2-1/relationship/id-r-realises>;
+arch-vis:source <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-planner>;
+arch-vis:target <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-booking> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-point-0> a arch-vis:Point;
+arch-vis:point-x "100.0"^^xsd:double;
+arch-vis:point-y "360.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-point-1> a arch-vis:Point;
+arch-vis:point-x "100.0"^^xsd:double;
+arch-vis:point-y "295.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-points-1> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-point-1>;
+rdf:rest rdf:nil .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-points-0> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-point-0>;
+rdf:rest <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-points-1> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises> arch-vis:points <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-realises-points-0> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note> a arch-vis:Link;
+dcterms:identifier "id-c-note";
+arch-vis:view <https://example.org/la/model/views-2-1/view/id-v-shop>;
+arch-vis:source <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-note>;
+arch-vis:target <https://example.org/la/model/views-2-1/view/id-v-shop#node-id-n-mechanic>;
+skos:prefLabel "in summer"@en .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-point-0> a arch-vis:Point;
+arch-vis:point-x "480.0"^^xsd:double;
+arch-vis:point-y "87.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-point-1> a arch-vis:Point;
+arch-vis:point-x "400.0"^^xsd:double;
+arch-vis:point-y "87.0"^^xsd:double .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-points-1> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-point-1>;
+rdf:rest rdf:nil .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-points-0> rdf:first <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-point-0>;
+rdf:rest <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-points-1> .
+<https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note> arch-vis:points <https://example.org/la/model/views-2-1/view/id-v-shop#link-id-c-note-points-0> .
+}

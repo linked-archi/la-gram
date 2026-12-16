@@ -7,7 +7,9 @@
  * scripted; nothing else is stubbed.
  */
 
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, onTestFinished, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DEFAULT_OFFERED_METAMODELS } from '../offered-metamodels.js';
 import { DataFactory } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
@@ -18,9 +20,11 @@ import type { NamedPicker } from '../ui/panels/named-picker.js';
 import { labelOf, modelQuads, readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { namedStyleOf, styleSetsOf, type StyleSetEdit } from '@linked.archi/kernel/model-manager/style-sets.js';
 import { savedLookOf } from '@linked.archi/kernel/model-manager/concept-styles.js';
+import { addCustomProperty, addCustomPropertyValues, customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
+import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
 
@@ -598,7 +602,27 @@ describe('the workbench', () => {
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     const panel = ui.propertyPanel;
     const root = panel.shadowRoot!;
-    const drawnMode = () => document.querySelector(`[data-element-iri="${actor}"]`)?.getAttribute('data-rendering-mode');
+    const drawn = () => document.querySelector(`[data-element-iri="${actor}"]`);
+    const drawnMode = () => drawn()?.getAttribute('data-rendering-mode');
+    // The glyphs read from the kernel's files, as a browser reads them from the app's: an icon is filled in from its
+    // glyph's text (Req 2.14).
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const glyph = /\/assets\/([\w-]+\/icons\/glyphs\/[\w-]+\.svg)/.exec(String(url))?.[1];
+      if (!glyph) return originalFetch(url, init);
+      return { ok: true, text: async () => readFileSync(join(process.cwd(), 'node_modules/@linked.archi/kernel/assets', glyph), 'utf8') };
+    }) as unknown as typeof fetch;
+    forgetGlyphInsides();
+    // Back as they were for the tests that follow, which read no glyph.
+    onTestFinished(() => {
+      globalThis.fetch = originalFetch;
+      forgetGlyphInsides();
+    });
+    /** What an image of a glyph's insides fills them with: its SVG is in base64, as a saved view's pictures are. */
+    const insidesFill = (image: Element | null | undefined) => {
+      const [, svg] = /^data:image\/svg\+xml;base64,(.*)$/.exec(image?.getAttribute('href') ?? '') ?? [];
+      return svg === undefined ? undefined : /fill:([^;"]+);stroke:none/.exec(Buffer.from(svg, 'base64').toString('utf8'))?.[1];
+    };
 
     ui.diagramCanvas.selectIris([actor]);
     await panel.updateComplete;
@@ -611,10 +635,24 @@ describe('the workbench', () => {
     await panel.updateComplete;
     const choice = (mode: string) => root.querySelector<HTMLButtonElement>(`.figure-choice[data-mode="${mode}"]`)!;
     expect(choice('ShapeWithBadge').getAttribute('aria-checked')).toBe('true');
+    // Its box's fill, which its icon is filled in with: in the Icon preview, under the glyph, once the glyph is read.
+    const boxFill = drawn()!.querySelector('.la-shape-body')!.getAttribute('fill')!;
+    expect(boxFill).toMatch(/^#[0-9a-f]{6}$/i);
+    await vi.waitFor(() => expect(insidesFill(choice('IconCentric').querySelector('.figure-icon-insides'))).toBe(boxFill));
+    expect([...choice('IconCentric').querySelectorAll('image')].map((image) => image.getAttribute('class'))).toEqual(['figure-icon-insides', null]);
+    expect(choice('ShapeWithBadge').querySelector('.figure-icon-insides')).toBeNull();
 
     choice('IconCentric').click();
     expect(views.getNode(view, node)?.appearance).toEqual({ renderingMode: 'IconCentric' });
     expect(drawnMode()).toBe('IconCentric');
+    // And on the canvas: the actor's head in the fill, under the glyph; in its own fill once it has one.
+    expect(insidesFill(drawn()!.querySelector('.la-shape-icon-insides'))).toBe(boxFill);
+    expect([...drawn()!.querySelectorAll('image')].map((image) => image.getAttribute('class'))).toEqual(['la-shape-icon-insides', 'la-shape-icon']);
+    views.setAppearance!(view, node, { fillColor: '#c0ffee' });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    expect(insidesFill(drawn()!.querySelector('.la-shape-icon-insides'))).toBe('#c0ffee');
+    views.setAppearance!(view, node, { fillColor: null });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
     await panel.updateComplete;
     expect(choice('IconCentric').getAttribute('aria-checked')).toBe('true');
     // The notation's figure: its own taken away.
@@ -1739,6 +1777,42 @@ describe('the workbench', () => {
     els.deleteElement(placed);
   });
 
+  it('edits and removes one value of a custom property that has several, the others staying, each a step to undo', async () => {
+    const els = app.components.elementManager;
+    const store = app.components.store;
+    const placed = els.createElement(`${AM4}BusinessActor`, app.session.modelIri!, { label: 'Renter' }).value;
+    app.components.viewManager.addElementToView(app.session.activeViewIri!, placed, { x: 100, y: 360, width: 120, height: 55 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    // As an import writes them (the kernel's KD-42, KD-43): a text in two languages; an amount in a currency beside a text.
+    const segment = addCustomProperty(store, placed, 'Segment', 'Toerist', undefined, 'nl');
+    addCustomPropertyValues(store, segment, [{ value: 'Tourist', language: 'en' }]);
+    const rate = addCustomProperty(store, placed, 'Day rate', '12.50', undefined, undefined, 'EUR');
+    addCustomPropertyValues(store, rate, [{ value: 'on request' }]);
+    const values = () => customPropertiesOf(store, placed).map((p) => [p.name, p.values]);
+    const before = values();
+    expect(before).toEqual([
+      ['Day rate', [{ value: '12.50', currency: 'EUR' }, { value: 'on request' }]],
+      ['Segment', [{ value: 'Tourist', language: 'en' }, { value: 'Toerist', language: 'nl' }]],
+    ]);
+    const send = (name: string, detail: Record<string, unknown>) =>
+      ui.propertyPanel.dispatchEvent(new CustomEvent(name, { detail: { elementIri: placed, predicate: NAMESPACES.schema + 'additionalProperty', ...detail } }));
+
+    // The row edited changes its own value, in its language; the pair keeps its IRI and its other value.
+    send('property-edit', { value: 'Toeristen', pair: segment, pairValue: { value: 'Toerist', language: 'nl' }, previous: 'Toerist' });
+    expect(values()[1]).toEqual(['Segment', [{ value: 'Tourist', language: 'en' }, { value: 'Toeristen', language: 'nl' }]]);
+    // The row removed takes its own value, with the part that held the amount and its currency.
+    send('property-remove', { value: '12.50', pair: rate, pairValue: { value: '12.50', currency: 'EUR' } });
+    expect(values()[0]).toEqual(['Day rate', [{ value: 'on request' }]]);
+    expect(store.getQuads(null, nn(NAMESPACES.schema + 'currency'), null)).toHaveLength(0);
+    // The last value takes the property with it.
+    send('property-remove', { value: 'on request', pair: rate, pairValue: { value: 'on request' } });
+    expect(values().map(([name]) => name)).toEqual(['Segment']);
+
+    for (let step = 0; step < 3; step += 1) await ui.runCommand({ command: 'undo' });
+    expect(values()).toEqual(before);
+    els.deleteElement(placed);
+  });
+
   it('commits versions, compares them and restores one, undoably', async () => {
     const els = app.components.elementManager;
     const store = app.components.store;
@@ -2010,7 +2084,7 @@ describe('the workbench', () => {
       // The Assignment to Cashier, its line undone: drawn later, from here (Req 10.29).
       'rename', 'change-type', 'cut', 'copy', 'duplicate', 'append', 'draw-relationships', 'fit-text', 'fit-text-width', 'fit-text-height',
       'order-front', 'order-forward', 'order-backward', 'order-back',
-      'properties', 'reveal-tree', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
+      'properties', 'reveal-tree', 'history', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
     ]);
     entries['graph']!.action();
     expect([ui.shell.bottomTab, ui.graphPanel.rootIri]).toEqual(['graph', placed]);
@@ -2028,7 +2102,7 @@ describe('the workbench', () => {
     const line = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry.get(drawn)) as Record<string, { action: () => void }>;
     expect(Object.keys(line)).toEqual([
       'rename', 'change-type', 'line-straight', 'line-right-angles', 'line-horizontal-first', 'line-vertical-first',
-      'properties', 'reveal-tree', 'show-source', 'show-target', 'copy-iri', 'delete', 'delete-model',
+      'properties', 'reveal-tree', 'history', 'show-source', 'show-target', 'copy-iri', 'delete', 'delete-model',
     ]);
     // Line shape (Req 22.9): the line, selected as right-clicking selects it, given one bend; then so already.
     ui.diagramCanvas.selectIris([drawn]);
@@ -2042,7 +2116,7 @@ describe('the workbench', () => {
     const onView = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(canvasRoot) as Record<string, { action: () => void }>;
     expect(Object.keys(onView)).toEqual([
       'rename-view', 'set-viewpoint', 'duplicate-view', 'arrange-view', 'arrange-relationships', 'align-to-grid', 'sizes', 'draw-relationships',
-      'select-all', 'zoom-fit', 'properties', 'reveal-tree', 'copy-iri', 'copy-png', 'copy-svg', 'export-svg', 'export-png', 'delete-view',
+      'select-all', 'zoom-fit', 'properties', 'reveal-tree', 'history', 'copy-iri', 'copy-png', 'copy-svg', 'export-svg', 'export-png', 'delete-view',
     ]);
     onView['properties']!.action();
     expect([ui.propertyPanel.selectedIri, ui.propertyPanel.heading?.kind]).toEqual([view, 'View']);
@@ -3365,6 +3439,104 @@ describe('the workbench', () => {
     }
   }, 60_000);
 
+  it('says why a file could not be imported until its × closes it, and keeps the open model (Req 13.36)', async () => {
+    const open = app.session.modelIri;
+    files.push({ name: 'notes.xml', text: '<?xml version="1.0"?><notes/>' });
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(script.dialogs.toast).toHaveBeenLastCalledWith('Not an ArchiMate exchange file (root element <notes>)', 'error', { sticky: true });
+    expect(app.session.modelIri).toBe(open);
+  });
+
+  it('keeps what an import warns of until each × closes it: the types it skipped, what the model does not keep (Req 13.36)', async () => {
+    files.push({
+      name: 'gadgets.xml',
+      text: `<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          <name xml:lang="en">Gadgets</name>
+          <metadata xmlns:x="https://example.org/x#"><x:reviewed>2026-03-01</x:reviewed></metadata>
+          <elements>
+            <element identifier="a" xsi:type="ApplicationComponent"><name xml:lang="en">Web</name></element>
+            <element identifier="g" xsi:type="SomethingProprietary"><name xml:lang="en">Gadget</name></element>
+          </elements>
+        </model>`,
+    });
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(app.session.modelLabel()).toBe('Gadgets');
+    const toast = script.dialogs.toast;
+    expect(toast).toHaveBeenCalledWith('Skipped unknown types: SomethingProprietary', 'warning', { sticky: true });
+    expect(toast).toHaveBeenLastCalledWith(
+      'Not kept: the model’s metadata, which holds none of Dublin Core’s elements (only those are kept).',
+      'warning',
+      { sticky: true },
+    );
+  });
+
+  it('says what an import keeps and an export writes another way apart from what it does not keep, and as no warning (AX-25)', async () => {
+    files.push({
+      name: 'rental.xml',
+      text: `<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          <name xml:lang="en">Bicycle rental</name>
+          <elements>
+            <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">Front desk</name></element>
+            <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Mechanic</name></element>
+            <element identifier="c" xsi:type="BusinessRole"><name xml:lang="en">Cashier</name><label xml:lang="en">Till</label></element>
+          </elements>
+          <organizations>
+            <item><label xml:lang="en">People</label><item identifierRef="a"/></item>
+            <item identifierRef="b"/>
+            <item identifierRef="c"/>
+          </organizations>
+        </model>`,
+    });
+    const said = vi.mocked(script.dialogs.toast).mock.calls.length;
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(app.session.modelLabel()).toBe('Bicycle rental');
+    // The two listed outside any folder are imported, in no folder, as the file has them: that is no part of what is
+    // not kept, which here is the label a named element has beside its name.
+    const toasts = vi.mocked(script.dialogs.toast).mock.calls.slice(said);
+    expect(toasts.map(([text, level, options]) => [text, level, options])).toEqual([
+      ['Imported 3 elements, 0 relationships, 0 views, 1 folders. The file has no view: its 3 elements are laid out on one made for the model, which an export holds.', 'info', { sticky: true }],
+      ['Not kept: 1 label of an element, a relationship or a view beside its name (the name is kept).', 'warning', { sticky: true }],
+      [
+        'Kept, but exported differently: 2 elements, relationships or views listed outside any folder (they are in no folder, and an export lists only what a folder holds).',
+        'info',
+        { sticky: true },
+      ],
+    ]);
+    const ns = app.session.modelIri.replace(/model$/, '');
+    const folderOf = (id: string) => app.components.store.getQuads(nn(`${ns}element/${id}`), nn(NAMESPACES.dcterms + 'isPartOf'), null).map((q) => q.object.value);
+    expect([folderOf('a'), folderOf('b'), folderOf('c')]).toEqual([[`${ns}folder/people`], [], []]);
+  });
+
+  it('keeps a folder of the file that has no name, shown in the tree as Untitled, the second beside it as Untitled 2 (AX-37)', async () => {
+    files.push({
+      name: 'rental.xml',
+      text: `<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          <name xml:lang="en">Bicycle rental</name>
+          <elements>
+            <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">Front desk</name></element>
+            <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Mechanic</name></element>
+          </elements>
+          <organizations>
+            <item><label xml:lang="en"></label><item identifierRef="a"/></item>
+            <item><label xml:lang="en"></label><item identifierRef="b"/></item>
+          </organizations>
+        </model>`,
+    });
+    const said = vi.mocked(script.dialogs.toast).mock.calls.length;
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(app.session.modelLabel()).toBe('Bicycle rental');
+    // Imported, and not among what is not kept.
+    const toasts = vi.mocked(script.dialogs.toast).mock.calls.slice(said).map(([text]) => text);
+    expect(toasts.filter((text) => text.startsWith('Not kept'))).toEqual([]);
+    expect(toasts[0]).toMatch(/, 2 folders/);
+    const shown = () =>
+      [...ui.modelExplorer.shadowRoot!.querySelectorAll<HTMLElement>('.row.folder[data-iri]')].map((r) => r.querySelector('.label')?.textContent);
+    await vi.waitFor(() => expect(shown()).toEqual(['Untitled', 'Untitled 2']));
+  });
+
   it('imports an ArchiMate exchange file as an ArchiMate 3.2 model with its diagram', async () => {
     files.push({
       name: 'shop.xml',
@@ -3379,13 +3551,25 @@ describe('the workbench', () => {
           <views><diagrams><view identifier="v" xsi:type="Diagram" viewpoint="Application Cooperation"><name xml:lang="en">Main</name>
             <node identifier="na" elementRef="a" xsi:type="Element" x="10" y="10" w="120" h="55"/>
             <node identifier="nb" elementRef="b" xsi:type="Element" x="300" y="10" w="120" h="55"/>
-            <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="nb" target="na"/>
+            <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="nb" target="na">
+              <sourceAttachment x="360" y="37"/><targetAttachment x="120" y="37"/>
+            </connection>
           </view></diagrams></views>
         </model>`,
     });
     await ui.runCommand({ command: 'import-archimate' });
 
+    // What it says stays until its × closes it (Req 13.36).
+    expect(script.dialogs.toast).toHaveBeenLastCalledWith('Imported 2 elements, 1 relationships, 1 views.', 'info', { sticky: true });
     expect(app.session.modelLabel()).toBe('Imported shop');
+    // The line's ends, which the file gives inside API and inside Web, are where it is aimed: it is drawn from API's
+    // side to Web's, its arrow into Web (Req 13.9). The model keeps them as given, for the export below.
+    const djs = ui.diagramCanvas.getDiagram() as unknown as { get(n: string): any };
+    const [line] = djs.get('elementRegistry').filter((e: any) => e.waypoints);
+    expect(line.waypoints.map((p: { x: number; y: number }) => [Math.round(p.x), Math.round(p.y)])).toEqual([
+      [300, 37],
+      [130, 37],
+    ]);
     // Its viewpoint, by the format's name: ArchiMate 3.2's of that name.
     expect(ui.appToolbar.views.map((v) => v.viewpointIri)).toEqual([
       'https://meta.linked.archi/archimate3/viewpoints#ApplicationCooperationViewpoint',
@@ -3435,7 +3619,25 @@ describe('the workbench', () => {
     expect(back.views.map((v) => [v.id, v.viewpoint, v.nodes.map((n) => n.id), v.connections.map((c) => c.id)])).toEqual([
       ['v', 'Application Cooperation', ['na', 'nb'], ['c']],
     ]);
+    // The line's ends as the file gave them, inside its elements: the canvas drew them from the outlines (AX-22).
+    expect(back.views[0]!.connections.map((c) => [c.sourceAttachment, c.targetAttachment])).toEqual([[{ x: 360, y: 37 }, { x: 120, y: 37 }]]);
     expect(script.dialogs.toast).toHaveBeenCalledWith('Exported 2 elements, 1 relationship and 1 view to Imported-shop.xml.', 'info', undefined);
+  });
+
+  it('keeps what an export left out until its × closes it: a catalog, which the format does not hold (Req 13.36, AX-17)', async () => {
+    const catalog = app.session.createView('Catalog', { label: 'Orders', open: false });
+    try {
+      vi.mocked(script.dialogs.toast).mockClear();
+      await ui.runCommand({ command: 'export-archimate' });
+      expect(script.dialogs.toast).toHaveBeenLastCalledWith(
+        'Exported 2 elements, 1 relationship and 1 view to Imported-shop.xml. Left out: 1 view that is not a diagram.',
+        'warning',
+        { sticky: true },
+      );
+    } finally {
+      app.components.viewManager.deleteView(catalog);
+      app.components.eventBus.emit('views-changed', {});
+    }
   });
 
   it('moves the model into a team namespace from Model settings, keeping the open view', async () => {
@@ -3497,5 +3699,83 @@ describe('the workbench', () => {
     const label = app.components.store.getQuads(nn(web.iri), nn(NAMESPACES.skos + 'prefLabel'))[0].object as { language?: string };
     expect(label.language).toBe('en');
     expect(ui.validationPanel.results.some((r) => r.focusNode.value === web.iri && r.resultPath.value === NAMESPACES.skos + 'prefLabel')).toBe(false);
+  });
+
+  it('Show history, on the canvas and in the tree: the History tab filtered to the concept, its name following a rename; Show all and another model take the filter off (Req 18.33)', async () => {
+    const els = app.components.elementManager;
+    const history = ui.historyPanel;
+    const model = app.session.modelIri!;
+    const view = app.session.activeViewIri!;
+    const type = ui.palettePanel.palette.elementGroups[0]!.elements[0]!.iri;
+    const PREF_LABEL = NAMESPACES.skos + 'prefLabel';
+    const changed = () => app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const commit = async (message: string) => {
+      const before = history.commits.length;
+      history.dispatchEvent(new CustomEvent('history-commit', { detail: { message } }));
+      await vi.waitFor(() => expect(history.commits.length).toBe(before + 1));
+    };
+    const rename = async (iri: string, from: string, to: string) => {
+      ui.propertyPanel.dispatchEvent(new CustomEvent('property-edit', {
+        detail: { elementIri: iri, predicate: PREF_LABEL, value: to, language: 'en', previous: from, previousLanguage: 'en' },
+      }));
+      await vi.waitFor(() => expect(history.working?.some((line) => line.includes(`"${to}"@en`))).toBe(true));
+    };
+    /** The list's rows of this test's checkpoints, as `message — what it did to the concept`. */
+    const rows = async () => {
+      await history.updateComplete;
+      return [...history.shadowRoot!.querySelectorAll('ul.commits li[role="option"]')]
+        .map((li) => `${li.querySelector('.message')!.textContent!.trim()} — ${li.querySelector('.what')?.textContent?.trim()}`)
+        .filter((row) => row.startsWith('History: '));
+    };
+
+    const teller = els.createElement(type, model, { label: 'History teller' }).value;
+    app.components.viewManager.addElementToView(view, teller, { x: 640, y: 520, width: 120, height: 55 });
+    const clerk = els.createElement(type, model, { label: 'History clerk' }).value;
+    changed();
+    ui.shell.showTab('history');
+    await vi.waitFor(() => expect(history.working?.some((line) => line.includes('"History clerk"@en'))).toBe(true));
+    await commit('History: two made');
+    await rename(teller, 'History teller', 'History cashier');
+    await commit('History: one renamed');
+    app.components.viewManager.addElementToView(view, clerk, { x: 800, y: 520, width: 120, height: 55 });
+    changed();
+    await vi.waitFor(() => expect(history.working).not.toBe(history.commits[0]!.triples));
+    await commit('History: the other placed');
+    ui.shell.showTab('properties');
+
+    // On the canvas, the shape's menu: its element's history, named as the tree lists it.
+    const registry = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry');
+    const onShape = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry.get(teller)) as Record<string, { action: () => void }>;
+    onShape['history']!.action();
+    expect([ui.shell.bottomTab, history.concept]).toEqual(['history', { iri: teller, name: 'History cashier' }]);
+    expect(await rows()).toEqual(['History: one renamed — changed', 'History: two made — added']);
+    expect(history.shadowRoot!.querySelector('.concept-name')?.textContent).toBe('History of History cashier');
+
+    // In the tree, the row's menu: the other element — placed since, which is its view's change and not its own.
+    ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'show-history', iri: clerk, kind: 'element' } }));
+    expect(history.concept).toEqual({ iri: clerk, name: 'History clerk' });
+    expect(await rows()).toEqual(['History: two made — added']);
+    // Renamed while the tab shows its history: the line above the list follows.
+    await rename(clerk, 'History clerk', 'History registrar');
+    expect(history.concept).toEqual({ iri: clerk, name: 'History registrar' });
+
+    // On the empty canvas, the view's menu: a view's history has its shapes' changes.
+    const canvasRoot = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { getRootElement(): unknown } }).get('canvas').getRootElement();
+    const onView = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(canvasRoot) as Record<string, { action: () => void }>;
+    onView['history']!.action();
+    expect(history.concept?.iri).toBe(view);
+    expect((await rows())[0]).toBe('History: the other placed — changed');
+
+    // Show all: the whole history again.
+    history.shadowRoot!.querySelector<HTMLButtonElement>('button.show-all')!.click();
+    expect(history.concept).toBeUndefined();
+    await history.updateComplete;
+    expect(history.shadowRoot!.querySelector('.concept')).toBeNull();
+
+    // Another model: the concept is not in it.
+    onShape['history']!.action();
+    expect(history.concept?.iri).toBe(teller);
+    app.components.eventBus.emit('model-loaded', { modelIri: model });
+    expect(history.concept).toBeUndefined();
   });
 });

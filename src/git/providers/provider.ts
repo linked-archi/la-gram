@@ -9,9 +9,10 @@
  */
 import { GitError, networkError, responseError } from '../errors.js';
 import type { RepositoryLink } from '../link.js';
+import type { LineCounts } from '../patch.js';
 import type { GitAccount } from '@linked.archi/kernel/model-manager/provenance.js';
 
-export type { GitAccount };
+export type { GitAccount, LineCounts };
 
 /**
  * Who a commit is written by, where it is someone other than the token's owner: the user's name and address
@@ -127,11 +128,35 @@ export interface MergeRequestChange {
   description: string;
 }
 
+/**
+ * What one commit did to one file, as its host shows it ({@link GitHostProvider.commitPatch}): enough to
+ * work out the file before the commit from the file after it (`patch.ts`), without reading both.
+ */
+export interface FilePatch {
+  /** New in the commit, removed by it, changed — or anything else: renamed, copied, its mode changed. */
+  status: 'added' | 'removed' | 'modified' | 'other';
+  /** The change as unified diff hunks; absent where the host leaves it out: a large or binary change. */
+  patch?: string;
+  /** The lines the patch adds and removes, where the host counts them (GitHub). */
+  counts?: LineCounts;
+  /**
+   * The file's Git blob id after the commit, where the host gives it (GitHub): a text kept under another
+   * commit is the file at this one when its own blob id is this.
+   */
+  blob?: string;
+}
+
 /** Commits listed a page at a time. */
 export const COMMITS_PER_PAGE = 100;
 
 /** How many pages of a paged listing are read at most (100 entries a page). */
 export const MAX_PAGES = 50;
+
+/**
+ * How many pages of a commit's changed files are looked through for one file (100 a page): past them, the
+ * file is read whole, which costs less than more pages.
+ */
+export const PATCH_PAGES = 3;
 
 /** A Git host's REST API, for one repository. */
 export interface GitHostProvider {
@@ -141,6 +166,16 @@ export interface GitHostProvider {
   branchHead(branch: string): Promise<string>;
   /** A file on a branch (or at a commit); `undefined` when it is not there. */
   readFile(ref: string, path: string): Promise<GitFile | undefined>;
+  /**
+   * A file's text at a commit (or on a branch) in one request, without its version — which a history does
+   * not need; `undefined` when it is not there.
+   */
+  readText?(ref: string, path: string): Promise<string | undefined>;
+  /**
+   * What a commit changed in a file, against the commit's first parent; `undefined` when the host does not
+   * list the file among the commit's changes — in the first {@link PATCH_PAGES} pages of them.
+   */
+  commitPatch?(commit: string, path: string): Promise<FilePatch | undefined>;
   /** Commit one file: create it, or replace the version it names. */
   commitFile(change: FileChange): Promise<CommitResult>;
   /** The files on a branch (or at a commit). */
@@ -179,6 +214,8 @@ export abstract class RestProvider implements GitHostProvider {
   abstract defaultBranch(): Promise<string>;
   abstract branchHead(branch: string): Promise<string>;
   abstract readFile(ref: string, path: string): Promise<GitFile | undefined>;
+  abstract readText(ref: string, path: string): Promise<string | undefined>;
+  abstract commitPatch(commit: string, path: string): Promise<FilePatch | undefined>;
   abstract commitFile(change: FileChange): Promise<CommitResult>;
   abstract listFiles(ref: string): Promise<FileList>;
   abstract listBranches(): Promise<string[]>;
@@ -226,6 +263,27 @@ export abstract class RestProvider implements GitHostProvider {
     what: string,
     options: { body?: unknown; accept?: string; missingOk?: boolean; text?: boolean } = {},
   ): Promise<T | undefined> {
+    const response = await this.respond(method, path, what, options);
+    if (response === undefined) return undefined;
+    if (options.text) return (await response.text()) as T;
+    if (response.status === 204) return undefined;
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new GitError('server', `The host answered for ${what} with something that is not JSON.`, response.status);
+    }
+  }
+
+  /**
+   * The API's answer, for whoever reads it by what it says it is (its `Content-Type`): `undefined` for a
+   * 404 when `missingOk`, any other refusal thrown as {@link request} throws it.
+   */
+  protected async respond(
+    method: string,
+    path: string,
+    what: string,
+    options: { body?: unknown; accept?: string; missingOk?: boolean } = {},
+  ): Promise<Response | undefined> {
     const headers: Record<string, string> = { ...this.headers() };
     if (options.accept) headers['Accept'] = options.accept;
     if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
@@ -252,13 +310,7 @@ export abstract class RestProvider implements GitHostProvider {
         retryAt: retryTime(response.headers),
       });
     }
-    if (options.text) return (await response.text()) as T;
-    if (response.status === 204) return undefined;
-    try {
-      return (await response.json()) as T;
-    } catch {
-      throw new GitError('server', `The host answered for ${what} with something that is not JSON.`, response.status);
-    }
+    return response;
   }
 }
 

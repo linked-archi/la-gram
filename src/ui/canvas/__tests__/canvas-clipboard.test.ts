@@ -184,6 +184,15 @@ describe('duplicate', () => {
     const copyOfA = views.getNodes(v1).find((n) => n.elementIri === result.copied.get(a))!;
     expect(copyOfA.bounds).toMatchObject({ x: 100 + PASTE_STEP, y: 100 + PASTE_STEP });
     expect(clipboard.canPaste()).toBe(false);
+    // The identifier a source gave A is A's alone: not the copy's, and not counted as a property left out.
+    expect(store.getQuads(nn(a), nn(NAMESPACES.dcterms + 'identifier'), null)).toHaveLength(1);
+    expect(store.getQuads(nn(result.copied.get(a)!), nn(NAMESPACES.dcterms + 'identifier'), null)).toHaveLength(0);
+    expect(host.notices[0]).toEqual(['Pasted 2 new elements and 1 new relationship.', 'info']);
+  });
+
+  it('says how many properties the copies leave out', async () => {
+    store.addQuads([triple(nn(b), nn(NAMESPACES.dcterms + 'description'), DataFactory.literal('Takes the orders') as unknown as NamedNode)]);
+    await clipboard.duplicate();
     expect(host.notices[0]).toEqual(['Pasted 2 new elements and 1 new relationship; 1 property left out.', 'info']);
   });
 

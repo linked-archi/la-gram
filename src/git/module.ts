@@ -27,10 +27,13 @@ import { destinationKey } from './git-observation.js';
 import './sync-panel.js';
 import { openMergeRequest } from './git-review.js';
 import { gitHistorySource, historyKey } from './git-history.js';
+import { createHistoryCompare, type HistoryCompare } from './history-compare.js';
+import { createVersionTexts } from './version-texts.js';
+import { createCommitChanges } from './commit-changes.js';
 import type { HistoryGitSource } from '../ui/panels/history-panel.js';
 import { startMerging } from './merge-support.js';
 import { openFromGit, reopenFromGit, type GitOpenContext } from './git-open.js';
-import { hostNotAllowed, type RepositoryLink } from './link.js';
+import { hostNotAllowed, startLink, type RepositoryLink } from './link.js';
 import { HostKinds } from './host-kinds.js';
 import { gitSettingsSection } from './settings-section.js';
 import { PersonalSettings } from '../settings.js';
@@ -40,7 +43,7 @@ import { GitLabProvider } from './providers/gitlab.js';
 import type { CommitAuthor, GitHostProvider } from './providers/provider.js';
 import { GitAccounts } from './git-accounts.js';
 import { modelSettingsFields } from './git-model-settings.js';
-import { unscopedKey } from '../storage-scope.js';
+import { scopedName, unscopedKey } from '../storage-scope.js';
 
 /** File › Git ▸: every Git entry of the File menu. */
 const GIT_SUBMENU: FileSubmenu = { id: 'git', label: 'Git', icon: 'git' };
@@ -187,9 +190,17 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
     modelSettingsFields(bindings.get(modelIri), app.gitAccount, app.recordGitAccount),
   );
 
+  // The versions the History tab reads, kept across the sources of a file (Task 21): IndexedDB opened on the first.
+  const versionTexts = createVersionTexts(scopedName('la-gram-git-versions'));
+  // What each commit changed, in short, for a concept's history (Req 18.33): kept apart, so that versions never push it out.
+  const commitChanges = createCommitChanges(scopedName('la-gram-git-changes'));
+
   // File › Settings…: the defaults, the tokens kept, the host kinds learned.
   const removeSettings = ui.addSettingsSection(
     gitSettingsSection({ config, personal: settings, tokens, hostKinds, autoCommits,
+      forgetVersions: async (host) => {
+        await Promise.all([versionTexts.forget(host), commitChanges.forget(host)]);
+      },
       target: () => { const modelIri = context.modelIri(); const binding = modelIri ? bindings.get(modelIri) : undefined;
         return modelIri && binding ? { modelIri, binding } : undefined; },
       report: (message) => gitReport(message), changed: () => sync?.refresh(true) }),
@@ -293,8 +304,10 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
     run,
   );
 
-  // The History tab: the bound file's commits, one source per file and commit bound.
+  // The History tab: the bound file's commits, one source per file and commit bound; versions compared in a
+  // worker made when the tab first asks.
   let history: { key: string; source: HistoryGitSource } | undefined;
+  let historyCompare: HistoryCompare | undefined;
   const removeHistory = ui.setGitHistory((modelIri) => {
     const binding = bindings.get(modelIri);
     if (!binding) return undefined;
@@ -307,6 +320,11 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
           clearConflicts: () => merging.support.clear(),
           room: () => app.collaborationRoom,
           model: () => app.session.modelIri,
+          texts: versionTexts,
+          changes: commitChanges,
+          compare: (historyCompare ??= createHistoryCompare()),
+          // A link to a version is la-gram's own in the web app, which opens it; the desktop app has no address to give.
+          ...(desktop ? {} : { appLink: (file: string) => startLink(globalThis.location.href, file) }),
         }),
       };
     }
@@ -338,6 +356,7 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
       removeModelInfo();
       removeSettings();
       removeHistory();
+      historyCompare?.dispose();
       merging.stop();
       tokens.clearSession();
       app.gitAccount = undefined;

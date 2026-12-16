@@ -125,6 +125,17 @@ describe('checking and applying', () => {
     expect(kinds.list()).toEqual([]);
   });
 
+  it('a token forgotten takes with it what History kept from its host: the versions, and what their commits changed', async () => {
+    await tokens.set('github.com', 'a', true);
+    const forgotten: string[] = [];
+    const s = gitSettingsSection({ config: undefined, personal, tokens, hostKinds: kinds, report: (m) => reports.push(m), forgetVersions: async (host) => {
+      forgotten.push(host);
+    } });
+    await s.apply(values({ 'forget:github.com': true }));
+    expect(forgotten).toEqual(['github.com']);
+    expect(reports).toEqual(['The token for github.com is forgotten, with what History kept from it.']);
+  });
+
   it('a fixed field’s value is not kept as a setting', async () => {
     await section({ ...DEPLOYMENT, rememberTokens: 'never' }).apply(values({ hosts: 'github.com', remember: 'Never' }));
     expect(personal.get('git')).toEqual({});

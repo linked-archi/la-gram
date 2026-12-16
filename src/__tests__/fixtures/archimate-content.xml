@@ -1,0 +1,352 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Synthetic: a made-up bicycle rental in the ArchiMate exchange format (3.x), for the test that an export holds what
+  the file it was imported from holds (AX-23). It has what files of the format hold and the read-back fixture
+  (archimate-roundtrip.xml) does not: texts in two languages, in a regional one and in none; a property with a value
+  in two languages, and one with three values; property definitions of no profile, among them one no property uses,
+  one with a default, one of a type the file does not define and one with no name; an element with no name; an
+  access of no stated kind; a switch written 1 and one written false; profile definitions (a specialization for an
+  element type and a relationship type, profiles that are none for several types, a specialization assigned to
+  nothing, and one that names no type, assigned) and their attributes, with defaults; an amount with its unit; a
+  type with fields; a stereotype reference;
+  folders named in two languages, in one that is not the model's and in none, one with an identifier; a group and a
+  line with a label in two languages, and notes in one language and in none; texts that say nothing, as a file
+  writes what has no name, no documentation or no value; the model's version, and its metadata in Dublin Core's
+  elements, one of them twice and one in a language; what the import reads nothing of: a second name in one
+  language, a placement's documentation and a label of its own; a node drawn as its icon, an element's and a note's
+  text aligned, and a relationship's name moved along its line, as the draft ArchiMate 4 exchange format writes them;
+  and a view with no name, of a viewpoint spelt as the format's list does not spell it, with a node drawn with no
+  line around it and a line whose end is given off its node; viewpoints the file defines, one with names in two
+  languages, what it is for and the types it allows, which a view refers to, and with a concern, its content and a
+  modelling note, which nothing reads, and one with no name that no view refers to; and a view of a viewpoint the
+  format lists and ArchiMate 3.2 does not have.
+-->
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns:dc="http://purl.org/dc/elements/1.1/"
+       xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd"
+       identifier="id-bicycle-rental" version="1.2">
+  <name xml:lang="en">Bicycle rental</name>
+  <name xml:lang="nl">Fietsverhuur</name>
+  <documentation xml:lang="en">A small rental business with one shop.</documentation>
+  <documentation xml:lang="nl">Een kleine verhuurder met één winkel.</documentation>
+  <properties>
+    <property propertyDefinitionRef="pd-owner"><value>Operations</value></property>
+  </properties>
+  <metadata>
+    <schema>Dublin Core</schema>
+    <schemaversion>1.1</schemaversion>
+    <dc:title>Bicycle rental, as it is run</dc:title>
+    <dc:creator>Acme Architecture</dc:creator>
+    <dc:creator>Acme Operations</dc:creator>
+    <dc:date>2026-03-01</dc:date>
+    <dc:rights xml:lang="en">For the shop's own use.</dc:rights>
+  </metadata>
+  <elements>
+    <element identifier="e-renter" xsi:type="BusinessActor">
+      <name xml:lang="en">Renter</name>
+      <name xml:lang="nl">Huurder</name>
+      <documentation xml:lang="en">Who rents a bicycle.</documentation>
+      <properties>
+        <property propertyDefinitionRef="pd-segment">
+          <value xml:lang="en">Tourist</value>
+          <value xml:lang="nl">Toerist</value>
+        </property>
+        <property propertyDefinitionRef="pd-tags">
+          <value>city</value>
+          <value>cargo</value>
+          <value>electric</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="e-desk" xsi:type="BusinessRole">
+      <name xml:lang="en-GB">Hire desk</name>
+      <name xml:lang="en-gb">Rental desk</name>
+      <documentation xml:lang="en"></documentation>
+      <profiles>
+        <profile profileDefinitionRef="pr-seasonal"/>
+      </profiles>
+    </element>
+    <element identifier="e-app" xsi:type="ApplicationComponent">
+      <name>Booking app</name>
+      <properties>
+        <property propertyDefinitionRef="pd-owner"><value xml:lang="en">Shop team</value></property>
+        <property propertyDefinitionRef="pd-rate"><value>12.50</value></property>
+        <property propertyDefinitionRef="pd-odd"><value>1200</value></property>
+        <property propertyDefinitionRef="pd-opened"><value>2024-03-01</value></property>
+      </properties>
+    </element>
+    <element identifier="e-unnamed" xsi:type="BusinessObject"/>
+    <element identifier="e-and" xsi:type="AndJunction"/>
+    <element identifier="e-book" xsi:type="BusinessProcess">
+      <name xml:lang="en">Book a bicycle</name>
+      <properties>
+        <property propertyDefinitionRef="pd-channel"><value>web</value></property>
+        <property propertyDefinitionRef="pd-reviewed-on"><value>2026-11-30</value></property>
+      </properties>
+      <profiles>
+        <profile profileDefinitionRef="pr-online"/>
+        <profile profileDefinitionRef="pr-reviewed"/>
+      </profiles>
+    </element>
+    <element identifier="e-bike" xsi:type="Equipment">
+      <name xml:lang="en">City bicycle</name>
+      <properties>
+        <property propertyDefinitionRef="pd-price">
+          <value>
+            <field fieldRef="unit">EUR</field>
+            <field fieldRef="value">450.50</field>
+          </value>
+        </property>
+        <property propertyDefinitionRef="pd-rate">
+          <value xml:lang="en">
+            <field fieldRef="unit">EUR</field>
+            <field fieldRef="value">9.00</field>
+          </value>
+        </property>
+        <property propertyDefinitionRef="pd-frame">
+          <value>
+            <field fieldRef="material">steel</field>
+            <field fieldRef="size">54</field>
+          </value>
+        </property>
+        <property propertyDefinitionRef="pd-gears"><value>7</value></property>
+        <property propertyDefinitionRef="pd-electric"><value>false</value></property>
+      </properties>
+      <profiles>
+        <profile profileDefinitionRef="pr-fleet"/>
+      </profiles>
+    </element>
+    <element identifier="e-dock" xsi:type="Facility" stereotypeRef="st-smart">
+      <name xml:lang="en">Docking station</name>
+      <profiles>
+        <profile profileDefinitionRef="pr-fleet"/>
+      </profiles>
+    </element>
+    <element identifier="e-data" xsi:type="DataObject">
+      <name xml:lang="en">Booking</name>
+      <properties>
+        <property propertyDefinitionRef="pd-tags"><value xml:lang="en"></value></property>
+      </properties>
+    </element>
+  </elements>
+  <relationships>
+    <relationship identifier="r-assign" source="e-desk" target="e-book" xsi:type="Assignment"/>
+    <relationship identifier="r-serve" source="e-app" target="e-book" xsi:type="Serving">
+      <name xml:lang="en">supports</name>
+      <name xml:lang="nl">ondersteunt</name>
+      <profiles>
+        <profile profileDefinitionRef="pr-online"/>
+      </profiles>
+    </relationship>
+    <relationship identifier="r-access" source="e-book" target="e-data" xsi:type="Access">
+      <properties>
+        <property propertyDefinitionRef="pd-reviewed-on"><value>2026-12-01</value></property>
+      </properties>
+      <profiles>
+        <profile profileDefinitionRef="pr-reviewed"/>
+      </profiles>
+    </relationship>
+    <relationship identifier="r-read" source="e-app" target="e-data" xsi:type="Access" accessType="Read"/>
+    <relationship identifier="r-dir" source="e-renter" target="e-app" xsi:type="Association" isDirected="1"/>
+    <relationship identifier="r-undir" source="e-renter" target="e-bike" xsi:type="Association" isDirected="false"/>
+    <relationship identifier="r-into" source="e-book" target="e-and" xsi:type="Triggering">
+      <name xml:lang="en"></name>
+    </relationship>
+    <relationship identifier="r-about" source="e-unnamed" target="r-serve" xsi:type="Association"/>
+  </relationships>
+  <organizations>
+    <item>
+      <label xml:lang="en">Business</label>
+      <label xml:lang="nl">Bedrijf</label>
+      <item identifierRef="e-renter"/>
+    </item>
+    <item>
+      <label>Fleet</label>
+      <item>
+        <label xml:lang="nl">Stalling</label>
+        <item identifierRef="e-dock"/>
+      </item>
+      <item identifierRef="e-bike"/>
+    </item>
+    <item>
+      <label xml:lang="en">Views</label>
+      <item identifierRef="v-main"/>
+      <item identifierRef="v-fleet"/>
+    </item>
+    <item identifier="org-relations">
+      <label>Relations</label>
+      <item identifierRef="r-assign"/>
+    </item>
+  </organizations>
+  <propertyDefinitions>
+    <propertyDefinition identifier="pd-owner" type="string">
+      <name xml:lang="en">Owner</name>
+      <name xml:lang="nl">Eigenaar</name>
+    </propertyDefinition>
+    <propertyDefinition identifier="pd-segment" type="string"><name xml:lang="en">Segment</name></propertyDefinition>
+    <propertyDefinition identifier="pd-tags" type="string"><name>Tags</name></propertyDefinition>
+    <propertyDefinition identifier="pd-rate" type="currency"><name xml:lang="en">Day rate</name></propertyDefinition>
+    <propertyDefinition identifier="pd-opened" type="date"><name xml:lang="en">Opened</name></propertyDefinition>
+    <propertyDefinition identifier="pd-unused" type="number">
+      <name xml:lang="en">Wheel size</name>
+      <documentation xml:lang="en">In inches.</documentation>
+    </propertyDefinition>
+    <propertyDefinition identifier="pd-city" type="string">
+      <name xml:lang="en">City</name>
+      <defaultValue>Utrecht</defaultValue>
+    </propertyDefinition>
+    <propertyDefinition identifier="pd-odd" type="Mileage"><name xml:lang="en">Mileage</name></propertyDefinition>
+    <propertyDefinition identifier="pd-plain" type="string"><name xml:lang="en"></name></propertyDefinition>
+    <propertyDefinition identifier="pd-channel" type="string" profileDefinitionRef="pr-online">
+      <name xml:lang="en">Channel</name>
+      <defaultValue>web</defaultValue>
+    </propertyDefinition>
+    <propertyDefinition identifier="pd-reviewed-on" type="date" profileDefinitionRef="pr-reviewed"><name xml:lang="en">Reviewed on</name></propertyDefinition>
+    <propertyDefinition identifier="pd-price" type="currency" profileDefinitionRef="pr-fleet"><name xml:lang="en">Purchase price</name></propertyDefinition>
+    <propertyDefinition identifier="pd-frame" type="td-frame" profileDefinitionRef="pr-fleet"><name xml:lang="en">Frame</name></propertyDefinition>
+    <propertyDefinition identifier="pd-gears" type="number" profileDefinitionRef="pr-fleet">
+      <name xml:lang="en">Gears</name>
+      <name xml:lang="nl">Versnellingen</name>
+      <defaultValue>3</defaultValue>
+    </propertyDefinition>
+    <propertyDefinition identifier="pd-electric" type="boolean" profileDefinitionRef="pr-fleet"><name xml:lang="en">Electric</name></propertyDefinition>
+  </propertyDefinitions>
+  <profileDefinitions>
+    <profileDefinition identifier="pr-online" specialization="1">
+      <name xml:lang="en">Online booking</name>
+      <name xml:lang="nl">Online boeking</name>
+      <documentation xml:lang="en">Made on the web or in the app.</documentation>
+      <assignableType>BusinessProcess</assignableType>
+      <assignableType>Serving</assignableType>
+    </profileDefinition>
+    <profileDefinition identifier="pr-fleet">
+      <name xml:lang="en">Fleet asset</name>
+      <assignableType>Equipment</assignableType>
+      <assignableType>Facility</assignableType>
+    </profileDefinition>
+    <profileDefinition identifier="pr-reviewed" specialization="false">
+      <name xml:lang="en">Reviewed</name>
+      <assignableType>BusinessProcess</assignableType>
+      <assignableType>Access</assignableType>
+    </profileDefinition>
+    <profileDefinition identifier="pr-draft" specialization="true">
+      <name xml:lang="en">Draft</name>
+    </profileDefinition>
+    <profileDefinition identifier="pr-seasonal" specialization="true">
+      <name xml:lang="en">Seasonal</name>
+    </profileDefinition>
+  </profileDefinitions>
+  <typeDefinitions>
+    <typeDefinition identifier="td-frame">
+      <name xml:lang="en">Frame</name>
+      <field fieldRef="material" type="string"><name xml:lang="en">Material</name></field>
+      <field fieldRef="size" type="number"><name xml:lang="en">Size</name></field>
+    </typeDefinition>
+  </typeDefinitions>
+  <views>
+    <viewpoints>
+      <viewpoint identifier="vp-fleet">
+        <name xml:lang="en">Fleet</name>
+        <name xml:lang="nl">Vloot</name>
+        <documentation xml:lang="en">What is rented out, and where it stands.</documentation>
+        <concern>
+          <label xml:lang="en">Bicycles out of service</label>
+          <stakeholders>
+            <stakeholder><label xml:lang="en">Shop owner</label></stakeholder>
+          </stakeholders>
+        </concern>
+        <viewpointPurpose>Designing Deciding</viewpointPurpose>
+        <viewpointContent>Overview</viewpointContent>
+        <allowedElementType type="Facility"/>
+        <allowedElementType type="Equipment"/>
+        <allowedRelationshipType type="Composition"/>
+        <allowedRelationshipType type="Aggregation"/>
+        <modelingNote>
+          <documentation xml:lang="en">One docking station to a view.</documentation>
+        </modelingNote>
+      </viewpoint>
+      <viewpoint identifier="vp-bare">
+        <name xml:lang="en"></name>
+        <allowedElementType type="BusinessActor"/>
+      </viewpoint>
+    </viewpoints>
+    <diagrams>
+      <view identifier="v-main" xsi:type="Diagram" viewpoint="Layered">
+        <name xml:lang="en">Rental at a glance</name>
+        <name xml:lang="nl">Verhuur in één oogopslag</name>
+        <documentation xml:lang="en">Who rents what, and through which app.</documentation>
+        <node identifier="n-front" xsi:type="Container" x="20" y="20" w="420" h="200">
+          <label xml:lang="en">Front office</label>
+          <label xml:lang="nl">Balie</label>
+          <node identifier="n-renter" elementRef="e-renter" xsi:type="Element" x="40" y="80" w="120" h="55"/>
+          <node identifier="n-desk" elementRef="e-desk" xsi:type="Element" x="280" y="80" w="120" h="55"/>
+        </node>
+        <node identifier="n-app" elementRef="e-app" xsi:type="Element" x="40" y="300" w="120" h="55">
+          <documentation xml:lang="en">The app the desk uses.</documentation>
+        </node>
+        <node identifier="n-book" elementRef="e-book" xsi:type="Element" x="280" y="300" w="120" h="55">
+          <label xml:lang="en">Booking</label>
+        </node>
+        <node identifier="n-data" elementRef="e-data" xsi:type="Element" x="520" y="300" w="120" h="55">
+          <style>
+            <labelAlignment horizontal="left" vertical="top"/>
+          </style>
+        </node>
+        <node identifier="n-bike" elementRef="e-bike" xsi:type="Element" notation="icon" x="520" y="80" w="120" h="55"/>
+        <node identifier="n-unnamed" elementRef="e-unnamed" xsi:type="Element" x="520" y="420" w="120" h="55"/>
+        <node identifier="n-note" xsi:type="Label" x="700" y="80" w="180" h="60">
+          <label xml:lang="nl">Alleen in het seizoen</label>
+          <style>
+            <labelAlignment horizontal="center" vertical="middle"/>
+          </style>
+        </node>
+        <node identifier="n-plain" xsi:type="Label" x="700" y="300" w="180" h="60">
+          <label>Checked every Monday</label>
+        </node>
+        <connection identifier="c-dir" relationshipRef="r-dir" xsi:type="Relationship" source="n-renter" target="n-app"/>
+        <connection identifier="c-assign" relationshipRef="r-assign" xsi:type="Relationship" source="n-desk" target="n-book">
+          <sourceAttachment x="340" y="135"/>
+          <targetAttachment x="340" y="300"/>
+        </connection>
+        <connection identifier="c-serve" relationshipRef="r-serve" xsi:type="Relationship" source="n-app" target="n-book">
+          <labelPosition x="180" y="410" w="80" h="20"/>
+          <bendpoint x="100" y="400"/>
+          <bendpoint x="340" y="400"/>
+        </connection>
+        <connection identifier="c-access" relationshipRef="r-access" xsi:type="Relationship" source="n-book" target="n-data">
+          <sourceAttachment x="400" y="310"/>
+          <targetAttachment x="520" y="345"/>
+        </connection>
+        <connection identifier="c-note" xsi:type="Line" source="n-note" target="n-bike">
+          <label xml:lang="en">in season</label>
+          <label xml:lang="nl">in het seizoen</label>
+        </connection>
+      </view>
+      <view identifier="v-fleet" xsi:type="Diagram" viewpointRef="vp-fleet">
+        <name>Fleet</name>
+        <node identifier="n-dock" elementRef="e-dock" xsi:type="Element" x="20" y="20" w="260" h="140">
+          <node identifier="n-bike-2" elementRef="e-bike" xsi:type="Element" x="80" y="70" w="120" h="55"/>
+        </node>
+        <node identifier="n-ref" xsi:type="Label" x="340" y="20" w="140" h="50">
+          <label xml:lang="en">The rental</label>
+          <viewRef ref="v-main"/>
+        </node>
+      </view>
+      <view identifier="v-apps" xsi:type="Diagram" viewpoint="Application Co-operation">
+        <name xml:lang="en"></name>
+        <node identifier="n-app-2" elementRef="e-app" xsi:type="Element" x="20" y="20" w="120" h="55"/>
+        <node identifier="n-data-2" elementRef="e-data" xsi:type="Element" x="300" y="20" w="120" h="55">
+          <style lineWidth="0"/>
+        </node>
+        <connection identifier="c-read" relationshipRef="r-read" xsi:type="Relationship" source="n-app-2" target="n-data-2">
+          <sourceAttachment x="150" y="47"/>
+          <targetAttachment x="300" y="47"/>
+        </connection>
+      </view>
+      <view identifier="v-principles" xsi:type="Diagram" viewpoint="Principles">
+        <name xml:lang="en">What the shop holds to</name>
+      </view>
+    </diagrams>
+  </views>
+</model>

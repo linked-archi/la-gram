@@ -40,7 +40,7 @@ Each links to its page in the documentation.
 - **Queries and questions** — SPARQL with results drawn as a view, the metamodels' model questions, the
   relationship graph. [SPARQL and model questions](https://app.linked.archi/la-gram/docs/guide/sparql/),
   [Relationship graph](https://app.linked.archi/la-gram/docs/guide/graph/)
-- **History** — checkpoints and Git commits, compared by element.
+- **History** — checkpoints and Git commits, compared by element; the versions that changed one concept.
   [History and checkpoints](https://app.linked.archi/la-gram/docs/guide/history/)
 - **Files** — TriG by default and five other RDF formats; the ArchiMate Model Exchange format, imported and
   exported; a view as SVG or PNG. [Files, import and export](https://app.linked.archi/la-gram/docs/guide/files/)

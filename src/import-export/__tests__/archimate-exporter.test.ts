@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * *File › Export ArchiMate exchange…*: the model read from the store and written as an ArchiMate Model Exchange File
- * (`.agents/tasks/archimate-exchange/`, AX-13–AX-17). Each case writes something into a store — by the import, or as
+ * (AX-13–AX-17). Each case writes something into a store — by the import, or as
  * la-gram's editor writes it — exports it, and reads the file back with the import's parser.
  */
 
@@ -17,6 +17,7 @@ import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/eleme
 import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { addCustomProperty } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { newFolder } from '@linked.archi/kernel/model-manager/folders.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { applyExchangeModel, ARCHIMATE_NS, parseArchiMateExchange, type ExchangeModel } from '../archimate-importer.js';
 import {
@@ -27,6 +28,7 @@ import {
   writeArchiMateExchange,
   type ExportReport,
 } from '../archimate-exporter.js';
+import { schemaErrors } from './exchange-schema.js';
 
 const nn = (v: string) => DataFactory.namedNode(v) as unknown as NamedNode;
 const AM3 = ARCHIMATE_NS;
@@ -93,7 +95,8 @@ describe('the exported file', () => {
     expect(root.getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'schemaLocation')).toBe(
       'http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd',
     );
-    expect(root.getAttribute('identifier')).toBe('model');
+    // The identifier its file gave it (AX-23).
+    expect(root.getAttribute('identifier')).toBe('id-m');
     expect(childNames(root)).toEqual([
       'name', 'documentation', 'properties', 'elements', 'relationships', 'organizations', 'propertyDefinitions', 'views',
     ]);
@@ -205,10 +208,12 @@ describe('the exported file', () => {
     addCustomProperty(store, actor, 'Cost', '200');
     addCustomProperty(store, actor, 'Region', 'EU');
     const { back, model, doc } = exported();
+    // The file's, which the model keeps (AX-23), then one for each name: each named in the model's language.
+    const en = (value: string) => [{ value, lang: 'en' }];
     expect(model.propertyDefinitions).toEqual([
-      { id: 'pd-o', name: 'Owner', type: 'string' },
-      { id: 'propid-1', name: 'Cost', type: 'string' },
-      { id: 'propid-2', name: 'Region', type: 'string' },
+      { id: 'pd-o', name: 'Owner', names: en('Owner'), type: 'string' },
+      { id: 'propid-1', name: 'Cost', names: en('Cost'), type: 'string' },
+      { id: 'propid-2', name: 'Region', names: en('Region'), type: 'string' },
     ]);
     expect(back.elements[0]!.properties).toEqual([
       { propertyId: 'propid-1', name: 'Cost', value: '100' },
@@ -217,6 +222,132 @@ describe('the exported file', () => {
       { propertyId: 'propid-2', name: 'Region', value: 'EU' },
     ]);
     expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'propertyDefinition')].map((d) => d.getAttribute('type'))).toEqual(['string', 'string', 'string']);
+  });
+
+  it('writes a property’s value in its language, where the model says it in one (AX-23)', () => {
+    importXml(file('<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>'));
+    const actor = `${NS}element/a`;
+    // A pair whose value is in a language, as a model made elsewhere may hold one; and one in none.
+    const pair = nn(`${actor}/property/segment`);
+    const says = (subject: NamedNode, predicate: string, object: Quad['object']) => DataFactory.quad(subject, nn(predicate), object) as unknown as Quad;
+    store.addQuads([
+      says(nn(actor), NAMESPACES.schema + 'additionalProperty', pair),
+      says(pair, NAMESPACES.rdf + 'type', nn(NAMESPACES.schema + 'PropertyValue')),
+      says(pair, NAMESPACES.schema + 'name', DataFactory.literal('Segment') as unknown as Quad['object']),
+      says(pair, NAMESPACES.schema + 'value', DataFactory.literal('Toerist', 'nl') as unknown as Quad['object']),
+    ]);
+    addCustomProperty(store, actor, 'Region', 'EU');
+    const { back, doc } = exported();
+    expect(back.elements[0]!.properties).toEqual([
+      { propertyId: 'propid-1', name: 'Region', value: 'EU' },
+      { propertyId: 'propid-2', name: 'Segment', value: 'Toerist', lang: 'nl' },
+    ]);
+    expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'value')].map((v) => v.getAttribute('xml:lang'))).toEqual([null, 'nl']);
+  });
+
+  it('writes each value a property has in its one <property>, each in its language, as the schema lets it (AX-35)', async () => {
+    importXml(
+      file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name>
+        <properties>
+          <property propertyDefinitionRef="pd-segment"><value xml:lang="en">Tourist</value><value xml:lang="nl">Toerist</value></property>
+          <property propertyDefinitionRef="pd-tags"><value>city</value><value>cargo</value><value>electric</value><value>city</value></property>
+          <property propertyDefinitionRef="pd-tags"><value>fast</value></property>
+        </properties></element></elements>
+      <propertyDefinitions>
+        <propertyDefinition identifier="pd-segment" type="string"><name xml:lang="en">Segment</name></propertyDefinition>
+        <propertyDefinition identifier="pd-tags" type="string"><name xml:lang="en">Tags</name></propertyDefinition>
+      </propertyDefinitions>`),
+    );
+    const { back, doc, xml } = exported();
+    // A pair a <property>, two of one definition two; its values as the model lists them — one in no language first,
+    // then by language and by text —, the one said twice once.
+    expect(back.elements[0]!.properties).toEqual([
+      { propertyId: 'pd-segment', name: 'Segment', value: 'Toerist', lang: 'nl', values: [{ value: 'Tourist', lang: 'en' }, { value: 'Toerist', lang: 'nl' }] },
+      { propertyId: 'pd-tags', name: 'Tags', value: 'electric', values: [{ value: 'cargo' }, { value: 'city' }, { value: 'electric' }] },
+      { propertyId: 'pd-tags', name: 'Tags', value: 'fast' },
+    ]);
+    expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'property')].map((p) => p.children.length)).toEqual([2, 3, 1]);
+    // The published schema lets a property have several values, so the file names it.
+    expect(await schemaErrors(xml)).toEqual([]);
+    expect(doc.documentElement.getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'schemaLocation')).not.toBeNull();
+  });
+
+  it('writes an amount with its currency as a 3.x file writes one, its definition a currency, in a file that names no schema (AX-35)', () => {
+    importXml(file('<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>'));
+    const actor = `${NS}element/a`;
+    // As la-gram's import writes one, and as a model made elsewhere may hold one: no definition is kept for it.
+    addCustomProperty(store, actor, 'Budget', '450.50', undefined, undefined, 'EUR');
+    addCustomProperty(store, actor, 'Region', 'EU');
+    const { back, doc, report } = exported();
+    expect(back.elements[0]!.properties).toEqual([
+      { propertyId: 'propid-1', name: 'Budget', value: '450.50', currency: 'EUR' },
+      { propertyId: 'propid-2', name: 'Region', value: 'EU' },
+    ]);
+    // The unit, then the amount; and the definition made for it a currency, which the import reads an amount of.
+    expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'field')].map((f) => [f.getAttribute('fieldRef'), f.textContent])).toEqual([
+      ['unit', 'EUR'],
+      ['value', '450.50'],
+    ]);
+    expect(back.propertyDefinitions!.map((d) => [d.id, d.type])).toEqual([
+      ['propid-1', 'currency'],
+      ['propid-2', 'string'],
+    ]);
+    expect(report.leftOut.currencies).toBe(0);
+    // The published schemas have no fields in a value.
+    expect(doc.documentElement.getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'schemaLocation')).toBeNull();
+  });
+
+  it('writes back each property definition the model keeps, named by a property or not: its names, its type and the value it starts with (AX-23)', () => {
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name>
+        <properties><property propertyDefinitionRef="pd-rate"><value>12.50</value></property></properties></element></elements>
+      <propertyDefinitions>
+        <propertyDefinition identifier="pd-rate" type="currency"><name xml:lang="en">Day rate</name><name xml:lang="nl">Dagprijs</name></propertyDefinition>
+        <propertyDefinition identifier="pd-size" type="number"><name xml:lang="en">Wheel size</name><documentation xml:lang="en">In inches.</documentation></propertyDefinition>
+        <propertyDefinition identifier="pd-city" type="string"><name xml:lang="en">City</name><defaultValue>Utrecht</defaultValue></propertyDefinition>
+      </propertyDefinitions>`));
+    const { back, doc } = exported();
+    const en = (value: string) => ({ value, lang: 'en' });
+    // The one a property names where the first such property is, then the others by identifier.
+    expect(back.propertyDefinitions).toEqual([
+      { id: 'pd-rate', name: 'Dagprijs', names: [en('Day rate'), { value: 'Dagprijs', lang: 'nl' }], type: 'currency' },
+      { id: 'pd-city', name: 'City', names: [en('City')], type: 'string', defaults: [{ value: 'Utrecht' }] },
+      { id: 'pd-size', name: 'Wheel size', names: [en('Wheel size')], documentations: [en('In inches.')], type: 'number' },
+    ]);
+    expect(back.elements[0]!.properties).toEqual([{ propertyId: 'pd-rate', name: 'Dagprijs', value: '12.50' }]);
+    const city = [...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'propertyDefinition')].find((d) => d.getAttribute('identifier') === 'pd-city')!;
+    expect(childNames(city)).toEqual(['name', 'defaultValue']);
+  });
+
+  it('gives a property whose name is none of its definition’s a definition of its own, beside the one kept', () => {
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name>
+        <properties><property propertyDefinitionRef="pd-o" key="Steward"><value>Team</value></property></properties></element></elements>
+      <propertyDefinitions><propertyDefinition identifier="pd-o" type="string"><name xml:lang="en">Owner</name></propertyDefinition></propertyDefinitions>`));
+    const { back } = exported();
+    expect(back.propertyDefinitions?.map((d) => [d.id, d.name])).toEqual([
+      ['pd-o-2', 'Steward'],
+      ['pd-o', 'Owner'],
+    ]);
+    expect(back.elements[0]!.properties).toEqual([{ propertyId: 'pd-o-2', name: 'Steward', value: 'Team' }]);
+  });
+
+  it('writes a group’s, a note’s and a line’s text as its label, in its language (AX-23)', () => {
+    const { views } = importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
+        <node identifier="na" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/>
+        <node identifier="g" xsi:type="Container" x="0" y="100" w="300" h="200"><label xml:lang="nl">Balie</label></node>
+        <node identifier="note" xsi:type="Label" x="400" y="0" w="120" h="55"><label>Why</label></node>
+        <connection identifier="c" xsi:type="Line" source="note" target="na"><label xml:lang="de">siehe</label></connection>
+      </view></diagrams></views>`));
+    // One typed in la-gram, which the view manager writes in English.
+    views.addFigure!(`${NS}view/v`, { kind: 'note', text: 'Typed here', bounds: { x: 400, y: 200, width: 120, height: 55 } }, `${NS}view/v#node-typed`);
+    const { back } = exported();
+    const view = back.views[0]!;
+    expect(view.nodes.filter((n) => n.kind !== 'Element').map((n) => [n.id, n.labels])).toEqual([
+      ['g', [{ value: 'Balie', lang: 'nl' }]],
+      ['note', [{ value: 'Why', lang: 'en' }]],
+      ['typed', [{ value: 'Typed here', lang: 'en' }]],
+    ]);
+    expect(view.connections.map((c) => [c.id, c.labels])).toEqual([['c', [{ value: 'siehe', lang: 'de' }]]]);
   });
 
   it('holds the folders as <organizations>: nested, each listing its folders and then what it holds by position; a concept in no folder in none', () => {
@@ -235,19 +366,322 @@ describe('the exported file', () => {
         <item><label>Application</label></item>
       </organizations>`));
     const { back, report } = exported();
+    const named = (name: string) => ({ name, labels: [{ value: name }] });
     expect(back.folders).toEqual([
-      { id: 'application', name: 'Application', folders: [], members: [] },
+      { id: 'application', ...named('Application'), folders: [], members: [] },
       {
         id: 'business',
-        name: 'Business',
+        ...named('Business'),
         folders: [
-          { id: 'business--roles', name: 'Roles', folders: [], members: ['c'] },
-          { id: 'business--empty', name: 'Empty', folders: [], members: [] },
+          { id: 'business--roles', ...named('Roles'), folders: [], members: ['c'] },
+          { id: 'business--empty', ...named('Empty'), folders: [], members: [] },
         ],
         members: ['b', 'a'],
       },
     ]);
     expect(report.folderCount).toBe(4);
+  });
+
+  it('writes a folder’s label in the language its name is in: its file’s, none where the file gave none, and that of one made here (AX-23)', () => {
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements>
+      <organizations>
+        <item><label xml:lang="nl">Winkel</label><item identifierRef="a"/></item>
+        <item><label>Other</label></item>
+      </organizations>`));
+    const made = newFolder(store, MODEL, 'Made here');
+    store.addQuads(made.change.add);
+    const { back, xml } = exported();
+    expect(back.folders?.map((f) => [f.name, f.labels])).toEqual([
+      ['Made here', [{ value: 'Made here', lang: 'en' }]],
+      ['Other', [{ value: 'Other' }]],
+      ['Winkel', [{ value: 'Winkel', lang: 'nl' }]],
+    ]);
+    expect(xml).toContain('<label xml:lang="nl">Winkel</label>');
+    expect(xml).toContain('<label>Other</label>');
+  });
+
+  it('writes a label for each name of a folder, the one its path is named by first, so that the file read again names the folder alike (AX-33)', () => {
+    // The first label names the folder's path. The kernel shows the English name, which is not the first here.
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements>
+      <organizations>
+        <item>
+          <label xml:lang="nl">Bedrijf</label><label xml:lang="en">Business</label><label xml:lang="de">Geschäft</label>
+          <item><label xml:lang="fr">Rôles</label><label xml:lang="en">Roles</label><item identifierRef="a"/></item>
+        </item>
+      </organizations>`));
+    const { back, xml } = exported();
+    const [top] = back.folders ?? [];
+    expect([top.id, top.name, top.labels]).toEqual([
+      'bedrijf',
+      'Bedrijf',
+      [{ value: 'Bedrijf', lang: 'nl' }, { value: 'Geschäft', lang: 'de' }, { value: 'Business', lang: 'en' }],
+    ]);
+    expect([top.folders[0].id, top.folders[0].name, top.folders[0].labels]).toEqual([
+      'bedrijf--r-les',
+      'Rôles',
+      [{ value: 'Rôles', lang: 'fr' }, { value: 'Roles', lang: 'en' }],
+    ]);
+    expect([...xml.matchAll(/<label xml:lang="(\w+)">([^<]+)</g)].map((label) => `${label[2]}@${label[1]}`)).toEqual([
+      'Bedrijf@nl',
+      'Geschäft@de',
+      'Business@en',
+      'Rôles@fr',
+      'Roles@en',
+    ]);
+
+    // Read again, the folders are the ones they were, each saying the same.
+    const ofFolders = () =>
+      store
+        .getQuads(null, null, null, DEFAULT_GRAPH)
+        .filter((q) => q.subject.value.includes('/folder/'))
+        .map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`)
+        .sort();
+    const before = ofFolders();
+    expect(before.filter((line) => line.includes('schema.org/name'))).toHaveLength(5);
+    store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+    importXml(xml);
+    expect(ofFolders()).toEqual(before);
+
+    // A second name in a language its path's name is in is not written: a label once a language.
+    store.addQuads([DataFactory.quad(nn(`${NS}folder/bedrijf`), nn(NAMESPACES.schema + 'name'), DataFactory.literal('Aanbod', 'nl')) as unknown as Quad]);
+    expect(exported().back.folders?.[0].labels?.filter((label) => label.lang === 'nl')).toEqual([{ value: 'Bedrijf', lang: 'nl' }]);
+  });
+
+  it('writes the model’s own viewpoints as a file defines them, each view referring to its own, and one of a listed name by that name (AX-34)', async () => {
+    const defined = `<viewpoints>
+        <viewpoint identifier="vp-desk">
+          <name xml:lang="en">Front desk</name><name xml:lang="nl">Balie</name>
+          <documentation xml:lang="en">Who does what at the desk.</documentation>
+          <viewpointPurpose>Informing Designing</viewpointPurpose>
+          <allowedElementType type="AndJunction"/><allowedElementType type="BusinessRole"/><allowedElementType type="BusinessActor"/>
+          <allowedRelationshipType type="Serving"/><allowedRelationshipType type="Assignment"/>
+        </viewpoint>
+        <viewpoint identifier="vp-plain"><name></name><allowedElementType type="BusinessObject"/></viewpoint>
+      </viewpoints>`;
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements>
+      <views>${defined}
+        <diagrams>
+          <view identifier="v-desk" xsi:type="Diagram" viewpointRef="vp-desk"><name>Desk</name></view>
+          <view identifier="v-layered" xsi:type="Diagram" viewpoint="Layered"><name>Layered</name></view>
+          <view identifier="v-plain" xsi:type="Diagram" viewpointRef="vp-plain"><name>Plain</name></view>
+          <view identifier="v-principles" xsi:type="Diagram" viewpoint="Principles"><name>Principles</name></view>
+        </diagrams>
+      </views>`));
+    // Each is in the model, as the app leaves what it has imported: a viewpoint is no element left out for that, and
+    // one of a listed name still says nothing but its name.
+    store.addQuads(
+      ['vp-desk', 'vp-plain', 'PrinciplesViewpoint'].map((local) => DataFactory.quad(nn(`${NS}viewpoint/${local}`), nn(NAMESPACES.arch + 'inModel'), nn(MODEL)) as unknown as Quad),
+    );
+    const first = exported();
+    // Each definition under its identifier, its parts in the format's order; one with no name written with an empty one.
+    expect(first.back.viewpoints).toEqual([
+      {
+        id: 'vp-desk',
+        names: [{ value: 'Front desk', lang: 'en' }, { value: 'Balie', lang: 'nl' }],
+        documentations: [{ value: 'Who does what at the desk.', lang: 'en' }],
+        purposes: ['Designing', 'Informing'],
+        elementTypes: ['BusinessActor', 'BusinessRole', 'AndJunction'],
+        relationshipTypes: ['Assignment', 'Serving'],
+      },
+      { id: 'vp-plain', elementTypes: ['BusinessObject'], relationshipTypes: [] },
+    ]);
+    // A view names the metamodel's viewpoint, or the one the format lists and the metamodel lacks; it refers to one
+    // the model defines.
+    expect(first.back.views.map((v) => [v.id, v.viewpoint, v.viewpointRef])).toEqual([
+      ['v-desk', undefined, 'vp-desk'],
+      ['v-layered', 'Layered', undefined],
+      ['v-plain', undefined, 'vp-plain'],
+      ['v-principles', 'Principles', undefined],
+    ]);
+    expect(first.report.leftOut).toMatchObject({ elements: 0, viewpoints: 0, viewpointStatements: 0 });
+    // The format's schema takes it: the viewpoints before the diagrams, and a reference to one of them.
+    expect(first.xml.indexOf('<viewpoints>')).toBeLessThan(first.xml.indexOf('<diagrams>'));
+    expect(await schemaErrors(first.xml)).toEqual([]);
+
+    // Read again, the viewpoints are the ones they were, each saying the same, and each view conforms to its own.
+    const ofViewpoints = () =>
+      store
+        .getQuads(null, null, null, DEFAULT_GRAPH)
+        .filter((q) => (q.subject.value.includes('/viewpoint/') && q.predicate.value !== NAMESPACES.arch + 'inModel') || q.predicate.value === NAMESPACES.arch + 'viewConformsToViewpoint')
+        .map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`)
+        .sort();
+    const before = ofViewpoints();
+    expect(before.filter((line) => line.includes('viewConformsToViewpoint'))).toHaveLength(4);
+    store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+    importXml(first.xml);
+    expect(ofViewpoints()).toEqual(before);
+    expect(exported().xml).toBe(first.xml);
+
+    // One made here, which keeps no identifier, is written under the last part of its IRI. What it says that the
+    // format has no name for, and what an export does not write, is counted and said.
+    const byHand = nn(`${NS}viewpoint/by-hand`);
+    const AM = 'https://meta.linked.archi/archimate3/onto#';
+    const says = (predicate: string, object: Quad['object']) => DataFactory.quad(byHand, nn(predicate), object) as unknown as Quad;
+    store.addQuads([
+      says(NAMESPACES.rdf + 'type', nn(NAMESPACES.arch + 'Viewpoint')),
+      says(NAMESPACES.skos + 'prefLabel', DataFactory.literal('By hand', 'en') as unknown as Quad['object']),
+      says(NAMESPACES.arch + 'includesConcept', nn(AM + 'BusinessActor')),
+      says(NAMESPACES.arch + 'includesConcept', nn('https://example.org/other#Thing')),
+      says(NAMESPACES.arch + 'viewpointHasPurpose', nn('https://meta.linked.archi/archimate3/viewpoints#Governing')),
+      says(NAMESPACES.arch + 'viewType', nn(NAMESPACES.arch + 'Diagram')),
+    ]);
+    const second = exported();
+    expect(second.back.viewpoints?.find((v) => v.id === 'by-hand')).toEqual({
+      id: 'by-hand',
+      names: [{ value: 'By hand', lang: 'en' }],
+      elementTypes: ['BusinessActor'],
+      relationshipTypes: [],
+    });
+    expect(second.report.leftOut.viewpointStatements).toBe(3);
+    expect(exportMessage(second.report, 'shop.xml')).toContain('Left out: 3 statements of the model’s own viewpoints that an export does not write.');
+    expect(await schemaErrors(second.xml)).toEqual([]);
+
+    // A model that defines a viewpoint and has no view still writes it.
+    store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+    importXml(file(`<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements><views>${defined}</views>`));
+    const third = exported();
+    expect([third.back.views.length, third.back.viewpoints?.map((v) => v.id)]).toEqual([0, ['vp-desk', 'vp-plain']]);
+    expect(await schemaErrors(third.xml)).toEqual([]);
+  });
+
+  it('identifies an element, a relationship, a view and a folder by the identifier it keeps, and by the last part of its IRI where it keeps none (AX-29)', () => {
+    importXml(file(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element>
+        <element identifier="b" xsi:type="BusinessRole"><name>Buyer</name></element>
+      </elements>
+      <relationships><relationship identifier="r" xsi:type="Assignment" source="a" target="b"/></relationships>
+      <organizations>
+        <item identifier="f-people"><label>People</label><item identifierRef="a"/></item>
+        <item><label>Other</label><item identifierRef="b"/></item>
+      </organizations>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>Main</name></view></diagrams></views>`));
+    const IDENTIFIER = nn(NAMESPACES.dcterms + 'identifier');
+    /** `local` identified by `value`, or by nothing. */
+    const identify = (local: string, value?: string) => {
+      store.removeQuads(store.getQuads(nn(NS + local), IDENTIFIER, null, DEFAULT_GRAPH));
+      if (value !== undefined) store.addQuads([DataFactory.quad(nn(NS + local), IDENTIFIER, DataFactory.literal(value)) as unknown as Quad]);
+    };
+    const written = () => {
+      const { back } = exported();
+      return {
+        elements: back.elements.map((e) => e.id),
+        relationships: back.relationships.map((r) => [r.id, r.source, r.target]),
+        views: back.views.map((v) => v.id),
+        folders: back.folders?.map((f) => [f.name, f.identifier, f.members]),
+      };
+    };
+    // As the file gave them: a folder with its item's identifier, and none on one whose item had none.
+    expect(written()).toEqual({
+      elements: ['a', 'b'],
+      relationships: [['r', 'a', 'b']],
+      views: ['v'],
+      folders: [
+        ['Other', undefined, ['b']],
+        ['People', 'f-people', ['a']],
+      ],
+    });
+    expect(exported().xml).toContain('<item identifier="f-people">');
+
+    // An identifier that is not the last part of the IRI is the one written, and what names the thing follows it.
+    identify('element/a', 'id-customer-0001');
+    identify('relationship/r', 'rel.7');
+    identify('view/v', 'view_main');
+    identify('folder/people', 'folder-1');
+    expect(written()).toEqual({
+      elements: ['id-customer-0001', 'b'],
+      relationships: [['rel.7', 'id-customer-0001', 'b']],
+      views: ['view_main'],
+      folders: [
+        ['Other', undefined, ['b']],
+        ['People', 'folder-1', ['id-customer-0001']],
+      ],
+    });
+
+    // One that keeps none — made here, or a copy — has the last part of its IRI; one that is no XML identifier is made
+    // one; and one another has taken gets `-2` (AX-15).
+    identify('element/a');
+    identify('element/b', 'a');
+    identify('view/v', '7 seats');
+    identify('folder/people', 'a');
+    expect(written()).toEqual({
+      elements: ['a', 'a-2'],
+      relationships: [['rel.7', 'a', 'a-2']],
+      views: ['id-7_seats'],
+      folders: [
+        ['Other', undefined, ['a-2']],
+        ['People', 'a-3', ['a']],
+      ],
+    });
+  });
+
+  it('identifies the model, a node and a line by the identifier it keeps; a model that keeps none by a notation it was given before, else by the last part of its IRI (AX-29)', () => {
+    importXml(file(`<elements>
+        <element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element>
+        <element identifier="b" xsi:type="BusinessRole"><name>Buyer</name></element>
+      </elements>
+      <relationships><relationship identifier="r" xsi:type="Assignment" source="a" target="b"/></relationships>
+      <views><diagrams><view identifier="v" xsi:type="Diagram"><name>Main</name>
+        <node identifier="n-a" elementRef="a" xsi:type="Element" x="20" y="40" w="120" h="55"/>
+        <node identifier="n-b" elementRef="b" xsi:type="Element" x="220" y="40" w="120" h="55"/>
+        <connection identifier="c-r" relationshipRef="r" xsi:type="Relationship" source="n-a" target="n-b"/>
+      </view></diagrams></views>`));
+    const IDENTIFIER = nn(NAMESPACES.dcterms + 'identifier');
+    const NOTATION = nn(NAMESPACES.skos + 'notation');
+    /** `iri` identified by `value`, or by nothing. */
+    const identify = (iri: string, value?: string) => {
+      store.removeQuads(store.getQuads(nn(iri), IDENTIFIER, null, DEFAULT_GRAPH));
+      if (value !== undefined) store.addQuads([DataFactory.quad(nn(iri), IDENTIFIER, DataFactory.literal(value)) as unknown as Quad]);
+    };
+    const written = () => {
+      const { back } = exported();
+      const view = back.views[0]!;
+      return { model: back.identifier, nodes: view.nodes.map((n) => n.id), connections: view.connections.map((c) => [c.id, c.source, c.target]) };
+    };
+    // As the file gave them.
+    expect(written()).toEqual({ model: 'id-m', nodes: ['n-a', 'n-b'], connections: [['c-r', 'n-a', 'n-b']] });
+    // The import keeps the model's as its identifier, and gives it no notation.
+    expect(store.getQuads(nn(MODEL), NOTATION, null, DEFAULT_GRAPH)).toEqual([]);
+
+    // An identifier that is not what the IRI holds is the one written, and what ends on the node follows it.
+    identify(MODEL, 'id-other');
+    identify(`${NS}view/v#node-n-a`, 'box.1');
+    identify(`${NS}view/v#link-c-r`, 'line.1');
+    expect(written()).toEqual({ model: 'id-other', nodes: ['box.1', 'n-b'], connections: [['line.1', 'box.1', 'n-b']] });
+
+    // One that keeps none — drawn here — has what its IRI holds after `node-` or `link-`; the model, the last part of its IRI.
+    identify(MODEL);
+    identify(`${NS}view/v#node-n-a`);
+    identify(`${NS}view/v#link-c-r`);
+    expect(written()).toEqual({ model: 'model', nodes: ['n-a', 'n-b'], connections: [['c-r', 'n-a', 'n-b']] });
+
+    // A model imported or converted before its identifier was kept so has one as its notation: read, where it keeps
+    // no identifier, and passed over where it does.
+    store.addQuads([DataFactory.quad(nn(MODEL), NOTATION, DataFactory.literal('id-earlier')) as unknown as Quad]);
+    expect(written().model).toBe('id-earlier');
+    identify(MODEL, 'id-now');
+    expect(written().model).toBe('id-now');
+  });
+
+  it('identifies a property definition the model keeps by its identifier, and one kept before by its notation (AX-29)', () => {
+    importXml(file(`<propertyDefinitions>
+        <propertyDefinition identifier="pd-rate" type="number"><name xml:lang="en">Day rate</name></propertyDefinition>
+      </propertyDefinitions>`));
+    const definition = nn(`${MODEL}/attribute/pd-rate`);
+    const IDENTIFIER = nn(NAMESPACES.dcterms + 'identifier');
+    const NOTATION = nn(NAMESPACES.skos + 'notation');
+    const said = (predicate: NamedNode) => store.getQuads(definition, predicate, null, DEFAULT_GRAPH).map((q) => q.object.value);
+    expect([said(IDENTIFIER), said(NOTATION)]).toEqual([['pd-rate'], []]);
+    expect(exported().back.propertyDefinitions?.map((d) => d.id)).toEqual(['pd-rate']);
+
+    // Another identifier than its IRI holds is the one written.
+    store.removeQuads(store.getQuads(definition, IDENTIFIER, null, DEFAULT_GRAPH));
+    store.addQuads([DataFactory.quad(definition, IDENTIFIER, DataFactory.literal('pd-day-rate')) as unknown as Quad]);
+    expect(exported().back.propertyDefinitions?.map((d) => d.id)).toEqual(['pd-day-rate']);
+
+    // A definition imported before its identifier was kept so has it as its notation: read where it keeps no identifier.
+    store.removeQuads(store.getQuads(definition, IDENTIFIER, null, DEFAULT_GRAPH));
+    store.addQuads([DataFactory.quad(definition, NOTATION, DataFactory.literal('pd-earlier')) as unknown as Quad]);
+    expect(exported().back.propertyDefinitions?.map((d) => d.id)).toEqual(['pd-earlier']);
   });
 
   it('holds each diagram with its viewpoint, names, documentation and properties; a viewpoint ArchiMate 3.2 has, by the format’s name', () => {
@@ -360,7 +794,7 @@ describe('the exported file', () => {
         </node>
         <node identifier="nb" elementRef="b" xsi:type="Element" x="400" y="0" w="120" h="55"/>
         <connection identifier="c" relationshipRef="r" xsi:type="Relationship" source="na" target="nb">
-          <style lineWidth="3"><lineColor r="255" g="0" b="0" a="80"/></style>
+          <style lineWidth="3"><lineColor r="255" g="0" b="0" a="80"/><fillColor r="0" g="255" b="0"/></style>
         </connection>
       </view></diagrams></views>`));
     const { back, doc } = exported();
@@ -374,7 +808,8 @@ describe('the exported file', () => {
       fontStyle: 'bold italic',
       fontColor: '#000080',
     });
-    expect(view!.connections[0]!.style).toEqual({ lineColor: '#ff0000cc', lineWidth: 3 });
+    // A line's fill too, where it has one of its own, as a file gives it (AX-23).
+    expect(view!.connections[0]!.style).toEqual({ lineColor: '#ff0000cc', lineWidth: 3, fillColor: '#00ff00' });
     // In the schema's order: the line colour first; the alpha only where a colour is not opaque.
     const style = doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'style')[0]!;
     expect(childNames(style)).toEqual(['lineColor', 'fillColor', 'font']);
@@ -413,6 +848,7 @@ describe('the exported file', () => {
     const [written] = back.views;
     expect(written!.nodes.find((n) => n.id === 'na')!.style).toEqual({ fillColor: '#ffd600', lineWidth: 1 });
     expect(written!.nodes.find((n) => n.id === 'nb')!.style).toEqual({ fillColor: '#1b5e20' });
+    // The style's fill is for the nodes based on it: a line based on it is written with none.
     expect(written!.connections[0]!.style).toEqual({ lineWidth: 3 });
   });
 });
@@ -463,20 +899,28 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
     expect(report.leftOut).toEqual({
       elements: 1,
       relationships: 1,
-      specializedElements: 0,
-      specializedRelationships: 0,
       relationshipEnds: 1,
       placements: 1,
       lines: 1,
       shapes: 1,
       views: 2,
       viewpoints: 1,
+      viewpointStatements: 0,
       multiplicities: 0,
+      currencies: 0,
     });
+    // Several parts, each on a line of its own (AX-25).
     expect(exportMessage(report, 'shop.xml')).toBe(
-      'Exported 1 element, 0 relationships and 1 view to shop.xml. Left out: 1 element and 1 relationship of types the exchange format ' +
-        'does not have; 1 relationship to what was left out; 1 placement and 1 line of what was left out; 1 shape, which the format ' +
-        'does not draw; 2 views that are not diagrams; the viewpoint of 1 view, which the format does not name.',
+      [
+        'Exported 1 element, 0 relationships and 1 view to shop.xml.',
+        'Left out:',
+        '• 1 element and 1 relationship of types the exchange format does not have',
+        '• 1 relationship to what was left out',
+        '• 1 placement and 1 line of what was left out',
+        '• 1 shape, which the format does not draw',
+        '• 2 views that are not diagrams',
+        '• the viewpoint of 1 view, which the format does not name',
+      ].join('\n'),
     );
   });
 
@@ -485,8 +929,6 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
     const none = {
       elements: 0,
       relationships: 0,
-      specializedElements: 0,
-      specializedRelationships: 0,
       relationshipEnds: 0,
       placements: 0,
       lines: 0,
@@ -499,13 +941,6 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
     expect(exportMessage({ ...report, leftOut: { ...none, elements: 3 } }, 'shop.xml')).toBe(
       'Exported 120 elements, 340 relationships and 12 views to shop.xml. Left out: 3 elements of types the exchange format does not have.',
     );
-    expect(exportMessage({ ...report, leftOut: { ...none, specializedElements: 1 } }, 'shop.xml')).toBe(
-      'Exported 120 elements, 340 relationships and 12 views to shop.xml. Left out: the specialization of 1 element, written as its ArchiMate type.',
-    );
-    expect(exportMessage({ ...report, leftOut: { ...none, specializedRelationships: 2 } }, 'shop.xml')).toBe(
-      'Exported 120 elements, 340 relationships and 12 views to shop.xml. Left out: the specializations of 2 relationships, written as their ' +
-        'ArchiMate types.',
-    );
   });
 });
 
@@ -516,7 +951,7 @@ describe('a concept of a class under one of the format’s types (gap X1)', () =
   const statement = (s: string, p: string, o: string, graph?: string) =>
     DataFactory.quad(nn(s), nn(p), nn(o), graph ? nn(graph) : DEFAULT_GRAPH) as unknown as Quad;
 
-  it('is written as the type nearest above its class, its placements and lines with it, its specialization left out and counted', () => {
+  it('is written as the type nearest above its class, its placements and lines with it, its class a specialization it is assigned (AX-24)', () => {
     // The model's own specializations, in the model's graph: one under another, one under a type that is under another
     // (Contract, under Business Object), one under a kind of access.
     store.addQuads([
@@ -541,25 +976,36 @@ describe('a concept of a class under one of the format’s types (gap X1)', () =
     views.addElementToView(view, payments, { x: 300, y: 0, width: 120, height: 55 }, { iri: `${view}#node-n-payments` });
     views.addRelationshipToView(view, flow, undefined, {}, { iri: `${view}#link-l-flow` });
 
-    const { back, report } = exported();
-    expect(back.elements.map((e) => [e.id, e.type])).toEqual([
-      ['terms', 'Contract'],
-      ['gateway', 'ApplicationComponent'],
-      ['orders', 'ApplicationComponent'],
-      ['payments', 'ApplicationComponent'],
-      ['order', 'DataObject'],
+    const { back, report, doc } = exported();
+    // A class under a specialization is of both: the gateway an edge service and a microservice.
+    expect(back.elements.map((e) => [e.id, e.type, e.profiles])).toEqual([
+      ['terms', 'Contract', ['Agreement']],
+      ['gateway', 'ApplicationComponent', ['EdgeService', 'Microservice']],
+      ['orders', 'ApplicationComponent', ['Microservice']],
+      ['payments', 'ApplicationComponent', ['Microservice']],
+      ['order', 'DataObject', undefined],
     ]);
-    expect(back.relationships.map((r) => [r.id, r.type, r.accessType, r.source, r.target])).toEqual([
-      ['read', 'Access', 'Read', 'orders', 'order'],
-      ['flow', 'Flow', undefined, 'orders', 'payments'],
+    expect(back.relationships.map((r) => [r.id, r.type, r.accessType, r.source, r.target, r.profiles])).toEqual([
+      ['read', 'Access', 'Read', 'orders', 'order', ['AuditRead']],
+      ['flow', 'Flow', undefined, 'orders', 'payments', ['DataFlow']],
     ]);
     expect(back.views[0]!.nodes.map((n) => n.id)).toEqual(['n-orders', 'n-payments']);
     expect(back.views[0]!.connections.map((c) => [c.id, c.relationshipRef])).toEqual([['l-flow', 'flow']]);
-    expect(report.leftOut).toMatchObject({ elements: 0, relationships: 0, specializedElements: 4, specializedRelationships: 2, placements: 0, lines: 0 });
-    expect(exportMessage(report, 'shop.xml')).toBe(
-      'Exported 5 elements, 2 relationships and 1 view to shop.xml. Left out: the specializations of 4 elements and 2 relationships, ' +
-        'written as their ArchiMate types.',
+    // Each class a profile definition, a specialization for the type it is under: one that keeps no identifier
+    // by the last part of its IRI, and one that has no name by what it is called.
+    expect(back.profileDefinitions).toEqual(
+      [
+        ['Agreement', 'Agreement', 'Contract'],
+        ['AuditRead', 'Audit Read', 'Access'],
+        ['DataFlow', 'Data Flow', 'Flow'],
+        ['EdgeService', 'Edge Service', 'ApplicationComponent'],
+        ['Microservice', 'Microservice', 'ApplicationComponent'],
+      ].map(([id, name, type]) => ({ id, names: [{ value: name }], assignableTypes: [type], specialization: true })),
     );
+    // Where a 3.x file has them: a concept's after its properties, the definitions before the views.
+    expect(childNames(doc.documentElement).slice(-2)).toEqual(['profileDefinitions', 'views']);
+    expect(report.leftOut).toMatchObject({ elements: 0, relationships: 0, placements: 0, lines: 0 });
+    expect(exportMessage(report, 'shop.xml')).toBe('Exported 5 elements, 2 relationships and 1 view to shop.xml.');
   });
 
   it('is so for a class of a metamodel the model conforms to, in its document’s graph', () => {
@@ -569,14 +1015,15 @@ describe('a concept of a class under one of the format’s types (gap X1)', () =
     try {
       managers().elements.createElement(`${EX}Microservice`, MODEL, { iri: `${NS}element/orders`, label: 'Orders' });
       const { back, report } = exported();
-      expect(back.elements.map((e) => [e.id, e.type])).toEqual([['orders', 'ApplicationComponent']]);
-      expect([report.leftOut.elements, report.leftOut.specializedElements]).toEqual([0, 1]);
+      expect(back.elements.map((e) => [e.id, e.type, e.profiles])).toEqual([['orders', 'ApplicationComponent', ['Microservice']]]);
+      expect(back.profileDefinitions?.map((p) => [p.id, p.assignableTypes, p.specialization])).toEqual([['Microservice', ['ApplicationComponent'], true]]);
+      expect(report.leftOut.elements).toBe(0);
     } finally {
       store.removeQuads(declared);
     }
   });
 
-  it('is not counted where its relationship is left out for an end the format does not hold', () => {
+  it('is left out with its relationship, for an end the format does not hold', () => {
     store.addQuads([statement(`${EX}DataFlow`, SUBCLASS_OF, `${AM3}Flow`)]);
     const { elements, relationships } = managers();
     const a = elements.createElement(`${AM3}ApplicationComponent`, MODEL, { iri: `${NS}element/a`, label: 'A' }).value;
@@ -585,7 +1032,7 @@ describe('a concept of a class under one of the format’s types (gap X1)', () =
     relationships.createQualifiedRelationship!({ typeIri: `${EX}DataFlow`, sourceIri: a, targetIri: b, modelIri: MODEL, iri: `${NS}relationship/flow` });
     const { back, report } = exported();
     expect(back.relationships).toEqual([]);
-    expect(report.leftOut).toMatchObject({ elements: 1, relationshipEnds: 1, specializedRelationships: 0 });
+    expect(report.leftOut).toMatchObject({ elements: 1, relationshipEnds: 1 });
   });
 });
 
@@ -604,14 +1051,55 @@ describe('what the format’s schema asks', () => {
     ]);
   });
 
-  it('writes a name for each element but a junction, a group and a location: the type’s, where it has none', () => {
+  it('writes an empty name for an element that has none, which the schema asks for, and none for a junction (AX-23, AX-26)', () => {
     const { elements } = managers();
     elements.createElement(`${AM3}BusinessActor`, MODEL, { iri: `${NS}element/a` });
     elements.createElement(`${AM3}Junction_And`, MODEL, { iri: `${NS}element/j` });
-    const { back } = exported();
+    const { back, doc, xml } = exported();
+    // Read back, neither has a name: a name that says nothing is none.
     expect(back.elements.map((e) => [e.id, e.type, e.name])).toEqual([
-      ['a', 'BusinessActor', 'BusinessActor'],
+      ['a', 'BusinessActor', undefined],
       ['j', 'AndJunction', undefined],
+    ]);
+    expect([...doc.getElementsByTagNameNS(EXCHANGE_XMLNS, 'element')].map((e) => [...e.children].map((c) => `${c.localName}=${c.textContent}`))).toEqual([['name='], []]);
+    expect(xml).toContain('<element identifier="a" xsi:type="BusinessActor">\n      <name></name>');
+    // A model made here, which keeps no identifier, is identified by the last part of its IRI.
+    expect(doc.documentElement.getAttribute('identifier')).toBe('model');
+  });
+
+  it('names its schema where the schema holds the file, and none where it holds a profile or what comes with one (AX-26)', () => {
+    const SCHEMA = 'http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd';
+    const element = (inside = '') => `<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name>${inside}</element></elements>`;
+    const definitions = (inside: string) => `<propertyDefinitions>${inside}</propertyDefinitions>`;
+    const named = (body: string) => {
+      store.removeQuads(store.getQuads(null, null, null, DEFAULT_GRAPH));
+      importXml(file(body));
+      return exported().doc.documentElement.getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'schemaLocation');
+    };
+    // What the published schemas declare: the six types of a property definition among it.
+    expect(named(element())).toBe(SCHEMA);
+    expect(named(element() + definitions('<propertyDefinition identifier="pd-rate" type="currency"><name>Day rate</name></propertyDefinition>'))).toBe(SCHEMA);
+    // What they do not: a profile and the concept it is assigned, a definition's default, an attribute of a profile.
+    const profile = '<profileDefinitions><profileDefinition identifier="pr-fleet" specialization="true"><name>Fleet</name><assignableType>BusinessActor</assignableType></profileDefinition></profileDefinitions>';
+    expect(named(element('<profiles><profile profileDefinitionRef="pr-fleet"/></profiles>') + profile)).toBeNull();
+    expect(named(element() + definitions('<propertyDefinition identifier="pd-city" type="string"><name>City</name><defaultValue>Utrecht</defaultValue></propertyDefinition>'))).toBeNull();
+    expect(named(element() + definitions('<propertyDefinition identifier="pd-lease" type="date" profileDefinitionRef="pr-fleet"><name>Lease end</name></propertyDefinition>') + profile)).toBeNull();
+  });
+
+  it('writes what holds nodes as a Container, a note among it: the format lets no Label hold one (AX-27)', () => {
+    const { elements, views } = managers();
+    const a = elements.createElement(`${AM3}BusinessActor`, MODEL, { iri: `${NS}element/a`, label: 'A' }).value;
+    const view = views.createView('Diagram', undefined, { iri: `${NS}view/v`, label: 'V', modelIri: MODEL }).value;
+    // A note holding a node, as a model imported before 2026-12-13 may have one: the canvas puts nothing in a note.
+    const note = views.addFigure!(view, { kind: 'note', bounds: { x: 10, y: 10, width: 300, height: 200 }, text: 'Front desk' }, `${view}#node-box`);
+    const placed = views.addElementToView(view, a, { x: 40, y: 60, width: 120, height: 55 }, { iri: `${view}#node-na` });
+    views.setNodeParent!(view, placed, note);
+    views.addFigure!(view, { kind: 'note', bounds: { x: 400, y: 10, width: 180, height: 60 }, text: 'Remember the SLA' }, `${view}#node-plain`);
+    const { back } = exported();
+    expect(back.views[0]!.nodes.map((n) => [n.id, n.kind, n.parentId, n.label])).toEqual([
+      ['box', 'Container', undefined, 'Front desk'],
+      ['na', 'Element', 'box', undefined],
+      ['plain', 'Label', undefined, 'Remember the SLA'],
     ]);
   });
 

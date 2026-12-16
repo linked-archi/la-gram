@@ -89,4 +89,22 @@ describe('what the model tree filter reads of the store (Req 10.19–10.20)', ()
       ['Target', 1],
     ]);
   });
+
+  it('each value of a custom property that has several, an amount by its amount (the kernel’s KD-42, KD-43)', async () => {
+    const store = await OxigraphRdfStore.create();
+    store.addQuads(
+      new Parser().parse(`
+        @prefix schema: <https://schema.org/> .
+        <${M}bike> a <urn:t#Equipment> ; schema:additionalProperty <${M}bike/property/t>, <${M}bike/property/p> .
+        <${M}bike/property/t> a schema:PropertyValue ; schema:name "Tags" ; schema:value "city", "cargo", "electric" .
+        <${M}bike/property/p> a schema:PropertyValue ; schema:name "Price" ; schema:value <${M}bike/property/p/value/0123456789abcdef0123> .
+        <${M}bike/property/p/value/0123456789abcdef0123> a schema:MonetaryAmount ; schema:value "450.50" ; schema:currency "EUR" .`) as unknown as Quad[],
+    );
+    const index = readConceptProperties(store, new Set([`${M}bike`]), () => undefined);
+    const values = (name: string) => index.valuesOf(`${M}bike`)!.get(customPropertyKey(name))!.map((v) => v.value);
+    expect(values('Tags')).toEqual(['cargo', 'city', 'electric']);
+    expect(values('Price')).toEqual(['450.50']);
+    // One concept has the property, whatever it says of it.
+    expect(index.properties.find((p) => p.customName === 'Tags')!.count).toBe(1);
+  });
 });

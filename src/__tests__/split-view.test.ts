@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 /**
- * Two views at once (Req 24; `.agents/tasks/split-view/`), end to end: the real `createApp()` mounted by the real
+ * Two views at once (Req 24), end to end: the real `createApp()` mounted by the real
  * `mountUi()`, split from the toolbar's command, the panes pressed as a modeller presses them.
  */
 

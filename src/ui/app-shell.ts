@@ -37,7 +37,7 @@ import { EventBus, ModelEventType, ModelEvent } from './event-bus.js';
  * them, so the canvas keeps its size and state underneath; the covered panels
  * are inert meanwhile.
  *
- * Narrower than {@link NARROW_SHELL} (Req 15.13; `.agents/tasks/narrow-windows/`),
+ * Narrower than {@link NARROW_SHELL} (Req 15.13),
  * the shell is `narrow`: the side panels lie over the canvas, each against its
  * edge, instead of taking columns beside it, and the canvas keeps the shell's
  * width. It says so when it changes (`shell-narrow`); the host closes the panels

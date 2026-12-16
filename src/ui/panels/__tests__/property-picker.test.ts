@@ -95,6 +95,31 @@ describe('<property-picker>', () => {
     expect(rows[1]!.getAttribute('title')).toContain('1 of the 4 of type Business Actor in this model has it.');
   });
 
+  it('marks a custom property the model defines, whether a concept has it or not (Req 3.44; the kernel’s KD-47)', async () => {
+    const CUSTOM = 'https://schema.org/additionalProperty';
+    const custom = (name: string, extra: Partial<PropertySuggestion>): PropertySuggestion => ({
+      ...s(CUSTOM, name, 'schema:additionalProperty', 'model', 'Used in this model'),
+      customName: name,
+      ...extra,
+    });
+    const description = 'A custom property this model defines: a name and a value that no vocabulary declares.';
+    const review = custom('Review date', { defined: true, description });
+    const owner = custom('Owner', { defined: true, usage: { count: 1, of: 4 }, description: 'Who answers for it.' });
+    const release = custom('Release', { usage: { count: 2, of: 4 } });
+    const { root, open, names } = await mount([review, owner, release], 'Application Component');
+    await open();
+    const rows = [...root.querySelectorAll('.option')];
+    expect(names()).toEqual(['Review date', 'Owner', 'Release']);
+    expect(rows.map((r) => r.querySelector('.note')?.textContent ?? null)).toEqual([
+      'defined by this model',
+      'defined by this model · on 1 of 4',
+      'on 2 of 4',
+    ]);
+    // The tooltip says what the definition says of itself, or the catalog's words for one that says nothing.
+    expect(rows[0]!.getAttribute('title')).toContain(description);
+    expect(rows[1]!.getAttribute('title')).toContain('Who answers for it.');
+  });
+
   it('lists the groups with the name first and the prefixed IRI under it, More folded', async () => {
     const { root, open, groups, names } = await mount();
     await open();

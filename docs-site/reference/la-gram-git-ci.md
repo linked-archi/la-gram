@@ -89,6 +89,18 @@ repository's or organization's shapes (`.ttl`) as well as the metamodels'
 - npx --yes @linked.archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --shapes shapes/
 ```
 
+**Metamodels of your own.** A model on a metamodel la-gram-git does not bundle, such as your
+organization's own or a set published on the Linked.Archi platform, needs the metamodel's documents. Keep
+them in a folder of the repository and add `--metamodels <folder>` to the `check` and `diff` lines, as a
+path from the repository's top ([`--metamodels`](la-gram-git.md#metamodels-folder)). Without it, a file
+written by a tool that had the metamodel fails the check, which names the metamodel as the likely reason.
+`init github --metamodels <folder>` and `init gitlab --metamodels <folder>` write the option into the
+template for you:
+
+```yaml
+- npx --yes @linked.archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --metamodels metamodels
+```
+
 **Only some files.** Name files or folders after the command; `check` searches the folders:
 
 ```yaml
@@ -142,6 +154,7 @@ CI checks a merge; it does not make one. The host merges a request as text, and 
 file can conflict as text even when they changed different elements. la-gram merges by element when it
 saves to Git, so most teams need nothing more. For people who merge with `git` on the command line,
 `la-gram-git init merge-driver` sets up la-gram's merge in their clone
-([init merge-driver](la-gram-git.md#init-merge-driver)). GitHub and gitlab.com cannot run a
+([init merge-driver](la-gram-git.md#init-merge-driver)), with `--metamodels <folder>` when the models
+are on metamodels of your own. GitHub and gitlab.com cannot run a
 merge driver when they merge a request; a self-managed GitLab can, set up by its administrator:
 [Merge driver on Gitaly](https://github.com/linked-archi/la-gram/blob/main/packages/la-gram-git/docs/gitaly.md).

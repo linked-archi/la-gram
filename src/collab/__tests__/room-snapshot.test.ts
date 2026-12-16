@@ -23,13 +23,13 @@ describe('a collaboration room written as la-gram writes a model (Req 9.9; key d
 
   it('writes TriG exactly as la-gram writes the model: what la-gram-git check asks of a file in Git', async () => {
     const trig = await writer.write(linesOf(shop));
-    expect(trig).toBe(await asLaGramWrites(shop, 'shop.trig'));
+    expect(trig).toBe((await asLaGramWrites(shop, 'shop.trig')).text);
     // In the model's graphs, by their prefix.
     for (const graph of ['model', 'semantic', 'views']) expect(trig).toContain(`mg:${graph} {`);
   }, 60_000);
 
   it('writes Turtle when asked, as la-gram writes that too', async () => {
-    expect(await writer.write(linesOf(shop), 'turtle')).toBe(await asLaGramWrites(shop, 'shop.ttl'));
+    expect(await writer.write(linesOf(shop), 'turtle')).toBe((await asLaGramWrites(shop, 'shop.ttl')).text);
   }, 60_000);
 
   it('writes a converted model’s folders and former IRI in the graphs the converter put them in', async () => {

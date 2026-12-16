@@ -5,7 +5,9 @@ merged by element — on the command line and in CI.
 
 It is built from [la-gram](https://github.com/linked-archi/la-gram)'s own
 engine, with the metamodels la-gram bundles, so what it says of a model file is what la-gram would: each
-file is opened as la-gram's *File › Open* opens it, and validated against the same shapes.
+file is opened as la-gram's *File › Open* opens it, and validated against the same shapes. The documents
+of other metamodels, such as your organisation's own, it reads from a folder you give it
+([Metamodels](#metamodels)).
 
 ```sh
 npx @linked.archi/la-gram-git check --base origin/main   # fails a change that breaks a model
@@ -33,13 +35,17 @@ error for `check`.
 
 ## Commands
 
+Each command also takes `--metamodels <folder>`, the documents of metamodels la-gram-git does not bundle
+([Metamodels](#metamodels)).
+
 ### `check [paths…] [--base <branch>] [--shapes <folder>]`
 
 Fails when a model file:
 
 - does not parse;
 - is not exactly as la-gram writes it — its triples serialized as la-gram's *Save* writes them: order,
-  prefixes and layout. The output says from which line it differs and gives the `fix` command;
+  prefixes and layout. The output says from which line it differs and gives the `fix` command; when the
+  file declares a metamodel la-gram-git does not have, it names that metamodel as the likely reason;
 - refers to something it does not have: a relationship's source or target, a view's node, a folder's entry;
 - has a SHACL violation from the shapes of the metamodels it declares.
 
@@ -69,7 +75,8 @@ In GitHub Actions, each failure is also written as an annotation on its file.
 
 Rewrites model files exactly as la-gram writes them, changing no triple. It does not add what opening a
 model in la-gram adds — a default view, a layout, retired vocabulary migrated: that is not a matter of how
-the file is written.
+the file is written. A file declaring a metamodel la-gram-git does not have is written with that
+metamodel's names in full, and `fix` says so on the standard error.
 
 ### `diff <branch> [paths…] [--head <ref>] [--comment]`
 
@@ -101,7 +108,8 @@ Where the two changes met, it exits 1 and Git marks the file conflicted. The cha
 
 At those places the file holds the version from before either change (a deleted element is kept for now),
 never `<<<<<<<` markers, which no RDF tool could read. The conflicts are listed in words on the standard
-error.
+error. The single values and count limits are those of the metamodels ours declares: one la-gram-git does
+not have is merged without its rules, and the driver says so.
 
 When one side moved the model to another namespace, which renames every IRI in it, the common version and the
 other side are moved after it first, each IRI keeping its local part, and the driver says so: the other
@@ -123,6 +131,10 @@ Sets the repository you run it in up. Nothing is overwritten.
 - `merge-driver` routes the model files to the driver in `.gitattributes` — commit that, for everyone — and
   defines the driver in this clone's Git configuration. Each person runs it once in their clone, with
   la-gram-git installed globally; a clone without it merges model files as text, as before.
+
+With `--metamodels <folder>`, `init` writes the folder into the commands it sets up, as a path from the
+repository's top, where Git runs a merge driver and CI a job: the CI file's `check` and `diff` lines, and the
+driver's command line. The folder must be in the repository.
 
 The CI templates and how to set them up — the token, pinning a version, your own shapes, the container image
 in a job — are described in
@@ -153,8 +165,8 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo" "$IMAGE" la-gram-git 
 - **`--user`** makes the files `fix` rewrites belong to you rather than to root. Whoever owns the mounted
   repository, the image lets Git read it (Git's `safe.directory`). In PowerShell, write `-v "${PWD}:/repo"`
   and leave `--user` out.
-- **Paths** are the container's: relative to `/repo`. A `--shapes` folder outside the repository is
-  mounted too: `-v "$HOME/our-shapes:/shapes:ro"` … `--shapes /shapes`.
+- **Paths** are the container's: relative to `/repo`. A `--shapes` or `--metamodels` folder outside the
+  repository is mounted too: `-v "$HOME/our-shapes:/shapes:ro"` … `--shapes /shapes`.
 - **`--base`** compares with a branch the clone has. Fetch it on your machine first: `git fetch origin main`.
 
 **In CI**, make it the job's image — `image:` on GitLab, `container:` on GitHub Actions; both are in
@@ -187,9 +199,22 @@ la-gram itself merges by element when it saves to Git, and `check` in CI holds o
 ## Metamodels
 
 Bundled: ArchiMate 4.0 and 3.2, la-gram's basic metamodel, and Linked.Archi's core, with their shapes, from
-[meta.linked.archi](https://meta.linked.archi). la-gram-git reads only these copies and makes no network
-request, apart from `diff --comment` to the host's API. A model that declares a metamodel la-gram-git does
-not have is validated without it, and `check` says so.
+[meta.linked.archi](https://meta.linked.archi). la-gram-git reads only these copies and the folder
+`--metamodels` gives, and makes no network request, apart from `diff --comment` to the host's API.
+
+`--metamodels <folder>`, on every command, gives the documents of metamodels la-gram-git does not bundle:
+your organisation's own, or a set published on the Linked.Archi platform. Every RDF file in the folder is
+read, in its subfolders too and hidden ones left out, as la-gram's folder upload reads one. Each model file
+loads from them the metamodels it declares, and no other; a document the bundle has too is taken from the
+folder. With them, `check` validates against their shapes and passes a file written with their prefixes,
+`fix` leaves such a file as it is, `diff` names their types and properties by their labels, and `merge`
+applies their rules for single values and counts. A path that is not a folder, a folder of more than 10,000
+files, and a file in it that does not parse are refused before any model is read (exit 2).
+
+A model that declares a metamodel la-gram-git has neither bundled nor been given is validated without it,
+and `check` says so. A file written by a tool that had that metamodel fails `check` as not as la-gram writes
+it, with the metamodel named as the likely reason; `fix` then writes the metamodel's names in full, and
+`merge` merges without its rules, each saying so on the standard error.
 
 ## Exit codes
 
@@ -197,7 +222,7 @@ not have is validated without it, and `check` says so.
 |---|---|
 | 0 | All is well. |
 | 1 | `check`: a model file failed. `merge`: the merge left conflicts. |
-| 2 | It could not run: a wrong argument, a path that is not there, Git failing. |
+| 2 | It could not run: a wrong argument, a path that is not there, a refused `--shapes` file or `--metamodels` folder, Git failing. |
 
 ## Environment
 

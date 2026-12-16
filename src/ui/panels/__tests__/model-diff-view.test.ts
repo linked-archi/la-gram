@@ -2,7 +2,8 @@
 /**
  * The changes by element as the History tab shows them (`model-diff-view`): a concept is typed, and one without a name
  * named, by its type as the model's list has it — never by a class it is typed with beside its own, where the words
- * give the classes above a type (Req 2.28).
+ * give the classes above a type (Req 2.28). And a concept the comparison is opened at has its row first, marked
+ * (Req 18.33).
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { diffByElement } from '@linked.archi/kernel/model-manager/model-diff.js'
 import type { DiffWords } from '@linked.archi/kernel/model-manager/model-diff-text.js';
 import { snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
 import '../model-diff-view.js';
-import type { ModelDiffView } from '../model-diff-view.js';
+import { MAX_DIFF_CONCEPTS, type ModelDiffView } from '../model-diff-view.js';
 
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
 const ARCH = 'https://meta.linked.archi/core#';
@@ -63,5 +64,49 @@ describe('the changes by element, for a concept typed with a class beside its ty
     expect(rows.get(D + 'element/hall')).toEqual({ name: 'Sorting hall', type: 'Facility', ends: undefined });
     expect(rows.get(D + 'element/sorting')).toEqual({ name: 'Sort parcels', type: 'Process', ends: undefined });
     expect(rows.get(D + 'relationship/scans')).toEqual({ name: 'Assignment', type: undefined, ends: 'Scanner → Sort parcels' });
+  });
+});
+
+describe('a comparison opened at a concept (Req 18.33)', () => {
+  const subjects = (view: ModelDiffView) => [...view.shadowRoot!.querySelectorAll<HTMLElement>('li.change')].map((li) => li.dataset['subject']!);
+
+  it('has that concept’s row first, marked, and the others after it as they were; without one, or one the comparison has not, as it was', async () => {
+    const view = document.createElement('model-diff-view') as ModelDiffView;
+    view.diff = diffByElement([], DEPOT);
+    view.words = WORDS;
+    document.body.append(view);
+    await view.updateComplete;
+    const order = subjects(view);
+    const last = order.at(-1)!;
+    expect(order.length).toBeGreaterThan(2);
+    expect(view.shadowRoot!.querySelector('li.opened-at')).toBeNull();
+
+    view.openedAt = last;
+    await view.updateComplete;
+    expect(subjects(view)).toEqual([last, ...order.slice(0, -1)]);
+    expect([...view.shadowRoot!.querySelectorAll<HTMLElement>('li.opened-at')].map((li) => li.dataset['subject'])).toEqual([last]);
+
+    view.openedAt = 'https://example.org/la/model/depot/element/none';
+    await view.updateComplete;
+    expect(subjects(view)).toEqual(order);
+    expect(view.shadowRoot!.querySelector('li.opened-at')).toBeNull();
+  });
+
+  it('is there however many concepts the comparison has: past those shown, it is still first', async () => {
+    const LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
+    const many = Array.from({ length: MAX_DIFF_CONCEPTS + 20 }, (_, i) => `<https://example.org/m/e${String(i).padStart(4, '0')}> <${LABEL}> "E ${i}"@en .`);
+    const view = document.createElement('model-diff-view') as ModelDiffView;
+    view.diff = diffByElement([], many);
+    const lastOfAll = view.diff.changes.at(-1)!.subject;
+    document.body.append(view);
+    await view.updateComplete;
+    expect(subjects(view)).toHaveLength(MAX_DIFF_CONCEPTS);
+    expect(subjects(view)).not.toContain(lastOfAll);
+
+    view.openedAt = lastOfAll;
+    await view.updateComplete;
+    expect(subjects(view)).toHaveLength(MAX_DIFF_CONCEPTS);
+    expect(subjects(view)[0]).toBe(lastOfAll);
+    expect(view.shadowRoot!.querySelector('.more')?.textContent).toContain('and 20 more');
   });
 });

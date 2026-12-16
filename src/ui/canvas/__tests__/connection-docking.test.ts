@@ -706,10 +706,44 @@ describe('a stored route', () => {
     expect(route[2]).toEqual({ x: 400, y: 88 });
   });
 
-  it('a bend inside its shape, off the outline, is still a bend', () => {
-    const route = draw([{ x: 50, y: 70 }, { x: 450, y: 70 }]);
-    expect(route).toHaveLength(4);
-    expect(route.slice(1, 3)).toEqual([{ x: 50, y: 70 }, { x: 450, y: 70 }]);
+  // An exchange file may give an end inside its element: the point the line is aimed at (AX-22; Req 13.9).
+  it('with an end inside its shape is aimed there, drawn from the outline: the point itself is no bend', () => {
+    expect(draw([{ x: 50, y: 70 }, { x: 450, y: 70 }])).toEqual([
+      { x: 100, y: 70 },
+      { x: 400, y: 70 },
+    ]);
+  });
+
+  it('aimed at a centre and round two bends, enters its target with its last segment, the arrow pointing in', () => {
+    // From the centre of one, up over the top, down into the other 30 below its top: taken for bends, the two inner
+    // points drew the line back into each shape and out again, its last segment leaving the target.
+    // (+ 0: a crossing a hair above 0 rounds to -0.)
+    const route = draw([{ x: 50, y: 50 }, { x: 50, y: -60 }, { x: 450, y: -60 }, { x: 450, y: 30 }]).map(({ x, y }) => ({ x: x + 0, y: y + 0 }));
+    expect(route).toEqual([
+      { x: 50, y: 0 },
+      { x: 50, y: -60 },
+      { x: 450, y: -60 },
+      { x: 450, y: 0 },
+    ]);
+    expect(route[3].y - route[2].y).toBeGreaterThan(0);
+  });
+
+  it('of one point inside its target or its source is that end, aimed at: a line from a line has only it', () => {
+    expect(draw([{ x: 470, y: 50 }])).toEqual([
+      { x: 100, y: 50 },
+      { x: 400, y: 50 },
+    ]);
+    expect(draw([{ x: 30, y: 50 }])).toEqual([
+      { x: 100, y: 50 },
+      { x: 400, y: 50 },
+    ]);
+  });
+
+  it('with one end on its outline and the other aimed inside its shape draws each so', () => {
+    expect(draw([{ x: 100, y: 50 }, { x: 450, y: 50 }])).toEqual([
+      { x: 100, y: 50 },
+      { x: 400, y: 50 },
+    ]);
   });
 
   it('ends are found on an outline that is not the box: an octagon’s', () => {

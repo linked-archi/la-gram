@@ -1,5 +1,5 @@
 /**
- * What an upload did, in one message (Req 1.16; `.agents/tasks/local-asset-upload/` LU-10): the metamodels loaded and
+ * What an upload did, in one message (Req 1.16; LU-10): the metamodels loaded and
  * from how many files, or the documents added; then what was not used, not available, not read, or left out.
  */
 import type { UploadOutcome } from '../app.js';

@@ -1,5 +1,5 @@
 /**
- * The find bar (Req 23.1; `.agents/tasks/search/`): a field, what matches ("3 of 7"), ↑ and ↓ through the matches, ×
+ * The find bar (Req 23.1): a field, what matches ("3 of 7"), ↑ and ↓ through the matches, ×
  * to close — and what its host offers besides: *Aa* to match case (the RDF panel), *Select all* and a link to what is
  * elsewhere in the model (the canvas). It searches nothing itself: it says what is typed and pressed, and shows the
  * count its host gives it.

@@ -1,6 +1,6 @@
 /**
  * Lines routed at right angles around the boxes in their way, the boxes staying where they are — *Arrange
- * relationships…* (Req 22.2; `.agents/tasks/arrange-options/design.md`). ELK cannot route without placing, so
+ * relationships…* (Req 22.2). ELK cannot route without placing, so
  * this is la-gram's own, after the orthogonal connector routing of Wybrow, Marriott and Stuckey (2009): a search
  * on the orthogonal visibility graph, then the segments nudged apart.
  *
@@ -31,7 +31,7 @@
  * Deterministic: lines in order of id, ties broken by position. A line whose ends overlap, or one of which holds
  * the other, has no route here — the caller keeps its own.
  *
- * **Kept lines** (`.agents/tasks/line-shape/`, LS-DD-2): lines already on the diagram that are not routed again — when
+ * **Kept lines** (LS-DD-2): lines already on the diagram that are not routed again — when
  * a few lines are routed, the rest of the view's. They count as lines routed before: the search weighs crossing them,
  * their ends hold their places on a side while the routed lines dock around them, and their segments hold their
  * places in a gap while the routed ones run beside them. They are never moved, and have no route in the answer.

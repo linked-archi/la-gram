@@ -17,9 +17,10 @@ vann:preferredNamespaceUri "https://example.org/la/model/payment-platform/";
 vann:preferredNamespacePrefix "m";
 arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2>;
 skos:prefLabel "Payment Platform"@en;
-skos:notation "payment-platform" .
+skos:notation "payment-platform";
+dcterms:identifier "id-model-1" .
 <https://example.org/la/model/payment-platform/folder/business> a arch:Folder;
-schema:name "Business";
+schema:name "Business"@en;
 skos:notation "business";
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model>;
 schema:itemListElement <https://example.org/la/model/payment-platform/folder/business/item/eae7cb7c089fc241b0fc> .
@@ -39,7 +40,7 @@ schema:item <https://example.org/la/model/payment-platform/element/id-bs-payment
 schema:position "4"^^xsd:int;
 schema:item <https://example.org/la/model/payment-platform/element/id-bp-checkout> .
 <https://example.org/la/model/payment-platform/folder/application> a arch:Folder;
-schema:name "Application";
+schema:name "Application"@en;
 skos:notation "application";
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model>;
 schema:itemListElement <https://example.org/la/model/payment-platform/folder/application/item/89be14847404886c2188> .
@@ -55,7 +56,7 @@ schema:item <https://example.org/la/model/payment-platform/element/id-ac-ledger>
 schema:position "3"^^xsd:int;
 schema:item <https://example.org/la/model/payment-platform/element/id-ac-fraud> .
 <https://example.org/la/model/payment-platform/folder/technology> a arch:Folder;
-schema:name "Technology";
+schema:name "Technology"@en;
 skos:notation "technology";
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model>;
 schema:itemListElement <https://example.org/la/model/payment-platform/folder/technology/item/aa28c3db204e4f5e0a42> .
@@ -90,163 +91,163 @@ schema:item <https://example.org/la/model/payment-platform/element/id-af-ledger>
 <https://example.org/la/model/payment-platform/graph/provenance> {<https://example.org/la/model/payment-platform/model> dcterms:replaces <https://example.org/la/model/payment-platform> .
 <https://example.org/la/model/payment-platform> owl:sameAs <https://example.org/la/model/payment-platform/model>;
 dcterms:isReplacedBy <https://example.org/la/model/payment-platform/model> .
-<https://example.org/la/provenance/run/0e0fc3c4> a prov:Activity;
-prov:startedAtTime "2026-11-20T14:04:42.362447+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-11-20T14:04:42.391932+01:00"^^xsd:dateTime;
-prov:wasAssociatedWith <https://example.org/la/provenance/agent/fffb195e> .
-<https://example.org/la/model/payment-platform/model> prov:generatedAtTime "2026-11-20T14:04:42.391932+01:00"^^xsd:dateTime .
-<https://example.org/la/provenance/agent/fffb195e> a prov:SoftwareAgent,schema:SoftwareApplication;
+<https://example.org/la/provenance/run/af49cd4e> a prov:Activity;
+prov:startedAtTime "2026-12-15T05:56:30.229533+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/6eeb993d> .
+<https://example.org/la/model/payment-platform/model> prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/6eeb993d> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
-schema:softwareVersion "1.3.0-SNAPSHOT" .
-<https://example.org/la/provenance/source/payment-platform-xml> a prov:Entity;
-schema:name "payment-platform.xml" .
-<https://example.org/la/provenance/run/0e0fc3c4> prov:used <https://example.org/la/provenance/source/payment-platform-xml> .
-<https://example.org/la/model/payment-platform/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/0e0fc3c4>;
-prov:wasDerivedFrom <https://example.org/la/provenance/source/payment-platform-xml> .
+schema:softwareVersion "1.4.0" .
+<https://example.org/la/provenance/source/archimate-payment-platform-xml> a prov:Entity;
+schema:name "archimate-payment-platform.xml" .
+<https://example.org/la/provenance/run/af49cd4e> prov:used <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
+<https://example.org/la/model/payment-platform/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
 <https://example.org/la/model/payment-platform/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/0e0fc3c4>;
-prov:generatedAtTime "2026-11-20T14:04:42.391932+01:00"^^xsd:dateTime;
-prov:wasDerivedFrom <https://example.org/la/provenance/source/payment-platform-xml> .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
+prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
 <https://example.org/la/model/payment-platform/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/0e0fc3c4>;
-prov:generatedAtTime "2026-11-20T14:04:42.391932+01:00"^^xsd:dateTime;
-prov:wasDerivedFrom <https://example.org/la/provenance/source/payment-platform-xml> .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
+prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-payment-platform-xml> .
 <https://example.org/la/model/payment-platform/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/0e0fc3c4>;
-prov:generatedAtTime "2026-11-20T14:04:42.391932+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/af49cd4e>;
+prov:generatedAtTime "2026-12-15T05:56:30.256017+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/payment-platform/graph/semantic> {<https://example.org/la/model/payment-platform/element/id-ba-merchant> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:BusinessActor;
-skos:notation "id-ba-merchant";
+dcterms:identifier "id-ba-merchant";
 skos:prefLabel "Merchant"@en;
-schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ba-merchant/property/668bb284d477cc80c084> .
-<https://example.org/la/model/payment-platform/element/id-ba-merchant/property/668bb284d477cc80c084> a schema:PropertyValue;
+schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ba-merchant/property/beb9681cc439478d87f7> .
+<https://example.org/la/model/payment-platform/element/id-ba-merchant/property/beb9681cc439478d87f7> a schema:PropertyValue;
 schema:propertyID "prop-def-1";
 schema:name "leanixUrl";
-schema:value "https://leanix.example.com/factsheet/id-ba-merchant" .
-<https://example.org/la/model/payment-platform/element/id-ba-merchant> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ba-merchant/property/de7722206a77e250c70d> .
-<https://example.org/la/model/payment-platform/element/id-ba-merchant/property/de7722206a77e250c70d> a schema:PropertyValue;
+schema:value "https://leanix.example.com/factsheet/id-ba-merchant"@en .
+<https://example.org/la/model/payment-platform/element/id-ba-merchant> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ba-merchant/property/52b2226ae222fea941d9> .
+<https://example.org/la/model/payment-platform/element/id-ba-merchant/property/52b2226ae222fea941d9> a schema:PropertyValue;
 schema:propertyID "prop-def-2";
 schema:name "costCenter";
-schema:value "Payments" .
+schema:value "Payments"@en .
 <https://example.org/la/model/payment-platform/element/id-ba-merchant> dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-ba-customer> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:BusinessActor;
-skos:notation "id-ba-customer";
+dcterms:identifier "id-ba-customer";
 skos:prefLabel "Customer"@en;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-bs-payment> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:BusinessService;
-skos:notation "id-bs-payment";
+dcterms:identifier "id-bs-payment";
 skos:prefLabel "Payment Processing"@en;
 skos:definition "Handles card authorisation, capture, and settlement."@en;
-schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-bs-payment/property/78ded0077592659befcc> .
-<https://example.org/la/model/payment-platform/element/id-bs-payment/property/78ded0077592659befcc> a schema:PropertyValue;
+schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-bs-payment/property/35934f839b82a827baf0> .
+<https://example.org/la/model/payment-platform/element/id-bs-payment/property/35934f839b82a827baf0> a schema:PropertyValue;
 schema:propertyID "prop-def-3";
 schema:name "lifecycle";
-schema:value "production" .
-<https://example.org/la/model/payment-platform/element/id-bs-payment> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-bs-payment/property/3c9239e9523e821ec37f> .
-<https://example.org/la/model/payment-platform/element/id-bs-payment/property/3c9239e9523e821ec37f> a schema:PropertyValue;
+schema:value "production"@en .
+<https://example.org/la/model/payment-platform/element/id-bs-payment> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-bs-payment/property/0ba5ece4442794c9175d> .
+<https://example.org/la/model/payment-platform/element/id-bs-payment/property/0ba5ece4442794c9175d> a schema:PropertyValue;
 schema:propertyID "prop-def-4";
 schema:name "annualCostEur";
-schema:value "450000" .
+schema:value "450000"@en .
 <https://example.org/la/model/payment-platform/element/id-bs-payment> dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-bp-checkout> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:BusinessProcess;
-skos:notation "id-bp-checkout";
+dcterms:identifier "id-bp-checkout";
 skos:prefLabel "Checkout Process"@en;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-ac-gateway> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:ApplicationComponent;
-skos:notation "id-ac-gateway";
+dcterms:identifier "id-ac-gateway";
 skos:prefLabel "Payment Gateway"@en;
-schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-gateway/property/1215214944b6b215a647> .
-<https://example.org/la/model/payment-platform/element/id-ac-gateway/property/1215214944b6b215a647> a schema:PropertyValue;
+schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-gateway/property/43e25c965aee1ed7fb8d> .
+<https://example.org/la/model/payment-platform/element/id-ac-gateway/property/43e25c965aee1ed7fb8d> a schema:PropertyValue;
 schema:propertyID "prop-def-3";
 schema:name "lifecycle";
-schema:value "production" .
-<https://example.org/la/model/payment-platform/element/id-ac-gateway> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-gateway/property/9f80da4d90773f075871> .
-<https://example.org/la/model/payment-platform/element/id-ac-gateway/property/9f80da4d90773f075871> a schema:PropertyValue;
+schema:value "production"@en .
+<https://example.org/la/model/payment-platform/element/id-ac-gateway> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-gateway/property/5e02b6a1c79742122819> .
+<https://example.org/la/model/payment-platform/element/id-ac-gateway/property/5e02b6a1c79742122819> a schema:PropertyValue;
 schema:propertyID "prop-def-5";
 schema:name "technology";
-schema:value "Kotlin/Spring Boot" .
-<https://example.org/la/model/payment-platform/element/id-ac-gateway> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-gateway/property/9f7c79707e1ed62c5ebf> .
-<https://example.org/la/model/payment-platform/element/id-ac-gateway/property/9f7c79707e1ed62c5ebf> a schema:PropertyValue;
+schema:value "Kotlin/Spring Boot"@en .
+<https://example.org/la/model/payment-platform/element/id-ac-gateway> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-gateway/property/738373b6e95da10b49dd> .
+<https://example.org/la/model/payment-platform/element/id-ac-gateway/property/738373b6e95da10b49dd> a schema:PropertyValue;
 schema:propertyID "prop-def-1";
 schema:name "leanixUrl";
-schema:value "https://leanix.example.com/factsheet/id-ac-gateway" .
+schema:value "https://leanix.example.com/factsheet/id-ac-gateway"@en .
 <https://example.org/la/model/payment-platform/element/id-ac-gateway> dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-ac-ledger> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:ApplicationComponent;
-skos:notation "id-ac-ledger";
+dcterms:identifier "id-ac-ledger";
 skos:prefLabel "Ledger Service"@en;
-schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-ledger/property/25f7a8995c22da4f2aef> .
-<https://example.org/la/model/payment-platform/element/id-ac-ledger/property/25f7a8995c22da4f2aef> a schema:PropertyValue;
+schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-ledger/property/8be3e85aa12d308e3966> .
+<https://example.org/la/model/payment-platform/element/id-ac-ledger/property/8be3e85aa12d308e3966> a schema:PropertyValue;
 schema:propertyID "prop-def-3";
 schema:name "lifecycle";
-schema:value "production" .
+schema:value "production"@en .
 <https://example.org/la/model/payment-platform/element/id-ac-ledger> dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-ac-fraud> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:ApplicationComponent;
-skos:notation "id-ac-fraud";
+dcterms:identifier "id-ac-fraud";
 skos:prefLabel "Fraud Detection Engine"@en;
-schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-fraud/property/c3a99d20837b439d9c03> .
-<https://example.org/la/model/payment-platform/element/id-ac-fraud/property/c3a99d20837b439d9c03> a schema:PropertyValue;
+schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-fraud/property/ae4700fb63ed2e2f654e> .
+<https://example.org/la/model/payment-platform/element/id-ac-fraud/property/ae4700fb63ed2e2f654e> a schema:PropertyValue;
 schema:propertyID "prop-def-3";
 schema:name "lifecycle";
-schema:value "experimental" .
-<https://example.org/la/model/payment-platform/element/id-ac-fraud> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-fraud/property/6d3c010f38f56e976473> .
-<https://example.org/la/model/payment-platform/element/id-ac-fraud/property/6d3c010f38f56e976473> a schema:PropertyValue;
+schema:value "experimental"@en .
+<https://example.org/la/model/payment-platform/element/id-ac-fraud> schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ac-fraud/property/4779e37a735444fe9dce> .
+<https://example.org/la/model/payment-platform/element/id-ac-fraud/property/4779e37a735444fe9dce> a schema:PropertyValue;
 schema:propertyID "prop-def-5";
 schema:name "technology";
-schema:value "Python/scikit-learn" .
+schema:value "Python/scikit-learn"@en .
 <https://example.org/la/model/payment-platform/element/id-ac-fraud> dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-ts-k8s> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:SystemSoftware;
-skos:notation "id-ts-k8s";
+dcterms:identifier "id-ts-k8s";
 skos:prefLabel "Kubernetes Cluster"@en;
-schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ts-k8s/property/193ea1f759783135d9cf> .
-<https://example.org/la/model/payment-platform/element/id-ts-k8s/property/193ea1f759783135d9cf> a schema:PropertyValue;
+schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-ts-k8s/property/f95a2443b6e3aa5beac8> .
+<https://example.org/la/model/payment-platform/element/id-ts-k8s/property/f95a2443b6e3aa5beac8> a schema:PropertyValue;
 schema:propertyID "prop-def-6";
 schema:name "region";
-schema:value "eu-west-1" .
+schema:value "eu-west-1"@en .
 <https://example.org/la/model/payment-platform/element/id-ts-k8s> dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-tn-aws> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Node;
-skos:notation "id-tn-aws";
+dcterms:identifier "id-tn-aws";
 skos:prefLabel "AWS eu-west-1"@en;
-schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-tn-aws/property/ba9ab0812dd4acd81904> .
-<https://example.org/la/model/payment-platform/element/id-tn-aws/property/ba9ab0812dd4acd81904> a schema:PropertyValue;
+schema:additionalProperty <https://example.org/la/model/payment-platform/element/id-tn-aws/property/357635923e812979f73c> .
+<https://example.org/la/model/payment-platform/element/id-tn-aws/property/357635923e812979f73c> a schema:PropertyValue;
 schema:propertyID "prop-def-6";
 schema:name "region";
-schema:value "eu-west-1" .
+schema:value "eu-west-1"@en .
 <https://example.org/la/model/payment-platform/element/id-tn-aws> dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-af-gateway> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Artifact;
-skos:notation "id-af-gateway";
+dcterms:identifier "id-af-gateway";
 skos:prefLabel "payment-gateway.jar"@en;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/element/id-af-ledger> a arch:Element,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Artifact;
-skos:notation "id-af-ledger";
+dcterms:identifier "id-af-ledger";
 skos:prefLabel "ledger-service.jar"@en;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-1> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Serving;
-skos:notation "id-rel-1";
+dcterms:identifier "id-rel-1";
 arch:source <https://example.org/la/model/payment-platform/element/id-ac-gateway>;
 arch:target <https://example.org/la/model/payment-platform/element/id-bs-payment>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -259,7 +260,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-2> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Composition;
-skos:notation "id-rel-2";
+dcterms:identifier "id-rel-2";
 arch:source <https://example.org/la/model/payment-platform/element/id-ac-gateway>;
 arch:target <https://example.org/la/model/payment-platform/element/id-ac-fraud>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -269,7 +270,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-3> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Triggering;
-skos:notation "id-rel-3";
+dcterms:identifier "id-rel-3";
 arch:source <https://example.org/la/model/payment-platform/element/id-bp-checkout>;
 arch:target <https://example.org/la/model/payment-platform/element/id-bs-payment>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -279,7 +280,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-4> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Realization;
-skos:notation "id-rel-4";
+dcterms:identifier "id-rel-4";
 arch:source <https://example.org/la/model/payment-platform/element/id-ac-gateway>;
 arch:target <https://example.org/la/model/payment-platform/element/id-bs-payment>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -289,7 +290,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-5> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Assignment;
-skos:notation "id-rel-5";
+dcterms:identifier "id-rel-5";
 arch:source <https://example.org/la/model/payment-platform/element/id-ts-k8s>;
 arch:target <https://example.org/la/model/payment-platform/element/id-af-gateway>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -299,7 +300,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-6> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Assignment;
-skos:notation "id-rel-6";
+dcterms:identifier "id-rel-6";
 arch:source <https://example.org/la/model/payment-platform/element/id-ts-k8s>;
 arch:target <https://example.org/la/model/payment-platform/element/id-af-ledger>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -309,7 +310,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-9> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Realization;
-skos:notation "id-rel-9";
+dcterms:identifier "id-rel-9";
 arch:source <https://example.org/la/model/payment-platform/element/id-af-gateway>;
 arch:target <https://example.org/la/model/payment-platform/element/id-ac-gateway>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -319,7 +320,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-10> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Realization;
-skos:notation "id-rel-10";
+dcterms:identifier "id-rel-10";
 arch:source <https://example.org/la/model/payment-platform/element/id-af-ledger>;
 arch:target <https://example.org/la/model/payment-platform/element/id-ac-ledger>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -329,7 +330,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-7> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Serving;
-skos:notation "id-rel-7";
+dcterms:identifier "id-rel-7";
 arch:source <https://example.org/la/model/payment-platform/element/id-bs-payment>;
 arch:target <https://example.org/la/model/payment-platform/element/id-ba-merchant>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
@@ -339,7 +340,7 @@ dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .
 <https://example.org/la/model/payment-platform/relationship/id-rel-8> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/payment-platform/model>;
 a am:Flow;
-skos:notation "id-rel-8";
+dcterms:identifier "id-rel-8";
 arch:source <https://example.org/la/model/payment-platform/element/id-ba-customer>;
 arch:target <https://example.org/la/model/payment-platform/element/id-bp-checkout>;
 dcterms:isPartOf <https://example.org/la/model/payment-platform/model> .

@@ -9,12 +9,14 @@ import type { ElementManager } from '@linked.archi/kernel/model-manager/interfac
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
   PropertyPanel,
+  PROFILE_FIELD,
   type PropertyEntry,
   type PropertyEditDetail,
   type ShaclPropertyShape,
   colourCode,
   colourFromText,
   extractShaclShapes,
+  extractSubjectShapes,
   buildPropertyEntries,
 } from '../property-panel.js';
 
@@ -132,7 +134,9 @@ function editor(ctx: any): (entry: unknown, value: string) => void {
 
 /** `_loadProperties` on a bare context: what it calls bound to it, as a panel has it. */
 function loader(ctx: any): () => void {
-  for (const m of ['_readEntries', '_multiple', '_curieOf', '_shapesFor', '_modelShapes']) ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
+  for (const m of ['_readEntries', '_multiple', '_curieOf', '_shapesFor', '_modelShapes', '_heldShapes', '_withChoices']) {
+    ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
+  }
   ctx._others ??= [];
   ctx.selectedIris ??= [];
   return (PropertyPanel.prototype as any)._loadProperties.bind(ctx);
@@ -455,6 +459,8 @@ describe('PropertyPanel', () => {
         '_renderLanguageField',
         '_readEntries',
         '_modelShapes',
+        '_heldShapes',
+        '_withChoices',
         '_multiple',
         '_renderGroup',
         '_sharedProperties',
@@ -841,6 +847,35 @@ describe('PropertyPanel', () => {
       // (Flattened here, a bound attribute has no quotes.)
       expect(o).toContain('aria-label=Remove Owner: B');
       expect(o).toContain('<svg viewBox="0 0 16 16"');
+    });
+
+    it('gives a link its bin, shown by its name and not typed over — but not a link made elsewhere (Req 3.6)', () => {
+      const ARCH = NAMESPACES.arch;
+      const link = (predicate: string, label: string, valueLabel: string): PropertyEntry => ({
+        predicate,
+        label,
+        value: `https://example.org/${valueLabel.toLowerCase()}`,
+        valueLabel,
+        readonly: true,
+        isIri: true,
+        custom: true,
+      });
+      const entries: PropertyEntry[] = [
+        ...TABBED,
+        link('https://example.org/relatedDecision', 'Related decision', 'Hosting'),
+        // A relationship's ends are drawn, a view's viewpoint is the toolbar's, a model's metamodels the menu's.
+        link(ARCH + 'source', 'Source', 'Payments'),
+        link(ARCH + 'target', 'Target', 'Payment'),
+        link(ARCH + 'viewConformsToViewpoint', 'Viewpoint', 'Layered'),
+        link(ARCH + 'modelConformsToMetamodel', 'Conforms to', 'ArchiMate'),
+      ];
+      const o = renderPanel({ selectedIri: 'https://example.org/elem1', _entries: entries, _tab: 'properties' });
+      expect(o).toContain('aria-label=Remove Related decision: Hosting');
+      for (const name of ['Source: Payments', 'Target: Payment', 'Viewpoint: Layered', 'Conforms to: ArchiMate']) {
+        expect(o).not.toContain(`aria-label=Remove ${name}`);
+      }
+      // Still a name, not a field: what is shown is not typed over.
+      expect(o).toContain('>Hosting</button>');
     });
 
     describe('a property’s several values (Req 3.26)', () => {
@@ -1315,12 +1350,61 @@ describe('PropertyPanel', () => {
         ctx._onPropertyChange(teamA, 'Team C');
         expect(elementManager.updateProperty).not.toHaveBeenCalled();
         const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
-        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team C', pair: `${E}/property/b`, previous: 'Team A' });
+        // Which of its pair's values: the one the row shows.
+        const shown = { pair: `${E}/property/b`, pairValue: { value: 'Team A' } };
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team C', ...shown, previous: 'Team A' });
         ctx._remove(teamA);
-        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team A', pair: `${E}/property/b` });
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team A', ...shown });
         // A value proposed in a language is added as plain text all the same.
         ctx._emitAdd(customKey('Cost center'), '4711', undefined, { value: '4711', language: 'en', count: 1 });
         expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: '4711', customName: 'Cost center' });
+      });
+
+      it('lists a row for each value of a property that has several, an amount with its currency, and edits and removes the one shown', async () => {
+        const store = await OxigraphRdfStore.create();
+        store.addQuads(
+          new Parser().parse(`
+            @prefix schema: <https://schema.org/> .
+            <${E}> a <https://example.org/lang#Component> ; schema:additionalProperty <${E}/property/s>, <${E}/property/p>, <${E}/property/n> .
+            <${E}/property/s> a schema:PropertyValue ; schema:name "Segment" ; schema:value "Tourist"@en, "Toerist"@nl, "leisure" .
+            <${E}/property/p> a schema:PropertyValue ; schema:name "Price" ; schema:value <${E}/property/p/value/0123456789abcdef0123> .
+            <${E}/property/p/value/0123456789abcdef0123> a schema:MonetaryAmount ; schema:value "450.50" ; schema:currency "EUR" .
+            <${E}/property/n> a schema:PropertyValue ; schema:name "Note" .`) as unknown as Quad[],
+        );
+        const ctx = makeCtx({ selectedIri: E, rdfStore: store, _tab: 'properties' });
+        ctx._loadProperties();
+        const rows = ctx._entries.filter((e: PropertyEntry) => e.custom);
+        // The values of one pair together, by value as a property's values are listed; each knows where it is among
+        // its pair's, as the kernel lists them: one in no language first, then by language.
+        expect(rows.map((e: PropertyEntry) => [e.label, e.value, e.language, e.currency, e.pair!.slice(E.length), e.pairIndex])).toEqual([
+          ['Note', '', undefined, undefined, '/property/n', undefined],
+          ['Price', '450.50', undefined, 'EUR', '/property/p', undefined],
+          ['Segment', 'leisure', undefined, undefined, '/property/s', 0],
+          ['Segment', 'Toerist', 'nl', undefined, '/property/s', 2],
+          ['Segment', 'Tourist', 'en', undefined, '/property/s', 1],
+        ]);
+        // Drawn as a group of three values, the amount with its currency beside it and the Dutch text with its language.
+        const o = flat((PropertyPanel.prototype as any).render.call(ctx));
+        expect(o).toMatch(new RegExp(`data-key=${esc(CUSTOM)} Segment\\s+data-group=first`));
+        expect(o).toMatch(/<span class="lang" title="Currency">EUR<\/span>/);
+        expect(o).toMatch(/<span class="lang" title=nl>/);
+        // Each row has IRIs of its own to show.
+        ctx._toggleIris(`${CUSTOM} ${E}/property/s nl  Toerist`);
+        expect(flat((PropertyPanel.prototype as any).render.call(ctx)).match(/<dt>Property value IRI<\/dt>/g)).toHaveLength(1);
+        // Edited and removed, the row names which value of its pair.
+        const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
+        const dutch = rows[3]!;
+        ctx._onPropertyChange(dutch, 'Toeristen');
+        expect(detail()).toEqual({
+          elementIri: E,
+          predicate: CUSTOM,
+          value: 'Toeristen',
+          pair: `${E}/property/s`,
+          pairValue: { value: 'Toerist', language: 'nl' },
+          previous: 'Toerist',
+        });
+        ctx._remove(rows[1]!);
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: '450.50', pair: `${E}/property/p`, pairValue: { value: '450.50', currency: 'EUR' } });
       });
 
       it('renames one from its name, shown with its IRIs: every value of it; emptied or unchanged, its name stays (Req 3.29)', async () => {
@@ -2019,6 +2103,157 @@ describe('PropertyPanel', () => {
       // Its type, by the metamodel's shape as the metamodel has it.
       expect(entry(`${L}version`)).toMatchObject({ datatype: XSD_STRING, maxCount: 1 });
       expect([...ctx._shapes.keys()].sort()).toEqual([`${L}version`, `${M}budget`, `${M}phase`]);
+      store.dispose();
+    });
+  });
+
+  describe('a link whose values are of a vocabulary’s class: a choice of its individuals (Req 3.6)', () => {
+    const ARCH = NAMESPACES.arch;
+    const L = 'https://example.org/lang#';
+    const M = 'https://example.org/m/';
+    const PREFIXES = `
+      @prefix arch: <${ARCH}> .
+      @prefix owl: <http://www.w3.org/2002/07/owl#> .
+      @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+      @prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+      @prefix sh: <http://www.w3.org/ns/shacl#> .`;
+    // As core has them: the approval states, a shape that holds for whatever has one, and the classes of what a model
+    // holds; and a language whose decision has an owner, a stakeholder, which a model holds.
+    const LOADED = `${PREFIXES}
+      arch:ApprovalState a owl:Class .
+      arch:Proposed a arch:ApprovalState ; skos:prefLabel "Proposed"@en .
+      arch:Approved a arch:ApprovalState ; skos:prefLabel "Approved"@en .
+      arch:approvalState a owl:ObjectProperty ; rdfs:range arch:ApprovalState .
+      arch:ApprovalStateShape a sh:NodeShape ; sh:targetSubjectsOf arch:approvalState ; sh:property arch:ApprovalStateShape-p .
+      arch:ApprovalStateShape-p sh:path arch:approvalState ; sh:maxCount 1 ; sh:nodeKind sh:IRI ; sh:class arch:ApprovalState .
+      arch:Element rdfs:subClassOf arch:ModelConcept .
+      arch:Stakeholder rdfs:subClassOf arch:Element .
+      arch:Generic a arch:Stakeholder ; skos:prefLabel "Any stakeholder"@en .
+      <${L}DecisionShape> a sh:NodeShape ; sh:targetClass <${L}Decision> ; sh:property <${L}DecisionShape-owner> .
+      <${L}DecisionShape-owner> sh:path <${L}owner> ; sh:class arch:Stakeholder .
+      arch:ViewShape a sh:NodeShape ; sh:targetClass arch:View ; sh:property arch:ViewShape-viewpoint .
+      arch:ViewShape-viewpoint sh:path arch:viewConformsToViewpoint ; sh:class arch:Viewpoint .
+      <${L}Layered> a arch:Viewpoint ; skos:prefLabel "Layered"@en .`;
+    // The model: a state of its own beside core's (the class is open, core's DD-23), a relationship proposed, an element
+    // with none, one in a state nothing declares, a decision owned by a stakeholder it holds, a view with a viewpoint.
+    const MODEL = `${PREFIXES}
+      <${M}review> a arch:ApprovalState ; skos:prefLabel "Under review"@en .
+      <${M}serves> a <${L}Serving> ; arch:approvalState arch:Proposed ; arch:source <${M}web> ; arch:target <${M}shop> .
+      <${M}web> a <${L}Component> ; skos:prefLabel "Web"@en .
+      <${M}shop> a <${L}Component> ; arch:approvalState <${M}gone> .
+      <${M}adr> a <${L}Decision> ; <${L}owner> <${M}cio> .
+      <${M}cio> a arch:Stakeholder ; skos:prefLabel "CIO"@en .
+      <${M}main> a arch:View ; arch:viewConformsToViewpoint <${L}Layered> .`;
+    const NAMES: Record<string, string> = {
+      [`${ARCH}Proposed`]: 'Proposed',
+      [`${ARCH}Approved`]: 'Approved',
+      [`${M}review`]: 'Under review',
+    };
+    const setUp = async () => {
+      const store = await OxigraphRdfStore.create();
+      const loaded = new Parser().parse(LOADED) as unknown as Quad[];
+      const document = DataFactory.namedNode(`${ARCH}core`);
+      store.addQuads(loaded.map((q) => DataFactory.quad(q.subject as never, q.predicate as never, q.object as never, document)) as unknown as Quad[]);
+      store.addQuads(new Parser().parse(MODEL) as unknown as Quad[]);
+      const read = (iri: string) => {
+        const ctx: any = { selectedIri: iri, rdfStore: store, shapesGraph: loaded, _entries: [], nameOf: (v: string) => NAMES[v] };
+        loader(ctx)();
+        return { ctx, entry: (predicate: string): PropertyEntry => ctx._entries.find((e: PropertyEntry) => e.predicate === predicate) };
+      };
+      return { store, read };
+    };
+
+    it('reads the shape that holds for whatever has the property, with the class its values are of', () => {
+      const quads = new Parser().parse(LOADED) as unknown as Quad[];
+      expect(extractSubjectShapes(quads, `${ARCH}approvalState`)).toEqual([
+        { path: `${ARCH}approvalState`, maxCount: 1, links: true, valueClass: `${ARCH}ApprovalState` },
+      ]);
+      // Not a class's: no type has it.
+      expect(extractShaclShapes(quads, `${ARCH}ApprovalState`)).toEqual([]);
+      expect(extractSubjectShapes(quads, `${ARCH}inView`)).toEqual([]);
+    });
+
+    it('is a choice of the individuals the loaded documents and the model declare, by name; one outside them is kept', async () => {
+      const { store, read } = await setUp();
+      const { entry } = read(`${M}serves`);
+      const state = entry(`${ARCH}approvalState`);
+      expect(state.readonly).toBe(false);
+      expect(state.choices?.map((c) => [c.label, c.isIri])).toEqual([
+        ['Approved', true],
+        ['Proposed', true],
+        ['Under review', true],
+      ]);
+      // A value nothing declares a state stays the concept's, among the same choices: the class is open.
+      const kept = read(`${M}shop`).entry(`${ARCH}approvalState`);
+      expect(kept.value).toBe(`${M}gone`);
+      expect(kept.choices?.map((c) => c.value)).toContain(`${ARCH}Proposed`);
+      store.dispose();
+    });
+
+    it('is offered when the property is added, before the concept has it', async () => {
+      const { store, read } = await setUp();
+      const { ctx, entry } = read(`${M}web`);
+      expect(entry(`${ARCH}approvalState`)).toBeUndefined();
+      ctx._datatypeOf = (PropertyPanel.prototype as any)._datatypeOf.bind(ctx);
+      const choices = (PropertyPanel.prototype as any)._addChoices.call(ctx, `${ARCH}approvalState`);
+      expect(choices.map((c: { label: string }) => c.label)).toEqual(['Approved', 'Proposed', 'Under review']);
+      store.dispose();
+    });
+
+    it('is not a choice for a class of what a model holds, picked from the model, nor for a link made elsewhere', async () => {
+      const { store, read } = await setUp();
+      // The owner: a stakeholder, which the model holds — not the one a document declares as an example.
+      const owner = read(`${M}adr`).entry(`${L}owner`);
+      expect(owner.choices).toBeUndefined();
+      expect(owner.readonly).toBe(true);
+      // The viewpoint: the toolbar's.
+      const viewpoint = read(`${M}main`).entry(`${ARCH}viewConformsToViewpoint`);
+      expect(viewpoint.choices).toBeUndefined();
+      expect(viewpoint.readonly).toBe(true);
+      store.dispose();
+    });
+  });
+
+  describe('a profile a concept has beside its type (Req 2.27)', () => {
+    it('is a row called Profile, after the type’s: a class the model declares for itself, under no class of a loaded document', async () => {
+      const L = 'https://example.org/lang#';
+      // A namespace that sorts before the language's: by IRI alone, the profile's row would come before the type's.
+      const M = 'https://example.org/a-model/';
+      const PREFIXES = `
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .`;
+      const LOADED = `${PREFIXES}
+        <${L}Component> a owl:Class .
+        <${L}Tagged> a owl:Class .`;
+      // The model's own classes: a profile, a class under it, and a kind of the language's component; and a class
+      // it uses and does not declare.
+      const MODEL = `${PREFIXES}
+        <${M}Roadmap> a owl:Class .
+        <${M}Costed> a owl:Class ; rdfs:subClassOf <${M}Roadmap> .
+        <${M}Microservice> a owl:Class ; rdfs:subClassOf <${L}Component> .
+        <${M}web> a <${L}Component>, <${M}Roadmap>, <${M}Costed>, <${L}Tagged>, <${M}Undeclared> .
+        <${M}api> a <${M}Microservice>, <${M}Roadmap> .
+        <${M}plan> a <${M}Roadmap> .`;
+      const store = await OxigraphRdfStore.create();
+      const loaded = new Parser().parse(LOADED) as unknown as Quad[];
+      const document = DataFactory.namedNode(`${L}onto`);
+      store.addQuads(loaded.map((q) => DataFactory.quad(q.subject as never, q.predicate as never, q.object as never, document)) as unknown as Quad[]);
+      store.addQuads(new Parser().parse(MODEL) as unknown as Quad[]);
+      const rows = (iri: string): string[] => {
+        const ctx: any = { selectedIri: iri, rdfStore: store, shapesGraph: loaded, _entries: [] };
+        loader(ctx)();
+        return ctx._entries
+          .filter((e: PropertyEntry) => e.predicate === RDF_TYPE)
+          .map((e: PropertyEntry) => `${e.label}: ${e.value.replace(M, 'm:').replace(L, 'l:')}${e.readonly ? '' : ', editable'}`);
+      };
+      // Its types first — the language's, and a class nothing declares, which may be anything —, then its profiles:
+      // the class the model declares, and the one under it.
+      expect(rows(`${M}web`)).toEqual(['Type: m:Undeclared', 'Type: l:Component', 'Type: l:Tagged', `${PROFILE_FIELD}: m:Costed`, `${PROFILE_FIELD}: m:Roadmap`]);
+      expect(PROFILE_FIELD).toBe('Profile');
+      // A class of the model's own under a type is a kind of that type: the concept's type.
+      expect(rows(`${M}api`)).toEqual(['Type: m:Microservice', 'Profile: m:Roadmap']);
+      // Of nothing else, the class is what the concept is: its type.
+      expect(rows(`${M}plan`)).toEqual(['Type: m:Roadmap']);
       store.dispose();
     });
   });

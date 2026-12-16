@@ -1,16 +1,19 @@
 /**
- * The ArchiMate 4 draft's profiles, between an exchange model and the store (AX4-12), both ways.
+ * A file's profiles and its property definitions, between an exchange model and the store (AX4-12), both ways: the
+ * ArchiMate 4 draft's, and a 3.x file's alike (AX-24).
  *
  * A specialization is a class under its type's, any other profile a class a concept is typed with beside its type's,
  * an attribute a property of those classes with a shape for each, an enumeration a concept scheme. They are the
  * model's own: in its graph and saved with it (key design decision 99), each named as a part of the model (DD-41) and
- * keeping its definition's identifier (`skos:notation`), by which the export writes it back.
+ * keeping its definition's identifier (`dcterms:identifier`, AX-29), by which the export writes it back.
  *
  * | Exchange | RDF |
  * |---|---|
  * | `<profileDefinition specialization="true">` | for each class it specializes — each type it may be assigned to, and each kind of one a relationship it is assigned to is — `{model}/profile/{id}/{Class}`: an `owl:Class` under that class, with the profile's names and documentation; a relationship class's with its plain predicate (`arch:unqualifiedForm`); listed where that class is (`skos:broader` each group that lists it); drawn as that class with its name above the concept's (`{class}/notation`, based on that class's descriptor) |
  * | any other `<profileDefinition>` | `{model}/profile/{id}`: an `owl:Class` with its names and documentation; the types it may be assigned to a shape for it (`{class}/shape`: `sh:class`, or `sh:or` of several) |
- * | a `<propertyDefinition>` of a profile | `{model}/attribute/{id}`: a property of the profile's classes (`arch:domainIncludes`), and a property shape for each (`{class}/shape/{id}`) with its datatype, or the concepts of its enumeration (`sh:in`), and a message |
+ * | a `<propertyDefinition>` of a profile | `{model}/attribute/{id}`: a property of the profile's classes (`arch:domainIncludes`), and a property shape for each (`{class}/shape/{id}`) with its datatype, or the concepts of its enumeration (`sh:in`), a message, and each `<defaultValue>` (`sh:defaultValue`) |
+ * | a `<propertyDefinition>` of no profile | `{model}/attribute/{id}`: a property (`rdf:Property`) no class has, with its identifier, names, documentation and datatype; where it lists its values or starts with one, a shape of its own that is for no class (`{property}/shape`). Its values stay custom properties, which name it (`schema:propertyID`) (AX-23) |
+ * | a definition's type `currency`, and `number` where the version has `real` beside it | its datatype a decimal, and the type said beside it (`schema:rangeIncludes schema:MonetaryAmount`, `schema:Number`) |
  * | a `<typeDefinition kind="enumeration">` | `{model}/enumeration/{id}`: a `skos:ConceptScheme`, each literal a concept in it, `{scheme}/{literal}` |
  * | a concept's `<profile>` | the concept of the specialization's class in place of its own, and of any other profile's beside it |
  * | a `<property>` of a profile's attribute | a value of that property: of its datatype, or the concept its literal is |
@@ -46,6 +49,7 @@ import type {
   ExchangeTypeDefinition,
   LangText,
 } from './archimate-importer.js';
+import type { ExchangeVersion } from './exchange-versions.js';
 
 const MODEL_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
 const { rdf: RDF, rdfs: RDFS, owl: OWL, skos: SKOS, sh: SH, xsd: XSD, arch: ARCH } = NAMESPACES;
@@ -53,9 +57,13 @@ const VIS = NAMESPACES['arch-vis'];
 const OWL_CLASS = OWL + 'Class';
 const DATATYPE_PROPERTY = OWL + 'DatatypeProperty';
 const OBJECT_PROPERTY = OWL + 'ObjectProperty';
+const RDF_PROPERTY = RDF + 'Property';
 const RANGE = RDFS + 'range';
+const RANGE_INCLUDES = NAMESPACES.schema + 'rangeIncludes';
 const DOMAIN = RDFS + 'domain';
 const DOMAIN_INCLUDES = ARCH + 'domainIncludes';
+const IDENTIFIER = NAMESPACES.dcterms + 'identifier';
+/** Where a definition's identifier was kept before AX-29: read where a definition keeps no identifier, never written. */
 const NOTATION = SKOS + 'notation';
 const CONCEPT_SCHEME = SKOS + 'ConceptScheme';
 const CONCEPT = SKOS + 'Concept';
@@ -63,6 +71,8 @@ const IN_SCHEME = SKOS + 'inScheme';
 const BROADER = SKOS + 'broader';
 const NARROWER = SKOS + 'narrower';
 const NODE_SHAPE = SH + 'NodeShape';
+const PROPERTY_SHAPE = SH + 'PropertyShape';
+const DEFAULT_VALUE = SH + 'defaultValue';
 const TARGET_CLASS = SH + 'targetClass';
 const VISUAL_NOTATION = VIS + 'VisualNotation';
 const NOTATION_FOR = VIS + 'notationFor';
@@ -84,24 +94,16 @@ const DATATYPE_OF: Readonly<Record<string, string>> = {
   url: XSD + 'anyURI',
 };
 
-/** The basic type a datatype is written back as: a number that is no whole number `real`; one it has none for, `string`. */
-const BASIC_TYPE_OF: Readonly<Record<string, string>> = {
-  string: 'string',
-  boolean: 'boolean',
-  integer: 'integer',
-  long: 'integer',
-  int: 'integer',
-  short: 'integer',
-  byte: 'integer',
-  nonNegativeInteger: 'integer',
-  positiveInteger: 'integer',
-  decimal: 'real',
-  double: 'real',
-  float: 'real',
-  date: 'date',
-  time: 'time',
-  anyURI: 'url',
+/**
+ * The types a datatype alone does not give back, each said beside it with schema.org's term for it (AX-23): an amount
+ * of money, and a number where the version has a real number too.
+ */
+const SAID_BESIDE: Readonly<Record<string, string>> = {
+  currency: NAMESPACES.schema + 'MonetaryAmount',
+  number: NAMESPACES.schema + 'Number',
 };
+/** The type each of those terms says. */
+const TYPE_SAID: Readonly<Record<string, string>> = Object.fromEntries(Object.entries(SAID_BESIDE).map(([type, term]) => [term, type]));
 
 /** What a value of a datatype is, as a finding says it: the words after *is*. */
 const TAKES: Readonly<Record<string, string>> = {
@@ -142,7 +144,10 @@ export interface ProfileImportReport {
   misassigned: number;
   /** A profile a concept is assigned that the file does not define: each assignment. */
   undefined: number;
-  /** The properties of a profile's attribute kept as custom properties: the attribute does not take their value. */
+  /**
+   * The properties of a profile's attribute kept as custom properties: the attribute does not take their value — one
+   * that is not of its type, several values in one property, an amount with its currency.
+   */
   kept: number;
 }
 
@@ -154,13 +159,21 @@ export interface WrittenProfiles {
   report: ProfileImportReport;
   /** The assignable types the loaded ontology does not define. */
   unknownTypes: string[];
+  /** The property definitions of a type that is neither the format's nor one the file defines: read as text (AX-25). */
+  undefinedTypes: number;
+  /** The definitions the file gives no name — a profile's, a type's, one of its values', a property's: an export names each, as the format asks (AX-25). */
+  unnamed: number;
+  /** The specializations that name no type and are assigned: a class being under a type, an export names the types of the concepts each is on (AX-25). */
+  typesNamed: number;
   /** The classes a concept is of in place of its own: its specializations'. None: its own. */
   specializationsOf(concept: ExchangeConcept): readonly string[];
   /** The classes a concept is typed with beside its own: those of its profiles that are no specialization. */
   othersOf(concept: ExchangeConcept): readonly string[];
   /**
    * A property as a value of its attribute — the statement to make of what has it — where it names a profile's
-   * attribute and the attribute takes its value; none for any other, which stays a custom property.
+   * attribute and the attribute takes its value; none for any other, which stays a custom property. An attribute
+   * takes one value a property: a property with several values, or with an amount in a currency, stays a custom
+   * property whole, which holds each value and the currency (AX-35).
    */
   valueOf(property: ExchangeProperty): { predicate: string; object: Term } | undefined;
 }
@@ -173,6 +186,8 @@ export interface ProfileImportDeps {
   classOfType(type: string): string | undefined;
   /** The language a text that says none is in: the model's. */
   language: string;
+  /** The version the file is of: a type its files do not write a datatype back as is said beside the datatype (AX-23). */
+  version: ExchangeVersion;
 }
 
 const NONE: readonly string[] = [];
@@ -204,10 +219,13 @@ export function writeExchangeProfiles(model: ExchangeModel, assigned: readonly A
   /** What a definition is called in a finding: its English name, else its first, else its identifier. */
   const called = (of: { id: string; names?: readonly LangText[] }) =>
     (of.names?.find((n) => n.lang?.toLowerCase().startsWith('en')) ?? of.names?.[0])?.value ?? of.id;
-  /** What every definition keeps: its identifier (`skos:notation`), and its names. */
+  /** The definitions of no name, by identifier: a specialization for two types is one. */
+  const unnamed = new Set<string>();
+  /** What every definition keeps: its identifier (`dcterms:identifier`, AX-29), and its names. */
   const identified = (iri: string, of: ExchangeNamed) => {
-    add(iri, NOTATION, plain(of.id));
+    add(iri, IDENTIFIER, plain(of.id));
     texts(iri, IRI.prefLabel, of.names);
+    if (!of.names?.length) unnamed.add(of.id);
   };
   /** A list of the model's own: each cell named under `owner`, from 1, model data having no blank nodes. */
   const list = (owner: string, kind: string, members: readonly string[]): string => {
@@ -369,24 +387,66 @@ export function writeExchangeProfiles(model: ExchangeModel, assigned: readonly A
   }
   report.untyped = [...definitions.values()].filter((profile) => profile.specialization && !specializations.has(profile.id)).length;
   report.profiles = definitions.size - report.untyped;
+  // Made for the types of its concepts, a specialization that names none comes back naming them: counted (AX-25).
+  const typesNamed = [...definitions.values()].filter(
+    (profile) => profile.specialization && profile.assignableTypes.length === 0 && specializations.has(profile.id),
+  ).length;
 
-  // 4. The attributes: a profile's property definitions, each a property of its classes with a shape for each.
+  // 4. The property definitions. A profile's is its attribute: a property of its classes, with a shape for each. Any
+  // other — of no profile, or of one that is not imported — is a property no class has (AX-23): the model keeps it, a
+  // property that names it stays a custom property, and the export writes the definition back whether one does or not.
   const attributes = new Map<string, { iri: string; datatype?: string; literals?: Map<string, string> }>();
+  const structures = new Set((model.typeDefinitions ?? []).filter((type) => type.kind === 'structure').map((type) => type.id));
+  let undefinedTypes = 0;
   for (const definition of model.propertyDefinitions ?? []) {
     const profile = definition.profile ? definitions.get(definition.profile) : undefined;
-    if (!profile) continue;
-    const classes = profile.specialization ? [...(specializations.get(profile.id)?.values() ?? [])].sort() : [others.get(profile.id)!];
-    // The attribute of a profile that is not imported is a property as any other.
-    if (classes.length === 0) continue;
+    const classes = !profile ? [] : profile.specialization ? [...(specializations.get(profile.id)?.values() ?? [])].sort() : [others.get(profile.id)!];
     const iri = partIri(modelIri, 'attribute', segment(definition.id));
     const enumeration = literalsOf.get(definition.type);
-    const datatype = enumeration ? undefined : (DATATYPE_OF[definition.type] ?? DATATYPE_OF['string']!);
-    add(iri, IRI.rdfType, enumeration ? OBJECT_PROPERTY : DATATYPE_PROPERTY);
-    identified(iri, { id: definition.id, names: definition.names ?? (definition.name ? [{ value: definition.name }] : []) });
+    const basic = DATATYPE_OF[definition.type];
+    // A type that is no basic type, no enumeration and no structure is none the file defines: read as text.
+    if (!enumeration && !basic && !structures.has(definition.type)) undefinedTypes += 1;
+    const datatype = enumeration ? undefined : (basic ?? DATATYPE_OF['string']!);
+    const names = definition.names ?? (definition.name ? [{ value: definition.name }] : []);
+    // A property no class has is no `owl:` property: the property catalogue offers one of those for every concept.
+    add(iri, IRI.rdfType, classes.length === 0 ? RDF_PROPERTY : enumeration ? OBJECT_PROPERTY : DATATYPE_PROPERTY);
+    identified(iri, { id: definition.id, names });
     texts(iri, IRI.definition, definition.documentations);
     if (datatype) add(iri, RANGE, datatype);
+    // The type the version does not write its datatype back as — an amount of money, a number beside a real one.
+    const beside = basic && deps.version.basicTypes[basic.slice(XSD.length)] !== definition.type ? SAID_BESIDE[definition.type] : undefined;
+    if (beside) add(iri, RANGE_INCLUDES, beside);
+    /**
+     * A default as a value of the definition is written (AX-23). A profile's attribute's: its enumeration's concept, or
+     * of its datatype where that is not text and the default is of it. Any other is text, in its language where the
+     * file gives one: so is every default of a property no class has, whose values are custom properties.
+     */
+    const inLanguage = (text: LangText): Term => (text.lang ? (DataFactory.literal(text.value, text.lang) as unknown as Term) : plain(text.value));
+    const defaults = (definition.defaults ?? []).map((text): Term => {
+      if (classes.length === 0) return inLanguage(text);
+      const literal = enumeration?.iris.get(text.value);
+      if (literal) return nn(literal);
+      return datatype && datatype !== DATATYPE_OF['string'] && fitsDatatype(text.value, datatype)
+        ? (DataFactory.literal(text.value, nn(datatype) as never) as unknown as Term)
+        : inLanguage(text);
+    });
+    /** What a shape for the property says of its values: its enumeration's concepts or its datatype, and its defaults. */
+    const constrain = (property: string) => {
+      add(property, SH + 'path', iri);
+      if (enumeration) add(property, SH + 'in', list(property, 'in', [...enumeration.iris.values()]));
+      for (const value of defaults) add(property, DEFAULT_VALUE, value);
+    };
+    if (classes.length === 0) {
+      // A shape of its own, for no class, where it lists its values or starts with one: nothing is validated by it.
+      if (enumeration || defaults.length > 0) {
+        const property = partIri(iri, 'shape');
+        add(property, IRI.rdfType, PROPERTY_SHAPE);
+        constrain(property);
+      }
+      continue;
+    }
     // A finding of a shape with no message is worded from the last part of the shape's IRI, a file's identifier.
-    const name = called({ id: definition.id, ...(definition.names ? { names: definition.names } : definition.name ? { names: [{ value: definition.name }] } : {}) });
+    const name = called({ id: definition.id, names });
     const takes = enumeration
       ? `one of: ${(enumeration.type.literals ?? []).map(called).join(', ')}`
       : (TAKES[datatype!.slice(XSD.length)] ?? 'text');
@@ -395,9 +455,8 @@ export function writeExchangeProfiles(model: ExchangeModel, assigned: readonly A
       const shape = shapeOf(cls);
       const property = partIri(shape, segment(definition.id));
       add(shape, SH + 'property', property);
-      add(property, SH + 'path', iri);
-      if (enumeration) add(property, SH + 'in', list(property, 'in', [...enumeration.iris.values()]));
-      else add(property, SH + 'datatype', datatype!);
+      constrain(property);
+      if (!enumeration) add(property, SH + 'datatype', datatype!);
       add(property, SH + 'message', english(`${name} is ${takes}.`));
     }
     attributes.set(definition.id, { iri, ...(datatype ? { datatype } : {}), ...(enumeration ? { literals: enumeration.iris } : {}) });
@@ -407,11 +466,19 @@ export function writeExchangeProfiles(model: ExchangeModel, assigned: readonly A
   return {
     report,
     unknownTypes: [...unknownTypes],
+    undefinedTypes,
+    unnamed: unnamed.size,
+    typesNamed,
     specializationsOf: (concept) => own.get(concept) ?? NONE,
     othersOf: (concept) => beside.get(concept) ?? NONE,
     valueOf: (property) => {
       const attribute = property.propertyId !== undefined ? attributes.get(property.propertyId) : undefined;
       if (!attribute) return undefined;
+      // Several values, or an amount with its currency: a statement would hold one of them, or the amount alone.
+      if ((property.values?.length ?? 0) > 1 || property.currency !== undefined) {
+        report.kept += 1;
+        return undefined;
+      }
       const value = property.value;
       const literal = value !== undefined ? attribute.literals?.get(value) : undefined;
       if (literal) return { predicate: attribute.iri, object: nn(literal) };
@@ -452,6 +519,9 @@ export function profilesNotImported(report: ProfileImportReport): string | undef
 export const NO_PROFILES_WRITTEN: WrittenProfiles = {
   report: { ...NO_PROFILES_IMPORTED },
   unknownTypes: [],
+  undefinedTypes: 0,
+  unnamed: 0,
+  typesNamed: 0,
   specializationsOf: () => NONE,
   othersOf: () => NONE,
   valueOf: () => undefined,
@@ -469,6 +539,8 @@ export interface ProfileExportDeps {
   ofVersion(cls: string): boolean;
   /** Where the version lists a type: its element types, then its relationship types. */
   typeOrder(type: string): number;
+  /** The basic type the version writes a datatype back as, by the datatype's local name (`ExchangeVersion.basicTypes`). */
+  basicTypes: Readonly<Record<string, string>>;
   /** A resource's texts of a predicate, each with its language, as the export orders them: the model's, else every graph's. */
   texts(iri: string, predicate: string): LangText[];
   /** The identifier an IRI keeps (`identifierOf`). */
@@ -477,12 +549,19 @@ export interface ProfileExportDeps {
   take(wanted: string): string;
 }
 
-/** The profiles of a model, as the draft writes them: what {@link readExchangeProfiles} read. */
+/** The profiles and the definitions of a model, as a file writes them: what {@link readExchangeProfiles} read. */
 export interface ReadProfiles {
   profileDefinitions: ExchangeProfileDefinition[];
   typeDefinitions: ExchangeTypeDefinition[];
   /** The property definitions of the profiles' attributes. */
   propertyDefinitions: ExchangePropertyDefinition[];
+  /** The property definitions of no profile the model keeps (AX-23), in the order of their identifiers. */
+  keptDefinitions: ExchangePropertyDefinition[];
+  /**
+   * The kept definition an identifier names as a file's did, where `name` is one of its names or there is none: a
+   * custom property that names it so is of that definition.
+   */
+  keptDefinitionOf(identifier: string, name: string | undefined): ExchangePropertyDefinition | undefined;
   /** The profiles a concept of these classes is assigned: their definitions' identifiers. */
   profilesOf(classes: readonly string[]): string[];
   /** What has values of the profiles' attributes: each value a property of the attribute's definition. */
@@ -499,14 +578,17 @@ export interface ReadProfiles {
  * a metamodel's the model conforms to (gap X1) —, of the concepts' classes and those above them, and of the model's
  * own whether a concept is of it or not. Any other class the model's own graph declares is a profile that is none.
  * Classes that keep one identifier are one profile, as the import makes a specialization a class for each class it
- * specializes. The definitions are in the order of their identifiers.
+ * specializes. A property of the model's own that no class has is a property definition of no profile, and a concept
+ * scheme of its own an enumeration, whether a definition is of it or not (AX-23). The definitions are in the order of
+ * their identifiers.
  */
 export function readExchangeProfiles(store: RdfStore, concepts: ReadonlyArray<readonly string[]>, deps: ProfileExportDeps): ReadProfiles {
   const subjects = (predicate: string, object: string, graph: NamedNode | null = null) =>
     store.getQuads(null, nn(predicate), nn(object), graph).map((q) => q.subject);
   const objects = (subject: Term, predicate: string) => store.getQuads(subject as NamedNode, nn(predicate), null).map((q) => q.object);
-  /** The identifier a resource keeps: the one it was imported with (`skos:notation`), else the last part of its IRI. */
-  const kept = (iri: string) => objects(nn(iri), NOTATION).filter((o) => o.termType === 'Literal').map((o) => o.value).sort(byCodePoints)[0];
+  /** The identifier a resource keeps: the one it was imported with (`dcterms:identifier`; `skos:notation` before AX-29), else the last part of its IRI. */
+  const firstText = (iri: string, predicate: string) => objects(nn(iri), predicate).filter((o) => o.termType === 'Literal').map((o) => o.value).sort(byCodePoints)[0];
+  const kept = (iri: string) => firstText(iri, IDENTIFIER) ?? firstText(iri, NOTATION);
   const keyOf = (iri: string) => kept(iri) ?? deps.identifierOf(iri);
   /** Its names, each in its language (`skos:prefLabel`, else `rdfs:label`); with none, what it is called. */
   const names = (iri: string): LangText[] => {
@@ -619,25 +701,37 @@ export function readExchangeProfiles(store: RdfStore, concepts: ReadonlyArray<re
     enumerations.set(scheme, found);
     return found;
   };
-  interface Attribute {
+  interface Definition {
     iri: string;
     key: string;
     definition: ExchangePropertyDefinition;
     enumeration?: Enumeration;
   }
-  const attributes: Attribute[] = [];
-  for (const iri of [...domains.keys()].sort((a, b) => byCodePoints(keyOf(a), keyOf(b)) || byCodePoints(a, b))) {
+  /**
+   * A property as a definition: its names and documentation, the type its shapes and its range give it — the
+   * enumeration its shape lists, else the type said beside its datatype, else its datatype's — and the values it starts
+   * with (`sh:defaultValue`), each once.
+   */
+  const definitionOf = (iri: string): Definition => {
     const shapes = subjects(SH + 'path', iri).sort((a, b) => byCodePoints(a.value, b.value));
     // An enumeration: the concepts its shape lists (`sh:in`), of one scheme.
     const listed = shapes.flatMap((shape) => objects(shape, SH + 'in').slice(0, 1)).slice(0, 1).flatMap(members).filter(named).map((concept) => concept.value);
     const scheme = listed.flatMap((concept) => objects(nn(concept), IN_SCHEME).filter(named).map((s) => s.value)).sort(byCodePoints)[0];
     const enumeration = scheme !== undefined ? enumerationOf(scheme, listed) : undefined;
     const datatype = [...shapes.flatMap((shape) => objects(shape, SH + 'datatype')), ...objects(nn(iri), RANGE)].find((type) => type.value.startsWith(XSD))?.value;
+    // The type said beside its datatype, which the datatype alone does not give back (AX-23).
+    const beside = objects(nn(iri), RANGE_INCLUDES).flatMap((term) => TYPE_SAID[term.value] ?? []).sort(byCodePoints)[0];
     // A property whose values are resources of no enumeration: each written as its address.
     const links = objects(nn(iri), IRI.rdfType).some((type) => type.value === OBJECT_PROPERTY);
+    const defaults = new Map<string, LangText>();
+    for (const value of shapes.flatMap((shape) => objects(shape, DEFAULT_VALUE))) {
+      const language = value.termType === 'Literal' ? (value as { language?: string }).language : undefined;
+      const text = named(value) ? (enumeration?.literals.get(value.value) ?? value.value) : value.value;
+      if (value.termType === 'Literal' || named(value)) defaults.set(`${text}\u0000${language ?? ''}`, { value: text, ...(language ? { lang: language } : {}) });
+    }
     const said = names(iri);
     const key = keyOf(iri);
-    attributes.push({
+    return {
       iri,
       key,
       definition: {
@@ -645,12 +739,24 @@ export function readExchangeProfiles(store: RdfStore, concepts: ReadonlyArray<re
         name: said[0]!.value,
         names: said,
         ...documented(iri),
-        type: enumeration ? enumeration.definition.id : datatype ? (BASIC_TYPE_OF[datatype.slice(XSD.length)] ?? 'string') : links ? 'url' : 'string',
-        profile: domains.get(iri)!.map((profile) => profile.definition!.id).sort(byCodePoints)[0]!,
+        type: enumeration ? enumeration.definition.id : (beside ?? (datatype ? (deps.basicTypes[datatype.slice(XSD.length)] ?? 'string') : links ? 'url' : 'string')),
+        ...(defaults.size > 0 ? { defaults: [...defaults.keys()].sort(byCodePoints).map((text) => defaults.get(text)!) } : {}),
       },
       ...(enumeration ? { enumeration } : {}),
-    });
-  }
+    };
+  };
+  const inKeyOrder = (iris: Iterable<string>) => [...iris].sort((a, b) => byCodePoints(keyOf(a), keyOf(b)) || byCodePoints(a, b));
+  const attributes = inKeyOrder(domains.keys()).map((iri) => {
+    const attribute = definitionOf(iri);
+    attribute.definition.profile = domains.get(iri)!.map((profile) => profile.definition!.id).sort(byCodePoints)[0]!;
+    return attribute;
+  });
+  // The property definitions of no profile: the properties of the model's own that no class has (AX-23).
+  const ofNoProfile = inKeyOrder(
+    new Set(subjects(IRI.rdfType, RDF_PROPERTY, MODEL_GRAPH).filter(named).map((property) => property.value).filter((iri) => !domains.has(iri))),
+  ).map(definitionOf);
+  // The enumerations no definition is of: each concept scheme of the model's own.
+  for (const scheme of inKeyOrder(new Set(subjects(IRI.rdfType, CONCEPT_SCHEME, MODEL_GRAPH).filter(named).map((s) => s.value)))) enumerationOf(scheme, []);
 
   // 4. Their values, by what has them: a literal as written, a concept of the enumeration as its literal's identifier.
   const values = new Map<string, ExchangeProperty[]>();
@@ -659,20 +765,31 @@ export function readExchangeProfiles(store: RdfStore, concepts: ReadonlyArray<re
     const stated = store.getQuads(null, nn(attribute.iri), null, MODEL_GRAPH).filter((q) => named(q.subject));
     /** A resource said as a value: a literal of the enumeration by its identifier, another by its IRI's; of no enumeration, its IRI. */
     const said = (iri: string) => (attribute.enumeration ? (attribute.enumeration.literals.get(iri) ?? deps.identifierOf(iri)) : iri);
-    const written = stated.map((q) => ({ subject: q.subject.value, value: named(q.object) ? said(q.object.value) : q.object.value }));
-    for (const { subject, value } of written.sort((a, b) => byCodePoints(a.value, b.value))) {
-      const property: ExchangeProperty = { propertyId: attribute.definition.id, name: attribute.definition.name!, value };
+    const written = stated.map((q) => {
+      // A text in its language, where the model says it in one (AX-23).
+      const lang = named(q.object) ? undefined : (q.object as { language?: string }).language || undefined;
+      return { subject: q.subject.value, value: named(q.object) ? said(q.object.value) : q.object.value, ...(lang ? { lang } : {}) };
+    });
+    for (const { subject, value, lang } of written.sort((a, b) => byCodePoints(a.value, b.value))) {
+      const property: ExchangeProperty = { propertyId: attribute.definition.id, name: attribute.definition.name!, value, ...(lang ? { lang } : {}) };
       given.add(property);
       values.set(subject, [...(values.get(subject) ?? []), property]);
     }
   }
 
   const byKey = new Map(attributes.map((attribute) => [attribute.key, attribute.definition]));
+  // The first of two that keep one identifier: the other is a definition no property names.
+  const keptByKey = new Map([...ofNoProfile].reverse().map((definition) => [definition.key, definition.definition]));
   const byIdentifier = (a: { id: string }, b: { id: string }) => byCodePoints(a.id, b.id);
   return {
     profileDefinitions: profiles.map((profile) => profile.definition!).sort(byIdentifier),
     typeDefinitions: [...enumerations.values()].map((enumeration) => enumeration.definition).sort(byIdentifier),
     propertyDefinitions: attributes.map((attribute) => attribute.definition).sort(byIdentifier),
+    keptDefinitions: ofNoProfile.map((definition) => definition.definition).sort(byIdentifier),
+    keptDefinitionOf: (identifier, name) => {
+      const definition = keptByKey.get(identifier);
+      return definition && (name === undefined || definition.names?.some((said) => said.value === name)) ? definition : undefined;
+    },
     profilesOf: (classes) => {
       const of = [...classes.flatMap(specializationsOf), ...classes.filter((cls) => others.has(cls))];
       return [...new Set(of.flatMap((cls) => profileOf.get(cls)?.definition?.id ?? []))].sort(byCodePoints);

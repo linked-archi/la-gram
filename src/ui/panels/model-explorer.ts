@@ -359,6 +359,8 @@ export type ExplorerAction =
   | 'delete-from-model'
   | 'show-source'
   | 'show-target'
+  /** The History tab filtered to the row's concept (Req 18.33). */
+  | 'show-history'
   | 'confirm-derivation'
   | 'new-folder'
   | 'rename-folder'
@@ -774,6 +776,8 @@ export function actionsFor(
   const kind = folderKindOf(node);
   // Elements and relationships are copied, to paste into a diagram — not views, nor a derivation the model does not state.
   const copy = (kind === 'element' || kind === 'relationship') && !node.derivation ? [{ action: 'copy' as const, label: 'Copy' }] : [];
+  // The versions that changed it (Req 18.33), last of what does not delete — as on the canvas, where it is beside Show in model tree.
+  const history = [{ action: 'show-history' as const, label: 'Show history' }];
   if (options.many && options.many > 1 && kind && (options.folders || copy.length > 0)) {
     return [
       ...(copy.length > 0 ? [{ action: 'copy' as const, label: `Copy ${options.many} ${KIND_WORDS[kind][1]}` }] : []),
@@ -821,6 +825,7 @@ export function actionsFor(
         { action: 'set-viewpoint', label: 'Set viewpoint…' },
         { action: 'duplicate-view', label: 'Duplicate' },
         ...move,
+        ...history,
         { action: 'delete-view', label: 'Delete view (keeps its elements)', danger: true },
       ];
     case 'element':
@@ -833,6 +838,7 @@ export function actionsFor(
         ...copy,
         { action: 'duplicate', label: 'Duplicate' },
         ...move,
+        ...history,
         { action: 'delete-from-model', label: 'Delete from model…', danger: true },
       ];
     case 'relationship':
@@ -845,7 +851,8 @@ export function actionsFor(
           : []),
         { action: 'show-source', label: 'Show source' },
         { action: 'show-target', label: 'Show target' },
-        ...(node.derivation ? [] : [{ action: 'rename' as const, label: 'Rename…' }, ...copy, ...move]),
+        // A derivation the model does not state is in no version.
+        ...(node.derivation ? [] : [{ action: 'rename' as const, label: 'Rename…' }, ...copy, ...move, ...history]),
         { action: 'delete-from-model', label: 'Delete from model…', danger: true },
       ];
     default:

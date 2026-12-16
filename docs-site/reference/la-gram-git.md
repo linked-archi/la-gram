@@ -7,7 +7,8 @@ description: Every command, option and exit code of la-gram-git, la-gram's comma
 `la-gram-git` is la-gram's engine on the command line: it checks model files as la-gram would, rewrites
 them as la-gram writes them, compares and merges them by element, and sets a repository up for CI. It is
 built from la-gram's own source, with the metamodels la-gram bundles, so what it says of a model file is
-what la-gram would.
+what la-gram would. The documents of other metamodels, such as your organization's own, it reads from a
+folder you give it ([`--metamodels`](#metamodels-folder)).
 
 It needs Node.js 20 or later, and Git for the commands that read history. It runs as:
 
@@ -37,7 +38,9 @@ is given none. A file **fails** when it:
 
 1. does not parse;
 2. is not exactly as la-gram writes it: its triples in la-gram's order, prefixes and layout. The output
-   says from which line it differs, and gives the [`fix`](#fix) command;
+   says from which line it differs, and gives the [`fix`](#fix) command. When the file declares a
+   metamodel la-gram-git does not have, the output names it as the likely reason
+   ([`--metamodels`](#metamodels-folder));
 3. refers to something it does not have: a relationship's source or target, a view's node, a folder's
    entry;
 4. has a SHACL violation, from the shapes of the metamodels it declares ([`--base`](#check-base) narrows
@@ -182,6 +185,10 @@ already so is left untouched. Turtle comments go: anything a file should say bel
 `skos:editorialNote`, for example. A file named on the command line that is not a model is left as it
 is, with a message. `fix` always exits 0 when it could run.
 
+A file that declares a metamodel la-gram-git does not have is written with that metamodel's names in
+full, since la-gram-git cannot know its prefixes, and `fix` says so on the standard error. Give the
+metamodel's documents with [`--metamodels`](#metamodels-folder) and the file keeps its prefixes.
+
 ```console
 $ la-gram-git fix models
 Rewrote models/shop.ttl
@@ -204,6 +211,9 @@ merge base, as a merge request's own diff does) to `HEAD`, or to [`--head`](#dif
 - The output starts with the line `<!-- la-gram-git:diff -->`, which lets
   [`--comment`](#diff-comment) find its comment again.
 - `diff` reads Git's history and changes nothing; it exits 0 when it could run.
+- Types and properties are named by the labels of the metamodels the file declares. Those of a metamodel
+  la-gram-git does not have are named by the last part of their IRIs, unless its documents are given with
+  [`--metamodels`](#metamodels-folder).
 
 The smoke model, as the commit that added it changed it, in la-gram's own history:
 
@@ -299,6 +309,10 @@ the file's path. It merges **by element**, as la-gram's *Save to Git* does, and 
   `git checkout --ours` / `--theirs`, then `git add` it.
 - **A file that is not a la-gram model** on both sides, or does not parse, is merged as text, as Git
   would without the driver (`git merge-file`): with conflict markers where the changes meet.
+- **The rules** for single values and count limits are those of the metamodels ours declares. Those of a
+  metamodel la-gram-git does not have are not applied, its names are written in full, and the driver
+  says so on the standard error. Give its documents with [`--metamodels`](#metamodels-folder), which
+  [`init merge-driver`](#init-merge-driver) writes into the driver.
 
 `la-gram-git init merge-driver` sets it up ([below](#init-merge-driver)). Run by hand, on three copies of
 the example model: ours renames *Gift wrapping*, theirs renames *Card payment*:
@@ -363,6 +377,20 @@ $ la-gram-git init github
 .github/workflows/la-gram-git.yml is there already: left as it is.
 ```
 
+With [`--metamodels <folder>`](#metamodels-folder), the folder is added to the end of the workflow's
+`check` and `diff` lines, as a path from the repository's top, where the job runs. A workflow that is
+there already is left as it is, and `init` says what to add to it:
+
+```console
+$ la-gram-git init github --metamodels metamodels
+Wrote .github/workflows/la-gram-git.yml: commit it, and pull requests have their models checked.
+$ grep la-gram-git@0 .github/workflows/la-gram-git.yml
+        run: npx --yes @linked.archi/la-gram-git@0 check --base "origin/${{ github.base_ref }}" --metamodels metamodels
+        run: npx --yes @linked.archi/la-gram-git@0 diff "origin/${{ github.base_ref }}" --comment --metamodels metamodels
+$ la-gram-git init github --metamodels metamodels
+.github/workflows/la-gram-git.yml is there already: left as it is. Add --metamodels metamodels to its check and diff lines.
+```
+
 ### `init gitlab` {#init-gitlab}
 
 Writes the GitLab CI job: into a new `.gitlab-ci.yml`, or, when the repository has one, into
@@ -380,6 +408,18 @@ Wrote la-gram-git.gitlab-ci.yml beside your .gitlab-ci.yml. Include it there:
 To comment on merge requests, add a project or group access token (role Reporter, scope api) as a masked CI/CD variable named LA_GRAM_GIT_TOKEN.
 $ la-gram-git init gitlab
 la-gram-git.gitlab-ci.yml is there already: left as it is.
+```
+
+With [`--metamodels <folder>`](#metamodels-folder), the folder is added to the end of the job's `check`
+and `diff` lines, as for [`init github`](#init-github):
+
+```console
+$ la-gram-git init gitlab --metamodels metamodels
+Wrote .gitlab-ci.yml: commit it, and merge requests have their models checked.
+To comment on merge requests, add a project or group access token (role Reporter, scope api) as a masked CI/CD variable named LA_GRAM_GIT_TOKEN.
+$ grep la-gram-git@0 .gitlab-ci.yml
+    - npx --yes @linked.archi/la-gram-git@0 check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --metamodels metamodels
+    - npx --yes @linked.archi/la-gram-git@0 diff "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --comment --metamodels metamodels
 ```
 
 ### `init merge-driver` {#init-merge-driver}
@@ -414,6 +454,153 @@ merge.la-gram-git.driver la-gram-git merge %O %A %B %P
 
 A second run adds nothing, and says *.gitattributes routes the model files already.*
 
+With [`--metamodels <folder>`](#metamodels-folder), the driver's command line carries the folder, as a
+path from the repository's top: Git runs a merge driver there, whichever folder `git merge` runs in. The
+folder must be in the repository, which every clone has, and its path may hold only letters, digits,
+`.`, `_`, `-` and `/`, since it is written into a command line. Another is refused with exit code 2. Run
+from a subfolder of the repository:
+
+```console
+$ cd models
+$ la-gram-git init merge-driver --metamodels ../metamodels
+Added 6 lines to .gitattributes: commit it.
+Defined the la-gram-git merge driver in this clone's Git configuration, with the metamodels in metamodels; each clone runs `la-gram-git init merge-driver --metamodels metamodels` once (with la-gram-git installed: npm install --global @linked.archi/la-gram-git).
+$ git config merge.la-gram-git.driver
+la-gram-git merge --metamodels metamodels %O %A %B %P
+$ la-gram-git init merge-driver --metamodels ../../elsewhere
+la-gram-git: --metamodels: ../../elsewhere is outside the repository; a merge driver and a CI job find the folder from the repository's top.
+```
+
+### `--metamodels <folder>` {#metamodels-folder}
+
+Every command takes `--metamodels <folder>`: the documents of metamodels la-gram-git does not bundle, such
+as your organization's own metamodel or a set published on the Linked.Archi platform. **None** by
+default: la-gram-git then has only the [bundled metamodels](#metamodels).
+
+- **What is read:** every RDF file in the folder (`.ttl`, `.trig`, `.jsonld`, `.json`, `.rdf`, `.owl`,
+  `.nt` and `.nq`), in its subfolders too, as la-gram's [folder upload](../guide/metamodels.md#upload)
+  reads one. Hidden files and folders (a leading `.`) are left out, and so are images and every other
+  file: la-gram-git draws nothing.
+- **What is loaded:** each model file loads from the folder the metamodels it declares, and no other, so
+  one folder can hold several metamodels and each file is checked against its own. A document the bundle
+  has too is taken from the folder, which is asked first.
+- **Still offline:** a declared metamodel that is neither in the folder nor bundled is missing, as
+  without the option ([Metamodels](#metamodels)).
+- **Refused** before any model is read, with exit code 2: a path that is not a folder, a folder of more
+  than 10,000 files, and a file in it that does not parse, by its path.
+
+What a declared metamodel from the folder changes:
+
+| Command | With its documents | Without them |
+|---|---|---|
+| `check` | the file is validated with its shapes and written with its prefixes; a note names the metamodels read from the folder | validated without it, with a note; a file written by a tool that had it fails as *not as la-gram writes it*, which names it as the likely reason |
+| `fix` | a file written by a tool that had it is left as it is | its names are rewritten in full, and `fix` says so on the standard error; the next save by a tool that has it writes its prefixes again |
+| `diff` | types and properties are named by its labels; a property it holds to one value shows as changed | named by the last part of their IRIs; a changed value shows as one added and one removed |
+| `merge` | its rules apply: a property it holds to one value, changed differently on each side, is a conflict | merged without its rules, and the driver says so on the standard error |
+
+`init` writes the folder into the commands it sets up: the CI file's ([`init github`](#init-github),
+[`init gitlab`](#init-gitlab)) and the merge driver's ([`init merge-driver`](#init-merge-driver)).
+
+A repository whose model, `models/delivery.ttl`, is on Acme's own metamodel, with the metamodel's three
+documents in `metamodels/acme/`. Acme's rules give a delivery team one annual budget, never below zero.
+The file passes with the folder and fails without it:
+
+```console
+$ la-gram-git check --metamodels metamodels
+✓ models/delivery.ttl
+  · 1 warning, 0 info
+  · validated with https://example.org/acme/metamodel#Acme from metamodels
+
+1 model file checked: all well.
+$ la-gram-git check
+✗ models/delivery.ttl
+    not as la-gram writes it (from line 6), likely because la-gram-git does not have https://example.org/acme/metamodel#Acme: give its documents with --metamodels <folder>; `la-gram-git fix models/delivery.ttl` writes its names in full
+  · 1 warning, 0 info
+  · validated without https://example.org/acme/metamodel#Acme: la-gram-git does not have it
+
+1 of 1 model file failed.
+```
+
+The same file with a budget below zero; then, as it was, given to `fix` without the folder:
+
+```console
+$ la-gram-git check --metamodels metamodels models/delivery.ttl
+✗ models/delivery.ttl
+    Payments (Delivery team) · Annual budget: A delivery team has one annual budget, never below zero. (https://example.org/acme/rules#SquadShape)
+  · 1 warning, 0 info
+  · validated with https://example.org/acme/metamodel#Acme from metamodels
+
+1 of 1 model file failed.
+$ la-gram-git fix models
+Rewrote models/delivery.ttl
+models/delivery.ttl: written without https://example.org/acme/metamodel#Acme: la-gram-git does not have it
+1 file rewritten.
+```
+
+A branch that raises the budget, compared with `main` with and without the folder:
+
+```console
+$ la-gram-git diff main --metamodels metamodels
+<!-- la-gram-git:diff -->
+## Model changes by element
+
+### `models/delivery.ttl`
+
+**Changes by element:** 1 changed
+
+- ✏️ **Payments** _Delivery team_
+  - Annual budget: 120000 → 150000
+
+<sub>la-gram-git, from db42a26d to this change</sub>
+$ la-gram-git diff main
+<!-- la-gram-git:diff -->
+## Model changes by element
+
+### `models/delivery.ttl`
+
+**Changes by element:** 1 changed
+
+- ✏️ **Payments** _Squad_
+  - + Budget: 150000
+  - − Budget: 120000
+
+<sub>la-gram-git, from db42a26d to this change</sub>
+```
+
+On `main`, which lowered the budget meanwhile, `git merge` of that branch, run in `models/`, through the
+driver that `init merge-driver --metamodels metamodels` defined (exit code 1):
+
+```console
+$ cd models
+$ git merge bigger-budget
+la-gram-git: models/delivery.ttl: 1 change made on both sides to the same thing:
+  Payments (Delivery team) · Annual budget — changed differently on each side: ours “90000”, theirs “150000”
+Where two changes met, the file holds the version before either. Edit it — or open it in la-gram — or take one side whole with `git checkout --ours` / `--theirs`, then `git add` it.
+Auto-merging models/delivery.ttl
+CONFLICT (content): Merge conflict in models/delivery.ttl
+Automatic merge failed; fix conflicts and then commit the result.
+```
+
+The same three versions merged by hand, without the folder (exit code 0):
+
+```console
+$ la-gram-git merge base.ttl ours.ttl theirs.ttl models/delivery.ttl
+la-gram-git: models/delivery.ttl: written without https://example.org/acme/metamodel#Acme: la-gram-git does not have it, so its rules for single values and counts were not applied.
+$ grep budget ours.ttl
+    <https://example.org/acme/onto#budget> 150000, 90000;
+```
+
+A file given as the folder, and a folder with a file that does not parse (exit code 2 each):
+
+```console
+$ la-gram-git check --metamodels models/delivery.ttl
+la-gram-git: --metamodels takes a folder: models/delivery.ttl is not one.
+`la-gram-git --help` lists the commands.
+$ la-gram-git check --metamodels metamodels
+la-gram-git: --metamodels: metamodels/acme/broken.ttl does not parse: Expected entity but got eof on line 2.
+`la-gram-git --help` lists the commands.
+```
+
 ### `--help` {#help}
 
 `--help`, `-h` and `help` print the usage on the standard output and exit 0. **No command at all prints
@@ -447,6 +634,11 @@ la-gram-git — la-gram's models in Git: checked, rewritten, compared, merged.
   la-gram-git init github|gitlab|merge-driver
       Set this repository up: the CI file for GitHub or GitLab, or the merge
       driver for model files.
+
+Each command takes --metamodels <folder>: the documents of metamodels
+la-gram-git does not bundle (RDF files, subfolders included), asked before
+its own, so that a model loads from them the metamodels it declares. init
+writes the folder into the commands it sets up.
 
 Paths are files or folders (searched for model files: .ttl .trig .jsonld .nq .nt .rdf); the
 current folder when none is given.
@@ -488,7 +680,7 @@ $ la-gram-git check shapes/acme-shapes.ttl
 |---|---|
 | **0** | all is well: every model file checked passed; `fix`, `diff` and `init` did their work; a merge had no conflict |
 | **1** | a model file failed `check`, or a `merge` left conflicts |
-| **2** | it could not run: no command, an unknown one, a wrong argument, a path that is not there, a refused `--shapes` file, or Git failing |
+| **2** | it could not run: no command, an unknown one, a wrong argument, a path that is not there, a refused `--shapes` file or `--metamodels` folder, or Git failing |
 
 ```console
 $ la-gram-git check docs-site/examples; echo $?
@@ -559,10 +751,13 @@ la-gram-git: fatal: not a git repository (or any of the parent directories): .gi
 
 ## Metamodels {#metamodels}
 
-la-gram-git has the metamodels la-gram bundles, and only those: ArchiMate 4.0 and 3.2, la-gram's Basic
-metamodel and the Linked.Archi core. It works **offline**: it fetches nothing from meta.linked.archi.
-A model that declares a metamodel it does not have is validated without that metamodel, and the output
-says so; the check does not fail for it. A newer la-gram-git release brings newer metamodels.
+la-gram-git has the metamodels la-gram bundles: ArchiMate 4.0 and 3.2, la-gram's Basic metamodel and the
+Linked.Archi core, and those whose documents you give it with [`--metamodels`](#metamodels-folder). It
+works **offline**: it fetches nothing from meta.linked.archi. A model that declares a metamodel it does
+not have is validated without that metamodel, and the output says so; that alone does not fail the check.
+A file written by a tool that had the metamodel does fail it, as not as la-gram writes it, since its
+names are written with prefixes la-gram-git cannot know ([`--metamodels`](#metamodels-folder)). A newer
+la-gram-git release brings newer bundled metamodels.
 
 A copy of the smoke model that declares the C4 metamodel:
 

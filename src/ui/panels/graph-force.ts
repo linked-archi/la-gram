@@ -580,8 +580,7 @@ export interface LiveGraph {
 type DragMode = 'live' | 'held' | 'alone';
 
 /**
- * The live force layout (key decision 17): the loop described under
- * *Relationship graph* in `.agents/specs/la-gram/design.md`. One simulation,
+ * The live force layout (Req 17; key decision 17). One simulation,
  * created on the first `setGraph()`; one pending frame at most, requested only
  * while a run is in progress, not paused and not destroyed.
  *

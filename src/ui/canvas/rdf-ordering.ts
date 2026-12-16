@@ -9,7 +9,7 @@
  * children covered it. So lines belong to the root, after the shapes — nested shapes are drawn inside their
  * container, so they come before every line too.
  *
- * **Shapes in their drawing order** (core-vis 0.10, `arch-vis:zOrder`; `.agents/tasks/drawing-order/`). Among the
+ * **Shapes in their drawing order** (core-vis 0.10, `arch-vis:zOrder`). Among the
  * shapes of one parent — the view's top level, or one container — the higher zOrder above, the same by node IRI
  * (`compareDrawingOrder`, the kernel's), wherever a shape is added or moved to: a move keeps a shape's place in the
  * order (DO-DD-3). diagram-js's `OrderingProvider` applies this to the commands that create and move; the canvas's

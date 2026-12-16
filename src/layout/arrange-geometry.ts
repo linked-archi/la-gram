@@ -1,5 +1,5 @@
 /**
- * The geometry of the arrange options (Req 22; `.agents/tasks/arrange-options/`): align, distribute, align to a
+ * The geometry of the arrange options (Req 22): align, distribute, align to a
  * grid, match sizes, default sizes, fit to text. Pure — boxes in, moves or bounds out — so the canvas only applies
  * them, as one command (`la.arrange.apply`), and they are tested without one; whether a box's text fits a size is
  * the renderer's to say (`RdfRenderer.textFitsAt`), handed in.

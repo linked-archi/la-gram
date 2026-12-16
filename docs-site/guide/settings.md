@@ -163,7 +163,7 @@ one.* Each module has its checkbox:
 | *Git storage — open a model from a GitHub or GitLab repository, and save it there as a commit* | **on**, or what the deployment says | switches Git storage on or off, at once and at the next start |
 | *Suggested properties — “Suggested for ‹type›” under the Properties tab: what the type declares and what others of its type have, not filled in yet* | **off**, or what the deployment says | shows or hides [*Suggested for ‹type›*](properties.md#suggested); off, nothing is suggested when a concept is selected |
 | *Validation — the model checked against its metamodels’ shapes as it changes; off, a large model opens without the memory and the time that takes* | **on**, or what the deployment says | validates the model, or [not at all](validation.md#switching-validation-off): off, the Validation tab says so and finds nothing |
-| *ArchiMate 4 exchange (draft) — import and export ArchiMate 4 models in the draft ArchiMate 4 exchange format: a test feature, which follows the draft as it changes* | **off**, or what the deployment says | on, [*Import ArchiMate exchange…*](files.md#import-archimate-exchange) reads a file in the draft format as an ArchiMate 4 model, and [*Export ArchiMate exchange…*](files.md#export-archimate-exchange) writes an ArchiMate 4 model in it; off, both say *The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.* |
+| *ArchiMate 4 exchange (draft) — import and export ArchiMate 4 models in the draft ArchiMate 4 exchange format: a test feature, which follows the draft as it changes* | **on**, or what the deployment says | on, [*Import ArchiMate exchange…*](files.md#import-archimate-exchange) reads a file in the draft format as an ArchiMate 4 model, and [*Export ArchiMate exchange…*](files.md#export-archimate-exchange) writes an ArchiMate 4 model in it; off, both say *The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.* |
 
 A deployment can set a module `on` or `off` (until you switch it here) or `unavailable` (not offered).
 `?git=off`, `?suggestions=off`, `?validation=off` or `?archimate4-exchange=off` in the address switches that module
@@ -198,7 +198,7 @@ field's hint says what an empty one means.
 | *Commit interval* | 5 minutes, **10 minutes**, 15 minutes, 30 minutes | **10 minutes**; applies to At interval, and skips unchanged content |
 | *Remember tokens* | read only, when the deployment says `never`: *Never: a token is kept for the session only* | — |
 | *Offer to remember a new token, ticked* | a checkbox: whether the access token dialog's *Remember* starts ticked | **off** in the web app, **on** in the desktop app |
-| *Forget the token for* a host | a checkbox for each host with a token kept: ticked, *Apply* forgets it, in memory and remembered | — |
+| *Forget the token for* a host | a checkbox for each host with a token kept: ticked, *Apply* forgets it, in memory and remembered, and the versions of its files History kept ([Git versions](../reference/stored-data.md#git-versions)), with what it kept of their commits' changes ([Git changes](../reference/stored-data.md#git-changes)) | — |
 | *Forget the host kinds learned* | a checkbox, with the hosts la-gram has learned to be GitHub or GitLab: ticked, *Apply* forgets them | — |
 
 *Apply* checks the fields first, and a problem opens the tab: a repository link it cannot read (or on a
