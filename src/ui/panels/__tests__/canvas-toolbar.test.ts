@@ -455,6 +455,19 @@ describe('CanvasToolbar', () => {
       expect(root().querySelector('.menu.arrange-menu')).toBeNull();
     });
 
+    it('fits once shown, after a fit asked while it was hidden: the run that ended at once is not taken for one under way', async () => {
+      await mount();
+      // Hidden: no width, so nothing to measure, and the run ends before its first await.
+      await toolbar.fit();
+      expect(toolbar.folds).toEqual([]);
+      // Shown, too narrow for every button: the next fit folds.
+      const bar = root().querySelector<HTMLElement>('.toolbar')!;
+      Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => 600 });
+      (toolbar as unknown as { _wraps: () => boolean })._wraps = () => toolbar.folds.length < 2;
+      await toolbar.fit();
+      expect(toolbar.folds).toEqual(['align', 'sizes']);
+    });
+
     it('folds Line shape and Order last, as sections enabled by what is selected', async () => {
       await foldedTo(3);
       expect(toolbar.folds).toEqual(['align', 'sizes', 'lines']);
