@@ -181,7 +181,8 @@ import './panels/graph-panel.js';
 import './panels/history-panel.js';
 import './panels/type-guide-panel.js';
 
-import type { AppShell, BottomTab, ShellNarrowDetail } from './app-shell.js';
+import type { AppShell } from './app-shell.js';
+import type { PanelId, Workbench } from './workbench.js';
 import type { AppToolbar, FileMenuItem, FileSubmenu, LabelledIri, ToolbarCommand, ToolbarCommandDetail } from './panels/app-toolbar.js';
 import type { ModuleSwitch } from '../modules.js';
 import type {
@@ -292,6 +293,8 @@ export type CanvasViewKind = 'diagram' | 'catalog' | 'matrix';
 /** Handles to everything mounted into the shell. */
 export interface MountedUi {
   shell: AppShell;
+  /** The panels, by id: shown, hidden, folded and maximized through it (WB-DD-3). The shell, as la-gram asks it. */
+  workbench: Workbench;
   /** The bar across the top: file, metamodels, views, collaboration. */
   appToolbar: AppToolbar;
   palettePanel: PalettePanel;
@@ -312,7 +315,7 @@ export interface MountedUi {
   /** Whether the palette is shown. */
   isPaletteOpen(): boolean;
   /** Open a tab of the bottom panel: properties, validation or the SPARQL editor. */
-  showBottomTab(tab: BottomTab): void;
+  showBottomTab(tab: PanelId): void;
   /** The model as RDF (Turtle, …), far right; hidden until opened. */
   rdfPanel: RdfPanel;
   /** The relationships around the selected element, as a graph (the Graph tab). */
@@ -572,6 +575,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const shell: AppShell = existing ?? document.createElement('app-shell');
   shell.remove();
   shell.eventBus = eventBus;
+  // The panels are shown, folded and maximized through the workbench, by their ids, never through how the shell lays
+  // them out (WB-DD-3). The shell stays the element the panels are appended to.
+  const workbench: Workbench = shell;
+  /** What stops each listener to the workbench, when the UI is taken down. */
+  const workbenchListeners: Array<() => void> = [];
 
   // The class hierarchy changes with the loaded metamodels; both closures are
   // rebuilt on `metamodel-loaded`.
@@ -1172,16 +1180,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   /** The guide shows a type picked in the palette, not the selection's. */
   let guideFromPalette = false;
-  typeGuidePanel.folded = shell.guideFolded;
-  const onGuidePanelChanged = (e: Event): void => {
-    typeGuidePanel.folded = (e as CustomEvent<{ folded: boolean }>).detail.folded;
-  };
-  shell.addEventListener('guide-panel-changed', onGuidePanelChanged);
-  // The RDF panel shows whether the shell has it over the workspace.
-  const onRdfPanelChanged = (e: Event): void => {
-    rdfPanel.maximized = (e as CustomEvent<{ maximized: boolean }>).detail.maximized;
-  };
-  shell.addEventListener('rdf-panel-changed', onRdfPanelChanged);
+  typeGuidePanel.folded = workbench.isFolded('guide');
+  // The guide's header and the RDF panel's ⤢ ask; the workbench folds and maximizes (WB-DD-3).
+  const onGuideFoldToggle = (): void => workbench.fold('guide', !workbench.isFolded('guide'));
+  typeGuidePanel.addEventListener('guide-fold-toggle', onGuideFoldToggle);
+  const onRdfMaximizeToggle = (): void => (workbench.isMaximized('rdf') ? workbench.restore() : workbench.maximize('rdf'));
+  rdfPanel.addEventListener('rdf-maximize-toggle', onRdfMaximizeToggle);
+  // The guide shows whether it is folded, and the RDF panel whether it is over the workspace.
+  workbenchListeners.push(
+    workbench.onDidChange((change) => {
+      if (change.type === 'folded') typeGuidePanel.folded = workbench.isFolded('guide');
+      else if (change.type === 'maximized') rdfPanel.maximized = workbench.isMaximized('rdf');
+    }),
+  );
 
   let selecting = false;
   /**
@@ -1472,7 +1483,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       case 'properties':
         selectConcept(iri, { fromCanvas: true });
-        shell.showTab('properties');
+        workbench.show('properties');
         return;
       case 'reveal-tree':
         setExplorerOpen(true);
@@ -1484,12 +1495,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       case 'graph':
         selectConcept(iri, { fromCanvas: true });
         graphPanel.rootIri = iri;
-        shell.showTab('graph');
+        workbench.show('graph');
         return;
       case 'ask':
         // The questions about it, in the SPARQL tab, where the one picked runs.
         selectConcept(iri, { fromCanvas: true });
-        shell.showTab('sparql');
+        workbench.show('sparql');
         sparqlEditor.openQuestions({ focus: iri });
         return;
       case 'copy-iri':
@@ -3161,14 +3172,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   canvasToolbar.addEventListener('canvas-search', openCanvasSearch);
 
   // ── Model tree and palette: shown by default, hideable and resizable ──
-  const setExplorerOpen = (open: boolean): void => {
-    shell.explorerOpen = open;
-    appToolbar.explorerOpen = open;
-  };
-  const setPaletteOpen = (open: boolean): void => {
-    shell.paletteOpen = open;
-    appToolbar.paletteOpen = open;
-  };
+  /** Show or hide a panel; what follows it — the toolbar's toggle — follows the workbench's change. */
+  const setShown = (id: PanelId, shown: boolean): void => (shown ? workbench.show(id) : workbench.hide(id));
+  const setExplorerOpen = (open: boolean): void => setShown('model', open);
+  const setPaletteOpen = (open: boolean): void => setShown('palette', open);
+  // The toolbar's toggles say what is shown, whatever showed it.
+  appToolbar.explorerOpen = workbench.isShown('model');
+  appToolbar.paletteOpen = workbench.isShown('palette');
+  workbenchListeners.push(
+    workbench.onDidChange((change) => {
+      if (change.type !== 'shown') return;
+      if (change.id === 'model') appToolbar.explorerOpen = change.shown;
+      else if (change.id === 'palette') appToolbar.paletteOpen = change.shown;
+    }),
+  );
 
   // ── Graph tab: the relationships around the selected element ─────────
   /**
@@ -3268,9 +3285,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     turtle: (quads) => app.modelIO.serializeQuads(quads, session.modelIri, 'turtle'),
     label: (iri) => labelOf(store, iri),
   };
+  /** The graph and the history work only while on screen (WB-DD-3, `isVisible`). */
   const onBottomPanelChanged = (): void => {
-    graphPanel.active = shell.visibleBottomTab === 'graph';
-    const shown = shell.visibleBottomTab === 'history';
+    graphPanel.active = workbench.isVisible('graph');
+    const shown = workbench.isVisible('history');
     if (shown !== historyShown) {
       historyShown = shown;
       void refreshHistory(shown);
@@ -3320,7 +3338,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    */
   const showConceptHistory = (iri: string): void => {
     historyPanel.concept = { iri, name: describeAsListed(iri).name };
-    shell.showTab('history');
+    workbench.show('history');
   };
   const onHistoryShowAll = (): void => {
     historyPanel.concept = undefined;
@@ -3372,7 +3390,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   historyPanel.addEventListener('history-restore', onHistoryRestore);
   historyPanel.addEventListener('history-show-all', onHistoryShowAll);
   historyPanel.addEventListener('diff-select', onDiffSelect);
-  shell.addEventListener('bottom-panel-changed', onBottomPanelChanged);
+  // Any change may put them on screen or take them off: a tab opened, a fold, a panel over the workspace.
+  workbenchListeners.push(workbench.onDidChange(onBottomPanelChanged));
   // The Graph tab may be the one left open last time.
   queueMicrotask(onBottomPanelChanged);
   const onGraphSelect = (e: Event): void => {
@@ -3390,7 +3409,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onGraphOpenSparql = (e: Event): void => {
     // The tab first: the editor lays its text out when it is visible.
-    shell.showTab('sparql');
+    workbench.show('sparql');
     sparqlEditor.run((e as CustomEvent<GraphOpenSparqlDetail>).detail.query);
   };
   const onGraphNewView = (e: Event): void => {
@@ -3895,12 +3914,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   // ── RDF panel ────────────────────────────────────────────────────────
-  const setRdfPanelOpen = (open: boolean): void => {
-    shell.rdfOpen = open;
-    appToolbar.rdfOpen = open;
+  const setRdfPanelOpen = (open: boolean): void => setShown('rdf', open);
+  /** The toolbar's toggle says whether it is shown; it serializes the model only while shown, from the selection. */
+  const followRdfShown = (shown: boolean): void => {
+    appToolbar.rdfOpen = shown;
     rdfPanel.selectedIri = propertyPanel.selectedIri;
-    rdfPanel.active = open;
+    rdfPanel.active = shown;
   };
+  followRdfShown(workbench.isShown('rdf'));
+  workbenchListeners.push(
+    workbench.onDidChange((change) => {
+      if (change.type === 'shown' && change.id === 'rdf') followRdfShown(change.shown);
+    }),
+  );
 
   // ── Narrow windows: the side panels over the canvas (Req 15.13) ──────
   /** The side panels shown when la-gram became narrow: shown again when it is wide again. */
@@ -3909,10 +3935,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * Narrower than 1100 px, the side panels lie over the canvas: becoming so closes them, so the canvas is in sight,
    * and becoming wide again shows those that were shown. One opened meanwhile stays open until closed.
    */
-  const onShellNarrow = (e: Event): void => {
-    const { narrow } = (e as CustomEvent<ShellNarrowDetail>).detail;
+  const onNarrow = (narrow: boolean): void => {
     if (narrow) {
-      shownWhenWide = { explorer: shell.explorerOpen, palette: shell.paletteOpen, rdf: shell.rdfOpen };
+      shownWhenWide = { explorer: workbench.isShown('model'), palette: workbench.isShown('palette'), rdf: workbench.isShown('rdf') };
       setExplorerOpen(false);
       setPaletteOpen(false);
       setRdfPanelOpen(false);
@@ -3925,7 +3950,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (shown.palette) setPaletteOpen(true);
     if (shown.rdf) setRdfPanelOpen(true);
   };
-  shell.addEventListener('shell-narrow', onShellNarrow);
+  workbenchListeners.push(
+    workbench.onDidChange((change) => {
+      if (change.type === 'narrow') onNarrow(change.narrow);
+    }),
+  );
   const onRdfDownload = (e: Event): void => {
     const request = (e as CustomEvent<RdfDownloadDetail>).detail;
     // The whole model downloads as Save writes it; a view or a concept as the panel shows it.
@@ -4034,21 +4063,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     validationPanel.canSwitchOn = validationSwitchable();
   };
   const addBottomTab = ({ id, label, element }: { id: string; label: string; element: HTMLElement }): BottomTabHandle => {
+    // In the shell, as la-gram's own panels are: the workbench's panel shows the shell's child with its id as `slot`.
     element.slot = id;
     shell.appendChild(element);
-    shell.moduleTabs = [...shell.moduleTabs.filter((t) => t.id !== id), { id, label }];
-    const setBadge = (text: string | undefined): void => {
-      const { [id]: _old, ...others } = shell.tabBadges;
-      shell.tabBadges = text ? { ...others, [id]: text } : others;
-    };
+    workbench.addPanel({ id, label });
     return {
-      show: () => shell.showTab(id),
-      setBadge,
+      show: () => workbench.show(id),
+      setBadge: (text) => workbench.setBadge(id, text),
       remove: () => {
-        setBadge(undefined);
         element.remove();
-        shell.moduleTabs = shell.moduleTabs.filter((t) => t.id !== id);
-        if (shell.bottomTab === id) shell.bottomTab = 'properties';
+        workbench.removePanel(id);
       },
     };
   };
@@ -4872,13 +4896,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           await openSettings(typeof value === 'string' ? value : undefined);
           return;
         case 'toggle-explorer':
-          setExplorerOpen(!shell.explorerOpen);
+          setExplorerOpen(!workbench.isShown('model'));
           return;
         case 'toggle-palette':
-          setPaletteOpen(!shell.paletteOpen);
+          setPaletteOpen(!workbench.isShown('palette'));
           return;
         case 'toggle-rdf':
-          setRdfPanelOpen(!shell.rdfOpen);
+          setRdfPanelOpen(!workbench.isShown('rdf'));
           return;
         case 'undo':
         case 'redo': {
@@ -4911,8 +4935,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const viewIri = session.activeViewIri;
     validationPanel.viewIris = viewIri ? viewMembers(store, viewIri) : undefined;
     const violations = validationPanel.shownResults.filter((r) => r.severity === 'Violation').length;
-    const { validation: _shown, ...others } = shell.tabBadges;
-    shell.tabBadges = violations > 0 ? { ...others, validation: String(violations) } : others;
+    workbench.setBadge('validation', violations > 0 ? String(violations) : undefined);
   };
   const onValidationScopeChange = (): void => scopeValidation();
 
@@ -5172,8 +5195,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     rdfPanel.scheduleRefresh();
     scopeValidation();
     // A view opened from a maximized panel (a new view from results, a
-    // revealed concept) is what the user wants to see: put the panel back.
-    shell.setBottomMaximized(false);
+    // revealed concept) is what the user wants to see: put the panel back. Not
+    // the RDF panel: a concept picked in it opens its view behind it, and the
+    // reading goes on.
+    if (!workbench.isMaximized('rdf')) workbench.restore();
     syncSelectionMarks();
   };
 
@@ -5343,9 +5368,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     graphPanel.removeEventListener('graph-download', onGraphDownload);
     graphPanel.removeEventListener('graph-open-sparql', onGraphOpenSparql);
     graphPanel.removeEventListener('graph-new-view', onGraphNewView);
-    shell.removeEventListener('guide-panel-changed', onGuidePanelChanged);
-    shell.removeEventListener('rdf-panel-changed', onRdfPanelChanged);
-    shell.removeEventListener('shell-narrow', onShellNarrow);
+    for (const stop of workbenchListeners) stop();
+    typeGuidePanel.removeEventListener('guide-fold-toggle', onGuideFoldToggle);
+    rdfPanel.removeEventListener('rdf-maximize-toggle', onRdfMaximizeToggle);
     globalThis.removeEventListener?.('keydown', onHistoryKey);
     globalThis.removeEventListener?.('keydown', onFileKey);
     globalThis.removeEventListener?.('keydown', onFindKey);
@@ -5354,7 +5379,6 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('property-retype', onPropertyRetype);
     sparqlEditor.removeEventListener('results-view-request', onResultsViewRequest);
     sparqlEditor.removeEventListener('sparql-select', onSparqlSelect);
-    shell.removeEventListener('bottom-panel-changed', onBottomPanelChanged);
     historyPanel.removeEventListener('history-commit', onHistoryCommit);
     historyPanel.removeEventListener('history-restore', onHistoryRestore);
     historyPanel.removeEventListener('history-show-all', onHistoryShowAll);
@@ -5421,6 +5445,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   return {
     shell,
+    workbench,
     appToolbar,
     palettePanel,
     canvasToolbar,
@@ -5464,12 +5489,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     historyPanel,
     typeGuidePanel,
     setRdfPanelOpen,
-    isRdfPanelOpen: () => shell.rdfOpen,
+    isRdfPanelOpen: () => workbench.isShown('rdf'),
     setExplorerOpen,
-    isExplorerOpen: () => shell.explorerOpen,
+    isExplorerOpen: () => workbench.isShown('model'),
     setPaletteOpen,
-    isPaletteOpen: () => shell.paletteOpen,
-    showBottomTab: (tab: BottomTab) => shell.showTab(tab),
+    isPaletteOpen: () => workbench.isShown('palette'),
+    showBottomTab: (tab: PanelId) => workbench.show(tab),
     setActiveCanvasView,
     activeCanvasView: () => activeKind,
     setPaletteAxis: (axisIri) => {

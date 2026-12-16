@@ -4257,7 +4257,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     await page.evaluate((iri) => {
       const ui = (window as any).__LA_GRAM_UI__;
       ui.selectConcept(iri);
-      ui.shell.showTab('properties');
+      ui.workbench.show('properties');
       ui.propertyPanel.selectTab('properties');
     }, `${M}bob`);
     const panel = page.locator('property-panel');
