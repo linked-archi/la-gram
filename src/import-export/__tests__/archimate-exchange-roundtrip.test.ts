@@ -86,7 +86,7 @@ describe('a file imported, exported and imported again (AX-18)', () => {
     ['converters/archimate-payment-platform.xml', 278],
     ['converters/archimate-texts.xml', 205],
     // A file in ArchiMate 2.1's form, its views straight in <views> (AX-38).
-    ['converters/archimate-2-1-views.xml', 254],
+    ['converters/archimate-2-1-views.xml', 260],
   ])('%s holds the same triples as after the first import', (path, count) => {
     const { first, second } = readBack(fixture(path), 'https://example.org/la/model/roundtrip/');
     expect(first).toHaveLength(count);
@@ -393,16 +393,18 @@ describe('a file that names types as ArchiMate 2.1 did (AX-36)', () => {
 });
 
 describe('a file in ArchiMate 2.1’s form (AX-38)', () => {
-  it('is exported as a 3.x file that validates, with its views — the groups and the note as 3.x writes them — and read back as the same triples', async () => {
+  it('is exported as a 3.x file that validates, with its views — the groups and the note as 3.x writes them, each viewpoint by its name, a fill in its style — and read back as the same triples', async () => {
     const { first, second, exported } = readBack(fixture('converters/archimate-2-1-views.xml'), 'https://example.org/la/model/views-2-1/');
     expect(second).toEqual(first);
     expect(await schemaErrors(exported)).toEqual([]);
-    // Its views, each under its identifier and named as it was by its labels; the viewpoint ArchiMate 3.2 has.
+    // Its views, each under its identifier and named as it was by its labels; the viewpoint ArchiMate 3.2 has, and
+    // the one of ArchiMate 2.1 it does not have, by the name the file gave it: the model's own says nothing else.
     const model = parseArchiMateExchange(exported);
     expect(model.views.map((view) => [view.id, view.names, view.viewpoint])).toEqual([
-      ['id-v-empty', [{ value: 'Nothing yet', lang: 'en' }], undefined],
+      ['id-v-empty', [{ value: 'Nothing yet', lang: 'en' }], 'Introductory'],
       ['id-v-shop', [{ value: 'The shop', lang: 'en' }, { value: 'De winkel', lang: 'nl' }], 'Layered'],
     ]);
+    expect(model.viewpoints ?? []).toEqual([]);
     const shop = model.views.find((view) => view.id === 'id-v-shop')!;
     // Each node says what it is, as 3.x has it: the group marked one and the one that held nodes a Container, the
     // note a Label. In the export's order: a view's nodes by their identifier, each followed by what it holds.
@@ -423,6 +425,10 @@ describe('a file in ArchiMate 2.1’s form (AX-38)', () => {
       ['id-c-realises', 'id-r-realises', 'id-n-planner', 'id-n-booking', [], undefined],
     ]);
     expect(shop.nodes.find((node) => node.id === 'id-n-desk')!.style).toEqual({ fillColor: '#ffffb5', lineColor: '#5c5c5c' });
+    // The fill the file wrote straight in a node is in the node's style: no colour is outside one.
+    expect(shop.nodes.find((node) => node.id === 'id-n-mechanic')!.style).toEqual({ fillColor: '#b5ffff' });
+    expect(Object.keys(model.notRead?.unread ?? {}).filter((why) => why.startsWith('fill-'))).toEqual([]);
+    expect(exported).not.toMatch(/<node [^>]*>\s*<fillColor/);
   });
 });
 

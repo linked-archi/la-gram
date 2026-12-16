@@ -5755,8 +5755,16 @@ describe('a property’s values in an ArchiMate exchange file (AX-35)', () => {
 </model>`;
     await (await chooser).setFiles({ name: 'rental.xml', mimeType: 'application/xml', buffer: Buffer.from(text) });
     await page.locator('.la-toast', { hasText: 'Imported 1 elements' }).waitFor({ state: 'visible', timeout: 30_000 });
-    // The tag said twice is kept once, and said (AX-25); nothing else is not kept.
-    await page.locator('.la-toast', { hasText: 'Not kept: 1 value that a property says twice (it is kept once).' }).waitFor({ state: 'visible', timeout: 10_000 });
+    // The tag said twice is kept, once, which is said apart from what is not kept (AX-25): nothing of this file is not.
+    await page
+      .locator('.la-toast.info', { hasText: 'Kept, but exported differently: 1 value that a property says twice (it is kept once).' })
+      .waitFor({ state: 'visible', timeout: 10_000 });
+    expect(await page.locator('.la-toast', { hasText: 'Not kept' }).count()).toBe(0);
+    // Both messages stay in the corner until closed, over the panel under them: closed, as a user closes them
+    // before working there.
+    for (let close = page.locator('.la-toast-close').first(); (await close.count()) > 0; close = page.locator('.la-toast-close').first()) {
+      await close.click();
+    }
 
     const bike = await page.evaluate(() => `${((window as any).__LA_GRAM_APP__.session.modelIri as string).replace(/model$/, '')}element/id-bike`);
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), bike);

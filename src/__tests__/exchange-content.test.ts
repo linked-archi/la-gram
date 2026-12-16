@@ -12,18 +12,20 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from '../app.js';
-import { notKeptMessage } from '../import-export/archimate-importer.js';
+import { exportedDifferentlyMessage, notKeptMessage } from '../import-export/archimate-importer.js';
 import { profilesNotImported } from '../import-export/exchange-profiles.js';
 import { contentDifference } from '../import-export/__tests__/exchange-content.js';
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8');
 
-/** A file imported, and exported at once: the export's text, and what the import said it did not keep. */
+/** A file imported, and exported at once: the export's text, and what the import said it did not keep, or keeps and exports another way. */
 async function importedAndExported(name: string): Promise<{ exported: string; said: string[] }> {
   const app = await createApp({ assetMode: 'offline', validate: false });
   app.setArchimate4Exchange(true);
   const imported = await app.importArchiMate(fixture(name), name);
-  const said = [profilesNotImported(imported.profiles), notKeptMessage(imported.notKept)].filter((message) => message !== undefined);
+  const said = [profilesNotImported(imported.profiles), notKeptMessage(imported.notKept), exportedDifferentlyMessage(imported.notKept)].filter(
+    (message) => message !== undefined,
+  );
   return { exported: app.exportArchiMate().text, said };
 }
 
@@ -79,11 +81,12 @@ const FILES: Record<string, { said: string[]; notKept: NotKept[] }> = {
         '• 1 reference to a stereotype (the format defines none to refer to)\n' +
         '• what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: ' +
         '1 concern with its stakeholders, 1 description of content and 1 modelling note\n' +
+        '• 1 line width of 0 or not a whole number (drawn at the usual width)',
+      'Kept, but exported differently:\n' +
         '• the spelling of 1 viewpoint name (written as the format lists it)\n' +
         '• 1 definition with no name (an export names it)\n' +
         '• 1 specialization that names no type (an export names the types of what it is assigned to)\n' +
-        '• 1 line end given off what the line joins (kept as a bend)\n' +
-        '• 1 line width of 0 or not a whole number (drawn at the usual width)',
+        '• 1 line end given off what the line joins (kept as a bend)',
     ],
     notKept: [
       {

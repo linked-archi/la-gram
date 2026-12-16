@@ -18,7 +18,7 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { addCustomProperty, addCustomPropertyValues } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
-import { ALL_KEPT, applyExchangeModel, notKeptMessage, parseArchiMateExchange, type ImportReport } from '../archimate-importer.js';
+import { ALL_KEPT, applyExchangeModel, exportedDifferentlyMessage, notKeptMessage, parseArchiMateExchange, type ImportReport } from '../archimate-importer.js';
 import { exportMessage, readExchangeModel, writeArchiMateExchange } from '../archimate-exporter.js';
 import { profilesNotImported } from '../exchange-profiles.js';
 import {
@@ -187,6 +187,46 @@ describe('a file of the ArchiMate 4 draft imported (AX4-3–AX4-12)', () => {
       [VIEW]: `${ARCHIMATE4_VIEWPOINTS_NS}ProcessCooperationViewpoint`,
       [`${NS}view/id-v-depot`]: `${ARCHIMATE4_VIEWPOINTS_NS}PhysicalViewpoint`,
     });
+  });
+
+  it('keeps a viewpoint name ArchiMate 4 has no viewpoint of — the draft’s own, and ArchiMate 2.1’s, which a tool may still write — as a viewpoint of the model’s own, and writes it back (AX-34, AX-38)', () => {
+    const report = importXml(`<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="${EXCHANGE4_XMLNS}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-parcels">
+  <name xml:lang="en">Parcel delivery</name>
+  <elements><element identifier="id-clerk" xsi:type="Role"><name xml:lang="en">Clerk</name></element></elements>
+  <views><diagrams>
+    <view identifier="id-v-intro" xsi:type="Diagram" viewpoint="Introductory"><name xml:lang="en">Overview</name></view>
+    <view identifier="id-v-map" xsi:type="Diagram" viewpoint="landscape map viewpoint"><name xml:lang="en">Map</name></view>
+    <view identifier="id-v-principles" xsi:type="Diagram" viewpoint="Principles"><name xml:lang="en">Principles</name></view>
+    <view identifier="id-v-flows" xsi:type="Diagram" viewpoint="Parcel flows"><name xml:lang="en">Flows</name></view>
+  </diagrams></views>
+</model>`);
+    const own = (local: string) => `${NS}viewpoint/${local}`;
+    const conformsTo = (view: string) => values(`${NS}view/${view}`, NAMESPACES.arch + 'viewConformsToViewpoint');
+    expect(['id-v-intro', 'id-v-map', 'id-v-principles', 'id-v-flows'].map(conformsTo)).toEqual([
+      [own('IntroductoryViewpoint')],
+      [own('LandscapeMapViewpoint')],
+      [own('PrinciplesViewpoint')],
+      [],
+    ]);
+    // Each has its name as the format lists it, and says nothing else.
+    const said = (iri: string) => store.getQuads(nn(iri), null, null, DEFAULT_GRAPH).map((q) => `${q.predicate.value.split(/[#/]/).pop()} ${q.object.value}`).sort();
+    expect(said(own('IntroductoryViewpoint'))).toEqual(['prefLabel Introductory', `type ${NAMESPACES.arch}Viewpoint`]);
+    expect(said(own('LandscapeMapViewpoint'))).toEqual(['prefLabel Landscape Map', `type ${NAMESPACES.arch}Viewpoint`]);
+    // Said: the name nothing lists, which its view loses, and the one spelt otherwise than the format lists it.
+    expect(report.notKept.unread).toEqual({ 'view-viewpoint-name': 1 });
+    expect(report.notKept.viewpointNames).toBe(1);
+    // Written back as the names they are, on their views, with no definition.
+    const { model, xml } = exportModel();
+    expect(model.views.map((v) => [v.id, v.viewpoint]).sort(([a], [b]) => (a! < b! ? -1 : 1))).toEqual([
+      ['id-v-flows', undefined],
+      ['id-v-intro', 'Introductory'],
+      ['id-v-map', 'Landscape Map'],
+      ['id-v-principles', 'Principles'],
+    ]);
+    expect(model.viewpoints ?? []).toEqual([]);
+    expect(xml).toContain('viewpoint="Introductory"');
+    expect(xml).not.toContain('<viewpoints>');
   });
 
   it('draws an element node of notation="icon" as its icon, and a box as before (AX4-7)', () => {
@@ -692,12 +732,14 @@ describe('the profiles of a file of the ArchiMate 4 draft imported (AX4-12)', ()
       // An export names the type it was assigned to, which the file did not: said after the import. One of nothing is
       // not made and is said with what is not imported; one that names its types is written back as it was.
       expect(report.notKept.specializationTypes).toBe(1);
-      expect(notKeptMessage({ ...ALL_KEPT, specializationTypes: 1 })).toBe(
-        'Not kept: 1 specialization that names no type (an export names the types of what it is assigned to).',
+      expect(exportedDifferentlyMessage({ ...ALL_KEPT, specializationTypes: 1 })).toBe(
+        'Kept, but exported differently: 1 specialization that names no type (an export names the types of what it is assigned to).',
       );
-      expect(notKeptMessage({ ...ALL_KEPT, specializationTypes: 2 })).toBe(
-        'Not kept: 2 specializations that name no type (an export names the types of what each is assigned to).',
+      expect(exportedDifferentlyMessage({ ...ALL_KEPT, specializationTypes: 2 })).toBe(
+        'Kept, but exported differently: 2 specializations that name no type (an export names the types of what each is assigned to).',
       );
+      // Kept: no part of what is not.
+      expect(notKeptMessage({ ...ALL_KEPT, specializationTypes: 2 })).toBeUndefined();
       clearModel();
       expect(importXml(DRAFT).notKept.specializationTypes).toBe(0);
     });

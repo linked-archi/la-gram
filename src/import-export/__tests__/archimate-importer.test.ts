@@ -21,6 +21,7 @@ import {
   exchangeViewpointName,
   folderSlug,
   importedMessage,
+  exportedDifferentlyMessage,
   notKeptMessage,
   parseArchiMateExchange,
   untitledSegment,
@@ -788,19 +789,22 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       expect(pairsIn(quads)).toEqual(pairsIn(converted));
       expect(routesIn(quads)).toEqual(routesIn(converted));
       // What neither keeps, which la-gram says: the labels beyond a figure's and a line's first, and a name said a
-      // second time in one language. Both keep the language of a property's value (AX-35).
+      // second time in one language. Both keep the language of a property's value (AX-35). And what both keep another
+      // way than the file has it, said apart: the note that holds nodes, a group.
       expect(notKeptMessage(report.notKept)).toBe(
         'Not kept:\n• 4 labels where a group, a note or a line has several (its first is kept)\n' +
-          '• 2 names beyond the first in one language (the first is kept)\n• 1 note that holds other nodes (read as a group)',
+          '• 2 names beyond the first in one language (the first is kept)',
       );
+      expect(exportedDifferentlyMessage(report.notKept)).toBe('Kept, but exported differently: 1 note that holds other nodes (read as a group).');
     } finally {
       imported.dispose();
     }
   });
 
-  it('reads a file in ArchiMate 2.1’s form as the converter reads it — its views, their names, what is drawn where and in what, each look and each route; its groups and its note are figures here (AX-38)', () => {
+  it('reads a file in ArchiMate 2.1’s form as the converter reads it — its views, their names and viewpoints, what is drawn where and in what, its groups and its note, each look and each route (AX-38)', () => {
     // The namespace `archimate-2-1-views.trig` was converted into (`--base https://example.org/la/ --model-id views-2-1`),
-    // by the converters' 1.5.0 in the making (after commit acb8f92, with a folder with no name kept).
+    // by the converters' 1.5.0 in the making, at commit dd48b57 (a 2.1 view's groups and notes, a fill colour written
+    // in a node and a viewpoint ArchiMate 3.2 does not have read).
     const VIEWS_NS = 'https://example.org/la/model/views-2-1/';
     const { skos: SKOS, schema: SCHEMA, rdf: RDF, arch: ARCH, dcterms: DCTERMS, 'arch-vis': VIS } = NAMESPACES;
     const local = (iri: string) => (iri.startsWith(VIEWS_NS) ? iri.slice(VIEWS_NS.length) : iri);
@@ -856,7 +860,8 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
 
     const converted = new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-2-1-views.trig')) as unknown as Quad[];
     // The converter reads both views, straight in <views>: each named by its labels, the first conforming to the
-    // viewpoint it names, the second to none — *Introductory* is no viewpoint of ArchiMate 3.2.
+    // viewpoint it names, the second to one of the model's own — *Introductory* is ArchiMate 2.1's, and no viewpoint
+    // of ArchiMate 3.2.
     expect(viewsIn(converted)).toEqual([
       'element/id-booking inView view/id-v-shop',
       'element/id-desk inView view/id-v-shop',
@@ -866,6 +871,7 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       'relationship/id-r-books inView view/id-v-shop',
       'relationship/id-r-helps inView view/id-v-shop',
       'relationship/id-r-realises inView view/id-v-shop',
+      'view/id-v-empty viewConformsToViewpoint viewpoint/IntroductoryViewpoint',
       `view/id-v-shop viewConformsToViewpoint ${exchangeViewpointIri('Layered')}`,
       'view/id-v-empty isPartOf folder/views',
       'view/id-v-shop isPartOf folder/views',
@@ -882,17 +888,20 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       'view/id-v-shop#node-id-n-note prefLabel "Only in season"@en',
       'view/id-v-shop#node-id-n-systems prefLabel "Systems"@en',
     ]);
-    // A node that names no element is a shape of no kind to the converter, which reads a node's kind from its
-    // `xsi:type` alone: ArchiMate 2.1's mark of a group (`type="group"`) is not read, and a note has none.
+    // The model's own viewpoint, named as ArchiMate 2.1 lists it and saying nothing else.
+    expect(wordsIn(converted).filter((line) => line.startsWith('viewpoint/'))).toEqual(['viewpoint/IntroductoryViewpoint prefLabel "Introductory"@en']);
+    expect(converted.filter((q) => q.subject.value === `${VIEWS_NS}viewpoint/IntroductoryViewpoint`).map((q) => q.predicate.value).sort()).toEqual([RDF + 'type', SKOS + 'prefLabel']);
+    // A node that says no kind is read by what it names and holds: the one marked a group (`type="group"`) and the
+    // one that holds nodes are groups, the other that names no element a note.
     expect(kindsIn(converted)).toEqual([
       'view/id-v-shop#node-id-n-booking ArchNode',
       'view/id-v-shop#node-id-n-desk ArchNode',
-      'view/id-v-shop#node-id-n-front Node',
+      'view/id-v-shop#node-id-n-front ContainerNode',
       'view/id-v-shop#node-id-n-hosting ArchNode',
       'view/id-v-shop#node-id-n-mechanic ArchNode',
-      'view/id-v-shop#node-id-n-note Node',
+      'view/id-v-shop#node-id-n-note LabelNode',
       'view/id-v-shop#node-id-n-planner ArchNode',
-      'view/id-v-shop#node-id-n-systems Node',
+      'view/id-v-shop#node-id-n-systems ContainerNode',
     ]);
     expect(routesIn(converted)).toEqual({
       'id-c-books': ['60,240', '60,180', '60,115'],
@@ -900,11 +909,13 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       'id-c-note': ['480,87', '400,87'],
       'id-c-realises': ['100,360', '100,295'],
     });
+    // The mechanic's fill is written straight in its node, with no <style> around it.
     expect(looksIn(converted)).toEqual([
       'view/id-v-shop#link-id-c-books lineColor "#0000ff"',
       'view/id-v-shop#link-id-c-books lineWidth "2"',
       'view/id-v-shop#node-id-n-desk fillColor "#ffffb5"',
       'view/id-v-shop#node-id-n-desk lineColor "#5c5c5c"',
+      'view/id-v-shop#node-id-n-mechanic fillColor "#b5ffff"',
     ]);
     // Eight shapes and four lines, each in its view: five of an element with what they draw, three lines of a
     // relationship; four bounds a shape; five shapes in another; a source and a target a line. And an identifier for
@@ -930,17 +941,21 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
       expect(drawnIn(quads)).toEqual(drawnIn(converted));
       expect(looksIn(quads)).toEqual(looksIn(converted));
       expect(routesIn(quads)).toEqual(routesIn(converted));
-      // What differs: the group that says it is one, the one that holds nodes and the note are figures here, which
-      // la-gram draws; a shape of no kind it does not.
-      const figure: Record<string, string> = { 'id-n-front': 'ContainerNode', 'id-n-systems': 'ContainerNode', 'id-n-note': 'LabelNode' };
-      expect(kindsIn(quads)).toEqual(kindsIn(converted).map((line) => line.replace(/#node-(\S+) Node$/, (_, id: string) => `#node-${id} ${figure[id]}`)));
-      // Said: the file is ArchiMate 2.1's, read as a 3.x file; its types are spelt as 2.1 spelt them; and the second
-      // view names a viewpoint ArchiMate 3.2 has none of.
-      expect(notKeptMessage(report.notKept)).toBe(
-        'Not kept:\n' +
-          '• 1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)\n' +
+      // Each shape is what the converter makes it: the groups and the note are figures in both.
+      expect(kindsIn(quads)).toEqual(kindsIn(converted));
+      // The model's own viewpoint says here what it says there, and no more.
+      const ownViewpoint = (all: readonly Quad[]) => saying(all.filter((q) => q.subject.value === `${VIEWS_NS}viewpoint/IntroductoryViewpoint`), RDF + 'type', SKOS + 'prefLabel');
+      expect(ownViewpoint(quads)).toEqual(ownViewpoint(converted));
+      expect(ownViewpoint(quads)).toEqual([`viewpoint/IntroductoryViewpoint prefLabel "Introductory"@en`, `viewpoint/IntroductoryViewpoint type ${ARCH}Viewpoint`]);
+      // Nothing of it is lost, so there is no warning. Said as kept and exported differently: the file is ArchiMate
+      // 2.1's, read as a 3.x file; its types are spelt as 2.1 spelt them; and one fill colour is written outside a
+      // style. An export does none of the three.
+      expect(notKeptMessage(report.notKept)).toBeUndefined();
+      expect(exportedDifferentlyMessage(report.notKept)).toBe(
+        'Kept, but exported differently:\n' +
           '• the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one)\n' +
-          '• the spelling of 1 element type and 4 relationship types (written as the format lists them)',
+          '• the spelling of 1 element type and 4 relationship types (written as the format lists them)\n' +
+          '• 1 fill colour written straight in a shape, outside its style (an export writes it in the style)',
       );
     } finally {
       imported.dispose();
@@ -1147,6 +1162,92 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     expect(views.getNode(viewIri, `${ns}element/e-b`)?.appearance).toBeUndefined();
     expect(views.getNodes(viewIri).find((n) => n.figure)?.figure).toMatchObject({ kind: 'note', fillColor: '#fff7b3' });
     expect(views.getLinks(viewIri)[0]?.appearance).toEqual({ lineColor: '#1a73e8', lineWidth: 3 });
+  });
+
+  it('reads a fill colour written straight in a node as its fill where its style gives none, and says what an export writes otherwise (AX-38)', () => {
+    // As some tools write a file in ArchiMate 2.1's form: the colour in the node, with no <style> around it.
+    const FILLED = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+  <name xml:lang="en">Filled</name>
+  <elements>
+    <element identifier="e-a" xsi:type="ApplicationComponent"><label xml:lang="en">A</label></element>
+    <element identifier="e-b" xsi:type="ApplicationComponent"><label xml:lang="en">B</label></element>
+    <element identifier="e-c" xsi:type="ApplicationComponent"><label xml:lang="en">C</label></element>
+    <element identifier="e-d" xsi:type="ApplicationComponent"><label xml:lang="en">D</label></element>
+  </elements>
+  <relationships><relationship identifier="r" xsi:type="AssociationRelationship" source="e-a" target="e-b"/></relationships>
+  <views><view identifier="v"><label xml:lang="en">V</label>
+    <node identifier="n-a" elementref="e-a" x="0" y="0" w="120" h="55">
+      <fillColor r="255" g="255" b="181"/>
+    </node>
+    <node identifier="n-b" elementref="e-b" x="200" y="0" w="120" h="55">
+      <fillColor r="181" g="255" b="255"/>
+      <style><lineColor r="92" g="92" b="92"/></style>
+    </node>
+    <node identifier="n-c" elementref="e-c" x="400" y="0" w="120" h="55">
+      <fillColor r="1" g="2" b="3"/>
+      <style><fillColor r="201" g="231" b="183" a="50"/></style>
+    </node>
+    <node identifier="n-d" elementref="e-d" x="600" y="0" w="120" h="55">
+      <fillColor r="255" b="181"/>
+    </node>
+    <node identifier="n-note" x="0" y="200" w="160" h="60">
+      <label xml:lang="en">Note</label>
+      <fillColor r="255" g="247" b="179"/>
+      <fillColor r="0" g="0" b="0"/>
+    </node>
+    <connection identifier="c" relationshipref="r" source="n-a" target="n-b">
+      <fillColor r="9" g="9" b="9"/>
+    </connection>
+  </view></views>
+</model>`;
+    const parsed = parseArchiMateExchange(FILLED);
+    const look = (id: string) => parsed.views[0]!.nodes.find((n) => n.id === id)?.style;
+    expect(look('n-a')).toEqual({ fillColor: '#ffffb5' });
+    // Beside a style that gives no fill, it joins what the style says.
+    expect(look('n-b')).toEqual({ fillColor: '#b5ffff', lineColor: '#5c5c5c' });
+    // A style's own fill is the node's: the format's place for one.
+    expect(look('n-c')).toEqual({ fillColor: '#c9e7b780' });
+    // One that leaves a channel out is no colour, in a node as in a style.
+    expect(look('n-d')).toBeUndefined();
+    // The first, where a node has several.
+    expect(look('n-note')).toEqual({ fillColor: '#fff7b3' });
+    // A line has no fill of its own.
+    expect(parsed.views[0]!.connections[0]!.style).toBeUndefined();
+    expect(parsed.notRead.unread).toMatchObject({ 'fill-outside-style': 3, 'fill-beside-another': 2, '<fillColor> in <connection>': 1 });
+
+    const views = new OxigraphViewManager(store);
+    const ns = 'https://example.org/archimate/filled/';
+    const report = applyExchangeModel(parsed, {
+      store,
+      elements: new OxigraphElementManager(store),
+      relationships: new OxigraphRelationshipManager(store),
+      views,
+      modelIri: `${ns}model`,
+      knownClass: () => true,
+    });
+    const viewIri = `${ns}view/v`;
+    expect(views.getNode(viewIri, `${ns}element/e-a`)?.appearance).toEqual({ fillColor: '#ffffb5' });
+    expect(views.getNode(viewIri, `${ns}element/e-b`)?.appearance).toEqual({ fillColor: '#b5ffff', lineColor: '#5c5c5c' });
+    expect(views.getNode(viewIri, `${ns}element/e-c`)?.appearance).toEqual({ fillColor: '#c9e7b780' });
+    expect(views.getNode(viewIri, `${ns}element/e-d`)?.appearance).toBeUndefined();
+    expect(views.getNodes(viewIri).find((n) => n.figure)?.figure).toMatchObject({ kind: 'note', fillColor: '#fff7b3' });
+    // Kept, each written in its node's style by an export; the two passed by for another are not kept, and are said.
+    expect(exportedDifferentlyMessage(report.notKept)).toBe(
+      'Kept, but exported differently:\n' +
+        '• the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one)\n' +
+        '• the spelling of 1 relationship type (written as the format lists it)\n' +
+        '• 3 fill colours written straight in a shape, outside its style (an export writes each in the style)',
+    );
+    expect(notKeptMessage(report.notKept)).toBe(
+      'Not kept:\n' +
+        '• 2 fill colours written straight in a shape that has another (the one in its style, else its first, is kept)\n' +
+        '• what la-gram has no place for: <fillColor> in a line',
+    );
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, unread: { 'fill-outside-style': 1 } })).toBe(
+      'Kept, but exported differently: 1 fill colour written straight in a shape, outside its style (an export writes it in the style).',
+    );
+    expect(notKeptMessage({ ...ALL_KEPT, unread: { 'fill-outside-style': 1 } })).toBeUndefined();
   });
 
   it('draws a node nested in another inside it — a visual group in between too', () => {
@@ -1631,9 +1732,11 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     ]);
     // Its type is named as ArchiMate 2.1's files name it: an export names it `Association`, as 3.x lists it.
     expect(report.notKept).toEqual({ ...ALL_KEPT, typeNames: 1 });
-    expect(notKeptMessage(report.notKept)).toBe('Not kept: the spelling of 1 relationship type (written as the format lists it).');
-    expect(notKeptMessage({ ...ALL_KEPT, typeNames: 2, viewpointNames: 1 })).toBe(
-      'Not kept: the spelling of 1 viewpoint name and 2 relationship types (written as the format lists them).',
+    // Kept, so not under *Not kept*: said apart.
+    expect(notKeptMessage(report.notKept)).toBeUndefined();
+    expect(exportedDifferentlyMessage(report.notKept)).toBe('Kept, but exported differently: the spelling of 1 relationship type (written as the format lists it).');
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, typeNames: 2, viewpointNames: 1 })).toBe(
+      'Kept, but exported differently: the spelling of 1 viewpoint name and 2 relationship types (written as the format lists them).',
     );
   });
 
@@ -1707,10 +1810,13 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     // relationships and its relationship type. Nothing is skipped as a type the ontology lacks.
     expect(report.unrecognizedTypes).toEqual([]);
     expect(report.notKept).toEqual({ ...ALL_KEPT, elementTypeNames: 8, typeNames: 5, allowedTypeNames: 3 });
-    expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: the spelling of 8 element types, 5 relationship types and 3 types a viewpoint allows (written as the format lists them).',
+    expect(notKeptMessage(report.notKept)).toBeUndefined();
+    expect(exportedDifferentlyMessage(report.notKept)).toBe(
+      'Kept, but exported differently: the spelling of 8 element types, 5 relationship types and 3 types a viewpoint allows (written as the format lists them).',
     );
-    expect(notKeptMessage({ ...ALL_KEPT, elementTypeNames: 1 })).toBe('Not kept: the spelling of 1 element type (written as the format lists it).');
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, elementTypeNames: 1 })).toBe(
+      'Kept, but exported differently: the spelling of 1 element type (written as the format lists it).',
+    );
   });
 
   it('counts a label beside a name and a text beyond the first in one language, which nothing reads; a text that says nothing is none', () => {
@@ -1811,12 +1917,14 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     // The tag said twice, the fields of a load that is no amount of money, the weight's unit, the type nothing defines.
     expect(report.notKept).toEqual({ ...ALL_KEPT, values: 1, fieldValues: 1, units: 1, undefinedTypes: 1, stereotypeRefs: 1 });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept:\n• 1 value that a property says twice (it is kept once)\n' +
-        '• the fields of 1 value of no structure the file defines (kept as one text)\n• the unit of 1 value (the value is kept)\n' +
+      'Not kept:\n• the fields of 1 value of no structure the file defines (kept as one text)\n• the unit of 1 value (the value is kept)\n' +
         '• the type of 1 property definition, which the file does not define (read as text)\n' +
         '• 1 reference to a stereotype (the format defines none to refer to)',
     );
-    expect(notKeptMessage({ ...ALL_KEPT, values: 2 })).toBe('Not kept: 2 values that a property says twice (each is kept once).');
+    // The tag said twice is kept, once: no part of what is not.
+    expect(exportedDifferentlyMessage(report.notKept)).toBe('Kept, but exported differently: 1 value that a property says twice (it is kept once).');
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, values: 2 })).toBe('Kept, but exported differently: 2 values that a property says twice (each is kept once).');
+    expect(notKeptMessage({ ...ALL_KEPT, values: 2 })).toBeUndefined();
     // The folder has a name for each of its labels, in its language, and its path is named by the first (AX-33).
     expect(said(`${ns}folder/fleet`, SCHEMA + 'name')).toEqual(['Fleet@en', 'Vloot@nl']);
     // What is kept of them (AX-35): each value of the tags, the price with its currency, the load's fields as one text,
@@ -1910,8 +2018,13 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     // The second owner, the second tags — named by the same last value as the first — and the second date. The third
     // tags end in another value: a pair of their own.
     expect(report.notKept).toEqual({ ...ALL_KEPT, sameProperties: 3 });
-    expect(notKeptMessage(report.notKept)).toBe('Not kept: 3 properties that say what another of their concept says (the two are kept as one).');
-    expect(notKeptMessage({ ...ALL_KEPT, sameProperties: 1 })).toBe('Not kept: 1 property that says what another of its concept says (the two are kept as one).');
+    expect(notKeptMessage(report.notKept)).toBeUndefined();
+    expect(exportedDifferentlyMessage(report.notKept)).toBe(
+      'Kept, but exported differently: 3 properties that say what another of their concept says (the two are kept as one).',
+    );
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, sameProperties: 1 })).toBe(
+      'Kept, but exported differently: 1 property that says what another of its concept says (the two are kept as one).',
+    );
     const element = `${ns}element/a`;
     expect(customPropertiesOf(store, element).map((p) => [p.iri, p.values])).toEqual([
       [customPropertyIri(element, 'Owner', 'Sales', 'pd-owner', undefined, 'en'), [{ value: 'Sales', language: 'en' }]],
@@ -1998,6 +2111,8 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
           <view identifier="v-goals" xsi:type="Diagram" viewpoint="goal contribution viewpoint"><name>Goals</name></view>
           <view identifier="v-goals-2" xsi:type="Diagram" viewpoint="Goal Contribution"><name>Goals again</name></view>
           <view identifier="v-old" xsi:type="Diagram" viewpoint="Introductory"><name>Old</name></view>
+          <view identifier="v-old-2" xsi:type="Diagram" viewpoint="infrastructure usage"><name>Old too</name></view>
+          <view identifier="v-unknown" xsi:type="Diagram" viewpoint="Payment flows"><name>Unknown</name></view>
         </diagrams>
       </views>`);
     const AM = 'https://meta.linked.archi/archimate3/onto#';
@@ -2017,25 +2132,45 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     // One with no name has none, and is a viewpoint all the same.
     const plain = `${ns}viewpoint/vp-plain`;
     expect([said(plain, LABEL), said(plain, ARCH + 'includesConcept')]).toEqual([[], [AM + 'BusinessObject']]);
-    // A name the format lists and ArchiMate 3.2 has no viewpoint of: a viewpoint of the model's own, with that name
-    // alone, made once.
+    // A name the format lists and ArchiMate 3.2 has no viewpoint of — its own list's, or ArchiMate 2.1's (AX-38): a
+    // viewpoint of the model's own, with that name alone as the format lists it, made once.
     const principles = `${ns}viewpoint/PrinciplesViewpoint`;
     const goals = `${ns}viewpoint/GoalContributionViewpoint`;
-    expect([principles, goals].map((iri) => store.getQuads(nn(iri), null, null, DEFAULT_GRAPH).map((q) => `${q.predicate.value.split(/[#/]/).pop()} ${q.object.value}`).sort())).toEqual([
-      ['prefLabel Principles', `type ${ARCH}Viewpoint`],
-      ['prefLabel Goal Contribution', `type ${ARCH}Viewpoint`],
+    const introductory = `${ns}viewpoint/IntroductoryViewpoint`;
+    const infrastructureUsage = `${ns}viewpoint/InfrastructureUsageViewpoint`;
+    expect(
+      [principles, goals, introductory, infrastructureUsage].map((iri) =>
+        store.getQuads(nn(iri), null, null, DEFAULT_GRAPH).map((q) => `${q.predicate.value.split(/[#/]/).pop()} ${q.object.value}@${(q.object as { language?: string }).language ?? ''}`).sort(),
+      ),
+    ).toEqual([
+      ['prefLabel Principles@en', `type ${ARCH}Viewpoint@`],
+      ['prefLabel Goal Contribution@en', `type ${ARCH}Viewpoint@`],
+      ['prefLabel Introductory@en', `type ${ARCH}Viewpoint@`],
+      ['prefLabel Infrastructure Usage@en', `type ${ARCH}Viewpoint@`],
     ]);
-    expect(store.getQuads(null, nn(RDF + 'type'), nn(ARCH + 'Viewpoint'), DEFAULT_GRAPH)).toHaveLength(4);
-    // Each view conforms to one viewpoint: the one it refers to, where it names another too.
+    expect(store.getQuads(null, nn(RDF + 'type'), nn(ARCH + 'Viewpoint'), DEFAULT_GRAPH)).toHaveLength(6);
+    // Each view conforms to one viewpoint: the one it refers to, where it names another too. A name nothing lists
+    // is no viewpoint's.
     const conformsTo = (view: string) => said(`${ns}view/${view}`, ARCH + 'viewConformsToViewpoint');
-    expect(['v-desk', 'v-plain', 'v-gone', 'v-both', 'v-principles', 'v-goals', 'v-goals-2', 'v-old'].map(conformsTo)).toEqual([[desk], [plain], [], [desk], [principles], [goals], [goals], []]);
+    expect(['v-desk', 'v-plain', 'v-gone', 'v-both', 'v-principles', 'v-goals', 'v-goals-2', 'v-old', 'v-old-2', 'v-unknown'].map(conformsTo)).toEqual([
+      [desk],
+      [plain],
+      [],
+      [desk],
+      [principles],
+      [goals],
+      [goals],
+      [introductory],
+      [infrastructureUsage],
+      [],
+    ]);
     // What is not kept is counted: the definition nothing can refer to, the type the ontology lacks, the reference to
     // none, the name beside a reference and the name of no viewpoint, and what of a definition nothing reads. So is
-    // what an export spells as the format lists it: a viewpoint's name, and a type written `BUSINESS_ROLE` or
-    // `ServingRelationship`.
+    // what an export spells as the format lists it: a viewpoint's name — *goal contribution viewpoint* and
+    // *infrastructure usage* — and a type written `BUSINESS_ROLE` or `ServingRelationship`.
     expect(report.notKept).toEqual({
       ...ALL_KEPT,
-      viewpointNames: 1,
+      viewpointNames: 2,
       allowedTypeNames: 2,
       unread: {
         'viewpoint-without-identifier': 1,
@@ -2056,20 +2191,27 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         '1 concern with its stakeholders, 1 description of content and 1 modelling note\n' +
         '• the reference of 1 view to a viewpoint the file does not define\n' +
         '• 1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)\n' +
-        '• 1 viewpoint name beside a reference to a viewpoint (a view conforms to the one it refers to)\n' +
-        '• the spelling of 1 viewpoint name and 2 types a viewpoint allows (written as the format lists them)',
+        '• 1 viewpoint name beside a reference to a viewpoint (a view conforms to the one it refers to)',
     );
-    expect(notKeptMessage({ ...ALL_KEPT, allowedTypeNames: 2 })).toBe('Not kept: the spelling of 2 types a viewpoint allows (written as the format lists them).');
-    expect(notKeptMessage({ ...ALL_KEPT, allowedTypeNames: 1 })).toBe('Not kept: the spelling of 1 type a viewpoint allows (written as the format lists it).');
-    expect(notKeptMessage({ ...ALL_KEPT, viewpointNames: 1, typeNames: 2, allowedTypeNames: 3 })).toBe(
-      'Not kept: the spelling of 1 viewpoint name, 2 relationship types and 3 types a viewpoint allows (written as the format lists them).',
+    expect(exportedDifferentlyMessage(report.notKept)).toBe(
+      'Kept, but exported differently: the spelling of 2 viewpoint names and 2 types a viewpoint allows (written as the format lists them).',
+    );
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, allowedTypeNames: 2 })).toBe(
+      'Kept, but exported differently: the spelling of 2 types a viewpoint allows (written as the format lists them).',
+    );
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, allowedTypeNames: 1 })).toBe(
+      'Kept, but exported differently: the spelling of 1 type a viewpoint allows (written as the format lists it).',
+    );
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, viewpointNames: 1, typeNames: 2, allowedTypeNames: 3 })).toBe(
+      'Kept, but exported differently: the spelling of 1 viewpoint name, 2 relationship types and 3 types a viewpoint allows (written as the format lists them).',
     );
     // The kernel lists each beside the metamodel's, by its name in the language asked for, and one with no name by
     // the end of its IRI: what the toolbar offers a view. And it holds a view of one to the types it allows.
     const viewpoints = new SparqlViewpointManager(store);
     const listed = (language?: string) => viewpoints.getViewpoints(language).filter((v) => v.iri.startsWith(ns)).map((v) => [v.iri, v.label]);
-    expect(listed()).toEqual([[goals, 'Goal Contribution'], [principles, 'Principles'], [desk, 'Front desk'], [plain, 'vp plain']]);
-    expect(listed('nl')).toEqual([[goals, 'Goal Contribution'], [principles, 'Principles'], [desk, 'Balie'], [plain, 'vp plain']]);
+    const ownByName = [[goals, 'Goal Contribution'], [infrastructureUsage, 'Infrastructure Usage'], [introductory, 'Introductory'], [principles, 'Principles']];
+    expect(listed()).toEqual([...ownByName, [desk, 'Front desk'], [plain, 'vp plain']]);
+    expect(listed('nl')).toEqual([...ownByName, [desk, 'Balie'], [plain, 'vp plain']]);
     // A view of one is held to the types it allows, an element type with those under it, the relationship types
     // apart; one that allows no type by name holds a view to none.
     const permits = (iri: string) => {
@@ -2101,10 +2243,8 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       rights: ['For Acme’s own use.@en-gb'],
     });
     expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { 'metadata-said-twice': 1, '<reviewed> in <metadata>': 1 } });
-    expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept:\n• 1 Dublin Core element of the metadata said twice (kept once)\n' +
-        '• 1 element of the metadata that is not Dublin Core’s: reviewed (only Dublin Core’s are kept)',
-    );
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: 1 element of the metadata that is not Dublin Core’s: reviewed (only Dublin Core’s are kept).');
+    expect(exportedDifferentlyMessage(report.notKept)).toBe('Kept, but exported differently: 1 Dublin Core element of the metadata said twice (kept once).');
 
     // Under another name for the schema: the elements kept, the name and the version an export does not write counted.
     const named = imported(`<metadata xmlns:dc="${DC}"><schema>Our own</schema><schemaversion>2</schemaversion><dc:title>The shop</dc:title></metadata>`);
@@ -2143,7 +2283,9 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       <organizations>
         <item identifierRef="a"/>
         <item><label>People</label><item identifierRef="a"/><item identifierRef="a"/><item identifierRef="y"/></item>
-        <item><label>People</label><item identifierRef="b"/></item>
+        <item><label>People</label>
+          <item identifierRef="b"><item identifierRef="a"/><item><label>Inside</label><item identifierRef="b"/></item></item>
+        </item>
       </organizations>
       <views><diagrams>
         <view identifier="v" xsi:type="Diagram" viewpoint="Our own"><name>V</name>
@@ -2182,6 +2324,9 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         'entry-outside-folders': 1,
         'entry-listed-twice': 1,
         'entry-of-not-imported': 1,
+        // What an item naming something holds, which nothing reads: the one it names, a folder, and the one in that.
+        'entry-under-entry': 2,
+        'folder-under-entry': 1,
       },
     });
     // What was not imported at all first, then the folders, then the views' viewpoints.
@@ -2194,12 +2339,28 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         '• 2 lines in a view of or to what was not imported\n' +
         '• 1 reference to a view the file does not have\n' +
         '• 1 reference to a view on a shape that is no note (only a note opens a view)\n' +
-        '• 1 folder named as another beside it (kept as one with the first of its name)\n' +
-        '• 1 element, relationship or view listed outside any folder (imported, in no folder: an export lists what a folder holds)\n' +
-        '• 1 element, relationship or view listed twice in a folder (listed once)\n' +
+        '• the place of 2 elements, relationships or views listed under another, not in a folder (they are imported, but only a folder holds anything)\n' +
+        '• 1 folder listed under an element, a relationship or a view (not imported: only a folder holds a folder)\n' +
         '• 1 folder entry for what was not imported\n' +
         '• 1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)',
     );
+    // What the folders hold is kept — each thing once, the one outside any folder in none — and said apart, not under
+    // *Not kept*: an export lists it another way than the file does.
+    expect(exportedDifferentlyMessage(report.notKept)).toBe(
+      'Kept, but exported differently:\n' +
+        '• 1 folder named as another beside it (kept as one with the first of its name)\n' +
+        '• 1 element, relationship or view listed outside any folder (it is in no folder, and an export lists only what a folder holds)\n' +
+        '• 1 element, relationship or view listed twice in a folder (listed once)',
+    );
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, unread: { 'entry-outside-folders': 7 } })).toBe(
+      'Kept, but exported differently: 7 elements, relationships or views listed outside any folder (they are in no folder, and an export lists only what a folder holds).',
+    );
+    expect(notKeptMessage({ ...ALL_KEPT, unread: { 'entry-outside-folders': 7 } })).toBeUndefined();
+    expect(notKeptMessage({ ...ALL_KEPT, unread: { 'entry-under-entry': 1 } })).toBe(
+      'Not kept: the place of 1 element, relationship or view listed under another, not in a folder (it is imported, but only a folder holds anything).',
+    );
+    // The one a nested item names again is in its folder all the same, and the folder inside is none.
+    expect(said(`${ns}element/b`, NAMESPACES.dcterms + 'isPartOf')).toEqual([`${ns}folder/people`]);
     expect(report.folderCount).toBe(1);
   });
 
@@ -2239,8 +2400,9 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       // 2 off its node is that node's end; 20 off is not, nor is one 33 off the line it ends on; one 2 off that line is.
       lineEnds: 2,
     });
-    expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept:\n• the spelling of 2 viewpoint names (written as the format lists them)\n' +
+    expect(notKeptMessage(report.notKept)).toBeUndefined();
+    expect(exportedDifferentlyMessage(report.notKept)).toBe(
+      'Kept, but exported differently:\n• the spelling of 2 viewpoint names (written as the format lists them)\n' +
         '• 2 line ends given off what the line joins (kept as a bend)',
     );
     // The view the file gives no name has none, as an element has; the others theirs.
@@ -2278,9 +2440,10 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     expect(report.notKept).toEqual({ ...ALL_KEPT, notesHoldingNodes: 2, unread: { 'placement-of-not-imported': 1, 'view-reference-off-note': 1 } });
     expect(notKeptMessage(report.notKept)).toBe(
       'Not kept:\n• 1 placement in a view of what was not imported\n' +
-        '• 1 reference to a view on a shape that is no note (only a note opens a view)\n• 2 notes that hold other nodes (read as a group)',
+        '• 1 reference to a view on a shape that is no note (only a note opens a view)',
     );
-    expect(notKeptMessage({ ...ALL_KEPT, notesHoldingNodes: 1 })).toBe('Not kept: 1 note that holds other nodes (read as a group).');
+    expect(exportedDifferentlyMessage(report.notKept)).toBe('Kept, but exported differently: 2 notes that hold other nodes (read as a group).');
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, notesHoldingNodes: 1 })).toBe('Kept, but exported differently: 1 note that holds other nodes (read as a group).');
   });
 
   it('keeps the identifier the file gives the model, an element, a relationship, a view, a folder, a node and a line, as that alone, and says of an item’s that has no place (AX-29)', () => {
@@ -2341,9 +2504,9 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     ).toEqual(['folder/business business', 'folder/business--people business--people', 'folder/sites sites', 'folder/views views']);
     // An item that names something has no place for an identifier of its own; a folder named as one beside it is one.
     expect(report.notKept).toEqual({ ...ALL_KEPT, unread: { 'entry-identifier': 1, 'folder-named-as-another': 2 } });
-    expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept:\n• 2 folders named as another beside them (kept as one with the first of their name)\n' +
-        '• the identifier of 1 folder entry (only a folder keeps one)',
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: the identifier of 1 folder entry (only a folder keeps one).');
+    expect(exportedDifferentlyMessage(report.notKept)).toBe(
+      'Kept, but exported differently: 2 folders named as another beside them (kept as one with the first of their name).',
     );
   });
 
@@ -2368,9 +2531,8 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
       </diagrams></views>`);
     // 10.5, 9.5 and 86.5; 120.0 is whole.
     expect(report.notKept).toEqual({ ...ALL_KEPT, fractions: 3, unread: { 'line-width': 1 } });
-    expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept:\n• 3 numbers of a place or a size that are not whole (written rounded)\n• 1 line width of 0 or not a whole number (drawn at the usual width)',
-    );
+    expect(notKeptMessage(report.notKept)).toBe('Not kept: 1 line width of 0 or not a whole number (drawn at the usual width).');
+    expect(exportedDifferentlyMessage(report.notKept)).toBe('Kept, but exported differently: 3 numbers of a place or a size that are not whole (written rounded).');
     // A place below zero, which the format has none of: its view is moved whole when written.
     const below = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
       <views><diagrams>
@@ -2378,14 +2540,17 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         <view identifier="w" xsi:type="Diagram"><name>W</name><node identifier="n-a2" elementRef="a" xsi:type="Element" x="0" y="0" w="120" h="55"/></view>
       </diagrams></views>`);
     expect(below.notKept).toEqual({ ...ALL_KEPT, movedViews: 1 });
-    expect(notKeptMessage(below.notKept)).toBe('Not kept: the place of 1 view that has something left of or above the origin (an export moves it whole).');
+    expect(notKeptMessage(below.notKept)).toBeUndefined();
+    expect(exportedDifferentlyMessage(below.notKept)).toBe(
+      'Kept, but exported differently: the place of 1 view that has something left of or above the origin (an export moves it whole).',
+    );
     // A file of which nothing else is not kept.
     const one = imported(`<elements><element identifier="a" xsi:type="BusinessActor"><name>A</name></element></elements>
       <views><diagrams><view identifier="v" xsi:type="Diagram"><name>V</name>
         <node identifier="n-a" elementRef="a" xsi:type="Element" x="0.5" y="10" w="120" h="55"/>
       </view></diagrams></views>`);
     expect(one.notKept).toEqual({ ...ALL_KEPT, fractions: 1 });
-    expect(notKeptMessage(one.notKept)).toBe('Not kept: 1 number of a place or a size that is not whole (written rounded).');
+    expect(exportedDifferentlyMessage(one.notKept)).toBe('Kept, but exported differently: 1 number of a place or a size that is not whole (written rounded).');
   });
 
   it('says what it made of a file, and what the model holds that the file does not: a view where it has none, a layout where it places nothing', () => {
@@ -2425,8 +2590,10 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     const older = parseArchiMateExchange(`<?xml version="1.0"?>
       <model xmlns="http://www.opengroup.org/xsd/archimate" identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
     expect(older.notRead?.unread).toEqual({ namespace: 1 });
-    expect(notKeptMessage({ ...ALL_KEPT, ...older.notRead })).toBe(
-      'Not kept: the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one).',
+    // Nothing of the model is lost by it, so it is no warning: it is said with what an export writes another way.
+    expect(notKeptMessage({ ...ALL_KEPT, ...older.notRead })).toBeUndefined();
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, ...older.notRead })).toBe(
+      'Kept, but exported differently: the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one).',
     );
     const none = parseArchiMateExchange(`<?xml version="1.0"?><model identifier="id-shop"><name xml:lang="en">Shop</name></model>`);
     expect(none.notRead?.unread).toEqual({ namespace: 1 });
@@ -2458,7 +2625,10 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     expect(said(`${ns}view/v-main#node-n-a`, NAMESPACES['arch-vis'] + 'archElement')).toEqual([`${ns}element/a`]);
     expect(report.notKept.unread).toEqual({ '<propertydefs> in <model>': 1, '<property identifierref="…">': 1 });
     expect(notKeptMessage(report.notKept)).toBe(
-      'Not kept: 1 property named by ArchiMate 2.1’s property definitions, which la-gram does not read (kept without a name).',
+      'Not kept: the name of 1 property, which ArchiMate 2.1’s property definitions give and la-gram does not read (it is kept without a name).',
+    );
+    expect(notKeptMessage({ ...ALL_KEPT, unread: { '<property identifierref="…">': 3 } })).toBe(
+      'Not kept: the names of 3 properties, which ArchiMate 2.1’s property definitions give and la-gram does not read (each is kept without a name).',
     );
     // Its definitions alone, named by no property.
     expect(notKeptMessage({ ...ALL_KEPT, unread: { '<propertydefs> in <model>': 1 } })).toBe(

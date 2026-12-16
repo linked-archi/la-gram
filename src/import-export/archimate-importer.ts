@@ -18,14 +18,17 @@
  * not come to hold — one of no type, one of or between what was not imported,
  * one naming what the file or the metamodel does not have. A text that says
  * nothing, as a file writes what has no name (`<name xml:lang="en"/>`), is
- * none. Counted too is what an export says another way than the file does —
- * a viewpoint or a relationship type the format lists under another spelling,
- * a definition of no name, which is given one, a specialization
- * that names no type, which names those of its concepts, a line's end given
- * off what the line joins, kept as a bend, a view with a place below zero,
- * moved whole, a number that is not whole, rounded — and said with the counts
- * is what the model holds that the file does not: a view made for a file that
- * has none, a layout for one that places nothing ({@link importedMessage}).
+ * none. Counted too is what the model keeps and an export says another way
+ * than the file does, said apart, under *Kept, but exported differently*
+ * ({@link exportedDifferentlyMessage}) — a viewpoint or a relationship type
+ * the format lists under another spelling, a definition of no name, which is
+ * given one, a specialization that names no type, which names those of its
+ * concepts, a line's end given off what the line joins, kept as a bend, a
+ * view with a place below zero, moved whole, a number that is not whole,
+ * rounded, something listed outside any folder, which an export does not
+ * list — and said with the counts is what the model holds that the file does
+ * not: a view made for a file that has none, a layout for one that places
+ * nothing ({@link importedMessage}).
  *
  * ## Two steps
  *
@@ -442,8 +445,9 @@ export interface ExchangeNotRead {
 }
 
 /**
- * Why a part of a file is not kept, as {@link ExchangeNotRead.unread} counts it and {@link notKeptMessage} says it
- * (AX-25), so that the message says what each part is and what came of it. What the reading has no reason for is
+ * Why a part of a file is not kept, or is kept and exported another way, as {@link ExchangeNotRead.unread} counts it
+ * and {@link notKeptMessage} or {@link exportedDifferentlyMessage} says it (AX-25), so that the message says what each
+ * part is and what came of it. What the reading has no reason for is
  * counted by its name instead, and said as what la-gram has no place for.
  */
 export const NOT_READ = {
@@ -458,8 +462,12 @@ export const NOT_READ = {
   viewReferenceOffNote: 'view-reference-off-note',
   /** A folder named as one beside it, which the converter names alike: the two are one. */
   folderNamedAsAnother: 'folder-named-as-another',
-  /** An item at the top of the folders naming something: it is in no folder, and an export lists what folders hold. */
+  /** An item at the top of the folders naming something: it is in no folder, as the item says, and an export lists what folders hold. */
   entryOutsideFolders: 'entry-outside-folders',
+  /** An item naming something inside an item that names something: only a folder holds anything, so its place under the other is not kept. */
+  entryUnderEntry: 'entry-under-entry',
+  /** A folder inside an item that names something: not read, as nothing such an item holds is. */
+  folderUnderEntry: 'folder-under-entry',
   entryListedTwice: 'entry-listed-twice',
   entryOfNotImported: 'entry-of-not-imported',
   /** The identifier of an item naming something: a folder keeps its own (AX-29), such an item has no place for one. */
@@ -479,7 +487,7 @@ export const NOT_READ = {
   /** A view's `viewpoint` that is neither the metamodel's nor a name the format lists. */
   viewViewpointName: 'view-viewpoint-name',
   viewViewpointNameBesideReference: 'view-viewpoint-name-beside-reference',
-  /** A namespace that is not the format's: the file is read as a 3.x file — an ArchiMate 2.1 file is — and exported as one. */
+  /** A namespace that is not the format's: the file is read as a 3.x file — an ArchiMate 2.1 file is — and exported as one. Nothing of the model is lost by it. */
   namespace: 'namespace',
   metadataWithoutDublinCore: 'metadata-without-dublin-core',
   metadataGroupedBySchema: 'metadata-grouped-by-schema',
@@ -489,6 +497,10 @@ export const NOT_READ = {
   metadataSaidTwice: 'metadata-said-twice',
   /** A line width a look has no place for: 0, the format's for no line, or one that is not whole. */
   lineWidth: 'line-width',
+  /** A fill colour written straight in a node, with no `<style>` around it: the node's fill, which an export writes in its style (AX-38). */
+  fillOutsideStyle: 'fill-outside-style',
+  /** A fill colour written straight in a node whose `<style>` gives one, or after another of its own: that one is the node's fill. */
+  fillBesideAnother: 'fill-beside-another',
 } as const;
 
 /** A name, a documentation and a label beyond the first in one language, as they are counted. */
@@ -524,26 +536,46 @@ function lineWidthOf(style: Element): number | undefined {
 }
 
 /**
+ * A colour element (`r`, `g`, `b`, and `a`, the format's percentage) as a look has a colour. None for one missing a
+ * channel or out of range, as the converter reads one (`cssColour`): a channel left out is not 0.
+ */
+function colourOf(c: Element | undefined): string | undefined {
+  const channelOf = (said: string | null) => (said === null || said.trim() === '' ? NaN : Number(said));
+  const rgb = c ? ['r', 'g', 'b'].map((channel) => channelOf(c.getAttribute(channel))) : [];
+  if (!c || rgb.length !== 3 || rgb.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return undefined;
+  const alpha = c.getAttribute('a');
+  const hex = `#${rgb.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+  return withAlpha(hex, alpha === null || alpha === '' ? 1 : Number(alpha) / 100);
+}
+
+/**
+ * The `<fillColor>` a node's fill is read from (AX-38): its `<style>`'s, the format's place for one; else the first
+ * written straight in the node, as some tools write a file in ArchiMate 2.1's form — the converter reads it so too
+ * (`ExchangeParser.parseViewNodeRecursive`). Only one that is a colour counts. None on a connection, which has no
+ * fill of its own in any file.
+ */
+function fillElementOf(el: Element): Element | undefined {
+  const style = getChildElements(el, 'style')[0];
+  const inStyle = style ? getChildElements(style, 'fillColor')[0] : undefined;
+  if (colourOf(inStyle)) return inStyle;
+  return el.localName === 'node' ? getChildElements(el, 'fillColor').find((own) => colourOf(own) !== undefined) : undefined;
+}
+
+/**
  * A node's or a connection's `<style>` as its look: its fill and line colours
  * — the alpha the format's percentage — its line width, its font's name,
  * size, style and colour, and its `<labelAlignment>` as its text's alignment
  * and position: the ArchiMate 4 draft's, which 3.x files hold too (AX4-8,
- * AX-30). Nothing, without one.
+ * AX-30). With it a node's fill colour written straight in the node, where
+ * its style gives none ({@link fillElementOf}). Nothing, without either.
  */
 export function parseExchangeStyle(el: Element): Appearance | undefined {
   const style = getChildElements(el, 'style')[0];
-  if (!style) return undefined;
-  const colour = (parent: Element, name: string): string | undefined => {
-    const c = getChildElements(parent, name)[0];
-    const rgb = c ? ['r', 'g', 'b'].map((channel) => Number(c.getAttribute(channel))) : [];
-    if (!c || rgb.length !== 3 || rgb.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return undefined;
-    const alpha = c.getAttribute('a');
-    const hex = `#${rgb.map((n) => n.toString(16).padStart(2, '0')).join('')}`;
-    return withAlpha(hex, alpha === null || alpha === '' ? 1 : Number(alpha) / 100);
-  };
   const appearance: Appearance = {};
-  const fillColor = colour(style, 'fillColor');
+  const fillColor = colourOf(fillElementOf(el));
   if (fillColor) appearance.fillColor = fillColor;
+  if (!style) return appearanceOrNone(appearance);
+  const colour = (parent: Element, name: string): string | undefined => colourOf(getChildElements(parent, name)[0]);
   const lineColor = colour(style, 'lineColor');
   if (lineColor) appearance.lineColor = lineColor;
   const lineWidth = lineWidthOf(style);
@@ -691,23 +723,32 @@ export function untitledPlace(segment: string): number | undefined {
 /**
  * The folders of `<organizations>` (`<organization>` in ArchiMate 2.1), read as the converter reads them (AX-9). An
  * item naming something (`identifierRef`, `identifierref` in 2.1) puts it in the folder the item is in — none, at the
- * top — and holds nothing itself: `unread` is told of each at the top (AX-25), by why ({@link NOT_READ}). Any other
- * item is a folder, named by its first label that says something. One no label of which says anything — some tools
+ * top — and holds nothing itself: `unread` is told of each at the top, and of each item inside one, which nothing
+ * reads (AX-25), by why ({@link NOT_READ}). Any other item is a folder, named by its first label that says something. One no label of which says anything — some tools
  * write their folders so, every label empty — is a folder with no name, which holds what it holds, its part of the
  * path its place among the folders with no name beside it ({@link untitledSegment}, AX-37). A folder keeps the
  * identifier of its item (AX-29); that of an item naming something has no place, and `unread` is told of it.
  */
 function readFolders(root: Element, unread?: (why: string) => void): ExchangeFolder[] {
   const top: ExchangeFolder[] = [];
+  const named = (item: Element) => (item.getAttribute('identifierRef') ?? item.getAttribute('identifierref'))?.trim();
+  /** What an item naming something holds, which nothing reads: each item in it, to any depth, by what it is. */
+  const passBy = (entry: Element): void => {
+    for (const inner of getChildElements(entry, 'item')) {
+      unread?.(named(inner) ? NOT_READ.entryUnderEntry : NOT_READ.folderUnderEntry);
+      passBy(inner);
+    }
+  };
   const read = (parent: Element, path: string[], folder?: ExchangeFolder): void => {
     let untitled = 0;
     for (const item of getChildElements(parent, 'item')) {
-      const ref = (item.getAttribute('identifierRef') ?? item.getAttribute('identifierref'))?.trim();
+      const ref = named(item);
       const identifier = item.getAttribute('identifier')?.trim();
       if (ref) {
         if (folder) folder.members.push(ref);
         else unread?.(NOT_READ.entryOutsideFolders);
         if (identifier) unread?.(NOT_READ.entryIdentifier);
+        passBy(item);
         continue;
       }
       // A label that says nothing names nothing: the first that says something names the folder. One that has none
@@ -802,8 +843,9 @@ const READS: Readonly<Record<string, Reads>> = {
   diagrams: { children: ['view'] },
   // A view's `<label>` is its name where it has no `<name>`, as a concept's is: ArchiMate 2.1 names a view so.
   view: { attributes: ['identifier', 'xsi:type', 'viewpoint', 'viewpointRef'], children: ['name', 'label', 'documentation', 'properties', 'property', 'node', 'connection'] },
-  // `elementref` and `relationshipref` are ArchiMate 2.1's spellings; a node's `type` its mark of a group.
-  node: { attributes: ['identifier', 'xsi:type', 'type', 'elementRef', 'elementref', 'x', 'y', 'w', 'h', 'notation'], children: ['label', 'style', 'viewRef', 'node'] },
+  // `elementref` and `relationshipref` are ArchiMate 2.1's spellings; a node's `type` its mark of a group. A
+  // `<fillColor>` straight in a node is its fill where its style gives none, and is counted either way (AX-38).
+  node: { attributes: ['identifier', 'xsi:type', 'type', 'elementRef', 'elementref', 'x', 'y', 'w', 'h', 'notation'], children: ['label', 'style', 'fillColor', 'viewRef', 'node'] },
   viewRef: { attributes: ['ref'] },
   connection: {
     attributes: ['identifier', 'xsi:type', 'relationshipRef', 'relationshipref', 'source', 'target'],
@@ -966,13 +1008,20 @@ function unreadOf(root: Element, multiplicities: boolean): { unread: Record<stri
       languages.add(text);
       return false;
     };
+    // The fill colour written straight in a node that is its fill, if one is (AX-38).
+    const ownFill = el.localName === 'node' ? fillElementOf(el) : undefined;
     for (let child = el.firstElementChild; child; child = child.nextElementSibling) {
       const name = child.localName;
       if (name === 'stereotypeRef') continue;
       if (!children.has(name)) count(unreadIn(name, el.localName));
       else if (named && name === 'label') count(NOT_READ.labelBesideName);
       else if (repeats(child)) count(SECOND_TEXT[name]!);
-      else walk(child);
+      else {
+        // Kept, and written in the node's style by an export; or passed by for another that is its fill. One that
+        // is no colour is no fill, as one in a style is not.
+        if (el.localName === 'node' && name === 'fillColor' && colourOf(child) !== undefined) count(child === ownFill ? NOT_READ.fillOutsideStyle : NOT_READ.fillBesideAnother);
+        walk(child);
+      }
     }
   };
   walk(root);
@@ -1447,11 +1496,15 @@ export interface ImportReport {
   folderCount: number;
   /** What was made of the file's profiles, and what was not (AX4-12). */
   profiles: ProfileImportReport;
-  /** What the file holds that the model does not keep, counted (AX-25). */
+  /** What the file holds that the model does not keep, or keeps and an export writes another way, counted (AX-25). */
   notKept: ImportNotKept;
 }
 
-/** What a file holds that the model imported from it does not keep, so that its export would not hold it (AX-25). */
+/**
+ * What a file holds that an export of the model imported from it would not hold as the file does (AX-25), counted:
+ * what the model does not keep ({@link notKeptMessage}), and what it keeps and an export writes another way
+ * ({@link exportedDifferentlyMessage}).
+ */
 export interface ImportNotKept extends ExchangeNotRead {
   /** The labels of a group, a note and a line beyond its first. */
   labels: number;
@@ -1522,66 +1575,85 @@ export const ALL_KEPT: Readonly<ImportNotKept> = {
 };
 
 /**
- * What an import did not keep of a file, as it is said after the import (AX-25; Req 13.25): each part what it is and
- * what came of it, or why — *Not kept: 2 elements, relationships or views listed twice in a folder (listed once).* — and, where
- * there are several, each on a line of its own, what was not imported at all first. What la-gram has no reason for is
- * named last, with where it is: the first eight, then how many others. None when everything was kept.
+ * What an import did not keep of a file, as it is said after the import (AX-25; Req 13.25): what the model holds
+ * nothing of, or less than the file says. Each part says what it is and what came of it, or why — *Not kept: 3 labels
+ * where a group, a note or a line has several (its first is kept).* — and, where there are several, each is on a line
+ * of its own, what was not imported at all first. What la-gram has no reason for is named last, with where it is: the
+ * first eight, then how many others. None when everything was kept. What the model keeps and an export writes another
+ * way is no part of it: {@link exportedDifferentlyMessage} says that.
  */
 export function notKeptMessage(notKept: ImportNotKept): string | undefined {
-  const parts = notKeptParts(notKept);
-  if (parts.length === 0) return undefined;
-  return parts.length === 1 ? `Not kept: ${parts[0]}.` : `Not kept:\n${parts.map((part) => `• ${part}`).join('\n')}`;
+  return headed('Not kept', saidOf(notKept).notKept);
 }
 
-/** The parts of {@link notKeptMessage}, in its order. */
-function notKeptParts(notKept: ImportNotKept): string[] {
+/**
+ * What the model keeps of a file and an export writes another way than the file does, as it is said after the import
+ * (AX-25; Req 13.25): nothing of it is lost, and it is said apart from what is ({@link notKeptMessage}), so that
+ * *Not kept* heads only what is not — *Kept, but exported differently: 7 elements, relationships or views listed
+ * outside any folder (they are in no folder, and an export lists only what a folder holds).* None when an export
+ * writes everything as the file has it.
+ */
+export function exportedDifferentlyMessage(notKept: ImportNotKept): string | undefined {
+  return headed('Kept, but exported differently', saidOf(notKept).exportedDifferently);
+}
+
+/** A message of parts under a heading: one part after it, several each on a line of its own; none of no part. */
+function headed(heading: string, parts: readonly string[]): string | undefined {
+  if (parts.length === 0) return undefined;
+  return parts.length === 1 ? `${heading}: ${parts[0]}.` : `${heading}:\n${parts.map((part) => `• ${part}`).join('\n')}`;
+}
+
+/** The parts of {@link notKeptMessage} and of {@link exportedDifferentlyMessage}, each in its order. */
+function saidOf(counted: ImportNotKept): { notKept: string[]; exportedDifferently: string[] } {
   const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
   const one = (n: number, single: string, several: string) => (n === 1 ? single : several);
   const listed = (items: string[]) => (items.length > 2 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items.join(' and '));
-  const left = new Map(Object.entries(notKept.unread));
+  const left = new Map(Object.entries(counted.unread));
   /** How many the file has of what nothing reads for one reason: said here, it is not among what la-gram has no place for. */
   const take = (why: string): number => {
     const n = left.get(why) ?? 0;
     left.delete(why);
     return n;
   };
-  const parts: string[] = [];
-  const say = (n: number, part: (n: number) => string): void => {
+  /** What the model does not keep, and what it keeps and an export writes another way. */
+  const notKept: string[] = [];
+  const exportedDifferently: string[] = [];
+  const say = (n: number, part: (n: number) => string, parts = notKept): void => {
     if (n > 0) parts.push(part(n));
   };
-  const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, sameProperties } = notKept;
-  const { viewpointNames, typeNames, elementTypeNames, allowedTypeNames, unnamedDefinitions, specializationTypes, lineEnds, movedViews, notesHoldingNodes, fractions } = notKept;
+  const kept = (n: number, part: (n: number) => string): void => say(n, part, exportedDifferently);
+  const concepts = (n: number) => count(n, 'element, relationship or view', 'elements, relationships or views');
+  const { values, labels, conceptLabels, stereotypeRefs, units, fieldValues, undefinedTypes, valueLanguages, sameProperties } = counted;
+  const { viewpointNames, typeNames, elementTypeNames, allowedTypeNames, unnamedDefinitions, specializationTypes, lineEnds, movedViews, notesHoldingNodes, fractions } = counted;
 
+  // ── Not kept ──
   // What was not imported at all.
   say(take(NOT_READ.elementWithoutType), (n) => `${count(n, 'element')} that ${one(n, 'says', 'say')} no type (not imported)`);
   say(take(NOT_READ.relationshipWithoutType), (n) => `${count(n, 'relationship')} that ${one(n, 'says', 'say')} no type (not imported)`);
   say(take(NOT_READ.relationshipOfNotImported), (n) => `${count(n, 'relationship')} to or from what was not imported (not imported)`);
   const notDiagrams = [...(take(unreadIn('catalogs', 'views')) > 0 ? ['catalogs'] : []), ...(take(unreadIn('matrices', 'views')) > 0 ? ['matrices'] : [])];
-  if (notDiagrams.length > 0) parts.push(`the file’s ${listed(notDiagrams)}, views that are not diagrams (not imported)`);
+  if (notDiagrams.length > 0) notKept.push(`the file’s ${listed(notDiagrams)}, views that are not diagrams (not imported)`);
   say(take(NOT_READ.placementOfNotImported), (n) => `${count(n, 'placement')} in a view of what was not imported`);
   say(take(NOT_READ.lineOfNotImported), (n) => `${count(n, 'line')} in a view of or to what was not imported`);
   say(take(NOT_READ.viewReferenceWithoutView), (n) => `${count(n, 'reference')} to a view the file does not have`);
   say(take(NOT_READ.viewReferenceOffNote), (n) => `${count(n, 'reference')} to a view on a shape that is no note (only a note opens a view)`);
 
   // The folders.
-  say(take(NOT_READ.folderNamedAsAnother), (n) => `${count(n, 'folder')} named as another beside ${one(n, 'it', 'them')} (kept as one with the first of ${one(n, 'its', 'their')} name)`);
-  say(
-    take(NOT_READ.entryOutsideFolders),
-    (n) => `${count(n, 'element, relationship or view', 'elements, relationships or views')} listed outside any folder (imported, in no folder: an export lists what a folder holds)`,
-  );
-  say(take(NOT_READ.entryListedTwice), (n) => `${count(n, 'element, relationship or view', 'elements, relationships or views')} listed twice in a folder (listed once)`);
+  say(take(NOT_READ.entryUnderEntry), (n) => `the place of ${concepts(n)} listed under another, not in a folder (${one(n, 'it is', 'they are')} imported, but only a folder holds anything)`);
+  say(take(NOT_READ.folderUnderEntry), (n) => `${count(n, 'folder')} listed under an element, a relationship or a view (not imported: only a folder holds a folder)`);
   say(take(NOT_READ.entryOfNotImported), (n) => `${count(n, 'folder entry', 'folder entries')} for what was not imported`);
   say(take(NOT_READ.entryIdentifier), (n) => `the ${one(n, 'identifier', 'identifiers')} of ${count(n, 'folder entry', 'folder entries')} (only a folder keeps one)`);
   say(take(unreadIn('documentation', 'item')), (n) => `the documentation of ${count(n, 'folder')} (no place for it)`);
 
   // Properties and texts.
-  say(values, (n) => `${count(n, 'value')} that a property says twice (${one(n, 'it', 'each')} is kept once)`);
-  say(sameProperties, (n) => `${count(n, 'property', 'properties')} that ${one(n, 'says', 'say')} what another of ${one(n, 'its', 'their')} concept says (the two are kept as one)`);
   // ArchiMate 2.1's <propertydefs>, and a property's `identifierref` to one: read by neither the import nor the converter.
   const definitions21 = take(unreadIn('propertydefs', 'model'));
   const named21 = take('<property identifierref="…">');
-  if (named21 > 0) parts.push(`${count(named21, 'property', 'properties')} named by ArchiMate 2.1’s property definitions, which la-gram does not read (kept without a name)`);
-  else if (definitions21 > 0) parts.push('the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one)');
+  if (named21 > 0) {
+    notKept.push(
+      `the ${one(named21, 'name', 'names')} of ${count(named21, 'property', 'properties')}, which ArchiMate 2.1’s property definitions give and la-gram does not read (${one(named21, 'it is', 'each is')} kept without a name)`,
+    );
+  } else if (definitions21 > 0) notKept.push('the property definitions in ArchiMate 2.1’s form, which la-gram does not read (no property names one)');
   say(labels, (n) => `${count(n, 'label')} where a group, a note or a line has several (its first is kept)`);
   say(conceptLabels, (n) => `${count(n, 'label')} on an element’s placement or a relationship’s line (drawn with its own name)`);
   say(take(NOT_READ.labelBesideName), (n) => `${count(n, 'label')} of an element, a relationship or a view beside ${one(n, 'its', 'their')} name (the name is kept)`);
@@ -1613,7 +1685,7 @@ function notKeptParts(notKept: ImportNotKept): string[] {
     ...(notes > 0 ? [count(notes, 'modelling note')] : []),
     ...(properties > 0 ? [`the properties of ${count(properties, 'viewpoint')}`] : []),
   ];
-  if (beyond.length > 0) parts.push(`what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: ${listed(beyond)}`);
+  if (beyond.length > 0) notKept.push(`what the viewpoints the file defines say beyond their names, documentation, purpose and allowed types: ${listed(beyond)}`);
   say(take(NOT_READ.viewViewpointReference), (n) => `the ${one(n, 'reference', 'references')} of ${count(n, 'view')} to a viewpoint the file does not define`);
   say(
     take(NOT_READ.viewViewpointName),
@@ -1621,18 +1693,33 @@ function notKeptParts(notKept: ImportNotKept): string[] {
   );
   say(take(NOT_READ.viewViewpointNameBesideReference), (n) => `${count(n, 'viewpoint name')} beside a reference to a viewpoint (a view conforms to the one it refers to)`);
 
-  // The model.
-  say(take(NOT_READ.namespace), () => 'the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one)');
+  // The model's metadata.
   say(take(NOT_READ.metadataWithoutDublinCore), () => 'the model’s metadata, which holds none of Dublin Core’s elements (only those are kept)');
   say(take(NOT_READ.metadataGroupedBySchema), () => 'the grouping of the model’s metadata by schema (its Dublin Core elements are kept)');
   say(take(NOT_READ.metadataSchemaName), () => `the name of the metadata’s schema (an export writes ${DUBLIN_CORE_SCHEMA.name})`);
   say(take(NOT_READ.metadataSchemaVersion), () => `the version of the metadata’s schema (an export writes ${DUBLIN_CORE_SCHEMA.version})`);
-  say(take(NOT_READ.metadataSaidTwice), (n) => `${count(n, 'Dublin Core element')} of the metadata said twice (kept once)`);
   const otherMetadata = [...left.keys()].sort().flatMap((key) => /^<([^>]+)> in <metadata>$/.exec(key)?.[1] ?? []);
   const others = otherMetadata.reduce((n, name) => n + take(unreadIn(name, 'metadata')), 0);
-  if (others > 0) parts.push(`${count(others, 'element')} of the metadata that ${one(others, 'is', 'are')} not Dublin Core’s: ${otherMetadata.join(', ')} (only Dublin Core’s are kept)`);
+  if (others > 0) notKept.push(`${count(others, 'element')} of the metadata that ${one(others, 'is', 'are')} not Dublin Core’s: ${otherMetadata.join(', ')} (only Dublin Core’s are kept)`);
 
-  // What is kept, and written otherwise.
+  // A look.
+  say(take(NOT_READ.lineWidth), (n) => `${count(n, 'line width')} of 0 or not a whole number (drawn at the usual width)`);
+  say(take(NOT_READ.fillBesideAnother), (n) => `${count(n, 'fill colour')} written straight in a shape that has another (the one in its style, else its first, is kept)`);
+
+  // ── Kept, but exported differently ──
+  // The folders: what they hold is kept, each thing once and where the file has it.
+  kept(take(NOT_READ.folderNamedAsAnother), (n) => `${count(n, 'folder')} named as another beside ${one(n, 'it', 'them')} (kept as one with the first of ${one(n, 'its', 'their')} name)`);
+  kept(take(NOT_READ.entryOutsideFolders), (n) => `${concepts(n)} listed outside any folder (${one(n, 'it is', 'they are')} in no folder, and an export lists only what a folder holds)`);
+  kept(take(NOT_READ.entryListedTwice), (n) => `${concepts(n)} listed twice in a folder (listed once)`);
+
+  // What is said twice, kept once.
+  kept(values, (n) => `${count(n, 'value')} that a property says twice (${one(n, 'it', 'each')} is kept once)`);
+  kept(sameProperties, (n) => `${count(n, 'property', 'properties')} that ${one(n, 'says', 'say')} what another of ${one(n, 'its', 'their')} concept says (the two are kept as one)`);
+  kept(take(NOT_READ.metadataSaidTwice), (n) => `${count(n, 'Dublin Core element')} of the metadata said twice (kept once)`);
+
+  // What the format says another way. A file in another namespace than the format's, as one in ArchiMate 2.1's
+  // form is, loses nothing by it: the model is the same, and an export is a 3.x file.
+  kept(take(NOT_READ.namespace), () => 'the file’s namespace, which is not the format’s (read as an ArchiMate 3.x file, and exported as one)');
   const spellings = [
     ...(viewpointNames > 0 ? [count(viewpointNames, 'viewpoint name')] : []),
     ...(elementTypeNames > 0 ? [count(elementTypeNames, 'element type')] : []),
@@ -1640,24 +1727,24 @@ function notKeptParts(notKept: ImportNotKept): string[] {
     ...(allowedTypeNames > 0 ? [count(allowedTypeNames, 'type a viewpoint allows', 'types a viewpoint allows')] : []),
   ];
   if (spellings.length > 0) {
-    parts.push(`the spelling of ${listed(spellings)} (written as the format lists ${one(viewpointNames + elementTypeNames + typeNames + allowedTypeNames, 'it', 'them')})`);
+    exportedDifferently.push(`the spelling of ${listed(spellings)} (written as the format lists ${one(viewpointNames + elementTypeNames + typeNames + allowedTypeNames, 'it', 'them')})`);
   }
-  say(unnamedDefinitions, (n) => `${count(n, 'definition')} with no name (an export names ${one(n, 'it', 'each')})`);
-  say(specializationTypes, (n) => `${count(n, 'specialization')} that ${one(n, 'names', 'name')} no type (an export names the types of what ${one(n, 'it', 'each')} is assigned to)`);
-  say(lineEnds, (n) => `${count(n, 'line end')} given off what the line joins (kept as a bend)`);
-  say(movedViews, (n) => `the place of ${count(n, 'view')} that ${one(n, 'has', 'have')} something left of or above the origin (an export moves ${one(n, 'it', 'each')} whole)`);
-  say(notesHoldingNodes, (n) => `${count(n, 'note')} that ${one(n, 'holds', 'hold')} other nodes (read as a group)`);
-  say(fractions, (n) => `${count(n, 'number')} of a place or a size that ${one(n, 'is', 'are')} not whole (written rounded)`);
-  say(take(NOT_READ.lineWidth), (n) => `${count(n, 'line width')} of 0 or not a whole number (drawn at the usual width)`);
+  kept(unnamedDefinitions, (n) => `${count(n, 'definition')} with no name (an export names ${one(n, 'it', 'each')})`);
+  kept(specializationTypes, (n) => `${count(n, 'specialization')} that ${one(n, 'names', 'name')} no type (an export names the types of what ${one(n, 'it', 'each')} is assigned to)`);
+  kept(take(NOT_READ.fillOutsideStyle), (n) => `${count(n, 'fill colour')} written straight in a shape, outside its style (an export writes ${one(n, 'it', 'each')} in the style)`);
+  kept(lineEnds, (n) => `${count(n, 'line end')} given off what the line joins (kept as a bend)`);
+  kept(movedViews, (n) => `the place of ${count(n, 'view')} that ${one(n, 'has', 'have')} something left of or above the origin (an export moves ${one(n, 'it', 'each')} whole)`);
+  kept(notesHoldingNodes, (n) => `${count(n, 'note')} that ${one(n, 'holds', 'hold')} other nodes (read as a group)`);
+  kept(fractions, (n) => `${count(n, 'number')} of a place or a size that ${one(n, 'is', 'are')} not whole (written rounded)`);
 
-  // What la-gram has no place for, by its name and where it is: the first few.
+  // What la-gram has no place for, by its name and where it is: the first few. Last of what is not kept.
   const unknown = [...left.keys()].sort();
   if (unknown.length > 0) {
     const shown = unknown.slice(0, UNREAD_SHOWN).map((key) => unknownPart(key, left.get(key)!));
     const more = unknown.length - shown.length;
-    parts.push(`what la-gram has no place for: ${shown.join(', ')}${more > 0 ? ` and ${count(more, 'other')}` : ''}`);
+    notKept.push(`what la-gram has no place for: ${shown.join(', ')}${more > 0 ? ` and ${count(more, 'other')}` : ''}`);
   }
-  return parts;
+  return { notKept, exportedDifferently };
 }
 
 /**

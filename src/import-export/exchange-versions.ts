@@ -35,7 +35,9 @@ export interface ExchangeVersion {
   viewpoints: ReadonlyArray<readonly [name: string, local: string]>;
   /**
    * The format's viewpoint names this metamodel has no viewpoint of (AX-34): a view that names one conforms to a
-   * viewpoint of the model's own, which has that name and says nothing else.
+   * viewpoint of the model's own, which has that name and says nothing else. They are the version's own list's and
+   * ArchiMate 2.1's ({@link VIEWPOINTS_OF_2_1}): a file in 2.1's form is read as a 3.x file (AX-38), and a tool may
+   * write a 2.1 name into a file of any version.
    */
   otherViewpoints: readonly string[];
   /** Its element types, in the order a file lists them: its specification's. */
@@ -129,6 +131,24 @@ const VIEWPOINTS3: ReadonlyArray<readonly [name: string, local: string]> = [
 ];
 
 /**
+ * ArchiMate 2.1's viewpoint names (its exchange format's `viewpointsEnum`) that neither ArchiMate 3.2 nor ArchiMate 4
+ * has a viewpoint of, and no later list of the format has either: the viewpoints ArchiMate 3.0 removed or renamed,
+ * which a file in 2.1's form names (AX-38), and which a tool may still write into a later file. Each as 2.1 lists
+ * it — the converter's `LISTED_VIEWPOINTS` has the same. None is read as a later viewpoint it might have become:
+ * *Infrastructure* is not *Technology*.
+ */
+const VIEWPOINTS_OF_2_1: readonly string[] = [
+  'Introductory',
+  'Actor Co-operation',
+  'Business Function',
+  'Business Process',
+  'Application Behavior',
+  'Infrastructure',
+  'Infrastructure Usage',
+  'Landscape Map',
+];
+
+/**
  * The draft's viewpoint names that ArchiMate 4 has, each with its viewpoint's local name in
  * {@link ARCHIMATE4_VIEWPOINTS_NS} (AX4-11): *Process Cooperation* in place of 3.x's *Business Process Cooperation*.
  * *Physical* is ArchiMate 4's viewpoint too, which the draft's list leaves out; a file may still name it, as the
@@ -181,7 +201,7 @@ export const ARCHIMATE3_EXCHANGE: ExchangeVersion = {
   metamodel: ARCHIMATE3_METAMODEL,
   viewpointNamespace: ARCHIMATE3_VIEWPOINTS_NS,
   viewpoints: VIEWPOINTS3,
-  otherViewpoints: ['Application Platform', 'Goal Contribution', 'Principles'],
+  otherViewpoints: ['Application Platform', 'Goal Contribution', 'Principles', ...VIEWPOINTS_OF_2_1],
   // The layers, then the other elements and the junctions.
   elementTypes: [
     'BusinessActor', 'BusinessRole', 'BusinessCollaboration', 'BusinessInterface', 'BusinessProcess', 'BusinessFunction',
@@ -227,7 +247,7 @@ export const ARCHIMATE4_EXCHANGE: ExchangeVersion = {
   metamodel: ARCHIMATE4_METAMODEL,
   viewpointNamespace: ARCHIMATE4_VIEWPOINTS_NS,
   viewpoints: VIEWPOINTS4,
-  otherViewpoints: ['Goal Contribution', 'Principles'],
+  otherViewpoints: ['Goal Contribution', 'Principles', ...VIEWPOINTS_OF_2_1],
   // ArchiMate 4's domains in its specification's order — Common, Motivation, Strategy, Business, Application,
   // Technology, Implementation and Migration — then the junctions, as the ontology lists them (AX4-3).
   elementTypes: [
@@ -292,7 +312,8 @@ const viewpointKey = (name: string) =>
 /**
  * The viewpoint a file's `viewpoint` names, as the converter resolves it: by its letters and digits, in any case,
  * *Viewpoint* after them or not (`Application Cooperation` is `…/viewpoints#ApplicationCooperationViewpoint`);
- * `undefined` for a name the version's metamodel has no viewpoint of (ArchiMate 2.1's *Introductory*).
+ * `undefined` for a name the version's metamodel has no viewpoint of (ArchiMate 2.1's *Introductory*, which
+ * {@link listedViewpointOf} knows).
  */
 export function viewpointIriOf(version: ExchangeVersion, name: string): string | undefined {
   const key = viewpointKey(name);
@@ -301,8 +322,9 @@ export function viewpointIriOf(version: ExchangeVersion, name: string): string |
 }
 
 /**
- * The name the format lists a viewpoint under that the version's metamodel has no viewpoint of (AX-34): a file's
- * `viewpoint` in any case, *Viewpoint* after it or not, as {@link viewpointIriOf} reads one; `undefined` for any other.
+ * The name the format lists a viewpoint under that the version's metamodel has no viewpoint of (AX-34) — for 3.x,
+ * ArchiMate 2.1's names among them (AX-38): a file's `viewpoint` in any case, *Viewpoint* after it or not, as
+ * {@link viewpointIriOf} reads one; `undefined` for any other.
  */
 export function listedViewpointOf(version: ExchangeVersion, name: string): string | undefined {
   const key = viewpointKey(name);

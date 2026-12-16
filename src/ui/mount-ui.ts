@@ -134,7 +134,7 @@ import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exp
 import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
 import { withUntitledFolders } from '../import-export/untitled-folders.js';
 import { profilesNotImported } from '../import-export/exchange-profiles.js';
-import { importedMessage, notKeptMessage } from '../import-export/archimate-importer.js';
+import { exportedDifferentlyMessage, importedMessage, notKeptMessage } from '../import-export/archimate-importer.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
@@ -4637,6 +4637,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           // What the file holds that the model does not keep: its export would not hold it (AX-25).
           const notKept = notKeptMessage(result.notKept);
           if (notKept) report(notKept, 'warning', untilClosed);
+          // And what it keeps, which an export writes another way than the file does: nothing lost, so no warning.
+          const exportedDifferently = exportedDifferentlyMessage(result.notKept);
+          if (exportedDifferently) report(exportedDifferently, 'info', untilClosed);
           return;
         }
         case 'export-archimate': {

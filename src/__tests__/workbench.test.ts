@@ -3471,6 +3471,44 @@ describe('the workbench', () => {
     );
   });
 
+  it('says what an import keeps and an export writes another way apart from what it does not keep, and as no warning (AX-25)', async () => {
+    files.push({
+      name: 'rental.xml',
+      text: `<?xml version="1.0"?>
+        <model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="m">
+          <name xml:lang="en">Bicycle rental</name>
+          <elements>
+            <element identifier="a" xsi:type="BusinessActor"><name xml:lang="en">Front desk</name></element>
+            <element identifier="b" xsi:type="BusinessRole"><name xml:lang="en">Mechanic</name></element>
+            <element identifier="c" xsi:type="BusinessRole"><name xml:lang="en">Cashier</name><label xml:lang="en">Till</label></element>
+          </elements>
+          <organizations>
+            <item><label xml:lang="en">People</label><item identifierRef="a"/></item>
+            <item identifierRef="b"/>
+            <item identifierRef="c"/>
+          </organizations>
+        </model>`,
+    });
+    const said = vi.mocked(script.dialogs.toast).mock.calls.length;
+    await ui.runCommand({ command: 'import-archimate' });
+    expect(app.session.modelLabel()).toBe('Bicycle rental');
+    // The two listed outside any folder are imported, in no folder, as the file has them: that is no part of what is
+    // not kept, which here is the label a named element has beside its name.
+    const toasts = vi.mocked(script.dialogs.toast).mock.calls.slice(said);
+    expect(toasts.map(([text, level, options]) => [text, level, options])).toEqual([
+      ['Imported 3 elements, 0 relationships, 0 views, 1 folders. The file has no view: its 3 elements are laid out on one made for the model, which an export holds.', 'info', { sticky: true }],
+      ['Not kept: 1 label of an element, a relationship or a view beside its name (the name is kept).', 'warning', { sticky: true }],
+      [
+        'Kept, but exported differently: 2 elements, relationships or views listed outside any folder (they are in no folder, and an export lists only what a folder holds).',
+        'info',
+        { sticky: true },
+      ],
+    ]);
+    const ns = app.session.modelIri.replace(/model$/, '');
+    const folderOf = (id: string) => app.components.store.getQuads(nn(`${ns}element/${id}`), nn(NAMESPACES.dcterms + 'isPartOf'), null).map((q) => q.object.value);
+    expect([folderOf('a'), folderOf('b'), folderOf('c')]).toEqual([[`${ns}folder/people`], [], []]);
+  });
+
   it('keeps a folder of the file that has no name, shown in the tree as Untitled, the second beside it as Untitled 2 (AX-37)', async () => {
     files.push({
       name: 'rental.xml',

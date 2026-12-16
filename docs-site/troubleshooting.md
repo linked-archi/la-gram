@@ -219,6 +219,10 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **Making a type of a model's own.** la-gram reads the types a model's file declares for itself
   ([Types a model keeps itself](guide/metamodels.md#model-own-types)); no command makes one, or gives a
   concept one of them beside its type.
+- **A list of a model's own types.** A model's profiles, property definitions and lists of values show where
+  they are used, and no panel lists them; a property definition that no profile has and no concept uses shows
+  nowhere. The SPARQL tab lists them
+  ([Where a file's definitions show](guide/files.md#where-definitions-show)).
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.

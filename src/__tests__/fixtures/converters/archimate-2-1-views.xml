@@ -5,7 +5,8 @@
   <organization>, an item naming what it holds with identifierref; the views straight in <views>; a node's element
   and a connection's relationship named in small letters; a node marked a group; a node that holds nodes and says
   nothing of itself, one of its nodes holding another; a note; a line of no relationship, with a label; a bendpoint;
-  a style; a view with no node, its label in no language, its viewpoint one of ArchiMate 2.1's that 3.x does not have.
+  a style, and a fill colour written straight in a node, as some tools write one; a view with no node, its label in
+  no language, its viewpoint one of ArchiMate 2.1's that 3.x does not have.
 -->
 <model xmlns="http://www.opengroup.org/xsd/archimate"
        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -60,7 +61,9 @@
             <lineColor r="92" g="92" b="92"/>
           </style>
         </node>
-        <node identifier="id-n-mechanic" elementref="id-mechanic" x="280" y="60" w="120" h="55"/>
+        <node identifier="id-n-mechanic" elementref="id-mechanic" x="280" y="60" w="120" h="55">
+          <fillColor r="181" g="255" b="255"/>
+        </node>
       </node>
       <node identifier="id-n-systems" x="20" y="200" w="400" h="260">
         <label xml:lang="en">Systems</label>
