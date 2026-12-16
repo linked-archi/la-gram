@@ -219,9 +219,15 @@ title is `la-gram — Semantic Modeller for Enterprise and IT Architecture`.
 
 ## Messages {#messages}
 
-What la-gram did, or could not do, it says in a short message at the bottom of the window: an info,
-warning or error. Info and warning messages go after 4 seconds, errors after 8. Nothing needs to be
-dismissed.
+What la-gram did, or could not do, it says in a short message in the bottom right corner of the window: an
+info, warning or error. Info and warning messages go after 4 seconds, errors after 8, and need not be
+dismissed. What a [Git action did](git.md#messages), and what an
+[import or an export of an ArchiMate exchange file](files.md#import-archimate-exchange) says, stays until
+you close it with its ×.
+
+Several messages stack, the newest last. Together they take at most two fifths of the window's height, so
+that what is under them shows above them: past that the stack scrolls, to the newest as one is added, and a
+message's × stays in view while any of the message is.
 
 | Level | For example |
 |---|---|

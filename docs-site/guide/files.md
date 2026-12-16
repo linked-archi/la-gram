@@ -167,8 +167,9 @@ file has them), and names the types it skipped (*Skipped unknown types: …*): t
 ontology does not define are reported, not invented. What the model does not keep of the file it says too, as a
 warning (*Not kept: …*), and, apart from it, what it keeps and an export writes another way than the file did
 (*Kept, but exported differently: …*): [what is not kept](#not-kept) lists both. These messages stay in the bottom
-right corner until you close each with its ×; several stack, the newest last. So does why a file could not be imported: *Not an ArchiMate exchange file (root
-element &lt;notes&gt;)*.
+right corner until you close each with its ×; several stack, the newest last, and scroll once they take two fifths of
+the window's height ([Messages](index.md#messages)). So does why a file could not be imported: *Not an ArchiMate
+exchange file (root element &lt;notes&gt;)*.
 
 A file's profiles are imported as [types the model keeps itself](metamodels.md#model-own-types), from a 3.x file
 as from one in the draft ArchiMate 4 exchange format, and counted: *Imported 45 elements, 19 relationships, 2

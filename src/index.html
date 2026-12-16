@@ -1036,16 +1036,26 @@
     }
     .la-toasts {
       position: fixed;
-      right: 16px;
-      bottom: 16px;
+      right: 8px;
+      bottom: 8px;
       display: flex;
       flex-direction: column;
       gap: 8px;
       z-index: 2100;
+      /* Together no taller than two fifths of the window (Req 11.15): what is under them shows above them, and a long
+         message, or many, can still be read and closed. Past that the stack scrolls, to the newest as one is added.
+         The room around the messages is for their shadows, which a box that scrolls cuts at its edge. */
+      box-sizing: border-box;
+      max-height: 40vh;
+      padding: 8px;
+      overflow: hidden auto;
+      overscroll-behavior: contain;
       /* The gaps between messages pass clicks through: only a message covers what is under it. */
       pointer-events: none;
     }
     .la-toast {
+      /* As tall as what it says: the stack scrolls, a message is not squeezed. */
+      flex: none;
       pointer-events: auto;
       background: #323232;
       color: #fff;
@@ -1080,6 +1090,9 @@
     }
     .la-toast-close {
       flex: none;
+      /* In view while any of its message is: a message taller than the stack is closed without scrolling to its top. */
+      position: sticky;
+      top: 0;
       margin: -2px -4px 0 0;
       padding: 0 4px;
       font: inherit;

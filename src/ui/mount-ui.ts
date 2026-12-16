@@ -4612,7 +4612,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           const file = await pickFile('.xml');
           if (!file) return;
           // What the import says stays until its × closes it, why it failed too (Req 13.36): a file's import is read
-          // at the reader's pace, as a Git action's result is (Req 20.31).
+          // at the reader's pace, as a Git action's result is (Req 18.31).
           const untilClosed: ToastOptions = { sticky: true };
           const result = await busy
             .while(`Importing ${file.name}…`, async () => {

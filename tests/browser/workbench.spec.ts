@@ -5311,6 +5311,63 @@ describe('the loader', () => {
   }, 120_000);
 });
 
+describe('the messages in the corner (Req 11.15)', () => {
+  it('take two fifths of the window’s height at most: past that the stack scrolls, to the newest, and a message’s × stays in view', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const say = (message: string, level: 'info' | 'warning') =>
+      page.evaluate(([text, as]) => (window as any).__LA_GRAM_UI__.report(text, as, { sticky: true }), [message, level] as const);
+    const stack = page.locator('.la-toasts');
+    const measured = () =>
+      stack.evaluate((host) => {
+        const box = host.getBoundingClientRect();
+        return { top: Math.round(box.top), height: Math.round(box.height), shown: host.clientHeight, all: host.scrollHeight, scrolled: Math.round(host.scrollTop) };
+      });
+    const window = page.viewportSize()!;
+    const lines = (count: number) => Array.from({ length: count }, (_, i) => `${i + 1} names beyond the first in one language (the first is kept).`).join('\n');
+
+    // One short message is as tall as what it says, 16 px from the corner, and nothing scrolls.
+    await say('Imported 3 elements, 2 relationships, 1 view.', 'info');
+    const short = (await page.locator('.la-toast').first().boundingBox())!;
+    expect([Math.round(window.width - short.x - short.width), Math.round(window.height - short.y - short.height)]).toEqual([16, 16]);
+    expect((await measured()).all).toBe((await measured()).shown);
+
+    // With a long one, and one taller than the stack may be: the stack stops at two fifths of the window and scrolls,
+    // the newest — the last — in view to its end.
+    await say(`Not kept: ${lines(12)}`, 'warning');
+    await say(`Kept, but exported differently: ${lines(40)}`, 'info');
+    const capped = await measured();
+    expect(capped.height).toBe(window.height * 0.4);
+    expect(capped.all).toBeGreaterThan(capped.shown);
+    expect(capped.scrolled).toBe(capped.all - capped.shown);
+
+    // The last message starts above what the stack shows; its × is in view all the same, and closes it.
+    const last = page.locator('.la-toast').last();
+    expect((await last.boundingBox())!.y).toBeLessThan(capped.top);
+    expect((await last.locator('.la-toast-close').boundingBox())!.y).toBeGreaterThanOrEqual(capped.top);
+    await last.locator('.la-toast-close').click();
+    await until(async () => (await page.locator('.la-toast').count()) === 2, 'the last message closed');
+
+    // The wheel over a message scrolls the stack, though the stack itself takes no click: back to the first message.
+    await say(`Kept, but exported differently: ${lines(12)}`, 'info');
+    const before = await measured();
+    expect(before.scrolled).toBeGreaterThan(0);
+    const over = (await page.locator('.la-toast').last().boundingBox())!;
+    await page.mouse.move(over.x + 40, window.height - 40);
+    await page.mouse.wheel(0, -before.all);
+    await until(async () => (await measured()).scrolled === 0, 'the stack scrolled to its first message');
+    expect((await page.locator('.la-toast').first().boundingBox())!.y).toBeGreaterThanOrEqual(before.top);
+
+    // Each closed by its ×, wherever the stack is scrolled to: none is left.
+    for (let close = page.locator('.la-toast-close').last(); (await close.count()) > 0; close = page.locator('.la-toast-close').last()) {
+      await close.click();
+    }
+    expect(await page.locator('.la-toast').count()).toBe(0);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('messages: the stack no taller than two fifths of the window, scrolled to the newest, each × in view: ok');
+  }, 120_000);
+});
+
 describe('the split view', () => {
   it('shows two views side by side: keys in the pane in use only, the selection outlined in the other, the divider dragged (Req 24)', async () => {
     const { session, page } = await openPage();

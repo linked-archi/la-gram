@@ -157,7 +157,8 @@ as ▸*: opening first, then saving and the rest.
 
 What a Git action did — *Committed abc12345 to acme/arch · main · models/shop.ttl — https://…*, a pull's
 outcome, the conflicts a merge left, an error — stays in the bottom right corner until you close it with its
-×; several stack, the newest last. It covers what is under it — the Conflicts tab's buttons, say — until you
+×; several stack, the newest last, and scroll once they take two fifths of the window's height
+([Messages](index.md#messages)). It covers what is under it — the Conflicts tab's buttons, say — until you
 close it. Select its text to copy it. A web address in it is a link, which opens in
 a new tab (the desktop app opens it in your browser). *Pulling … from …*, a step on the way, goes by itself,
 as messages outside Git do.
