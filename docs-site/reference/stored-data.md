@@ -172,7 +172,8 @@ never read again.
 
 IndexedDB database `la-gram-git-changes`: what each commit of the bound file changed, in short, so that
 [a concept's history](../guide/history.md#concept-history) works a commit out once. What a commit changed
-never changes, so a record kept is never worked out again.
+never changes, so a record kept is worked out again only when a release of la-gram records a commit
+differently: a record an earlier release made is then made anew, the next time History reads its commit.
 
 - **What**: for a commit, the concepts it added, changed or removed: each by its IRI, its kind, which of
   the three, and who made the change and when, where the version records the edit. Compressed, under the

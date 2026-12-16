@@ -313,6 +313,26 @@ ws:eda4a5f61230cd650a9b a schema:PropertyValue ;
     schema:currency "EUR" .
 ```
 
+#### A property the model defines {#model-defined-properties}
+
+A model can define a property for its custom properties that belongs to no profile: an ArchiMate exchange file's
+property definitions are kept so when it is [imported](files.md#import-archimate-exchange), and
+[*Model settings*](models-and-views.md#model-settings-definitions) lists them. *Add a property…* offers each by its
+name under *Used in this model*, for every concept, whether one has it or not, with *defined by this model* at the
+end of its line: *defined by this model · on 1 of 4* where one of the 4 concepts of the type has it. Its tooltip
+gives the definition's description, or else *A custom property this model defines: a name and a value that no
+vocabulary declares.*
+
+A custom property added under that name is a value of the definition: besides its name and value, it says the
+definition's identifier as its `schema:propertyID`, and an [export](files.md#export-archimate-exchange) writes it
+under that definition. Where two definitions share a name, the name stands for the first by identifier.
+
+1. Import a file that defines *Review date*, `pd-review`, which no element has yet.
+2. Select "Web shop", open *Properties*, and choose *+ Add property*: *Review date* is under *Used in this model*,
+   *defined by this model* at the end of its line.
+3. Choose it, type "2027-03-01" in the value, and press ++enter++. Exported, the file's *Review date* has that
+   value for *Web shop*.
+
 ### Rename a custom property {#rename-a-custom-property}
 
 Click a custom property's name. Its details open with *Name* first, the name as a field. When anything else in

@@ -44,9 +44,16 @@ export function suggestionKey(s: { iri: string; customName?: string }): string {
   return s.customName !== undefined ? customKey(s.customName) : s.iri;
 }
 
-/** A suggestion's note in the list: required by a shape, and how many of the type have it (`required · on 3 of 4`). */
+/**
+ * A suggestion's note in the list: a custom property the model defines (the kernel's KD-47), required by a shape, and
+ * how many of the type have it (`defined by this model · on 1 of 4`, `required · on 3 of 4`).
+ */
 export function suggestionNote(s: PropertySuggestion): string | undefined {
-  const parts = [s.required ? 'required' : '', s.usage ? `on ${s.usage.count} of ${s.usage.of}` : ''].filter(Boolean);
+  const parts = [
+    s.defined ? 'defined by this model' : '',
+    s.required ? 'required' : '',
+    s.usage ? `on ${s.usage.count} of ${s.usage.of}` : '',
+  ].filter(Boolean);
   return parts.length > 0 ? parts.join(' · ') : undefined;
 }
 

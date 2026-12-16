@@ -201,7 +201,7 @@ them back.
 | a profile that is a specialization | in the [palette](palette.md), and above the name of each element of it on a diagram |
 | any other profile | on a concept that has it: in the [information tab](properties.md#information-tab), a *Profile* row under its *Type*, which names the profile and cannot be changed. A concept with two profiles has two rows |
 | a property definition of a profile | in [*Properties*](properties.md#properties-tab), for a concept that has the profile: with its value, or in *+ Add property* while it has none |
-| any other property definition | as the name of each [custom property](properties.md#custom-properties) that names it. One no property names shows in *Model settings* alone, and a custom property added in la-gram under its name is not yet a value of it ([Not yet in la-gram](../troubleshooting.md#not-yet-in-la-gram)) |
+| any other property definition | as the name of each [custom property](properties.md#custom-properties) that names it, and by its name in *+ Add property* for every concept, whether one has it or not. A custom property added under its name is a value of it, and an export writes it under that definition ([A property the model defines](properties.md#model-defined-properties)) |
 | a type that lists its values | as the choices of a property of that type |
 
 The [*SPARQL Query* tab](sparql.md) lists them too, with whatever else a query asks of them. The model's profiles,

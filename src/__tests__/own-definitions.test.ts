@@ -13,6 +13,7 @@ import { mountUi, type MountedUi } from '../ui/mount-ui.js';
 import type { Dialogs, FormField } from '../ui/dialogs.js';
 import { isOwnClass, ownDefinitions, typesAbove } from '../ui/own-definitions.js';
 import { definitionsCount, definitionsText, type OwnDefinitionsList } from '../ui/panels/own-definitions-list.js';
+import { DataFactory } from 'n3';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 
 installJsdomSvgSupport();
@@ -20,6 +21,7 @@ installJsdomSvgSupport();
 const M = 'https://example.org/la/model/shop/';
 const X = 'https://example.org/shop/kinds#';
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+const nn = (iri: string) => DataFactory.namedNode(iri) as never;
 
 /**
  * A shop's model with definitions of its own. Microservice is a kind of Application Component, and Sidecar a kind of
@@ -191,6 +193,34 @@ describe('what a model defines for itself (Req 2.29)', () => {
     // Nothing of it is the dialog's to apply.
     expect(control.value).toBe('');
     control.remove();
+  });
+
+  it('offers a property of no profile by name for every concept, and a custom property added by its name is a value of it, exported under it (Req 3.44)', async () => {
+    const store = app.components.store;
+    const web = `${M}element/web`;
+    // Offered for Web shop, which has none: Review date, which nothing has, and Owner, which Tracking has. Keeper, Proxy's,
+    // is a custom property of a name that is none of the definition's: offered, not as the model's definition.
+    const defined = ui.propertyPanel
+      .catalog!.suggest(web)
+      .filter((s) => s.defined)
+      .map((s) => s.customName)
+      .sort();
+    expect(defined).toEqual(['Owner', 'Review date']);
+    expect(ui.propertyPanel.catalog!.suggest(web).some((s) => s.customName === 'Keeper' && !s.defined)).toBe(true);
+
+    ui.propertyPanel.dispatchEvent(new CustomEvent('property-add', { detail: { elementIri: web, customName: 'Review date', value: '2027-03-01' } }));
+    const pairs = store.getQuads(nn(web), nn('https://schema.org/additionalProperty'), null, null).map((q) => q.object);
+    expect(pairs).toHaveLength(1);
+    expect(store.getQuads(pairs[0] as never, nn('https://schema.org/propertyID'), null, null).map((q) => q.object.value)).toEqual(['pd-review']);
+    expect(ownDefinitions(store).properties.find((p) => p.name === 'Review date')!.concepts).toBe(1);
+
+    // Exported under the model's definition, and no second one of the name.
+    const exported = app.exportArchiMate().text;
+    const reviewDefinitions = [...exported.matchAll(/<propertyDefinition\b[^>]*identifier="([^"]+)"[^>]*>(?:(?!<\/propertyDefinition>)[\s\S])*?>Review date</g)].map(
+      (m) => m[1],
+    );
+    expect(reviewDefinitions).toEqual(['pd-review']);
+    expect(exported).toMatch(/<property propertyDefinitionRef="pd-review">\s*<value[^>]*>2027-03-01<\/value>/);
   });
 
   it('is a file’s definitions once imported: a profile for two types once, as the import counts it, and a kind the model has none of left out', async () => {

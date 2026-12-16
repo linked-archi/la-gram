@@ -5738,8 +5738,42 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     await page.keyboard.press('Escape');
     await settings.waitFor({ state: 'detached' });
 
+    // The file's property definitions of no profile are offered for a concept that has neither, marked as the model's,
+    // and one picked is a value of its definition (Req 3.44): its pair says the definition's identifier.
+    const intake = `${model.replace(/model$/, '')}element/id-intake`;
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), intake);
+    await until(async () => (await panel.locator('.type-chip').innerText().catch(() => '')).trim() === 'Service', 'Order intake selected');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    await panel.locator('button.add-property').click();
+    const picker = panel.locator('.add-row property-picker');
+    await picker.locator('input').focus();
+    const CUSTOM = 'https://schema.org/additionalProperty';
+    const option = (name: string) => picker.locator(`.list .option[data-iri="${CUSTOM} ${name}"]`);
+    await until(async () => (await option('Cost').count()) === 1, 'Cost offered');
+    expect(await option('Owner').locator('.note').innerText()).toBe('defined by this model');
+    expect(await option('Cost').locator('.note').innerText()).toBe('defined by this model');
+    await session.screenshot('property-picker-defined-by-model');
+    await option('Owner').click();
+    await panel.locator('.add-row .new-value').fill('Intake desk');
+    await panel.locator('.add-row .new-value').press('Enter');
+    await panel.locator('.add-row').waitFor({ state: 'detached' });
+    const said = () =>
+      page.evaluate(
+        ([subject, custom]) => {
+          const store = (window as any).__LA_GRAM_APP__.components.store;
+          const node = (value: string) => ({ termType: 'NamedNode', value });
+          return store
+            .getQuads(node(subject), node(custom), null, null)
+            .flatMap((pair: any) => store.getQuads(pair.object, node('https://schema.org/propertyID'), null, null))
+            .map((q: any) => q.object.value as string);
+        },
+        [intake, CUSTOM],
+      );
+    await until(async () => (await said()).length === 1, 'the value added');
+    expect(await said()).toEqual(['pd-owner']);
+
     expect(session.diagnostics.pageErrors).toEqual([]);
-    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too; listed in Model settings: ok');
+    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too; listed in Model settings; a definition of no profile offered, marked and given: ok');
   }, 120_000);
 
   it('a type a model’s file declares for itself is among the types while that model is open, and gone with it', async () => {

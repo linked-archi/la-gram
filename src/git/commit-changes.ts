@@ -33,9 +33,11 @@ export interface CommitChanges {
 
 /**
  * The form a record is kept in. What `diffByElement` puts under a concept decides a record: when that
- * changes, this number does, and what was kept before is worked out again.
+ * changes, this number does, and what was kept before is worked out again. 2 since kernel 0.1.12, whose
+ * snapshot of a file names its blank nodes by the file (the kernel's KD-46): a record made before names
+ * every concept that refers to a blank node, whatever the commit did to it.
  */
-export const CHANGES_FORMAT = 1;
+export const CHANGES_FORMAT = 2;
 
 /** Characters of records kept in memory: thousands of commits' records. */
 export const CHANGES_MEMORY_CHARACTERS = 16 * 1024 * 1024;

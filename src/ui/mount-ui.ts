@@ -128,6 +128,7 @@ import {
   customPropertyQuads,
   customPropertyRename,
   customPropertyRenameInModel,
+  definedPropertyId,
   setCustomPropertyValue,
 } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { MODEL_FORMATS, formatInfo, partitionModel, storePartitionContext, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
@@ -1622,9 +1623,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       .filter((q) => q.graph.termType === 'DefaultGraph');
 
   const addValue = (iri: string, d: PropertyChangeDetail | PropertySetDetail): void => {
-    // A custom property: a pair, as the converters write one (Req 3.28).
+    // A custom property: a pair, as the converters write one (Req 3.28). By the name of a property the model defines,
+    // a value of that definition, so that an export writes it under it (Req 3.44; the kernel's KD-47).
     if (d.customName !== undefined) {
-      store.addQuads(customPropertyQuads(store, iri, d.customName, d.value));
+      store.addQuads(customPropertyQuads(store, iri, d.customName, d.value, definedPropertyId(store, d.customName)));
       return;
     }
     store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
