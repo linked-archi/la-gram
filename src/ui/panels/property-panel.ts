@@ -38,6 +38,7 @@ import {
 } from '@linked.archi/kernel/model-manager/appearance.js';
 import { APPEARANCE_FIELDS, type AppearanceSelection, type FigureChoices, type ImageChoices, type ImageScope, type LabelChoices } from '../appearance-selection.js';
 import type { PairValue } from '../custom-property-values.js';
+import { isOwnClass, typesAbove } from '../own-definitions.js';
 import { lookFieldStyles, renderLookFields, renderLookPreview } from './look-fields.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
@@ -66,6 +67,8 @@ import {
 // ── Well-known predicate IRIs ───────────────────────────────────────────
 
 const RDF_TYPE = NAMESPACES.rdf + 'type';
+/** What the row of a profile a concept has beside its type is called (Req 2.27), where a type's is *Type*. */
+export const PROFILE_FIELD = 'Profile';
 const SKOS_PREF_LABEL = NAMESPACES.skos + 'prefLabel';
 const SKOS_DEFINITION = NAMESPACES.skos + 'definition';
 
@@ -2597,12 +2600,25 @@ export class PropertyPanel extends LitElement {
       }
       return relationshipPredicates.get(predicate)!;
     };
-    const entries = buildPropertyEntries(quads, shaclShapes, this.nameOf).map((entry) => {
+    const read = buildPropertyEntries(quads, shaclShapes, this.nameOf).map((entry) => {
       if (entry.custom && entry.isIri && isRelationship(entry.predicate)) return { ...entry, drawn: true };
       // A property no shape constrains is edited as its range says: core's isAbstract, a boolean (kernel KD-11).
       const range = entry.custom && !entry.datatype && !entry.isIri ? this.catalog?.datatypeOf?.(entry.predicate) : undefined;
       return range ? { ...entry, datatype: range } : entry;
     });
+    // A profile the concept has beside its type (Req 2.27) is a class the model declares for itself that is under no
+    // class of a loaded document, as an export reads one: its row says *Profile*, after the type's. A class of the
+    // model's own under a type is a kind of that type, and a class a loaded document declares is a type: *Type*.
+    const isProfile = (cls: string): boolean => isOwnClass(store, cls) && typesAbove(store, cls).length === 0;
+    const classes = read.filter((entry) => entry.predicate === RDF_TYPE && entry.isIri);
+    const profiles = new Set(classes.filter((entry) => isProfile(entry.value)));
+    // Beside its type: a concept that is of nothing else has it as its type.
+    const beside = profiles.size < classes.length ? profiles : new Set<PropertyEntry>();
+    const entries = [
+      ...read.filter((entry) => entry.predicate === RDF_TYPE && !beside.has(entry)),
+      ...[...beside].map((entry) => ({ ...entry, label: PROFILE_FIELD })),
+      ...read.filter((entry) => entry.predicate !== RDF_TYPE),
+    ];
     // A row for each value a pair has (the kernel's KD-42); one with no value, one row that says nothing.
     const custom: PropertyEntry[] = pairs.flatMap((p) =>
       (p.values.length > 0 ? p.values : [{ value: '' }]).map((said: CustomPropertyValue, index) => ({

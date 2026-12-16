@@ -192,18 +192,20 @@ amount with its currency, so that an export writes it as the file has it.
 
 #### Where a file's definitions show {#where-definitions-show}
 
-la-gram has no list of a model's profiles, property definitions or lists of values. Each shows where it is
-used; all are kept with the model, and an export writes them back.
+[*Model settings*](models-and-views.md#model-settings-definitions) lists a model's profiles, property definitions
+and lists of values, to read. Each also shows where it is used; all are kept with the model, and an export writes
+them back.
 
 | The file defines | Where it shows |
 |---|---|
 | a profile that is a specialization | in the [palette](palette.md), and above the name of each element of it on a diagram |
-| any other profile | on a concept that has it: in the [information tab](properties.md#information-tab), a second *Type* that cannot be changed, beside its type. A concept with two profiles shows two |
+| any other profile | on a concept that has it: in the [information tab](properties.md#information-tab), a *Profile* row under its *Type*, which names the profile and cannot be changed. A concept with two profiles has two rows |
 | a property definition of a profile | in [*Properties*](properties.md#properties-tab), for a concept that has the profile: with its value, or in *+ Add property* while it has none |
-| any other property definition | as the name of each [custom property](properties.md#custom-properties) that names it. One no property names shows nowhere |
+| any other property definition | as the name of each [custom property](properties.md#custom-properties) that names it. One no property names shows in *Model settings* alone, and a custom property added in la-gram under its name is not yet a value of it ([Not yet in la-gram](../troubleshooting.md#not-yet-in-la-gram)) |
 | a type that lists its values | as the choices of a property of that type |
 
-The [*SPARQL Query* tab](sparql.md) lists them. The model's profiles, with how many concepts have each:
+The [*SPARQL Query* tab](sparql.md) lists them too, with whatever else a query asks of them. The model's profiles,
+with how many concepts have each:
 
 ```sparql
 PREFIX owl: <http://www.w3.org/2002/07/owl#>
@@ -290,8 +292,6 @@ does not define is not imported either, and is named in *Skipped unknown types: 
 
 | The message says | Of the file | The model keeps |
 |---|---|---|
-| *the place of 2 elements, relationships or views listed under another, not in a folder (they are imported, but only a folder holds anything)* | an `<item identifierRef="…">` inside an item that names an element, a relationship or a view | what it names, but not under the other: in no folder, unless a folder lists it too |
-| *1 folder listed under an element, a relationship or a view (not imported: only a folder holds a folder)* | an `<item>` with a `<label>` inside an item that names something | nothing of the folder; what it lists is counted with the line above |
 | *3 folder entries for what was not imported* | an `<item identifierRef="…">` that names what was not imported | nothing |
 | *the identifiers of 2 folder entries (only a folder keeps one)* | `<item identifier="…" identifierRef="…">`: the identifier of an item that names an element, a relationship or a view | the item, without it |
 | *the documentation of 1 folder (no place for it)* | a folder's `<documentation>` | the folder |
@@ -330,7 +330,7 @@ does not define is not imported either, and is named in *Skipped unknown types: 
 
 | The message says | Of the file | The model keeps |
 |---|---|---|
-| *the model’s metadata, which holds none of Dublin Core’s elements (only those are kept)* | `<metadata>` with none of Dublin Core's elements, such as one that names a schema and holds nothing else | nothing |
+| *the model’s metadata, which holds none of Dublin Core’s elements (only those are kept)* | `<metadata>` that holds elements, none of them Dublin Core's. One that holds no element, such as one that names a schema and nothing else, says nothing of the model, and no message mentions it | nothing |
 | *the grouping of the model’s metadata by schema (its Dublin Core elements are kept)* | a `<schemaInfo>` around the metadata of one schema | the Dublin Core elements in it: an export writes them straight in `<metadata>` |
 | *the name of the metadata’s schema (an export writes Dublin Core)*, and the same of its version | a `<schema>` other than *Dublin Core*, a `<schemaversion>` other than *1.1* | nothing |
 | *1 element of the metadata that is not Dublin Core’s: reviewed (only Dublin Core’s are kept)* | an element of another vocabulary in `<metadata>`, named | nothing |
@@ -360,7 +360,9 @@ same model. It is a note, not a warning, and it stays until you close it, as *No
 | The message says | Of the file | The model keeps |
 |---|---|---|
 | *2 folders named as another beside them (kept as one with the first of their name)* | a folder with the name of another in the same folder | one folder, holding what both hold |
-| *7 elements, relationships or views listed outside any folder (they are in no folder, and an export lists only what a folder holds)* | an `<item identifierRef="…">` straight in `<organizations>` | what it names, in no folder, as the file has it: an export does not list it |
+| *7 elements, relationships or views listed outside any folder (they are in no folder, and an export lists only what a folder holds)* | an `<item identifierRef="…">` straight in `<organizations>`, or inside one that is | what it names, in no folder, as the file has it: an export does not list it |
+| *4 elements, relationships or views listed under another (they are in the folder that one is in, where an export lists them)* | an `<item identifierRef="…">` inside an item that names an element, a relationship or a view, in a folder | what it names, in the folder the other is in, after it: an export lists it there, beside the other |
+| *1 folder listed under an element, a relationship or a view (kept beside that one, where an export writes it)* | an `<item>` that names nothing inside an item that names something | the folder, with what it holds, in the folder the other is in, or at the top where the other is in none |
 | *1 element, relationship or view listed twice in a folder (listed once)* | a folder's second item that names the same | it, listed once |
 
 **What is said twice** is kept once:
@@ -411,6 +413,8 @@ imported and converted holds the same folders, under the same names:
 | two folders of one name side by side | one folder, holding what both hold, with the first identifier either gives |
 | a folder's own identifier (`<item identifier="…">`) | kept, beside the path that names the folder |
 | a folder whose labels say nothing, `<label xml:lang="en"></label>`, or that has none | a folder with no name, holding what it holds: `folder/untitled`, the second beside it `folder/untitled-2`, and one in *Business* `folder/business--untitled` |
+| an element listed under another element, `<item identifierRef="…">` inside one | in the folder the other is in, listed after it; in no folder where the other is at the top, outside any folder |
+| a folder listed under an element | a folder of the folder that element is in, holding what it holds; a folder at the top where the element is in none |
 | an element of a type the ontology does not define | not imported, so in no folder |
 
 For example, an Archi model exported with its folders imports with *Business*, *Application*, *Relations*
@@ -421,6 +425,12 @@ Some tools write their folders with no name: every label empty, or no label at a
 with what it holds and no name, and its path is its place among the folders with no name beside it. The model
 tree shows it as *Untitled*, the second beside it as *Untitled 2*; rename it there to give it a name. An export
 writes it with no label, as the file had it, so that the file imported again has the same folders.
+
+Some tools list an element's parts under it: an item that names an element holds items that name others. Only
+a folder holds anything in la-gram, so what such an item lists is read as listed beside it, however deep: a
+*Rack server* listed under the *Cluster* in *Technology* is in *Technology*, after the *Cluster*. The import
+says how many it read so, under [*Kept, but exported differently*](#exported-differently), since an export
+lists them in the folder, not under one another.
 
 1. Choose *File › Import ArchiMate exchange…* and pick a file exported with its folders.
 2. In the model tree, click *Folders*: the file's folders are in *Elements*, *Relationships* and *Views*.

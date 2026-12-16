@@ -464,9 +464,9 @@ export const NOT_READ = {
   folderNamedAsAnother: 'folder-named-as-another',
   /** An item at the top of the folders naming something: it is in no folder, as the item says, and an export lists what folders hold. */
   entryOutsideFolders: 'entry-outside-folders',
-  /** An item naming something inside an item that names something: only a folder holds anything, so its place under the other is not kept. */
+  /** An item naming something inside an item that names something, in a folder: only a folder holds anything, so it is in the folder the other is in, where an export lists it. */
   entryUnderEntry: 'entry-under-entry',
-  /** A folder inside an item that names something: not read, as nothing such an item holds is. */
+  /** A folder inside an item that names something: a folder beside that item, where an export writes it. */
   folderUnderEntry: 'folder-under-entry',
   entryListedTwice: 'entry-listed-twice',
   entryOfNotImported: 'entry-of-not-imported',
@@ -723,39 +723,43 @@ export function untitledPlace(segment: string): number | undefined {
 /**
  * The folders of `<organizations>` (`<organization>` in ArchiMate 2.1), read as the converter reads them (AX-9). An
  * item naming something (`identifierRef`, `identifierref` in 2.1) puts it in the folder the item is in — none, at the
- * top — and holds nothing itself: `unread` is told of each at the top, and of each item inside one, which nothing
- * reads (AX-25), by why ({@link NOT_READ}). Any other item is a folder, named by its first label that says something. One no label of which says anything — some tools
- * write their folders so, every label empty — is a folder with no name, which holds what it holds, its part of the
- * path its place among the folders with no name beside it ({@link untitledSegment}, AX-37). A folder keeps the
- * identifier of its item (AX-29); that of an item naming something has no place, and `unread` is told of it.
+ * top — and holds nothing itself: what it lists, as some tools list an element's parts under it, is read as listed
+ * beside it, to any depth — an item naming something in that folder too, a folder a folder of it. `unread` is told
+ * of each item at the top that names something and of each item listed under one (AX-25), by why ({@link NOT_READ}).
+ * Any other item is a folder, named by its first label that says something. One no label of which says anything —
+ * some tools write their folders so, every label empty — is a folder with no name, which holds what it holds, its
+ * part of the path its place among the folders with no name beside it ({@link untitledSegment}, AX-37). A folder
+ * keeps the identifier of its item (AX-29); that of an item naming something has no place, and `unread` is told of
+ * it.
  */
 function readFolders(root: Element, unread?: (why: string) => void): ExchangeFolder[] {
   const top: ExchangeFolder[] = [];
   const named = (item: Element) => (item.getAttribute('identifierRef') ?? item.getAttribute('identifierref'))?.trim();
-  /** What an item naming something holds, which nothing reads: each item in it, to any depth, by what it is. */
-  const passBy = (entry: Element): void => {
-    for (const inner of getChildElements(entry, 'item')) {
-      unread?.(named(inner) ? NOT_READ.entryUnderEntry : NOT_READ.folderUnderEntry);
-      passBy(inner);
-    }
-  };
-  const read = (parent: Element, path: string[], folder?: ExchangeFolder): void => {
-    let untitled = 0;
+  /**
+   * The items of `parent`, read into `folder` — none, at the top. `under` an item that names something, they are
+   * read as beside it: into the folder it is in, the folders with no name counted with that folder's (`places`).
+   */
+  const read = (parent: Element, path: string[], folder: ExchangeFolder | undefined, places: { untitled: number }, under = false): void => {
     for (const item of getChildElements(parent, 'item')) {
       const ref = named(item);
       const identifier = item.getAttribute('identifier')?.trim();
       if (ref) {
-        if (folder) folder.members.push(ref);
-        else unread?.(NOT_READ.entryOutsideFolders);
+        // In no folder at the top, and so is what an item there lists.
+        if (!folder) unread?.(NOT_READ.entryOutsideFolders);
+        else {
+          folder.members.push(ref);
+          if (under) unread?.(NOT_READ.entryUnderEntry);
+        }
         if (identifier) unread?.(NOT_READ.entryIdentifier);
-        passBy(item);
+        read(item, path, folder, places, true);
         continue;
       }
+      if (under) unread?.(NOT_READ.folderUnderEntry);
       // A label that says nothing names nothing: the first that says something names the folder. One that has none
       // is a folder with no name (AX-37).
       const labels = langTexts(item, 'label');
       const name = labels[0]?.value ?? '';
-      const segment = name ? folderSlug(name) : untitledSegment((untitled += 1));
+      const segment = name ? folderSlug(name) : untitledSegment((places.untitled += 1));
       const inner: ExchangeFolder = {
         id: [...path, segment].join('--'),
         name,
@@ -764,12 +768,12 @@ function readFolders(root: Element, unread?: (why: string) => void): ExchangeFol
         members: [],
         ...(identifier ? { identifier } : {}),
       };
-      read(item, [...path, segment], inner);
+      read(item, [...path, segment], inner, { untitled: 0 });
       (folder ? folder.folders : top).push(inner);
     }
   };
   for (const organizations of [...root.children].filter((child) => child.localName === 'organizations' || child.localName === 'organization')) {
-    read(organizations, []);
+    read(organizations, [], undefined, { untitled: 0 });
   }
   return top;
 }
@@ -904,8 +908,10 @@ export const DUBLIN_CORE_SCHEMA = { name: 'Dublin Core', version: '1.1', locatio
  * its text, trimmed, and its language — one that says nothing is none, as a name is. With them what nothing reads, by
  * why ({@link NOT_READ}) as {@link unreadOf} counts: a `<schemaInfo>`, which an export does not wrap them in; a
  * `<schema>` or a `<schemaversion>` an export would not write the same ({@link DUBLIN_CORE_SCHEMA}); an element said
- * twice; and an element of another vocabulary, by its name (`<reviewed> in <metadata>`). Metadata with no Dublin Core
- * element is not read at all, and is counted once.
+ * twice; and an element of another vocabulary, by its name (`<reviewed> in <metadata>`). Metadata that holds elements
+ * and none of Dublin Core's that says something is not read at all, and is counted once. Metadata that holds no
+ * element — one that names its schema and nothing else, as many tools write it — says nothing of the model: nothing
+ * of it is kept, and nothing is counted.
  */
 function metadataOf(metadata: Element | undefined): { kept: ExchangeMetadata[]; unread: string[] } {
   const kept: ExchangeMetadata[] = [];
@@ -924,20 +930,30 @@ function metadataOf(metadata: Element | undefined): { kept: ExchangeMetadata[]; 
     return true;
   };
   let own = 0;
+  // The elements that are not Dublin Core's, beside what names a schema: what the metadata says that is not kept.
+  let others = 0;
+  const namesSchema = (name: string) => name === 'schema' || name === 'schemaversion';
   for (let child = metadata.firstElementChild; child; child = child.nextElementSibling) {
     const name = child.localName;
     if (name === 'schemaInfo') {
       unread.push(NOT_READ.metadataGroupedBySchema);
-      for (let inner = child.firstElementChild; inner; inner = inner.nextElementSibling) dublinCore(inner);
-    } else if (name === 'schema' || name === 'schemaversion') {
+      for (let inner = child.firstElementChild; inner; inner = inner.nextElementSibling) {
+        if (!dublinCore(inner) && !namesSchema(inner.localName)) others += 1;
+      }
+    } else if (namesSchema(name)) {
       continue;
     } else {
       const before = kept.length;
-      if (!dublinCore(child)) unread.push(unreadIn(name, 'metadata'));
+      if (!dublinCore(child)) {
+        unread.push(unreadIn(name, 'metadata'));
+        others += 1;
+      }
       own += kept.length - before;
     }
   }
-  if (kept.length === 0) return { kept, unread: [NOT_READ.metadataWithoutDublinCore] };
+  // Nothing of Dublin Core's that says something: with an element of another vocabulary, counted once for all it
+  // holds; with none, nothing is said of it, for it says nothing.
+  if (kept.length === 0) return { kept, unread: others > 0 ? [NOT_READ.metadataWithoutDublinCore] : [] };
   // The schema its own elements are of, named as an export names it, or not kept.
   const names: Array<[string, string]> = [['schema', DUBLIN_CORE_SCHEMA.name], ['schemaversion', DUBLIN_CORE_SCHEMA.version]];
   for (const [name, written] of names) {
@@ -1639,8 +1655,6 @@ function saidOf(counted: ImportNotKept): { notKept: string[]; exportedDifferentl
   say(take(NOT_READ.viewReferenceOffNote), (n) => `${count(n, 'reference')} to a view on a shape that is no note (only a note opens a view)`);
 
   // The folders.
-  say(take(NOT_READ.entryUnderEntry), (n) => `the place of ${concepts(n)} listed under another, not in a folder (${one(n, 'it is', 'they are')} imported, but only a folder holds anything)`);
-  say(take(NOT_READ.folderUnderEntry), (n) => `${count(n, 'folder')} listed under an element, a relationship or a view (not imported: only a folder holds a folder)`);
   say(take(NOT_READ.entryOfNotImported), (n) => `${count(n, 'folder entry', 'folder entries')} for what was not imported`);
   say(take(NOT_READ.entryIdentifier), (n) => `the ${one(n, 'identifier', 'identifiers')} of ${count(n, 'folder entry', 'folder entries')} (only a folder keeps one)`);
   say(take(unreadIn('documentation', 'item')), (n) => `the documentation of ${count(n, 'folder')} (no place for it)`);
@@ -1710,6 +1724,9 @@ function saidOf(counted: ImportNotKept): { notKept: string[]; exportedDifferentl
   // The folders: what they hold is kept, each thing once and where the file has it.
   kept(take(NOT_READ.folderNamedAsAnother), (n) => `${count(n, 'folder')} named as another beside ${one(n, 'it', 'them')} (kept as one with the first of ${one(n, 'its', 'their')} name)`);
   kept(take(NOT_READ.entryOutsideFolders), (n) => `${concepts(n)} listed outside any folder (${one(n, 'it is', 'they are')} in no folder, and an export lists only what a folder holds)`);
+  // What an item that names something lists is beside it: only a folder holds anything.
+  kept(take(NOT_READ.entryUnderEntry), (n) => `${concepts(n)} listed under another (${one(n, 'it is', 'they are')} in the folder that one is in, where an export lists ${one(n, 'it', 'them')})`);
+  kept(take(NOT_READ.folderUnderEntry), (n) => `${count(n, 'folder')} listed under an element, a relationship or a view (kept beside that one, where an export writes ${one(n, 'it', 'them')})`);
   kept(take(NOT_READ.entryListedTwice), (n) => `${concepts(n)} listed twice in a folder (listed once)`);
 
   // What is said twice, kept once.

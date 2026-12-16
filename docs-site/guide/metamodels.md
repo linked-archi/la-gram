@@ -375,6 +375,8 @@ element or a relationship is of beside its type; properties for either, with a S
 values; a description of how a kind is drawn. la-gram reads them as it reads a loaded metamodel's. An
 ArchiMate exchange file's profiles are [imported](files.md#import-archimate-exchange) as such types, and
 [exported](files.md#export-archimate-exchange) as profiles again.
+[*Model settings*](models-and-views.md#model-settings-definitions) lists the profiles, the property
+definitions and the lists of values a model keeps.
 
 | The model declares | la-gram |
 |---|---|
@@ -388,7 +390,9 @@ A class an element or a relationship is of beside its type is no palette entry, 
 its type: the concept is drawn as its type, listed under it in the [model tree](model-tree.md) and in a
 [catalog or a matrix](catalog-and-matrix.md), and named by it in [*Properties*](properties.md), in
 [*History*](history.md#compare) and by [`la-gram-git`](../reference/la-gram-git.md).
-[Changing its type](properties.md#change-type) replaces the type and keeps the class.
+[Changing its type](properties.md#change-type) replaces the type and keeps the class. In the
+[information tab](properties.md#information-tab), a class the model declares under no type of a loaded
+metamodel has a row of its own under *Type*, named *Profile*.
 
 What the model says of a shape a loaded metamodel publishes is not read: a model adds rules of its own,
 and cannot switch off or weaken a metamodel's.

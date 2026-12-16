@@ -57,6 +57,9 @@ import {
 } from '@linked.archi/kernel/model-manager/style-sets.js';
 import { stylesBasedOn } from '@linked.archi/kernel/model-manager/style-values.js';
 import './panels/style-sets-editor.js';
+import './panels/own-definitions-list.js';
+import { definitionsCount, definitionsText } from './panels/own-definitions-list.js';
+import { ownDefinitions } from './own-definitions.js';
 import { appearanceOfFigure, type AppearanceSelection } from './appearance-selection.js';
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
@@ -4497,13 +4500,42 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
   };
 
-  /** Name, namespace and prefix of the model, in one dialog; after them, what the modules show of it (Git). */
+  /**
+   * Name, namespace and prefix of the model, in one dialog; after them, what the modules show of it (Git), then what
+   * the model defines for itself (Req 2.29).
+   */
   const editModelSettings = async (): Promise<void> => {
     const current = session.namespace();
     if (!current) return;
     const modelIri = session.modelIri;
     // Shown, never applied: whatever a module gives is read-only.
     const shown = modelIri ? [...modelSettingsInfo].flatMap((fields) => fields(modelIri)) : [];
+    // Its profiles, property definitions and lists of values, to read (Req 2.29): a part of the dialog only where the
+    // model has some — la-gram makes none, so an empty one would offer nothing.
+    const definitions = ownDefinitions(store);
+    const defined = definitionsCount(definitions);
+    const ownDefinitionFields: FormField[] = defined
+      ? [
+          {
+            name: 'definitions',
+            label: 'Definitions',
+            type: 'section',
+            hint: `What this model defines for itself and keeps in its file: ${defined}. Listed to read: nothing here changes them.`,
+          },
+          {
+            name: 'definitions.list',
+            label: 'The model’s own definitions',
+            type: 'custom',
+            // As text, for a dialog that shows no control of its own (a scripted one).
+            value: definitionsText(definitions),
+            element: () => {
+              const list = document.createElement('own-definitions-list');
+              list.definitions = definitions;
+              return list;
+            },
+          },
+        ]
+      : [];
     const values = await dialogs.form(
       'Model settings',
       [
@@ -4523,6 +4555,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           hint: 'Otherwise only IRIs minted from now on use it.',
         },
         ...shown.map((field) => (field.type === 'section' || field.type === 'group' ? field : { ...field, readOnly: true })),
+        ...ownDefinitionFields,
       ],
       {
         confirmLabel: 'Apply',

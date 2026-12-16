@@ -217,12 +217,13 @@ These are not available in la-gram today. Some are planned; none is promised for
   defines says beyond its names, documentation, purpose and allowed types, or metadata other than Dublin Core's,
   among others. The import says what it did not keep ([What is not kept](guide/files.md#not-kept)).
 - **Making a type of a model's own.** la-gram reads the types a model's file declares for itself
-  ([Types a model keeps itself](guide/metamodels.md#model-own-types)); no command makes one, or gives a
-  concept one of them beside its type.
-- **A list of a model's own types.** A model's profiles, property definitions and lists of values show where
-  they are used, and no panel lists them; a property definition that no profile has and no concept uses shows
-  nowhere. The SPARQL tab lists them
-  ([Where a file's definitions show](guide/files.md#where-definitions-show)).
+  ([Types a model keeps itself](guide/metamodels.md#model-own-types)) and lists them in
+  [*Model settings*](guide/models-and-views.md#model-settings-definitions); no command makes one, changes
+  one, or gives a concept one of them beside its type.
+- **A new value of a file's property definition that belongs to no profile.** *+ Add property* offers such
+  a definition's name only once a concept has a custom property of that name, and a custom property added
+  under the name is not a value of the file's definition: an export writes it under a second definition of
+  the same name ([Where a file's definitions show](guide/files.md#where-definitions-show)).
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.

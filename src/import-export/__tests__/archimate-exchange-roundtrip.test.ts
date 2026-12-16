@@ -521,7 +521,7 @@ describe('a model exported and imported', () => {
     // Elements, relationships, views and top folders written: of the folders model, all but the element of a type the
     // format does not have, and its folder with no name with no label (AX-37).
     ['converters/archimate-payment-platform.trig', 'payment-platform', [11, 10, 0, 3]],
-    ['converters/archimate-folders.trig', 'folders', [8, 4, 2, 8]],
+    ['converters/archimate-folders.trig', 'folders', [12, 4, 2, 8]],
     ['converters/archimate-line-ends.trig', 'line-ends', [9, 7, 1, 0]],
     ['converters/archimate-texts.trig', 'texts', [3, 2, 1, 2]],
     ['converters/archimate-2-1-views.trig', 'views-2-1', [5, 4, 2, 2]],

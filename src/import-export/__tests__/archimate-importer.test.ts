@@ -361,7 +361,9 @@ describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
         ],
       ],
       ['application', 'Application', ['id-app', 'id-x', 'id-data'], []],
-      ['technology-physical', 'Technology & Physical', ['id-node'], []],
+      // What the item that names the node lists is beside it: the device and, under that, the system software in
+      // the node's folder, the folder a folder of it. What the member at the top lists is in no folder, as it is.
+      ['technology-physical', 'Technology & Physical', ['id-node', 'id-device', 'id-software'], [['technology-physical--under-an-item', 'Under an item', ['id-artifact'], []]]],
       ['motivation', 'Motivation', ['id-goal'], []],
       // Two folders of one name side by side: two here, one id.
       ['other', 'Other', [], [['other--misc', 'Misc', ['id-data'], []], ['other--misc', 'Misc', ['id-goal'], []]]],
@@ -373,22 +375,70 @@ describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
     ]);
   });
 
-  it('reads ArchiMate 2.1’s `organization` and `identifierref`, and ignores what is inside an item that names something', () => {
+  it('reads ArchiMate 2.1’s `organization` and `identifierref`, and what is inside an item that names something as beside it', () => {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <model xmlns="http://www.opengroup.org/xsd/archimate" identifier="m">
   <elements><element identifier="e1" xsi:type="BusinessActor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><label>A</label></element></elements>
   <organization>
     <item>
       <label xml:lang="en">Business</label>
-      <item identifierref=" e1 "><item><label>Not a folder</label></item></item>
+      <item identifierref=" e1 "><item identifierref="e2"><item identifierref="e3"/></item><item><label>Under an item</label><item identifierref="e4"/></item></item>
     </item>
     <item><item><label>Inside an item with no label</label><item identifierref="e1"/></item></item>
   </organization>
 </model>`;
     expect(outline(parseArchiMateExchange(xml).folders)).toEqual([
-      ['business', 'Business', ['e1'], []],
+      ['business', 'Business', ['e1', 'e2', 'e3'], [['business--under-an-item', 'Under an item', ['e4'], []]]],
       ['untitled', '', [], [['untitled--inside-an-item-with-no-label', 'Inside an item with no label', ['e1'], []]]],
     ]);
+  });
+
+  it('reads what an item that names something lists as listed beside it, to any depth: in the folder that item is in, or in none at the top (AX-9)', () => {
+    const told: string[] = [];
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" identifier="m">
+  <organizations>
+    <item>
+      <label xml:lang="en">Workshop</label>
+      <item identifierRef="bench">
+        <item identifierRef="vice"><item identifierRef="jaw"><item identifierRef="screw"/></item></item>
+        <item><item identifierRef="oil"/></item>
+        <item><label xml:lang="en">Spares</label><item identifierRef="chain"><item identifierRef="link"/></item></item>
+      </item>
+      <item><item identifierRef="rag"/></item>
+    </item>
+    <item identifierRef="yard">
+      <item identifierRef="gate"><item identifierRef="lock"/></item>
+      <item><label xml:lang="en">Outside</label><item identifierRef="rack"/></item>
+      <item><item identifierRef="bin"/></item>
+    </item>
+    <item><item identifierRef="shed"/></item>
+  </organizations>
+</model>`;
+    const model = parseArchiMateExchange(xml);
+    expect(outline(model.folders)).toEqual([
+      [
+        'workshop',
+        'Workshop',
+        // After the item that lists them, in the file's order, however deep.
+        ['bench', 'vice', 'jaw', 'screw'],
+        [
+          // The folders with no name under the item counted with the folder's own: the one beside it is the second.
+          ['workshop--untitled', '', ['oil'], []],
+          // A folder under the item reads what it holds as any folder does: an item under one of its own beside that.
+          ['workshop--spares', 'Spares', ['chain', 'link'], []],
+          ['workshop--untitled-2', '', ['rag'], []],
+        ],
+      ],
+      // Under an item at the top, which is in no folder: its folders at the top, counted with those there.
+      ['outside', 'Outside', ['rack'], []],
+      ['untitled', '', ['bin'], []],
+      ['untitled-2', '', ['shed'], []],
+    ]);
+    // Each is counted for where the file has it (AX-25): at the top or under an item there, in no folder; under
+    // an item in a folder; a folder under an item.
+    for (const [why, n] of Object.entries(model.notRead?.unread ?? {})) told.push(`${why} ${n}`);
+    expect(told.sort()).toEqual(['entry-outside-folders 3', 'entry-under-entry 4', 'folder-under-entry 4']);
   });
 
   it('keeps a folder no label of which says anything, with no name, its path its place among those beside it (AX-37)', () => {
@@ -462,7 +512,7 @@ describe('applyExchangeModel and the file’s folders (AX-10)', () => {
   it('writes each folder with its name in its label’s language and its path as plain text, in the folder it is in or the model', () => {
     const { store, report } = importFolders();
     try {
-      expect(report.folderCount).toBe(16);
+      expect(report.folderCount).toBe(17);
       const folder = nn(`${FOLDERS_NS}folder/business--processes--checkout-2026`);
       const said = Object.fromEntries(
         store.getQuads(folder, null, null).filter((q) => q.predicate.value !== SCHEMA + 'itemListElement').map((q) => [q.predicate.value, q.object]),
@@ -517,6 +567,39 @@ describe('applyExchangeModel and the file’s folders (AX-10)', () => {
       expect(folderOf(store, 'view/id-v2')).toEqual(['folder/views--detail-views']);
       // The member at the top of the file's folders is in the folder that names it, not at the top.
       expect(folderOf(store, 'element/id-node')).toEqual(['folder/technology-physical']);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('puts what an item that names something lists beside it: in the folder that item is in, a folder a folder of it, and in none under the member at the top', () => {
+    const { store, report } = importFolders();
+    try {
+      // The item that names the node in *Technology & Physical* lists a device, which lists system software, and a folder.
+      expect(entriesOf(store, 'folder/technology-physical')).toEqual([
+        '1 folder/technology-physical--under-an-item',
+        '2 element/id-node',
+        '3 element/id-device',
+        '4 element/id-software',
+      ]);
+      expect(folderOf(store, 'element/id-device')).toEqual(['folder/technology-physical']);
+      expect(folderOf(store, 'element/id-software')).toEqual(['folder/technology-physical']);
+      expect(folderOf(store, 'folder/technology-physical--under-an-item')).toEqual(['folder/technology-physical']);
+      expect(entriesOf(store, 'folder/technology-physical--under-an-item')).toEqual(['1 element/id-artifact']);
+      expect(folderOf(store, 'element/id-artifact')).toEqual(['folder/technology-physical--under-an-item']);
+      // Under the member at the top, which is in no folder there: imported, and in none.
+      expect(store.getQuads(nn(`${FOLDERS_NS}element/id-facility`), nn(NAMESPACES.rdf + 'type'), null)).not.toEqual([]);
+      expect(folderOf(store, 'element/id-facility')).toEqual([]);
+      // Nothing of it is under *Not kept*: each is kept, and said for what an export writes another way (AX-25).
+      expect(report.notKept.unread).toEqual({ 'entry-outside-folders': 2, 'entry-under-entry': 2, 'folder-under-entry': 1, 'entry-listed-twice': 1, 'entry-of-not-imported': 1, 'folder-named-as-another': 1 });
+      expect(exportedDifferentlyMessage(report.notKept)).toBe(
+        'Kept, but exported differently:\n' +
+          '• 1 folder named as another beside it (kept as one with the first of its name)\n' +
+          '• 2 elements, relationships or views listed outside any folder (they are in no folder, and an export lists only what a folder holds)\n' +
+          '• 2 elements, relationships or views listed under another (they are in the folder that one is in, where an export lists them)\n' +
+          '• 1 folder listed under an element, a relationship or a view (kept beside that one, where an export writes it)\n' +
+          '• 1 element, relationship or view listed twice in a folder (listed once)',
+      );
     } finally {
       store.dispose();
     }
@@ -612,9 +695,9 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
         .sort();
     };
     const converted = foldersIn(new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-folders.trig')) as unknown as Quad[]);
-    // 15 folders of 4 statements, one of them with a second name, and one with no name of 3; 27 entries of 4; and 15
+    // 16 folders of 4 statements, one of them with a second name, and one with no name of 3; 31 entries of 4; and 18
     // concepts and views in a folder.
-    expect(converted).toHaveLength(187);
+    expect(converted).toHaveLength(210);
     // What la-gram leaves out: the element of a type the ontology lacks, which it does not import, and its entry.
     const proprietary = `${FOLDERS_NS}element/id-x`;
     const left = [`<${proprietary}>`, `<${folderEntryIri(`${FOLDERS_NS}folder/application`, proprietary)}>`];
@@ -2036,7 +2119,7 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
   });
 
   it('counts what nothing reads, by why, else by name and where it is, and says each; and the labels of an element’s placement and of a relationship’s line', () => {
-    const report = imported(`<metadata><schema>Dublin Core</schema><schemaversion>1.1</schemaversion></metadata>
+    const report = imported(`<metadata xmlns:x="https://example.org/x#"><schema>Dublin Core</schema><schemaversion>1.1</schemaversion><x:reviewed>2026-03-01</x:reviewed></metadata>
       <elements>
         <element identifier="a" xsi:type="BusinessActor"><name>A</name></element>
         <element identifier="b" xsi:type="BusinessRole"><name>B</name></element>
@@ -2262,10 +2345,32 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
     expect(dublinCore(`${ns}model`).title).toEqual(['The shop']);
     expect(wrapped.notKept.unread).toEqual({ 'metadata-grouped-by-schema': 2 });
 
-    // None of Dublin Core's: not read at all, the metadata counted once.
-    const other = imported('<metadata><schema>Another</schema><schemaversion>1.0</schemaversion></metadata>');
+    // Elements, and none of Dublin Core's: not read at all, the metadata counted once for all it holds.
+    const other = imported(
+      '<metadata xmlns:x="https://example.org/x#"><schema>Another</schema><schemaversion>1.0</schemaversion><x:reviewed>2026-03-01</x:reviewed><x:state>draft</x:state></metadata>',
+    );
     expect(dublinCore(`${ns}model`)).toEqual({ title: [], creator: [], subject: [], rights: [] });
     expect(other.notKept.unread).toEqual({ 'metadata-without-dublin-core': 1 });
+    expect(notKeptMessage(other.notKept)).toBe('Not kept: the model’s metadata, which holds none of Dublin Core’s elements (only those are kept).');
+  });
+
+  it('says nothing of metadata that holds no element: one that names its schema and nothing else says nothing of the model (AX-32)', () => {
+    const DC = NAMESPACES.dc;
+    // As many tools write it, under either name for the schema, straight or in a `<schemaInfo>`; with a Dublin Core
+    // element that says nothing, which is none; and with nothing in it at all.
+    for (const metadata of [
+      '<metadata><schema>Dublin Core</schema><schemaversion>1.1</schemaversion></metadata>',
+      '<metadata><schema>Another</schema><schemaversion>1.0</schemaversion></metadata>',
+      '<metadata><schemaInfo><schema>Dublin Core</schema><schemaversion>1.1</schemaversion></schemaInfo></metadata>',
+      `<metadata xmlns:dc="${DC}"><schema>Dublin Core</schema><schemaversion>1.1</schemaversion><dc:subject/><dc:title> </dc:title></metadata>`,
+      '<metadata/>',
+    ]) {
+      const report = imported(metadata);
+      expect(store.getQuads(nn(`${ns}model`), null, null).filter((q) => q.predicate.value.startsWith(DC))).toEqual([]);
+      expect(report.notKept, metadata).toEqual(ALL_KEPT);
+      expect(notKeptMessage(report.notKept), metadata).toBeUndefined();
+      expect(exportedDifferentlyMessage(report.notKept), metadata).toBeUndefined();
+    }
   });
 
   it('counts what the model does not come to hold for want of a type, an end, a view or a name, and a folder’s item it has no place for', () => {
@@ -2324,8 +2429,8 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         'entry-outside-folders': 1,
         'entry-listed-twice': 1,
         'entry-of-not-imported': 1,
-        // What an item naming something holds, which nothing reads: the one it names, a folder, and the one in that.
-        'entry-under-entry': 2,
+        // What an item naming something lists, read as beside it: the one it names, and a folder, which holds its own.
+        'entry-under-entry': 1,
         'folder-under-entry': 1,
       },
     });
@@ -2339,29 +2444,35 @@ describe('applyExchangeModel: what a file holds is kept, or counted and said (AX
         '• 2 lines in a view of or to what was not imported\n' +
         '• 1 reference to a view the file does not have\n' +
         '• 1 reference to a view on a shape that is no note (only a note opens a view)\n' +
-        '• the place of 2 elements, relationships or views listed under another, not in a folder (they are imported, but only a folder holds anything)\n' +
-        '• 1 folder listed under an element, a relationship or a view (not imported: only a folder holds a folder)\n' +
         '• 1 folder entry for what was not imported\n' +
         '• 1 viewpoint name that is neither the metamodel’s nor in the format’s list (its view has no viewpoint)',
     );
-    // What the folders hold is kept — each thing once, the one outside any folder in none — and said apart, not under
-    // *Not kept*: an export lists it another way than the file does.
+    // What the folders hold is kept — each thing once, the one outside any folder in none, what an item that names
+    // something lists beside it — and said apart, not under *Not kept*: an export lists it another way than the file does.
     expect(exportedDifferentlyMessage(report.notKept)).toBe(
       'Kept, but exported differently:\n' +
         '• 1 folder named as another beside it (kept as one with the first of its name)\n' +
         '• 1 element, relationship or view listed outside any folder (it is in no folder, and an export lists only what a folder holds)\n' +
+        '• 1 element, relationship or view listed under another (it is in the folder that one is in, where an export lists it)\n' +
+        '• 1 folder listed under an element, a relationship or a view (kept beside that one, where an export writes it)\n' +
         '• 1 element, relationship or view listed twice in a folder (listed once)',
     );
     expect(exportedDifferentlyMessage({ ...ALL_KEPT, unread: { 'entry-outside-folders': 7 } })).toBe(
       'Kept, but exported differently: 7 elements, relationships or views listed outside any folder (they are in no folder, and an export lists only what a folder holds).',
     );
     expect(notKeptMessage({ ...ALL_KEPT, unread: { 'entry-outside-folders': 7 } })).toBeUndefined();
-    expect(notKeptMessage({ ...ALL_KEPT, unread: { 'entry-under-entry': 1 } })).toBe(
-      'Not kept: the place of 1 element, relationship or view listed under another, not in a folder (it is imported, but only a folder holds anything).',
+    expect(notKeptMessage({ ...ALL_KEPT, unread: { 'entry-under-entry': 4, 'folder-under-entry': 2 } })).toBeUndefined();
+    expect(exportedDifferentlyMessage({ ...ALL_KEPT, unread: { 'entry-under-entry': 4, 'folder-under-entry': 2 } })).toBe(
+      'Kept, but exported differently:\n' +
+        '• 4 elements, relationships or views listed under another (they are in the folder that one is in, where an export lists them)\n' +
+        '• 2 folders listed under an element, a relationship or a view (kept beside that one, where an export writes them)',
     );
-    // The one a nested item names again is in its folder all the same, and the folder inside is none.
-    expect(said(`${ns}element/b`, NAMESPACES.dcterms + 'isPartOf')).toEqual([`${ns}folder/people`]);
-    expect(report.folderCount).toBe(1);
+    // The one listed under an item is in that item's folder, and the folder under it is a folder of that folder,
+    // holding what it lists: the last folder that names a thing is the one it is in.
+    expect(said(`${ns}element/a`, NAMESPACES.dcterms + 'isPartOf')).toEqual([`${ns}folder/people`]);
+    expect(said(`${ns}folder/people--inside`, NAMESPACES.dcterms + 'isPartOf')).toEqual([`${ns}folder/people`]);
+    expect(said(`${ns}element/b`, NAMESPACES.dcterms + 'isPartOf')).toEqual([`${ns}folder/people--inside`]);
+    expect(report.folderCount).toBe(2);
   });
 
   it('counts a viewpoint an export names another way and a line’s end the file gives off what the line joins, and leaves a view of no name without one (AX-31)', () => {

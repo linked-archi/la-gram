@@ -91,10 +91,30 @@ schema:item <https://example.org/la/model/folders/element/id-data> .
 schema:name "Technology & Physical"@en;
 skos:notation "technology-physical";
 dcterms:isPartOf <https://example.org/la/model/folders/model>;
-schema:itemListElement <https://example.org/la/model/folders/folder/technology-physical/item/da2d947364e144252bf9> .
-<https://example.org/la/model/folders/folder/technology-physical/item/da2d947364e144252bf9> a schema:ListItem;
+schema:itemListElement <https://example.org/la/model/folders/folder/technology-physical/item/a9ca9bf8e8b6160f1eb4> .
+<https://example.org/la/model/folders/folder/technology-physical/item/a9ca9bf8e8b6160f1eb4> a schema:ListItem;
 schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/folder/technology-physical--under-an-item> .
+<https://example.org/la/model/folders/folder/technology-physical> schema:itemListElement <https://example.org/la/model/folders/folder/technology-physical/item/da2d947364e144252bf9> .
+<https://example.org/la/model/folders/folder/technology-physical/item/da2d947364e144252bf9> a schema:ListItem;
+schema:position "2"^^xsd:int;
 schema:item <https://example.org/la/model/folders/element/id-node> .
+<https://example.org/la/model/folders/folder/technology-physical> schema:itemListElement <https://example.org/la/model/folders/folder/technology-physical/item/d7d7178a732d52bedc90> .
+<https://example.org/la/model/folders/folder/technology-physical/item/d7d7178a732d52bedc90> a schema:ListItem;
+schema:position "3"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-device> .
+<https://example.org/la/model/folders/folder/technology-physical> schema:itemListElement <https://example.org/la/model/folders/folder/technology-physical/item/12c08c570f44e9caaa05> .
+<https://example.org/la/model/folders/folder/technology-physical/item/12c08c570f44e9caaa05> a schema:ListItem;
+schema:position "4"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-software> .
+<https://example.org/la/model/folders/folder/technology-physical--under-an-item> a arch:Folder;
+schema:name "Under an item"@en;
+skos:notation "technology-physical--under-an-item";
+dcterms:isPartOf <https://example.org/la/model/folders/folder/technology-physical>;
+schema:itemListElement <https://example.org/la/model/folders/folder/technology-physical--under-an-item/item/1dc758d12612d395874b> .
+<https://example.org/la/model/folders/folder/technology-physical--under-an-item/item/1dc758d12612d395874b> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folders/element/id-artifact> .
 <https://example.org/la/model/folders/folder/motivation> a arch:Folder;
 schema:name "Motivation"@en;
 skos:notation "motivation";
@@ -199,6 +219,9 @@ schema:item <https://example.org/la/model/folders/element/id-role> .
 <https://example.org/la/model/folders/element/id-data> dcterms:isPartOf <https://example.org/la/model/folders/folder/other--misc> .
 <https://example.org/la/model/folders/element/id-node> dcterms:isPartOf <https://example.org/la/model/folders/folder/technology-physical> .
 <https://example.org/la/model/folders/element/id-goal> dcterms:isPartOf <https://example.org/la/model/folders/folder/other--misc> .
+<https://example.org/la/model/folders/element/id-device> dcterms:isPartOf <https://example.org/la/model/folders/folder/technology-physical> .
+<https://example.org/la/model/folders/element/id-software> dcterms:isPartOf <https://example.org/la/model/folders/folder/technology-physical> .
+<https://example.org/la/model/folders/element/id-artifact> dcterms:isPartOf <https://example.org/la/model/folders/folder/technology-physical--under-an-item> .
 <https://example.org/la/model/folders/relationship/id-r1> dcterms:isPartOf <https://example.org/la/model/folders/folder/relations> .
 <https://example.org/la/model/folders/relationship/id-r2> dcterms:isPartOf <https://example.org/la/model/folders/folder/relations> .
 <https://example.org/la/model/folders/relationship/id-r3> dcterms:isPartOf <https://example.org/la/model/folders/folder/relations> .
@@ -210,30 +233,30 @@ schema:item <https://example.org/la/model/folders/element/id-role> .
 <https://example.org/la/model/folders/graph/provenance> {<https://example.org/la/model/folders/model> dcterms:replaces <https://example.org/la/model/folders> .
 <https://example.org/la/model/folders> owl:sameAs <https://example.org/la/model/folders/model>;
 dcterms:isReplacedBy <https://example.org/la/model/folders/model> .
-<https://example.org/la/provenance/run/eb3251a0> a prov:Activity;
-prov:startedAtTime "2026-12-15T19:48:51.226398+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime;
+<https://example.org/la/provenance/run/fd353e3a> a prov:Activity;
+prov:startedAtTime "2026-12-16T02:28:43.133761+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime;
 prov:wasAssociatedWith <https://example.org/la/provenance/agent/234f0436> .
-<https://example.org/la/model/folders/model> prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime .
+<https://example.org/la/model/folders/model> prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime .
 <https://example.org/la/provenance/agent/234f0436> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
 schema:softwareVersion "1.5.0-SNAPSHOT" .
 <https://example.org/la/provenance/source/archimate-folders-xml> a prov:Entity;
 schema:name "archimate-folders.xml" .
-<https://example.org/la/provenance/run/eb3251a0> prov:used <https://example.org/la/provenance/source/archimate-folders-xml> .
-<https://example.org/la/model/folders/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
+<https://example.org/la/provenance/run/fd353e3a> prov:used <https://example.org/la/provenance/source/archimate-folders-xml> .
+<https://example.org/la/model/folders/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
-prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
+prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
-prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
+prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/eb3251a0>;
-prov:generatedAtTime "2026-12-15T19:48:51.24921+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
+prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/folders/graph/semantic> {<https://example.org/la/model/folders/element/id-actor> a arch:Element,arch:ModelConcept;
@@ -289,6 +312,30 @@ arch:inModel <https://example.org/la/model/folders/model>;
 a am:Goal;
 dcterms:identifier "id-goal";
 skos:prefLabel "Grow sales"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-device> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Device;
+dcterms:identifier "id-device";
+skos:prefLabel "Rack server"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-software> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:SystemSoftware;
+dcterms:identifier "id-software";
+skos:prefLabel "Hypervisor"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-artifact> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Artifact;
+dcterms:identifier "id-artifact";
+skos:prefLabel "Machine image"@en;
+dcterms:isPartOf <https://example.org/la/model/folders/model> .
+<https://example.org/la/model/folders/element/id-facility> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folders/model>;
+a am:Facility;
+dcterms:identifier "id-facility";
+skos:prefLabel "Data centre"@en;
 dcterms:isPartOf <https://example.org/la/model/folders/model> .
 <https://example.org/la/model/folders/relationship/id-r1> a arch:QualifiedRelationship,arch:ModelConcept;
 arch:inModel <https://example.org/la/model/folders/model>;

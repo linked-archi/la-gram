@@ -9,6 +9,7 @@ import type { ElementManager } from '@linked.archi/kernel/model-manager/interfac
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import {
   PropertyPanel,
+  PROFILE_FIELD,
   type PropertyEntry,
   type PropertyEditDetail,
   type ShaclPropertyShape,
@@ -2068,6 +2069,50 @@ describe('PropertyPanel', () => {
       // Its type, by the metamodel's shape as the metamodel has it.
       expect(entry(`${L}version`)).toMatchObject({ datatype: XSD_STRING, maxCount: 1 });
       expect([...ctx._shapes.keys()].sort()).toEqual([`${L}version`, `${M}budget`, `${M}phase`]);
+      store.dispose();
+    });
+  });
+
+  describe('a profile a concept has beside its type (Req 2.27)', () => {
+    it('is a row called Profile, after the type’s: a class the model declares for itself, under no class of a loaded document', async () => {
+      const L = 'https://example.org/lang#';
+      // A namespace that sorts before the language's: by IRI alone, the profile's row would come before the type's.
+      const M = 'https://example.org/a-model/';
+      const PREFIXES = `
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .`;
+      const LOADED = `${PREFIXES}
+        <${L}Component> a owl:Class .
+        <${L}Tagged> a owl:Class .`;
+      // The model's own classes: a profile, a class under it, and a kind of the language's component; and a class
+      // it uses and does not declare.
+      const MODEL = `${PREFIXES}
+        <${M}Roadmap> a owl:Class .
+        <${M}Costed> a owl:Class ; rdfs:subClassOf <${M}Roadmap> .
+        <${M}Microservice> a owl:Class ; rdfs:subClassOf <${L}Component> .
+        <${M}web> a <${L}Component>, <${M}Roadmap>, <${M}Costed>, <${L}Tagged>, <${M}Undeclared> .
+        <${M}api> a <${M}Microservice>, <${M}Roadmap> .
+        <${M}plan> a <${M}Roadmap> .`;
+      const store = await OxigraphRdfStore.create();
+      const loaded = new Parser().parse(LOADED) as unknown as Quad[];
+      const document = DataFactory.namedNode(`${L}onto`);
+      store.addQuads(loaded.map((q) => DataFactory.quad(q.subject as never, q.predicate as never, q.object as never, document)) as unknown as Quad[]);
+      store.addQuads(new Parser().parse(MODEL) as unknown as Quad[]);
+      const rows = (iri: string): string[] => {
+        const ctx: any = { selectedIri: iri, rdfStore: store, shapesGraph: loaded, _entries: [] };
+        loader(ctx)();
+        return ctx._entries
+          .filter((e: PropertyEntry) => e.predicate === RDF_TYPE)
+          .map((e: PropertyEntry) => `${e.label}: ${e.value.replace(M, 'm:').replace(L, 'l:')}${e.readonly ? '' : ', editable'}`);
+      };
+      // Its types first — the language's, and a class nothing declares, which may be anything —, then its profiles:
+      // the class the model declares, and the one under it.
+      expect(rows(`${M}web`)).toEqual(['Type: m:Undeclared', 'Type: l:Component', 'Type: l:Tagged', `${PROFILE_FIELD}: m:Costed`, `${PROFILE_FIELD}: m:Roadmap`]);
+      expect(PROFILE_FIELD).toBe('Profile');
+      // A class of the model's own under a type is a kind of that type: the concept's type.
+      expect(rows(`${M}api`)).toEqual(['Type: m:Microservice', 'Profile: m:Roadmap']);
+      // Of nothing else, the class is what the concept is: its type.
+      expect(rows(`${M}plan`)).toEqual(['Type: m:Roadmap']);
       store.dispose();
     });
   });

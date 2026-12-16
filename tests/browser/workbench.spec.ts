@@ -5690,8 +5690,55 @@ describe('the profiles of a file of the ArchiMate 4 draft (AX4-12)', () => {
     expect((await auditedOn.locator('.property-label').innerText()).trim().split('\n')[0]).toBe('Audited on');
     expect(await auditedOn.locator('input').first().inputValue()).toBe('2026-11-30');
     await session.screenshot('archimate4-profiles-imported');
+
+    // Model settings lists them, with the file's property definitions and its list of values, to read (Req 2.29): a
+    // profile for two types once, as the import counted it.
+    await page.evaluate(() => { void (window as any).__LA_GRAM_UI__.runCommand({ command: 'model-settings' }); });
+    const settings = page.locator('.la-dialog[aria-label="Model settings"]');
+    await settings.waitFor({ state: 'visible' });
+    // After the dialog's other parts: the Git module's is before it.
+    expect(await settings.locator('.la-form-section-title').allInnerTexts()).toEqual(['Git', 'Definitions']);
+    const section = settings.locator('.la-form-section', { has: page.locator('.la-form-section-title', { hasText: 'Definitions' }) });
+    expect((await section.locator('.la-dialog-hint').innerText()).trim()).toBe(
+      'What this model defines for itself and keeps in its file: 4 profiles, 6 property definitions and 1 list of values. Listed to read: nothing here changes them.',
+    );
+    const definitions = settings.locator('own-definitions-list');
+    const cells = async (kind: string) => {
+      const rows = definitions.locator(`table[data-kind="${kind}"] tbody tr`);
+      const all: string[][] = [];
+      for (let i = 0; i < (await rows.count()); i++) all.push((await rows.nth(i).locator('td').allInnerTexts()).map((cell) => cell.trim()));
+      return all;
+    };
+    expect((await definitions.locator('h3').allInnerTexts()).map((heading) => heading.trim().toLowerCase())).toEqual([
+      'profiles (4)',
+      'property definitions (6)',
+      'lists of values (1)',
+    ]);
+    expect(await cells('profiles')).toEqual([
+      ['Audited', 'for Access or Flow', '3'],
+      ['Leased', 'for Equipment or Facility', '2'],
+      ['Logged', 'a kind of Access or Read Access', '2'],
+      ['Online order', 'a kind of Process or Serving', '2'],
+    ]);
+    expect(await cells('properties')).toEqual([
+      ['Audited on', 'date', 'Audited', '1'],
+      ['Cost', 'whole number', 'no profile', '1'],
+      ['Lease end', 'date', 'Leased', '1'],
+      ['Monthly rent', 'number', 'Leased', '1'],
+      ['Owner', 'text', 'no profile', '1'],
+      ['Priority', 'one of Priority', 'Online order', '1'],
+    ]);
+    expect(await cells('lists')).toEqual([['Priority', 'High, Low']]);
+    // Within the dialog, whose width its tables keep to.
+    const [dialogBox, listBox] = [(await settings.boundingBox())!, (await definitions.boundingBox())!];
+    expect(listBox.x).toBeGreaterThanOrEqual(dialogBox.x);
+    expect(listBox.x + listBox.width).toBeLessThanOrEqual(dialogBox.x + dialogBox.width);
+    await session.screenshot('model-settings-definitions');
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+
     expect(session.diagnostics.pageErrors).toEqual([]);
-    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too: ok');
+    findings.push('ArchiMate 4 draft profiles: imported, listed, drawn above the name, offered in Properties, a relationship’s too; listed in Model settings: ok');
   }, 120_000);
 
   it('a type a model’s file declares for itself is among the types while that model is open, and gone with it', async () => {
@@ -5927,6 +5974,15 @@ describe('a concept typed with classes beside its type (Req 2.28)', () => {
       await until(async () => (await chip.getAttribute('title').catch(() => null)) === AM4 + type, `${type} in the heading`);
       expect((await chip.innerText()).trim()).toBe(type);
     }
+
+    // Its classes beside its type are its profiles: a row each, named so, after the type's (Req 2.27).
+    await page.evaluate((concept) => (window as any).__LA_GRAM_UI__.selectConcept(concept), scanner);
+    await page.locator('property-panel .vtab[data-tab="info"]').click();
+    const profileRows = page.locator('property-panel .pane li.property-row', { has: page.locator('.field-name', { hasText: /^Profile$/ }) });
+    await until(async () => (await profileRows.count()) === 2, 'the scanner’s two profiles');
+    expect((await profileRows.locator('.property-value.named').allInnerTexts()).map((name) => name.trim())).toEqual(['Inspected', 'Insured']);
+    const fields = (await page.locator('property-panel .pane li.property-row .field-name').allInnerTexts()).map((name) => name.trim());
+    expect(fields.slice(fields.indexOf('Type'), fields.indexOf('Type') + 4)).toEqual(['Type', 'Profile', 'Profile', 'Model']);
 
     // A catalog offers the model's types to add from, a class beside as none, and lists a member under its type.
     await page.locator('app-toolbar button[data-menu="new-view"]').click();

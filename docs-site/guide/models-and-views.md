@@ -72,6 +72,30 @@ them as they are.
 3. Under *Git*, select the *Address*, copy it, and send it to a colleague: *Open from Git…* opens the same
    file from it.
 
+### Definitions {#model-settings-definitions}
+
+For a model that defines something for itself, *Model settings* ends with a *Definitions* part: the
+[types the model keeps itself](metamodels.md#model-own-types), as its file declares them or as an
+[ArchiMate exchange file's](files.md#where-definitions-show) were imported. Under its heading it says how
+many there are, *4 profiles, 6 property definitions and 1 list of values*, and each kind has a table. They are
+listed to read: nothing here makes, changes or removes one, and *Apply* leaves them as they are. A model
+that defines nothing has no such part.
+
+| Table | A row is | Its columns |
+|---|---|---|
+| *Profiles* | a profile | *Name*. *What it is*: *a kind of Process or Serving*, for a profile that is a kind of the language's types; *for Equipment or Facility*, for one a concept has beside its type and the types it is for; *for any concept*, where it names none. *Concepts*: how many of the model's concepts have it |
+| *Property definitions* | a property the model defines | *Name*. *Takes*: what a value of it is, such as *text*, *whole number*, *date* or *amount of money*, or *one of Priority* for a value from a list. *Of*: the profiles it is a property of, or *no profile*. *Concepts*: how many concepts have a value of it, the model itself among them where it has one |
+| *Lists of values* | a list of values | *Name*. *Values*: its values, in the order the model lists them |
+
+A profile that is a kind of several types is one row, as the import counts it. A table of more than about
+eight rows scrolls under its headings.
+
+1. Import an ArchiMate exchange file that defines profiles
+   ([Import an ArchiMate exchange file](files.md#import-archimate-exchange)).
+2. Click the model's name in the toolbar.
+3. Under *Definitions*, read in *Property definitions* which of the file's definitions no concept has a
+   value of: the rows with 0 under *Concepts*.
+
 ## Open a view {#open-a-view}
 
 The *View* selector in the toolbar lists the model's views by name, a catalog or matrix with its kind

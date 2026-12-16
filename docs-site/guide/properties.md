@@ -34,6 +34,7 @@ The first tab is named after what is selected: *Element information*, *Relations
 |---|---|
 | *ID* | its local name (`web-shop`); click *ID* for the full IRI, a link that opens it in a new window |
 | *Type* | its type: for an element, a choice of every element type; for a relationship, a choice of the types its two ends permit ([Change type](#change-type)). The *IRI* button beside the field shows or hides the current type's full IRI without opening the choice |
+| *Profile* | a profile it has beside its type, read-only: a class the model declares for itself under no type of a loaded metamodel ([Types a model keeps itself](metamodels.md#model-own-types)), as a profile of an ArchiMate exchange file that is no specialization is [imported](files.md#where-definitions-show). A row for each; none for a concept that has no profile |
 | *Model* | the model it is in |
 | *Name* | its name, `skos:prefLabel`, in English |
 | *Definition* | its definition, `skos:definition` (*Add a definition…* while empty) |
