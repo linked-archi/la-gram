@@ -102,8 +102,7 @@ python3 -m http.server 41238 --directory dist/web
 
 ### app.linked.archi
 
-The server at app.linked.archi is nginx. The server installs each release itself, into a folder of its own,
-and `la-gram/` is a link to it, swapped in one rename
+The server at app.linked.archi is nginx. The server installs each release itself
 ([Installed by the server](RELEASING.md#installed-by-the-server)). Its rules:
 
 - `/` sends visitors to `/la-gram/` with a **302**, a temporary redirect, and `/la-gram`, as people

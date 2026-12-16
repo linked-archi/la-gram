@@ -71,7 +71,7 @@ export function helpHref(link: Pick<HelpLink, 'href' | 'docsPage'>, channel = ''
 /** Every release: its desktop apps, under their versions, pre-releases too. */
 export const RELEASES = `${REPOSITORY}/releases`;
 
-/** The latest release's desktop apps, as the server puts them beside the web app (`ops/pull-deploy/la-gram-pull`). */
+/** The latest release's desktop apps, as the server puts them beside the web app (RELEASING.md). */
 export const DOWNLOADS = 'https://app.linked.archi/la-gram/downloads/';
 
 /** A desktop app to download: its platform, and its file in {@link DOWNLOADS}. */

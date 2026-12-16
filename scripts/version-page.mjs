@@ -7,7 +7,7 @@
  * the same as JSON-LD.
  *
  * The web build writes the page of its own version; the server keeps the pages of the versions installed
- * before (`ops/pull-deploy/la-gram-pull`, `versions/`), so every version a model names stays reachable.
+ * before (RELEASING.md, *Installed by the server*), so every version a model names stays reachable.
  *
  * A pre-release built from a commit rather than a release tag — the alpha, from each merge to the default
  * branch (`alpha` in `.github/workflows/la-gram.yml`) — has no release to link to: its page names the commit

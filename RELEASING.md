@@ -321,10 +321,8 @@ not run: from the release's merge until the next alpha's, the alpha stays as it 
 
 ## Installed by the server
 
-app.linked.archi installs what the workflow publishes by itself: a timer runs `la-gram-pull` every five
-minutes for each channel, as its own user, with no rights it does not need. Its files and how to install,
-try, switch over and roll back are in
-[`ops/pull-deploy/README.md`](ops/pull-deploy/README.md).
+app.linked.archi installs what the workflow publishes by itself, each channel within five minutes of its
+publication:
 
 | | Production | Alpha |
 |---|---|---|
@@ -430,9 +428,9 @@ Once, on GitHub, in the repository's *Settings*, by a maintainer:
    maintainers may create, move or delete. Not `la-gram-alpha`, which the `alpha` job deletes and makes.
 4. **Advanced Security:** secret scanning and push protection.
 
-For la-gram on app.linked.archi: install `la-gram-pull` on the server
-([its README](ops/pull-deploy/README.md), *Install*), and
-serve its folders with the rules of [Hosting the web app](HOSTING.md#hosting-the-web-app).
+For la-gram on app.linked.archi: set the server up to install each release itself
+([Installed by the server](#installed-by-the-server)), and serve its folders with the rules of
+[Hosting the web app](HOSTING.md#hosting-the-web-app).
 
 For the first CLI release, create a short-lived npm granular token. Grant it publishing access
 to `@linked.archi` in *Packages and scopes* and enable *Bypass 2FA* for the automated upload.
@@ -566,5 +564,4 @@ When something goes wrong:
   the tag on GitHub and locally (`git push origin :refs/tags/la-gram-v0.5.0`, `git tag -d
   la-gram-v0.5.0`); set the version, merge, and tag again.
 - **Something is wrong in what was released:** do not move the tag. Fix it by a pull request, and
-  release the next version. To serve the release before it meanwhile, roll back on the server
-  ([its README](ops/pull-deploy/README.md), *Roll back*).
+  release the next version. To serve the release before it meanwhile, roll back on the server.
