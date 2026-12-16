@@ -588,6 +588,83 @@ describe('the layout and the property panel', () => {
     );
   });
 
+  it("draws the shell in its colours, which a page may set on <app-shell> (WB-DD-12): the accent, the lines, the tab row, the text, a panel's background", async () => {
+    // Continues from the test before: the panels as they are at first, the Properties tab open.
+    const shell = page.locator('app-shell');
+    const closedTab = page.locator(tabSelector('validation'));
+    const handle = page.locator('app-shell .resizer[data-panel="bottom"]');
+    /** A colour as [r, g, b, alpha], however the browser writes it: rgb(), rgba(), or color(srgb …) when mixed. */
+    const rgba = (colour: string) => {
+      const [r, g, b, alpha = 1] = (colour.match(/[\d.]+/g) ?? []).map(Number);
+      const scale = colour.startsWith('color(') ? 255 : 1;
+      return [Math.round(r! * scale), Math.round(g! * scale), Math.round(b! * scale), alpha];
+    };
+    const colours = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('app-shell')!.shadowRoot!;
+        const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+        const [open, closed, row, bottom] = ['.tab[aria-selected="true"]', '.tab[aria-selected="false"]', '.tabs', '.panel-bottom'].map((s) => style(s));
+        return {
+          accent: [open!.color, open!.borderBottomColor],
+          text: closed!.color,
+          row: row!.backgroundColor,
+          lines: [row!.borderBottomColor, bottom!.borderTopColor, style('.panel-explorer').borderRightColor, style('.panel-palette').borderLeftColor],
+          surface: bottom!.backgroundColor,
+        };
+      });
+    /** A closed tab under the pointer, its text and background; then the bottom panel's resize handle under it. */
+    const pointedAt = async () => {
+      await closedTab.hover();
+      const tab = await closedTab.evaluate((t) => [getComputedStyle(t).color, getComputedStyle(t).backgroundColor]);
+      await handle.hover();
+      return { tab, handle: rgba(await handle.evaluate((h) => getComputedStyle(h).backgroundColor)) };
+    };
+    /** Set on <app-shell>, as a page would; an empty value takes one off. */
+    const paint = (theme: Record<string, string>) =>
+      shell.evaluate((el, t) => {
+        for (const [name, value] of Object.entries(t)) {
+          if (value) (el as HTMLElement).style.setProperty(`--la-${name}`, value);
+          else (el as HTMLElement).style.removeProperty(`--la-${name}`);
+        }
+      }, theme);
+
+    // The shell's own: the colours it had before they were named.
+    const own = {
+      accent: ['rgb(26, 115, 232)', 'rgb(26, 115, 232)'],
+      text: 'rgb(95, 99, 104)',
+      row: 'rgb(248, 249, 250)',
+      lines: Array(4).fill('rgb(218, 220, 224)'),
+      surface: 'rgb(255, 255, 255)',
+    };
+    expect(await colours()).toEqual(own);
+    expect(await pointedAt()).toEqual({ tab: ['rgb(32, 33, 36)', 'rgb(241, 243, 244)'], handle: [26, 115, 232, 0.25] });
+
+    // A page's: each part follows its colour, and the handle the accent.
+    const theme = {
+      accent: 'rgb(0, 128, 0)',
+      line: 'rgb(1, 2, 3)',
+      'tab-row': 'rgb(4, 5, 6)',
+      'tab-row-hover': 'rgb(7, 8, 9)',
+      text: 'rgb(10, 11, 12)',
+      'text-muted': 'rgb(13, 14, 15)',
+      surface: 'rgb(16, 17, 18)',
+    };
+    await paint(theme);
+    expect(await colours()).toEqual({
+      accent: [theme.accent, theme.accent],
+      text: theme['text-muted'],
+      row: theme['tab-row'],
+      lines: Array(4).fill(theme.line),
+      surface: theme.surface,
+    });
+    expect(await pointedAt()).toEqual({ tab: [theme.text, theme['tab-row-hover']], handle: [0, 128, 0, 0.25] });
+
+    // Taken off, the shell's own again.
+    await paint(Object.fromEntries(Object.keys(theme).map((name) => [name, ''])));
+    expect(await colours()).toEqual(own);
+    findings.push("shell colours: its own as before; a page's set on <app-shell> followed by the accent, lines, tab row, text and background: ok");
+  });
+
   it('shows the element in vertical tabs: information, properties (added here), analysis, views', async () => {
     await dropActor(page, 300, 200);
     await until(async () => (await model(page)).actors.length === 1, 'the actor');

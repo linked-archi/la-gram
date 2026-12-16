@@ -169,7 +169,16 @@ function resizeHandle(panel: Resizable, on: ResizeHandlers = {}) {
 @customElement('app-shell')
 export class AppShell extends LitElement implements Workbench {
   static override styles = css`
+    /* The shell's colours, each named once, by its role (WB-DD-12): whatever draws the shell takes them from here, a
+       page may set them on <app-shell>, and the panels inherit them. */
     :host {
+      --la-accent: #1a73e8;
+      --la-line: #dadce0;
+      --la-surface: #fff;
+      --la-tab-row: #f8f9fa;
+      --la-tab-row-hover: #f1f3f4;
+      --la-text: #202124;
+      --la-text-muted: #5f6368;
       display: block;
       width: 100%;
       height: 100%;
@@ -201,11 +210,11 @@ export class AppShell extends LitElement implements Workbench {
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      border-left: 1px solid #dadce0;
+      border-left: 1px solid var(--la-line);
     }
     .panel-explorer.side {
       border-left: 0;
-      border-right: 1px solid #dadce0;
+      border-right: 1px solid var(--la-line);
     }
     /* The tree over the guide; the tree takes what the guide leaves. */
     .explorer-column {
@@ -236,7 +245,7 @@ export class AppShell extends LitElement implements Workbench {
       grid-row: 2 / 4;
       grid-column: 1 / -1;
       z-index: 8;
-      background: #fff;
+      background: var(--la-surface);
       box-shadow: 0 0 18px rgba(0, 0, 0, 0.2);
     }
     .shell.narrow .panel-explorer {
@@ -272,15 +281,15 @@ export class AppShell extends LitElement implements Workbench {
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      border-top: 1px solid #dadce0;
-      background: #fff;
+      border-top: 1px solid var(--la-line);
+      background: var(--la-surface);
     }
     .tabs {
       display: flex;
       align-items: stretch;
       flex: 0 0 auto;
-      border-bottom: 1px solid #dadce0;
-      background: #f8f9fa;
+      border-bottom: 1px solid var(--la-line);
+      background: var(--la-tab-row);
       font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
     }
     /* The tabs, each on one line; when they do not fit, they scroll sideways, Maximize and Fold staying put
@@ -301,7 +310,7 @@ export class AppShell extends LitElement implements Workbench {
       font: inherit;
       font-size: 13px;
       padding: 7px 14px 6px;
-      color: #5f6368;
+      color: var(--la-text-muted);
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -310,12 +319,12 @@ export class AppShell extends LitElement implements Workbench {
       white-space: nowrap;
     }
     .tab:hover {
-      color: #202124;
-      background: #f1f3f4;
+      color: var(--la-text);
+      background: var(--la-tab-row-hover);
     }
     .tab[aria-selected='true'] {
-      color: #1a73e8;
-      border-bottom-color: #1a73e8;
+      color: var(--la-accent);
+      border-bottom-color: var(--la-accent);
       font-weight: 500;
     }
     .badge {
@@ -334,20 +343,20 @@ export class AppShell extends LitElement implements Workbench {
     .fold {
       border: 0;
       background: none;
-      color: #5f6368;
+      color: var(--la-text-muted);
       cursor: pointer;
       padding: 0 12px;
       font-size: 12px;
     }
     .fold:hover {
-      color: #202124;
+      color: var(--la-text);
     }
     .fold[data-action='maximize'] {
       font-size: 16px;
       padding: 0 8px;
     }
     .fold[data-action='maximize'][aria-pressed='true'] {
-      color: #1a73e8;
+      color: var(--la-accent);
     }
 
     /* ── Maximized: the bottom panel, or the RDF panel, over the workspace ── */
@@ -362,7 +371,7 @@ export class AppShell extends LitElement implements Workbench {
       grid-column: 1 / -1;
       z-index: 10;
       border-left: 0;
-      background: #fff;
+      background: var(--la-surface);
     }
     .tab-body {
       flex: 1 1 auto;
@@ -407,7 +416,7 @@ export class AppShell extends LitElement implements Workbench {
     }
     .resizer:hover,
     .resizer.dragging {
-      background: rgba(26, 115, 232, 0.25);
+      background: color-mix(in srgb, var(--la-accent) 25%, transparent);
     }
   `;
 
