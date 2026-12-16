@@ -55,7 +55,8 @@ elsewhere:
 | **On** (pressed) | marks the concept — each of them, when several are selected on the canvas — unfolds the folders around it, and scrolls to the first |
 | *Off* | marks each row when it is in sight; nothing unfolds or scrolls |
 
-**On** is the default; the choice is remembered in this browser. Switched on, the tree shows at once what
+**On** is the default; the choice is remembered in this browser
+([stored data](../reference/stored-data.md#panel-choices)). Switched on, the tree shows at once what
 is selected. Either way, *Show in model tree* on the canvas's right-click menu shows the concept in the
 tree, and a folder, a view or an element made in the tree is shown there. A move never takes the tree
 elsewhere: see [Move to folder](#move-to-folder).
