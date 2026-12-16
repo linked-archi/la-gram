@@ -48,7 +48,8 @@ class FakeGitHub {
 
   /** A colleague pushes on main while an editor is open. */
   push(text: string): string {
-    const commit = `remote${++this.n}`.padEnd(40, '0');
+    // An `f` after the number: padded alone, `remote1` and `remote10` would be one id, and their parents a cycle.
+    const commit = `remote${++this.n}f`.padEnd(40, '0');
     this.commits.set(commit, { text, parent: this.head, message: 'Colleague update', date: new Date(Date.UTC(2026, 10, 17, 9, this.n)).toISOString() });
     this.branches.set('main', commit);
     return commit;
@@ -63,6 +64,14 @@ class FakeGitHub {
     const out: string[] = [];
     for (let c: string | undefined = this.branches.get(ref) ?? ref; c && this.commits.has(c); c = this.commits.get(c)!.parent) out.push(c);
     return out;
+  }
+
+  /** The commits that changed the file on a branch, newest first: what `GET /commits` answers. */
+  history(ref = 'main'): string[] {
+    return this.ancestors(ref).filter((c) => {
+      const { text, parent } = this.commits.get(c)!;
+      return !parent || this.commits.get(parent)!.text !== text;
+    });
   }
 
   readonly handle = async (route: Route): Promise<void> => {
@@ -108,7 +117,9 @@ class FakeGitHub {
         return reply(409, { message: `${PATH} does not match ${sha}` });
       }
       const text = Buffer.from(content, 'base64').toString('utf8');
-      const commit = `c${++this.n}`.padEnd(40, '0');
+      // An `f` after the number, as in `push`: `c1` and `c10` would otherwise be one id. Hex, as a link to a version
+      // needs (`src/git/link.ts`).
+      const commit = `c${++this.n}f`.padEnd(40, '0');
       this.commits.set(commit, { text, ...(head ? { parent: head } : {}), message, date: new Date(Date.UTC(2026, 10, 5, 9, this.n)).toISOString() });
       this.branches.set(branch, commit);
       return reply(sha ? 200 : 201, { content: { sha: this.blob(text) }, commit: { sha: commit, html_url: `https://github.com/acme/arch/commit/${commit}` } });
@@ -121,10 +132,7 @@ class FakeGitHub {
     }
     if (at === '/commits' && method === 'GET') {
       this.reads.history++;
-      const changed = this.ancestors(url.searchParams.get('sha') ?? 'main').filter((c) => {
-        const { text, parent } = this.commits.get(c)!;
-        return !parent || this.commits.get(parent)!.text !== text;
-      });
+      const changed = this.history(url.searchParams.get('sha') ?? 'main');
       return reply(
         200,
         changed.map((c) => {
@@ -715,6 +723,20 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(github.file()).not.toContain(NEW);
     await g.close();
   }, 90_000);
+
+  it('the History tab lists every commit on main that changed the file, newest first, the saves and pulls above among them', async () => {
+    // More than ten: the fake's ids are told apart past the tenth commit, and its history has no cycle to loop round.
+    // Newest first by date, as the tab orders commits and checkpoints together: the colleague's pushes are dated later.
+    const dated = (commit: string) => Date.parse(github.commits.get(commit)!.date);
+    const want = github.history('main').sort((x, y) => dated(y) - dated(x));
+    expect(want.length).toBeGreaterThan(10);
+    const h = await client(`?git=${encodeURIComponent(`https://github.com/acme/arch/blob/main/${PATH}`)}`);
+    await openTab(h, 'history');
+    const listed = () => h.locator('history-panel li[data-git]').evaluateAll((items) => items.map((li) => li.getAttribute('data-git')));
+    await until(async () => (await listed()).length === want.length, 'main’s commits in the History tab');
+    expect(await listed()).toEqual(want);
+    await h.close();
+  });
 });
 
 describe('a concept’s history, and a link to a version (Req 18.33, 18.34)', () => {
