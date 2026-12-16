@@ -678,6 +678,10 @@ Git merges in the page, and the desktop app's isolation.
   skipped without `dist/electron` or Electron's binary. `npm run test:browser:build` builds the web app
   and runs the suite in one go.
 - **Chrome:** the system's, or `LA_GRAM_CHROME` ([below](#chrome)).
+- **The panels:** what a test does to the panels round the views goes through `tests/browser/shell.mjs`:
+  open a tab, fold it, lay a panel over the workspace, read a panel's box, resize a panel, narrow the
+  window. The documentation's screenshots, the video and the benchmark use it too. Where the panels are,
+  and the handles they are dragged by, are the shell's own, so a change to them is made there once.
 - **Screenshots** go to `test-results/browser/`, git-ignored.
 - **CI does not run it.** The workflow's `test` job runs the type check and Vitest only: the browser suite
   and the Electron test run only where you run them. Run it before a release, and after any change to the

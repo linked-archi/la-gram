@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { _electron as electron, type ElectronApplication } from 'playwright';
 import { PROJECT_ROOT } from './harness.js';
+import { tabSelector } from './shell.mjs';
 
 const MAIN = path.join(PROJECT_ROOT, 'dist/electron/main.cjs');
 const BINARY_PATH = path.join(PROJECT_ROOT, 'node_modules/electron/path.txt');
@@ -48,13 +49,13 @@ describe.skipIf(!existsSync(MAIN) || !binaryInstalled)('the desktop build', () =
         metamodel: (window as any).__LA_GRAM_APP__.loadedMetamodel.metamodelIri as string,
         origins: [...new Set((window as any).__LA_GRAM_APP__.loadedMetamodel.assets.map((a: any) => a.origin).filter(Boolean))] as string[],
         paletteItems: document.querySelector('palette-panel')!.shadowRoot!.querySelectorAll('.palette-item').length,
-        tabs: [...document.querySelector('app-shell')!.shadowRoot!.querySelectorAll('.tab')].map((t) => t.textContent!.trim()),
         indexedDB: typeof indexedDB,
       }));
       expect(facts.metamodel).toBe('https://meta.linked.archi/archimate4/metamodel#ArchiMate4');
       expect(facts.origins).toEqual(['bundled']);
       expect(facts.paletteItems).toBeGreaterThan(40);
-      expect(facts.tabs.map((t) => t.split(/\s/)[0])).toEqual(['Properties', 'Validation', 'SPARQL', 'Graph', 'History']);
+      const tabs = (await page.locator(tabSelector()).allTextContents()).map((t) => t.trim());
+      expect(tabs.map((t) => t.split(/\s/)[0])).toEqual(['Properties', 'Validation', 'SPARQL', 'Graph', 'History']);
       expect(facts.indexedDB).toBe('object');
       expect(errors).toEqual([]);
     } finally {

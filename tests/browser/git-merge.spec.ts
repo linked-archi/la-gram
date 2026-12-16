@@ -17,6 +17,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Page, Route } from 'playwright';
 import { startStaticServer, type StaticServer } from './static-server.js';
 import { openSession, waitForAppReady, WEB_DIST, type BrowserSession } from './harness.js';
+import { isVisible, openTab, tabSelector } from './shell.mjs';
 
 const COMPONENT = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
 const PREF_LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
@@ -325,7 +326,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await chooser.locator('.la-choice[data-value="merge"]').click();
     await a.locator('.la-dialog .la-button.primary').click();
 
-    const tab = a.locator('app-shell .tab[data-tab="conflicts"]');
+    const tab = a.locator(tabSelector('conflicts'));
     await tab.waitFor({ state: 'visible' });
     expect((await tab.innerText()).replace(/\s+/g, ' ')).toBe('Conflicts 1');
     const panel = a.locator('git-conflicts');
@@ -377,7 +378,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(github.pulls).toHaveLength(1);
 
     // The History tab: the branch against main first, then the file's commits.
-    await a.locator('app-shell .tab[data-tab="history"]').click();
+    await openTab(a, 'history');
     const history = a.locator('history-panel');
     const branch = history.locator('li[data-branch]');
     await branch.waitFor({ state: 'visible' });
@@ -433,7 +434,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await rename(c, portal, 'Portal (local pull)');
     await c.evaluate(() => (window as any).__LA_GRAM_APP__.components.eventBus.emit('model-saved', { fileName: 'local.ttl' }));
     expect(await c.evaluate(() => (window as any).__LA_GRAM_APP__.isDirty())).toBe(false);
-    await c.locator('app-shell .tab[data-tab="history"]').click();
+    await openTab(c, 'history');
     const head = github.push(github.file().replace('Billing (pulled)', 'Billing (pulled again)'));
     const commits = github.commits.size;
     await c.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'module', value: 'git:pull' }));
@@ -485,7 +486,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(await c.evaluate(() => (window as any).__LA_GRAM_APP__.isDirty())).toBe(false);
     expect(github.reads.history).toBe(historyReads);
     expect(github.commits.size).toBe(commits);
-    expect(await c.locator('app-shell .tab[data-tab="git-sync"]').innerText()).toContain('New');
+    expect(await c.locator(tabSelector('git-sync')).innerText()).toContain('New');
   }, 60_000);
 
   it('settings keep checks and auto-pull off by default; scheduled check-only mode reports without applying', async () => {
@@ -511,11 +512,11 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     const dialog = c.locator('.la-dialog[aria-label="Settings"]');
     await dialog.locator('[name="git.autoPull"]').check();
     await dialog.locator('.la-button.primary').click();
-    await c.locator('app-shell .tab[data-tab="properties"]').click();
+    await openTab(c, 'properties');
     const commits = github.commits.size;
     await c.clock.fastForward(60_000);
     await until(async () => (await nameOf(c, billing)).includes('Billing (checked)'), 'automatic pull');
-    expect(await c.evaluate(() => (window as any).__LA_GRAM_UI__.shell.bottomTab)).toBe('properties');
+    expect(await isVisible(c, 'properties')).toBe(true);
     expect(await c.evaluate(() => (window as any).__LA_GRAM_APP__.isDirty())).toBe(false);
     expect(github.commits.size).toBe(commits);
     await rename(c, portal, 'Portal (local automatic)');
@@ -528,7 +529,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(await nameOf(c, portal)).toEqual(['Portal (local automatic)']);
     expect(await c.evaluate(() => (window as any).__LA_GRAM_APP__.isDirty())).toBe(false);
     expect(await c.locator('.la-dialog').count()).toBe(0);
-    await c.locator('app-shell .tab[data-tab="git-sync"]').click();
+    await openTab(c, 'git-sync');
     expect(await c.locator('git-sync-status .status').innerText()).toContain('local changes are kept for manual pull');
     await sessions.at(-1)!.screenshot('git-sync-local-changes');
   }, 60_000);
@@ -539,7 +540,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await d.goto(`${server.baseUrl}/index.html?git=${encodeURIComponent(`https://github.com/acme/arch/blob/main/${PATH}`)}`, { waitUntil: 'load' });
     await waitForAppReady(d);
     await until(async () => (await nameOf(d, billing)).includes('Billing (next remote)'), 'another tab to open main');
-    await d.locator('app-shell .tab[data-tab="git-sync"]').click();
+    await openTab(d, 'git-sync');
     await d.locator('git-sync-status .status', { hasText: 'Another tab is checking this file' }).waitFor({ state: 'visible' });
     const heads = github.reads.heads;
     const waitingHeads = github.headReaders.get(d) ?? 0;
@@ -568,7 +569,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await until(async () => github.head !== manualHead, 'manual save for auto-commit credentials');
     await until(() => e.evaluate(() => (document.querySelector('git-sync-status') as any).status.canCheck), 'manual save to finish');
     await e.clock.install({ time: new Date('2026-11-18T13:00:00Z') });
-    await e.locator('app-shell .tab[data-tab="git-sync"]').click();
+    await openTab(e, 'git-sync');
     await e.locator('git-sync-status button', { hasText: 'Git settings…' }).click();
     const dialog = e.locator('.la-dialog[aria-label="Settings"]');
     expect(await dialog.locator('[name="git.autoCommitMode"]').inputValue()).toBe('off');
@@ -582,7 +583,7 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await until(() => e.evaluate(() => (document.querySelector('git-sync-status') as any).status.nextCommit !== undefined), 'auto-commit owner');
     await rename(e, portal, 'Portal (automatic)');
     github.push(github.file().replace('Billing (next remote)', 'Billing (before auto-commit)'));
-    await e.locator('app-shell .tab[data-tab="properties"]').click();
+    await openTab(e, 'properties');
     const before = github.commits.size;
     await e.clock.fastForward(60_000);
     await until(async () => github.file().includes('Portal (automatic)'), 'automatic commit');
@@ -591,9 +592,9 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(github.file()).toContain('Billing (before auto-commit)');
     expect(await nameOf(e, billing)).toEqual(['Billing (before auto-commit)']);
     expect(await e.evaluate(() => (window as any).__LA_GRAM_APP__.isDirty())).toBe(false);
-    expect(await e.evaluate(() => (window as any).__LA_GRAM_UI__.shell.bottomTab)).toBe('properties');
+    expect(await isVisible(e, 'properties')).toBe(true);
     expect(await e.locator('.la-dialog').count()).toBe(0);
-    await e.locator('app-shell .tab[data-tab="git-sync"]').click();
+    await openTab(e, 'git-sync');
     const pause = e.locator('git-sync-status button', { hasText: 'Pause auto-commit' });
     await pause.focus(); await e.keyboard.press('Enter');
     await rename(e, portal, 'Portal (after resume)');
@@ -611,16 +612,16 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     await rename(e, portal, 'Portal (chosen automatic)');
     github.push(github.file().replace('Portal (after resume)', 'Portal (conflicting remote)'));
     const before = github.commits.size;
-    await e.locator('app-shell .tab[data-tab="properties"]').click();
+    await openTab(e, 'properties');
     await e.clock.fastForward(60_000);
     await until(() => e.evaluate(() => (document.querySelector('git-sync-status') as any).status.phase === 'conflicts'), 'automatic conflict pause');
-    expect(await e.evaluate(() => (window as any).__LA_GRAM_UI__.shell.bottomTab)).toBe('properties');
+    expect(await isVisible(e, 'properties')).toBe(true);
     expect(github.commits.size).toBe(before);
-    await e.locator('app-shell .tab[data-tab="conflicts"]').click();
+    await openTab(e, 'conflicts');
     await e.locator('git-conflicts .conflict button[data-side="ours"]').click();
     await e.clock.fastForward(300_000);
     expect(github.commits.size).toBe(before);
-    await e.locator('app-shell .tab[data-tab="git-sync"]').click();
+    await openTab(e, 'git-sync');
     await e.locator('git-sync-status button', { hasText: 'Resume auto-commit' }).click();
     await e.clock.fastForward(60_000);
     await until(async () => github.file().includes('Portal (chosen automatic)'), 'chosen conflict to commit after resume');
@@ -823,7 +824,7 @@ describe('a concept’s history, and a link to a version (Req 18.33, 18.34)', ()
     // No branch was asked about, and the model is bound to none: the History tab has no Git line for it.
     expect(host.reads.heads).toBe(heads);
     await closeMessages(b);
-    await b.locator('app-shell .tab[data-tab="history"]').click();
+    await openTab(b, 'history');
     await b.locator('history-panel .status').first().waitFor({ state: 'visible' });
     expect(await b.locator('history-panel .git-status').count()).toBe(0);
     // Save to Git asks where, with the repository the version came from.
