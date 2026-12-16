@@ -21,10 +21,10 @@
 #
 # Nothing here reaches app.linked.archi. The server fetches the releases and installs a file only when its
 # build record says this workflow built it, in this repository, on a GitHub-hosted runner, from a la-gram-v
-# tag or from main (ops/pull-deploy/la-gram-pull). The record is the attestation each publishing job makes
-# with GitHub's short-lived OIDC token. The one token is the run's own GITHUB_TOKEN: read-only, but in the
-# jobs that publish. The one secret, NPM_TOKEN, is for la-gram-git's first npm release, which npm's trusted
-# publishing cannot make (job npm); it is deleted after it.
+# tag or from main (RELEASING.md, "Installed by the server"). The record is the attestation each publishing
+# job makes with GitHub's short-lived OIDC token. The one token is the run's own GITHUB_TOKEN: read-only,
+# but in the jobs that publish. The one secret, NPM_TOKEN, is for la-gram-git's first npm release, which
+# npm's trusted publishing cannot make (job npm); it is deleted after it.
 #
 # Every action is pinned to a commit, its version beside it; Dependabot proposes the updates
 # (.github/dependabot.yml).

@@ -107,7 +107,6 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 | `ci/` | la-gram-git's CI templates for GitHub Actions and GitLab CI |
 | `docs-site/` | the documentation site's source (MkDocs) |
 | `tests/browser/` | the browser suite (Playwright) |
-| `ops/pull-deploy/` | how app.linked.archi installs each release |
 | `docs/` | the broader Linked.Archi tool specification and the Git collaboration specification |
 
 ## Licence
