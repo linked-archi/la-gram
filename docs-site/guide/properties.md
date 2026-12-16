@@ -114,11 +114,33 @@ outside the model — and *Created* and *Modified*, which la-gram keeps as the c
 its provenance is not a property.
 
 The properties are a list, a row for each value: the property's name on the left and the value beside it,
-edited in place, in the order *Add a property…* lists them: by prefixed name, then by name. Click a name for its
-IRIs. A bin at the end of the row removes the value: it shows when the
+edited in place, in the order *Add a property…* lists them: by prefixed name, then by name. A link is shown by
+the name of what it links to, and is not typed over: to change it, remove it and add another. Click a name for its
+IRIs. A bin at the end of the row removes the value, a link's too: it shows when the
 pointer is over the row or the row is in use (on a touch screen, always), and is named for what it removes,
-*Remove Cost: 100*. Before the bin, + adds another value of the property (*Add a value of Cost*), and shows when
-the bin does.
+*Remove Cost: 100*, *Remove See also: Sorting hall*. Before the bin, + adds another value of the property
+(*Add a value of Cost*), and shows when the bin does. A relationship's *Source* and *Target* and a view's
+viewpoint have no bin: a line's ends are changed on the canvas, and a view's viewpoint with the toolbar's
+[*Viewpoint*](models-and-views.md#viewpoints).
+
+### Values from a vocabulary {#vocabulary-values}
+
+Where a property's shape says what its values are (`sh:class`), and that is a vocabulary's values — an approval
+state, a lifecycle stage — rather than the model's elements, the value is a choice of them by name: those the
+loaded metamodels declare, and those the model declares itself. A relationship's *Approval state*, from
+Linked.Archi Core, is *Approved* or *Proposed*. A value that is not among them stays, listed with them, until
+another is chosen. A property whose values are the model's concepts, a stakeholder say, links to them as any
+link does, and so does one whose vocabulary has more than 50 values.
+
+1. Select a relationship whose *Approval state* is *Proposed*, and open *Properties*.
+2. In *Approval state*, choose *Approved*.
+
+```turtle
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix m: <https://example.org/acme/shop/> .
+
+m:relationship-7c1e… arch:approvalState arch:Approved .
+```
 
 ### Filter and Show IRIs {#filter}
 
@@ -202,7 +224,7 @@ adding.
 |---|---|
 | *Add a property…* | what applies to its type (by the vocabularies' `rdfs:domain` and the SHACL shapes) — its links among them, `ad:hasDecisionGoal` for a decision, but not one drawn as a relationship on the canvas — what the model already uses — its [custom properties](#custom-properties) by name among it, and a property from a vocabulary that is not loaded once a concept has it, `https://schema.org/about` — and documentation properties; or a prefixed name or IRI typed, as a property, and any other name, as a custom property |
 | *Language* | beside a value added as text — not a choice, a link, a number, a date or a custom property — its language as a tag: `en`, `de`, `de-CH`, picked from the list or typed; **the language the concept's values of the property have**, else **`en`** for SKOS and Dublin Core text and text the metamodel asks a language of, else **empty**: none. What is no tag is refused. A value picked from those proposed keeps its own |
-| the value | a choice when the property's shape lists its values (`sh:in`); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link — a property its vocabulary declares a link, or one from a vocabulary not loaded whose values in the model are links — the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
+| the value | a choice when the property's shape lists its values (`sh:in`), or says they are a vocabulary's ([Values from a vocabulary](#vocabulary-values)); *true* or *false* for a boolean; a number field for a number, a date for a date; for a link — a property its vocabulary declares a link, or one from a vocabulary not loaded whose values in the model are links — the model's elements, relationships and views by name (*Search the model, or type an address or text*), with a switch for each kind — *Elements*, *Relationships*, *Views*, all **on** — to leave one out; for text others of the type have values of, those values (*Type a value, or pick one others have*); else text (*Value*) |
 
 The property's datatype — a boolean, a number, a date — is its shape's (`sh:datatype`), else the one its
 vocabulary declares as its range (`rdfs:range`), and the value is saved with it. *Is abstract*, which every

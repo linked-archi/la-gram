@@ -6017,6 +6017,62 @@ describe('a concept typed with classes beside its type (Req 2.28)', () => {
   }, 120_000);
 });
 
+describe('a value chosen from a vocabulary’s, and a link removed, in Properties (Req 3.6)', () => {
+  it('chooses a relationship’s approval state among core’s, and takes a link away with its bin', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ARCH = 'https://meta.linked.archi/core#';
+    const SEE_ALSO = 'http://www.w3.org/2000/01/rdf-schema#seeAlso';
+    const D = 'https://example.org/la/model/depot/';
+    const [scanner, hall, scans] = [`${D}element/scanner`, `${D}element/hall`, `${D}relationship/scans`];
+    // The depot, its relationship proposed, and the scanner pointing at the hall it is in.
+    const depot = await readFile(path.join(PROJECT_ROOT, 'src/__tests__/fixtures/class-beside-type.ttl'), 'utf8');
+    const text = `${depot}\n<${scans}> arch:approvalState arch:Proposed .\n<${scanner}> rdfs:seeAlso <${hall}> .\n`;
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'depot.ttl'), text);
+    const dialog = page.locator('.la-dialog .la-button.primary');
+    if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.click();
+    await opening;
+    const values = (subject: string, predicate: string): Promise<string[]> =>
+      page.evaluate(
+        ([s, p]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: s }, { termType: 'NamedNode', value: p }, null)
+            .filter((q: any) => q.graph.termType === 'DefaultGraph')
+            .map((q: any) => q.object.value),
+        [subject, predicate] as const,
+      );
+    const panel = page.locator('property-panel');
+    const row = (name: string) => panel.locator('.pane li.property-row', { has: page.locator('.field-name', { hasText: new RegExp(`^${name}$`) }) });
+    const show = async (iri: string) => {
+      await page.evaluate((concept) => (window as any).__LA_GRAM_UI__.selectConcept(concept), iri);
+      await panel.locator('.vtab[data-tab="properties"]').click();
+    };
+
+    // The relationship's approval state: a choice of core's states, by name, at the one it has.
+    await show(scans);
+    const state = row('Approval state').locator('select.property-value');
+    await state.waitFor({ state: 'visible' });
+    expect((await state.locator('option').allInnerTexts()).map((t) => t.trim())).toEqual(['Approved', 'Proposed']);
+    expect(await state.inputValue()).toBe(`${ARCH}Proposed`);
+    // Its ends are drawn on the canvas, not taken away here.
+    expect(await row('Source').locator('button.remove').count()).toBe(0);
+    expect(await row('Target').locator('button.remove').count()).toBe(0);
+    await session.screenshot('workbench-approval-state-choice');
+    await state.selectOption(`${ARCH}Approved`);
+    await until(async () => JSON.stringify(await values(scans, `${ARCH}approvalState`)) === JSON.stringify([`${ARCH}Approved`]), 'the relationship approved');
+
+    // The scanner's link to the hall: shown by its name, taken away with its bin.
+    await show(scanner);
+    const seeAlso = row('See also');
+    await seeAlso.hover();
+    await seeAlso.locator('button.remove[aria-label="Remove See also: Sorting hall"]').click();
+    await until(async () => (await values(scanner, SEE_ALSO)).length === 0, 'the link removed');
+    expect(await values(scanner, `${ARCH}inModel`)).toEqual([`${D}model`]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('an approval state chosen among core’s, a link removed with its bin: ok');
+  }, 120_000);
+});
+
 describe('search', () => {
   it('Ctrl+F searches the diagram — outlined, stepped, what is elsewhere — and, after a click in it, the RDF panel’s text, highlighted', async () => {
     const { page, session } = await openPage();

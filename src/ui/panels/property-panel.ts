@@ -74,6 +74,7 @@ const SKOS_DEFINITION = NAMESPACES.skos + 'definition';
 
 // SHACL namespace constants for shape-driven form generation
 const SH_TARGET_CLASS = NAMESPACES.sh + 'targetClass';
+const SH_TARGET_SUBJECTS_OF = NAMESPACES.sh + 'targetSubjectsOf';
 const SH_PROPERTY = NAMESPACES.sh + 'property';
 const SH_PATH = NAMESPACES.sh + 'path';
 const SH_DATATYPE = NAMESPACES.sh + 'datatype';
@@ -497,6 +498,77 @@ export const HIDDEN_FIELDS: ReadonlySet<string> = new Set([
   NAMESPACES['arch-vis'] + 'usesStyleSet',
 ]);
 
+/**
+ * Links made elsewhere, neither removed nor chosen in the panel: the model a concept is in, a relationship's ends (on
+ * the canvas), a view's viewpoint (the toolbar's *Viewpoint*) and a model's metamodels (*Metamodels*). *Add a
+ * property…* never offers them either (the kernel's property catalog).
+ */
+const MADE_ELSEWHERE: ReadonlySet<string> = new Set([
+  NAMESPACES.arch + 'inModel',
+  NAMESPACES.arch + 'source',
+  NAMESPACES.arch + 'target',
+  NAMESPACES.arch + 'viewConformsToViewpoint',
+  NAMESPACES.arch + 'modelConformsToMetamodel',
+  NAMESPACES.arch + 'conformsToMetamodel',
+]);
+
+/**
+ * Whether a row's value is a link that can be removed (Req 3.6): shown by its name and not typed over, but taken away
+ * like any other value — not the type, a link made elsewhere ({@link MADE_ELSEWHERE}), or a relationship drawn.
+ */
+function removableLink(entry: PropertyEntry): boolean {
+  return Boolean(entry.isIri) && entry.predicate !== RDF_TYPE && !entry.drawn && !entry.subject && !MADE_ELSEWHERE.has(entry.predicate);
+}
+
+/** The core's class of what a model holds: its elements, relationships and views are under it. */
+const MODEL_CONCEPT = NAMESPACES.arch + 'ModelConcept';
+const RDFS_SUBCLASS_OF = NAMESPACES.rdfs + 'subClassOf';
+
+/** Whether `cls` is a class of what a model holds: under core's `arch:ModelConcept`, as any graph in the store says. */
+function isConceptClass(store: RdfStore, cls: string): boolean {
+  const seen = new Set<string>();
+  const queue = [cls];
+  while (queue.length > 0) {
+    const c = queue.shift()!;
+    if (c === MODEL_CONCEPT) return true;
+    if (seen.has(c)) continue;
+    seen.add(c);
+    const above = store.getQuads({ value: c, termType: 'NamedNode' } as NamedNode, { value: RDFS_SUBCLASS_OF, termType: 'NamedNode' } as NamedNode);
+    for (const q of above) if (q.object.termType === 'NamedNode') queue.push(q.object.value);
+  }
+  return false;
+}
+
+/** More individuals than a vocabulary's list of values has: data, picked from the model as any link is. */
+const MAX_VALUE_CHOICES = 50;
+
+/**
+ * The individuals of `cls` the store holds — a loaded document's, the model's own — each once, by name; none where
+ * there are more than {@link MAX_VALUE_CHOICES}.
+ */
+function individualsOf(store: RdfStore, cls: string, nameOf?: NameOf): string[] {
+  const typed = store.getQuads(null, { value: RDF_TYPE, termType: 'NamedNode' } as NamedNode, { value: cls, termType: 'NamedNode' } as NamedNode);
+  const iris = [...new Set(typed.filter((q) => q.subject.termType === 'NamedNode').map((q) => q.subject.value))];
+  if (iris.length > MAX_VALUE_CHOICES) return [];
+  return iris.sort((a, b) => choiceLabel(a, true, nameOf).localeCompare(choiceLabel(b, true, nameOf)) || a.localeCompare(b));
+}
+
+/** The members of an RDF list, from its head node, by the statements of each cell. */
+function listMembers(bySubject: Map<string, Quad[]>, head: string): Quad['object'][] {
+  const members: Quad['object'][] = [];
+  const seen = new Set<string>();
+  let node = head;
+  while (node !== RDF_NIL && !seen.has(node)) {
+    seen.add(node);
+    const cell = bySubject.get(node) ?? [];
+    const first = cell.find((q) => q.predicate.value === RDF_FIRST);
+    if (!first) break;
+    members.push(first.object);
+    node = cell.find((q) => q.predicate.value === RDF_REST)?.object.value ?? RDF_NIL;
+  }
+  return members;
+}
+
 /** SHACL property constraint extracted from a shapes graph. */
 export interface ShaclPropertyShape {
   path: string;
@@ -508,21 +580,8 @@ export interface ShaclPropertyShape {
   in?: Array<{ value: string; isIri: boolean }>;
   /** Its values are resources (`sh:class`, or a `sh:nodeKind` that admits IRIs). */
   links?: boolean;
-}
-
-/** The members of an RDF list, from its head node. */
-function listMembers(quads: Quad[], head: string): Quad['object'][] {
-  const members: Quad['object'][] = [];
-  const seen = new Set<string>();
-  let node = head;
-  while (node !== RDF_NIL && !seen.has(node)) {
-    seen.add(node);
-    const first = quads.find((q) => q.subject.value === node && q.predicate.value === RDF_FIRST);
-    if (!first) break;
-    members.push(first.object);
-    node = quads.find((q) => q.subject.value === node && q.predicate.value === RDF_REST)?.object.value ?? RDF_NIL;
-  }
-  return members;
+  /** The class its values are of (`sh:class`): where that class is a vocabulary's, its individuals are the choice. */
+  valueClass?: string;
 }
 
 /**
@@ -540,50 +599,76 @@ export function extractShaclShapes(
     (q) => q.predicate.value === SH_TARGET_CLASS && q.object.value === typeIri,
   );
 
-  for (const tcQuad of targetClassQuads) {
-    const shapeNode = tcQuad.subject.value;
+  if (targetClassQuads.length === 0) return shapes;
+  const bySubject = bySubjectOf(shapesQuads);
+  for (const tcQuad of targetClassQuads) shapes.push(...propertyShapesOf(bySubject, tcQuad.subject.value));
 
-    // Find sh:property links from this shape
-    const propLinks = shapesQuads.filter(
-      (q) => q.subject.value === shapeNode && q.predicate.value === SH_PROPERTY,
-    );
+  return shapes;
+}
 
-    for (const propLink of propLinks) {
-      const propNode = propLink.object.value;
-      const propQuads = shapesQuads.filter((q) => q.subject.value === propNode);
+/**
+ * The property shapes of the node shapes that apply to whatever has `predicate` (`sh:targetSubjectsOf`): core's
+ * `arch:approvalState`, Architecture Processes' `ap:atLifecycleStage`, whose shapes hold for a concept of any type.
+ */
+export function extractSubjectShapes(shapesQuads: Quad[], predicate: string): ShaclPropertyShape[] {
+  const targets = shapesQuads.filter((q) => q.predicate.value === SH_TARGET_SUBJECTS_OF && q.object.value === predicate);
+  if (targets.length === 0) return [];
+  const bySubject = bySubjectOf(shapesQuads);
+  return targets.flatMap((q) => propertyShapesOf(bySubject, q.subject.value));
+}
 
-      const shape: ShaclPropertyShape = {
-        path: propQuads.find((q) => q.predicate.value === SH_PATH)?.object.value ?? '',
-      };
-
-      const nameQ = propQuads.find((q) => q.predicate.value === SH_NAME);
-      if (nameQ) shape.name = nameQ.object.value;
-
-      const dtQ = propQuads.find((q) => q.predicate.value === SH_DATATYPE);
-      if (dtQ) shape.datatype = dtQ.object.value;
-
-      const minQ = propQuads.find((q) => q.predicate.value === SH_MIN_COUNT);
-      if (minQ) shape.minCount = parseInt(minQ.object.value, 10);
-
-      const maxQ = propQuads.find((q) => q.predicate.value === SH_MAX_COUNT);
-      if (maxQ) shape.maxCount = parseInt(maxQ.object.value, 10);
-
-      const inQ = propQuads.find((q) => q.predicate.value === SH_IN);
-      if (inQ) {
-        shape.in = listMembers(shapesQuads, inQ.object.value).map((term) => ({
-          value: term.value,
-          isIri: term.termType === 'NamedNode',
-        }));
-      }
-
-      if (propQuads.some((q) => q.predicate.value === SH_CLASS || (q.predicate.value === SH_NODE_KIND && LINK_NODE_KINDS.has(q.object.value)))) {
-        shape.links = true;
-      }
-
-      if (shape.path) shapes.push(shape);
-    }
+/** A shapes graph's statements by their subject, in their order: read once, not once a shape. */
+function bySubjectOf(quads: Quad[]): Map<string, Quad[]> {
+  const bySubject = new Map<string, Quad[]>();
+  for (const q of quads) {
+    const of = bySubject.get(q.subject.value);
+    if (of) of.push(q);
+    else bySubject.set(q.subject.value, [q]);
   }
+  return bySubject;
+}
 
+/** The property shapes (`sh:property`) of a node shape, with what the panel reads of each. */
+function propertyShapesOf(bySubject: Map<string, Quad[]>, shapeNode: string): ShaclPropertyShape[] {
+  const shapes: ShaclPropertyShape[] = [];
+  const propLinks = (bySubject.get(shapeNode) ?? []).filter((q) => q.predicate.value === SH_PROPERTY);
+
+  for (const propLink of propLinks) {
+    const propNode = propLink.object.value;
+    const propQuads = bySubject.get(propNode) ?? [];
+
+    const shape: ShaclPropertyShape = {
+      path: propQuads.find((q) => q.predicate.value === SH_PATH)?.object.value ?? '',
+    };
+
+    const nameQ = propQuads.find((q) => q.predicate.value === SH_NAME);
+    if (nameQ) shape.name = nameQ.object.value;
+
+    const dtQ = propQuads.find((q) => q.predicate.value === SH_DATATYPE);
+    if (dtQ) shape.datatype = dtQ.object.value;
+
+    const minQ = propQuads.find((q) => q.predicate.value === SH_MIN_COUNT);
+    if (minQ) shape.minCount = parseInt(minQ.object.value, 10);
+
+    const maxQ = propQuads.find((q) => q.predicate.value === SH_MAX_COUNT);
+    if (maxQ) shape.maxCount = parseInt(maxQ.object.value, 10);
+
+    const inQ = propQuads.find((q) => q.predicate.value === SH_IN);
+    if (inQ) {
+      shape.in = listMembers(bySubject, inQ.object.value).map((term) => ({
+        value: term.value,
+        isIri: term.termType === 'NamedNode',
+      }));
+    }
+
+    if (propQuads.some((q) => q.predicate.value === SH_CLASS || (q.predicate.value === SH_NODE_KIND && LINK_NODE_KINDS.has(q.object.value)))) {
+      shape.links = true;
+    }
+    const classQ = propQuads.find((q) => q.predicate.value === SH_CLASS && q.object.termType === 'NamedNode');
+    if (classQ) shape.valueClass = classQ.object.value;
+
+    if (shape.path) shapes.push(shape);
+  }
   return shapes;
 }
 
@@ -2520,6 +2605,10 @@ export class PropertyPanel extends LitElement {
 
   /** Each type's property shapes, read from the shapes graph once while it stays the same. */
   private _shapesByType?: { from: Quad[]; byType: Map<string, ShaclPropertyShape[]> };
+  /** The shapes that hold for whatever has a property (`sh:targetSubjectsOf`), for one shapes graph. */
+  private _subjectShapes?: { from: Quad[]; shapes: ShaclPropertyShape[] };
+  /** The individuals of a value class ({@link _withChoices}), read once each time the concept is. */
+  private _members = new Map<string, Array<{ value: string; isIri: boolean }>>();
 
   /** The statements of the shapes the model holds of its own ({@link _modelShapes}), read once each time the concept is. */
   private _ownShapes?: Quad[];
@@ -2529,6 +2618,7 @@ export class PropertyPanel extends LitElement {
     this._readAt = this._writes;
     this._suggestions = undefined;
     this._ownShapes = undefined;
+    this._members = new Map();
     this._owners = new Map();
     this._propertyOwners = new Map();
     this._curies = new Map();
@@ -2584,10 +2674,15 @@ export class PropertyPanel extends LitElement {
     const types = quads.filter((q) => q.predicate.value === RDF_TYPE).map((q) => q.object.value);
     const loaded = this.shapesGraph;
     const own = types.length > 0 ? this._modelShapes() : [];
-    const shaclShapes = types.flatMap((type) => [
-      ...(loaded ? this._shapesFor(loaded, type) : []),
-      ...(own.length > 0 ? extractShaclShapes(own, type) : []),
-    ]);
+    // A property's own shape, which holds for whatever has it (core's `arch:approvalState`): for a value the concept
+    // has and for one added. The types' come after, and win where both say something of one property.
+    const shaclShapes = [
+      ...(loaded ? this._heldShapes(loaded) : []),
+      ...types.flatMap((type) => [
+        ...(loaded ? this._shapesFor(loaded, type) : []),
+        ...(own.length > 0 ? extractShaclShapes(own, type) : []),
+      ]),
+    ].map((shape) => this._withChoices(shape));
     if (main) this._shapes = new Map(shaclShapes.map((s) => [s.path, s]));
 
     // A relationship's direct statement: its predicate is a relationship type's unqualified form.
@@ -2864,8 +2959,8 @@ export class PropertyPanel extends LitElement {
       return html`<button class="remove reset" title=${entry.reset} aria-label=${named} @click=${() => this._remove(entry)}>${mark}</button>`;
     }
     // The type and the name are what make the concept what it is; the rest can
-    // go — the definition by emptying it, as it stays listed anyway.
-    if (entry.readonly || DEFAULT_FIELDS.includes(entry.predicate)) return nothing;
+    // go — the definition by emptying it, as it stays listed anyway — and a link, shown by its name, too.
+    if ((entry.readonly && !removableLink(entry)) || DEFAULT_FIELDS.includes(entry.predicate)) return nothing;
     return html`<button class="remove" title="Remove this value" aria-label=${named} @click=${() => this._remove(entry)}>${mark}</button>`;
   }
 
@@ -5149,6 +5244,38 @@ export class PropertyPanel extends LitElement {
       (node) => store.getQuads(node as NamedNode).some((q) => q.graph.termType !== 'DefaultGraph'),
     );
     return (this._ownShapes = own.quads);
+  }
+
+  /**
+   * The shapes that hold for whatever has a property (`sh:targetSubjectsOf`), each for that property alone: read once
+   * for a shapes graph ({@link extractSubjectShapes}).
+   */
+  private _heldShapes(shapesGraph: Quad[]): ShaclPropertyShape[] {
+    if (this._subjectShapes?.from !== shapesGraph) {
+      const targets = shapesGraph.filter((q) => q.predicate.value === SH_TARGET_SUBJECTS_OF);
+      const bySubject = targets.length > 0 ? bySubjectOf(shapesGraph) : new Map<string, Quad[]>();
+      const shapes = targets.flatMap((q) => propertyShapesOf(bySubject, q.subject.value).filter((shape) => shape.path === q.object.value));
+      this._subjectShapes = { from: shapesGraph, shapes };
+    }
+    return this._subjectShapes.shapes;
+  }
+
+  /**
+   * A shape whose values are of a class with individuals of its own — core's approval states, a lifecycle's stages —
+   * with those individuals as its choices, as a list (`sh:in`) gives them: those the loaded documents and the model
+   * declare, by name. Not for a class of what a model holds (under `arch:ModelConcept`), whose values are picked from
+   * the model, nor for a link made elsewhere ({@link MADE_ELSEWHERE}). The class is open (core's DD-23): a value
+   * outside the list is kept, and shown as it is.
+   */
+  private _withChoices(shape: ShaclPropertyShape): ShaclPropertyShape {
+    if (shape.in || !shape.valueClass || MADE_ELSEWHERE.has(shape.path) || HIDDEN_FIELDS.has(shape.path) || !this.rdfStore) return shape;
+    let members = this._members.get(shape.valueClass);
+    if (!members) {
+      const store = this.rdfStore;
+      members = isConceptClass(store, shape.valueClass) ? [] : individualsOf(store, shape.valueClass, this.nameOf).map((value) => ({ value, isIri: true }));
+      this._members.set(shape.valueClass, members);
+    }
+    return members.length > 0 ? { ...shape, in: members } : shape;
   }
 
   /** A type's property shapes ({@link _shapesByType}). */
