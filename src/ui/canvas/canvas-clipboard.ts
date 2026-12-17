@@ -108,11 +108,27 @@ export class CanvasClipboard {
 
   /** What is selected, as a copy; none when no element or figure is selected. */
   private copySelection(): ClipboardFragment | undefined {
+    return this.fragmentOf(this.host.selectedPlacements());
+  }
+
+  /**
+   * These placements of the open view — nodes of elements and figures — as a copy, with what is inside them and the
+   * lines between them; none for none. What a drag carries into a pane on another view (Req 24.10).
+   */
+  fragmentOf(nodes: readonly string[]): ClipboardFragment | undefined {
     const target = this.host.target();
-    const nodes = this.host.selectedPlacements();
     if (!target || nodes.length === 0) return undefined;
     const source = { ...this.options.source(), modelIri: target.modelIri, viewIri: target.viewIri };
     return copyFromView(target.deps.store, target.deps.views, source, nodes);
+  }
+
+  /**
+   * Place `fragment` in the open view with its top-left at `at`, as a paste there does — the clipboard left as it is —
+   * saying only what was left out or placed otherwise than asked: placements dragged in from another view (Req 24.10),
+   * which the drop itself shows.
+   */
+  pasteAt(fragment: ClipboardFragment, at: Point): Promise<PasteResult | undefined> {
+    return this.pasteInto(fragment, 'auto', { at }, { quiet: true });
   }
 
   /** Copy what is selected: kept in this window, and written to `data`, a copy event's. */
@@ -249,6 +265,7 @@ export class CanvasClipboard {
     fragment: ClipboardFragment,
     mode: PasteMode,
     position: { at: Point } | { offset: Point },
+    { quiet = false }: { quiet?: boolean } = {},
   ): Promise<PasteResult | undefined> {
     const asked = this.host.target();
     if (!asked) return undefined;
@@ -276,7 +293,7 @@ export class CanvasClipboard {
     if (!result) return undefined;
     this.host.selectPlacements([...result.nodes, ...result.links]);
     const { message, warning } = pasteMessage(result);
-    this.host.notice(message, warning ? 'warning' : 'info');
+    if (!quiet || warning) this.host.notice(message, warning ? 'warning' : 'info');
     return result;
   }
 }
