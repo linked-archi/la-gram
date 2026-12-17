@@ -346,8 +346,10 @@ export type ExplorerAction =
   | 'new-matrix'
   | 'new-element'
   | 'open-view'
-  /** The view in the canvas's other pane, split first if need be (Req 24). */
+  /** The view in the pane beside the pane in use, or in a pane more beside it (Req 24, WB-21). */
   | 'open-view-beside'
+  /** The view in a pane more, a tab among the pane in use's (WB-21). */
+  | 'open-view-in-new-tab'
   | 'reference-in-view'
   | 'rename-view'
   | 'duplicate-view'
@@ -816,6 +818,7 @@ export function actionsFor(
       return [
         { action: 'open-view', label: 'Open' },
         { action: 'open-view-beside', label: 'Open beside' },
+        { action: 'open-view-in-new-tab', label: 'Open in a new tab' },
         // Referenced in the open diagram: its references selected there, as an element's boxes are.
         ...(node.placed ? [{ action: 'reveal' as const, label: 'Select on canvas' }] : []),
         ...(options.openDiagram && node.iri !== options.openDiagram

@@ -11,7 +11,7 @@ own: a Git token goes only to its Git host, when you use Git storage.
 
 | Where | Holds |
 |---|---|
-| `localStorage`, keys starting `la-gram:` | settings, module switches, the arrangement of the panels and their choices, Git bindings, and, if you ask, Git tokens in the web app |
+| `localStorage`, keys starting `la-gram:` | settings, module switches, the arrangement of the panels and their choices, the panes of the models you split, Git bindings, and, if you ask, Git tokens in the web app |
 | IndexedDB `la-gram-history` | History checkpoints |
 | IndexedDB `la-gram-git-versions` | the versions of Git files History read, so that each is read once ([Git versions](#git-versions)) |
 | IndexedDB `la-gram-git-changes` | what each commit of a Git file changed, in short, for a concept's history ([Git changes](#git-changes)) |
@@ -119,27 +119,22 @@ Each is off until you switch it on.
 | `la-gram:about-sections` | which sections of *About ‹type›* are open | **as la-gram opens them** |
 | `la-gram:matrix-axes:<viewIri>` | a matrix view's row and column types, per view | **the two most common types** |
 
-## The split canvas {#split}
+## The panes {#split}
 
-What [*Split*](../guide/models-and-views.md#split-view) remembers. The split itself is not kept: a reload
-opens one pane ([What is not kept](#not-kept)).
+`la-gram:views`: what [*Split*](../guide/models-and-views.md#split-view) keeps, one JSON object, written a moment after
+a change and when the page closes. It holds whether *Sync selection* is on, and the panes of the last ten models you
+split, the last first: for each model, by its IRI, each pane's view, where the panes lie and their sizes, and the pane
+you worked in. Opening one of those models again puts its panes back; a model closed to one pane leaves it. A reload
+starts la-gram on a new model, with one pane. *Reset the panels…* leaves the panes as they are.
 
-| Key | Holds | Default |
-|---|---|---|
-| `la-gram:split-orientation` | the orientation last chosen: `side-by-side`, or `stacked` for *One above the other*. Written when the canvas is split or turned; *Open beside* splits it the same way. Any other value is read as side by side | **`side-by-side`** |
-| `la-gram:split-share` | the first pane's share of the room, the left or the upper one's, from `0.15` to `0.85`. Written when the divider is let go, moved by a key or double-clicked; a share over 0 but outside that range is read as its nearest end, anything else as the default | **`0.5`**, a half |
-| `la-gram:split-sync-selection` | whether *Sync selection* is on: `false` once switched off, `true` once switched on again | **on** |
+| Holds | Default |
+|---|---|
+| *Sync selection*: `false` once switched off, `true` once switched on again | **on** |
+| the panes of a model split here, for the last ten | **none**: a model opens on one pane |
 
-What the storage held after *Split › One above the other*, ++down++ on the focused divider, and *Sync
-selection* switched off:
-
-```json
-{
-  "la-gram:split-orientation": "stacked",
-  "la-gram:split-share": "0.55",
-  "la-gram:split-sync-selection": "false"
-}
-```
+One that la-gram cannot read, or of another version, is read as none. la-gram once kept the split of two panes under
+three keys of its own, `la-gram:split-orientation`, `la-gram:split-share` and `la-gram:split-sync-selection`: a first
+start without `la-gram:views` takes *Sync selection* from the last, then removes the three.
 
 ## Git {#git}
 
@@ -238,12 +233,9 @@ These are **not kept** between visits, on purpose or for now:
   reloads or closes, and la-gram asks first ([no autosave](../troubleshooting.md#no-autosave)). Save it to
   a file or to Git, or save a checkpoint in History, which is kept. Optional [auto-commit](../guide/git.md#auto-commit)
   saves to Git only after explicit enablement, and can pause or have edits still waiting.
-- **Whether the model tree, the palette and the RDF panel are shown.** Each starts as la-gram starts it:
-  tree and palette shown, RDF panel closed unless the address has [`rdf=1`](url-parameters.md#rdf).
-  Their sizes are kept.
 - **A maximized panel**: a reload starts with it restored.
-- **A split canvas**: a reload opens one pane. Its orientation, the divider's place and *Sync selection*
-  are kept ([The split canvas](#split)).
+- **The panes, over a reload**: la-gram starts on a new model, with one pane. Open the model you were working on
+  again, and its panes come back ([The panes](#split)).
 - **The presentation** chosen in the toolbar: each visit starts with *Default notation*.
 - **Recent folders** of *Move to folder…*: for the session only.
 - **A Git token** not remembered, as above.

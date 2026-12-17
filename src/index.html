@@ -78,10 +78,10 @@
       min-height: 100%;
     }
 
-    /* Center area: the tool strip, the diagram host, and the alternative
-       catalog/matrix views. A column flexbox rather than a block, so the
-       toolbar takes its own height and the diagram host takes the rest —
-       `height: 100%` on the host would otherwise overflow by the strip. */
+    /* Center area: the tool strip, then the views — each pane its diagram
+       host, or its catalog or matrix view. A column flexbox rather than a
+       block, so the toolbar takes its own height and the views take the
+       rest — `height: 100%` on them would otherwise overflow by the strip. */
     .la-canvas-area {
       display: flex;
       flex-direction: column;
@@ -114,17 +114,8 @@
       overflow: auto;
     }
 
-    /* The panes (Req 24): one, or two side by side or one above the other, a divider between them. A pane is a
-       column: its header while split, then its diagram, catalog or matrix. */
-    .la-panes {
-      flex: 1 1 auto;
-      min-height: 0;
-      display: flex;
-      flex-direction: row;
-    }
-    .la-panes[data-split='stacked'] {
-      flex-direction: column;
-    }
+    /* A pane (Req 24): a column holding its diagram, catalog or matrix. The views' dock places it, under a tab named
+       after its view while there are more. */
     .la-pane {
       position: relative;
       display: flex;
@@ -132,49 +123,7 @@
       min-width: 0;
       min-height: 0;
     }
-    .la-pane-header {
-      display: none;
-      align-items: center;
-      gap: 6px;
-      flex: none;
-      height: 24px;
-      padding: 0 4px 0 10px;
-      font-size: 12px;
-      color: #5f6368;
-      background: #f8f9fa;
-      border-bottom: 1px solid #dadce0;
-    }
-    .la-panes:not([data-split='none']) .la-pane-header {
-      display: flex;
-    }
-    .la-pane-title {
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-    }
-    .la-pane-close {
-      flex: none;
-      border: 0;
-      background: none;
-      font: inherit;
-      font-size: 15px;
-      line-height: 1;
-      padding: 2px 6px;
-      border-radius: 4px;
-      color: inherit;
-      cursor: pointer;
-    }
-    .la-pane-close:hover {
-      background: #e8eaed;
-    }
-    /* The pane in use: its header and an outline in the accent colour, over the pane, never taking a click. */
-    .la-pane.la-pane-in-use .la-pane-header {
-      color: #1a73e8;
-      background: #e8f0fe;
-      font-weight: 600;
-    }
+    /* The pane in use, while there are more: an outline in the accent colour, over the pane, never taking a click. */
     .la-pane.la-pane-in-use::after {
       content: '';
       position: absolute;
@@ -182,29 +131,6 @@
       border: 2px solid #1a73e8;
       pointer-events: none;
       z-index: 30;
-    }
-    .la-pane-divider {
-      flex: none;
-      background: #dadce0;
-      touch-action: none;
-      position: relative;
-    }
-    .la-panes[data-split='side-by-side'] > .la-pane-divider {
-      width: 6px;
-    }
-    .la-panes[data-split='stacked'] > .la-pane-divider {
-      height: 6px;
-    }
-    .la-pane-divider:hover,
-    .la-pane-divider:focus-visible,
-    .la-panes-resizing > .la-pane-divider {
-      background: #1a73e8;
-      outline: none;
-    }
-    /* While the divider is dragged, nothing under the pointer takes it. */
-    .la-panes-resizing > .la-pane {
-      pointer-events: none;
-      user-select: none;
     }
 
     /* ── diagram-js inside .la-diagram-host ────────────────────────────

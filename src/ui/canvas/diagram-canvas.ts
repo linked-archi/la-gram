@@ -3061,13 +3061,18 @@ export class DiagramCanvas {
   /**
    * Ask the app to open the view a reference opens (`open-referenced-view`): its
    * double-click, its pad's and its menu's *Open view*. The app opens it, or
-   * says it is not in the model (Req 3.23). `beside`: in the other pane (Req 24).
+   * says it is not in the model (Req 3.23). `where`: in the pane beside, or in a
+   * new tab (Req 24, WB-21).
    */
-  private openReferencedView(element: DjsShape, beside = false): void {
+  private openReferencedView(element: DjsShape, where?: 'beside' | 'new-tab'): void {
     const figure = element.businessObject?.kind === 'figure' ? element.businessObject.figure : undefined;
     const nodeIri = this.nodeKeyOf(element);
     if (figure?.kind !== 'reference' || !nodeIri) return;
-    this.eventBus.emit('open-referenced-view', { nodeIri, ...(figure.view ? { viewIri: figure.view } : {}), ...(beside ? { beside } : {}) });
+    this.eventBus.emit('open-referenced-view', {
+      nodeIri,
+      ...(figure.view ? { viewIri: figure.view } : {}),
+      ...(where === 'beside' ? { beside: true } : where === 'new-tab' ? { newTab: true } : {}),
+    });
   }
 
   /**
@@ -4081,8 +4086,9 @@ export class DiagramCanvas {
       // placement, renames the view as an element's box renames the element (VC-DD-4).
       if (isViewReference(element)) {
         actions.push({ id: 'open-view', label: 'Open view', section: 'view', run: () => this.openReferencedView(element) });
-        // In the canvas's other pane, split first if need be (Req 24).
-        actions.push({ id: 'open-view-beside', label: 'Open beside', section: 'view', run: () => this.openReferencedView(element, true) });
+        // In the pane beside, or a pane more beside this one; or a pane more, a tab among this one's (Req 24, WB-21).
+        actions.push({ id: 'open-view-beside', label: 'Open beside', section: 'view', run: () => this.openReferencedView(element, 'beside') });
+        actions.push({ id: 'open-view-in-new-tab', label: 'Open in a new tab', section: 'view', run: () => this.openReferencedView(element, 'new-tab') });
         actions.push({
           id: 'rename',
           label: 'Rename',

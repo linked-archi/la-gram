@@ -267,7 +267,8 @@ at it.
 
 ⋯ (*More*), at the toolbar's right end, lists what the toolbar has no room for, in the toolbar's order: *Back to
 ‹view›* and *Forward to ‹view›*; *Metamodels*, *New view*, *Split*, *Viewpoint* and *Presentation*, each a section
-that opens under its entry, ✓ by the split, the viewpoint and the presentation in force; then *Model tree*,
+that opens under its entry, ✓ by *Sync selection* while it is on and by the viewpoint and the presentation in force;
+then *Model tree*,
 *Palette* and *RDF panel*, ✓ while shown. → or ++enter++ opens a section, ← or ++esc++ closes it, and ++esc++ closes
 ⋯. A menu opened near the window's right edge opens leftwards, inside the window.
 

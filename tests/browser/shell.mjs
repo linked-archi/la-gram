@@ -1,6 +1,8 @@
 /**
  * What the browser tests and the scripts do to the panels round the views, in one place: open a tab, fold it, lay a
  * panel over the workspace, dock it elsewhere, float it, a panel's box, resize a panel, narrow the window (WB-DD-4).
+ * And to the panes in the views' own dock: a pane's tab, its ×, its box, the dividers, a pane moved by its tab
+ * (WB-DD-14).
  *
  * Where the panels are drawn and the handles they are dragged by are the dock's and the shell's, and change with its
  * layout: a spec or a script asks here, so such a change is made here once. What is on screen is asked of the app's
@@ -321,4 +323,81 @@ export async function resizeWindow(page, width, height) {
   const narrow = width < NARROW;
   await until(async () => (await isNarrow(page)) === narrow, `the workbench ${narrow ? 'narrow' : 'wide'} at ${width} px`, WAIT_MS);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+// ── The panes, in the views' own dock (WB-DD-14) ─────────────────────────────────────────────────────────────────
+
+/** The views' dock, under the canvas toolbar: each pane is its child, slotted where it lays the pane's panel. */
+const VIEWS = 'la-views';
+
+/** A pane's tab in the views' dock, by its pane's id (`window.__LA_GRAM_UI__.panes()`): its view's name. */
+export function paneTabSelector(id) {
+  return `${VIEWS} .pane-tab[data-pane="${id}"]`;
+}
+
+/** A pane's ×, *Close this pane*, beside its tab; the last pane has none. */
+export function paneCloseSelector(id) {
+  return `${paneTabSelector(id)} + .pane-close`;
+}
+
+/** The element a pane is drawn in: its own, slotted where the views' dock lays its panel. */
+export function paneSelector(id) {
+  return `${VIEWS} > .la-pane[slot="${id}"]`;
+}
+
+/** The dividers between panes, focusable (WB-24): dockview's sashes in the views' dock, those drawn. */
+export function paneDividers(page) {
+  return page.locator(`${VIEWS} .dv-sash[role="separator"]`).filter({ visible: true });
+}
+
+/** The panes, in the order la-gram opened them: each one's id, its view, and whether it is the pane in use. */
+export const panes = (page) =>
+  page.evaluate(() => window.__LA_GRAM_UI__.panes().map((p) => ({ id: p.id, viewIri: p.viewIri, inUse: p.inUse })));
+
+/** A pane's box, as it is drawn. */
+export async function paneBox(page, id) {
+  const box = await page.locator(paneSelector(id)).boundingBox();
+  if (!box) throw new Error(`the pane ${id} has no box: it is not drawn`);
+  return box;
+}
+
+/** Whether two panes share a place, as tabs. */
+const sameGroup = (page, a, b) => page.evaluate(([x, y]) => window.__LA_GRAM_UI__.views.sameGroup(x, y), [a, b]);
+
+/**
+ * Move a pane by dragging its tab, as a user does (WB-20): onto another pane, `tabs` to be a tab among its tabs, or
+ * `left`, `right`, `top` or `bottom` to lie on that side of it, as the drop's overlay shows.
+ */
+export async function dockPane(page, id, onto, where, { timeout = WAIT_MS } = {}) {
+  const tab = page.locator(paneTabSelector(id));
+  if (where === 'tabs') {
+    // The group whose tabs hold the other pane's: `has` looks inside each group.
+    const row = page.locator(`${VIEWS} .dv-groupview`, { has: page.locator(`.pane-tab[data-pane="${onto}"]`) }).locator('.dv-void-container');
+    await tab.dragTo(row, { timeout });
+    await until(() => sameGroup(page, id, onto), `the pane ${id} among the pane ${onto}'s tabs`, timeout);
+    return;
+  }
+  const box = await paneBox(page, onto);
+  // In the band along the pane's edge where a drop lies beside it.
+  const inset = 24;
+  const at = {
+    left: { x: inset, y: box.height / 2 },
+    right: { x: box.width - inset, y: box.height / 2 },
+    top: { x: box.width / 2, y: inset },
+    bottom: { x: box.width / 2, y: box.height - inset },
+  }[where];
+  if (!at) throw new Error(`no such place to put a pane: ${where}`);
+  await tab.dragTo(page.locator(paneSelector(onto)), { targetPosition: at, timeout });
+  const lies = async () => {
+    if (await sameGroup(page, id, onto)) return false;
+    const [moved, other] = [await page.locator(paneSelector(id)).boundingBox(), await page.locator(paneSelector(onto)).boundingBox()];
+    if (!moved || !other) return false;
+    return {
+      left: moved.x + moved.width <= other.x + 2,
+      right: moved.x >= other.x + other.width - 2,
+      top: moved.y + moved.height <= other.y + 2,
+      bottom: moved.y >= other.y + other.height - 2,
+    }[where];
+  };
+  await until(lies, `the pane ${id} ${where} of the pane ${onto}`, timeout);
 }
