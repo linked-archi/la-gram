@@ -5922,6 +5922,9 @@ describe('the views at once', () => {
       [menuBox.x + menuBox.width - 10, menuBox.y + menuBox.height / 2],
     );
     expect(overBeside).toBe(true);
+    // diagram-js's menu takes the focus as it is drawn, but hears Esc only from the frame after (its `useEffect`, in
+    // `PopupMenuComponent.js`): pressed a few milliseconds after the menu showed, Esc was lost now and then.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.keyboard.press('Escape');
     await paneMenu.waitFor({ state: 'hidden' });
 
