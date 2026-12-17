@@ -251,6 +251,7 @@ import { FIT_TO_TEXT_ACTIONS } from './canvas/fit-to-text-actions.js';
 import {
   DiagramCanvas,
   type CanvasContextAction,
+  type CarriedDrag,
   type DeleteFromModelRequest,
   type DrawRelationshipsQuestion,
   type RetypeElementRequest,
@@ -888,6 +889,33 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const eachCanvas = (act: (canvas: DiagramCanvas) => void): void => {
     for (const p of panes) act(p.canvas);
   };
+
+  // ── A drag carried into another pane (Req 24.10) ─────────────────────
+  //
+  // A palette entry, a toolbar figure or a tree row dragged — or placements moved — over a pane not in use: that pane
+  // is put in use and the drag goes on in it, as if begun there. diagram-js keeps a drag to the diagram it began on, out
+  // of whose reach another pane's diagram lies: the drag is ended on the one and begun again on the other.
+  /** A drag that the pane in use, showing a catalog or a matrix, could not begin: begun on the first diagram reached. */
+  let unstarted: CarriedDrag | undefined;
+  const onPanesMouseMove = (e: MouseEvent): void => {
+    const path = e.composedPath();
+    const over = panes.find((p) => p !== pane && p.kind === 'diagram' && p.viewIri && path.includes(p.host));
+    const carried = over ? (unstarted ?? diagramCanvas.carriedDrag()) : undefined;
+    if (!over || !carried) return;
+    const from = diagramCanvas;
+    unstarted = undefined;
+    // In use first, so that what ending the drag gives back there — the selection it had — is not said to the panels.
+    usePane(over);
+    from.cancelDrag();
+    diagramCanvas.carryOn(carried, e);
+  };
+  /** Let go, pressed again, or Esc: a drag not begun is over, as diagram-js ends one. */
+  const forgetUnstarted = (e: Event): void => {
+    if (e.type !== 'keyup' || (e as KeyboardEvent).key === 'Escape') unstarted = undefined;
+  };
+  const ENDING_UNSTARTED = ['mousedown', 'mouseup', 'keyup'] as const;
+  views.addEventListener('mousemove', onPanesMouseMove);
+  for (const type of ENDING_UNSTARTED) document.addEventListener(type, forgetUnstarted, true);
 
   // ── Bottom, "Validation" and "SPARQL Query" tabs ─────────────────────
   const validationPanel = document.createElement('validation-panel');
@@ -1853,7 +1881,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return;
     }
 
-    diagramCanvas.startCreate(detail.iri, detail.sourceEvent);
+    // With a catalog or a matrix in use, begun on the first pane's diagram the pointer reaches (Req 24.10).
+    if (activeKind !== 'diagram') unstarted = { kind: 'new', typeIri: detail.iri };
+    else diagramCanvas.startCreate(detail.iri, detail.sourceEvent);
   };
   palettePanel.addEventListener('palette-drag-start', onPaletteDragStart);
 
@@ -1875,14 +1905,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // ── Model tree → canvas and model ────────────────────────────────────
   const onExplorerDrag = (e: Event): void => {
     const { iri, kind, sourceEvent } = (e as CustomEvent<ExplorerDragDetail>).detail;
-    // Only a diagram takes what is dragged from the tree: a catalog or a matrix, nothing (VR-1).
-    if (activeKind !== 'diagram') return;
     // A view's row makes a reference to that view where it is let go (Req 3.23); an element's places it. The canvas
     // keeps its selection meanwhile: let go in the tree, nothing is selected again on the canvas, so the tree, which
     // follows the selection, stays where the drop was (Req 10.23).
     // Either way, its relationships to what the diagram shows are drawn once the user says so (Req 10.28).
-    if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent, { keepSelection: true, askToDraw: true });
-    else diagramCanvas.startPlaceExisting(iri, sourceEvent, { keepSelection: true, askToDraw: true });
+    const options = { keepSelection: true, askToDraw: true };
+    // Only a diagram takes what is dragged from the tree: a catalog or a matrix, nothing (VR-1) — another pane's
+    // diagram, once the pointer reaches it (Req 24.10).
+    if (activeKind !== 'diagram') unstarted = kind === 'view' ? { kind: 'reference', viewIri: iri, ...options } : { kind: 'existing', iri, ...options };
+    else if (kind === 'view') diagramCanvas.startCreateReference(iri, sourceEvent, options);
+    else diagramCanvas.startPlaceExisting(iri, sourceEvent, options);
   };
   const onExplorerActivate = (e: Event): void => {
     const { iri, kind } = (e as CustomEvent<ExplorerSelectDetail>).detail;
@@ -5569,6 +5601,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     modelExplorer.eventBus = undefined;
     views.removeEventListener('pane-use', onPaneUse);
     views.removeEventListener('pane-close', onPaneClose);
+    views.removeEventListener('mousemove', onPanesMouseMove);
+    for (const type of ENDING_UNSTARTED) document.removeEventListener(type, forgetUnstarted, true);
     views.dispose();
     for (const p of panes) p.dispose();
     shell.remove();

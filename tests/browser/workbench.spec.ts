@@ -6038,6 +6038,141 @@ describe('the views at once', () => {
     expect((await page.locator(paneTabSelector(lower!)).textContent())?.trim()).toBe('Detail');
     findings.push('views at once: a model’s panes put back when it is opened again after a reload, each on its view: ok');
   }, 120_000);
+
+  it('carries a drag into the pane it reaches: a palette entry, a tree row and what is moved placed in its view; moved back, moved (Req 24.10)', async () => {
+    const { session, page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const iris = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const [m, main] = [app.session.modelIri, app.session.activeViewIri];
+      app.session.renameView(main, 'Main');
+      const detail = app.session.createView('Diagram', { label: 'Detail', open: false });
+      const made = ['Web Shop', 'Orders', 'Billing', 'Payments'].map((label, i) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', m, { label }).value;
+        app.components.viewManager.addElementToView(main, iri, { x: 60 + (i % 2) * 200, y: 80 + Math.floor(i / 2) * 140, width: 150, height: 70 });
+        return iri as string;
+      });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { main: main as string, detail: detail as string, webShop: made[0]!, orders: made[1]!, billing: made[2]!, payments: made[3]! };
+    });
+    await page.evaluate((v) => (window as any).__LA_GRAM_UI__.split('side-by-side', v.detail), iris);
+    await until(async () => (await panes(page)).length === 2, 'two panes');
+    const [first, second] = (await panes(page)).map((p) => p.id) as [string, string];
+    const pane = (id: string) => page.locator(paneSelector(id));
+    const shape = (id: string, label: string) => pane(id).locator(SHAPE).filter({ hasText: label });
+    const inUse = async () => (await panes(page)).find((p) => p.inUse)!.id;
+    const nodes = (view: string) =>
+      page.evaluate(
+        (v) =>
+          ((window as any).__LA_GRAM_APP__.components.viewManager.getNodes(v) as any[]).map((n) => ({
+            iri: n.elementIri as string,
+            ...(n.bounds as { x: number; y: number; width: number; height: number }),
+          })),
+        view,
+      );
+    const nodeOf = async (view: string, iri: string) => (await nodes(view)).find((n) => n.iri === iri);
+    const useFirst = async () => {
+      await pane(first).click({ position: { x: 20, y: 20 } });
+      await until(async () => (await inUse()) === first, 'the first pane in use');
+    };
+    /** Pressed at the middle of `box`, the button held, to `to` — passing the pane in use on the way. */
+    const pressAndMove = async (box: { x: number; y: number; width: number; height: number }, to: { x: number; y: number }) => {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2, { steps: 4 });
+      await page.mouse.move(to.x, to.y, { steps: 16 });
+    };
+    /** Let go, then past diagram-js's ClickTrap, which swallows the first click within 400 ms of a drop. */
+    const letGo = async () => {
+      await page.mouse.up();
+      await page.waitForTimeout(450);
+    };
+    await until(async () => (await pane(first).locator(SHAPE).count()) === 4, 'Main drawn in the first pane');
+    const b = await paneBox(page, second);
+
+    // A palette entry: the pane it reaches put in use, the entry drawn under the pointer there, and placed there.
+    await useFirst();
+    await pressAndMove((await page.locator(PALETTE_ACTOR).boundingBox())!, { x: b.x + 160, y: b.y + 150 });
+    await until(async () => (await inUse()) === second, 'the pane reached in use');
+    expect(await pane(second).locator('.djs-drag-group').count()).toBeGreaterThan(0);
+    expect(await pane(first).locator('.djs-drag-group').count()).toBe(0);
+    await letGo();
+    await until(async () => (await nodes(iris.detail)).length === 1, 'the actor placed in Detail');
+    const actor = (await pane(second).locator(SHAPE).first().boundingBox())!;
+    expect(Math.abs(actor.x + actor.width / 2 - (b.x + 160))).toBeLessThan(12);
+    expect(Math.abs(actor.y + actor.height / 2 - (b.y + 150))).toBeLessThan(12);
+    expect(await nodes(iris.main)).toHaveLength(4);
+
+    // A tree row: placed there too.
+    await useFirst();
+    const row = page.locator(`model-explorer .row[data-iri="${iris.payments}"]`);
+    await row.waitFor({ state: 'visible' });
+    await pressAndMove((await row.boundingBox())!, { x: b.x + 160, y: b.y + 320 });
+    await until(async () => (await inUse()) === second, 'the pane reached in use');
+    await letGo();
+    await until(async () => Boolean(await nodeOf(iris.detail, iris.payments)), 'Payments placed in Detail');
+
+    // An element moved out of the first pane: placed in the second's view at the size it has in Main, the first keeping
+    // it where it was.
+    await useFirst();
+    const webShopBefore = await nodeOf(iris.main, iris.webShop);
+    await pressAndMove((await shape(first, 'Web Shop').boundingBox())!, { x: b.x + 360, y: b.y + 150 });
+    await until(async () => (await inUse()) === second, 'the pane reached in use');
+    await letGo();
+    await until(async () => Boolean(await nodeOf(iris.detail, iris.webShop)), 'Web Shop placed in Detail');
+    const webShop = (await nodeOf(iris.detail, iris.webShop))!;
+    expect([webShop.width, webShop.height]).toEqual([150, 70]);
+    expect(await nodeOf(iris.main, iris.webShop)).toEqual(webShopBefore);
+
+    // Two moved out: placed as pasted, the same elements, the one beside the other as in Main; selected there.
+    await useFirst();
+    await shape(first, 'Orders').click();
+    await shape(first, 'Billing').click({ modifiers: ['Shift'] });
+    const [ordersBefore, billingBefore] = [await nodeOf(iris.main, iris.orders), await nodeOf(iris.main, iris.billing)];
+    // Their box is 350 by 210: let go low in the pane, clear of what Detail shows by now.
+    await pressAndMove((await shape(first, 'Orders').boundingBox())!, { x: b.x + b.width / 2, y: b.y + b.height - 130 });
+    await until(async () => (await inUse()) === second, 'the pane reached in use');
+    await until(async () => (await pane(second).locator('.djs-drag-group').count()) > 0, 'the two drawn under the pointer');
+    await session.screenshot('split-view-drag');
+    await letGo();
+    await until(async () => Boolean((await nodeOf(iris.detail, iris.orders)) && (await nodeOf(iris.detail, iris.billing))), 'Orders and Billing placed in Detail');
+    const [orders, billing] = [(await nodeOf(iris.detail, iris.orders))!, (await nodeOf(iris.detail, iris.billing))!];
+    expect([billing.x - orders.x, billing.y - orders.y]).toEqual([billingBefore!.x - ordersBefore!.x, billingBefore!.y - ordersBefore!.y]);
+    expect(await nodes(iris.main)).toHaveLength(4);
+    const selected = await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.selectedIris() as string[]);
+    expect(new Set(selected)).toEqual(new Set([iris.orders, iris.billing]));
+    // Main keeps its selection, given back as the drag left it, without a context pad: one on the page, Detail's.
+    expect(await page.locator('.djs-context-pad.open').count()).toBe(1);
+    expect(await pane(second).locator('.djs-context-pad.open').count()).toBe(1);
+
+    // Moved over the other pane and back: moved in Main, under the pointer as it was held; nothing placed in Detail.
+    await useFirst();
+    const inDetail = (await nodes(iris.detail)).length;
+    const held = (await shape(first, 'Billing').boundingBox())!;
+    const billingInMain = (await nodeOf(iris.main, iris.billing))!;
+    await pressAndMove(held, { x: b.x + 100, y: b.y + 100 });
+    await until(async () => (await inUse()) === second, 'the pane reached in use');
+    await page.mouse.move(held.x + held.width / 2 + 30, held.y + held.height / 2 + 40, { steps: 16 });
+    await until(async () => (await inUse()) === first, 'back in the first pane, in use');
+    expect(await pane(first).locator('.djs-drag-group').count()).toBeGreaterThan(0);
+    await letGo();
+    await until(async () => {
+      const moved = (await nodeOf(iris.main, iris.billing))!;
+      return Math.abs(moved.x - billingInMain.x - 30) < 8 && Math.abs(moved.y - billingInMain.y - 40) < 8;
+    }, 'Billing moved by 30, 40 in Main');
+    expect(await nodes(iris.detail)).toHaveLength(inDetail);
+    expect(await nodes(iris.main)).toHaveLength(4);
+
+    // Esc on the way: nothing placed.
+    await useFirst();
+    await pressAndMove((await shape(first, 'Web Shop').boundingBox())!, { x: b.x + 360, y: b.y + 320 });
+    await until(async () => (await inUse()) === second, 'the pane reached in use');
+    await page.keyboard.press('Escape');
+    await letGo();
+    expect(await nodes(iris.detail)).toHaveLength(inDetail);
+    findings.push('views at once: a palette entry, a tree row and what is moved carried into the pane reached and placed in its view; moved back, moved: ok');
+  }, 120_000);
 });
 
 describe('drawing order', () => {

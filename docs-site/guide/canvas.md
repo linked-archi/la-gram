@@ -75,6 +75,9 @@ Elements come from the palette or the model tree:
 - **From the model tree**, drag an element's row onto the canvas, or choose *Add to current view* in its
   right-click menu. It is placed (again, if the view already shows it).
 
+With [several views at once](models-and-views.md#split-view), drag onto any pane: the pane is put in use as the
+pointer reaches it, and the element lands there. Elements dragged from one pane onto another are placed there too.
+
 A relationship type in the palette is placed the same way: click it, then click the source, then the
 target.
 
