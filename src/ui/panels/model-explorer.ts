@@ -1413,6 +1413,12 @@ export class ModelExplorer extends LitElement {
   @property({ attribute: false })
   contentsProvider?: () => ModelContents;
 
+  /**
+   * Whether it lies in the workbench's dock, where its tab says *Model*: its header's title goes, its buttons stay
+   * (WB-DD-15). Lying over the canvas in a narrow window, it has no tab, and the title.
+   */
+  @property({ type: Boolean, reflect: true }) docked = false;
+
   /** IRIs drawn in the open view, for the placed marker and the menus. */
   @property({ attribute: false })
   placedProvider?: () => ReadonlySet<string>;
@@ -2605,7 +2611,7 @@ export class ModelExplorer extends LitElement {
     </button>`;
     return html`
       <div class="explorer-header">
-        <span>Model</span>
+        ${this.docked ? nothing : html`<span>Model</span>`}
         <button
           type="button"
           class="follow"

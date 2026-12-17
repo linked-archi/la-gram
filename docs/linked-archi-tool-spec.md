@@ -575,6 +575,7 @@ The engine **MUST** provide SPARQL 1.1, SHACL validation, and SHACL rules. Concr
 | **VS Code extension** | Users already live in VS Code; the modeling tool is a side feature |
 | **Apache Che** | Multi-tenant cloud-hosted workspaces with Kubernetes isolation |
 | **None** | Composition A; the tool is a standalone web app |
+| **A docking library, in the web app** | Composition A, with panels the user docks beside each other or as tabs, floats and maximizes, the arrangement kept per browser. la-gram's shell is one dock, made with [dockview](https://dockview.dev/), behind one module of its own |
 
 ---
 

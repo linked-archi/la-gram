@@ -4,10 +4,11 @@ description: The model tree in la-gram, its groups and icons, filter and filter 
 ---
 # Model tree and folders
 
-The model tree, on the left, shows the whole model the way the store holds it, whatever the open view
-draws: its views, its elements and its relationships. ☰ *Model* in the toolbar hides and shows it. Its
-header — *Model*, [*Follow the selection*](#follow-the-selection) and [*Folders* | *Types*](#folders-or-types)
-— and the [filter](#filter) under it stay at the top while the rows scroll.
+The model tree, at first on the left, shows the whole model the way the store holds it, whatever the open view
+draws: its views, its elements and its relationships. ☰ *Model* in the toolbar hides and shows it, and its tab,
+*Model*, docks it elsewhere ([Docking](index.md#docking)). Its header —
+[*Follow the selection*](#follow-the-selection) and [*Folders* | *Types*](#folders-or-types), after *Model* in a
+narrow window — and the [filter](#filter) under it stay at the top while the rows scroll.
 
 ## Groups {#groups}
 

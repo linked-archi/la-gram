@@ -199,6 +199,14 @@ describe('PalettePanel', () => {
     expect(customElements.get('palette-panel')).toBe(PalettePanel);
   });
 
+  it('has a header saying Palette, except in the dock, where its tab says it (WB-DD-15)', async () => {
+    await mount();
+    expect(panel.shadowRoot!.querySelector('.palette-header')!.textContent).toBe('Palette');
+    panel.docked = true;
+    await panel.updateComplete;
+    expect(panel.shadowRoot!.querySelector('.palette-header')).toBeNull();
+  });
+
   describe('what it offers', () => {
     it('groups the element types under their category headers', async () => {
       await mount();

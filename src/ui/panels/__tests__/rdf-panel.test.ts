@@ -255,6 +255,15 @@ describe('<rdf-panel>', () => {
     expect([button().textContent!.trim(), button().getAttribute('aria-pressed')]).toEqual(['⤡', 'true']);
   });
 
+  it('has its title and ⤢ except in the dock, where its tab and its group’s ⤢ serve; its × stays (WB-DD-15)', async () => {
+    const { panel } = await mount(true);
+    const window = () => [...panel.shadowRoot!.querySelectorAll('.title, .window button')].map((e) => e.className);
+    expect(window()).toEqual(['title', 'maximize', 'close']);
+    panel.docked = true;
+    await panel.updateComplete;
+    expect(window()).toEqual(['close']);
+  });
+
   it('asks the host to download, and to close', async () => {
     const { panel } = await mount(true);
     const events: string[] = [];

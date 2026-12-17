@@ -42,7 +42,12 @@ export type WorkbenchChange =
   /** A module's panel added or taken away. */
   | { readonly type: 'panels' }
   /** Narrower than 1100 px, or wide again (Req 15.13). */
-  | { readonly type: 'narrow'; readonly narrow: boolean };
+  | { readonly type: 'narrow'; readonly narrow: boolean }
+  /**
+   * A panel came on screen or went off it by no change above: the dock drawn at its size, a panel docked elsewhere or
+   * floated. What is on screen is asked.
+   */
+  | { readonly type: 'arranged' };
 
 /** The panels, by id: what `mount-ui` does to them, and asks of them (WB-DD-3). */
 export interface Workbench {
@@ -67,8 +72,11 @@ export interface Workbench {
   maximize(id: PanelId): void;
   /** Put the group laid over the workspace back. */
   restore(): void;
-  /** A small count on a panel's tab (the violations on Validation); none for `undefined`. */
-  setBadge(id: PanelId, text?: string): void;
+  /**
+   * A small count on a panel's tab (the violations on Validation); none for `undefined`. `said` is what assistive
+   * technology reads after the tab's name, *Validation, 3 violations* (WB-14); without it, the text is.
+   */
+  setBadge(id: PanelId, text?: string, said?: string): void;
   /** The count on a panel's tab, if any. */
   badge(id: PanelId): string | undefined;
   /**
@@ -76,8 +84,20 @@ export interface Workbench {
    * in it.
    */
   addPanel(tab: { id: string; label: string }): void;
-  /** Take a module's panel away, and its count; if its tab was open, *Properties* opens instead. */
+  /**
+   * Take a module's panel away, and its count; if its tab was open, another of its group opens. Its place is kept: added
+   * again, it comes back there (WB-7).
+   */
   removePanel(id: string): void;
+  /**
+   * The modules have started. A module's panel kept in the arrangement holds its place until then, so that its tab,
+   * open when kept, stays open; one no module has added by now is put away in its place until one does (WB-DD-7).
+   */
+  modulesStarted(): void;
+  /** The default arrangement again, with the tree and the palette shown (WB-8). */
+  resetArrangement(): void;
+  /** Whether the arrangement kept could not be restored, so the default was put in its place: to say once (WB-7). */
+  readonly restoreFailed: boolean;
   /** Narrower than 1100 px: the side panels lie over the views (Req 15.13). Said by a `narrow` change. */
   readonly narrow: boolean;
   /** Hear each change, as it happens. Returns what stops it. */

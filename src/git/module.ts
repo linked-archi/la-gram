@@ -254,8 +254,12 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
       syncPanel.status = status;
       if (status.where) {
         syncTab ??= ui.addBottomTab({ id: 'git-sync', label: 'Git', element: syncPanel });
-        syncTab.setBadge(['error', 'conflicts'].includes(status.phase) ? '!' : ['checking', 'committing'].includes(status.phase) ? '…'
-          : status.phase === 'paused' && (status.intervalMinutes || status.autoCommit?.mode !== 'off') ? 'Paused' : status.incoming ? 'New' : undefined);
+        // With what is read for it after the tab's name (WB-14): "Git, conflicts".
+        const [badge, said] = status.phase === 'error' ? ['!', 'an error'] : status.phase === 'conflicts' ? ['!', 'conflicts']
+          : status.phase === 'checking' || status.phase === 'committing' ? ['…', status.phase]
+          : status.phase === 'paused' && (status.intervalMinutes || status.autoCommit?.mode !== 'off') ? ['Paused', 'paused']
+          : status.incoming ? ['New', 'new changes'] : [undefined, undefined];
+        syncTab.setBadge(badge, said);
       } else { syncTab?.remove(); syncTab = undefined; }
     },
   });

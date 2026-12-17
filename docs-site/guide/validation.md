@@ -5,7 +5,7 @@ description: How la-gram validates a model as you work, what it checks, the Vali
 # Validation
 
 la-gram checks the model against the loaded metamodels all the time, in the background: editing never
-waits for it. The *Validation* tab, under the canvas, lists what it finds, and its badge counts the
+waits for it. The *Validation* tab, at first under the canvas, lists what it finds, and its badge counts the
 violations. Violations are marked on the canvas too. On a large model, validation can be
 [switched off](#switching-validation-off).
 

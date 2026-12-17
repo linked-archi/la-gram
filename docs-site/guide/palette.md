@@ -4,10 +4,11 @@ description: The palette of element and relationship types in la-gram, its searc
 ---
 # Palette and About ‹type›
 
-The palette, on the right, lists the types the loaded metamodels define: relationship types first, then
-element types in the groups the metamodel's taxonomy gives them. Drag a type onto the canvas, or click it
-and then the canvas ([Placing elements](canvas.md#placing-elements)). ▦ *Palette* in the toolbar hides
-and shows it. *About ‹type›*, under the model tree, says what a type is.
+The palette, at first on the right, lists the types the loaded metamodels define: relationship types first,
+then element types in the groups the metamodel's taxonomy gives them. Drag a type onto the canvas, or click it
+and then the canvas ([Placing elements](canvas.md#placing-elements)). ▦ *Palette* in the toolbar hides and shows
+it, and its tab, *Palette*, docks it elsewhere ([Docking](index.md#docking)). *About ‹type›*, under the model
+tree, says what a type is.
 
 ## Search {#search}
 

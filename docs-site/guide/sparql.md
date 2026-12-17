@@ -4,7 +4,7 @@ description: How to query a la-gram model with SPARQL, read the results, ask the
 ---
 # SPARQL and model questions
 
-The *SPARQL Query* tab, under the canvas, runs SPARQL over the model as la-gram holds it, in Oxigraph.
+The *SPARQL Query* tab, at first under the canvas, runs SPARQL over the model as la-gram holds it, in Oxigraph.
 The model is the default graph; each loaded metamodel document is a named graph of its own, which
 `GRAPH ?g { … }` reaches. Its *Questions* menu asks the questions the loaded languages publish, without
 writing any SPARQL.
@@ -95,18 +95,18 @@ serving read from what is served to what serves it, TOGAF's, UML's, Backstage's 
 row is a concept one or two steps away, with the concept between and the predicates followed.
 
 <figure markdown="span">
-  ![The SPARQL Query tab with the Questions menu open for the example's diagram: the view and its viewpoint, Service Realization, named under the title; under Fits this view, Which services does nothing realise?, marked finding; then Orientation and Resolution, where What is recorded about this element? is greyed with Select an element.](../assets/screenshots/guide/sparql/questions-menu.png)
+  ![The SPARQL Query tab with the Questions menu open for the example's diagram: the view and its viewpoint, Service Realization, named under the title; under Fits this view, Which services does nothing realize?, marked finding; then Orientation and Resolution, where What is recorded about this element? is greyed with Select an element.](../assets/screenshots/guide/sparql/questions-menu.png)
   <figcaption>The Questions menu, the questions that fit the view first.</figcaption>
 </figure>
 
 1. Open the example, and the *SPARQL Query* tab.
-2. Choose *Questions ▾*, then "Which services does nothing realise?" under *Fits this view*.
+2. Choose *Questions ▾*, then "Which services does nothing realize?" under *Fits this view*.
 3. The editor holds its query, and the result reads:
 
 ```text
-Which services does nothing realise?
-A row: One row per service nothing realises.
-Does not prove: That the service is not delivered: it may be bought in, or realised in a model that is not loaded.
+Which services does nothing realize?
+A row: One row per service nothing realizes.
+Does not prove: That the service is not delivered: it may be bought in, or realized in a model that is not loaded.
 1 result(s)
 service          label
 m:gift-wrapping  Gift wrapping

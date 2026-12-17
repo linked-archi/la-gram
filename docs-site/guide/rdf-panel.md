@@ -4,22 +4,24 @@ description: The RDF panel in la-gram, which shows the live model as Turtle or a
 ---
 # The RDF panel
 
-{ } *RDF*, in the toolbar, opens a panel on the right with the model as RDF, live: written as *Save*
-would write it, by the same serializer, so what you read here is what goes into a file or into Git. It
-starts hidden ([`?rdf=1`](../reference/url-parameters.md) opens it at the start), and does no work while
-it is hidden.
+{ } *RDF*, in the toolbar, shows the RDF panel, with the model as RDF, live: written as *Save* would write it,
+by the same serializer, so what you read here is what goes into a file or into Git. At first it is at the right
+edge of the workspace, and hidden ([`?rdf=1`](../reference/url-parameters.md) shows it at the start); like any
+panel, it can be docked elsewhere or floated ([Docking](index.md#docking)), and la-gram keeps it where you leave it,
+shown or hidden. It does no work while it is hidden.
 
 The selected concepts' statements are highlighted, and the first is scrolled into view. Click a block of
 statements to select its subject.
 
 <figure markdown="span">
-  ![The RDF panel beside the canvas: on the header's first row the format Turtle, geometry and provenance ticked, search, maximize and close, and on its second Copy and Download; the scope View, the view's name, 8 elements, 8 relationships and 199 triples; then the Turtle, its prefixes first.](../assets/screenshots/guide/rdf-panel/rdf-panel.png)
+  ![The RDF panel: on its header's first row the format Turtle, geometry and provenance ticked, search, Copy and close, and on its second Download; the scope View, the view's name, 8 elements, 8 relationships and 199 triples; then the Turtle, its prefixes first.](../assets/screenshots/guide/rdf-panel/rdf-panel.png)
   <figcaption>The RDF panel showing the example's diagram view as Turtle.</figcaption>
 </figure>
 
-The header keeps *RDF*, ⤢ and × on its first row, at its two ends. The controls between them take a
-second row, or a third, when the panel is narrower than they are: at its first width, 440 px, *Copy* and
-*Download* are on the second.
+Its tab, *RDF*, has ⤢ and ⧉ at the right end of its row ([Tabs](index.md#bottom-tabs)). The header keeps × at
+the right end of its first row; the controls before it take a second row, or a third, when the panel is narrower
+than they are. In a narrow window, where the panel lies over the workspace
+([Side panels](index.md#narrow-side-panels)), the header has *RDF* and ⤢ too, at the first row's two ends.
 
 ## Format {#format}
 
@@ -105,7 +107,7 @@ searched: the bar says *Too large to show, so not searched*.
 | 🔍 | opens the [search](#search) of the panel's text, and closes it |
 | *Copy* | copies what the panel shows to the clipboard; it says *Copied* |
 | *Download* | saves it as a file: for *Model*, as *Save* does, in the panel's format, without geometry when *geometry* is off; for *View* and *Selection*, what the panel shows |
-| ⤢ / ⤡ | maximizes the panel over the workspace, and restores it (or ++esc++) |
+| ⤢ / ⤡ | in a narrow window, maximizes the panel over the workspace, and restores it (or ++esc++); otherwise those at the right end of its row of tabs do |
 | × | hides the panel, as { } *RDF* does |
 
 1. With *What to show* at **Model** and the format **TriG (graph per layer)**, choose *Download*.

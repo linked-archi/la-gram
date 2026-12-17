@@ -459,6 +459,15 @@ describe('<model-explorer>', () => {
   const row = (el: ModelExplorer, iri: string) =>
     el.shadowRoot!.querySelector<HTMLElement>(`.row[data-iri="${iri}"]`)!;
 
+  it('titles its header Model, except in the dock, where its tab does; its buttons stay (WB-DD-15)', async () => {
+    const el = await mount();
+    const header = () => [...el.shadowRoot!.querySelector('.explorer-header')!.children].map((c) => c.tagName === 'SPAN' ? c.className || c.textContent : c.className);
+    expect(header()).toEqual(['Model', 'follow', 'grouping']);
+    el.docked = true;
+    await el.updateComplete;
+    expect(header()).toEqual(['follow', 'grouping']);
+  });
+
   it('focusFilter: the filter set from outside, focused with its text selected (Req 23.4, 23.7)', async () => {
     const el = await mount();
     await el.focusFilter('cust');

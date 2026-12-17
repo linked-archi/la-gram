@@ -4,7 +4,7 @@ description: The History tab in la-gram, with checkpoints, comparing versions by
 ---
 # History and checkpoints
 
-The *History* tab, under the canvas, keeps checkpoints of the model on this machine, and, for a model
+The *History* tab, at first under the canvas, keeps checkpoints of the model on this machine, and, for a model
 bound to a file in Git, lists that file's commits beside them. It shows what changed between any of them
 and the model now.
 

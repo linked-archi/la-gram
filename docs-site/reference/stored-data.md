@@ -11,7 +11,7 @@ own: a Git token goes only to its Git host, when you use Git storage.
 
 | Where | Holds |
 |---|---|
-| `localStorage`, keys starting `la-gram:` | settings, module switches, panel sizes and choices, Git bindings, and, if you ask, Git tokens in the web app |
+| `localStorage`, keys starting `la-gram:` | settings, module switches, the arrangement of the panels and their choices, Git bindings, and, if you ask, Git tokens in the web app |
 | IndexedDB `la-gram-history` | History checkpoints |
 | IndexedDB `la-gram-git-versions` | the versions of Git files History read, so that each is read once ([Git versions](#git-versions)) |
 | IndexedDB `la-gram-git-changes` | what each commit of a Git file changed, in short, for a concept's history ([Git changes](#git-changes)) |
@@ -63,20 +63,28 @@ storage, settings hold for the session only.
 `{ "git": false }`. Absent, the deployment's default applies ([configuration](configuration.md#modules)).
 `?git=off` in the address is not kept here.
 
-## Panel sizes {#panel-sizes}
+## The arrangement of the panels {#arrangement}
 
-Sizes are in pixels, each kept when you drag a panel's edge.
+`la-gram:workbench`: the [arrangement of the panels](../guide/index.md#arrangement), one JSON object, written a moment
+after a change and when the page closes. It holds where each panel is docked or floats, their sizes, the tab open in
+each row, what is folded and which side panels are shown; the height of *About ‹type›* and whether it is folded; and
+how wide the side panels are over the workspace in a narrow window. A maximized panel is not in it. It is not written
+while the window is narrow: what changes then is written once the window is wide again. *Reset the panels…* in
+la-gram's menu writes the first arrangement; without the key, la-gram starts with it.
 
-| Key | Holds | First | Smallest |
-|---|---|---|---|
-| `la-gram:explorer-panel-width` | the model tree's width | **260** | 160 |
-| `la-gram:palette-panel-width` | the palette's width | **250** | 180 |
-| `la-gram:rdf-panel-width` | the RDF panel's width | **440** | 280 |
-| `la-gram:bottom-panel-height` | the bottom panel's height | **280** | 120 |
-| `la-gram:bottom-panel-tab` | the bottom panel's open tab | **`properties`** | — |
-| `la-gram:bottom-panel-folded` | whether the bottom panel is folded to its tabs | **`false`** | — |
-| `la-gram:guide-height` | the *About ‹type›* section's height, under the model tree | **300** | 90 |
-| `la-gram:guide-folded` | whether *About ‹type›* is folded | **`false`** | — |
+| Size, in pixels | First | Smallest |
+|---|---|---|
+| the model tree's width | **260** | 160 |
+| the palette's width | **250** | 180 |
+| the RDF panel's width | **440** | 280 |
+| the height of the tabs under the view | **280** | 120 |
+| the height of *About ‹type›*, under the model tree | **300** | 90 |
+| the view | what the others leave | 240 × 160 |
+
+One that la-gram cannot read, or of another version, gives way to the first arrangement, and a message says so once.
+la-gram once kept the panels' sizes under eight keys of their own, from `la-gram:explorer-panel-width` to
+`la-gram:guide-folded`: a first start without `la-gram:workbench` takes the sizes, the open tab and what was folded
+from them, then removes them.
 
 ## Canvas switches {#canvas-switches}
 
@@ -219,7 +227,7 @@ The desktop app keeps Git tokens in `userData/secrets.json`, in the app's data f
 `git:<host>`, and the file is readable by your user only.
 
 On Linux without a keyring, where the encryption would fall back to a fixed key, no token is written:
-each is kept for the session only. The desktop app's other data (settings, panel sizes, checkpoints) is
+each is kept for the session only. The desktop app's other data (settings, the arrangement of the panels, checkpoints) is
 in the same folder, as a browser would keep it.
 
 ## What is not kept {#not-kept}

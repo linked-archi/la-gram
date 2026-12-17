@@ -11,6 +11,7 @@ import { createApp, type App } from '../../app.js';
 import { mountUi, type MountedUi } from '../../ui/mount-ui.js';
 import type { Dialogs, FormField, FormOptions, FormValues } from '../../ui/dialogs.js';
 import { installJsdomSvgSupport } from '../../ui/__tests__/jsdom-svg-support.js';
+import { layOutDock } from '../../ui/__tests__/dock-layout.js';
 import { startGitStorage, type GitStorage } from '../module.js';
 import { fromBase64, type RestProvider } from '../providers/provider.js';
 import { parseRepositoryLink } from '../link.js';
@@ -85,6 +86,7 @@ beforeAll(async () => {
   const root = document.createElement('div');
   document.body.append(root);
   ui = mountUi(app, root, { dialogs });
+  layOutDock(ui.shell);
   app.announceLoadedMetamodel();
   app.newModel('Shop Floor');
   git = await startGitStorage(app, ui);

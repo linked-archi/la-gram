@@ -67,7 +67,7 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
     panel.entries = (shown?.entries ?? []).map(({ conflict, picked }) => ({ conflict, ...(picked ? { picked } : {}) }));
     panel.against = shown?.against;
     const left = open();
-    tab?.setBadge(left > 0 ? String(left) : undefined);
+    tab?.setBadge(left > 0 ? String(left) : undefined, `${left} to choose`);
   };
 
   const support: MergeSupport = {

@@ -181,7 +181,7 @@ import './panels/graph-panel.js';
 import './panels/history-panel.js';
 import './panels/type-guide-panel.js';
 
-import type { AppShell } from './app-shell.js';
+import { SESSION_ARRANGEMENT_KEY, type AppShell } from './app-shell.js';
 import type { PanelId, Workbench } from './workbench.js';
 import type { AppToolbar, FileMenuItem, FileSubmenu, LabelledIri, ToolbarCommand, ToolbarCommandDetail } from './panels/app-toolbar.js';
 import type { ModuleSwitch } from '../modules.js';
@@ -444,8 +444,8 @@ export interface NamespaceMoveRequest {
 export interface BottomTabHandle {
   /** Open it, unfolding the panel. */
   show(): void;
-  /** A small count on it; none for `undefined`. */
-  setBadge(text: string | undefined): void;
+  /** A small count on it; none for `undefined`. `said` is what assistive technology reads for it (WB-14). */
+  setBadge(text: string | undefined, said?: string): void;
   /** Take it away (another tab opens if it was open). */
   remove(): void;
 }
@@ -575,9 +575,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const shell: AppShell = existing ?? document.createElement('app-shell');
   shell.remove();
   shell.eventBus = eventBus;
+  // The editing session keeps its arrangement apart from la-gram's own (Req 11.16): set before the workbench is first
+  // asked anything, when the shell makes its dock and reads the arrangement.
+  if (options.editingSession) shell.arrangementKey = SESSION_ARRANGEMENT_KEY;
   // The panels are shown, folded and maximized through the workbench, by their ids, never through how the shell lays
   // them out (WB-DD-3). The shell stays the element the panels are appended to.
   const workbench: Workbench = shell;
+  // The arrangement kept could not be restored: the default was put in its place, and that is said once (WB-7).
+  if (workbench.restoreFailed) {
+    dialogs.toast('The panels were put back as they are at first: the arrangement kept could not be restored.', 'info');
+  }
   /** What stops each listener to the workbench, when the UI is taken down. */
   const workbenchListeners: Array<() => void> = [];
 
@@ -3955,6 +3962,22 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       if (change.type === 'narrow') onNarrow(change.narrow);
     }),
   );
+  /**
+   * In the dock, a side panel's tab names it and its group's ⤢ lays it over the workspace: its own title and ⤢ go
+   * (WB-DD-15). Narrow, it lies over the canvas with no tab row, and has them.
+   */
+  const followDocked = (): void => {
+    const docked = !workbench.narrow;
+    modelExplorer.docked = docked;
+    palettePanel.docked = docked;
+    rdfPanel.docked = docked;
+  };
+  followDocked();
+  workbenchListeners.push(
+    workbench.onDidChange((change) => {
+      if (change.type === 'narrow') followDocked();
+    }),
+  );
   const onRdfDownload = (e: Event): void => {
     const request = (e as CustomEvent<RdfDownloadDetail>).detail;
     // The whole model downloads as Save writes it; a view or a concept as the panel shows it.
@@ -4069,7 +4092,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     workbench.addPanel({ id, label });
     return {
       show: () => workbench.show(id),
-      setBadge: (text) => workbench.setBadge(id, text),
+      setBadge: (text, said) => workbench.setBadge(id, text, said),
       remove: () => {
         element.remove();
         workbench.removePanel(id);
@@ -4785,6 +4808,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         case 'shortcuts':
           await showDetails('Keyboard shortcuts', shortcutBlocks(isMacPlatform(), BUILD.channel));
           return;
+        // The panels' default arrangement back. Where they were is not kept, so it asks first (WB-8).
+        case 'reset-panels':
+          if (
+            await dialogs.confirm(
+              'Reset the panels',
+              'Put the panels back as they are at first? The model tree and the palette are shown, the tabs under the canvas, nothing floats, and every size is the first one again.',
+              { confirmLabel: 'Reset the panels' },
+            )
+          ) {
+            workbench.resetArrangement();
+          }
+          return;
         case 'download': {
           const system = systemOf(globalThis.navigator?.userAgent ?? '');
           await showDetails('Download the desktop app', downloadBlocks({ ...(system ? { system } : {}), ...(BUILD.channel ? { channel: BUILD.channel } : {}) }));
@@ -4935,7 +4970,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const viewIri = session.activeViewIri;
     validationPanel.viewIris = viewIri ? viewMembers(store, viewIri) : undefined;
     const violations = validationPanel.shownResults.filter((r) => r.severity === 'Violation').length;
-    workbench.setBadge('validation', violations > 0 ? String(violations) : undefined);
+    workbench.setBadge('validation', violations > 0 ? String(violations) : undefined, `${violations} violation${violations === 1 ? '' : 's'}`);
   };
   const onValidationScopeChange = (): void => scopeValidation();
 
