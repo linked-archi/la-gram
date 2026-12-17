@@ -4,7 +4,7 @@ description: The Properties tab in la-gram, with its information, properties, an
 ---
 # Properties
 
-The bottom panel's *Properties* tab shows what is selected, on the canvas, in the model tree or in a
+The *Properties* tab, at first under the canvas, shows what is selected, on the canvas, in the model tree or in a
 list, in vertical tabs. With nothing selected, it shows the open view. A figure or a line from one is
 drawing, not model: it has its information and its look only. A
 [view reference](canvas.md#view-references) is its view's placement: selected, the tab shows the view,

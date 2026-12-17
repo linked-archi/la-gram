@@ -10,7 +10,9 @@ export declare const NARROW: number;
 
 /** A tab under the views, by its panel's id; every one of them without an id. */
 export declare function tabSelector(id?: PanelId): string;
-/** The element a panel is drawn in; for a tab, the panel under the views. */
+/** A panel's tab in the dock, in whichever group it is: a tab under the views, or a side panel's. */
+export declare function panelTabSelector(id: PanelId): string;
+/** The element a panel is drawn in; for a tab, its group in the dock. */
 export declare function panelSelector(id: PanelId): string;
 
 /** Whether a panel is shown: not hidden, on screen or not. */
@@ -23,6 +25,10 @@ export declare function isFolded(page: Page, id: PanelId): Promise<boolean>;
 export declare function isMaximized(page: Page, id: PanelId): Promise<boolean>;
 /** Whether the side panels lie over the views (Req 15.13). */
 export declare function isNarrow(page: Page): Promise<boolean>;
+/** Whether a panel floats over the workspace, in a window of its own (WB-6). */
+export declare function isFloating(page: Page, id: PanelId): Promise<boolean>;
+/** Whether what is drawn at the middle of a panel's box is the panel: no other lies over it there. */
+export declare function isOnTop(page: Page, id: PanelId): Promise<boolean>;
 
 export interface WaitOptions {
   /** How long the state may take to come about, in milliseconds: 15 000 unless said. */
@@ -35,24 +41,49 @@ export interface OpenTabOptions extends WaitOptions {
 }
 
 /**
- * Open a tab under the views, as a user does: a click on it, unless its panel is on screen already. A click on the
- * tab already open folds its panel, or unfolds it when folded.
+ * Open a panel's tab, as a user does: a click on it, unless its panel is on screen already. A click on the tab already
+ * open folds its group, or unfolds it when folded.
  */
 export declare function openTab(page: Page, id: PanelId, options?: OpenTabOptions): Promise<void>;
-/** Fold the panel under the views by its open tab, as a user does: the tab is opened first if it is not. */
+/** Fold a panel's group by its open tab, as a user does: the tab is opened first if it is not. */
 export declare function foldTab(page: Page, id: PanelId, options?: WaitOptions): Promise<void>;
+/** Fold a panel's group to its tab row by ▾ in its header, or unfold it by ▴ (`folded` false), as a user does. */
+export declare function foldGroup(page: Page, id: PanelId, folded?: boolean, options?: WaitOptions): Promise<void>;
+
+/** Where a panel is docked, against another's group: among its tabs, or on one side of it. */
+export type DockPlace = 'tabs' | 'left' | 'right' | 'top' | 'bottom';
 /**
- * Lay a panel over the workspace by its ⤢, unless it is already: a tab's group, its tab opened first, or the RDF
- * panel, which must be shown.
+ * Dock a panel elsewhere by dragging its tab, as a user does (WB-2): onto another panel's group, `tabs` to be a tab
+ * there, or a side to be a group of its own there. A floating panel docks again so.
  */
-export declare function maximize(page: Page, id: PanelId, options?: WaitOptions): Promise<void>;
+export declare function dockPanel(page: Page, id: PanelId, onto: PanelId, where: DockPlace, options?: WaitOptions): Promise<void>;
+/** Dock a panel at an edge of the workspace by dragging its tab there, as a user does (WB-2): a group of its own along it. */
+export declare function dockAtEdge(page: Page, id: PanelId, where: Exclude<DockPlace, 'tabs'>, options?: WaitOptions): Promise<void>;
+/** Float a panel over the workspace by ⧉ in its group's header, as a user does: its tab opened first. */
+export declare function floatPanel(page: Page, id: PanelId, options?: WaitOptions): Promise<void>;
+/** Float a panel by dragging its tab with Shift held, as a user does (WB-6), `by` pixels from where its tab is. */
+export declare function floatByDragging(page: Page, id: PanelId, by: { x: number; y: number }, options?: WaitOptions): Promise<void>;
+/** Move a floating panel by its tab row's empty part, as a user does: `by` pixels, within the window. */
+export declare function moveFloating(page: Page, id: PanelId, by: { x: number; y: number }): Promise<void>;
+/**
+ * Lay a panel's group over the workspace by its ⤢, unless it is already (WB-DD-9): a tab's, its tab opened first; a
+ * side panel's, which must be shown. `doubleClick`, by a double-click on its tab row's empty part instead. Narrow, the
+ * RDF panel is laid over the workspace by its own ⤢.
+ */
+export declare function maximize(page: Page, id: PanelId, options?: WaitOptions & { doubleClick?: boolean }): Promise<void>;
+/** Put a panel's group laid over the workspace back, as a user does: by ⤡, by Esc, or by a double-click on its tab row. */
+export declare function restoreGroup(page: Page, id: PanelId, by?: 'button' | 'Escape' | 'double-click', options?: WaitOptions): Promise<void>;
 
 /** A panel's box, in the page's pixels. */
 export declare function panelBox(page: Page, id: PanelId): Promise<{ x: number; y: number; width: number; height: number }>;
 /**
  * Drag a panel's edge by `by` pixels, as a user does: a positive `by` grows it, a negative one shrinks it, within the
- * sizes the shell allows. The views are not resized.
+ * sizes the dock allows: a group in the dock by the dock's sash, the guide and a side panel over the views by the
+ * shell's handle. The views are not resized.
  */
 export declare function resizePanel(page: Page, id: PanelId, by: number): Promise<void>;
-/** Resize the window, and wait for the workbench to have laid the side panels over the views or beside them. */
+/**
+ * Resize the window, and wait for the workbench to have laid the side panels over the views or beside them, and for
+ * the dock to have followed.
+ */
 export declare function resizeWindow(page: Page, width: number, height: number): Promise<void>;

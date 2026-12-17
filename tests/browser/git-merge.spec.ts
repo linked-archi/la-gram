@@ -476,6 +476,10 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(github.file()).toContain('Portal (local pull)');
     expect(github.branchesMade).toBe(branches);
     await panel.waitFor({ state: 'detached' });
+    // The tab open before *Conflicts* opens again: *History*, which reads the history again as it opens, and lists
+    // the commit just made.
+    expect(await isVisible(c, 'history')).toBe(true);
+    await c.locator(`history-panel li[data-git="${github.head}"]`).waitFor({ state: 'visible' });
   }, 60_000);
 
   it('Check for remote changes is keyboard-accessible and reports incoming changes without pulling or reading history', async () => {

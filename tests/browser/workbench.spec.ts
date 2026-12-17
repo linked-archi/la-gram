@@ -14,7 +14,31 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startStaticServer, type StaticServer } from './static-server.js';
 import { openSession, waitForAppReady, WEB_DIST, PROJECT_ROOT, type BrowserSession } from './harness.js';
-import { foldTab, isNarrow, isShown, maximize, openTab, panelBox, resizePanel, resizeWindow, tabSelector } from './shell.mjs';
+import {
+  dockAtEdge,
+  dockPanel,
+  floatByDragging,
+  floatPanel,
+  foldGroup,
+  foldTab,
+  isFloating,
+  isFolded,
+  isMaximized,
+  isNarrow,
+  isOnTop,
+  isShown,
+  isVisible,
+  maximize,
+  moveFloating,
+  openTab,
+  panelBox,
+  panelTabSelector,
+  resizePanel,
+  resizeWindow,
+  restoreGroup,
+  tabSelector,
+  type PanelId,
+} from './shell.mjs';
 
 const BUSINESS_ACTOR = 'https://meta.linked.archi/archimate4/onto#BusinessActor';
 const PALETTE_ACTOR = `palette-panel .palette-item[data-iri="${BUSINESS_ACTOR}"]`;
@@ -355,11 +379,11 @@ describe('the RDF panel', () => {
     expect(await panel.locator('.rdf-block.selected').count()).toBeGreaterThan(0);
     await session.screenshot('workbench-rdf-panel');
 
-    // ⤢ lays the panel over the whole workspace; Esc puts it back.
+    // Its group's ⤢ lays the panel over the whole workspace; Esc puts it back.
     const narrow = (await panel.boundingBox())!.width;
     await maximize(page, 'rdf');
     await until(async () => (await panel.boundingBox())!.width > narrow * 2, 'the maximized panel');
-    expect(await panel.locator('button.maximize').getAttribute('aria-pressed')).toBe('true');
+    expect(await isMaximized(page, 'rdf')).toBe(true);
     await page.keyboard.press('Escape');
     await until(async () => Math.abs((await panel.boundingBox())!.width - narrow) < 2, 'the restored panel');
 
@@ -368,7 +392,7 @@ describe('the RDF panel', () => {
     findings.push('RDF panel: hidden by default, toggle, live refresh, block → selection: ok');
   });
 
-  it('keeps its header inside the panel, ⤢ and × beside the title, at its first width and its narrowest', async () => {
+  it('keeps its header inside the panel, × at the end of its first row, at its first width and its narrowest (WB-DD-15)', async () => {
     const panel = page.locator('rdf-panel');
     await page.locator('app-toolbar button[data-command="toggle-rdf"]').click();
     await panel.waitFor({ state: 'visible' });
@@ -392,22 +416,23 @@ describe('the RDF panel', () => {
             .map((c) => ({ name: c.textContent!.trim() || c.className, r: c.getBoundingClientRect() }))
             .filter(({ r }) => r.left < box.left - 0.5 || r.right > box.right + 0.5)
             .map(({ name }) => name),
-          title: middle('.title'),
-          maximize: middle('button.maximize'),
+          docked: [Boolean(root.querySelector('.title')), Boolean(root.querySelector('button.maximize'))],
+          first: middle('select.format'),
           close: middle('button.close'),
         };
       });
-      // Before the controls wrapped, Download ran past the edge and ⤢ and × out of sight at 440 px.
+      // Before the controls wrapped, Download ran past the edge and ⤢ and × out of sight at 440 px. In the dock, the
+      // tab names the panel and its group's ⤢ lays it over the workspace: its own title and ⤢ are gone (WB-DD-15).
       expect(header.overflow, `${width} px`).toBeLessThanOrEqual(0);
       expect(header.outside, `${width} px`).toEqual([]);
-      expect(Math.abs(header.maximize - header.title), `${width} px`).toBeLessThan(3);
-      expect(Math.abs(header.close - header.title), `${width} px`).toBeLessThan(3);
+      expect(header.docked, `${width} px`).toEqual([false, false]);
+      expect(Math.abs(header.close - header.first), `${width} px`).toBeLessThan(3);
     }
     await session.screenshot('workbench-rdf-panel-narrow');
     await resizePanel(page, 'rdf', first - (await widthNow()));
     await panel.locator('button.close').click();
     await panel.waitFor({ state: 'hidden' });
-    findings.push('RDF panel: the header inside the panel at 440 and 280 px, ⤢ and × beside the title: ok');
+    findings.push('RDF panel: the header inside the panel at 440 and 280 px, × on its first row: ok');
   });
 
   it('writes the model by its prefixes, one per kind (DD-41); Model settings moves it into another namespace', async () => {
@@ -533,7 +558,7 @@ describe('the layout and the property panel', () => {
     await openTab(page, 'properties');
     await page.locator('property-panel').waitFor({ state: 'visible' });
 
-    // The bottom panel grows by its top edge, the palette by its left edge; both remembered.
+    // The tabs grow by their top edge, the palette by its left edge; both kept.
     const bottomBefore = (await panelBox(page, 'properties')).height;
     await resizePanel(page, 'properties', 100);
     const bottomAfter = (await panelBox(page, 'properties')).height;
@@ -547,15 +572,18 @@ describe('the layout and the property panel', () => {
     await resizePanel(page, 'model', 80);
     const treeAfter = (await panelBox(page, 'model')).width;
     expect(treeAfter).toBeGreaterThan(treeBefore + 60);
-    const remembered = await page.evaluate(() => [
-      Number(localStorage.getItem('la-gram:bottom-panel-height')),
-      Number(localStorage.getItem('la-gram:palette-panel-width')),
-      Number(localStorage.getItem('la-gram:explorer-panel-width')),
-    ]);
-    expect(Math.abs(remembered[0] - bottomAfter)).toBeLessThanOrEqual(2);
-    expect(Math.abs(remembered[1] - paletteAfter)).toBeLessThanOrEqual(2);
-    expect(Math.abs(remembered[2] - treeAfter)).toBeLessThanOrEqual(2);
     await session.screenshot('workbench-layout');
+    // Kept with the arrangement: the next page has them (WB-DD-7).
+    const reload = async () => {
+      await page.reload();
+      await page.locator('palette-panel .palette-item').first().waitFor({ state: 'attached', timeout: 30_000 });
+      await page.waitForFunction(() => Boolean((window as any).__LA_GRAM_APP__), undefined, { timeout: 30_000 });
+    };
+    await reload();
+    const remembered = [(await panelBox(page, 'properties')).height, (await panelBox(page, 'palette')).width, (await panelBox(page, 'model')).width];
+    expect(Math.abs(remembered[0]! - bottomAfter)).toBeLessThanOrEqual(2);
+    expect(Math.abs(remembered[1]! - paletteAfter)).toBeLessThanOrEqual(2);
+    expect(Math.abs(remembered[2]! - treeAfter)).toBeLessThanOrEqual(2);
 
     // The palette hides from the toolbar.
     const toggle = page.locator('app-toolbar button[data-command="toggle-palette"]');
@@ -574,15 +602,10 @@ describe('the layout and the property panel', () => {
     await treeToggle.click();
     await page.locator('model-explorer').waitFor({ state: 'visible' });
 
-    // Leave the defaults for whatever runs next in this browser.
-    await page.evaluate(() => {
-      for (const key of ['bottom-panel-height', 'palette-panel-width', 'explorer-panel-width', 'bottom-panel-tab', 'bottom-panel-folded', 'guide-height', 'guide-folded']) {
-        localStorage.removeItem(`la-gram:${key}`);
-      }
-    });
-    await page.reload();
-    await page.locator('palette-panel .palette-item').first().waitFor({ state: 'attached', timeout: 30_000 });
-    await page.waitForFunction(() => Boolean((window as any).__LA_GRAM_APP__), undefined, { timeout: 30_000 });
+    // Leave the defaults for whatever runs next in this browser: the arrangement reset, as Reset the panels does. A
+    // record taken away would be written again as the page goes.
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.workbench.resetArrangement());
+    await reload();
     findings.push(
       `layout: tree | canvas + tabs | palette; bottom ${Math.round(bottomBefore)} → ${Math.round(bottomAfter)}px, palette ${Math.round(paletteBefore)} → ${Math.round(paletteAfter)}px, tree ${Math.round(treeBefore)} → ${Math.round(treeAfter)}px; tree and palette hide: ok`,
     );
@@ -592,9 +615,13 @@ describe('the layout and the property panel', () => {
     // Continues from the test before: the panels as they are at first, the Properties tab open.
     const shell = page.locator('app-shell');
     const closedTab = page.locator(tabSelector('validation'));
-    const handle = page.locator('app-shell .resizer[data-panel="bottom"]');
-    /** A colour as [r, g, b, alpha], however the browser writes it: rgb(), rgba(), or color(srgb …) when mixed. */
+    /**
+     * A colour as [r, g, b, alpha], as the browser writes a settled one: rgb(), rgba(), or color(srgb …) when mixed.
+     * While it changes, Chrome writes it in oklab(), the space it moves through, even at the change's last step:
+     * no answer yet.
+     */
     const rgba = (colour: string) => {
+      if (!/^(rgba?\(|color\(srgb )/.test(colour)) return undefined;
       const [r, g, b, alpha = 1] = (colour.match(/[\d.]+/g) ?? []).map(Number);
       const scale = colour.startsWith('color(') ? 255 : 1;
       return [Math.round(r! * scale), Math.round(g! * scale), Math.round(b! * scale), alpha];
@@ -602,22 +629,43 @@ describe('the layout and the property panel', () => {
     const colours = () =>
       page.evaluate(() => {
         const root = document.querySelector('app-shell')!.shadowRoot!;
-        const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
-        const [open, closed, row, bottom] = ['.tab[aria-selected="true"]', '.tab[aria-selected="false"]', '.tabs', '.panel-bottom'].map((s) => style(s));
+        const group = (id: string) => root.querySelector(`.dv-groupview[data-panels~="${id}"]`)!;
+        const [open, closed] = ['.tab[data-tab="properties"]', '.tab[data-tab="validation"]'].map((s) => getComputedStyle(root.querySelector(s)!));
+        const row = getComputedStyle(group('properties').querySelector('.dv-tabs-and-actions-container')!);
+        // The line between two groups: dockview's, before each in a row but its first. The tabs' is under the views;
+        // the views' column's is right of the tree; the palette's left of the palette.
+        const line = (view: Element) => getComputedStyle(view, '::before').backgroundColor;
+        const viewOf = (id: string) => group(id).closest('.dv-view')!;
         return {
           accent: [open!.color, open!.borderBottomColor],
           text: closed!.color,
-          row: row!.backgroundColor,
-          lines: [row!.borderBottomColor, bottom!.borderTopColor, style('.panel-explorer').borderRightColor, style('.panel-palette').borderLeftColor],
-          surface: bottom!.backgroundColor,
+          row: row.backgroundColor,
+          lines: [row.borderBottomColor, line(viewOf('properties')), line(viewOf('views').parentElement!.closest('.dv-view')!), line(viewOf('palette'))],
+          surface: getComputedStyle(group('properties')).backgroundColor,
         };
       });
-    /** A closed tab under the pointer, its text and background; then the bottom panel's resize handle under it. */
+    /**
+     * A closed tab under the pointer, its text and background; then the sash on the tabs' top edge under it, which
+     * dockview lights half a second after the pointer comes to it.
+     */
     const pointedAt = async () => {
       await closedTab.hover();
       const tab = await closedTab.evaluate((t) => [getComputedStyle(t).color, getComputedStyle(t).backgroundColor]);
-      await handle.hover();
-      return { tab, handle: rgba(await handle.evaluate((h) => getComputedStyle(h).backgroundColor)) };
+      const box = await panelBox(page, 'properties');
+      const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y) };
+      await page.mouse.move(at.x, at.y);
+      const sash = () =>
+        page.evaluate(({ x, y }) => {
+          const under = document.querySelector('app-shell')!.shadowRoot!.elementFromPoint(x, y)!;
+          return [under.className, getComputedStyle(under).backgroundColor];
+        }, at);
+      let handle: number[] | undefined;
+      await until(async () => {
+        const [name, colour] = await sash();
+        handle = rgba(colour!);
+        return /\bdv-sash\b/.test(name!) && handle?.[3] === 0.25;
+      }, 'the sash lit');
+      return { tab, handle };
     };
     /** Set on <app-shell>, as a page would; an empty value takes one off. */
     const paint = (theme: Record<string, string>) =>
@@ -1416,6 +1464,281 @@ describe('the layout and the property panel', () => {
     await openVtab('info');
     await page.evaluate(() => localStorage.removeItem('la-gram:property-panel-tab'));
     findings.push('property panel: vertical tabs (information, properties, analysis, views); picker groups, no geometry: ok');
+  });
+});
+
+describe('the panels docked: dragged, hidden in place, folded, maximized, floated and kept (WB-2 to WB-8, WB-10)', () => {
+  let page: Page;
+  let session: BrowserSession;
+
+  beforeAll(async () => {
+    ({ page, session } = await openPage());
+  }, 120_000);
+
+  type Box = { x: number; y: number; width: number; height: number };
+  /** A panel's box, in whole pixels. */
+  const boxOf = async (id: PanelId): Promise<Box> => {
+    const { x, y, width, height } = await panelBox(page, id);
+    return { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) };
+  };
+  /** Each panel's box, by id. */
+  const boxes = async (ids: PanelId[]): Promise<Record<string, Box>> => Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await boxOf(id)] as const)));
+  /** The same box, within the pixel or two of rounding. */
+  const same = (a: Box, b: Box): boolean => (['x', 'y', 'width', 'height'] as const).every((k) => Math.abs(a[k] - b[k]) <= 2);
+  /** The panels whose boxes moved. */
+  const moved = async (before: Record<string, Box>): Promise<string[]> => {
+    const after = await boxes(Object.keys(before));
+    return Object.keys(before).filter((id) => !same(after[id]!, before[id]!));
+  };
+  /** A side panel's button in the toolbar, which hides and shows it. */
+  const toggle = (id: 'model' | 'palette' | 'rdf') =>
+    page.locator(`app-toolbar button[data-command="${{ model: 'toggle-explorer', palette: 'toggle-palette', rdf: 'toggle-rdf' }[id]}"]`);
+  /** The page again, with the arrangement it kept. */
+  const reload = async () => {
+    await page.reload();
+    await waitForAppReady(page);
+    await until(() => isVisible(page, 'views'), 'the dock drawn');
+  };
+  /** Where the panels are, as at first (WB-1): the tree left, the views with five tabs under them, the palette right. */
+  const arrangement = async () => {
+    const [tree, views, palette, tabs] = [await boxOf('model'), await boxOf('views'), await boxOf('palette'), await boxOf('properties')];
+    return {
+      tree: [tree.x, tree.width],
+      views: [views.x, views.width],
+      tabs: [tabs.x, tabs.width, tabs.height, tabs.y + tabs.height],
+      palette: [palette.x + palette.width, palette.width],
+      sparqlAmongTheTabs: same(await boxOf('sparql'), tabs),
+      rdf: await isShown(page, 'rdf'),
+    };
+  };
+  const FIRST = { tree: [0, 260], views: [260, 1090], tabs: [260, 1090, 280, 1000], palette: [1600, 250], sparqlAmongTheTabs: true, rdf: false };
+
+  it('docks a tab beside the views by dragging it, and a side panel among the tabs: the others keep their sizes, the views take the rest (WB-2, WB-DD-16)', async () => {
+    expect(await arrangement()).toEqual(FIRST);
+    const before = await boxes(['model', 'palette', 'properties', 'views']);
+    // SPARQL Query dropped on the views' right edge: a group of its own beside them, above the tabs, sharing their room.
+    await dockPanel(page, 'sparql', 'views', 'right');
+    const [sparql, views] = [await boxOf('sparql'), await boxOf('views')];
+    expect([await isVisible(page, 'sparql'), await isVisible(page, 'properties')]).toEqual([true, true]);
+    expect([sparql.x - (views.x + views.width), sparql.y - views.y, sparql.height - views.height, sparql.width + views.width - before.views!.width].map((d) => Math.abs(d) <= 2)).toEqual([true, true, true, true]);
+    expect([(await boxOf('model')).width, (await boxOf('palette')).width, (await boxOf('properties')).height]).toEqual([before.model!.width, before.palette!.width, before.properties!.height]);
+    await session.screenshot('workbench-docked-beside-the-views');
+    // The palette dropped on the tabs' row: a tab there, open. The room it leaves goes to the views, not to the tree.
+    await dockPanel(page, 'palette', 'properties', 'tabs');
+    expect(await isVisible(page, 'palette')).toBe(true);
+    expect([(await boxOf('model')).width, (await boxOf('sparql')).width]).toEqual([before.model!.width, sparql.width]);
+    expect(Math.abs((await boxOf('views')).width - (views.width + before.palette!.width))).toBeLessThanOrEqual(2);
+    findings.push(`docking: SPARQL beside the views ${sparql.width} px of their ${before.views!.width}; the palette among the tabs, the tree kept at ${before.model!.width} px: ok`);
+  });
+
+  it('hides a panel where it is docked, and shows it there again at its size (WB-3, WB-DD-6)', async () => {
+    // The palette from the tabs to under the tree: the two share the tree's column, and the tabs open the one open before.
+    await dockPanel(page, 'palette', 'model', 'bottom');
+    expect(await isVisible(page, 'properties')).toBe(true);
+    const [tree, palette] = [await boxOf('model'), await boxOf('palette')];
+    expect(palette.y).toBeGreaterThan(tree.y + tree.height - 1);
+    expect([palette.x - tree.x, palette.width - tree.width].map((d) => Math.abs(d) <= 1)).toEqual([true, true]);
+    // Hidden from the toolbar, the tree takes the column; shown again, it is back under the tree at its size.
+    await toggle('palette').click();
+    await page.locator('palette-panel').waitFor({ state: 'hidden' });
+    expect(await isShown(page, 'palette')).toBe(false);
+    await until(async () => (await boxOf('model')).height > tree.height + 100, 'the tree in the whole column');
+    await toggle('palette').click();
+    await page.locator('palette-panel').waitFor({ state: 'visible' });
+    expect([same(await boxOf('palette'), palette), same(await boxOf('model'), tree)]).toEqual([true, true]);
+    findings.push('hiding in place: the palette under the tree, hidden and shown again there at its size: ok');
+  });
+
+  it('folds a group under another by ▾ or by its open tab, and unfolds it at its height (WB-4)', async () => {
+    const [tree, palette] = [await boxOf('model'), await boxOf('palette')];
+    await foldGroup(page, 'palette');
+    await page.locator('palette-panel').waitFor({ state: 'hidden' });
+    // The tree takes the palette's room; the palette keeps its tab row.
+    await until(async () => Math.abs((await boxOf('model')).height - (tree.height + palette.height)) <= 2, 'the tree grown by the palette’s room');
+    expect(await page.locator(panelTabSelector('palette')).isVisible()).toBe(true);
+    await foldGroup(page, 'palette', false);
+    await page.locator('palette-panel').waitFor({ state: 'visible' });
+    expect([same(await boxOf('palette'), palette), same(await boxOf('model'), tree)]).toEqual([true, true]);
+    // Its open tab folds it too, and unfolds it.
+    await foldTab(page, 'palette');
+    await page.locator('palette-panel').waitFor({ state: 'hidden' });
+    await openTab(page, 'palette');
+    expect(same(await boxOf('palette'), palette)).toBe(true);
+    findings.push('folding: the palette under the tree folds to its tab row by ▾ and by its tab, and unfolds at its height: ok');
+  });
+
+  it('lays the palette over the views from the right edge when narrow, wherever it is docked, and docks it back when wide (WB-10)', async () => {
+    const palette = await boxOf('palette');
+    await resizeWindow(page, 1000, 1000);
+    // Narrow, the side panels are closed; the palette opened lies over the views, against the window's right edge.
+    expect([await isShown(page, 'model'), await isShown(page, 'palette')]).toEqual([false, false]);
+    await toggle('palette').click();
+    await page.locator('palette-panel').waitFor({ state: 'visible' });
+    const over = await boxOf('palette');
+    expect([Math.abs(over.x + over.width - 1000) <= 1, await isOnTop(page, 'palette')]).toEqual([true, true]);
+    // Wide again, the panels shown before are shown, where they were docked: the palette under the tree.
+    await resizeWindow(page, 1600, 1000);
+    expect([await isShown(page, 'model'), await isShown(page, 'palette'), same(await boxOf('palette'), palette)]).toEqual([true, true, true]);
+    findings.push(`narrow: the palette docked under the tree lies over the views at the right edge, ${over.width} px wide, and is docked back when wide: ok`);
+  });
+
+  it('maximizes a group by ⤢ or a double-click on its tab row; ⤡, Esc and folding it put it back, the others at their sizes (WB-5)', async () => {
+    const before = await boxes(['model', 'palette', 'views', 'sparql', 'properties']);
+    await maximize(page, 'properties');
+    // Over the whole workspace: what it covers is not on screen.
+    const over = await boxOf('properties');
+    expect([over.x, over.x + over.width, over.y - before.views!.y, over.y + over.height].map((v, i) => Math.abs(v - [0, 1600, 0, 1000][i]!) <= 1)).toEqual([true, true, true, true]);
+    expect([await isVisible(page, 'model'), await isVisible(page, 'views'), await isVisible(page, 'sparql')]).toEqual([false, false, false]);
+    await restoreGroup(page, 'properties', 'Escape');
+    expect(await moved(before)).toEqual([]);
+    // By a double-click on the empty part of its tab row, each way; by ⤢ and ⤡.
+    await maximize(page, 'properties', { doubleClick: true });
+    await restoreGroup(page, 'properties', 'double-click');
+    await maximize(page, 'properties');
+    await restoreGroup(page, 'properties', 'button');
+    expect(await moved(before)).toEqual([]);
+    // Folded by its open tab: put back, folded.
+    await maximize(page, 'properties');
+    await page.locator(panelTabSelector('properties')).click();
+    await until(() => isFolded(page, 'properties'), 'the tabs folded');
+    expect(await isMaximized(page, 'properties')).toBe(false);
+    await openTab(page, 'properties');
+    expect(await moved(before)).toEqual([]);
+    findings.push('maximizing: ⤢ and a double-click on the tab row; ⤡, Esc, a double-click and folding put it back, every size kept: ok');
+  });
+
+  it('floats a panel by ⧉ or by dragging its tab with Shift: on top, moved by its tab row, kept in the window, docked again by a drop (WB-6)', async () => {
+    const before = await boxes(['model', 'palette', 'views', 'sparql', 'properties']);
+    // ⧉ in History's group: History alone in a window over the workspace; nothing docked moves.
+    await floatPanel(page, 'history');
+    expect([await isVisible(page, 'history'), await isOnTop(page, 'history'), await isVisible(page, 'properties')]).toEqual([true, true, true]);
+    expect(await moved(before)).toEqual([]);
+    await session.screenshot('workbench-floating');
+    // Moved by its tab row.
+    const floating = await boxOf('history');
+    await moveFloating(page, 'history', { x: 80, y: 40 });
+    const movedTo = await boxOf('history');
+    expect([movedTo.x - floating.x, movedTo.y - floating.y, movedTo.width - floating.width].map((d, i) => Math.abs(d - [80, 40, 0][i]!) <= 2)).toEqual([true, true, true]);
+    // Never out of the window, either way; at its top, the tabs' row is in sight again.
+    await moveFloating(page, 'history', { x: 3000, y: 3000 });
+    const kept = await boxOf('history');
+    expect([kept.x + kept.width <= 1601, kept.y + kept.height <= 1001]).toEqual([true, true]);
+    await moveFloating(page, 'history', { x: -3000, y: -3000 });
+    const top = await boxOf('history');
+    expect([top.x >= 0, top.y >= 0, top.y < kept.y]).toEqual([true, true, true]);
+    // Dropped on the tabs' row, it is a tab there again.
+    await dockPanel(page, 'history', 'properties', 'tabs');
+    expect([await isFloating(page, 'history'), await isVisible(page, 'history'), same(await boxOf('history'), before.properties!)]).toEqual([false, true, true]);
+    // Dragged by its tab with Shift held, the Graph floats where it is let go; dropped on the tabs, it docks again.
+    await floatByDragging(page, 'graph', { x: 0, y: -300 });
+    expect([await isVisible(page, 'graph'), await isOnTop(page, 'graph')]).toEqual([true, true]);
+    expect(await moved(before)).toEqual([]);
+    await dockPanel(page, 'graph', 'properties', 'tabs');
+    expect(await isFloating(page, 'graph')).toBe(false);
+    await openTab(page, 'properties');
+    expect(await moved(before)).toEqual([]);
+    findings.push(`floating: ⧉ and a Shift-drag; on top, moved by its tab row, kept in the window (${kept.x},${kept.y} ${kept.width}×${kept.height}), docked again by a drop: ok`);
+  });
+
+  it('keeps the arrangement over a reload: where each panel is, its size, the open tabs, what is folded, hidden and floating, but no maximized group (WB-7)', async () => {
+    await openTab(page, 'validation');
+    await foldGroup(page, 'palette');
+    await floatPanel(page, 'history');
+    await moveFloating(page, 'history', { x: 60, y: 30 });
+    await toggle('rdf').click();
+    await until(() => isVisible(page, 'rdf'), 'the RDF panel shown');
+    const before = await boxes(['model', 'views', 'sparql', 'validation', 'history', 'rdf']);
+    // Maximized as the page goes, which is not kept.
+    await maximize(page, 'validation');
+    await reload();
+    expect(await isMaximized(page, 'validation')).toBe(false);
+    expect([await isFolded(page, 'palette'), await isFloating(page, 'history'), await isVisible(page, 'validation'), await isShown(page, 'rdf')]).toEqual([true, true, true, true]);
+    expect(await moved(before)).toEqual([]);
+    findings.push('kept over a reload: the docked groups, their sizes, the open tab, a fold, a floating window and a shown panel; no maximized group: ok');
+  });
+
+  it('restores a kept arrangement with a panel no module adds any more, leaving it out; one it cannot restore gives the first, said once (WB-7)', async () => {
+    // A module's tab, open when the page goes: the next page has no module adding it.
+    await page.evaluate(() => {
+      const element = document.createElement('div');
+      element.textContent = 'A tab gone after the reload';
+      (window as any).__LA_GRAM_UI__.addBottomTab({ id: 'retired', label: 'Retired', element }).show();
+    });
+    expect(await isVisible(page, 'retired')).toBe(true);
+    const before = await boxes(['model', 'views', 'sparql', 'history', 'rdf']);
+    await reload();
+    // Left out once the modules have started; another tab of its group open; the rest as kept, and nothing said.
+    await until(async () => (await page.locator(panelTabSelector('retired')).count()) === 0, 'the tab no module adds left out');
+    expect([await isShown(page, 'retired'), await isVisible(page, 'properties')]).toEqual([false, true]);
+    expect(await moved(before)).toEqual([]);
+    const said = page.locator('.la-toast', { hasText: 'the arrangement kept could not be restored' });
+    expect(await said.count()).toBe(0);
+    // A record broken, as one written by hand: the first arrangement, and that is said once.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('la-gram-test:broken-record')) return;
+      sessionStorage.setItem('la-gram-test:broken-record', 'planted');
+      localStorage.setItem('la-gram:workbench', '{"version": 1, "dock": "broken"}');
+    });
+    await reload();
+    await said.waitFor({ state: 'visible' });
+    expect(await arrangement()).toEqual(FIRST);
+    await reload();
+    expect(await said.count()).toBe(0);
+    findings.push('a kept arrangement: a tab no module adds left out, the rest restored; a broken one gives the first arrangement, said once: ok');
+  });
+
+  it("puts the first arrangement back with Reset the panels, from la-gram's menu, asked first (WB-8)", async () => {
+    await dockPanel(page, 'sparql', 'views', 'right');
+    await toggle('model').click();
+    await until(async () => !(await isShown(page, 'model')), 'the tree hidden');
+    await resizePanel(page, 'palette', 60);
+    const changed = await boxes(['views', 'sparql', 'palette']);
+    const ask = async () => {
+      await page.locator('app-toolbar button.brand').click();
+      await page.locator('app-toolbar .dropdown [data-command="reset-panels"]').click();
+      const dialog = page.locator('.la-dialog');
+      await dialog.waitFor({ state: 'visible' });
+      expect(await dialog.locator('.la-dialog-title').innerText()).toBe('Reset the panels');
+      return dialog;
+    };
+    // Cancelled, nothing changes.
+    await (await ask()).locator('.la-button:not(.primary)').click();
+    await page.locator('.la-dialog').waitFor({ state: 'detached' });
+    expect([await moved(changed), await isShown(page, 'model')]).toEqual([[], false]);
+    // Confirmed, the panels are as at first, the tree shown again.
+    await (await ask()).locator('.la-button.primary').click();
+    await until(() => isShown(page, 'model'), 'the tree shown again');
+    expect(await arrangement()).toEqual(FIRST);
+    findings.push("Reset the panels: from la-gram's menu, asked first; cancelled, nothing changes; confirmed, the first arrangement: ok");
+  });
+
+  it("docks a tab at the workspace's edge: a group along the whole edge, as high as its row or its window was, the others keeping their sizes (WB-2, WB-DD-16)", async () => {
+    expect(await arrangement()).toEqual(FIRST);
+    const before = await boxes(['model', 'palette', 'properties']);
+    // Dockview makes the group before it moves the tab there, giving it half the workspace and squeezing the others:
+    // the group is as high as the row the tab came from, the others keep their sizes, and the views take the rest.
+    await dockAtEdge(page, 'sparql', 'bottom');
+    const [sparql, views] = [await boxOf('sparql'), await boxOf('views')];
+    expect([sparql.x, sparql.width, sparql.y + sparql.height]).toEqual([0, 1600, 1000]);
+    expect([(await boxOf('model')).width, (await boxOf('palette')).width, (await boxOf('properties')).height]).toEqual([
+      before.model!.width,
+      before.palette!.width,
+      before.properties!.height,
+    ]);
+    expect(Math.abs(sparql.height - before.properties!.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(views.height + before.properties!.height + sparql.height - 960)).toBeLessThanOrEqual(2);
+    // A tab floated by ⧉, in a window as high as its row was, then docked at the top edge, the tabs folded meanwhile:
+    // as high as its window, where dockview gives it a third of the workspace.
+    await floatPanel(page, 'graph');
+    await foldGroup(page, 'properties');
+    await dockAtEdge(page, 'graph', 'top');
+    const graph = await boxOf('graph');
+    expect([graph.x, graph.width, graph.y]).toEqual([0, 1600, 1000 - 960]);
+    expect(Math.abs(graph.height - before.properties!.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await boxOf('sparql')).height - sparql.height)).toBeLessThanOrEqual(1);
+    findings.push(
+      `docking at the workspace's edges: SPARQL along the bottom, ${sparql.height} px high as its row was, the views ${views.height}; the Graph tab, floated, along the top, ${graph.height} px high as its window: ok`,
+    );
   });
 });
 
@@ -6444,10 +6767,14 @@ describe('narrow windows (Req 15.7, 15.13–15.15)', () => {
     expect((await layout()).canvas).toBe(900);
     const tree = (await page.locator('model-explorer').boundingBox())!;
     expect(tree.x).toBe(0);
+    // Over the canvas it has no tab: its header says what it is (WB-DD-15).
+    const header = page.locator('model-explorer .explorer-header');
+    expect(await header.innerText()).toMatch(/^Model/);
     await session.screenshot('workbench-narrow-tree-over-canvas');
-    // Wide again: the panels shown before are shown again, beside the canvas.
+    // Wide again: the panels shown before are shown again, beside the canvas; in the dock, the tab says Model.
     await resizeWindow(page, 1600, 1000);
     expect(await layout()).toEqual({ narrow: false, tree: true, palette: true, canvas: 1090 });
+    expect(await header.innerText()).not.toMatch(/Model/);
     findings.push('narrow windows: nothing cut off the toolbar, ⋯ holding the rest; one-row canvas toolbar; panels over the canvas: ok');
   }, 120_000);
 });

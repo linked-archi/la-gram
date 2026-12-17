@@ -301,7 +301,8 @@ describe('4. the sidebar palette (Lit, shadow DOM)', () => {
         panel!.groups.map((g) => `${g.header.replace(/^▾\s*/, '')}:${g.items}`).join(', '),
     );
 
-    expect(panel!.hasHeader).toBe('Palette');
+    // In the dock, its tab says Palette, and it has no header (WB-DD-15).
+    expect(panel!.hasHeader).toBe('');
     expect(panel!.groups.length).toBeGreaterThan(1);
     // ArchiMate 4.0 publishes 42 concrete element types.
     expect(panel!.elementItems).toBeGreaterThanOrEqual(40);

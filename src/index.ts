@@ -174,6 +174,8 @@ async function bootstrap(): Promise<void> {
     (id, on) => modules.set(id, on),
   );
   await modules.startEnabled();
+  // A module's panel kept in the arrangement held its place until now; one none has added waits put away (WB-DD-7).
+  ui.workbench.modulesStarted();
   // Off by the deployment — `off` with no choice of the user's, or `unavailable` — validation, started with the app,
   // stops.
   if (!modules.isRunning('validation')) app.setValidationOn(false);

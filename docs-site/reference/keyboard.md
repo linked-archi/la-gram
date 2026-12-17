@@ -208,16 +208,20 @@ headings cannot.
 
 | Keys and gestures | Does |
 |---|---|
-| ++esc++ | restore the bottom panel or the RDF panel when it is maximized, unless a dialog or a menu is open |
-| double-click the empty part of the bottom tab strip | maximize the bottom panel over the workspace, or restore it |
-| click the open bottom tab | fold the panel down to its tabs, or unfold it |
-| drag a panel's edge | resize it; the size is remembered ([stored data](stored-data.md#panel-sizes)) |
+| ++esc++ | restore a maximized panel, unless a dialog or a menu is open |
+| double-click the empty part of a row of tabs | maximize its panel over the workspace, or restore it |
+| click the open tab | fold its panel to its tabs, or unfold it, where it lies above or under another |
+| ++left++ / ++right++ (or ++up++ / ++down++), ++home++, ++end++ on a tab | move along its row's tabs |
+| ++enter++ or ++space++ on a tab | open it |
+| drag a tab | dock its panel elsewhere ([Docking](../guide/index.md#docking)); with ++shift++ held, float it |
+| drag the empty part of a row of tabs | move its panels together; a floating panel's, move the panel |
+| drag the line between two panels | resize them; the sizes are kept ([stored data](stored-data.md#arrangement)) |
 
-The ⤢ button at the right of the tab strip maximizes and restores too; its tooltip says *Restore the
-panel (Esc)* while the panel is maximized.
+++delete++ and ++backspace++ on a tab do nothing: a panel is never closed. The ⤢ button at the right end of a row
+maximizes and restores too; its tooltip says *Restore the panel (Esc)* while the panel is maximized.
 
-1. Double-click the empty strip to the right of the *History* tab: the bottom panel covers the workspace.
-2. Press ++esc++: it is back at its size.
+1. Double-click the empty part of the row right of the *History* tab: the tabs cover the workspace.
+2. Press ++esc++: they are back at their size.
 
 ## Dialogs and lists {#dialogs}
 
@@ -304,8 +308,8 @@ choose another element, depth, filter or layout, change the *Forces*, or choose 
 gestures, by where they work. On a Mac it writes them ⌘Z, ⇧⌘Z, ⌥←; elsewhere Ctrl+Z, Ctrl+Shift+Z,
 Alt+←.
 
-It leaves out a few that this page has: ++esc++ to restore a maximized panel, the double-click on the tab
-strip, ++enter++ and ++esc++ while renaming, ++esc++ to cancel a tree drag, the keys of the catalog
+It leaves out a few that this page has: the [panels'](#panels) keys and gestures, ++enter++ and ++esc++ while
+renaming, ++esc++ to cancel a tree drag, the keys of the catalog
 cells and the *Questions* menu, and the [Graph tab](#graph-tab)'s gestures.
 
 1. Open la-gram's menu, at the top left.

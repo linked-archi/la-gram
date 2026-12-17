@@ -22,3 +22,18 @@
 if (typeof document !== 'undefined' && typeof document.elementFromPoint !== 'function') {
   document.elementFromPoint = (): Element | null => null;
 }
+
+/**
+ * `ResizeObserver`.
+ *
+ * dockview watches the size of every element it lays out with one, and makes it unconditionally: without it, the
+ * shell's dock cannot be made. Never reporting is the honest answer: jsdom lays nothing out, so no element's size ever
+ * changes. A test that needs a size reports it itself, as the shell's tests do for its width.
+ */
+if (typeof globalThis.ResizeObserver !== 'function') {
+  globalThis.ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+}

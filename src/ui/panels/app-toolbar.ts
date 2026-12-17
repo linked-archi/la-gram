@@ -88,6 +88,11 @@ export type ToolbarCommand =
   | 'about'
   /** Keyboard shortcuts, in la-gram's menu. */
   | 'shortcuts'
+  /**
+   * *Reset the panels*, in la-gram's menu under the shortcuts: the panels' default arrangement back, asked first
+   * (WB-8).
+   */
+  | 'reset-panels'
   /** Download the desktop app, in la-gram's menu: the latest release's, a link for each platform. */
   | 'download'
   /**
@@ -1190,7 +1195,10 @@ export class AppToolbar extends LitElement {
     return content;
   }
 
-  /** la-gram's menu, under its icon and name: About, the keyboard shortcuts, the guides, la-gram's own pages. */
+  /**
+   * la-gram's menu, under its icon and name: About, the keyboard shortcuts, *Reset the panels*, the guides, la-gram's
+   * own pages.
+   */
   private _appMenu() {
     const link = (l: HelpLink) =>
       html`<a href=${helpHref(l, this.channel)} target="_blank" rel="noopener noreferrer" data-link=${l.id} role="menuitem" @click=${() => (this._open = null)}
@@ -1199,6 +1207,7 @@ export class AppToolbar extends LitElement {
     return html`<div class="dropdown" role="menu">
       <button data-command="about" role="menuitem" @click=${() => this._cmd('about')}>About la-gram</button>
       <button data-command="shortcuts" role="menuitem" @click=${() => this._cmd('shortcuts')}>Keyboard shortcuts</button>
+      <button data-command="reset-panels" role="menuitem" @click=${() => this._cmd('reset-panels')}>Reset the panels…</button>
       <hr />
       <div class="group">Guides</div>
       ${HELP_LINKS.filter((l) => l.group === 'guides').map(link)}

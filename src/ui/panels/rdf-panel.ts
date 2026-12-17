@@ -132,9 +132,10 @@ export class RdfPanel extends LitElement {
       font-size: 13px;
       background: #fff;
     }
-    /* The title and the window's buttons hold the first row, at its ends; the controls between them
-       wrap onto further rows when the panel is narrower than they are, rather than run past its edge
-       and take ⤢ and × out of sight. Every control is one row high, so a wrapped row lines up. */
+    /* The title and the window's buttons hold the first row, at its ends (docked, × alone: WB-DD-15); the
+       controls between them wrap onto further rows when the panel is narrower than they are, rather than
+       run past its edge and take ⤢ and × out of sight. Every control is one row high, so a wrapped row
+       lines up. */
     .header {
       display: flex;
       align-items: flex-start;
@@ -328,6 +329,12 @@ export class RdfPanel extends LitElement {
 
   /** Whether the panel covers the workspace; the shell owns the choice (`rdf-maximize-toggle` asks for it). */
   @property({ type: Boolean, reflect: true }) maximized = false;
+
+  /**
+   * Whether it lies in the workbench's dock, where its tab says *RDF* and its group's ⤢ lays it over the workspace: its
+   * own title and ⤢ go, its × stays (WB-DD-15). Lying over the canvas in a narrow window, it has no tab, and both.
+   */
+  @property({ type: Boolean, reflect: true }) docked = false;
 
   @state() private _format: ModelFormat = 'turtle';
   @state() private _geometry = true;
@@ -608,7 +615,7 @@ export class RdfPanel extends LitElement {
     const s = this._stats;
     return html`
       <div class="header">
-        <span class="title">RDF</span>
+        ${this.docked ? nothing : html`<span class="title">RDF</span>`}
         <div class="controls">
           <select
             class="format"
@@ -666,15 +673,17 @@ export class RdfPanel extends LitElement {
           </button>
         </div>
         <div class="window">
-          <button
-            class="maximize"
-            title=${this.maximized ? 'Restore the panel (Esc)' : 'Maximize the panel over the workspace'}
-            aria-label=${this.maximized ? 'Restore the panel' : 'Maximize the panel'}
-            aria-pressed=${this.maximized ? 'true' : 'false'}
-            @click=${() => this._emit('rdf-maximize-toggle', {})}
-          >
-            ${this.maximized ? '⤡' : '⤢'}
-          </button>
+          ${this.docked
+            ? nothing
+            : html`<button
+                class="maximize"
+                title=${this.maximized ? 'Restore the panel (Esc)' : 'Maximize the panel over the workspace'}
+                aria-label=${this.maximized ? 'Restore the panel' : 'Maximize the panel'}
+                aria-pressed=${this.maximized ? 'true' : 'false'}
+                @click=${() => this._emit('rdf-maximize-toggle', {})}
+              >
+                ${this.maximized ? '⤡' : '⤢'}
+              </button>`}
           <button class="close" title="Hide the RDF panel" @click=${() => this._emit('rdf-close', {})}>×</button>
         </div>
       </div>

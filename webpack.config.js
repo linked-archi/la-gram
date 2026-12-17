@@ -34,6 +34,9 @@ const sharedResolve = {
 const sharedModuleRules = [
   { test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ },
   { test: /\.wasm$/, type: 'asset/resource' },
+  // A file's text, as a string: dockview's CSS, for the shell's shadow root, where the document's styles do not reach
+  // (WB-DD-12).
+  { resourceQuery: /raw/, type: 'asset/source' },
 ];
 
 const sharedExperiments = { asyncWebAssembly: true };
@@ -86,6 +89,7 @@ function buildInfo(desktop) {
     'n3',
     'rdf-validate-shacl',
     'lit',
+    'dockview',
     '@codemirror/view',
     'cytoscape',
     'd3-force',

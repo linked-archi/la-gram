@@ -354,6 +354,12 @@ export class PalettePanel extends LitElement {
   palette: PaletteDefinition = { elementGroups: [], relationshipTypes: [] };
 
   /**
+   * Whether it lies in the workbench's dock, where its tab says *Palette* and its header, which says nothing else,
+   * goes (WB-DD-15). Lying over the canvas in a narrow window, it has no tab, and its header.
+   */
+  @property({ type: Boolean, reflect: true }) docked = false;
+
+  /**
    * Optional active viewpoint. When set, the palette shows only the element
    * types it names, and the relationship types it names — all of them when it
    * names element types and no relationship types, as ArchiMate 4.0's
@@ -765,7 +771,7 @@ export class PalettePanel extends LitElement {
     for (const r of this.palette.relationshipTypes) labels.set(r.iri, r.label);
     this._shared = sharedNames(labels.values());
     return html`
-      <div class="palette-header">Palette</div>
+      ${this.docked ? nothing : html`<div class="palette-header">Palette</div>`}
       ${this._renderSearch()} ${this._renderAxisSelector()} ${this._renderOwlOnlyNotice()} ${this._renderCompleteness()}
       ${empty
         ? html`<div class="palette-empty">

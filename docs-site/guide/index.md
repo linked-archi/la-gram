@@ -1,76 +1,161 @@
 ---
 title: User guide
-description: A tour of la-gram's workbench, with its layout, the toolbar, the la-gram menu and its messages.
+description: A tour of la-gram's workbench, with its panels docked, floated and remembered, the toolbar, the la-gram menu and its messages.
 ---
 # User guide
 
-The workbench, part by part. This page is the tour: the layout, the toolbar, la-gram's own menu and its
-messages. The pages after it each take one part.
+The workbench, part by part. This page is the tour: the panels and how to arrange them, the toolbar, la-gram's own
+menu and its messages. The pages after it each take one part.
 
 <figure markdown="span">
-  ![The la-gram workbench with the Acme online shop open: the toolbar at the top, the model tree on the left with the About panel under it, the diagram in the middle with the canvas toolbar above it and Linked.Archi's mark at its bottom right, the palette on the right, and the Properties tab under the canvas.](../assets/screenshots/guide/index/workbench.png)
+  ![The la-gram workbench with the Acme online shop open, its panels as they are at first: the toolbar at the top; on the left the model tree under its tab, Model, with the About panel under it; the diagram in the middle with the canvas toolbar above it and Linked.Archi's mark at its bottom right; on the right the palette under its tab, Palette; and under the canvas a row of five tabs, Properties open, with maximize, fold and float at its right end, as the tree's and the palette's tabs have maximize and float.](../assets/screenshots/guide/index/workbench.png)
   <figcaption>The workbench with the example model open.</figcaption>
 </figure>
 
 ## Panels {#panels}
 
+At first, la-gram lays the panels out so:
+
 | Where | What | Page |
 |---|---|---|
 | Top | the toolbar: la-gram's menu, the model's name, *File*, *Metamodels*, undo and redo, back and forward, the view, its viewpoint and presentation, the panel toggles, *Share* | this one |
-| Left | the model tree, with *About ‹type›* under it | [Model tree](model-tree.md), [Palette and About ‹type›](palette.md) |
+| Left | the model tree, *Model*, with *About ‹type›* under it | [Model tree](model-tree.md), [Palette and About ‹type›](palette.md) |
 | Middle | the open view: a diagram with the canvas toolbar above it, or a catalog or matrix | [Canvas](canvas.md), [Catalog and matrix](catalog-and-matrix.md) |
-| Right | the palette; the RDF panel when it is open | [Palette](palette.md), [RDF panel](rdf-panel.md) |
-| Bottom | the tabs: Properties, Validation, SPARQL Query, Graph, History | below |
+| Under the view | the tabs: *Properties*, *Validation*, *SPARQL Query*, *Graph*, *History* | [below](#bottom-tabs) |
+| Right | the palette; at the far right, the RDF panel when it is shown | [Palette](palette.md), [RDF panel](rdf-panel.md) |
 
-Three toggles at the right of the toolbar show and hide the side panels:
+The toolbar stays at the top, and the view is never moved: the panels go around it. Every other panel can be
+docked elsewhere ([Docking](#docking)), floated over the workspace ([Floating](#floating)), folded or maximized
+([Folding and maximizing](#folding-and-maximizing)), and la-gram keeps the arrangement for next time
+([Remembered, and reset](#arrangement)).
 
-| Toggle | Panel | At the start |
+Three toggles at the right of the toolbar show and hide the side panels, wherever they are:
+
+| Toggle | Panel | At first |
 |---|---|---|
-| ☰ Model | the model tree, on the left | **shown** |
-| ▦ Palette | the palette, on the right | **shown** |
-| { } RDF | the RDF panel, on the right | **hidden** (shown with [`?rdf=1`](../reference/url-parameters.md)) |
+| ☰ Model | the model tree | **shown** |
+| ▦ Palette | the palette | **shown** |
+| { } RDF | the RDF panel | **hidden** (shown with [`?rdf=1`](../reference/url-parameters.md)) |
 
-Each toggle is pressed while its panel shows. Whether a panel is shown is not remembered: la-gram starts
-as in the table.
+Each toggle is pressed while its panel shows. A hidden panel keeps its place: shown again, it is back there, at
+the size it had, beside the view, among other tabs or floating. Which panels are shown is kept with the rest.
 
-1. Click { } *RDF* in the toolbar: the RDF panel opens beside the palette.
+1. Click { } *RDF* in the toolbar: the RDF panel opens at the right, beside the palette.
 2. Click ▦ *Palette*: the palette hides, and the canvas takes its room.
 3. Click both again to put them back as they were.
 
-## Bottom tabs {#bottom-tabs}
+## Tabs {#bottom-tabs}
 
-Under the canvas, five tabs: *Properties*, *Validation* (with the number of violations on it), *SPARQL
-Query*, *Graph* and *History*. A module adds its own: Git storage adds *Conflicts* while a merge has
-any left to choose. The tab open last is open again next time.
+Every panel but the view has a tab, and panels docked together share a row of tabs. At first the row under the
+canvas has five: *Properties*, *Validation* (with the number of violations on it), *SPARQL Query*, *Graph* and
+*History*. A module adds its own there: Git storage adds *Git* for a model in Git, and *Conflicts* while a merge
+has any left to choose. A tab cannot be closed.
+
+Click a tab to open its panel. Each row keeps its open tab, the next time too. At the row's right end are its
+buttons, each saying what it does when you point at it:
+
+| Button | Does |
+|---|---|
+| ⤢ / ⤡ | maximizes the panel over the workspace, and restores it ([Folding and maximizing](#folding-and-maximizing)) |
+| ▾ / ▴ | folds the panel to its tabs, and unfolds it, where it lies above or under another |
+| ⧉ | floats the open panel over the workspace ([Floating](#floating)) |
+
+When a row's tabs do not fit, the ones left over go into ∨ at its end, with their number: choose one there to open
+it. From a tab, ++left++ and ++right++ (or ++up++ and ++down++), ++home++ and ++end++ move along the row, and
+++enter++ or ++space++ opens the tab. A screen reader reads a tab's mark with its name: *Validation, 3 violations*.
 
 1. Select an element on the canvas.
 2. Click *Graph*: its relationships are drawn around it.
 3. Click *Properties* to go back to its properties.
 
+## Docking {#docking}
+
+Drag a panel by its tab to dock it elsewhere. While you drag, a shaded area shows where it will land:
+
+| Drop it on | It becomes |
+|---|---|
+| another row of tabs | a tab there, open |
+| the left, right, top or bottom part of a panel, or of the view | a panel of its own on that side, sharing that one's room |
+| the very edge of the workspace | a panel of its own along that whole edge |
+
+Drag the empty part of a row, right of its tabs, to move all of its panels together. The view takes no tabs:
+dropped on its middle, a tab goes back where it was. The other panels keep their sizes, and the view takes the
+difference.
+
+Docked at the workspace's top or bottom edge, a panel keeps the height it had above or under the canvas, or
+floating; at its left or right edge, the width it had beside the canvas, or floating. Otherwise it takes an equal
+share of the workspace.
+
+1. Drag the *SPARQL Query* tab onto the right part of the canvas: it docks beside the canvas, the two sharing its
+   room.
+2. Drag the *Palette* tab onto the row of tabs under the canvas: the palette is a tab there.
+3. Choose [*Reset the panels…*](#arrangement) in la-gram's menu to put them back.
+
 ## Resizing {#resizing}
 
-Every panel resizes by its **inner edge**: the model tree by its right edge, the palette and the RDF panel
-by their left edge, the bottom panel by its top edge, and *About ‹type›* by its top edge, under the tree.
-The canvas always keeps at least 240 × 160 px. Sizes are remembered in this browser.
+Drag the line between two panels to resize them; the pointer changes over it. The view takes what the others give
+or take, and keeps at least 240 × 160 px. The model tree keeps at least 160 px of its width, the palette 180, the
+RDF panel 280, and a row of tabs 120 px of its height. When the window is resized, the panels keep their sizes and
+the view takes the difference. *About ‹type›* is resized by its top edge, under the tree.
 
-1. Point at the edge between the model tree and the canvas; the pointer changes.
+1. Point at the line between the model tree and the canvas; the pointer changes.
 2. Drag it right to widen the tree.
 
 ## Folding and maximizing {#folding-and-maximizing}
 
 | To | Do |
 |---|---|
-| fold the bottom panel to its tabs | click the open tab, or the ▾ at the right of the tabs (*Fold the panel*) |
-| unfold it | click any tab |
-| maximize it over the workspace | ⤢, or double-click the empty part of the tab strip |
-| restore it | ⤡, ++esc++, or double-click the tab strip again |
+| fold a panel to its tabs | click its open tab, or ▾ at its row's right end (*Fold the panel*) |
+| unfold it | click any of its tabs, or ▴ |
+| maximize it over the workspace | ⤢, or double-click the empty part of its row |
+| restore it | ⤡, ++esc++, double-click the row again, or fold it |
 
-The RDF panel maximizes and restores from its own header the same way. Folding is remembered; a
-maximized panel is not.
+A panel folds where it lies above or under another; panels side by side in its row fold with it. At first the
+model tree, the palette and the RDF panel take the workspace's whole height, so they have no ▾. Folding is
+remembered; a maximized panel is not, so la-gram starts with none.
 
-1. Click *Properties* while it is open: the panel folds to its tabs.
-2. Click it again: it unfolds.
-3. Double-click the empty part of the tab strip: the panel fills the workspace. Press ++esc++ to restore it.
+One panel is maximized at a time. Showing or hiding a side panel restores it, and so does opening a view, unless
+the RDF panel is the one maximized. A floating panel stays over a maximized one.
+
+1. Click *Properties* while it is open: the tabs fold to their row.
+2. Click it again: they unfold.
+3. Double-click the empty part of their row: they fill the workspace. Press ++esc++ to restore them.
+
+## Floating {#floating}
+
+| To | Do |
+|---|---|
+| float a panel over the workspace | ⧉ at its row's right end (*Float the panel over the workspace*), or drag its tab out with ++shift++ held |
+| move it | drag the empty part of its row |
+| resize it | drag its edges or corners |
+| dock it again | drag its tab onto a row of tabs, or a part of a panel, as in [Docking](#docking) |
+
+⧉ floats the open panel at the size it had, at least 320 × 240 px; its row's other panels stay docked. A floating
+panel stays inside the window, and over the rest of the workspace. It has no ⤢, and the view does not float. Hidden
+and shown again, it floats where it was; after a reload too.
+
+1. Click *Graph*, then ⧉: the Graph tab floats over the canvas.
+2. Drag the empty part of its row to move it, and a corner to resize it.
+3. Drag its tab onto the row of tabs under the canvas: it is docked there again.
+
+## Remembered, and reset {#arrangement}
+
+la-gram keeps the arrangement in this browser and puts it back next time: where each panel is docked or floats, its
+size, the tab open in each row, what is folded, and which side panels are shown. It does not keep a maximized panel.
+While the window is narrow ([Side panels](#narrow-side-panels)), it keeps the arrangement as it was wide: what you
+change then is kept once the window is wide again.
+
+- A module's tab goes back to its place when the module is on. While the module is off, the rest is put back
+  without it.
+- An arrangement that cannot be put back gives way to the first one, and a message says so once: *The panels were
+  put back as they are at first: the arrangement kept could not be restored.*
+- The desktop app keeps its own, as each browser does ([Data kept on your machine](../reference/stored-data.md#arrangement)).
+
+*Reset the panels…* in la-gram's menu puts the first arrangement back: the model tree and the palette shown, the
+tabs under the canvas, nothing floating, and every size the first one. It cannot be undone, so it asks first.
+
+1. Choose *la-gram › Reset the panels…*.
+2. Choose *Reset the panels*: the panels are as at first.
 
 ## The la-gram menu {#la-gram-menu}
 
@@ -79,7 +164,7 @@ desktop app, in your web browser).
 
 | Part | Entries |
 |---|---|
-| la-gram | *About la-gram*, *Keyboard shortcuts* |
+| la-gram | *About la-gram*, *Keyboard shortcuts*, *Reset the panels…* ([Remembered, and reset](#arrangement)) |
 | Guides | *la-gram documentation*, *Linked.Archi documentation*, *Quick start*, *Modelling guide*, *ArchiMate 4.0 primer*, *Names, labels and pictures per audience*, *Metamodel catalogue* |
 | la-gram's pages | *Download the desktop app…* (a dialog), *la-gram: what it does (README)*, *Source code*, *Report a problem or an idea* (the issue tracker; reporting needs a GitHub account) |
 
@@ -195,21 +280,22 @@ that opens under its entry, ✓ by the split, the viewpoint and the presentation
 
 ### Side panels {#narrow-side-panels}
 
-Narrower than **1100 px**, the model tree, the palette and the RDF panel lie over the canvas, each against its own
-edge, instead of beside it, and the canvas keeps the window's width. Narrowing the window to that closes them; ☰,
-▦ and { }, or their entries in ⋯, open them over the canvas and close them. Widening the window again shows the
-panels that were shown before. A panel over the canvas is resized by its inner edge, up to the window's width less
-48 px.
+Narrower than **1100 px**, the model tree, the palette and the RDF panel lie over the workspace instead of in it, each
+against its own edge, wherever they are docked when it is wide: the tree on the left, the palette and the RDF panel on
+the right. The other panels stay as they are docked, and the view takes the room the side panels leave. Narrowing the
+window to that closes them; ☰, ▦ and { }, or their entries in ⋯, open them over the workspace and close them.
+Widening the window again puts back where they are docked the panels that were shown before. A panel over the
+workspace is resized by its inner edge, up to the window's width less 48 px.
 
-1. Make the window 1000 px wide: the model tree and the palette close, and the canvas takes the whole width.
+1. Make the window 1000 px wide: the model tree and the palette close, and the canvas takes their room.
 2. Click ☰: the model tree opens over the canvas's left edge.
-3. Make the window wide again: the tree and the palette are beside the canvas, as before.
+3. Make the window wide again: the tree and the palette are back where they were docked.
 
-### Canvas toolbar and bottom tabs {#narrow-canvas}
+### Canvas toolbar and tabs {#narrow-canvas}
 
 The canvas toolbar keeps to one row, moving the buttons it has no room for into ▾ beside *Arrange view…*
-([When it is narrow](canvas.md#toolbar-narrow)). The bottom panel's tabs stay on one line each and scroll sideways
-when they do not fit, ⤢ and ▾ staying at its right end.
+([When it is narrow](canvas.md#toolbar-narrow)). A row of tabs keeps to one line, the tabs it has no room for in ∨ at
+its end ([Tabs](#bottom-tabs)), and its buttons at its right end.
 
 ## Window title {#window-title}
 

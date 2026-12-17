@@ -4,7 +4,7 @@ description: The Graph tab in la-gram, which draws what the selected element is 
 ---
 # Relationship graph
 
-The *Graph* tab, under the canvas, draws what the selected element is related to in the model, in any
+The *Graph* tab, at first under the canvas, draws what the selected element is related to in the model, in any
 view or none, as a graph around it. It follows the selection while it is open, and does no work while it
 is not.
 

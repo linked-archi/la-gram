@@ -23,6 +23,7 @@ import { savedLookOf } from '@linked.archi/kernel/model-manager/concept-styles.j
 import { addCustomProperty, addCustomPropertyValues, customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
+import { layOutDock } from '../ui/__tests__/dock-layout.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
 import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
@@ -93,6 +94,7 @@ beforeAll(async () => {
       saved.push({ content, fileName, mediaType });
     },
   });
+  layOutDock(ui.shell);
   app.announceLoadedMetamodel();
 }, 60_000);
 
@@ -168,8 +170,15 @@ describe('the workbench', () => {
     for (const iri of placeTwo) app.components.elementManager.deleteElement(iri);
     ui.rdfPanel.scope = 'view';
 
-    // Its ⤢ asks; the workbench lays it over the workspace, and the panel shows that it is (WB-DD-3).
-    const maximize = () => ui.rdfPanel.shadowRoot!.querySelector<HTMLButtonElement>('button.maximize')!;
+    // Its group's ⤢ lays it over the workspace, and the panel knows that it is (WB-DD-3). In the dock, its tab names
+    // it and it has no title or ⤢ of its own, which it has lying over the canvas in a narrow window (WB-DD-15).
+    expect([ui.rdfPanel.docked, ui.rdfPanel.shadowRoot!.querySelector('.title'), ui.rdfPanel.shadowRoot!.querySelector('button.maximize')]).toEqual([
+      true,
+      null,
+      null,
+    ]);
+    const maximize = () =>
+      ui.shell.shadowRoot!.querySelector<HTMLButtonElement>('.dv-groupview[data-panels~="rdf"] .group-action[data-action="maximize"]')!;
     maximize().click();
     expect([ui.workbench.isMaximized('rdf'), ui.rdfPanel.maximized]).toEqual([true, true]);
     // A view opened meanwhile — a concept picked in it, drawn in another view — opens behind it: the reading goes on.
@@ -222,6 +231,9 @@ describe('the workbench', () => {
     ui.validationPanel.shadowRoot!.querySelector<HTMLButtonElement>('.summary .rest')!.click();
     expect(ui.validationPanel.scope).toBe('model');
     expect(ui.workbench.badge('validation')).toBe('1');
+    // Read with the tab's name (WB-14).
+    await ui.shell.updateComplete;
+    expect(ui.shell.shadowRoot!.querySelector('.tab[data-tab="validation"]')!.getAttribute('aria-label')).toBe('Validation, 1 violation');
     ui.validationPanel.scope = 'view';
     expect(ui.workbench.badge('validation')).toBeUndefined();
     app.components.viewManager.addElementToView(app.session.activeViewIri!, unnamed, { x: 100, y: 600, width: 120, height: 55 });
@@ -326,7 +338,7 @@ describe('the workbench', () => {
     root.querySelector<HTMLButtonElement>('.header')!.click();
     await guide.updateComplete;
     expect([ui.workbench.isFolded('guide'), guide.folded]).toEqual([true, true]);
-    expect(stored.get('la-gram:guide-folded')).toBe('true');
+    expect(JSON.parse(stored.get('la-gram:workbench')!).shell.guide.folded).toBe(true);
     root.querySelector<HTMLButtonElement>('.header')!.click();
     await guide.updateComplete;
     expect(guide.folded).toBe(false);
@@ -1881,6 +1893,25 @@ describe('the workbench', () => {
     els.deleteElement(placed);
   });
 
+  it('puts the panels back as they are at first on Reset the panels, asked first: it cannot be undone (WB-8)', async () => {
+    const shown = () => ['model', 'palette', 'rdf'].map((id) => ui.workbench.isShown(id));
+    ui.workbench.hide('palette');
+    ui.workbench.show('rdf');
+    ui.workbench.show('validation');
+    // Not confirmed: nothing changes.
+    (script.dialogs.confirm as ReturnType<typeof vi.fn>).mockImplementationOnce(async (title: string) => {
+      script.confirms.push(title);
+      return false;
+    });
+    await ui.runCommand({ command: 'reset-panels' });
+    expect(script.confirms.at(-1)).toBe('Reset the panels');
+    expect([shown(), ui.workbench.isVisible('validation')]).toEqual([[true, false, true], true]);
+    await ui.runCommand({ command: 'reset-panels' });
+    expect([shown(), ui.workbench.isVisible('properties')]).toEqual([[true, true, false], true]);
+    // The toolbar's switches follow.
+    expect([ui.appToolbar.explorerOpen, ui.appToolbar.paletteOpen, ui.appToolbar.rdfOpen]).toEqual([true, true, false]);
+  });
+
   it("shows its icon and name, which open la-gram's menu: About, the shortcuts, the guides, its pages", async () => {
     await ui.appToolbar.updateComplete;
     const bar = ui.appToolbar.shadowRoot!;
@@ -1905,7 +1936,7 @@ describe('the workbench', () => {
       await open();
       const entries = [...bar.querySelectorAll('.dropdown [role="menuitem"]')];
       expect(entries.map((e) => e.getAttribute('data-command') ?? e.getAttribute('data-link'))).toEqual([
-        'about', 'shortcuts', 'la-gram-docs', 'docs', 'quick-start', 'modelling-guide', 'archimate4', 'audiences', 'catalogue', 'download', 'readme', 'source', 'issues',
+        'about', 'shortcuts', 'reset-panels', 'la-gram-docs', 'docs', 'quick-start', 'modelling-guide', 'archimate4', 'audiences', 'catalogue', 'download', 'readme', 'source', 'issues',
       ]);
       const links = entries.filter((e): e is HTMLAnchorElement => e instanceof HTMLAnchorElement);
       expect(links.every((a) => a.target === '_blank' && a.rel === 'noopener noreferrer')).toBe(true);
