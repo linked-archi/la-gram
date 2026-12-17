@@ -164,10 +164,14 @@ pane shows the same view; open another in it as any view is opened.
   Deleting a view closes its pane. Opening another model closes the other panes; opening again a model you split puts
   its panes back as they were, each on its view, the pane you worked in in use. Your browser remembers the panes of
   the last ten models you split ([stored data](../reference/stored-data.md#split)).
-
-!!! note "Dragging onto another pane"
-    A palette entry or a model-tree row dragged onto the canvas lands in the pane in use. To place it in another
-    pane, click that pane first.
+- **Dragging onto another pane** puts that pane in use as the pointer reaches its diagram, and what you drag lands
+  there: a palette entry, a figure from the canvas toolbar, a model-tree row — a catalog or a matrix in use too — and
+  elements dragged out of another pane's diagram. ++esc++ while dragging places nothing.
+- **Elements dragged onto a pane on another view** are placed there as well, and stay where they were. One element,
+  or one view reference, is placed as from the model tree, at the size it has, and
+  [asks about its relationships](canvas.md#draw-relationships). Several are placed as
+  [*Paste*](canvas.md#copy-and-paste) places them, where you let go: the same elements, the lines between them, and
+  groups, notes and shapes as copies. Dragged onto a pane on the same view, or back onto their own pane, they move.
 
 1. Open the example model, and choose *Split › Side by side*: "How the shop serves its customers" is in two panes,
    the right one in use.
@@ -176,6 +180,11 @@ pane shows the same view; open another in it as any view is opened.
 3. Click *Customer* in the left pane: the left pane is in use, and the catalog marks Customer's row.
 4. Drag the tab *Who is who (catalog)* onto the bottom edge of the left pane: the catalog lies under the diagram.
 5. Click × on the catalog's tab: one pane again.
+6. Choose *Split › Side by side*, then ＋ › *New diagram*: the new diagram opens, empty, in the right pane.
+7. Drag "Payments" from the left pane onto the right one: the right pane is in use, and "Payments" is placed there.
+   The left pane still shows it.
+8. Click "Card payment" on the left, Shift-click "Web shop", and drag them onto the right pane: both are placed
+   there, with the *Serving* line between them.
 
 ## Referenced from {#referenced-from}
 

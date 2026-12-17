@@ -223,8 +223,9 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.
-- **Dragging an element from one pane into another**, and a palette entry or a model-tree row onto a pane not in
-  use, which lands in the pane in use ([Several views at once](guide/models-and-views.md#split-view)).
+- **Asking about the relationships of several elements dragged onto another pane** with what its view shows: one
+  element asks ([Several views at once](guide/models-and-views.md#split-view)); for several, *Draw relationships…*
+  in the right-click menu draws them ([Draw them later](guide/canvas.md#draw-relationships-later)).
 
 ### Pasting does nothing {#copy-and-paste}
 

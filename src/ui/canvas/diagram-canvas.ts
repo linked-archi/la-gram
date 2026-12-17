@@ -237,6 +237,7 @@ import { NEST_MENU_ID, RdfNestMenuProvider, nestingOffers, nestingShownBy, relat
 import { REUSE_MENU_ID, RdfReuseMenuProvider, type RdfReuseCheck } from './reuse-relationship.js';
 import { rdfAutoResizeModule } from './rdf-auto-resize.js';
 import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasClipboardOptions } from './canvas-clipboard.js';
+import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isMacPlatform, keyCombo } from '../help.js';
 import { inFront, isOrderedShape, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
@@ -502,6 +503,37 @@ export interface RelationshipsNotDrawn {
   relationships: readonly RelationshipInfo[];
 }
 
+/**
+ * What a drag on one pane's diagram carries into another's (Req 24.10), from {@link DiagramCanvas.carriedDrag} to
+ * {@link DiagramCanvas.carryOn}: a palette entry's type, a toolbar figure, a model tree's element or view, or
+ * placements being moved.
+ */
+export type CarriedDrag =
+  | { kind: 'new'; typeIri: string }
+  | { kind: 'figure'; figure: FigureKind; shapeType?: string }
+  /** `size`: moved from another view, the size it has there; from the model tree, the notation's. */
+  | { kind: 'existing'; iri: string; keepSelection: boolean; askToDraw: boolean; size?: { width: number; height: number } }
+  | { kind: 'reference'; viewIri: string; keepSelection: boolean; askToDraw: boolean; size?: { width: number; height: number } }
+  | {
+      /** Placements of a view being moved: moved on in a pane on that view, placed in a pane on another. */
+      kind: 'moved';
+      viewIri: string;
+      /** The placements moved, by node: those selected, without what is inside them. */
+      nodes: readonly string[];
+      /** The placement the pointer holds, and where it took hold, in the view's coordinates. */
+      grabbed: string;
+      grab: Point;
+      /** What a pane on another view places: an element or a reference as the tree places it, else these as pasted. */
+      elsewhere: CarriedDrag;
+    }
+  | {
+      /** Placements of another view, placed as a paste places them (`canvas-clipboard.ts`) where they are let go. */
+      kind: 'placements';
+      fragment: ClipboardFragment;
+      /** What is drawn under the pointer as they are dragged: their shapes, as they are drawn in the view moved from. */
+      preview: ReadonlyArray<{ x: number; y: number; width: number; height: number; businessObject: RdfBusinessObject }>;
+    };
+
 /** What {@link DiagramCanvasOptions.confirmDeleteFromModel} is asked about. */
 export interface DeleteFromModelRequest {
   iri: string;
@@ -626,6 +658,24 @@ interface DjsShape {
   target?: DjsShape;
   incoming?: DjsShape[];
   outgoing?: DjsShape[];
+}
+
+/**
+ * diagram-js's dragging, as far as a drag carried into another pane needs it (`features/dragging/Dragging.js`,
+ * diagram-js 14.11.3): the drag in progress, its prefix the tool's (`create`, `shape.move`), and where it began — in
+ * the diagram's coordinates, and the displacement from there to the point it reports (a moved shape's middle).
+ */
+interface DjsDragging {
+  context(): {
+    prefix: string;
+    active?: boolean;
+    localStart: Point;
+    displacement: Point;
+    /** A move's: the shapes it moves, those selected without what is inside them, and the one held. */
+    data?: { context?: { shapes?: DjsShape[]; shape?: DjsShape } };
+  } | null;
+  cancel(): void;
+  move(event: unknown, activate?: boolean): void;
 }
 
 /** What `Connect` holds when a drag ends over a pair it refused. */
@@ -1123,18 +1173,7 @@ export class DiagramCanvas {
         if (!store || !views || !viewIri) return undefined;
         return { viewIri, modelIri: this.modelIri, deps: { store, elements: this.elementManager, relationships: this.relationshipManager, views } };
       },
-      selectedPlacements: () => {
-        const viewIri = this.viewIri;
-        const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
-        return selected
-          .map((shape) => {
-            const shown = shape.businessObject;
-            if (shape.waypoints || !shown) return undefined;
-            if (shown.kind === 'figure') return shown.iri;
-            return shown.nodeIri ?? (viewIri ? this.viewManager?.getNode(viewIri, shown.iri)?.nodeIri : undefined);
-          })
-          .filter((iri): iri is string => Boolean(iri));
-      },
+      selectedPlacements: () => this.nodesOf(this.service<{ get(): DjsShape[] }>('selection')?.get() ?? []),
       pointer: () => (this.pointerClient ? this.diagramPointAt(this.pointerClient) : undefined),
       record: (apply) => this.recordChange(apply),
       placeInFront: (nodes) => this.placeInFront(nodes),
@@ -1152,6 +1191,19 @@ export class DiagramCanvas {
   /** The placements selected on the open diagram — nodes of elements and figures — by node IRI. */
   selectedPlacements(): string[] {
     return this.clipboardHost().selectedPlacements();
+  }
+
+  /** The nodes these shapes draw — an element's placement, a figure — by node IRI; nothing for a line. */
+  private nodesOf(shapes: readonly DjsShape[]): string[] {
+    const viewIri = this.viewIri;
+    return shapes
+      .map((shape) => {
+        const shown = shape.businessObject;
+        if (shape.waypoints || !shown) return undefined;
+        if (shown.kind === 'figure') return shown.iri;
+        return shown.nodeIri ?? (viewIri ? this.viewManager?.getNode(viewIri, shown.iri)?.nodeIri : undefined);
+      })
+      .filter((iri): iri is string => Boolean(iri));
   }
 
   /** The arrange options (Req 22, `canvas-arrange.ts`), made once the canvas has its services. */
@@ -2281,14 +2333,22 @@ export class DiagramCanvas {
    * element, and draws the element's relationships to anything already placed —
    * with `askToDraw`, once asked (Req 10.28). Dragged in again, an element
    * already here is placed once more. `keepSelection`: see
-   * {@link startCreateKeeping}.
+   * {@link startCreateKeeping}. `size`: placed at it, not at its notation's — what it has in the view it is moved from
+   * (Req 24.10).
    */
-  startPlaceExisting(iri: string, event: unknown, options: { keepSelection?: boolean; askToDraw?: boolean } = {}): void {
+  startPlaceExisting(
+    iri: string,
+    event: unknown,
+    options: { keepSelection?: boolean; askToDraw?: boolean; size?: { width: number; height: number } } = {},
+  ): void {
     const services = this.services();
     if (!services || !event || !this.viewIri) return;
     const shape = this.buildExistingShape(iri);
     if (shape && options.askToDraw) shape.businessObject!.askToDraw = true;
-    if (shape) this.startCreateKeeping(services, event, shape, options.keepSelection === true);
+    if (shape && options.size) Object.assign(shape, { width: options.size.width, height: options.size.height });
+    const keepSelection = options.keepSelection === true;
+    const carried: CarriedDrag = { kind: 'existing', iri, keepSelection, askToDraw: options.askToDraw === true, ...(options.size ? { size: options.size } : {}) };
+    if (shape) this.startCreateKeeping(services, event, shape, keepSelection, carried);
   }
 
   /**
@@ -2974,7 +3034,8 @@ export class DiagramCanvas {
     if (!services || !event || !this.viewIri) return;
     const figure: FigureInfo = { kind, ...(kind === 'shape' && shapeType ? { shapeType } : {}) };
     const shape = services.elementFactory.createShape({ ...FIGURE_SIZES[kind], businessObject: this.figureObject('', figure) });
-    services.create.start(event, shape);
+    const carried: CarriedDrag = { kind: 'figure', figure: kind, ...(figure.shapeType ? { shapeType: figure.shapeType } : {}) };
+    this.startCarried(carried, () => services.create.start(event, shape));
   }
 
   /**
@@ -2984,15 +3045,22 @@ export class DiagramCanvas {
    * is, in the figure-create command: one undoable step, selected once made. The
    * open view's own row makes nothing on its own diagram: refused as it is
    * dragged over it, and said why when let go there. `keepSelection`: see
-   * {@link startCreateKeeping}.
+   * {@link startCreateKeeping}; `size`: see {@link startPlaceExisting}.
    */
-  startCreateReference(viewIri: string, event: unknown, options: { keepSelection?: boolean; askToDraw?: boolean } = {}): void {
+  startCreateReference(
+    viewIri: string,
+    event: unknown,
+    options: { keepSelection?: boolean; askToDraw?: boolean; size?: { width: number; height: number } } = {},
+  ): void {
     const services = this.services();
     const shape = this.referenceShape(viewIri);
     if (!services || !shape || !event) return;
     // The view's relationships to what the diagram shows, asked about as an element's are (VC-4, Req 10.28).
     if (options.askToDraw) shape.businessObject!.askToDraw = true;
-    this.startCreateKeeping(services, event, shape, options.keepSelection === true);
+    if (options.size) Object.assign(shape, { width: options.size.width, height: options.size.height });
+    const keepSelection = options.keepSelection === true;
+    const carried: CarriedDrag = { kind: 'reference', viewIri, keepSelection, askToDraw: options.askToDraw === true, ...(options.size ? { size: options.size } : {}) };
+    this.startCreateKeeping(services, event, shape, keepSelection, carried);
   }
 
   /**
@@ -3002,13 +3070,144 @@ export class DiagramCanvas {
    * any other, moved the tree to whatever was selected on the canvas. `create` takes no such option: it is set on the
    * drag's context as the drag begins (`create.init`, before it is active).
    */
-  private startCreateKeeping(services: DjsServices, event: unknown, shape: DjsShape, keepSelection: boolean): void {
+  private startCreateKeeping(services: DjsServices, event: unknown, shape: DjsShape, keepSelection: boolean, carried: CarriedDrag): void {
     this.keepSelectionInDrag = keepSelection;
     try {
-      services.create.start(event, shape);
+      this.startCarried(carried, () => services.create.start(event, shape));
     } finally {
       this.keepSelectionInDrag = false;
     }
+  }
+
+  // ── A drag carried into another pane (Req 24.10) ───────────────────
+  //
+  // diagram-js keeps a drag to the diagram it began on: over another pane's, nothing is under it, and let go there,
+  // nothing is placed. The app ends it here ({@link cancelDrag}) and begins it again on the other pane's diagram
+  // ({@link carryOn}) with what it carries ({@link carriedDrag}).
+
+  /**
+   * Start a drag that `carried` says how to go on with in another pane — or, begun by {@link carryOn}, what the drag
+   * carried on says: told to the drag as its context is made (`create.init`).
+   */
+  private startCarried(carried: CarriedDrag, start: () => void): void {
+    this.pendingCarried = this.carrying ?? carried;
+    try {
+      start();
+    } finally {
+      this.pendingCarried = undefined;
+    }
+  }
+
+  /**
+   * What the drag in progress would carry into another pane's diagram (Req 24.10): a palette entry, a toolbar figure
+   * or a model tree's row being placed, or placements being moved. None for any other drag — a line drawn, a lasso, a
+   * resize, a paste's — nor for none.
+   */
+  carriedDrag(): CarriedDrag | undefined {
+    const context = this.service<DjsDragging>('dragging')?.context();
+    if (context?.prefix === 'create') return this.carried;
+    if (context?.prefix !== 'shape.move' || !context.active || !this.viewIri) return undefined;
+    const move = context.data?.context;
+    const shapes = (move?.shapes ?? []).filter((shape) => !shape.waypoints);
+    const nodes = this.nodesOf(shapes);
+    const [grabbed] = move?.shape ? this.nodesOf([move.shape]) : [];
+    if (nodes.length === 0 || !grabbed) return undefined;
+    const elsewhere = this.placedElsewhere(shapes, nodes);
+    if (!elsewhere) return undefined;
+    return { kind: 'moved', viewIri: this.viewIri, nodes, grabbed, grab: { ...context.localStart }, elsewhere };
+  }
+
+  /**
+   * What moved placements are in a pane on another view. One element, or one reference, with nothing inside it: placed
+   * there as the model tree places it, its relationships to what that view shows drawn once asked (Req 10.28).
+   * Anything else as a paste places it (Req 3.22): the same elements, the lines between them, figures new.
+   */
+  private placedElsewhere(shapes: readonly DjsShape[], nodes: readonly string[]): CarriedDrag | undefined {
+    const drawn = (shape: DjsShape): boolean => !shape.waypoints && !(shape as { labelTarget?: unknown }).labelTarget && !!shape.businessObject;
+    const [only] = shapes;
+    if (shapes.length === 1 && only && !(only.children ?? []).some(drawn)) {
+      const object = only.businessObject;
+      const viewIri = isViewReference(only) ? conceptIriOf(only) : undefined;
+      // At the size it has here.
+      const size = { width: only.width, height: only.height };
+      if (viewIri) return { kind: 'reference', viewIri, keepSelection: false, askToDraw: true, size };
+      if (object?.kind === 'element' && object.iri) return { kind: 'existing', iri: object.iri, keepSelection: false, askToDraw: true, size };
+    }
+    const fragment = this.clipboard?.fragmentOf(nodes);
+    if (!fragment) return undefined;
+    const preview: Array<Extract<CarriedDrag, { kind: 'placements' }>['preview'][number]> = [];
+    const add = (shape: DjsShape): void => {
+      if (!drawn(shape)) return;
+      preview.push({ x: shape.x, y: shape.y, width: shape.width, height: shape.height, businessObject: { ...shape.businessObject! } });
+      for (const child of shape.children ?? []) add(child);
+    };
+    shapes.forEach(add);
+    return { kind: 'placements', fragment, preview };
+  }
+
+  /** End the drag in progress, as Esc does: what it moved stays where it was, and what it would have placed is not. */
+  cancelDrag(): void {
+    this.service<DjsDragging>('dragging')?.cancel();
+  }
+
+  /**
+   * Go on here with a drag that another pane's diagram began (Req 24.10), the pointer at `event`: what it places is
+   * placed here once let go. Placements moved are moved on here when this diagram is their view, and placed here when
+   * it is another ({@link placedElsewhere}).
+   */
+  carryOn(carried: CarriedDrag, event: MouseEvent): void {
+    if (carried.kind === 'moved' && carried.viewIri === this.viewIri) {
+      this.moveOn(carried, event);
+      return;
+    }
+    this.carrying = carried;
+    try {
+      const what = carried.kind === 'moved' ? carried.elsewhere : carried;
+      if (what.kind === 'new') this.startCreate(what.typeIri, event);
+      else if (what.kind === 'figure') this.startCreateFigure(what.figure, what.shapeType, event);
+      else if (what.kind === 'existing') this.startPlaceExisting(what.iri, event, what);
+      else if (what.kind === 'reference') this.startCreateReference(what.viewIri, event, what);
+      else if (what.kind === 'placements') this.startPlacements(what, event);
+    } finally {
+      this.carrying = undefined;
+    }
+  }
+
+  /**
+   * Move placements on in their view, here: the same ones, under the pointer where it took hold of them. Their move
+   * begins again here — the one where it began ended as the pointer left that pane — as if it had begun where they
+   * were taken hold of.
+   */
+  private moveOn(carried: Extract<CarriedDrag, { kind: 'moved' }>, event: MouseEvent): void {
+    const services = this.services();
+    const move = this.service<{ start(event: unknown, shape: unknown, activate?: boolean): unknown }>('move');
+    const dragging = this.service<DjsDragging>('dragging');
+    const shapes = carried.nodes.map((node) => this.shapeOfNode(node)).filter((shape): shape is DjsShape => Boolean(shape));
+    const grabbed = this.shapeOfNode(carried.grabbed);
+    if (!services || !move || !dragging || !grabbed || shapes.length === 0) return;
+    services.selection.select(shapes);
+    move.start(event, grabbed, false);
+    const context = dragging.context();
+    if (context?.prefix !== 'shape.move') return;
+    // Where the pointer took hold, in place of where it came in: the move goes from there, and what the move reports —
+    // the held shape's middle — follows.
+    context.localStart = { ...carried.grab };
+    context.displacement = { x: grabbed.x + grabbed.width / 2 - carried.grab.x, y: grabbed.y + grabbed.height / 2 - carried.grab.y };
+    dragging.move(event, true);
+  }
+
+  /** Placements of another view dragged here: drawn under the pointer, then placed as a paste places them. */
+  private startPlacements(carried: Extract<CarriedDrag, { kind: 'placements' }>, event: MouseEvent): void {
+    const services = this.services();
+    if (!services || !this.viewIri || !this.clipboard || carried.preview.length === 0) return;
+    const shapes = carried.preview.map((shape) => services.elementFactory.createShape({ ...shape, businessObject: { ...shape.businessObject } }));
+    this.startCarried(carried, () => services.create.start(event, shapes));
+  }
+
+  /** The placements from another view the create in progress carries, to be pasted when let go ({@link startPlacements}). */
+  private placementsCarried(): Extract<CarriedDrag, { kind: 'placements' }> | undefined {
+    const carried = this.carried?.kind === 'moved' ? this.carried.elsewhere : this.carried;
+    return carried?.kind === 'placements' ? carried : undefined;
   }
 
   /**
@@ -3416,7 +3615,7 @@ export class DiagramCanvas {
     const services = this.services();
     const shape = this.buildNewShape(typeIri);
     if (!services || !shape || !event) return;
-    services.create.start(event, shape);
+    this.startCarried({ kind: 'new', typeIri }, () => services.create.start(event, shape));
   }
 
   /**
@@ -6196,9 +6395,44 @@ export class DiagramCanvas {
       if (context) context.keepSelection = true;
     });
 
+    // What a create carries into another pane (Req 24.10): told as it begins (`startCarried`), forgotten as it ends.
+    djs.on('create.init', 2000, () => {
+      this.carried = this.pendingCarried;
+    });
+    djs.on('create.cleanup', () => {
+      this.carried = undefined;
+    });
+    // Placements dragged from another view go where they are let go, over whatever is there, as a paste puts them: no
+    // rule is asked, as a paste asks none, and nothing under them is marked as taking them in — a paste nests nothing.
+    djs.on(['commandStack.shape.create.canExecute', 'commandStack.elements.create.canExecute'], 3500, () =>
+      this.placementsCarried() ? true : undefined,
+    );
+    djs.on(['create.move', 'create.hover'], 500, (event: { hover?: unknown }) => {
+      if (this.placementsCarried() && event.hover) this.services()?.canvas.removeMarker(event.hover, 'new-parent');
+    });
+    // Let go: pasted, their top-left where the preview's is, once the drag is over; diagram-js makes nothing. After the
+    // snapping (1250) and the open view's own reference refused (1500), before `Create` makes the preview's shapes.
+    djs.on('create.end', 1100, (event: { x: number; y: number; context?: { canExecute?: unknown; target?: unknown; elements?: DjsShape[] } }) => {
+      const carried = this.placementsCarried();
+      if (!carried) return undefined;
+      const clipboard = this.clipboard;
+      const elements = event.context?.elements ?? [];
+      if (clipboard && event.context?.canExecute && event.context.target && elements.length > 0) {
+        const at = { x: Math.round(event.x + Math.min(...elements.map((e) => e.x))), y: Math.round(event.y + Math.min(...elements.map((e) => e.y))) };
+        queueMicrotask(() => void clipboard.pasteAt(carried.fragment, at));
+      }
+      return false;
+    });
+
     // What is selected, drawn more than once: its other diagram elements marked (Req 3.14) — in either pane, each
     // marking its own selection's; again as a command adds or takes away a placement.
     djs.on(['selection.changed', 'elements.changed'], () => this.markSameConcept());
+
+    // One context pad on the page, the pane in use's (Req 24): diagram-js opens one on whatever is selected, and a pane
+    // not in use is selected in too — a drag carried away from it giving its selection back (Req 24.10).
+    djs.on('contextPad.open', () => {
+      if (!this.inUse) this.service<{ close(): void }>('contextPad')?.close();
+    });
 
     djs.on('selection.changed', (event: { newSelection?: DjsShape[] }) => {
       // The other pane's selection is its own, not what the panels show (Req 24).
@@ -6242,6 +6476,12 @@ export class DiagramCanvas {
   private painter: { look?: { own: Appearance; base?: Appearance } } | undefined;
   /** The drag being started keeps the canvas's selection ({@link startCreateKeeping}). */
   private keepSelectionInDrag = false;
+  /** What the create in progress carries into another pane ({@link carriedDrag}): set as it begins, gone as it ends. */
+  private carried: CarriedDrag | undefined;
+  /** What the create being begun carries ({@link startCarried}). */
+  private pendingCarried: CarriedDrag | undefined;
+  /** The drag being carried on here from another pane, as it is begun ({@link carryOn}). */
+  private carrying: CarriedDrag | undefined;
 
   /** Start the format painter — or, started, stop it (the toolbar's button). */
   toggleFormatPainter(): void {

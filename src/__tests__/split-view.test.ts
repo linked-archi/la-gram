@@ -484,3 +484,156 @@ describe('the views at once (Req 24)', () => {
     await vi.waitFor(() => expect(ui.panes()).toHaveLength(1));
   });
 });
+
+describe('a drag carried into the pane it reaches (Req 24.10)', () => {
+  /** diagram-js's dragging, in manual mode: jsdom lays nothing out, so the pointer's place and what is under it are told. */
+  type Dragging = {
+    setOptions(options: { manual?: boolean }): void;
+    context(): { prefix: string; data?: { context?: { shapes?: unknown[] } } } | null | undefined;
+    hover(event: { element: unknown; gfx: unknown }): void;
+    move(event: MouseEvent, activate?: boolean): void;
+    end(): void;
+  };
+  type Shape = { businessObject?: { iri?: string }; waypoints?: unknown };
+  const djs = (canvas: DiagramCanvas) => canvas.getDiagram() as unknown as { get<T>(name: string): T };
+  const dragging = (canvas: DiagramCanvas) => djs(canvas).get<Dragging>('dragging');
+  const shapeOf = (canvas: DiagramCanvas, iri: string) =>
+    djs(canvas).get<{ getAll(): Shape[] }>('elementRegistry').getAll().find((s) => s.businessObject?.iri === iri && !s.waypoints)!;
+  const pointer = (x = 300, y = 200) => new MouseEvent('mousemove', { bubbles: true, composed: true, clientX: x, clientY: y, buttons: 1 });
+  /** The pointer, the button held, comes over a pane's diagram. */
+  const reach = (pane: { element: HTMLElement }) => pane.element.querySelector('.la-diagram-host svg')!.dispatchEvent(pointer());
+  /** Let go over a pane's diagram, on its background. */
+  const letGo = (canvas: DiagramCanvas) => {
+    const root = djs(canvas).get<{ getRootElement(): unknown }>('canvas').getRootElement();
+    dragging(canvas).hover({ element: root, gfx: djs(canvas).get<{ getGraphics(e: unknown): unknown }>('elementRegistry').getGraphics(root) });
+    dragging(canvas).move(pointer(320, 220));
+    dragging(canvas).end();
+  };
+  /** Placements moved on a pane's diagram, the first held: pressed on its graphics. */
+  const moveOn = (canvas: DiagramCanvas, iris: string[]) => {
+    canvas.selectIris(iris);
+    const held = shapeOf(canvas, iris[0]!);
+    const pressed = new MouseEvent('mousedown', { clientX: 60, clientY: 60, button: 0 });
+    Object.defineProperty(pressed, 'target', { value: djs(canvas).get<{ getGraphics(e: unknown): Element }>('elementRegistry').getGraphics(held) });
+    djs(canvas).get<{ start(event: MouseEvent, shape: unknown, activate: boolean): void }>('move').start(pressed, held, true);
+  };
+  const elementsIn = (view: string) => app.components.viewManager.getNodes(view).map((n) => n.elementIri);
+  const count = (list: string[], iri: string) => list.filter((i) => i === iri).length;
+
+  let from: string;
+  let into: string;
+
+  beforeAll(async () => {
+    ui.closeOtherPanes();
+    from = app.session.createView('Diagram', { label: 'Carried from', open: false });
+    into = app.session.createView('Diagram', { label: 'Carried into', open: false });
+    await ui.runCommand({ command: 'open-view', value: from });
+    await ui.openBeside(into);
+    expect(ui.panes().map((p) => p.viewIri)).toEqual([from, into]);
+    for (const p of ui.panes()) dragging(p.canvas).setOptions({ manual: true });
+  });
+
+  it('puts the pane a palette entry is dragged onto in use, and places the entry in its view when let go there', async () => {
+    const [first, second] = ui.panes();
+    press(first!.element);
+    expect(ui.diagramCanvas).toBe(first!.canvas);
+    const before = elementsIn(into).length;
+    ui.palettePanel.dispatchEvent(
+      new CustomEvent('palette-drag-start', {
+        detail: { iri: `${AM4}BusinessActor`, label: 'Business Actor', kind: 'element', sourceEvent: new MouseEvent('mousedown', { clientX: 10, clientY: 10, button: 0 }) },
+      }),
+    );
+    expect(dragging(first!.canvas).context()?.prefix).toBe('create');
+
+    reach(second!);
+    expect(ui.panes()[1]!.inUse).toBe(true);
+    expect(ui.diagramCanvas).toBe(second!.canvas);
+    expect(app.session.activeViewIri).toBe(into);
+    // Ended where it began, begun again here.
+    expect(dragging(first!.canvas).context()).toBeFalsy();
+    expect(dragging(second!.canvas).context()?.prefix).toBe('create');
+
+    letGo(second!.canvas);
+    await settled();
+    expect(elementsIn(from)).toEqual([]);
+    expect(elementsIn(into)).toHaveLength(before + 1);
+  });
+
+  it('carries a model tree row dragged with a catalog in use onto the first pane’s diagram it reaches; let go, nothing', async () => {
+    const [first, second] = ui.panes();
+    press(first!.element);
+    const row = placed(from, 'Dragged by its row');
+    const catalog = app.session.createView('Catalog', { label: 'Carried list', open: false });
+    await ui.runCommand({ command: 'open-view', value: catalog });
+    expect(ui.activeCanvasView()).toBe('catalog');
+    const dragRow = () =>
+      ui.modelExplorer.dispatchEvent(
+        new CustomEvent('explorer-drag-start', { detail: { iri: row, kind: 'element', sourceEvent: new MouseEvent('mousemove', { clientX: 10, clientY: 10, buttons: 1 }) } }),
+      );
+
+    // Let go before it reaches a diagram: over.
+    dragRow();
+    document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    reach(second!);
+    expect(ui.panes()[0]!.inUse).toBe(true);
+
+    dragRow();
+    reach(second!);
+    expect(ui.panes()[1]!.inUse).toBe(true);
+    expect(dragging(second!.canvas).context()?.prefix).toBe('create');
+    letGo(second!.canvas);
+    await settled();
+    expect(count(elementsIn(into), row)).toBe(1);
+
+    press(first!.element);
+    await ui.runCommand({ command: 'open-view', value: from });
+  });
+
+  it('places what is moved onto a pane on another view there — one element as the tree places it, several as pasted — and moves them on back in their own', async () => {
+    const [first, second] = ui.panes();
+    press(first!.element);
+    const [one, x, y] = [placed(from, 'Moved alone', 400), placed(from, 'Moved X', 600), placed(from, 'Moved Y', 800)];
+    const placedBefore = elementsIn(from).length;
+
+    // One element: placed as the tree places it, its relationships asked about.
+    moveOn(first!.canvas, [one]);
+    reach(second!);
+    expect(ui.panes()[1]!.inUse).toBe(true);
+    letGo(second!.canvas);
+    await settled();
+    expect(count(elementsIn(into), one)).toBe(1);
+
+    // Two: as a paste places them, the same elements; the pane moved from keeps them where they were.
+    press(first!.element);
+    moveOn(first!.canvas, [x, y]);
+    reach(second!);
+    expect(dragging(first!.canvas).context()).toBeFalsy();
+    expect(dragging(second!.canvas).context()?.prefix).toBe('create');
+    letGo(second!.canvas);
+    await settled();
+    expect([count(elementsIn(into), x), count(elementsIn(into), y)]).toEqual([1, 1]);
+    expect(elementsIn(from)).toHaveLength(placedBefore);
+    // Selected where they were placed. The pane moved from has its selection back, without a context pad: one on the
+    // page, the pane in use's.
+    expect(new Set(second!.canvas.selectedIris())).toEqual(new Set([x, y]));
+    expect(new Set(first!.canvas.selectedIris())).toEqual(new Set([x, y]));
+    expect(first!.element.querySelector('.djs-context-pad.open')).toBeNull();
+    expect(second!.element.querySelector('.djs-context-pad.open')).not.toBeNull();
+
+    // Over the other pane and back: a move again, of the same two, and nothing placed anywhere.
+    press(first!.element);
+    const inInto = elementsIn(into).length;
+    moveOn(first!.canvas, [x, y]);
+    reach(second!);
+    reach(first!);
+    expect(ui.panes()[0]!.inUse).toBe(true);
+    expect(dragging(second!.canvas).context()).toBeFalsy();
+    const moving = dragging(first!.canvas).context();
+    expect(moving?.prefix).toBe('shape.move');
+    expect((moving?.data?.context?.shapes as Shape[]).map((s) => s.businessObject?.iri).sort()).toEqual([x, y].sort());
+    letGo(first!.canvas);
+    await settled();
+    expect(elementsIn(from)).toHaveLength(placedBefore);
+    expect(elementsIn(into)).toHaveLength(inInto);
+  });
+});
