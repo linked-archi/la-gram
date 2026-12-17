@@ -59,6 +59,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { generateGraphModel, generateModel, GRAPH_SWEEP, graphTree } from './bench-model.mjs';
+import { openTab } from '../tests/browser/shell.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(ROOT, 'dist/web');
@@ -337,7 +338,7 @@ async function graphWalk(page) {
   if (!hub) return null;
   // Two tasks, as a user's: the selection, then the tab, so the drawing is made with the tab shown.
   await page.evaluate((iri) => window.__LA_GRAM_UI__.selectConcept(iri), hub.iri);
-  await page.evaluate(() => window.__LA_GRAM_UI__.showBottomTab('graph'));
+  await openTab(page, 'graph', { timeout: LIMIT_MS });
   await graphAtRest(page);
   const cdp = await page.context().newCDPSession(page);
   const passes = [];
@@ -608,7 +609,7 @@ async function measureSweep(file) {
       if (!(await page.evaluate(() => window.__LA_GRAM_APP__.validationPending()))) break;
       await new Promise((r) => setTimeout(r, 200));
     }
-    await page.evaluate(() => window.__LA_GRAM_UI__.showBottomTab('graph'));
+    await openTab(page, 'graph', { timeout: LIMIT_MS });
     await page.evaluate(() => window.__LA_GRAM_UI__.graphPanel.setDepth(5));
     const cdp = await page.context().newCDPSession(page);
     const rows = [];

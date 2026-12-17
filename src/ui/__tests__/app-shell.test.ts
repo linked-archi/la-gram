@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventBus, ModelEventType } from '../event-bus.js';
 import { AppShell } from '../app-shell.js';
+import type { WorkbenchChange } from '../workbench.js';
 
 describe('AppShell', () => {
   it('exports the AppShell class', () => {
@@ -88,7 +89,7 @@ describe('AppShell', () => {
       expect(grid().style.getPropertyValue('--la-explorer-column')).toBe('0px');
     });
 
-    it('puts the guide under the tree: it folds when its content asks, and grows by its top edge', async () => {
+    it('puts the guide under the tree: it folds to its header, and grows by its top edge', async () => {
       const { shell, root } = await mount({ guideFolded: false, guideHeight: 300 });
       const section = () => root.querySelector<HTMLElement>('.explorer-guide')!;
       expect(section().style.height).toBe('300px');
@@ -100,28 +101,28 @@ describe('AppShell', () => {
       await shell.updateComplete;
       expect(shell.guideHeight).toBe(400);
 
-      // The guide's header asks; the shell folds it to the header and says so.
-      const changes: boolean[] = [];
-      shell.addEventListener('guide-panel-changed', (e) => changes.push((e as CustomEvent<{ folded: boolean }>).detail.folded));
-      const content = document.createElement('div');
-      content.slot = 'guide';
-      shell.append(content);
-      content.dispatchEvent(new CustomEvent('guide-fold-toggle', { bubbles: true, composed: true }));
+      // Folded to its header, and said once (its header asks mount-ui, which folds it here: WB-DD-3).
+      const changes: WorkbenchChange[] = [];
+      shell.onDidChange((change) => changes.push(change));
+      shell.fold('guide', true);
+      shell.fold('guide', true);
       await shell.updateComplete;
-      expect(shell.guideFolded).toBe(true);
-      expect(changes).toEqual([true]);
+      expect([shell.isFolded('guide'), shell.isVisible('guide'), shell.isVisible('model')]).toEqual([true, false, true]);
+      expect(changes).toEqual([{ type: 'folded', id: 'guide', folded: true }]);
       expect(section().style.height).toBe('auto');
       expect(root.querySelector('.resizer[data-panel="guide"]')).toBeNull();
-      content.dispatchEvent(new CustomEvent('guide-fold-toggle', { bubbles: true, composed: true }));
+      // Shown, it is unfolded, at the height it had.
+      shell.show('guide');
       await shell.updateComplete;
+      expect(shell.isFolded('guide')).toBe(false);
       expect(section().style.height).toBe('400px');
     });
 
     it('maximizes the bottom panel over the workspace, and restores it with the button, Esc or folding', async () => {
       const { shell, root, grid } = await mount({ bottomTab: 'graph', bottomFolded: false });
       const button = () => root.querySelector<HTMLButtonElement>('.fold[data-action="maximize"]')!;
-      const changes: Array<{ tab?: string; maximized: boolean }> = [];
-      shell.addEventListener('bottom-panel-changed', (e) => changes.push((e as CustomEvent).detail));
+      const changes: WorkbenchChange[] = [];
+      shell.onDidChange((change) => changes.push(change));
 
       button().click();
       await shell.updateComplete;
@@ -130,71 +131,92 @@ describe('AppShell', () => {
       // What it covers cannot be reached meanwhile; there is nothing to drag.
       expect(root.querySelector('.panel-canvas')!.hasAttribute('inert')).toBe(true);
       expect(root.querySelector('.resizer[data-panel="bottom"]')).toBeNull();
-      expect(changes.at(-1)).toEqual({ tab: 'graph', maximized: true });
+      expect(changes).toEqual([{ type: 'maximized', id: 'graph' }]);
+      // Each tab's group is the bottom panel; what it covers is not on screen.
+      expect(['graph', 'properties', 'rdf'].map((id) => shell.isMaximized(id))).toEqual([true, true, false]);
+      expect(['graph', 'views', 'model', 'palette'].map((id) => shell.isVisible(id))).toEqual([true, false, false, false]);
 
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       await shell.updateComplete;
-      expect(shell.bottomMaximized).toBe(false);
+      expect(shell.isMaximized('graph')).toBe(false);
+      expect(changes.at(-1)).toEqual({ type: 'maximized', id: undefined });
       expect(grid().classList.contains('bottom-maximized')).toBe(false);
       expect(root.querySelector('.panel-canvas')!.hasAttribute('inert')).toBe(false);
 
       // Maximizing a folded panel unfolds it; folding restores it.
-      shell.setBottomFolded(true);
-      shell.setBottomMaximized(true);
+      shell.fold('graph', true);
+      changes.length = 0;
+      shell.maximize('graph');
       await shell.updateComplete;
-      expect([shell.bottomFolded, shell.bottomMaximized]).toEqual([false, true]);
-      shell.setBottomFolded(true);
+      expect([shell.isFolded('graph'), shell.isMaximized('graph')]).toEqual([false, true]);
+      expect(changes).toEqual([
+        { type: 'folded', id: 'graph', folded: false },
+        { type: 'maximized', id: 'graph' },
+      ]);
+      changes.length = 0;
+      shell.fold('graph', true);
       await shell.updateComplete;
-      expect([shell.bottomFolded, shell.bottomMaximized]).toEqual([true, false]);
+      expect([shell.isFolded('graph'), shell.isMaximized('graph')]).toEqual([true, false]);
+      expect(changes).toEqual([
+        { type: 'maximized', id: undefined },
+        { type: 'folded', id: 'graph', folded: true },
+      ]);
       expect(grid().classList.contains('bottom-maximized')).toBe(false);
     });
 
-    it('maximizes the RDF panel when it asks, one panel at a time, and restores it with Esc or by hiding it', async () => {
-      const { shell, root, grid } = await mount({ rdfOpen: true, bottomFolded: false });
-      const changes: boolean[] = [];
-      shell.addEventListener('rdf-panel-changed', (e) => changes.push((e as CustomEvent<{ maximized: boolean }>).detail.maximized));
-      const ask = async () => {
-        root.querySelector('.panel-rdf')!.dispatchEvent(new CustomEvent('rdf-maximize-toggle', { bubbles: true, composed: true }));
-        await shell.updateComplete;
-      };
+    it('maximizes the RDF panel, one panel at a time, and restores it with Esc or by hiding it', async () => {
+      const { shell, root, grid } = await mount({ rdfOpen: true, bottomTab: 'properties', bottomFolded: false });
+      const maximized: Array<string | undefined> = [];
+      shell.onDidChange((change) => {
+        if (change.type === 'maximized') maximized.push(change.id);
+      });
 
-      await ask();
+      shell.maximize('rdf');
+      await shell.updateComplete;
       expect(grid().classList.contains('rdf-maximized')).toBe(true);
       for (const covered of ['.panel-canvas', '.panel-bottom', '.panel-palette', '.panel-explorer']) {
         expect(root.querySelector(covered)!.hasAttribute('inert'), covered).toBe(true);
       }
       expect(root.querySelector('.resizer[data-panel="rdf"]')).toBeNull();
-      await ask();
+      // Covered, the open tab is not on screen: a panel that works only while seen stops.
+      expect(['rdf', 'properties', 'views'].map((id) => shell.isVisible(id))).toEqual([true, false, false]);
+      shell.restore();
+      await shell.updateComplete;
       expect(grid().classList.contains('rdf-maximized')).toBe(false);
+      expect(shell.isVisible('properties')).toBe(true);
 
-      // Esc restores it; maximizing the bottom panel puts it back; hiding it does too.
-      shell.setRdfMaximized(true);
+      // Esc restores it; maximizing the bottom panel puts it back, and the other way round; hiding it does too.
+      shell.maximize('rdf');
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      expect(shell.rdfMaximized).toBe(false);
-      shell.setRdfMaximized(true);
-      shell.setBottomMaximized(true);
-      expect([shell.rdfMaximized, shell.bottomMaximized]).toEqual([false, true]);
-      shell.setRdfMaximized(true);
-      expect([shell.rdfMaximized, shell.bottomMaximized]).toEqual([true, false]);
+      expect(shell.isMaximized('rdf')).toBe(false);
+      shell.maximize('rdf');
+      shell.maximize('properties');
+      expect([shell.isMaximized('rdf'), shell.isMaximized('properties')]).toEqual([false, true]);
+      shell.maximize('rdf');
+      expect([shell.isMaximized('rdf'), shell.isMaximized('properties')]).toEqual([true, false]);
+      shell.hide('rdf');
+      expect([shell.isShown('rdf'), shell.isMaximized('rdf')]).toEqual([false, false]);
+      expect(maximized).toEqual(['rdf', undefined, 'rdf', undefined, 'rdf', undefined, 'properties', undefined, 'rdf', undefined]);
+      // Hidden by its property, it is put back as well.
+      shell.maximize('rdf');
       shell.rdfOpen = false;
       await shell.updateComplete;
       expect(shell.rdfMaximized).toBe(false);
-      expect(changes).toEqual([true, false, true, false, true, false, true, false]);
-      // Hidden, it cannot be maximized.
-      shell.setRdfMaximized(true);
-      expect(shell.rdfMaximized).toBe(false);
+      // Hidden, maximizing shows it first.
+      shell.maximize('rdf');
+      expect([shell.isShown('rdf'), shell.isMaximized('rdf')]).toEqual([true, true]);
     });
 
     it('leaves Esc to an open dialog', async () => {
       const { shell } = await mount({ bottomFolded: false });
-      shell.setBottomMaximized(true);
+      shell.maximize('properties');
       const dialog = Object.assign(document.createElement('div'), { className: 'la-dialog' });
       document.body.append(dialog);
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      expect(shell.bottomMaximized).toBe(true);
+      expect(shell.isMaximized('properties')).toBe(true);
       dialog.remove();
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      expect(shell.bottomMaximized).toBe(false);
+      expect(shell.isMaximized('properties')).toBe(false);
     });
 
     it('shows the palette and hides the RDF panel by default; each column follows its switch and width', async () => {
@@ -221,33 +243,107 @@ describe('AppShell', () => {
       expect(pane('validation').hidden).toBe(true);
       expect(grid().style.getPropertyValue('--la-bottom-row')).toBe('280px');
 
-      const opened: string[] = [];
-      shell.addEventListener('bottom-tab-changed', (e) => opened.push((e as CustomEvent<{ tab: string }>).detail.tab));
+      const changes: WorkbenchChange[] = [];
+      shell.onDidChange((change) => changes.push(change));
       tab('validation').click();
       await shell.updateComplete;
-      expect(opened).toEqual(['validation']);
+      expect(changes).toEqual([{ type: 'opened', id: 'validation' }]);
       expect(pane('validation').hidden).toBe(false);
       expect(pane('properties').hidden).toBe(true);
+      expect([shell.isVisible('validation'), shell.isVisible('properties')]).toEqual([true, false]);
 
       tab('validation').click();
       await shell.updateComplete;
-      expect(shell.bottomFolded).toBe(true);
+      expect(changes.at(-1)).toEqual({ type: 'folded', id: 'validation', folded: true });
+      expect([shell.isFolded('validation'), shell.isVisible('validation')]).toEqual([true, false]);
       expect(root.querySelector<HTMLElement>('.tab-body')!.hidden).toBe(true);
       expect(grid().style.getPropertyValue('--la-bottom-row')).toBe('auto');
 
       // Another tab unfolds it.
       tab('sparql').click();
       await shell.updateComplete;
-      expect(shell.bottomFolded).toBe(false);
+      expect(changes.at(-1)).toEqual({ type: 'opened', id: 'sparql' });
+      expect([shell.isFolded('sparql'), shell.isVisible('sparql')]).toEqual([false, true]);
       expect(pane('sparql').hidden).toBe(false);
     });
 
     it('shows a count on a tab', async () => {
       const { shell, root } = await mount();
-      shell.tabBadges = { validation: '3' };
+      shell.setBadge('validation', '3');
       await shell.updateComplete;
+      expect(shell.badge('validation')).toBe('3');
       expect(root.querySelector('.tab[data-tab="validation"] .badge')!.textContent).toBe('3');
       expect(root.querySelector('.tab[data-tab="properties"] .badge')).toBeNull();
+      shell.setBadge('validation', undefined);
+      await shell.updateComplete;
+      expect(shell.badge('validation')).toBeUndefined();
+      expect(root.querySelector('.tab[data-tab="validation"] .badge')).toBeNull();
+    });
+
+    it('is the workbench: each panel by its id, shown or hidden, on screen or not; a module adds a tab (WB-DD-3)', async () => {
+      const { shell, root } = await mount({ bottomTab: 'properties', bottomFolded: false, guideFolded: false });
+      const changes: WorkbenchChange[] = [];
+      const stop = shell.onDidChange((change) => changes.push(change));
+      const ids = ['model', 'guide', 'views', 'palette', 'rdf', 'properties', 'graph'];
+      // At first: the tree, the canvas, the palette and Properties on screen; the RDF panel hidden; every tab there.
+      expect(ids.map((id) => shell.isShown(id))).toEqual([true, true, true, true, false, true, true]);
+      expect(ids.map((id) => shell.isVisible(id))).toEqual([true, true, true, true, false, true, false]);
+
+      // Shown and hidden, each said once; the canvas and the tabs under it are not hidden.
+      shell.hide('model');
+      shell.hide('model');
+      shell.show('rdf');
+      shell.hide('views');
+      shell.hide('properties');
+      expect(changes).toEqual([
+        { type: 'shown', id: 'model', shown: false },
+        { type: 'shown', id: 'rdf', shown: true },
+      ]);
+      expect(ids.map((id) => shell.isShown(id))).toEqual([false, false, true, true, true, true, true]);
+      expect([shell.explorerOpen, shell.rdfOpen]).toEqual([false, true]);
+
+      // A tab shown opens, unfolding the panel; the one open already is not opened again.
+      shell.fold('properties', true);
+      changes.length = 0;
+      shell.show('graph');
+      shell.show('graph');
+      expect(changes).toEqual([
+        { type: 'folded', id: 'graph', folded: false },
+        { type: 'opened', id: 'graph' },
+      ]);
+      expect([shell.isVisible('graph'), shell.isVisible('properties'), shell.isFolded('graph')]).toEqual([true, false, false]);
+
+      // The guide shown shows the tree too, unfolded.
+      shell.fold('guide', true);
+      shell.show('guide');
+      expect([shell.isShown('model'), shell.isFolded('guide'), shell.isVisible('guide')]).toEqual([true, false, true]);
+
+      // A module's tab: after la-gram's own, its slot named by its id, with its count; its count goes with it.
+      changes.length = 0;
+      shell.addPanel({ id: 'git-sync', label: 'Git' });
+      shell.show('git-sync');
+      shell.setBadge('git-sync', '2');
+      await shell.updateComplete;
+      expect([...root.querySelectorAll('.tab')].map((t) => t.getAttribute('data-tab'))).toEqual([
+        'properties',
+        'validation',
+        'sparql',
+        'graph',
+        'history',
+        'git-sync',
+      ]);
+      expect(root.querySelector('.tab-pane[data-tab="git-sync"] slot')!.getAttribute('name')).toBe('git-sync');
+      expect([shell.isShown('git-sync'), shell.isVisible('git-sync'), shell.badge('git-sync')]).toEqual([true, true, '2']);
+      shell.removePanel('git-sync');
+      await shell.updateComplete;
+      expect([shell.isShown('git-sync'), shell.badge('git-sync'), shell.isVisible('properties')]).toEqual([false, undefined, true]);
+      expect(root.querySelector('.tab[data-tab="git-sync"]')).toBeNull();
+      expect(changes).toEqual([{ type: 'panels' }, { type: 'opened', id: 'git-sync' }, { type: 'panels' }]);
+
+      // Stopped, a listener hears no more.
+      stop();
+      shell.hide('palette');
+      expect(changes).toHaveLength(3);
     });
 
     it('keeps the tabs in a strip of their own that scrolls, Maximize and Fold outside it (Req 15.14)', async () => {
@@ -262,7 +358,9 @@ describe('AppShell', () => {
     it('narrower than 1100 px, lays the side panels over the canvas: no columns beside it, each panel as wide as it is (Req 15.13)', async () => {
       const { shell, grid } = await mount({ explorerWidth: 300, paletteWidth: 250, rdfWidth: 440, rdfOpen: true });
       const seen: boolean[] = [];
-      shell.addEventListener('shell-narrow', (e) => seen.push((e as CustomEvent<{ narrow: boolean }>).detail.narrow));
+      shell.onDidChange((change) => {
+        if (change.type === 'narrow') seen.push(change.narrow);
+      });
       const measure = (width: number) => (shell as unknown as { _measure(width: number): void })._measure(width);
       measure(1400);
       expect(seen).toEqual([]);

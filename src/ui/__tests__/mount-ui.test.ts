@@ -379,7 +379,7 @@ describe('mountUi', () => {
       vi.spyOn(app, 'validationPending').mockReturnValue(true);
       vi.spyOn(app, 'shapesGraph').mockReturnValue([result as never]);
       app.components.eventBus.emit('model-loaded', { modelIri: 'urn:m:2' });
-      expect([ui.validationPanel.results, ui.validationPanel.validating, ui.shell.tabBadges]).toEqual([[], true, {}]);
+      expect([ui.validationPanel.results, ui.validationPanel.validating, ui.workbench.badge('validation')]).toEqual([[], true, undefined]);
       app.components.eventBus.emit('validation-updated', { conforms: false, resultCount: 1, results: [result] });
       expect([ui.validationPanel.results, ui.validationPanel.validating]).toEqual([[result], false]);
     });

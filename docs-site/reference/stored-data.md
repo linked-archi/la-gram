@@ -97,6 +97,7 @@ Each is off until you switch it on.
 | `la-gram:property-panel-relationships-open` | whether the *Relationships* group of the *Properties* tab is open | **folded** |
 | `la-gram:property-list-iris` | whether the Properties tab shows each property's prefixed name under its name ([*Show IRIs*](../guide/properties.md#filter)): `true` once switched on | **off** |
 | `la-gram:suggest-outside` | whether [*Suggested for ‹type›*](../guide/properties.md#suggested) lists properties from vocabularies that are not loaded, used on other types: `false` once switched off, `true` once switched on again | **on** |
+| `la-gram:explorer-follow-selection` | whether the model tree [follows the selection](../guide/model-tree.md#follow-the-selection): `off` once switched off, `on` once switched on again | **on** |
 | `la-gram:explorer-grouping` | the model tree by `folders` or by `types` | **`folders`** |
 | `la-gram:explorer-filter-in` | where the model tree's filter looks for the words ([*Look for the words in*](../guide/model-tree.md#filter-options)): `names`, `types`, `iris`, `definitions`, `values`, comma-separated | **`names,types,iris`** |
 | `la-gram:rdf-scope` | the RDF panel's scope | **View** |
@@ -109,6 +110,28 @@ Each is off until you switch it on.
 | `la-gram:palette-notices-closed` | the [notices about incomplete metamodels](../guide/palette.md#incomplete) closed with ✕, as a JSON array, each the metamodel's IRI and what the notice said: `["https://meta.linked.archi/atam/metamodel#ATAM it names no classification…"]`. A notice that reads differently is shown again | **none closed** |
 | `la-gram:about-sections` | which sections of *About ‹type›* are open | **as la-gram opens them** |
 | `la-gram:matrix-axes:<viewIri>` | a matrix view's row and column types, per view | **the two most common types** |
+
+## The split canvas {#split}
+
+What [*Split*](../guide/models-and-views.md#split-view) remembers. The split itself is not kept: a reload
+opens one pane ([What is not kept](#not-kept)).
+
+| Key | Holds | Default |
+|---|---|---|
+| `la-gram:split-orientation` | the orientation last chosen: `side-by-side`, or `stacked` for *One above the other*. Written when the canvas is split or turned; *Open beside* splits it the same way. Any other value is read as side by side | **`side-by-side`** |
+| `la-gram:split-share` | the first pane's share of the room, the left or the upper one's, from `0.15` to `0.85`. Written when the divider is let go, moved by a key or double-clicked; a share over 0 but outside that range is read as its nearest end, anything else as the default | **`0.5`**, a half |
+| `la-gram:split-sync-selection` | whether *Sync selection* is on: `false` once switched off, `true` once switched on again | **on** |
+
+What the storage held after *Split › One above the other*, ++down++ on the focused divider, and *Sync
+selection* switched off:
+
+```json
+{
+  "la-gram:split-orientation": "stacked",
+  "la-gram:split-share": "0.55",
+  "la-gram:split-sync-selection": "false"
+}
+```
 
 ## Git {#git}
 
@@ -211,6 +234,8 @@ These are **not kept** between visits, on purpose or for now:
   tree and palette shown, RDF panel closed unless the address has [`rdf=1`](url-parameters.md#rdf).
   Their sizes are kept.
 - **A maximized panel**: a reload starts with it restored.
+- **A split canvas**: a reload opens one pane. Its orientation, the divider's place and *Sync selection*
+  are kept ([The split canvas](#split)).
 - **The presentation** chosen in the toolbar: each visit starts with *Default notation*.
 - **Recent folders** of *Move to folder…*: for the session only.
 - **A Git token** not remembered, as above.

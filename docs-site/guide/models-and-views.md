@@ -139,7 +139,7 @@ large diagram. Its menu:
 | *Side by side* | the panes left and right of a divider; split already, turns them |
 | *One above the other* | the panes above and below a divider; split already, turns them |
 | *Close split* | closes the pane you are not working in; greyed out with one pane |
-| *Sync selection* | outlines, dashed, in the other pane what is selected in the pane you work in: **on**, or off |
+| *Sync selection* | outlines, dashed, in the other pane what is selected in the pane you work in: **on**, or off; remembered in this browser ([stored data](../reference/stored-data.md#split)) |
 
 The menu ticks the orientation in force and *Sync selection* while it is on; the button stays pressed
 while the canvas is split. The new pane shows the same view; open another in it as any view is opened.
@@ -153,7 +153,7 @@ while the canvas is split. The new pane shows the same view; open another in it 
 - **The divider**: drag it to share the room, neither pane under 15 %; with the divider focused,
   ++left++ / ++right++ (++up++ / ++down++ one above the other) move it by 5 %; a double-click shares the
   room equally. Your browser remembers where it was and which orientation you chose: **side by side**
-  at first.
+  at first ([stored data](../reference/stored-data.md#split)).
 - ***Open beside***, in the right-click menu of a view in the model tree and of a view reference on a
   diagram, opens that view in the other pane, splitting the canvas first if needed.
 - **Both panes stay up to date**: an edit in either, in a panel, by a collaborator or from Git shows in

@@ -1,5 +1,6 @@
 // UI layer — app shell, event bus, panels, views, canvas
 export { AppShell } from './app-shell.js';
+export type { Workbench, PanelId, WorkbenchChange } from './workbench.js';
 export {
   mountUi,
   DEFAULT_MODEL_IRI,

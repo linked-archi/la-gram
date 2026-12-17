@@ -1,9 +1,11 @@
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import { EventBus, ModelEventType, ModelEvent } from './event-bus.js';
+import type { PanelId, Workbench, WorkbenchChange } from './workbench.js';
 
 /**
- * Main application shell providing the layout for la-gram.
+ * Main application shell providing the layout for la-gram: the {@link Workbench}, which is how the rest of la-gram
+ * shows, hides, folds and maximizes its panels, by their ids (WB-DD-3).
  * Uses CSS Grid with named slots for each panel area:
  *
  * ```
@@ -25,8 +27,8 @@ import { EventBus, ModelEventType, ModelEvent } from './event-bus.js';
  *   the open tab, and maximized over the whole workspace (⤢; Esc or ⤡ restores)
  * - palette (right) — shown by default, can be hidden
  * - rdf (far right, full height: the model as RDF) — hidden until opened, and
- *   maximized over the whole workspace from its header (`rdf-maximize-toggle`;
- *   Esc or ⤡ restores); one panel is maximized at a time
+ *   maximized over the whole workspace (`maximize('rdf')`, which its header asks
+ *   `mount-ui` for; Esc or ⤡ restores); one panel is maximized at a time
  *
  * The model tree and the two right-hand panels are *side panels*: each can be
  * shown or hidden, and resized by dragging its inner edge (the tree's right,
@@ -40,8 +42,8 @@ import { EventBus, ModelEventType, ModelEvent } from './event-bus.js';
  * Narrower than {@link NARROW_SHELL} (Req 15.13),
  * the shell is `narrow`: the side panels lie over the canvas, each against its
  * edge, instead of taking columns beside it, and the canvas keeps the shell's
- * width. It says so when it changes (`shell-narrow`); the host closes the panels
- * then, and shows them again when it is wide.
+ * width. It says so when it changes (a `narrow` change); the host closes the
+ * panels then, and shows them again when it is wide.
  */
 
 /** Narrower than this, the side panels lie over the canvas (Req 15.13). */
@@ -50,13 +52,22 @@ export const NARROW_SHELL = 1100;
 /** Room a side panel lying over the canvas leaves beside it, at its widest. */
 const OVERLAY_MARGIN = 48;
 
-/** Detail of `shell-narrow`. */
-export interface ShellNarrowDetail {
-  narrow: boolean;
-}
-
 /** A resizable, hideable panel beside the canvas. */
 export type SidePanel = 'explorer' | 'palette' | 'rdf';
+
+/** The side panel a panel's id names, if it names one: the model tree is the grid's `explorer`. */
+function sidePanelOf(id: PanelId): SidePanel | undefined {
+  switch (id) {
+    case 'model':
+      return 'explorer';
+    case 'palette':
+      return 'palette';
+    case 'rdf':
+      return 'rdf';
+    default:
+      return undefined;
+  }
+}
 
 /** A tab of the bottom panel: la-gram's own, or one a module added (by its id). */
 export type BottomTab = 'properties' | 'validation' | 'sparql' | 'graph' | 'history' | (string & {});
@@ -156,9 +167,18 @@ function resizeHandle(panel: Resizable, on: ResizeHandlers = {}) {
 }
 
 @customElement('app-shell')
-export class AppShell extends LitElement {
+export class AppShell extends LitElement implements Workbench {
   static override styles = css`
+    /* The shell's colours, each named once, by its role (WB-DD-12): whatever draws the shell takes them from here, a
+       page may set them on <app-shell>, and the panels inherit them. */
     :host {
+      --la-accent: #1a73e8;
+      --la-line: #dadce0;
+      --la-surface: #fff;
+      --la-tab-row: #f8f9fa;
+      --la-tab-row-hover: #f1f3f4;
+      --la-text: #202124;
+      --la-text-muted: #5f6368;
       display: block;
       width: 100%;
       height: 100%;
@@ -190,11 +210,11 @@ export class AppShell extends LitElement {
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      border-left: 1px solid #dadce0;
+      border-left: 1px solid var(--la-line);
     }
     .panel-explorer.side {
       border-left: 0;
-      border-right: 1px solid #dadce0;
+      border-right: 1px solid var(--la-line);
     }
     /* The tree over the guide; the tree takes what the guide leaves. */
     .explorer-column {
@@ -225,7 +245,7 @@ export class AppShell extends LitElement {
       grid-row: 2 / 4;
       grid-column: 1 / -1;
       z-index: 8;
-      background: #fff;
+      background: var(--la-surface);
       box-shadow: 0 0 18px rgba(0, 0, 0, 0.2);
     }
     .shell.narrow .panel-explorer {
@@ -261,15 +281,15 @@ export class AppShell extends LitElement {
       min-width: 0;
       min-height: 0;
       overflow: hidden;
-      border-top: 1px solid #dadce0;
-      background: #fff;
+      border-top: 1px solid var(--la-line);
+      background: var(--la-surface);
     }
     .tabs {
       display: flex;
       align-items: stretch;
       flex: 0 0 auto;
-      border-bottom: 1px solid #dadce0;
-      background: #f8f9fa;
+      border-bottom: 1px solid var(--la-line);
+      background: var(--la-tab-row);
       font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
     }
     /* The tabs, each on one line; when they do not fit, they scroll sideways, Maximize and Fold staying put
@@ -290,7 +310,7 @@ export class AppShell extends LitElement {
       font: inherit;
       font-size: 13px;
       padding: 7px 14px 6px;
-      color: #5f6368;
+      color: var(--la-text-muted);
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -299,12 +319,12 @@ export class AppShell extends LitElement {
       white-space: nowrap;
     }
     .tab:hover {
-      color: #202124;
-      background: #f1f3f4;
+      color: var(--la-text);
+      background: var(--la-tab-row-hover);
     }
     .tab[aria-selected='true'] {
-      color: #1a73e8;
-      border-bottom-color: #1a73e8;
+      color: var(--la-accent);
+      border-bottom-color: var(--la-accent);
       font-weight: 500;
     }
     .badge {
@@ -323,20 +343,20 @@ export class AppShell extends LitElement {
     .fold {
       border: 0;
       background: none;
-      color: #5f6368;
+      color: var(--la-text-muted);
       cursor: pointer;
       padding: 0 12px;
       font-size: 12px;
     }
     .fold:hover {
-      color: #202124;
+      color: var(--la-text);
     }
     .fold[data-action='maximize'] {
       font-size: 16px;
       padding: 0 8px;
     }
     .fold[data-action='maximize'][aria-pressed='true'] {
-      color: #1a73e8;
+      color: var(--la-accent);
     }
 
     /* ── Maximized: the bottom panel, or the RDF panel, over the workspace ── */
@@ -351,7 +371,7 @@ export class AppShell extends LitElement {
       grid-column: 1 / -1;
       z-index: 10;
       border-left: 0;
-      background: #fff;
+      background: var(--la-surface);
     }
     .tab-body {
       flex: 1 1 auto;
@@ -396,7 +416,7 @@ export class AppShell extends LitElement {
     }
     .resizer:hover,
     .resizer.dragging {
-      background: rgba(26, 115, 232, 0.25);
+      background: color-mix(in srgb, var(--la-accent) 25%, transparent);
     }
   `;
 
@@ -448,108 +468,232 @@ export class AppShell extends LitElement {
   /** Whether the bottom panel covers the workspace (not remembered: a reload starts restored). */
   @property({ type: Boolean, reflect: true }) bottomMaximized = false;
 
-  /** A small count on a tab (the violations on Validation); none when absent. */
+  /** A small count on a tab (the violations on Validation); none when absent (`setBadge`). */
   @property({ attribute: false }) tabBadges: Partial<Record<BottomTab, string>> = {};
 
-  /** Tabs modules added, after la-gram's own (`MountedUi.addBottomTab`); each fills the slot named by its id. */
+  /** Tabs modules added, after la-gram's own (`addPanel`); each fills the slot named by its id. */
   @property({ attribute: false }) moduleTabs: ReadonlyArray<{ id: string; label: string }> = [];
 
   /**
    * Whether the shell is narrower than {@link NARROW_SHELL}: the side panels then lie over the canvas (Req 15.13). Set
-   * from the shell's width as it changes, announced by `shell-narrow`.
+   * from the shell's width as it changes, said by a `narrow` change.
    */
   @property({ type: Boolean, reflect: true }) narrow = false;
 
   private _drag: { panel: Resizable; start: number; startSize: number } | null = null;
   private _resizeObserver: ResizeObserver | undefined;
+  private readonly _listeners = new Set<(change: WorkbenchChange) => void>();
 
-  /** The shell's width: narrow below {@link NARROW_SHELL} — said when it changes (`shell-narrow`). */
+  /** The shell's width: narrow below {@link NARROW_SHELL} — said when it changes (a `narrow` change). */
   private _measure(width: number): void {
     const narrow = width > 0 && width < NARROW_SHELL;
     if (narrow === this.narrow) return;
     this.narrow = narrow;
-    this.dispatchEvent(new CustomEvent<ShellNarrowDetail>('shell-narrow', { detail: { narrow }, bubbles: true, composed: true }));
+    this._changed({ type: 'narrow', narrow });
+  }
+
+  // ── The workbench (WB-DD-3): the grid's panels, by id ──────────────────
+
+  onDidChange(listener: (change: WorkbenchChange) => void): () => void {
+    this._listeners.add(listener);
+    return () => {
+      this._listeners.delete(listener);
+    };
+  }
+
+  /**
+   * Say a change, once the shell is all in its new state, so that a listener asking what is so is told. At once, not
+   * after the next render: a listener's own work (the graph laid out, the toolbar's toggles) is due in the same frame.
+   */
+  private _changed(change: WorkbenchChange): void {
+    for (const listener of [...this._listeners]) listener(change);
+  }
+
+  show(id: PanelId): void {
+    if (id === 'guide') {
+      this._setOpen('explorer', true);
+      this._setGuideFolded(false);
+      return;
+    }
+    const side = sidePanelOf(id);
+    if (side) this._setOpen(side, true);
+    else if (this._isTab(id)) this._showTab(id);
+  }
+
+  hide(id: PanelId): void {
+    // The canvas, the guide and the tabs under the canvas are not hidden: a tab has no ×, its panel folds (WB-DD-6).
+    const side = sidePanelOf(id);
+    if (side) this._setOpen(side, false);
+  }
+
+  isShown(id: PanelId): boolean {
+    const side = sidePanelOf(id === 'guide' ? 'model' : id);
+    if (side) return this._isOpen(side);
+    return id === 'views' || this._isTab(id);
+  }
+
+  isVisible(id: PanelId): boolean {
+    const covered = this._bottomOver() || this._rdfOver();
+    if (this._isTab(id)) return id === this.bottomTab && this.bottomFolded !== true && !this._rdfOver();
+    if (id === 'rdf') return this.rdfOpen && !this._bottomOver();
+    if (id === 'guide') return this.guideFolded !== true && this.isVisible('model');
+    const side = sidePanelOf(id);
+    if (side) return this._isOpen(side) && !covered;
+    return id === 'views' && !covered;
+  }
+
+  isFolded(id: PanelId): boolean {
+    if (id === 'guide') return this.guideFolded === true;
+    return this._isTab(id) && this.bottomFolded === true;
+  }
+
+  fold(id: PanelId, folded: boolean): void {
+    // Only the bottom panel and the guide have a neighbour to fold against (WB-DD-5).
+    if (id === 'guide') this._setGuideFolded(folded);
+    else if (this._isTab(id)) this._setBottomFolded(folded);
+  }
+
+  isMaximized(id: PanelId): boolean {
+    return id === 'rdf' ? this._rdfOver() : this._isTab(id) && this._bottomOver();
+  }
+
+  maximize(id: PanelId): void {
+    // The grid lays the bottom panel or the RDF panel over the workspace; the others keep their place.
+    if (id === 'rdf') {
+      this._setOpen('rdf', true);
+      this._setRdfMaximized(true);
+    } else if (this._isTab(id)) {
+      this._showTab(id);
+      this._setBottomMaximized(true);
+    }
+  }
+
+  restore(): void {
+    this._setRdfMaximized(false);
+    this._setBottomMaximized(false);
+  }
+
+  setBadge(id: PanelId, text?: string): void {
+    const { [id]: _old, ...others } = this.tabBadges;
+    this.tabBadges = text ? { ...others, [id]: text } : others;
+  }
+
+  badge(id: PanelId): string | undefined {
+    return this.tabBadges[id];
+  }
+
+  addPanel({ id, label }: { id: string; label: string }): void {
+    this.moduleTabs = [...this.moduleTabs.filter((t) => t.id !== id), { id, label }];
+    this._changed({ type: 'panels' });
+  }
+
+  removePanel(id: string): void {
+    if (!this.moduleTabs.some((t) => t.id === id)) return;
+    this.setBadge(id, undefined);
+    this.moduleTabs = this.moduleTabs.filter((t) => t.id !== id);
+    // Not remembered: a module's tab is not opened again at the next start either (`bottomTab`).
+    if (this.bottomTab === id) this.bottomTab = 'properties';
+    this._changed({ type: 'panels' });
+  }
+
+  // ── The grid's own state ───────────────────────────────────────────────
+
+  /** Whether an id names a tab of the bottom panel: la-gram's own, or a module's. */
+  private _isTab(id: PanelId): boolean {
+    return BOTTOM_TABS.some((t) => t.id === id) || (this.moduleTabs ?? []).some((t) => t.id === id);
+  }
+
+  /** The bottom panel over the workspace, as drawn: folding it puts it back. */
+  private _bottomOver(): boolean {
+    return this.bottomMaximized === true && this.bottomFolded !== true;
+  }
+
+  /** The RDF panel over the workspace, as drawn: only while it is shown. */
+  private _rdfOver(): boolean {
+    return this.rdfMaximized === true && this.rdfOpen === true;
+  }
+
+  /** Show or hide a side panel. Hiding the RDF panel puts it back too. */
+  private _setOpen(panel: SidePanel, open: boolean): void {
+    if (this._isOpen(panel) === open) return;
+    if (panel === 'rdf' && !open) this._setRdfMaximized(false);
+    if (panel === 'explorer') this.explorerOpen = open;
+    else if (panel === 'palette') this.paletteOpen = open;
+    else this.rdfOpen = open;
+    this._changed({ type: 'shown', id: panel === 'explorer' ? 'model' : panel, shown: open });
   }
 
   /** Open a tab of the bottom panel, unfolding it; the choice is remembered. */
-  showTab(tab: BottomTab): void {
+  private _showTab(tab: BottomTab): void {
+    const opened = tab !== this.bottomTab;
+    const unfolded = this.bottomFolded === true;
+    if (!opened && !unfolded) return;
     this.bottomTab = tab;
     this.bottomFolded = false;
     remember(BOTTOM.tabKey, tab);
     remember(BOTTOM.foldedKey, 'false');
-    this.dispatchEvent(new CustomEvent('bottom-tab-changed', { detail: { tab }, bubbles: true, composed: true }));
-    this._panelChanged();
+    if (unfolded) this._changed({ type: 'folded', id: tab, folded: false });
+    if (opened) this._changed({ type: 'opened', id: tab });
   }
 
   /** Fold the bottom panel down to its tabs, or unfold it; remembered. Folding also restores it. */
-  setBottomFolded(folded: boolean): void {
+  private _setBottomFolded(folded: boolean): void {
+    if (folded === (this.bottomFolded === true)) return;
+    const restored = folded && this._bottomOver();
     this.bottomFolded = folded;
     if (folded) this.bottomMaximized = false;
     remember(BOTTOM.foldedKey, String(folded));
-    this._panelChanged();
+    if (restored) this._changed({ type: 'maximized', id: undefined });
+    this._changed({ type: 'folded', id: this.bottomTab, folded });
   }
 
   /** Fold the guide under the tree to its header, or unfold it; remembered. */
-  setGuideFolded(folded: boolean): void {
+  private _setGuideFolded(folded: boolean): void {
+    if (folded === (this.guideFolded === true)) return;
     this.guideFolded = folded;
     remember(GUIDE.foldedKey, String(folded));
-    this.dispatchEvent(new CustomEvent('guide-panel-changed', { detail: { folded }, bubbles: true, composed: true }));
+    this._changed({ type: 'folded', id: 'guide', folded });
   }
 
   /** Lay the bottom panel over the whole workspace, or put it back; maximizing unfolds it. */
-  setBottomMaximized(maximized: boolean): void {
+  private _setBottomMaximized(maximized: boolean): void {
     if (maximized === this.bottomMaximized && (!maximized || !this.bottomFolded)) return;
-    if (maximized) this.setRdfMaximized(false);
+    if (maximized) this._setRdfMaximized(false);
+    const unfolded = maximized && this.bottomFolded === true;
     this.bottomMaximized = maximized;
-    if (maximized && this.bottomFolded) {
+    if (unfolded) {
       this.bottomFolded = false;
       remember(BOTTOM.foldedKey, 'false');
+      this._changed({ type: 'folded', id: this.bottomTab, folded: false });
     }
-    this._panelChanged();
+    this._changed({ type: 'maximized', id: maximized ? this.bottomTab : undefined });
   }
 
   /** Lay the RDF panel over the whole workspace, or put it back; only while it is shown. */
-  setRdfMaximized(maximized: boolean): void {
+  private _setRdfMaximized(maximized: boolean): void {
     const next = maximized && this.rdfOpen;
     if (next === this.rdfMaximized) return;
-    if (next) this.setBottomMaximized(false);
+    if (next) this._setBottomMaximized(false);
     this.rdfMaximized = next;
-    this.dispatchEvent(new CustomEvent('rdf-panel-changed', { detail: { maximized: next }, bubbles: true, composed: true }));
+    this._changed({ type: 'maximized', id: next ? 'rdf' : undefined });
   }
 
   override willUpdate(changed: Map<string, unknown>): void {
-    // Hiding the RDF panel puts it back too.
-    if (changed.has('rdfOpen') && !this.rdfOpen && this.rdfMaximized) this.setRdfMaximized(false);
+    // Hidden by setting `rdfOpen`, not by `hide('rdf')`: put back too.
+    if (changed.has('rdfOpen') && !this.rdfOpen && this.rdfMaximized) this._setRdfMaximized(false);
   }
 
   /** Esc restores a maximized panel — unless a dialog or a menu took the key first. */
   private _onKeyDown = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape' || !(this.bottomMaximized || this.rdfMaximized) || e.defaultPrevented) return;
     if (document.querySelector('.la-dialog, .djs-popup')) return;
-    if (this.rdfMaximized) this.setRdfMaximized(false);
-    else this.setBottomMaximized(false);
+    this.restore();
   };
-
-  /** Which bottom tab is showing, if any — for panels that work only while seen. */
-  get visibleBottomTab(): BottomTab | undefined {
-    return this.bottomFolded ? undefined : this.bottomTab;
-  }
-
-  /** Tell the host the bottom panel's visible tab, or its size, may have changed. */
-  private _panelChanged(): void {
-    this.dispatchEvent(
-      new CustomEvent('bottom-panel-changed', {
-        detail: { tab: this.visibleBottomTab, maximized: this.bottomMaximized },
-        bubbles: true,
-        composed: true,
-      }),
-    );
-  }
 
   /** A click on a tab: the open one folds or unfolds the panel, another opens. */
   private _onTab(tab: BottomTab): void {
-    if (tab === this.bottomTab) this.setBottomFolded(!this.bottomFolded);
-    else this.showTab(tab);
+    if (tab === this.bottomTab) this._setBottomFolded(!this.bottomFolded);
+    else this._showTab(tab);
   }
 
   private _size(panel: Resizable): number {
@@ -694,8 +838,8 @@ export class AppShell extends LitElement {
     const paletteOpen = this.paletteOpen !== false;
     const tab = this.bottomTab ?? 'properties';
     const folded = this.bottomFolded === true;
-    const maximized = this.bottomMaximized === true && !folded;
-    const rdfMaximized = this.rdfMaximized === true && this.rdfOpen;
+    const maximized = this._bottomOver();
+    const rdfMaximized = this._rdfOver();
     // Whatever a maximized panel covers is out of reach until it is restored.
     const covered = maximized || rdfMaximized;
     const guideFolded = this.guideFolded === true;
@@ -725,11 +869,7 @@ export class AppShell extends LitElement {
           ${resizeHandle('explorer', this._resize)}
           <div class="explorer-column">
             <div class="explorer-tree"><slot name="explorer"></slot></div>
-            <div
-              class="explorer-guide"
-              style=${guideFolded ? 'height: auto' : `height: ${this.guideHeight ?? GUIDE.initial}px`}
-              @guide-fold-toggle=${() => this.setGuideFolded(!guideFolded)}
-            >
+            <div class="explorer-guide" style=${guideFolded ? 'height: auto' : `height: ${this.guideHeight ?? GUIDE.initial}px`}>
               ${guideFolded ? nothing : resizeHandle('guide', this._resize)}
               <slot name="guide"></slot>
             </div>
@@ -755,14 +895,14 @@ export class AppShell extends LitElement {
                 </button>`,
               )}
             </div>
-            <span class="spacer" title="Double-click to maximize or restore" @dblclick=${() => this.setBottomMaximized(!maximized)}></span>
+            <span class="spacer" title="Double-click to maximize or restore" @dblclick=${() => this._setBottomMaximized(!maximized)}></span>
             <button
               class="fold"
               data-action="maximize"
               title=${maximized ? 'Restore the panel (Esc)' : 'Maximize the panel over the workspace'}
               aria-label=${maximized ? 'Restore the panel' : 'Maximize the panel'}
               aria-pressed=${maximized ? 'true' : 'false'}
-              @click=${() => this.setBottomMaximized(!maximized)}
+              @click=${() => this._setBottomMaximized(!maximized)}
             >
               ${maximized ? '⤡' : '⤢'}
             </button>
@@ -771,7 +911,7 @@ export class AppShell extends LitElement {
               data-action="fold"
               title=${folded ? 'Unfold the panel' : 'Fold the panel'}
               aria-label=${folded ? 'Unfold the panel' : 'Fold the panel'}
-              @click=${() => this.setBottomFolded(!folded)}
+              @click=${() => this._setBottomFolded(!folded)}
             >
               ${folded ? '▴' : '▾'}
             </button>
@@ -788,7 +928,7 @@ export class AppShell extends LitElement {
           ${resizeHandle('palette', this._resize)}
           <div class="side-body"><slot name="palette"></slot></div>
         </div>
-        <div class="panel-rdf side" ?inert=${maximized} @rdf-maximize-toggle=${() => this.setRdfMaximized(!rdfMaximized)}>
+        <div class="panel-rdf side" ?inert=${maximized}>
           ${rdfMaximized ? nothing : resizeHandle('rdf', this._resize)}
           <slot name="rdf"></slot>
         </div>

@@ -34,6 +34,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeF
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { openTab, panelSelector } from '../../tests/browser/shell.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const WEB = path.join(ROOT, 'dist/web');
@@ -187,17 +188,13 @@ async function select(shot, page, local) {
 
 /**
  * Show a bottom tab. A click on the tab already showing folds the panel, so the
- * tab is clicked only when it is not the one selected.
+ * tab is clicked only when its panel is not on screen.
  */
 async function showTab(shot, page, id) {
-  const selector = `app-shell .tab[data-tab="${id}"]`;
-  const tab = page.locator(selector);
-  await waitFor(shot, tab, selector);
-  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
   try {
-    await page.locator(`${selector}[aria-selected="true"]`).waitFor({ state: 'visible', timeout: WAIT_MS });
-  } catch {
-    throw new ShotError(`${shot}: timed out waiting for ${selector}[aria-selected="true"]`);
+    await openTab(page, id, { timeout: WAIT_MS });
+  } catch (error) {
+    throw new ShotError(`${shot}: ${error.message.split('\n')[0]}`);
   }
 }
 
@@ -318,7 +315,7 @@ const SHOTS = [
       await click(shot, page, 'property-panel .vtab[data-tab="appearance"]');
       await waitFor(shot, page.locator('property-panel .vtab[data-tab="appearance"][aria-selected="true"]'), 'property-panel .vtab[data-tab="appearance"][aria-selected="true"]');
       await waitFor(shot, page.locator('property-panel .pane[data-tab="appearance"]'), 'property-panel .pane[data-tab="appearance"]');
-      return clipOf(shot, page, ['app-shell .panel-bottom'], 0);
+      return clipOf(shot, page, [panelSelector('properties')], 0);
     },
   },
   {
@@ -373,7 +370,7 @@ const SHOTS = [
           `${shot}: the planted warning on Gift wrapping is missing: see docs-site/examples/shop.ttl's editorial note (waited for ${selector})`,
         );
       }
-      return clipOf(shot, page, ['app-shell .panel-bottom'], 0);
+      return clipOf(shot, page, [panelSelector('validation')], 0);
     },
   },
   {
@@ -383,7 +380,7 @@ const SHOTS = [
       await click(shot, page, 'sparql-editor .questions-btn');
       await waitFor(shot, page.locator('sparql-editor .questions-menu'), 'sparql-editor .questions-menu');
       await waitFor(shot, page.locator('sparql-editor .questions-menu button.question'), 'sparql-editor .questions-menu button.question');
-      return clipOf(shot, page, ['app-shell .panel-bottom', 'sparql-editor .questions-menu'], 0);
+      return clipOf(shot, page, [panelSelector('sparql'), 'sparql-editor .questions-menu'], 0);
     },
   },
   {
@@ -409,7 +406,7 @@ const SHOTS = [
         (t) => t.some((x) => /^\d+ elements · \d+ relationships$/.test(x)),
         'matching "N elements · N relationships"',
       );
-      return clipOf(shot, page, ['app-shell .panel-bottom'], 0);
+      return clipOf(shot, page, [panelSelector('graph')], 0);
     },
   },
   {
@@ -425,7 +422,7 @@ const SHOTS = [
         await new Promise((r) => setTimeout(r, 100));
       }
       await waitForText(shot, page.locator('rdf-panel .code'), 'rdf-panel .code', (t) => t.some((x) => x.includes('arch-vis:ArchNode')), 'containing arch-vis:ArchNode');
-      return clipOf(shot, page, ['app-shell .panel-rdf'], 0);
+      return clipOf(shot, page, [panelSelector('rdf')], 0);
     },
   },
   {

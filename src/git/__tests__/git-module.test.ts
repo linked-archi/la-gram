@@ -178,12 +178,12 @@ describe('the Git module in the File menu', () => {
   });
 
   it('the History tab: the bound file’s Git commits beside the checkpoints, read when the tab opens', async () => {
-    ui.shell.showTab('history');
+    ui.workbench.show('history');
     const history = ui.historyPanel;
     await vi.waitFor(() => expect(history.shadowRoot!.querySelector('li[data-git="abc1234def"]')).not.toBeNull());
     expect(history.git?.where).toBe('acme/arch · main · models/shop-floor.trig');
     expect(history.shadowRoot!.querySelector('li[data-git="abc1234def"] .message')!.textContent).toContain('Add Shop Floor');
-    ui.shell.showTab('properties');
+    ui.workbench.show('properties');
   });
 
   it('pulls through the menu without a write, and is not offered in a shared room', async () => {
@@ -204,7 +204,7 @@ describe('the Git module in the File menu', () => {
     const calls = toast.mock.calls.map(([message, , options]) => [String(message).split(' ')[0], options]);
     expect(calls[0]).toEqual(['Pulling', { sticky: false }]);
     expect(calls.at(-1)).toEqual([expect.any(String), { sticky: true }]);
-    ui.shell.showTab('properties');
+    ui.workbench.show('properties');
   });
 
   it('the Git tab’s Save to Git commits as File › Save to Git does: the same file, the same way (Req 18.25)', async () => {
@@ -229,7 +229,7 @@ describe('the Git module in the File menu', () => {
     // Said, and kept until closed.
     await vi.waitFor(() => expect(vi.mocked(ui.dialogs.toast).mock.calls.at(-1)).toEqual([expect.stringMatching(/^Committed /), 'info', { sticky: true }]));
     await vi.waitFor(() => expect(app.isDirty()).toBe(false));
-    ui.shell.showTab('properties');
+    ui.workbench.show('properties');
   });
 
   it('Check opens the Git status tab, leaves the model and binding intact, and does not read history', async () => {
@@ -237,7 +237,7 @@ describe('the Git module in the File menu', () => {
     const before = git.context.serialize('turtle');
     const historyReads = host.calls.filter((call) => call.url.includes('/commits?')).length;
     await ui.runCommand({ command: 'module', value: 'git:check' });
-    expect(ui.shell.bottomTab).toBe('git-sync');
+    expect(ui.workbench.isVisible('git-sync')).toBe(true);
     const panel = ui.shell.querySelector('git-sync-status')!;
     await panel.updateComplete;
     expect(panel.shadowRoot?.textContent).toContain('No local or incoming model changes.');
@@ -247,7 +247,7 @@ describe('the Git module in the File menu', () => {
     expect(host.calls.filter((call) => call.url.includes('/commits?'))).toHaveLength(historyReads);
     expect(panel.status?.lastChecked).toBeTypeOf('number');
     expect(panel.status?.intervalMinutes).toBe(0);
-    ui.shell.showTab('properties');
+    ui.workbench.show('properties');
   });
 
   it('Model settings asks before moving a model saved to Git; moved, the model stays bound to its file', async () => {
@@ -352,9 +352,10 @@ describe('the Git module in the File menu', () => {
       [{ kind: 'value', subjects: [model], predicate: 'http://www.w3.org/2004/02/skos/core#prefLabel', language: 'en', held, options: { ours: held, theirs: [name('Shop Floor (theirs)')] } }],
       { branch: 'main', commit: 'abc1234def' },
     );
-    expect(ui.shell.moduleTabs).toEqual([{ id: 'git-sync', label: 'Git' }, { id: 'conflicts', label: 'Conflicts' }]);
-    expect(ui.shell.bottomTab).toBe('conflicts');
-    expect(ui.shell.tabBadges['conflicts']).toBe('1');
+    expect(['git-sync', 'conflicts'].map((id) => ui.workbench.isShown(id))).toEqual([true, true]);
+    expect([ui.workbench.isVisible('conflicts'), ui.workbench.badge('conflicts')]).toEqual([true, '1']);
+    await ui.shell.updateComplete;
+    expect(ui.shell.shadowRoot!.querySelector('.tab[data-tab="conflicts"]')!.textContent!.replace(/\s+/g, ' ').trim()).toBe('Conflicts1');
     expect(merge.unresolved()).toBe(1);
 
     const panel = ui.shell.querySelector('git-conflicts')!;
@@ -362,16 +363,16 @@ describe('the Git module in the File menu', () => {
     (panel.shadowRoot!.querySelector('button[data-side="theirs"]') as HTMLButtonElement).click();
     expect(app.session.modelLabel()).toBe('Shop Floor (theirs)');
     expect(merge.unresolved()).toBe(0);
-    expect(ui.shell.tabBadges['conflicts']).toBeUndefined();
+    expect(ui.workbench.badge('conflicts')).toBeUndefined();
     // Changed back to mine.
     await panel.updateComplete;
     (panel.shadowRoot!.querySelector('button[data-side="ours"]') as HTMLButtonElement).click();
     expect(app.session.modelLabel()).toBe('Shop Floor');
 
     merge.clear();
-    expect(ui.shell.moduleTabs).toEqual([{ id: 'git-sync', label: 'Git' }]);
+    expect(['git-sync', 'conflicts'].map((id) => ui.workbench.isShown(id))).toEqual([true, false]);
     expect(ui.shell.querySelector('git-conflicts')).toBeNull();
-    expect(ui.shell.bottomTab).toBe('properties');
+    expect(ui.workbench.isVisible('properties')).toBe(true);
   });
 
   it('another model opened: its conflicts are not shown', () => {
@@ -380,7 +381,7 @@ describe('the Git module in the File menu', () => {
     expect(merge.unresolved()).toBe(1);
     app.newModel('Another');
     expect(merge.unresolved()).toBe(0);
-    expect(ui.shell.moduleTabs).toEqual([]);
+    expect(['git-sync', 'conflicts'].map((id) => ui.workbench.isShown(id))).toEqual([false, false]);
   });
 
   it('counts the triples with a blank node, for the warning before a save', () => {

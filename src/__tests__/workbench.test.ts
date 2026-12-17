@@ -119,7 +119,7 @@ describe('the workbench', () => {
 
   it('keeps the RDF panel hidden until toggled, then shows the live model as Turtle', async () => {
     expect(ui.isRdfPanelOpen()).toBe(false);
-    expect(ui.shell.rdfOpen).toBe(false);
+    expect([ui.appToolbar.rdfOpen, ui.rdfPanel.active]).toEqual([false, false]);
     expect(ui.rdfPanel.text).toBe(''); // nothing serialized while hidden
 
     await ui.runCommand({ command: 'toggle-rdf' });
@@ -167,8 +167,26 @@ describe('the workbench', () => {
     expect(ui.rdfPanel.shadowRoot!.querySelector('.caption')!.textContent).toBe('2 selected');
     for (const iri of placeTwo) app.components.elementManager.deleteElement(iri);
     ui.rdfPanel.scope = 'view';
+
+    // Its ⤢ asks; the workbench lays it over the workspace, and the panel shows that it is (WB-DD-3).
+    const maximize = () => ui.rdfPanel.shadowRoot!.querySelector<HTMLButtonElement>('button.maximize')!;
+    maximize().click();
+    expect([ui.workbench.isMaximized('rdf'), ui.rdfPanel.maximized]).toEqual([true, true]);
+    // A view opened meanwhile — a concept picked in it, drawn in another view — opens behind it: the reading goes on.
+    const shown = app.session.activeViewIri!;
+    const behind = app.session.createView('Diagram', { label: 'Behind the RDF panel', open: false });
+    await app.session.openView(behind);
+    expect(ui.workbench.isMaximized('rdf')).toBe(true);
+    await app.session.openView(shown);
+    app.components.viewManager.deleteView(behind);
+    app.components.eventBus.emit('views-changed', {});
+    maximize().click();
+    expect([ui.workbench.isMaximized('rdf'), ui.rdfPanel.maximized]).toEqual([false, false]);
+    // Hidden while over the workspace, it is put back.
+    maximize().click();
     await ui.runCommand({ command: 'toggle-rdf' });
     expect(ui.isRdfPanelOpen()).toBe(false);
+    expect([ui.workbench.isMaximized('rdf'), ui.rdfPanel.maximized, ui.appToolbar.rdfOpen]).toEqual([false, false, false]);
   });
 
   it('shows the palette on the right by default; the toolbar toggle hides and shows it', async () => {
@@ -176,45 +194,45 @@ describe('the workbench', () => {
     expect(ui.appToolbar.paletteOpen).toBe(true);
     await ui.runCommand({ command: 'toggle-palette' });
     expect(ui.isPaletteOpen()).toBe(false);
-    expect(ui.shell.paletteOpen).toBe(false);
+    expect(ui.workbench.isVisible('palette')).toBe(false);
     expect(ui.appToolbar.paletteOpen).toBe(false);
     await ui.runCommand({ command: 'toggle-palette' });
     expect(ui.isPaletteOpen()).toBe(true);
   });
 
   it('keeps properties, validation and the SPARQL editor in the bottom tabs, violations counted on Validation', async () => {
-    expect(ui.shell.bottomTab).toBe('properties');
+    expect(ui.workbench.isVisible('properties')).toBe(true);
     ui.showBottomTab('validation');
-    expect(ui.shell.bottomTab).toBe('validation');
+    expect([ui.workbench.isVisible('validation'), ui.workbench.isVisible('properties')]).toEqual([true, false]);
     // The new model's default view declares no viewpoint: a Warning, not counted.
     app.runValidation();
     await ui.shell.updateComplete;
     expect(ui.validationPanel.results.some((r) => r.severity === 'Warning')).toBe(true);
-    expect(ui.shell.tabBadges.validation).toBeUndefined();
+    expect(ui.workbench.badge('validation')).toBeUndefined();
     // An element without a name is a Violation: counted on the tab — of the
     // open view (the scope by default) once it is drawn there, of the model at once.
     const unnamed = app.components.elementManager.createElement(`${AM4}BusinessActor`, app.session.modelIri!).value;
     app.runValidation();
     expect(ui.validationPanel.scope).toBe('view');
-    expect(ui.shell.tabBadges.validation).toBeUndefined();
+    expect(ui.workbench.badge('validation')).toBeUndefined();
     await ui.validationPanel.updateComplete;
     const summary = () => ui.validationPanel.shadowRoot!.querySelector('.summary')!.textContent!.replace(/\s+/g, ' ');
     // Its missing name, and — a SPARQL-based principle, as Info — that it relates to nothing.
     expect(summary()).toContain('2 more in the model');
     ui.validationPanel.shadowRoot!.querySelector<HTMLButtonElement>('.summary .rest')!.click();
     expect(ui.validationPanel.scope).toBe('model');
-    expect(ui.shell.tabBadges.validation).toBe('1');
+    expect(ui.workbench.badge('validation')).toBe('1');
     ui.validationPanel.scope = 'view';
-    expect(ui.shell.tabBadges.validation).toBeUndefined();
+    expect(ui.workbench.badge('validation')).toBeUndefined();
     app.components.viewManager.addElementToView(app.session.activeViewIri!, unnamed, { x: 100, y: 600, width: 120, height: 55 });
     app.runValidation();
-    expect(ui.shell.tabBadges.validation).toBe('1');
+    expect(ui.workbench.badge('validation')).toBe('1');
     await ui.validationPanel.updateComplete;
     expect(summary()).toContain('✗ 1 violation(s)');
     expect(summary()).not.toContain('more in the model');
     app.components.elementManager.deleteElement(unnamed);
     app.runValidation();
-    expect(ui.shell.tabBadges.validation).toBeUndefined();
+    expect(ui.workbench.badge('validation')).toBeUndefined();
     ui.showBottomTab('properties');
   });
 
@@ -304,10 +322,10 @@ describe('the workbench', () => {
     app.components.elementManager.deleteElement(other);
     connect.mockRestore();
 
-    // Folding it from its header leaves the header; the shell remembers.
+    // Folding it from its header leaves the header: the workbench folds it, and remembers.
     root.querySelector<HTMLButtonElement>('.header')!.click();
     await guide.updateComplete;
-    expect([ui.shell.guideFolded, guide.folded]).toEqual([true, true]);
+    expect([ui.workbench.isFolded('guide'), guide.folded]).toEqual([true, true]);
     expect(stored.get('la-gram:guide-folded')).toBe('true');
     root.querySelector<HTMLButtonElement>('.header')!.click();
     await guide.updateComplete;
@@ -1575,6 +1593,7 @@ describe('the workbench', () => {
       pause: () => undefined,
       setForceParams: () => undefined,
       layoutStats: () => undefined,
+      drawing: () => ({ layout: 'force', positions: placed, zoom: 1, pan: { x: 0, y: 0 }, following: true, settled: true }),
       destroy: () => undefined,
     });
     ui.selectConcept(clerk);
@@ -1597,7 +1616,7 @@ describe('the workbench', () => {
     await vi.waitFor(() => expect(button('open-sparql').disabled).toBe(false));
     expect(ui.graphPanel.queryForm).toBe('select');
     button('open-sparql').click();
-    expect(ui.shell.bottomTab).toBe('sparql');
+    expect(ui.workbench.isVisible('sparql')).toBe(true);
     await ui.sparqlEditor.updateComplete;
     const editor = ui.sparqlEditor.shadowRoot!;
     expect(editor.querySelector('.result-info')!.textContent).toMatch(/^1 result\(s\)/);
@@ -1627,14 +1646,14 @@ describe('the workbench', () => {
     // panel, which then steps aside for the new view.
     ui.showBottomTab('graph');
     ui.graphPanel.setDepth(2);
-    ui.shell.setBottomMaximized(true);
+    ui.workbench.maximize('graph');
     script.answers.push('Clerk — 2 hops');
     button('view').click();
     await vi.waitFor(() => expect(app.components.viewManager.getViews().some((v) => v.label === 'Clerk — 2 hops')).toBe(true));
     // The name offered: the root and the depth.
     expect(vi.mocked(script.dialogs.prompt).mock.calls.at(-1)).toEqual(['New view', 'Name — 3 elements, 2 relationships', 'Clerk — 2 hops']);
     const fromGraph = app.components.viewManager.getViews().find((v) => v.label === 'Clerk — 2 hops')!;
-    expect(ui.shell.bottomMaximized).toBe(false);
+    expect(ui.workbench.isMaximized('graph')).toBe(false);
     const nodes = app.components.viewManager.getNodes(fromGraph.iri);
     expect(nodes).toHaveLength(3);
     expect(app.components.viewManager.getLinks(fromGraph.iri)).toHaveLength(2);
@@ -1694,7 +1713,7 @@ describe('the workbench', () => {
     const registry = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry');
     const menu = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry.get(crm)) as Record<string, { action: () => void }>;
     menu['ask']!.action();
-    expect(ui.shell.bottomTab).toBe('sparql');
+    expect(ui.workbench.isVisible('sparql')).toBe(true);
     await ui.sparqlEditor.updateComplete;
     expect(editor.querySelector('.menu-title')!.textContent).toContain('CRM');
     const about = [...editor.querySelectorAll<HTMLButtonElement>('button.question')];
@@ -1820,7 +1839,7 @@ describe('the workbench', () => {
     const placed = els.createElement(`${AM4}BusinessActor`, app.session.modelIri!, { label: 'Teller' }).value;
     app.components.viewManager.addElementToView(app.session.activeViewIri!, placed, { x: 100, y: 420, width: 120, height: 55 });
     app.components.eventBus.emit('model-changed', { origin: 'test' });
-    ui.shell.showTab('history');
+    ui.workbench.show('history');
     const commit = async (message: string) => {
       const before = history.commits.length;
       history.dispatchEvent(new CustomEvent('history-commit', { detail: { message } }));
@@ -1942,7 +1961,7 @@ describe('the workbench', () => {
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
     toggle().click();
     await ui.appToolbar.updateComplete;
-    expect([ui.isExplorerOpen(), ui.shell.explorerOpen, toggle().getAttribute('aria-pressed')]).toEqual([false, false, 'false']);
+    expect([ui.isExplorerOpen(), ui.workbench.isVisible('model'), toggle().getAttribute('aria-pressed')]).toEqual([false, false, 'false']);
     ui.setExplorerOpen(true);
     await ui.appToolbar.updateComplete;
     expect(toggle().getAttribute('aria-pressed')).toBe('true');
@@ -1971,7 +1990,8 @@ describe('the workbench', () => {
   it('narrower than 1100 px, closes the side panels — the toolbar following — and shows them again when wide (Req 15.13)', async () => {
     const shown = () => [ui.isExplorerOpen(), ui.isPaletteOpen(), ui.isRdfPanelOpen()];
     const pressed = () => [ui.appToolbar.explorerOpen, ui.appToolbar.paletteOpen, ui.appToolbar.rdfOpen];
-    const narrow = (value: boolean) => ui.shell.dispatchEvent(new CustomEvent('shell-narrow', { detail: { narrow: value } }));
+    // The shell's width, as its ResizeObserver reports it.
+    const narrow = (value: boolean) => (ui.shell as unknown as { _measure(width: number): void })._measure(value ? 900 : 1400);
     await ui.runCommand({ command: 'toggle-rdf' });
     expect(shown()).toEqual([true, true, true]);
     narrow(true);
@@ -2087,9 +2107,9 @@ describe('the workbench', () => {
       'properties', 'reveal-tree', 'history', 'graph', 'ask', 'copy-iri', 'delete', 'delete-model',
     ]);
     entries['graph']!.action();
-    expect([ui.shell.bottomTab, ui.graphPanel.rootIri]).toEqual(['graph', placed]);
+    expect([ui.workbench.isVisible('graph'), ui.graphPanel.rootIri]).toEqual([true, placed]);
     entries['properties']!.action();
-    expect(ui.shell.bottomTab).toBe('properties');
+    expect(ui.workbench.isVisible('properties')).toBe(true);
 
     // On a relationship: its name and type, where to look at it and its ends, its IRI, deleting it.
     const other = els.createElement(`${AM4}BusinessActor`, model, { label: 'Teller' }).value;
@@ -2978,7 +2998,7 @@ describe('the workbench', () => {
       await bar.updateComplete;
       bar.shadowRoot!.querySelector<HTMLElement>('[data-action="elsewhere"]')!.click();
       await vi.waitFor(() => expect(ui.modelExplorer.filterQuery).toBe('zephyr'));
-      expect(ui.shell.explorerOpen).toBe(true);
+      expect(ui.workbench.isShown('model')).toBe(true);
 
       // In the tree, its filter; in the RDF panel, its search.
       expect(press(ui.modelExplorer)).toBe(true);
@@ -3732,7 +3752,7 @@ describe('the workbench', () => {
     app.components.viewManager.addElementToView(view, teller, { x: 640, y: 520, width: 120, height: 55 });
     const clerk = els.createElement(type, model, { label: 'History clerk' }).value;
     changed();
-    ui.shell.showTab('history');
+    ui.workbench.show('history');
     await vi.waitFor(() => expect(history.working?.some((line) => line.includes('"History clerk"@en'))).toBe(true));
     await commit('History: two made');
     await rename(teller, 'History teller', 'History cashier');
@@ -3741,13 +3761,13 @@ describe('the workbench', () => {
     changed();
     await vi.waitFor(() => expect(history.working).not.toBe(history.commits[0]!.triples));
     await commit('History: the other placed');
-    ui.shell.showTab('properties');
+    ui.workbench.show('properties');
 
     // On the canvas, the shape's menu: its element's history, named as the tree lists it.
     const registry = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry');
     const onShape = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry.get(teller)) as Record<string, { action: () => void }>;
     onShape['history']!.action();
-    expect([ui.shell.bottomTab, history.concept]).toEqual(['history', { iri: teller, name: 'History cashier' }]);
+    expect([ui.workbench.isVisible('history'), history.concept]).toEqual([true, { iri: teller, name: 'History cashier' }]);
     expect(await rows()).toEqual(['History: one renamed — changed', 'History: two made — added']);
     expect(history.shadowRoot!.querySelector('.concept-name')?.textContent).toBe('History of History cashier');
 

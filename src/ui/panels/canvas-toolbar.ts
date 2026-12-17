@@ -523,6 +523,9 @@ export class CanvasToolbar extends LitElement {
       this._fitAgain = true;
       return this._fitRun;
     }
+    // Hidden, or not drawn yet, a run ends before its first await, so its `finally` runs before the run is kept here.
+    // Kept, that ended run would pass for the fit under way, and no fit would run again (Req 15.15).
+    let ended = false;
     const run = (async () => {
       try {
         do {
@@ -539,10 +542,11 @@ export class CanvasToolbar extends LitElement {
           }
         } while (this._fitAgain);
       } finally {
+        ended = true;
         this._fitRun = undefined;
       }
     })();
-    this._fitRun = run;
+    if (!ended) this._fitRun = run;
     return run;
   }
 

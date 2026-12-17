@@ -4,12 +4,22 @@ import type { GraphQueryOptions, RelationshipGraph } from '@linked.archi/kernel/
 import '../graph-panel.js';
 import type { GraphPanel, GraphSource, GraphDownloadDetail, GraphNewViewDetail, GraphOpenSparqlDetail } from '../graph-panel.js';
 import type { ForceParams } from '../graph-force.js';
-import type { GraphLayout, GraphLayoutStats, GraphShowOptions, GraphView, GraphViewHandlers } from '../graph-view.js';
+import type { GraphDrawing, GraphLayout, GraphLayoutStats, GraphShowOptions, GraphView, GraphViewHandlers } from '../graph-view.js';
 
 const M = 'https://example.org/m/';
 const L = 'https://example.org/lang#';
 
 const LIMITS = { animateMaxNodes: 300, liveDragMaxNodes: 600, forceMaxNodes: 600, syncSettleMs: 100, sliceMs: 12, settleBudgetMs: 1500 };
+
+/** What the fake drawing says it drew, asked before it is destroyed. */
+const DRAWING: GraphDrawing = {
+  layout: 'force',
+  positions: new Map([[M + 'a', { x: 0, y: 0 }], [M + 'b', { x: 150, y: 0 }]]),
+  zoom: 1.5,
+  pan: { x: 40, y: -20 },
+  following: false,
+  settled: true,
+};
 
 function fakeView() {
   const shown: Array<{ nodes: unknown[]; edges: unknown[]; root: string; layout: GraphLayout; options: GraphShowOptions | undefined }> = [];
@@ -30,9 +40,16 @@ function fakeView() {
     ),
     pause: vi.fn(),
     layoutStats: vi.fn((): GraphLayoutStats => ({ layout: 'force', drawnBy: 'force', limits: LIMITS })),
+    drawing: vi.fn((): GraphDrawing => DRAWING),
     destroy: vi.fn(),
   } satisfies GraphView;
-  return { view, shown, forced, factory: vi.fn((_c: HTMLElement, h: GraphViewHandlers) => ((handlers = h), view)), handlers: () => handlers! };
+  return {
+    view,
+    shown,
+    forced,
+    factory: vi.fn((_c: HTMLElement, h: GraphViewHandlers, _from?: GraphDrawing) => ((handlers = h), view)),
+    handlers: () => handlers!,
+  };
 }
 
 function fakeSource() {
@@ -255,6 +272,52 @@ describe('<graph-panel> layouts (key decision 17)', () => {
     const { panel, view } = await mount();
     panel.remove();
     expect(view.view.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes the drawing again when put back in the page, going on from the one destroyed: the same graph, with follow: false (WB-DD-1)', async () => {
+    const { panel, view } = await mount();
+    const before = view.shown.at(-1)!;
+    panel.remove();
+    expect(view.view.drawing).toHaveBeenCalledTimes(1);
+    expect(view.view.destroy).toHaveBeenCalledTimes(1);
+    document.body.append(panel);
+    await panel.updateComplete;
+    expect(view.factory).toHaveBeenCalledTimes(2);
+    expect(view.factory.mock.calls[1]![2]).toBe(DRAWING);
+    // The forces before its first drawing, as for the first one; then the graph as it was asked.
+    expect(view.forced.at(-1)).toMatchObject({ final: true, shownBefore: view.shown.length - 1 });
+    expect(view.shown.at(-1)).toEqual({ ...before, options: { follow: false } });
+    // Made once: put back, the drawing is not made again at the next update.
+    panel.selectedIri = M + 'b';
+    await panel.updateComplete;
+    expect(view.factory).toHaveBeenCalledTimes(2);
+  });
+
+  it('put back while its tab is hidden, makes the drawing again when the tab is shown', async () => {
+    const { panel, view } = await mount();
+    panel.active = false;
+    await panel.updateComplete;
+    panel.remove();
+    document.body.append(panel);
+    await panel.updateComplete;
+    expect(view.factory).toHaveBeenCalledTimes(1);
+    panel.active = true;
+    await panel.updateComplete;
+    expect(view.factory).toHaveBeenCalledTimes(2);
+    expect(view.factory.mock.calls[1]![2]).toBe(DRAWING);
+    expect(view.shown.at(-1)!.options).toEqual({ follow: false });
+  });
+
+  it('never shown, makes no drawing when put back, and keeps none', async () => {
+    const { panel, view } = await mount(false);
+    panel.remove();
+    document.body.append(panel);
+    await panel.updateComplete;
+    expect(view.factory).not.toHaveBeenCalled();
+    expect(view.view.drawing).not.toHaveBeenCalled();
+    panel.active = true;
+    await panel.updateComplete;
+    expect(view.factory.mock.calls[0]![2]).toBeUndefined();
   });
 
   it('draws a depth change and an unticked type with follow: true, and a refresh after a model change with follow: false', async () => {

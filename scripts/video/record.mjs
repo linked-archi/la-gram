@@ -14,6 +14,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, stat
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { openTab } from '../../tests/browser/shell.mjs';
 import { SCENES } from './scenes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -83,10 +84,7 @@ function helpers(page) {
     page, shape, pause: pauseFn,
     click: (sel) => glideClick(page.locator(sel).first()),
     select: (local) => glideClick(page.locator(shape(local)).first()),
-    async showTab(id) {
-      const tab = page.locator(`app-shell .tab[data-tab="${id}"]`);
-      if ((await tab.getAttribute('aria-selected')) !== 'true') await glideClick(tab);
-    },
+    showTab: (id) => openTab(page, id, { click: glideClick }),
   };
 }
 
