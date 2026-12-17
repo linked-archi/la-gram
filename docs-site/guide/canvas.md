@@ -34,7 +34,7 @@ three switches, each a picture named in its tooltip. A switch that is on is show
 
 ### When it is narrow {#toolbar-narrow}
 
-The canvas toolbar keeps to one row. When its buttons do not fit — a narrow window, side panels open, two views
+The canvas toolbar keeps to one row. When its buttons do not fit — a narrow window, side panels open, several views
 side by side — it moves them into ▾ beside *Arrange view…*, under a heading each, after the dialogs, in this order:
 
 | As it narrows | Into ▾ |
@@ -56,7 +56,7 @@ puts the buttons back.
 At the bottom right of each diagram, Linked.Archi's mark with *linked.archi* beside it says that la-gram is part of
 Linked.Archi. Click it to open https://linked.archi in a new tab; from the desktop app, it opens in your browser.
 It lies over the diagram and is not part of it: *File › Export view* leaves it out of the SVG and the PNG, saved or
-copied. A catalog or a matrix has none, and with [two views at once](models-and-views.md#split-view) each diagram
+copied. A catalog or a matrix has none, and with [several views at once](models-and-views.md#split-view) each diagram
 has its own. If you build on la-gram, please keep it ([Licence](../index.md#licence)).
 
 1. Point at *linked.archi* at the diagram's bottom right: it says *la-gram is part of Linked.Archi — linked.archi
@@ -520,7 +520,7 @@ they stay in line, and turns a right angle when one moves aside.
 A line under the pointer is shown by a light band along it, and a selected line by a blue one, with its handles:
 its ends, its bendpoints and the middle of each segment. The band follows the line, diagonal or bent, and never
 boxes it in. A line marked for another reason shows the same band in that colour: another line of a relationship
-selected ([Placed twice](#placed-twice)), a [search](#search) match, or a line selected in the other pane or by a
+selected ([Placed twice](#placed-twice)), a [search](#search) match, or a line selected in another pane or by a
 collaborator.
 
 1. Drag "Gift wrapping" a little to the right: its line follows.
@@ -960,7 +960,7 @@ Right-click on the canvas for what applies to what is under the pointer.
 | a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show history* (not for a derived relationship the model does not state), *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a [line from a figure](#lines-from-figures) | *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
 | a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
-| a view reference | *Open view*, *Open beside* ([Two views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree*, *Show history* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
+| a view reference | *Open view*, *Open beside*, *Open in a new tab* ([Several views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree*, *Show history* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
 | the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Draw relationships…* ([Draw them later](#draw-relationships-later)), *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Show history*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
 | one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 

@@ -1,4 +1,4 @@
-/** The types of `shell.mjs`, for the specs: what they do to the panels round the views, in one place. */
+/** The types of `shell.mjs`, for the specs: what they do to the panels round the views, and to the panes, in one place. */
 
 import type { Locator, Page } from 'playwright';
 import type { PanelId } from '../../src/ui/workbench.js';
@@ -87,3 +87,21 @@ export declare function resizePanel(page: Page, id: PanelId, by: number): Promis
  * the dock to have followed.
  */
 export declare function resizeWindow(page: Page, width: number, height: number): Promise<void>;
+
+/** A pane's tab in the views' dock, by its pane's id (`window.__LA_GRAM_UI__.panes()`): its view's name. */
+export declare function paneTabSelector(id: string): string;
+/** A pane's ×, *Close this pane*, beside its tab; the last pane has none. */
+export declare function paneCloseSelector(id: string): string;
+/** The element a pane is drawn in: its own, slotted where the views' dock lays its panel. */
+export declare function paneSelector(id: string): string;
+/** The dividers between panes, focusable (WB-24): dockview's sashes in the views' dock, those drawn. */
+export declare function paneDividers(page: Page): Locator;
+/** The panes, in the order la-gram opened them: each one's id, its view, and whether it is the pane in use. */
+export declare function panes(page: Page): Promise<Array<{ id: string; viewIri?: string; inUse: boolean }>>;
+/** A pane's box, as it is drawn. */
+export declare function paneBox(page: Page, id: string): Promise<{ x: number; y: number; width: number; height: number }>;
+/**
+ * Move a pane by dragging its tab, as a user does (WB-20): onto another pane, `tabs` to be a tab among its tabs, or a
+ * side to lie on that side of it.
+ */
+export declare function dockPane(page: Page, id: string, onto: string, where: DockPlace, options?: WaitOptions): Promise<void>;

@@ -2195,14 +2195,18 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     (pad['open-view']!.action as () => void)();
     const menu = f.canvas.contextMenuProvider.getPopupMenuEntries(reference) as Record<string, { label: string; action: () => void }>;
     // Its menu renames its view, too (VC-2).
-    expect(Object.keys(menu)).toEqual(['open-view', 'open-view-beside', 'rename', 'delete']);
+    expect(Object.keys(menu)).toEqual(['open-view', 'open-view-beside', 'open-view-in-new-tab', 'rename', 'delete']);
     expect(menu['open-view']!.label).toBe('Open view');
     menu['open-view']!.action();
     expect(asked).toHaveLength(3);
-    // *Open beside*: in the canvas's other pane (Req 24).
+    // *Open beside*: in the pane beside the pane in use, or a pane more (Req 24, WB-21).
     expect(menu['open-view-beside']!.label).toBe('Open beside');
     menu['open-view-beside']!.action();
     expect(asked[3]).toEqual({ nodeIri: node, viewIri: payments, beside: true });
+    // *Open in a new tab*: a pane more, a tab among the pane in use's (WB-21).
+    expect(menu['open-view-in-new-tab']!.label).toBe('Open in a new tab');
+    menu['open-view-in-new-tab']!.action();
+    expect(asked[4]).toEqual({ nodeIri: node, viewIri: payments, newTab: true });
     // A note has no Open view.
     const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'n', bounds: { x: 0, y: 700, width: 185, height: 80 } });
     f.canvas.syncFromStore();

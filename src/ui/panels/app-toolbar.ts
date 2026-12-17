@@ -96,8 +96,8 @@ export type ToolbarCommand =
   /** Download the desktop app, in la-gram's menu: the latest release's, a link for each platform. */
   | 'download'
   /**
-   * The *Split* menu (Req 24): `side-by-side` or `stacked` splits the canvas, or turns the split; `close` closes the
-   * pane not in use; `sync-selection` switches *Sync selection*.
+   * The *Split* menu (Req 24, WB-21): `side-by-side` or `stacked` opens the view in use in a pane more, beside the pane
+   * in use or under it; `close` closes every pane but the one in use; `sync-selection` switches *Sync selection*.
    */
   | 'split';
 
@@ -638,9 +638,9 @@ export class AppToolbar extends LitElement {
   /** The channel la-gram is built for (`alpha`), whose documentation its menu opens; empty for a release. */
   @property({ type: String }) channel = '';
 
-  /** How the canvas is split (Req 24): side by side, one above the other, or not at all (''). */
-  @property({ type: String }) split: '' | 'side-by-side' | 'stacked' = '';
-  /** Whether the selection in the pane in use is outlined in the other. */
+  /** Whether the views are split (Req 24): more than one pane. */
+  @property({ type: Boolean }) split = false;
+  /** Whether the selection in the pane in use is outlined in the other panes. */
   @property({ type: Boolean }) syncSelection = true;
   @state() private _open: Menu | null = null;
   /** The File menu's open submenu, by id. */
@@ -1063,20 +1063,16 @@ export class AppToolbar extends LitElement {
 
   /** *Split*'s entries: in its own menu, or in a section of ⋯. */
   private _splitEntries() {
-    const orientation = (value: 'side-by-side' | 'stacked', label: string) =>
-      html`<button
-        role="menuitemradio"
-        aria-checked=${this.split === value ? 'true' : 'false'}
-        data-command="split"
-        data-value=${value}
-        @click=${() => this._cmd('split', value)}
-      >
-        <span class="check">${this.split === value ? '✓' : ''}</span><span class="label">${label}</span>
+    // Each opens a pane more, from the pane in use (WB-21): actions, not a choice of one way to split, so no mark.
+    const open = (value: 'side-by-side' | 'stacked', label: string, title: string) =>
+      html`<button role="menuitem" data-command="split" data-value=${value} title=${title} @click=${() => this._cmd('split', value)}>
+        <span class="check"></span><span class="label">${label}</span>
       </button>`;
     return html`
-      ${orientation('side-by-side', 'Side by side')} ${orientation('stacked', 'One above the other')}
+      ${open('side-by-side', 'Side by side', 'Open the view in use again, in a pane beside it')}
+      ${open('stacked', 'One above the other', 'Open the view in use again, in a pane under it')}
       <button role="menuitem" data-command="split" data-value="close" ?disabled=${!this.split} @click=${() => this._cmd('split', 'close')}>
-        <span class="check"></span><span class="label">Close split</span>
+        <span class="check"></span><span class="label">Close the other panes</span>
       </button>
       <hr />
       <button
@@ -1084,7 +1080,7 @@ export class AppToolbar extends LitElement {
         aria-checked=${this.syncSelection ? 'true' : 'false'}
         data-command="split"
         data-value="sync-selection"
-        title="Outline what is selected in the pane in use in the other pane too"
+        title="Outline what is selected in the pane in use in the other panes too"
         @click=${() => this._cmd('split', 'sync-selection')}
       >
         <span class="check">${this.syncSelection ? '✓' : ''}</span><span class="label">Sync selection</span>
@@ -1346,7 +1342,7 @@ export class AppToolbar extends LitElement {
             <div class="menu-wrap">
               <button
                 class="icon split-button"
-                title="Split: two views at once"
+                title="Split: several views at once"
                 aria-label="Split"
                 aria-pressed=${this.split ? 'true' : 'false'}
                 data-menu="split"

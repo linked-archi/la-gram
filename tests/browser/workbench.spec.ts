@@ -31,8 +31,15 @@ import {
   maximize,
   moveFloating,
   openTab,
+  dockPane,
   panelBox,
   panelTabSelector,
+  paneBox,
+  paneCloseSelector,
+  paneDividers,
+  panes,
+  paneSelector,
+  paneTabSelector,
   resizePanel,
   resizeWindow,
   restoreGroup,
@@ -5820,8 +5827,8 @@ describe('the messages in the corner (Req 11.15)', () => {
   }, 120_000);
 });
 
-describe('the split view', () => {
-  it('shows two views side by side: keys in the pane in use only, the selection outlined in the other, the divider dragged (Req 24)', async () => {
+describe('the views at once', () => {
+  it('opens panes beside and under the pane in use: keys in the pane in use only, the selection outlined in the others, a pane moved by its tab, the dividers by the pointer and the keys (Req 24, WB-20..WB-24)', async () => {
     const { session, page } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
     const iris = await page.evaluate(() => {
@@ -5838,55 +5845,195 @@ describe('the split view', () => {
       app.components.eventBus.emit('model-changed', { origin: 'test' });
       return { main, detail, webShop: made[0], payments: made[1] };
     });
-    const first = page.locator('.la-pane').nth(0);
-    const second = page.locator('.la-pane').nth(1);
-    const shape = (pane: typeof first, iri: string) => pane.locator(`.djs-shape[data-element-id]`).filter({ has: page.locator(`text=${iri === iris.webShop ? 'Web Shop' : 'Payments'}`) });
+    const pane = (id: string) => page.locator(paneSelector(id));
+    const shape = (id: string, iri: string) =>
+      pane(id).locator(`.djs-shape[data-element-id]`).filter({ has: page.locator(`text=${iri === iris.webShop ? 'Web Shop' : 'Payments'}`) });
+    const inUse = async () => (await panes(page)).find((p) => p.inUse)!.id;
+    /** *Split › Side by side* or *One above the other*: the new pane's id. */
+    const split = async (how: 'side-by-side' | 'stacked') => {
+      const count = (await panes(page)).length;
+      await page.locator('app-toolbar button[data-menu="split"]').click();
+      await page.locator(`app-toolbar .dropdown.split [data-value="${how}"]`).click();
+      await until(async () => (await panes(page)).length === count + 1, `a pane more, ${how}`);
+      return (await panes(page))[count]!.id;
+    };
 
-    await page.locator('app-toolbar button[data-menu="split"]').click();
-    await page.locator('app-toolbar .dropdown.split [data-value="side-by-side"]').click();
-    await until(async () => (await page.locator('.la-pane').count()) === 2, 'two panes');
-    const [a, b] = [await first.boundingBox(), await second.boundingBox()];
-    expect(a!.x + a!.width).toBeLessThan(b!.x);
-    expect(Math.abs(a!.y - b!.y)).toBeLessThan(2);
-    expect(Math.abs(a!.width - b!.width)).toBeLessThan(10);
-    await until(async () => (await second.locator(SHAPE).count()) === 2 && (await first.locator(SHAPE).count()) === 2, 'both panes drawn');
-    expect(await second.getAttribute('class')).toContain('la-pane-in-use');
+    const first = (await panes(page))[0]!.id;
+    const second = await split('side-by-side');
+    await until(async () => {
+      const [a, b] = [await paneBox(page, first), await paneBox(page, second)];
+      return a.x + a.width <= b.x + 1 && Math.abs(a.y - b.y) < 2 && Math.abs(a.width - b.width) < 10;
+    }, 'the panes side by side, half the room each');
+    const [a, b] = [await paneBox(page, first), await paneBox(page, second)];
+    await until(async () => (await pane(second).locator(SHAPE).count()) === 2 && (await pane(first).locator(SHAPE).count()) === 2, 'both panes drawn');
+    expect(await pane(second).getAttribute('class')).toContain('la-pane-in-use');
 
     // Detail in the second pane, Web Shop selected there; then Web Shop selected in the first, which is put in use.
     await page.locator('app-toolbar select[aria-label="Open view"]').selectOption(iris.detail);
-    await until(async () => (await page.locator('.la-pane-title').nth(1).textContent()) === 'Detail', 'Detail in the second pane');
+    await until(async () => (await page.locator(paneTabSelector(second)).textContent())?.trim() === 'Detail', 'Detail on the second pane’s tab');
     await shape(second, iris.webShop).click();
     await shape(first, iris.webShop).click();
-    expect(await first.getAttribute('class')).toContain('la-pane-in-use');
+    expect(await pane(first).getAttribute('class')).toContain('la-pane-in-use');
     expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.session.activeViewIri)).toBe(iris.main);
     // Sync selection: outlined in the other pane, which keeps its own selection.
-    await until(async () => (await second.locator('.djs-element.la-selected-elsewhere').count()) === 1, 'the selection outlined in the other pane');
+    await until(async () => (await pane(second).locator('.djs-element.la-selected-elsewhere').count()) === 1, 'the selection outlined in the other pane');
     // One context pad on the page: the pane in use's.
     expect(await page.locator('.djs-context-pad.open').count()).toBe(1);
-    expect(await first.locator('.djs-context-pad.open').count()).toBe(1);
+    expect(await pane(first).locator('.djs-context-pad.open').count()).toBe(1);
     await session.screenshot('split-view');
 
     // Delete takes it out of the view in use only: Main loses it, Detail keeps both.
     await page.keyboard.press('Delete');
-    await until(async () => (await first.locator(SHAPE).count()) === 1, 'Web Shop out of Main');
+    await until(async () => (await pane(first).locator(SHAPE).count()) === 1, 'Web Shop out of Main');
     const nodes = await page.evaluate((v) => (window as any).__LA_GRAM_APP__.components.viewManager.getNodes(v.detail).length, iris);
     expect(nodes).toBe(2);
-    expect(await second.locator(SHAPE).count()).toBe(2);
+    expect(await pane(second).locator(SHAPE).count()).toBe(2);
 
     // The divider dragged 200 px to the left.
-    const divider = await page.locator('.la-pane-divider').boundingBox();
-    await page.mouse.move(divider!.x + divider!.width / 2, divider!.y + 100);
+    const divider = paneDividers(page);
+    expect(await divider.count()).toBe(1);
+    const d = (await divider.boundingBox())!;
+    await page.mouse.move(d.x + d.width / 2, d.y + 100);
     await page.mouse.down();
-    await page.mouse.move(divider!.x + divider!.width / 2 - 200, divider!.y + 100, { steps: 5 });
+    await page.mouse.move(d.x + d.width / 2 - 200, d.y + 100, { steps: 5 });
     await page.mouse.up();
-    const narrower = await first.boundingBox();
-    expect(Math.abs(a!.width - 200 - narrower!.width)).toBeLessThan(6);
+    await until(async () => Math.abs(a.width - 200 - (await paneBox(page, first)).width) < 6, 'the first pane 200 px narrower');
+    // Focused, → moves it by 5 % of its row (WB-24); a double-click shares the row's room equally.
+    const row = b.x + b.width - a.x;
+    const narrower = (await paneBox(page, first)).width;
+    await divider.focus();
+    await page.keyboard.press('ArrowRight');
+    await until(async () => Math.abs((await paneBox(page, first)).width - (narrower + 0.05 * row)) < 3, 'the divider 5 % of the row to the right');
+    await divider.dblclick();
+    await until(async () => Math.abs((await paneBox(page, first)).width - (await paneBox(page, second)).width) < 3, 'the row’s room shared equally');
 
-    // Closed by its ×: one pane, Main, as before.
-    await second.locator('.la-pane-close').click();
-    await until(async () => (await page.locator('.la-pane').count()) === 1, 'one pane');
-    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.session.activeViewIri)).toBe(iris.main);
-    findings.push('split view: two panes side by side, Delete in the pane in use only, the selection outlined in the other, the divider dragged, closed: ok');
+    // The right-click menu near the pane's right edge opens at the pointer and lies over the pane beside it, which it
+    // takes the pointer from: not cut at the pane's edge, nor placed from its corner (Req 24.3).
+    const left = await paneBox(page, first);
+    const pressed = { x: left.x + left.width - 40, y: left.y + left.height - 100 };
+    await page.mouse.click(pressed.x, pressed.y, { button: 'right' });
+    const paneMenu = page.locator('.djs-popup.la-context-menu');
+    await paneMenu.waitFor({ state: 'visible' });
+    const menuBox = (await paneMenu.boundingBox())!;
+    expect(Math.abs(menuBox.x - pressed.x)).toBeLessThan(2);
+    expect(menuBox.x + menuBox.width).toBeGreaterThan(left.x + left.width + 40);
+    const overBeside = await page.evaluate(
+      ([x, y]) => Boolean(document.elementFromPoint(x!, y!)?.closest('.djs-popup')),
+      [menuBox.x + menuBox.width - 10, menuBox.y + menuBox.height / 2],
+    );
+    expect(overBeside).toBe(true);
+    await page.keyboard.press('Escape');
+    await paneMenu.waitFor({ state: 'hidden' });
+
+    // Panes and panels stay apart (WB-20): a pane's tab dropped on a panel, and a panel's tab dropped on a pane, move
+    // nothing.
+    const near = (p: { x: number; y: number; width: number; height: number }, q: typeof p) =>
+      Math.abs(p.x - q.x) < 2 && Math.abs(p.y - q.y) < 2 && Math.abs(p.width - q.width) < 2 && Math.abs(p.height - q.height) < 2;
+    const [paneBefore, paletteBefore] = [await paneBox(page, second), await panelBox(page, 'palette')];
+    await page.locator(paneTabSelector(second)).dragTo(page.locator('palette-panel'));
+    await page.locator(panelTabSelector('palette')).dragTo(page.locator(paneSelector(first)));
+    // Nothing to wait for: a moment for a move there should not be.
+    await page.waitForTimeout(300);
+    expect((await panes(page)).map((p) => p.id)).toEqual([first, second]);
+    expect(near(await paneBox(page, second), paneBefore)).toBe(true);
+    expect(near(await panelBox(page, 'palette'), paletteBefore)).toBe(true);
+    expect(await page.locator('la-views button[data-panel="palette"]').count()).toBe(0);
+
+    // One above the other: a pane under the pane in use, the second, taking half its room.
+    await shape(second, iris.payments).click();
+    expect(await inUse()).toBe(second);
+    const third = await split('stacked');
+    await until(async () => {
+      const [s, t] = [await paneBox(page, second), await paneBox(page, third)];
+      return t.y >= s.y + s.height - 2 && Math.abs(t.x - s.x) < 2 && Math.abs(t.height - s.height) < 10;
+    }, 'the third pane under the second, half its room');
+    await until(async () => (await pane(third).locator(SHAPE).count()) === 2, 'the third pane drawn');
+
+    // Moved by its tab, as a panel is docked: under the first, and in use (WB-20).
+    await dockPane(page, third, first, 'bottom');
+    expect(await inUse()).toBe(third);
+    // Main in it: Payments alone, where Detail has it too.
+    await page.locator('app-toolbar select[aria-label="Open view"]').selectOption(iris.main);
+    await until(async () => (await pane(third).locator(SHAPE).count()) === 1, 'Main in the third pane');
+
+    // Among another's tabs, and open there: in use. The pane now under it is clipped away, its drawing still lying
+    // over the open one's: nothing of it is drawn or under the pointer — where it shows Payments, a click reaches the
+    // open pane (WB-DD-14).
+    await dockPane(page, second, third, 'tabs');
+    await until(async () => (await inUse()) === second, 'the pane dropped in use');
+    // Dockview lays a moved pane over its new place in the next frame: under the first, which has the row.
+    await until(async () => {
+      const [upper, moved] = [await paneBox(page, first), await paneBox(page, second)];
+      return moved.y >= upper.y + upper.height - 2 && Math.abs(moved.width - upper.width) < 3;
+    }, 'the second pane laid over its new place');
+    const hidden = await page.evaluate((id) => {
+      const shape = [...document.querySelectorAll(`la-views > .la-pane[slot="${id}"] .djs-shape`)].find((s) => s.textContent?.includes('Payments'))!;
+      const box = shape.getBoundingClientRect();
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }, third);
+    const under = await page.evaluate(([x, y]) => {
+      for (let n: Element | null = document.elementFromPoint(x!, y!); n; n = n.parentElement) if (n.classList.contains('la-pane')) return n.getAttribute('slot');
+      return null;
+    }, [hidden.x, hidden.y]);
+    expect(under).toBe(second);
+    const clipped = await page.evaluate((id) => getComputedStyle(document.querySelector('la-views')!.shadowRoot!.querySelector(`slot[name="${id}"]`)!.parentElement!).clipPath, third);
+    expect(clipped).toBe('inset(50%)');
+    await session.screenshot('split-view-tabs');
+    // The other's tab pressed: open and in use.
+    await page.locator(paneTabSelector(third)).click();
+    await until(async () => (await inUse()) === third, 'the third pane in use by its tab');
+
+    // The pane in use closed by its tab's ×: the one used before it is put in use, its tab open.
+    await page.locator(paneCloseSelector(third)).click();
+    await until(async () => (await panes(page)).length === 2, 'two panes');
+    expect(await inUse()).toBe(second);
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.session.activeViewIri)).toBe(iris.detail);
+    // The other closed: one pane, no tab row.
+    await page.locator(paneCloseSelector(first)).click();
+    await until(async () => (await panes(page)).length === 1, 'one pane');
+    expect(await page.locator(paneTabSelector(second)).isVisible()).toBe(false);
+    findings.push(
+      'views at once: panes beside and under the pane in use, keys in the pane in use only, the selection outlined in the others, a pane moved by its tab and among another’s tabs, the dividers dragged and keyed, closed: ok',
+    );
+  }, 120_000);
+
+  it('puts a model’s panes back when it is opened again, after a reload (WB-23)', async () => {
+    const { page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const iris = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const main = app.session.activeViewIri;
+      app.session.renameView(main, 'Main');
+      const detail = app.session.createView('Diagram', { label: 'Detail', open: false });
+      return { model: app.session.modelIri as string, main: main as string, detail: detail as string };
+    });
+    await page.evaluate((v) => (window as any).__LA_GRAM_UI__.split('stacked', v.detail), iris);
+    await until(async () => (await panes(page)).length === 2, 'two panes');
+    const [upper, lower] = (await panes(page)).map((p) => p.id);
+    // The upper in use, its view and the lower's kept, and where they lie.
+    await page.locator(paneSelector(upper!)).click({ position: { x: 40, y: 40 } });
+    const saved = await page.evaluate(() => (window as any).__LA_GRAM_APP__.saveModel());
+    const leave = (dialog: Dialog) => void dialog.accept();
+    page.on('dialog', leave);
+    await page.reload();
+    await waitForAppReady(page);
+    page.off('dialog', leave);
+    expect((await panes(page)).length).toBe(1);
+
+    await page.evaluate(async (file) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      await app.openModel(file.text, file.fileName);
+    }, saved);
+    await until(async () => (await panes(page)).length === 2, 'the two panes back');
+    await until(async () => (await panes(page)).every((p) => p.viewIri), 'each on its view');
+    expect(await panes(page)).toEqual([
+      { id: upper, viewIri: iris.main, inUse: true },
+      { id: lower, viewIri: iris.detail, inUse: false },
+    ]);
+    const [u, l] = [await paneBox(page, upper!), await paneBox(page, lower!)];
+    expect(l.y).toBeGreaterThanOrEqual(u.y + u.height - 2);
+    expect((await page.locator(paneTabSelector(lower!)).textContent())?.trim()).toBe('Detail');
+    findings.push('views at once: a model’s panes put back when it is opened again after a reload, each on its view: ok');
   }, 120_000);
 });
 
@@ -6810,7 +6957,7 @@ describe('the Linked.Archi mark (Req 15.16)', () => {
     // Each pane its own, side by side.
     await page.locator('app-toolbar button[data-menu="split"]').click();
     await page.locator('app-toolbar .dropdown.split [data-value="side-by-side"]').click();
-    await until(async () => (await page.locator('.la-pane').count()) === 2, 'two panes');
+    await until(async () => (await panes(page)).length === 2, 'two panes');
     await until(async () => (await marks.count()) === 2, 'a mark in each pane');
     findings.push('Linked.Archi mark: at the bottom right of each diagram, a link to linked.archi, in no export: ok');
   }, 120_000);

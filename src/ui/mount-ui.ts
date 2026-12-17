@@ -144,7 +144,7 @@ import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutB
 import { isElectronEnvironment } from '../platform/platform-factory.js';
 import type { ModelEventHandler } from './event-bus.js';
 import { BusyIndicator } from './busy.js';
-import { SplitLayout, rememberSyncSelection, rememberedOrientation, syncSelectionOn, type SplitOrientation } from './split-view.js';
+import { LaViews, SESSION_VIEWS_KEY, type PaneSide } from './dock/views.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
 import { PersonalSettings } from '../settings.js';
 import type { CatalogueEntry } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
@@ -291,6 +291,9 @@ function emptyPalette(): PaletteDefinition {
 export type CanvasViewKind = 'diagram' | 'catalog' | 'matrix';
 
 /** Handles to everything mounted into the shell. */
+/** Where *Split* opens a pane (Req 24.1): beside the pane in use, or under it. */
+export type SplitOrientation = 'side-by-side' | 'stacked';
+
 export interface MountedUi {
   shell: AppShell;
   /** The panels, by id: shown, hidden, folded and maximized through it (WB-DD-3). The shell, as la-gram asks it. */
@@ -333,20 +336,25 @@ export interface MountedUi {
   /** The pane in use's canvas. */
   diagramCanvas: DiagramCanvas;
   /**
-   * Split the canvas (Req 24): a second pane showing `viewIri` — the view in use unless said — put in use; split
-   * already, the panes turned.
+   * Split the views (Req 24, WB-21): a pane more, showing `viewIri` — the view in use unless said — beside the pane in
+   * use (`side-by-side`) or under it (`stacked`), and put in use.
    */
   split(orientation: SplitOrientation, viewIri?: string): Promise<void>;
-  /** *Open beside*: the view in the pane not in use, put in use — split first if need be. */
+  /**
+   * *Open beside* (WB-21): the view in the pane shown beside the pane in use and used before it — or, with none, in a
+   * pane more beside it — put in use.
+   */
   openBeside(viewIri: string): Promise<void>;
-  /** Close the pane not in use. */
-  closeSplit(): void;
-  /** Put a pane in use, by its place: 0 the first (left or above), 1 the second. */
+  /** *Open in a new tab* (WB-21): the view in a pane more, a tab in the pane in use's group, put in use. */
+  openInNewTab(viewIri: string): Promise<void>;
+  /** *Close the other panes* (WB-21): every pane but the one in use. */
+  closeOtherPanes(): void;
+  /** Put a pane in use, by its place among the panes, in the order they were opened. */
   usePane(index: number): void;
-  /** The panes, first to last: what each shows, and which is in use. */
-  panes(): Array<{ element: HTMLElement; canvas: DiagramCanvas; kind: CanvasViewKind; viewIri?: string; inUse: boolean }>;
-  /** How the canvas is split; nothing with one pane. */
-  splitOrientation(): SplitOrientation | undefined;
+  /** The panes, in the order they were opened: each one's id in the views' dock, what it shows, and which is in use. */
+  panes(): Array<{ id: string; element: HTMLElement; canvas: DiagramCanvas; kind: CanvasViewKind; viewIri?: string; inUse: boolean }>;
+  /** The views' dock (WB-DD-14). */
+  views: LaViews;
   /** Put a marker on these concepts in every pane, and in a pane opened later: what collaborators hold. */
   setCanvasMarkers(marker: string, iris: ReadonlySet<string>): void;
   /** Lock these concepts in every pane, and in a pane opened later: what collaborators hold. */
@@ -661,14 +669,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     ];
   };
 
-  // ── Centre: the panes — one, or two side by side or one above the other (Req 24) ──
+  // ── Centre: the views — any number of panes, in a dock of their own (Req 24, WB-DD-14) ──
   const canvasArea = document.createElement('div');
   canvasArea.slot = 'canvas';
   canvasArea.className = 'la-canvas-area';
 
   // The global tools (connect / lasso / hand) live in this strip rather than
   // in diagram-js's own in-canvas palette, which would duplicate the sidebar.
-  // One strip over both panes: it acts on the pane in use.
+  // One strip over every pane: it acts on the pane in use (WB-25).
   const canvasToolbar = document.createElement('canvas-toolbar');
 
   // The palette drives the closure-aware domain/range matching on the context
@@ -704,13 +712,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
 
   /**
-   * A pane of the canvas (Req 24): the view it shows — a diagram on its own canvas, a catalogue, a matrix — with its
-   * header, shown while split, and its own history of views. The second is made when split and destroyed when closed
-   * (split view's SV-DD-4).
+   * A pane of the views (Req 24): the view it shows — a diagram on its own canvas, a catalogue, a matrix — and its own
+   * history of views; its tab in the views' dock names it (WB-20). Made when opened and destroyed when closed (split
+   * view's SV-DD-4).
    */
   interface Pane {
+    /** Its panel's id in the views' dock, and its slot's name (WB-DD-14). */
+    id: string;
     element: HTMLElement;
-    title: HTMLElement;
     /** The diagram's host, handed to diagram-js. */
     host: HTMLElement;
     canvas: DiagramCanvas;
@@ -724,20 +733,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     dispose(): void;
   }
 
-  const makePane = (): Pane => {
+  /** A pane's id, its panel's in the views' dock: new for each pane made, and a kept pane's own when restored (WB-23). */
+  const newPaneId = (): string => `pane-${globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10)}`;
+
+  const makePane = (id = newPaneId()): Pane => {
     const element = document.createElement('div');
     element.className = 'la-pane';
-    const header = document.createElement('div');
-    header.className = 'la-pane-header';
-    const title = document.createElement('span');
-    title.className = 'la-pane-title';
-    const close = document.createElement('button');
-    close.className = 'la-pane-close';
-    close.type = 'button';
-    close.textContent = '×';
-    close.title = 'Close this pane';
-    close.setAttribute('aria-label', 'Close this pane');
-    header.append(title, close);
 
     const host = document.createElement('div');
     host.className = 'la-diagram-host';
@@ -760,7 +761,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     matrix.hidden = true;
     matrix.addEventListener('view-members-change', onViewMembersChange);
 
-    element.append(header, host, catalog, matrix);
+    element.append(host, catalog, matrix);
     // Linked.Archi's mark at the diagram's bottom right, over it, not in it (Req 15.16): hidden with the host while the
     // pane shows a catalog or a matrix, and never in an export, drawn from the diagram's SVG.
     host.append(document.createElement('linked-archi-mark'));
@@ -827,8 +828,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     resize?.observe(host);
 
     const pane: Pane = {
+      id,
       element,
-      title,
       host,
       canvas,
       catalog,
@@ -850,15 +851,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const onPress = (): void => usePane(pane);
     element.addEventListener('pointerdown', onPress, true);
     element.addEventListener('focusin', onPress);
-    // Closing it does not first put it in use.
-    close.addEventListener('pointerdown', (e) => e.stopPropagation(), true);
-    close.addEventListener('click', () => closePane(pane));
     return pane;
   };
 
   const firstPane = makePane();
-  /** The panes, first (left or above) to last; one unless split. */
+  /** The panes, in the order they were opened; one unless split. */
   const panes: Pane[] = [firstPane];
+  /** The panes put in use, the last first: the pane in use closed, the one used before it is put in use (WB-21). */
+  let used: Pane[] = [firstPane];
   /** The pane in use (SV-3): what everything that acts on the open view acts on. */
   let pane = firstPane;
   // The pane in use's parts, under the names the rest of this file has always used.
@@ -867,9 +867,24 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let matrixView = firstPane.matrix;
   let diagramCanvas = firstPane.canvas;
   let viewHistory = firstPane.history;
-  const layout = new SplitLayout(firstPane.element);
-  canvasArea.append(canvasToolbar, layout.element);
-  /** Each pane's canvas: what is said to every canvas — the palette, the switches, markers — is said to both. */
+  // The views' dock (WB-DD-14), under the canvas toolbar, which stays one over every pane (WB-25).
+  const views = new LaViews();
+  if (options.editingSession) views.recordKey = SESSION_VIEWS_KEY;
+  canvasArea.append(canvasToolbar, views);
+  views.addPane(firstPane.id, firstPane.element, { title: '' });
+  const paneById = (id: string): Pane | undefined => panes.find((p) => p.id === id);
+  // A pane's tab pressed, or a pane dropped: in use (SV-3). Its ×: closed (WB-20).
+  const onPaneUse = (e: Event): void => {
+    const p = paneById((e as CustomEvent<{ id: string }>).detail.id);
+    if (p) usePane(p);
+  };
+  const onPaneClose = (e: Event): void => {
+    const p = paneById((e as CustomEvent<{ id: string }>).detail.id);
+    if (p) closePane(p);
+  };
+  views.addEventListener('pane-use', onPaneUse);
+  views.addEventListener('pane-close', onPaneClose);
+  /** Each pane's canvas: what is said to every canvas — the palette, the switches, markers — is said to each. */
   const eachCanvas = (act: (canvas: DiagramCanvas) => void): void => {
     for (const p of panes) act(p.canvas);
   };
@@ -1777,8 +1792,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onOpenReferencedView: ModelEventHandler = (event) => {
     const viewIri = event.detail?.viewIri as string | undefined;
-    // *Open beside* (SV-5): in the other pane.
-    if (event.detail?.beside === true && viewIri && viewManager.getView?.(viewIri)) void openBeside(viewIri);
+    const known = Boolean(viewIri && viewManager.getView?.(viewIri));
+    // *Open beside* (SV-5) and *Open in a new tab* (WB-21).
+    if (known && event.detail?.beside === true) void openBeside(viewIri!);
+    else if (known && event.detail?.newTab === true) void openInNewTab(viewIri!);
     else openReferencedView(viewIri);
   };
   /** Zoomed into from an element or a relationship it refines (VC-6): the view opens, and Back comes back. */
@@ -1920,6 +1937,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       case 'open-view-beside':
         await openBeside(iri);
+        return;
+      case 'open-view-in-new-tab':
+        await openInNewTab(iri);
         return;
       case 'reference-in-view':
         // A reference to it at the centre of the open diagram, selected (VR-2); offered only when one can be made.
@@ -2945,31 +2965,33 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     showPanes();
   };
 
-  // ── Two views at once: the panes (Req 24) ────
-  /** The marker on what the pane in use has selected, in the other pane (SV-8). */
+  // ── The views at once: the panes (Req 24, WB-20..WB-23) ────
+  /** The marker on what the pane in use has selected, in the other panes (SV-8). */
   const SELECTED_ELSEWHERE_MARKER = 'la-selected-elsewhere';
-  let syncSelection = syncSelectionOn();
+  let syncSelection = views.syncSelection;
   /** Being put in use: the session's open view is the pane's, its drawing kept (split view's SV-DD-1). */
   let switchingPane = false;
   /** What other collaborators hold: marked and locked in every pane, and in a pane opened later. */
   let heldByOthers: { marker?: string; iris: ReadonlySet<string> } = { iris: new Set() };
   let lockedByOthers: ReadonlySet<string> = new Set();
 
-  /** The panes' headers, which pane is in use, and the toolbar's *Split* — as the panes are now. */
+  /** The panes' tabs, each its view's name, which pane is in use, and the toolbar's *Split* — as the panes are now. */
   const showPanes = (): void => {
     const split = panes.length > 1;
     for (const p of panes) {
       const info = p.viewIri ? viewManager.getView?.(p.viewIri) : undefined;
-      p.title.textContent = info ? `${info.label || 'Untitled view'}${info.type !== 'Diagram' ? ` (${info.type.toLowerCase()})` : ''}` : '';
+      // A catalog's and a matrix's with its kind (WB-20); the view kept with the pane (WB-23).
+      const title = info ? `${info.label || 'Untitled view'}${info.type !== 'Diagram' ? ` (${info.type.toLowerCase()})` : ''}` : '';
+      views.setPane(p.id, { title, view: p.viewIri });
       p.element.classList.toggle('la-pane-in-use', split && p === pane);
     }
-    appToolbar.split = layout.split ?? '';
+    appToolbar.split = split;
     appToolbar.syncSelection = syncSelection;
   };
 
   /**
-   * Outline in the other pane what is selected in the pane in use (SV-8): on its canvas by a marker, in a catalog
-   * by its row. Nothing with *Sync selection* off, or one pane.
+   * Outline in every other pane what is selected in the pane in use (SV-8, WB-22): on its canvas by a marker, in a
+   * catalog by its row. Nothing with *Sync selection* off, or one pane.
    */
   const syncSelectionMarks = (): void => {
     const on = syncSelection && panes.length > 1;
@@ -2988,7 +3010,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * on the open view follows.
    */
   const usePane = (next: Pane): void => {
-    if (next === pane || !panes.includes(next)) return;
+    if (!panes.includes(next)) return;
+    // Its tab in the accent colour, open in its group (WB-22).
+    views.usePane(next.id);
+    used = [next, ...used.filter((p) => p !== next)];
+    if (next === pane) return;
     const searching = !canvasFind.hidden;
     if (searching) diagramCanvas.endSearch();
     diagramCanvas.setInUse(false);
@@ -3056,18 +3082,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (kind === 'matrix') p.matrix.refresh();
   };
 
-  /**
-   * Split the canvas (SV-1): a second pane, after the first, showing `viewIri` — the view in use unless said — and
-   * put in use. Split already, the panes are turned.
-   */
-  const split = async (orientation: SplitOrientation, viewIri = session.activeViewIri): Promise<void> => {
-    if (panes.length > 1) {
-      layout.setOrientation(orientation);
-      showPanes();
-      return;
-    }
-    if (!viewIri || !viewManager.getView?.(viewIri)) return;
-    const next = makePane();
+  /** A pane more, for the views' dock: not in use until put in use, its keys unbound, marked as the others are. */
+  const addPane = (id?: string): Pane => {
+    const next = makePane(id);
     // Not in use until it shows its view: its keys unbound, the events about the open view not its own.
     next.canvas.setInUse(false);
     next.canvas.setRelationshipNamesShown(canvasToolbar.relationshipNames);
@@ -3075,7 +3092,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     next.canvas.setLockedIris(lockedByOthers);
     if (heldByOthers.marker) next.canvas.setMarkers(heldByOthers.marker, heldByOthers.iris);
     panes.push(next);
-    layout.open(next.element, orientation);
+    return next;
+  };
+
+  /**
+   * A pane more (WB-20, WB-21) on `viewIri`, opened from the pane in use — beside it, under it, or as a tab in its
+   * group — and put in use.
+   */
+  const openPane = async (viewIri: string, side: PaneSide): Promise<void> => {
+    if (!viewManager.getView?.(viewIri)) return;
+    const from = pane;
+    const next = addPane();
+    views.addPane(next.id, next.element, { title: '', from: from.id, side });
     markViolations();
     usePane(next);
     await openView(viewIri);
@@ -3083,32 +3111,91 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     syncSelectionMarks();
   };
 
-  /** Close a pane (SV-4): the other stays, in use, as the one pane. */
+  /** *Split* (SV-1, WB-21): the view in use — or `viewIri` — in a pane more, beside the pane in use or under it. */
+  const split = async (orientation: SplitOrientation, viewIri = session.activeViewIri): Promise<void> => {
+    if (viewIri) await openPane(viewIri, orientation === 'stacked' ? 'below' : 'beside');
+  };
+
+  /** Close a pane (SV-4): closing the pane in use puts the one used before it in use. The last pane stays. */
   const closePane = (closing: Pane): void => {
     if (panes.length < 2 || !panes.includes(closing)) return;
-    const other = panes.find((p) => p !== closing)!;
-    if (closing === pane) usePane(other);
+    if (closing === pane) usePane(used.find((p) => p !== closing && panes.includes(p)) ?? panes.find((p) => p !== closing)!);
     panes.splice(panes.indexOf(closing), 1);
-    layout.close(closing.element);
+    used = used.filter((p) => p !== closing);
+    views.removePane(closing.id);
     closing.dispose();
     showPanes();
     syncSelectionMarks();
   };
 
-  /** *Open beside* (SV-5): the view in the pane not in use, put in use — split first, as last split. */
+  /**
+   * *Open beside* (SV-5, WB-21): the view in the pane beside the pane in use — the one used before it, shown in another
+   * group — put in use; with none, in a pane more beside the pane in use.
+   */
   const openBeside = async (viewIri: string): Promise<void> => {
     if (!viewManager.getView?.(viewIri)) return;
-    if (panes.length < 2) {
-      await split(rememberedOrientation(), viewIri);
+    const beside = used.find((p) => p !== pane && panes.includes(p) && views.isOpen(p.id) && !views.sameGroup(p.id, pane.id));
+    if (!beside) {
+      await openPane(viewIri, 'beside');
       return;
     }
-    usePane(panes.find((p) => p !== pane)!);
+    usePane(beside);
     await openView(viewIri);
   };
 
-  /** Another model opened (SV-9): the split closes, the pane in use staying. */
-  const closeSplit = (): void => {
+  /** *Open in a new tab* (WB-21): the view in a pane more, a tab in the pane in use's group, put in use. */
+  const openInNewTab = (viewIri: string): Promise<void> => openPane(viewIri, 'tab');
+
+  /** *Close the other panes* (WB-21), and another model opened (SV-9): the pane in use stays, alone. */
+  const closeOtherPanes = (): void => {
     for (const p of [...panes]) if (p !== pane) closePane(p);
+  };
+
+  /**
+   * The panes a model had when last split in this browser, put back when it opens again (WB-23): each on its view, as
+   * any view is opened — a large one under the loader — the one in use last. A view gone since closes its pane; with
+   * fewer than two left, the one pane stays.
+   */
+  const restorePanes = async (model: string): Promise<void> => {
+    const kept = views.kept(model);
+    if (!kept || panes.length > 1) return;
+    const live = kept.panes.filter((p) => Boolean(viewManager.getView?.(p.view)));
+    if (live.length < 2) return;
+    const before = pane;
+    if (!views.restore(kept)) return;
+    for (const gone of kept.panes) if (!live.includes(gone)) views.removePane(gone.id);
+    const made = live.map(({ id }) => {
+      const p = addPane(id);
+      views.slotPane(id, p.element);
+      return p;
+    });
+    markViolations();
+    // The pane there was is out of the dock: a kept one is put in use, and it goes.
+    usePane(made[0]!);
+    panes.splice(panes.indexOf(before), 1);
+    used = used.filter((p) => p !== before);
+    before.dispose();
+    const inUse = made.find((p) => p.id === kept.inUse) ?? made[0]!;
+    for (const p of [...made.filter((m) => m !== inUse), inUse]) {
+      // Closed meanwhile, or another model opened while a view was opening.
+      if (!panes.includes(p) || session.modelIri !== model) return;
+      usePane(p);
+      await openView(live.find((l) => l.id === p.id)!.view);
+    }
+    showPanes();
+    syncSelectionMarks();
+  };
+
+  /**
+   * The panes of the model opened (WB-23): put back if it was split here, then kept under it as they change — at once
+   * if split. One pane writes nothing: a model opened, its views not all there yet, keeps the panes it had.
+   */
+  const settlePanes = async (restore: boolean): Promise<void> => {
+    const model = session.modelIri;
+    if (restore && model) await restorePanes(model);
+    if (session.modelIri !== model) return;
+    views.model = model;
+    if (panes.length > 1) views.keep();
   };
 
   // ── Property suggestions ─────────────────────────────────────────────
@@ -4831,10 +4918,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         // *Split* (SV-1, SV-8).
         case 'split':
           if (value === 'side-by-side' || value === 'stacked') await split(value);
-          else if (value === 'close') closeSplit();
+          else if (value === 'close') closeOtherPanes();
           else if (value === 'sync-selection') {
             syncSelection = !syncSelection;
-            rememberSyncSelection(syncSelection);
+            views.syncSelection = syncSelection;
             showPanes();
             syncSelectionMarks();
           }
@@ -5153,14 +5240,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   globalThis.addEventListener?.('keydown', onFindKey);
 
-  /** The model's namespace when it last loaded: where the other pane's view was, if the model has moved since. */
+  /** The model's namespace when it last loaded: where the other panes' views were, if the model has moved since. */
   let namespaceShown = session.namespace()?.namespace;
   const onModelLoaded: ModelEventHandler = (event) => {
-    // The other pane (SV-9): the same model moved to another namespace keeps its view, under its new IRI (DD-41
-    // keeps the local part); another model closes it.
+    // The other panes (SV-9): the same model moved to another namespace keeps their views, under their new IRIs (DD-41
+    // keeps the local part); another model closes them, and puts back its own if it was split here (WB-23).
     const previousNamespace = namespaceShown;
     namespaceShown = session.namespace()?.namespace;
     const sameModel = Boolean(event.detail?.previousModelIri);
+    // What closes or moves now is not kept as the last model's panes: they stay kept as they were.
+    views.model = undefined;
+    // Once the model's view has opened, which the session says after this.
+    queueMicrotask(() => void settlePanes(!sameModel));
     for (const p of [...panes]) {
       if (p === pane) continue;
       const moved =
@@ -5308,7 +5399,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     graphPanel.scheduleRefresh();
     if (!catalogView.hidden) catalogView.refresh();
     if (!matrixView.hidden) matrixView.refresh();
-    // The other pane, from the store (SV-7).
+    // The other panes, from the store (SV-7).
     syncOtherPanes();
   };
   const RDF_REFRESH_EVENTS = [
@@ -5359,6 +5450,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   if (session.activeViewIri) showActiveView();
   else refreshToolbar();
   if (options.rdfOpen) setRdfPanelOpen(true);
+  // Its panes put back, if it was split here (WB-23): once what mounting does in this turn is done.
+  queueMicrotask(() => void settlePanes(true));
 
   const refresh = (): void => {
     refreshGraphs();
@@ -5474,6 +5567,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     eventBus.off('open-referenced-view', onOpenReferencedView);
     eventBus.off('open-view', onOpenView);
     modelExplorer.eventBus = undefined;
+    views.removeEventListener('pane-use', onPaneUse);
+    views.removeEventListener('pane-close', onPaneClose);
+    views.dispose();
     for (const p of panes) p.dispose();
     shell.remove();
   };
@@ -5503,14 +5599,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     },
     split: (orientation, viewIri) => split(orientation, viewIri),
     openBeside,
-    closeSplit,
+    openInNewTab,
+    closeOtherPanes,
     usePane: (index) => {
       const p = panes[index];
       if (p) usePane(p);
     },
     panes: () =>
-      panes.map((p) => ({ element: p.element, canvas: p.canvas, kind: p.kind, ...(p.viewIri ? { viewIri: p.viewIri } : {}), inUse: p === pane })),
-    splitOrientation: () => layout.split,
+      panes.map((p) => ({ id: p.id, element: p.element, canvas: p.canvas, kind: p.kind, ...(p.viewIri ? { viewIri: p.viewIri } : {}), inUse: p === pane })),
+    views,
     setCanvasMarkers: (marker, iris) => {
       heldByOthers = { marker, iris };
       eachCanvas((canvas) => canvas.setMarkers(marker, iris));

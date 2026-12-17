@@ -121,9 +121,19 @@ With the example model:
     | ++option+left++ / ++option+right++ | open the view before / after, in the order you opened them |
 
 They work anywhere but in a text field, where they move the cursor by a word, and not while a dialog is
-open. The toolbar's ← and → buttons do the same, and their tooltips name the view they go to. With the
-canvas split, they go back and forward in the pane in use; with the divider between the panes focused,
-the arrow keys move it by 5 % ([Two views at once](../guide/models-and-views.md#split-view)).
+open. The toolbar's ← and → buttons do the same, and their tooltips name the view they go to. With
+[several views at once](../guide/models-and-views.md#split-view), they go back and forward in the pane in use, and
+the panes take these:
+
+| Keys and gestures | Does |
+|---|---|
+| ++left++ / ++right++, ++home++, ++end++ on a pane's tab | move along its row's tabs |
+| ++enter++ or ++space++ on a pane's tab | put its pane in use |
+| ++left++ / ++right++ on a focused divider between panes (++up++ / ++down++ between panes one above the other) | move it by 5 % of its row |
+| double-click a divider between panes | share its row's room equally |
+| drag a pane's tab | put its pane beside, above or under another, or among another's tabs |
+
+++delete++ and ++backspace++ on a pane's tab do nothing: × on the tab closes its pane.
 
 1. In the model tree, double-click *Who is who*: the catalog view opens.
 2. Press ++alt+left++ (++option+left++): *How the shop serves its customers* is open again.

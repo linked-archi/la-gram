@@ -791,14 +791,15 @@ describe('mountUi', () => {
       ).toThrow();
 
       expect(ui.canvasToolbar).toBeDefined();
-      // Mounted ahead of the panes, inside the canvas slot; the diagram host in the first pane, after its header
-      // (shown only while split, Req 24).
+      // Mounted ahead of the views' dock, inside the canvas slot, one over every pane (WB-25); the diagram host the
+      // first pane's first part, the pane a child of the dock, slotted where it draws it (WB-DD-14).
       const area = ui.canvasHost.closest('.la-canvas-area')!;
-      expect(Array.from(area.children).indexOf(ui.canvasToolbar)).toBe(0);
-      expect(area.children[1]!.className).toBe('la-panes');
+      expect(Array.from(area.children)).toEqual([ui.canvasToolbar, ui.views]);
       const pane = ui.canvasHost.parentElement!;
       expect(pane.className).toBe('la-pane');
-      expect(Array.from(pane.children).indexOf(ui.canvasHost)).toBe(1);
+      expect(pane.parentElement).toBe(ui.views);
+      expect(pane.slot).toBe(ui.panes()[0]!.id);
+      expect(Array.from(pane.children).indexOf(ui.canvasHost)).toBe(0);
     });
   });
 

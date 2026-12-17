@@ -1,0 +1,790 @@
+/**
+ * The views in a dock of their own (WB-DD-14, Req 24): any number of panes, each a dock panel with a tab named after
+ * its view, dragged by that tab beside, under or among another pane's tabs. `<la-views>` lies in the views panel,
+ * under the canvas toolbar, which stays one over all the panes.
+ *
+ * A pane's content is a `<slot>` of `<la-views>` (WB-DD-1): the pane stays its child, as `mount-ui` appends it, and
+ * docking moves the slot. Every pane is rendered (dockview's `always`): one whose tab is not open is hidden where it is,
+ * at its size, and never taken out of the page, so its diagram-js keeps its drawing and its listeners.
+ *
+ * Panels and panes don't mix: this is not the panels' dock (`dock.ts`), and dockview refuses a drop from another dock.
+ *
+ * The panes are kept per model, with *Sync selection*, in a record of their own (WB-23), restored when that model opens
+ * again. Only this folder imports dockview (WB-DD-13).
+ */
+import {
+  createDockview,
+  themeLight,
+  type DockviewApi,
+  type GroupPanelPartInitParameters,
+  type IContentRenderer,
+  type ITabRenderer,
+  type IWatermarkRenderer,
+  type SerializedDockview,
+  type TabPartInitParameters,
+} from 'dockview';
+import { LitElement, css, html, nothing, render, unsafeCSS } from 'lit';
+import { customElement } from 'lit/decorators.js';
+import { DOCK_CSS, DOCK_THEME_CLASS } from './theme.js';
+
+/** Where a pane opens, from the pane in use (WB-21): beside it, under it, or as a tab in its group. */
+export type PaneSide = 'beside' | 'below' | 'tab';
+
+/** Where the panes are kept (WB-23); the editing session's are its own, as its arrangement is (Req 11.16). */
+export const VIEWS_KEY = 'la-gram:views';
+export const SESSION_VIEWS_KEY = 'la-gram:session-views';
+
+/** The split's keys before the dock: *Sync selection* is read once into the record; then the three are removed. */
+const OLD_SYNC_SELECTION_KEY = 'la-gram:split-sync-selection';
+const OLD_KEYS = ['la-gram:split-orientation', 'la-gram:split-share', OLD_SYNC_SELECTION_KEY] as const;
+
+const RECORD_VERSION = 1;
+/** The models whose panes are kept, the last split first: one split after these forgets the oldest. */
+export const KEPT_MODELS = 10;
+/** Written this long after the last change, and at `pagehide`, as the panels' record is (WB-DD-7). */
+const SAVE_DELAY = 300;
+/** How far an arrow key moves a divider between panes: a share of its row or column (Req 24.2, WB-24). */
+export const KEY_STEP = 0.05;
+
+/** The class on the dock's element that carries the panes' look, over the panels' (`DOCK_THEME_CLASS`). */
+const VIEWS_THEME_CLASS = 'la-gram-views';
+
+/** One model's panes, as dockview keeps them: each pane's view is among its `params`. */
+interface KeptPanes {
+  readonly model: string;
+  readonly dock: SerializedDockview;
+}
+
+/** The record (WB-23): *Sync selection*, and the panes of the models last split, the last first. */
+interface ViewsRecord {
+  readonly version: number;
+  readonly syncSelection: boolean;
+  readonly models: readonly KeptPanes[];
+}
+
+/** The panes kept for a model: each pane's id and view, and the one in use. `dock` is for {@link LaViews.restore}. */
+export interface KeptArrangement {
+  readonly panes: ReadonlyArray<{ readonly id: string; readonly view: string }>;
+  readonly inUse: string | undefined;
+  readonly dock: unknown;
+}
+
+/** What `<la-views>` says, as `CustomEvent<{ id: string }>`s. */
+export interface LaViewsEventMap {
+  /** A pane was put in use from the dock: its tab pressed, or dropped somewhere. */
+  'pane-use': CustomEvent<{ id: string }>;
+  /** A pane's × was pressed: `mount-ui` closes it. */
+  'pane-close': CustomEvent<{ id: string }>;
+}
+
+@customElement('la-views')
+export class LaViews extends LitElement {
+  static override styles = [
+    unsafeCSS(DOCK_CSS),
+    css`
+      :host {
+        display: block;
+        position: relative;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+      }
+      .views-dock {
+        position: absolute;
+        inset: 0;
+      }
+      /* The panes' tab rows are lower than the panels' (Req 24.4): a pane's tab names its view, with its ×. A group
+         whose pane is not in use shows its open tab in the text's colour; only the pane in use's is in the accent. */
+      .${unsafeCSS(VIEWS_THEME_CLASS)} {
+        --dv-tabs-and-actions-container-height: 28px;
+        --dv-tabs-and-actions-container-font-size: 12px;
+        --dv-inactivegroup-visiblepanel-tab-color: var(--la-text);
+      }
+      /* A pane's content: its slot, the pane filling it. */
+      .pane-part {
+        display: flex;
+        width: 100%;
+        height: 100%;
+      }
+      /* A pane whose tab is not open, clipped away whole where it is, at its size (WB-DD-14): dockview only makes it
+         invisible, which an outline drawn visible — a selection's, a mark's — escapes, as does a diagram's SVG that
+         takes the pointer whatever its visibility. */
+      .pane-part.pane-hidden {
+        clip-path: inset(50%);
+      }
+      /* What a pane opens over itself — diagram-js's menus, placed fixed at the pointer — reaches past it, over the
+         panes and panels beside it, as with one pane before the panes were docked (Req 24.3, WB-DD-14). Dockview's
+         overlay, where it draws a pane, contains its paint, is transformed for the GPU and stacks on its own: the
+         menus were cut at the pane's edge, placed from its corner, and under a pane drawn after it. */
+      .dv-render-overlay {
+        contain: none;
+        transform: none;
+        will-change: auto;
+        isolation: auto;
+        z-index: auto;
+      }
+      ::slotted(*) {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+      }
+      .pane-tab-part {
+        display: flex;
+        align-items: center;
+        height: 100%;
+        max-width: 280px;
+      }
+      .pane-tab {
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: none;
+        font: inherit;
+        height: 100%;
+        box-sizing: border-box;
+        padding: 0 4px 0 12px;
+        color: inherit;
+        cursor: pointer;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .pane-tab:last-child {
+        padding-right: 12px;
+      }
+      /* The pane in use (Req 24.3): its tab in the accent colour. */
+      .dv-groupview.dv-active-group .dv-tab.dv-active-tab .pane-tab {
+        font-weight: 600;
+      }
+      .dv-groupview.dv-active-group .dv-tab.dv-active-tab .pane-tab-part {
+        box-shadow: inset 0 -2px 0 var(--la-accent);
+      }
+      .pane-close {
+        flex: none;
+        border: 0;
+        background: none;
+        font: inherit;
+        font-size: 15px;
+        line-height: 1;
+        padding: 2px 6px;
+        margin-right: 4px;
+        border-radius: 4px;
+        color: var(--la-text-muted);
+        cursor: pointer;
+      }
+      .pane-close:hover {
+        color: var(--la-text);
+        background: var(--la-tab-row-hover);
+      }
+      .pane-tab-copy {
+        padding: 0 8px;
+      }
+      /* The dividers between panes take the keys (WB-24): focused, in the accent. */
+      .dv-sash:focus-visible {
+        background-color: var(--la-accent);
+        outline: none;
+      }
+    `,
+  ];
+
+  /** Where the record is kept: set before the first pane, to the editing session's own there. */
+  recordKey = VIEWS_KEY;
+
+  private readonly dockElement = document.createElement('div');
+  private readonly api: DockviewApi;
+  /** Each pane's tab, drawn again as the panes change: the last pane has no ×. */
+  readonly tabs = new Set<PaneTab>();
+  private record: ViewsRecord | undefined;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
+  private modelIri: string | undefined;
+  /** While above 0, nothing is said or kept: la-gram's own changes, a model opening. */
+  private quiet = 0;
+  private readonly disposers: Array<() => void> = [];
+
+  constructor() {
+    super();
+    this.dockElement.className = 'views-dock';
+    this.api = createDockview(this.dockElement, {
+      theme: { ...themeLight, name: 'la-gram-views', className: `${themeLight.className} ${DOCK_THEME_CLASS} ${VIEWS_THEME_CLASS}`, gap: 0 },
+      createComponent: ({ id }) => new PaneContent(id),
+      defaultTabComponent: 'la-gram-pane',
+      createTabComponent: () => new PaneTab(this),
+      createWatermarkComponent: () => new NoWatermark(),
+      // No menu: dockview's free items include Pop out and closing without la-gram (WB-DD-11).
+      getTabContextMenuItems: () => [],
+      // A pane is never taken out of the page: a tab not open is hidden, at its size (WB-DD-14).
+      defaultRenderer: 'always',
+      // The views stay among the views: none floats (WB-DD-10).
+      disableFloatingGroups: true,
+      // The window resized, each pane keeps its share of the room.
+      proportionalLayout: true,
+    });
+    this.listen();
+  }
+
+  override render() {
+    return html`${this.dockElement}`;
+  }
+
+  // ── The panes (WB-20, WB-21) ───────────────────────────────────────────
+
+  /**
+   * A pane in the dock, its element slotted: the first anywhere; else opened from the pane `from`, as `side` says —
+   * beside it or under it, taking half its room as a tab dropped on that edge would, or as a tab in its group. It is
+   * the dock's active pane, as the pane in use is.
+   */
+  addPane(id: string, element: HTMLElement, options: { title: string; view?: string; from?: string; side?: PaneSide }): void {
+    this.slotPane(id, element);
+    const params = options.view ? { view: options.view } : {};
+    const from = options.from ? this.api.getPanel(options.from) : undefined;
+    this.quietly(() => {
+      if (!from) {
+        this.api.addPanel({ id, component: 'pane', title: options.title, params });
+        return;
+      }
+      const side = options.side ?? 'beside';
+      const panel = this.api.addPanel({
+        id,
+        component: 'pane',
+        title: options.title,
+        params,
+        position: { referencePanel: from, direction: 'within' },
+        ...(side === 'tab' ? {} : { inactive: true }),
+      });
+      // Moved out of the group as a drop moves a tab, the new group takes half the pane's room (dockview's
+      // `Sizing.Split`), the other panes keeping theirs; added beside it, the whole row would share out evenly.
+      if (side !== 'tab') panel.api.moveTo({ group: from.group, position: side === 'below' ? 'bottom' : 'right' });
+      panel.api.setActive();
+    });
+    this.refresh();
+    this.scheduleSave();
+  }
+
+  /** A pane's element slotted where the dock draws it: a pane the dock holds already, restored (WB-23). */
+  slotPane(id: string, element: HTMLElement): void {
+    element.slot = id;
+    if (element.parentNode !== this) this.append(element);
+  }
+
+  /** A pane out of the dock; `mount-ui` disposes of its element. */
+  removePane(id: string): void {
+    const panel = this.api.getPanel(id);
+    if (panel) this.quietly(() => this.api.removePanel(panel));
+    this.refresh();
+    this.scheduleSave();
+  }
+
+  /** A pane's tab, its view's name, and the view it shows, which the record keeps (WB-23). */
+  setPane(id: string, pane: { title: string; view: string | undefined }): void {
+    const panel = this.api.getPanel(id);
+    if (!panel) return;
+    if (panel.title !== pane.title) panel.api.setTitle(pane.title);
+    const params = (panel.params ?? {}) as { view?: unknown };
+    if (pane.view && params.view !== pane.view) {
+      panel.api.updateParameters({ view: pane.view });
+      this.scheduleSave();
+    }
+  }
+
+  /** The pane in use (WB-22): the dock's active pane, its tab in the accent colour, its tab open. */
+  usePane(id: string): void {
+    const panel = this.api.getPanel(id);
+    if (panel && this.api.activePanel !== panel) this.quietly(() => panel.api.setActive());
+  }
+
+  /** Whether a pane's tab is the open one in its group. */
+  isOpen(id: string): boolean {
+    const panel = this.api.getPanel(id);
+    return panel !== undefined && panel.group.activePanel === panel;
+  }
+
+  /** Whether two panes share a group, as tabs. */
+  sameGroup(a: string, b: string): boolean {
+    const first = this.api.getPanel(a);
+    return first !== undefined && first.group === this.api.getPanel(b)?.group;
+  }
+
+  /** The panes in the dock, by id: its groups in their order, and each group's tabs in theirs. */
+  paneIds(): string[] {
+    return this.api.groups.flatMap((group) => group.panels.map((panel) => panel.id));
+  }
+
+  // ── Kept per model (WB-23) ─────────────────────────────────────────────
+
+  /**
+   * The model the panes are of, which they are kept under. Set to nothing while another model opens, so that what
+   * closes then is not kept as that model's: a change due for the last one is kept first.
+   */
+  get model(): string | undefined {
+    return this.modelIri;
+  }
+
+  set model(iri: string | undefined) {
+    if (iri === this.modelIri) return;
+    if (this.saveTimer !== undefined) this.save();
+    this.modelIri = iri;
+  }
+
+  /** *Sync selection* (Req 24.8): on unless switched off, kept with the panes. */
+  get syncSelection(): boolean {
+    return this.readRecord().syncSelection;
+  }
+
+  set syncSelection(on: boolean) {
+    this.writeRecord({ ...this.readRecord(), syncSelection: on });
+  }
+
+  /** The panes kept for a model, if any: each with its view, and the one that was in use. */
+  kept(model: string): KeptArrangement | undefined {
+    const entry = this.readRecord().models.find((m) => m.model === model);
+    if (!entry) return undefined;
+    const panes = Object.values(entry.dock.panels ?? {}).flatMap((panel) => {
+      const view = (panel?.params as { view?: unknown } | undefined)?.view;
+      return typeof panel?.id === 'string' && typeof view === 'string' ? [{ id: panel.id, view }] : [];
+    });
+    return panes.length > 0 ? { panes, inUse: activePaneOf(entry.dock), dock: entry.dock } : undefined;
+  }
+
+  /**
+   * The arrangement kept put back, in place of the panes there are; `false` if dockview refuses it, the panes as they
+   * were. The panes it holds are `mount-ui`'s to make and slot.
+   */
+  restore(kept: KeptArrangement): boolean {
+    const before = this.api.toJSON();
+    let restored = true;
+    this.quietly(() => {
+      try {
+        // Anything dockview refuses throws, and dockview empties the dock (WB-DD-7).
+        this.api.fromJSON(kept.dock as SerializedDockview);
+      } catch {
+        restored = false;
+        try {
+          this.api.fromJSON(before);
+        } catch {
+          this.api.clear();
+        }
+      }
+    });
+    this.refresh();
+    return restored;
+  }
+
+  /** The record, written now if a change is due: before the page goes, and when `mount-ui` is disposed. */
+  flush(): void {
+    if (this.saveTimer !== undefined) this.save();
+  }
+
+  /** The panes kept soon as they are now, under the model: once a model's panes are settled. */
+  keep(): void {
+    this.scheduleSave();
+  }
+
+  private scheduleSave(): void {
+    if (this.quiet > 0 || !this.modelIri) return;
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY);
+  }
+
+  private save(): void {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    const model = this.modelIri;
+    if (!model) return;
+    const record = this.readRecord();
+    const others = record.models.filter((m) => m.model !== model);
+    // One pane is no split to come back: the model opens on its view as any does, and its place goes to another's.
+    const models = this.api.panels.length > 1 ? [{ model, dock: this.api.toJSON() }, ...others] : others;
+    this.writeRecord({ ...record, models: models.slice(0, KEPT_MODELS) });
+  }
+
+  private readRecord(): ViewsRecord {
+    if (this.record) return this.record;
+    const read = parseRecord(stored(this.recordKey));
+    if (read) return (this.record = read);
+    // None yet: *Sync selection* as the split kept it, and the split's keys gone (WB-DD-7's migration).
+    const record: ViewsRecord = { version: RECORD_VERSION, syncSelection: stored(OLD_SYNC_SELECTION_KEY) !== 'false', models: [] };
+    for (const key of OLD_KEYS) unstore(key);
+    this.record = record;
+    return record;
+  }
+
+  private writeRecord(record: ViewsRecord): void {
+    this.record = record;
+    try {
+      globalThis.localStorage?.setItem(this.recordKey, JSON.stringify(record));
+    } catch {
+      /* not kept: fine */
+    }
+  }
+
+  // ── Listening ─────────────────────────────────────────────────────────
+
+  private listen(): void {
+    const api = this.api;
+    this.disposers.push(
+      disposable(
+        api.onDidActivePanelChange((e) => {
+          // A pane's tab pressed, or a pane dropped: the pane in use follows. la-gram's own changes say nothing.
+          if (e.panel && e.origin === 'user' && this.quiet === 0) this.say('pane-use', e.panel.id);
+          this.scheduleSave();
+        }),
+      ),
+      disposable(api.onDidLayoutChange(() => this.scheduleSave())),
+      disposable(api.onDidAddPanel(() => this.refresh())),
+      disposable(api.onDidRemovePanel(() => this.refresh())),
+    );
+    // Delete and Backspace on a tab would close its pane, with no word to `mount-ui` (dockview's `_closeTab`): stopped.
+    // A pane closes by its ×.
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const sash = sashOf(e);
+      if (sash) {
+        this.onDividerKey(e, sash);
+        return;
+      }
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      if (e.composedPath().some((t) => t instanceof HTMLElement && t.classList.contains('dv-tab'))) e.stopPropagation();
+    };
+    // A double-click on a divider shares its row's room equally (Req 24.2, WB-24).
+    const onDblClick = (e: MouseEvent): void => {
+      const sash = sashOf(e);
+      if (sash) shareEqually(sash);
+    };
+    // Dockview's groups, contents and tabs take the focus, and it focuses them itself: la-gram's keys and clipboard
+    // would miss what comes from them (WB-DD-17). They take none, but the dividers, which take la-gram's keys.
+    const focusable = (): void => {
+      for (const el of this.dockElement.querySelectorAll<HTMLElement>('[tabindex]')) {
+        if (!el.classList.contains('dv-sash') && [...el.classList].some((c) => c.startsWith('dv-'))) el.removeAttribute('tabindex');
+      }
+      for (const sash of this.dockElement.querySelectorAll<HTMLElement>('.dv-sash')) asDivider(sash);
+    };
+    const focusWatch = new MutationObserver(focusable);
+    focusWatch.observe(this.dockElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['tabindex', 'class'] });
+    focusable();
+    const onPageHide = (): void => this.flush();
+    this.dockElement.addEventListener('keydown', onKeyDown, true);
+    this.dockElement.addEventListener('dblclick', onDblClick);
+    globalThis.addEventListener?.('pagehide', onPageHide);
+    this.disposers.push(
+      () => focusWatch.disconnect(),
+      () => this.dockElement.removeEventListener('keydown', onKeyDown, true),
+      () => this.dockElement.removeEventListener('dblclick', onDblClick),
+      () => globalThis.removeEventListener?.('pagehide', onPageHide),
+    );
+  }
+
+  /** ← and → (↑ and ↓ between panes one above the other) move a focused divider by {@link KEY_STEP} (Req 24.2). */
+  private onDividerKey(e: KeyboardEvent, sash: HTMLElement): void {
+    const across = sashAxis(sash) === 'x';
+    const back = across ? e.key === 'ArrowLeft' : e.key === 'ArrowUp';
+    const on = across ? e.key === 'ArrowRight' : e.key === 'ArrowDown';
+    if (!back && !on) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const row = sash.closest<HTMLElement>('.dv-split-view-container');
+    const size = row ? (across ? row.getBoundingClientRect().width : row.getBoundingClientRect().height) : 0;
+    if (size > 0) dragSash(sash, (on ? 1 : -1) * KEY_STEP * size);
+  }
+
+  /** The panes' state drawn again: one pane has no tab row (Req 24.4), and the last has no ×. */
+  private refresh(): void {
+    const alone = this.api.panels.length <= 1;
+    for (const group of this.api.groups) {
+      if (group.header.hidden === alone) continue;
+      group.header.hidden = alone;
+      // The group measures its tab row once, and sizes its panes' boxes by it: measured again, at once.
+      group.model.relayout();
+    }
+    for (const tab of this.tabs) tab.refresh();
+  }
+
+  /** How many panes there are. */
+  get paneCount(): number {
+    return this.api.panels.length;
+  }
+
+  /** A pane's tab pressed by its × (WB-20). */
+  askToClose(id: string): void {
+    this.say('pane-close', id);
+  }
+
+  /** A pane's tab chosen by the keyboard (Enter, Space): its pane put in use, as a press on it does. */
+  choose(id: string): void {
+    const panel = this.api.getPanel(id);
+    if (!panel || this.api.activePanel === panel) return;
+    this.quietly(() => panel.api.setActive());
+    this.say('pane-use', id);
+  }
+
+  /** Change the dock without saying so or keeping it: la-gram's own changes, and a model opening. */
+  quietly(change: () => void): void {
+    this.quiet++;
+    try {
+      change();
+    } finally {
+      this.quiet--;
+    }
+  }
+
+  private say(type: keyof LaViewsEventMap, id: string): void {
+    this.dispatchEvent(new CustomEvent(type, { detail: { id } }));
+  }
+
+  dispose(): void {
+    this.flush();
+    for (const off of this.disposers.splice(0)) off();
+    this.api.dispose();
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'la-views': LaViews;
+  }
+}
+
+/**
+ * A pane's content: its slot (WB-DD-1). The pane itself stays a child of `<la-views>`. Its tab not open, the content is
+ * clipped away (`pane-hidden`), not only hidden as dockview hides it.
+ */
+class PaneContent implements IContentRenderer {
+  readonly element = document.createElement('div');
+  private visibility: { dispose(): void } | undefined;
+
+  constructor(readonly id: string) {
+    this.element.className = 'pane-part';
+    const slot = document.createElement('slot');
+    slot.name = id;
+    this.element.append(slot);
+  }
+
+  init(params: GroupPanelPartInitParameters): void {
+    const hide = (hidden: boolean): void => void this.element.classList.toggle('pane-hidden', hidden);
+    hide(!params.api.isVisible);
+    this.visibility = params.api.onDidVisibilityChange((e) => hide(!e.isVisible));
+  }
+
+  dispose(): void {
+    this.visibility?.dispose();
+  }
+}
+
+/**
+ * A pane's tab (WB-20): its view's name, a catalog's and a matrix's with its kind, and × (*Close this pane*) — but on
+ * the last pane. Dockview opens a tab on `pointerdown`, and a drag of the tab moves its pane.
+ */
+class PaneTab implements ITabRenderer {
+  readonly element = document.createElement('div');
+  private id = '';
+  private title = '';
+  private location: TabPartInitParameters['tabLocation'] = 'header';
+  private readonly unsubscribe: Array<() => void> = [];
+
+  constructor(private readonly views: LaViews) {
+    this.element.className = 'pane-tab-part';
+  }
+
+  init(params: TabPartInitParameters): void {
+    this.id = params.api.id;
+    this.title = params.title ?? params.api.title ?? '';
+    this.location = params.tabLocation;
+    const title = params.api.onDidTitleChange((e) => {
+      this.title = e.title;
+      this.refresh();
+    });
+    this.unsubscribe.push(() => title.dispose());
+    this.views.tabs.add(this);
+    this.refresh();
+  }
+
+  refresh(): void {
+    // The overflow list draws the tab again: the copy has no hooks, so the tests find one tab per pane.
+    if (this.location !== 'header') {
+      render(html`<span class="pane-tab-copy">${this.title}</span>`, this.element);
+      return;
+    }
+    const closable = this.views.paneCount > 1;
+    render(
+      html`<button class="pane-tab" data-pane=${this.id} title=${this.title} @click=${(e: MouseEvent) => this.onClick(e)} @keydown=${(e: KeyboardEvent) => this.onKey(e)}>
+          ${this.title}
+        </button>
+        ${closable
+          ? html`<button
+              class="pane-close"
+              title="Close this pane"
+              aria-label=${`Close ${this.title}`}
+              @pointerdown=${(e: Event) => e.stopPropagation()}
+              @click=${(e: Event) => {
+                e.stopPropagation();
+                this.views.askToClose(this.id);
+              }}
+            >
+              ×
+            </button>`
+          : nothing}`,
+      this.element,
+    );
+  }
+
+  /** A click from the keyboard (Enter, Space) has no press before it: the pane is put in use now. */
+  private onClick(e: MouseEvent): void {
+    if (e.detail === 0) this.views.choose(this.id);
+  }
+
+  /** ← and →, Home and End move along the row's tabs (WB-11), as the panels' tabs do. */
+  private onKey(e: KeyboardEvent): void {
+    const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+    if (!keys.includes(e.key)) return;
+    const row = this.element.closest('.dv-tabs-container');
+    const buttons = row ? [...row.querySelectorAll<HTMLButtonElement>('.pane-tab')] : [];
+    const at = buttons.indexOf(e.currentTarget as HTMLButtonElement);
+    if (at < 0) return;
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : e.key === 'ArrowLeft' ? Math.max(0, at - 1) : Math.min(buttons.length - 1, at + 1);
+    e.preventDefault();
+    e.stopPropagation();
+    buttons[next]?.focus();
+  }
+
+  dispose(): void {
+    for (const off of this.unsubscribe.splice(0)) off();
+    this.views.tabs.delete(this);
+    render(nothing, this.element);
+  }
+}
+
+/** No watermark: the views always hold a pane. */
+class NoWatermark implements IWatermarkRenderer {
+  readonly element = document.createElement('div');
+
+  init(): void {
+    /* nothing to show */
+  }
+}
+
+// ── The dividers between panes (Req 24.2, WB-24) ──────────────────────────
+
+/**
+ * A divider between panes, which dockview draws as a sash taking the pointer only: focusable, named and turned as
+ * the split's divider was, so that its keys reach it.
+ */
+function asDivider(sash: HTMLElement): void {
+  const vertical = sashAxis(sash) === 'x';
+  if (sash.getAttribute('tabindex') !== '0') sash.setAttribute('tabindex', '0');
+  if (sash.getAttribute('role') !== 'separator') sash.setAttribute('role', 'separator');
+  const orientation = vertical ? 'vertical' : 'horizontal';
+  if (sash.getAttribute('aria-orientation') !== orientation) sash.setAttribute('aria-orientation', orientation);
+  if (sash.getAttribute('aria-label') !== 'Divider between the panes') sash.setAttribute('aria-label', 'Divider between the panes');
+  const title = 'Drag to share the room; double-click to share it equally';
+  if (sash.title !== title) sash.title = title;
+}
+
+/** The divider an event is on, if any. */
+function sashOf(e: Event): HTMLElement | undefined {
+  const first = e.composedPath()[0];
+  return first instanceof HTMLElement && first.classList.contains('dv-sash') ? first : undefined;
+}
+
+/** Which way a divider moves: along `x` between panes side by side, along `y` between panes one above the other. */
+function sashAxis(sash: HTMLElement): 'x' | 'y' {
+  return sash.closest('.dv-split-view-container')?.classList.contains('dv-vertical') ? 'y' : 'x';
+}
+
+/**
+ * A divider moved by `delta` pixels as a drag moves it: dockview's sash takes a press and the moves after it, and keeps
+ * each pane within its bounds.
+ */
+function dragSash(sash: HTMLElement, delta: number): void {
+  const box = sash.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const y = box.top + box.height / 2;
+  const along = sashAxis(sash) === 'x';
+  const to = { clientX: along ? x + delta : x, clientY: along ? y : y + delta };
+  const Pointer: typeof MouseEvent = globalThis.PointerEvent ?? MouseEvent;
+  const doc = sash.ownerDocument;
+  sash.dispatchEvent(new Pointer('pointerdown', { bubbles: true, composed: true, button: 0, clientX: x, clientY: y }));
+  doc.dispatchEvent(new Pointer('pointermove', { bubbles: true, ...to }));
+  doc.dispatchEvent(new Pointer('pointerup', { bubbles: true, ...to }));
+}
+
+/**
+ * The room of a divider's row (or column) shared equally between its panes, each divider dragged in turn to its
+ * place: the first after the first share, the next after the second, and so on.
+ */
+function shareEqually(sash: HTMLElement): void {
+  const row = sash.closest<HTMLElement>('.dv-split-view-container');
+  if (!row) return;
+  const along = sashAxis(sash) === 'x';
+  const start = (el: Element): number => (along ? el.getBoundingClientRect().left : el.getBoundingClientRect().top);
+  const middle = (el: Element): number => {
+    const box = el.getBoundingClientRect();
+    return along ? box.left + box.width / 2 : box.top + box.height / 2;
+  };
+  const views = [...row.querySelectorAll<HTMLElement>(':scope > .dv-view-container > .dv-view.visible')];
+  const sashes = [...row.querySelectorAll<HTMLElement>(':scope > .dv-sash-container > .dv-sash')];
+  const box = row.getBoundingClientRect();
+  const size = along ? box.width : box.height;
+  const count = views.length;
+  if (count < 2 || !(size > 0)) return;
+  // In order along the row, each to its place: moving one leaves the ones before it where they were put.
+  const ordered = sashes.sort((a, b) => middle(a) - middle(b));
+  ordered.forEach((each, k) => {
+    const target = start(row) + (size * (k + 1)) / count;
+    const delta = target - middle(each);
+    if (Math.abs(delta) >= 1) dragSash(each, delta);
+  });
+}
+
+// ── The record ─────────────────────────────────────────────────────────────
+
+/** The pane that was in use in a kept arrangement: its active group's open pane. */
+function activePaneOf(dock: SerializedDockview): string | undefined {
+  const target = dock.activeGroup;
+  let found: string | undefined;
+  const visit = (node: unknown): void => {
+    if (found !== undefined || !node || typeof node !== 'object') return;
+    const n = node as { type?: unknown; data?: unknown };
+    if (n.type === 'leaf') {
+      const data = n.data as { id?: unknown; activeView?: unknown } | undefined;
+      if (data && data.id === target && typeof data.activeView === 'string') found = data.activeView;
+    } else if (Array.isArray(n.data)) {
+      for (const child of n.data) visit(child);
+    }
+  };
+  visit(dock.grid?.root);
+  return found;
+}
+
+/** A record read, or `undefined` for none, one of another form or one broken. */
+function parseRecord(text: string | undefined): ViewsRecord | undefined {
+  if (!text) return undefined;
+  try {
+    const value = JSON.parse(text) as Partial<ViewsRecord>;
+    if (value?.version !== RECORD_VERSION || !Array.isArray(value.models)) return undefined;
+    const models = value.models.filter(
+      (m): m is KeptPanes => typeof m?.model === 'string' && typeof m.dock === 'object' && m.dock !== null && typeof m.dock.grid === 'object',
+    );
+    return { version: RECORD_VERSION, syncSelection: value.syncSelection !== false, models };
+  } catch {
+    return undefined;
+  }
+}
+
+function stored(key: string): string | undefined {
+  try {
+    return globalThis.localStorage?.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function unstore(key: string): void {
+  try {
+    globalThis.localStorage?.removeItem(key);
+  } catch {
+    /* nothing to remove */
+  }
+}
+
+function disposable(d: { dispose(): void }): () => void {
+  return () => d.dispose();
+}
+

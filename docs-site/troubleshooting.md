@@ -223,8 +223,8 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.
-- **More than two panes**, dragging an element from one pane into the other, and the split kept over a
-  reload ([Two views at once](guide/models-and-views.md#split-view)).
+- **Dragging an element from one pane into another**, and a palette entry or a model-tree row onto a pane not in
+  use, which lands in the pane in use ([Several views at once](guide/models-and-views.md#split-view)).
 
 ### Pasting does nothing {#copy-and-paste}
 
