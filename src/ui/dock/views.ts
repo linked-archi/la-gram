@@ -83,6 +83,11 @@ export interface LaViewsEventMap {
   'view-list': CustomEvent<ViewListRequest>;
   /** The number of places changed, by la-gram or by a drag (Req 24.1): `mount-ui` shows whether the views are split. */
   'places-change': CustomEvent<{ count: number }>;
+  /**
+   * A pane's tab became the open one in its place — pressed, moved, or another tab of its place closed — by la-gram or
+   * by the person: `mount-ui` brings the pane up to date (VT-DD-12).
+   */
+  'pane-shown': CustomEvent<{ id: string }>;
 }
 
 /** Where the list of views is asked for: the place, by its id, and its ＋, under which the list opens. */
@@ -246,7 +251,7 @@ export class LaViews extends LitElement {
     this.dockElement.className = 'views-dock';
     this.api = createDockview(this.dockElement, {
       theme: { ...themeLight, name: 'la-gram-views', className: `${themeLight.className} ${DOCK_THEME_CLASS} ${VIEWS_THEME_CLASS}`, gap: 0 },
-      createComponent: ({ id }) => new PaneContent(id),
+      createComponent: ({ id }) => new PaneContent(id, () => this.say('pane-shown', id)),
       defaultTabComponent: 'la-gram-pane',
       createTabComponent: () => new PaneTab(this),
       // ＋ right after the place's last tab shown (VT-DD-3): dockview lays out tabs, left actions, then the void.
@@ -346,6 +351,14 @@ export class LaViews extends LitElement {
   isOpen(id: string): boolean {
     const panel = this.api.getPanel(id);
     return panel !== undefined && panel.group.activePanel === panel;
+  }
+
+  /**
+   * Whether a pane is shown, as dockview says to its content: its tab the open one in its place. One not shown waits to
+   * be brought up to date until it is (`pane-shown`, VT-DD-12); one not in the dock is not shown.
+   */
+  isShown(id: string): boolean {
+    return this.api.getPanel(id)?.api.isVisible ?? false;
   }
 
   /**
@@ -670,13 +683,17 @@ declare global {
 
 /**
  * A pane's content: its slot (WB-DD-1). The pane itself stays a child of `<la-views>`. Its tab not open, the content is
- * clipped away (`pane-hidden`), not only hidden as dockview hides it.
+ * clipped away (`pane-hidden`), not only hidden as dockview hides it; opened, `shown` is called, the dock saying so
+ * (`pane-shown`, VT-DD-12).
  */
 class PaneContent implements IContentRenderer {
   readonly element = document.createElement('div');
   private visibility: { dispose(): void } | undefined;
 
-  constructor(readonly id: string) {
+  constructor(
+    readonly id: string,
+    private readonly shown: () => void,
+  ) {
     this.element.className = 'pane-part';
     const slot = document.createElement('slot');
     slot.name = id;
@@ -686,7 +703,10 @@ class PaneContent implements IContentRenderer {
   init(params: GroupPanelPartInitParameters): void {
     const hide = (hidden: boolean): void => void this.element.classList.toggle('pane-hidden', hidden);
     hide(!params.api.isVisible);
-    this.visibility = params.api.onDidVisibilityChange((e) => hide(!e.isVisible));
+    this.visibility = params.api.onDidVisibilityChange((e) => {
+      hide(!e.isVisible);
+      if (e.isVisible) this.shown();
+    });
   }
 
   dispose(): void {

@@ -388,6 +388,10 @@ export interface MountedUi {
     inUse: boolean;
     place: string | undefined;
     shown: boolean;
+    /** Whether its view is drawn in it: one brought back and not shown since is not (Req 24.14). */
+    drawn: boolean;
+    /** Whether the model changed while it was not shown, not brought up to date yet (Req 24.14). */
+    stale: boolean;
   }>;
   /** The views' dock (WB-DD-14). */
   views: LaViews;
@@ -766,6 +770,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     viewIri: string | undefined;
     /** Its visits, for Back and Forward: each opening is one, and the view it leaves keeps where it was. */
     history: ViewHistory;
+    /**
+     * Whether its view is drawn in it. One brought back with its model, or moved to another namespace, while not shown
+     * is drawn when it is shown (Req 24.14, VT-DD-12).
+     */
+    drawn: boolean;
+    /** Whether the model changed while it was not shown: it is brought up to date when it is (VT-DD-12). */
+    stale: boolean;
+    /** Its view being drawn under the loader: what showing it again waits for, rather than drawing it twice. */
+    drawing: Promise<void> | undefined;
     dispose(): void;
   }
 
@@ -878,6 +891,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       kind: 'diagram',
       viewIri: undefined,
       history: new ViewHistory((iri) => Boolean(viewManager.getView?.(iri))),
+      drawn: false,
+      stale: false,
+      drawing: undefined,
       dispose: () => {
         resize?.disconnect();
         element.removeEventListener('pointerdown', onPress, true);
@@ -1484,17 +1500,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // Shown already in the pane in use: nothing to open (VT-DD-9 e). Opened again, it was drawn afresh, which forgets
     // its undo steps — the tab one is in, named again from the tree or a panel.
     if (viewIri === pane.viewIri && viewIri === session.activeViewIri) return;
-    const info = viewManager.getView?.(viewIri);
-    const shapes =
-      info?.type === 'Diagram' && viewIri !== pane.viewIri
-        ? viewManager.getNodes(viewIri).length + viewManager.getLinks(viewIri).length
-        : 0;
+    const shapes = viewIri !== pane.viewIri ? shapesToDraw(viewIri) : 0;
     if (shapes < LOADER_FROM_SHAPES) {
       session.openView(viewIri);
       return;
     }
-    await busy.while(`Opening ${info?.label || 'the view'} (${shapes.toLocaleString('en')} shapes)…`, () => session.openView(viewIri));
+    await busy.while(openingSaid(viewIri, shapes), () => session.openView(viewIri));
   };
+  /** The shapes and lines a diagram draws, which decide the loader; a catalog and a matrix none. */
+  const shapesToDraw = (viewIri: string): number =>
+    viewManager.getView?.(viewIri)?.type === 'Diagram' ? viewManager.getNodes(viewIri).length + viewManager.getLinks(viewIri).length : 0;
+  /** What the loader says while a view of so many shapes is drawn. */
+  const openingSaid = (viewIri: string, shapes: number): string =>
+    `Opening ${viewManager.getView?.(viewIri)?.label || 'the view'} (${shapes.toLocaleString('en')} shapes)…`;
 
   /**
    * Show a concept: select it on the canvas when the open view has it,
@@ -3084,6 +3102,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     pane.viewIri = viewIri;
     setActiveCanvasView(kind);
     diagramCanvas.showView(kind === 'diagram' ? viewIri : undefined);
+    pane.drawn = true;
+    pane.stale = false;
     // A catalog lists, and a matrix indexes, the elements the view presents (arch:inView).
     catalogView.viewIri = kind === 'catalog' && viewIri ? viewIri : '';
     matrixView.viewIri = kind === 'matrix' && viewIri ? viewIri : '';
@@ -3156,30 +3176,107 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     appToolbar.syncSelection = syncSelection;
   };
 
+  /** A marker on exactly these concepts in a pane: at once if it is shown, else kept until it is (VT-DD-12). */
+  const markPane = (p: Pane, marker: string, iris: ReadonlySet<string>): void => {
+    if (views.isShown(p.id)) p.canvas.setMarkers(marker, iris);
+    else p.canvas.keepMarkers(marker, iris);
+  };
+
+  /** Whether *Sync selection*'s outlines may be on a pane: taken off once as it is turned off, then left (VT-DD-12). */
+  let outlining = false;
   /**
    * Outline in every other pane what is selected in the pane in use (SV-8, WB-22): on its canvas by a marker, in a
-   * catalog by its row. Nothing with *Sync selection* off, or one pane.
+   * catalog by its row. Nothing with *Sync selection* off, or one pane: the outlines taken off once, and no pane walked
+   * on each selection after. A pane not shown is outlined when it is (VT-DD-12).
    */
   const syncSelectionMarks = (): void => {
     const on = syncSelection && panes.length > 1;
+    if (!on && !outlining) return;
+    outlining = on;
     const selected = !on ? [] : activeKind === 'diagram' ? diagramCanvas.selectedIris() : propertyPanel.selectedIri ? [propertyPanel.selectedIri] : [];
     const marked = new Set(selected);
     for (const p of panes) {
-      const mark = p !== pane ? marked : new Set<string>();
-      p.canvas.setMarkers(SELECTED_ELSEWHERE_MARKER, mark);
-      if (p !== pane && p.kind === 'catalog') p.catalog.selectedIri = selected.find((iri) => isElement(iri)) ?? '';
+      markPane(p, SELECTED_ELSEWHERE_MARKER, p !== pane ? marked : new Set<string>());
+      // A catalog not shown is told when it is; the outlines taken off, each at once.
+      if (p !== pane && p.kind === 'catalog' && (!on || views.isShown(p.id))) p.catalog.selectedIri = selected.find((iri) => isElement(iri)) ?? '';
     }
   };
 
   /**
+   * A pane's view drawn in it as the store has it — a diagram on its canvas, a catalog listed, a matrix indexed — the
+   * part for its kind shown.
+   */
+  const drawInPane = (p: Pane): void => {
+    const { viewIri, kind } = p;
+    p.host.hidden = kind !== 'diagram';
+    p.catalog.hidden = kind !== 'catalog';
+    p.matrix.hidden = kind !== 'matrix';
+    p.canvas.setModelIri(session.modelIri ?? DEFAULT_MODEL_IRI);
+    p.canvas.showView(kind === 'diagram' ? viewIri : undefined);
+    p.catalog.viewIri = kind === 'catalog' && viewIri ? viewIri : '';
+    p.matrix.viewIri = kind === 'matrix' && viewIri ? viewIri : '';
+    if (kind === 'catalog') p.catalog.refresh();
+    if (kind === 'matrix') p.matrix.refresh();
+    p.drawn = true;
+    p.stale = false;
+    p.canvas.showKeptMarkers();
+  };
+
+  /** A pane drawn already brought up to date from the store (SV-7): its diagram synced, its catalog or matrix read again. */
+  const refreshPane = (p: Pane): void => {
+    if (p.kind === 'diagram') p.canvas.syncFromStore();
+    else if (p.kind === 'catalog') p.catalog.refresh();
+    else p.matrix.refresh();
+    p.stale = false;
+  };
+
+  /**
+   * A pane shown brought up to date (Req 24.14, VT-DD-12): its view drawn if it is not — a large diagram under the loader
+   * (Req 11.13), which an earlier call's drawing is waited for, not done again — else synced if the model changed while
+   * it was not shown, and the marks kept for it put on. Resolves once it is drawn.
+   */
+  const bringUp = (p: Pane): Promise<void> => {
+    if (!panes.includes(p) || !p.viewIri) return Promise.resolve();
+    if (!p.drawn) return (p.drawing ??= drawUnderLoader(p).finally(() => (p.drawing = undefined)));
+    if (p.stale) refreshPane(p);
+    p.canvas.showKeptMarkers();
+    return Promise.resolve();
+  };
+  /** A pane's view drawn, under the loader from 500 shapes (Req 11.13). */
+  const drawUnderLoader = async (p: Pane): Promise<void> => {
+    const viewIri = p.viewIri!;
+    // Closed meanwhile, or drawn: nothing to draw. Moved to another namespace meanwhile: its view there.
+    const draw = (): void => {
+      if (panes.includes(p) && p.viewIri && !p.drawn) drawInPane(p);
+    };
+    const shapes = shapesToDraw(viewIri);
+    if (shapes < LOADER_FROM_SHAPES) draw();
+    else await busy.while(openingSaid(viewIri, shapes), draw);
+  };
+
+  /**
+   * A pane's tab opened — pressed, moved, or another tab of its place closed (VT-DD-12): the pane brought up to date,
+   * then outlined as *Sync selection* says, unless it was put in use, which outlines the panes.
+   */
+  const onPaneShown = (e: Event): void => {
+    const p = paneById((e as CustomEvent<{ id: string }>).detail.id);
+    if (p) void bringUp(p).then(() => (p !== pane ? syncSelectionMarks() : undefined));
+  };
+  views.addEventListener('pane-shown', onPaneShown);
+
+  /**
    * Put a pane in use (SV-3): its canvas takes the keys and the clipboard, the find bar moves to it, and the
-   * session opens its view — drawn already, its zoom, selection and undo steps kept — so that everything that acts
-   * on the open view follows.
+   * session opens its view — drawn already, its zoom, selection and undo steps kept, brought up to date if the model
+   * changed meanwhile; one brought back with its model and not drawn yet is drawn (Req 24.14) — so that everything
+   * that acts on the open view follows.
    */
   const usePane = (next: Pane): void => {
     if (!panes.includes(next)) return;
     // Its tab in the accent colour, open in its group (WB-22).
     views.usePane(next.id);
+    // Brought up to date, as any pane shown (VT-DD-12): synced, or drawn if it never was — a large one under the loader,
+    // once the panels follow it.
+    void bringUp(next);
     used = [next, ...used.filter((p) => p !== next)];
     if (next === pane) return;
     const searching = !canvasFind.hidden;
@@ -3212,11 +3309,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * Bring the panes up to date from the store (SV-7, SV-DD-2), once for a burst of changes: every pane but the one in
-   * use — which what changed it has drawn — and every tab's name, one pane's too (VT-DD-9 b). A pane whose view is gone
-   * — deleted here, by undo, by a collaborator, from Git — closes, the pane in use's too (Req 24.7, VT-DD-8): the pane
-   * that comes into use is the one closing it chooses; with no other, another view of the model opens in it. The tab in
-   * use stays on its view gone while undo there brings it back (`holds`).
+   * Bring the panes up to date from the store (SV-7, SV-DD-2), once for a burst of changes: every pane shown but the one
+   * in use — which what changed it has drawn — and every tab's name, one pane's too (VT-DD-9 b). A pane not shown waits,
+   * brought up to date when it is (Req 24.14, VT-DD-12). A pane whose view is gone — deleted here, by undo, by a
+   * collaborator, from Git — closes, shown or not, the pane in use's too (Req 24.7, VT-DD-8): the pane that comes into
+   * use is the one closing it chooses; with no other, another view of the model opens in it. The tab in use stays on its
+   * view gone while undo there brings it back (`holds`).
    *
    * Nothing while a model opens: from the file read, which replaces the store, to the model adopted (`App.openModel`),
    * the views of the model before are gone and the new model is not yet the session's. A view opened then would be
@@ -3238,9 +3336,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           closePane(p);
           continue;
         }
-        if (p.kind === 'diagram') p.canvas.syncFromStore();
-        else if (p.kind === 'catalog') p.catalog.refresh();
-        else p.matrix.refresh();
+        if (views.isShown(p.id)) refreshPane(p);
+        else p.stale = true;
       }
       if (pane.viewIri && gone(pane) && !holds(pane)) {
         if (panes.length > 1) closePane(pane);
@@ -3270,22 +3367,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       .some((q) => q.object.value === NAMESPACES.arch + 'Model' && q.graph.termType === 'DefaultGraph');
   };
 
-  /** Show a view in a pane not in use, as it is opened in the one in use — drawn, its own history begun. */
+  /**
+   * Show a view in a pane not in use, as it is opened in the one in use — its own history begun, drawn: at once if the
+   * pane is shown, else when it is (VT-DD-12).
+   */
   const showInPane = (p: Pane, viewIri: string): void => {
-    const kind = kindOfView(viewIri);
     p.viewIri = viewIri;
-    p.kind = kind;
+    p.kind = kindOfView(viewIri);
     p.history.clear();
     p.history.visit(viewIri);
-    p.host.hidden = kind !== 'diagram';
-    p.catalog.hidden = kind !== 'catalog';
-    p.matrix.hidden = kind !== 'matrix';
-    p.canvas.setModelIri(session.modelIri ?? DEFAULT_MODEL_IRI);
-    p.canvas.showView(kind === 'diagram' ? viewIri : undefined);
-    p.catalog.viewIri = kind === 'catalog' ? viewIri : '';
-    p.matrix.viewIri = kind === 'matrix' ? viewIri : '';
-    if (kind === 'catalog') p.catalog.refresh();
-    if (kind === 'matrix') p.matrix.refresh();
+    p.drawn = false;
+    if (views.isShown(p.id)) void bringUp(p);
   };
 
   /** A pane more, for the views' dock: not in use until put in use, its keys unbound, marked as the others are. */
@@ -3483,9 +3575,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * The panes a model had when last split in this browser, put back when it opens again (WB-23): each on its view, as
-   * any view is opened — a large one under the loader — the one in use last. A view gone since closes its pane; with
-   * fewer than two left, the one pane stays.
+   * The panes a model had when last split in this browser, put back when it opens again (WB-23): each on its view, those
+   * shown drawn — a large one under the loader — the one in use last; the others when first shown (Req 24.9, 24.14). A
+   * view gone since closes its pane; with fewer than two left, the one pane stays.
    */
   const restorePanes = async (model: string): Promise<void> => {
     const kept = views.kept(model);
@@ -3495,23 +3587,29 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const before = pane;
     if (!views.restore(kept)) return;
     for (const gone of kept.panes) if (!live.includes(gone)) views.removePane(gone.id);
-    const made = live.map(({ id }) => {
+    const made = live.map(({ id, view }) => {
       const p = addPane(id);
       views.slotPane(id, p.element);
+      // On its view, drawn once shown (VT-DD-12).
+      p.viewIri = view;
+      p.kind = kindOfView(view);
+      p.history.visit(view);
       return p;
     });
     markViolations();
+    const inUse = made.find((p) => p.id === kept.inUse) ?? made[0]!;
+    // Put in use in turn: only those shown, a tab not open staying so.
+    const shown = [...made.filter((m) => m !== inUse && views.isShown(m.id)), inUse];
     // The pane there was is out of the dock: a kept one is put in use, and it goes.
-    usePane(made[0]!);
+    usePane(shown[0]!);
     panes.splice(panes.indexOf(before), 1);
     used = used.filter((p) => p !== before);
     before.dispose();
-    const inUse = made.find((p) => p.id === kept.inUse) ?? made[0]!;
-    for (const p of [...made.filter((m) => m !== inUse), inUse]) {
-      // Closed meanwhile, or another model opened while a view was opening.
+    for (const p of shown) {
+      // Closed meanwhile, or another model opened while a view was drawn.
       if (!panes.includes(p) || session.modelIri !== model) return;
       usePane(p);
-      await openView(live.find((l) => l.id === p.id)!.view);
+      await bringUp(p);
     }
     showPanes();
     syncSelectionMarks();
@@ -4297,7 +4395,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** Every violation drawn is marked, whatever the Validation tab's scope: the shapes' and the model checks'. */
   const markViolations = (): void => {
     const violations = new Set(validationPanel.allResults.filter((r) => r.severity === 'Violation').map((r) => r.focusNode.value));
-    eachCanvas((canvas) => canvas.setMarkers(VIOLATION_MARKER, violations));
+    // A pane not shown is marked when it is (VT-DD-12).
+    for (const p of panes) markPane(p, VIOLATION_MARKER, violations);
     // Every finding, of any severity and the model checks' too: what the tree's *With findings* keeps (Req 10.19).
     modelExplorer.findings = new Set(validationPanel.allResults.map((r) => r.focusNode.value));
   };
@@ -5916,6 +6015,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     views.removeEventListener('pane-close', onPaneClose);
     views.removeEventListener('view-list', onViewList);
     views.removeEventListener('places-change', onPlacesChange);
+    views.removeEventListener('pane-shown', onPaneShown);
     viewList?.close(false);
     views.removeEventListener('mousemove', onPanesMouseMove);
     for (const type of ENDING_UNSTARTED) document.removeEventListener(type, forgetUnstarted, true);
@@ -5979,16 +6079,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         ...(p.viewIri ? { viewIri: p.viewIri } : {}),
         inUse: p === pane,
         place: views.placeOf(p.id),
-        shown: views.isOpen(p.id),
+        shown: views.isShown(p.id),
+        drawn: p.drawn,
+        stale: p.stale,
       })),
     views,
+    // A pane not shown is marked, and its locks drawn, when it is (VT-DD-12).
     setCanvasMarkers: (marker, iris) => {
       heldByOthers = { marker, iris };
-      eachCanvas((canvas) => canvas.setMarkers(marker, iris));
+      for (const p of panes) markPane(p, marker, iris);
     },
     setLockedIris: (iris) => {
       lockedByOthers = iris;
-      eachCanvas((canvas) => canvas.setLockedIris(iris));
+      for (const p of panes) p.canvas.setLockedIris(iris, views.isShown(p.id));
     },
     rdfPanel,
     graphPanel,

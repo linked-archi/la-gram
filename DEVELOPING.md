@@ -721,9 +721,10 @@ On macOS, the system's Chrome is
 What a modeller waits for on a large model: the built web app opens each model in Chrome, then its
 largest view, renames an element in it, and opens the model again over itself, and the memory it holds
 is measured; then the Graph tab, round the model's most connected element, at each depth from 1 to 5.
-Then comes the Graph tab's sweep, on a graph model made for it ([below](#the-graph-tab)), and last
-*Arrange view* on three diagrams made for it ([below](#arrange-view)). Build first with
-`npm run build:web`. Each model gets a browser of its own, and tables are printed.
+Then comes the Graph tab's sweep, on a graph model made for it ([below](#the-graph-tab)), *Arrange view*
+on three diagrams made for it ([below](#arrange-view)), and last ten tabs on the largest of them
+([below](#tabs)). Build first with `npm run build:web`. Each model gets a browser of its own, and tables
+are printed.
 
 | Option | Values | Default |
 |---|---|---|
@@ -732,6 +733,7 @@ Then comes the Graph tab's sweep, on a graph model made for it ([below](#the-gra
 | `--nesting <share>` | the share of each generated view's nodes drawn inside a container node ([`npm run bench:model`](#npm-run-benchmodel)) | **0**: none |
 | `--graph` | the Graph tab's sweep alone, without the other models | **off**: the sweep follows the models |
 | `--layout` | *Arrange view* alone, without the other models; with `--graph`, the two without the models | **off**: it follows the Graph tab's sweep |
+| `--tabs` | the tabs pass alone, without the other models; with `--graph` or `--layout`, those passes without the models | **off**: it follows *Arrange view* |
 | `--out <file>` | where the results go, as JSON | **`test-results/bench/results-<date and time>.json`** |
 | model files | your own models, instead of generated ones: `npm run bench -- path/to/model.ttl …`; an ArchiMate exchange file (`.xml`) is imported with *File › Import ArchiMate exchange…* into the app opened empty | — |
 
@@ -913,6 +915,45 @@ test-results/bench/results-2026-11-15T11-15-07-873Z.json
 ```
 
 The layout itself runs in a worker; the long tasks are writing its result and drawing the diagram again.
+
+#### Tabs
+
+On the largest of those diagrams, `layout-2000.ttl` (2 000 elements, 4 000 relationships), opened and
+validated: one tab, then five and ten, each tab more opened on the same view with *Open in a new tab*,
+drawn. For each number the table gives the memory after a collection — the JS heap, the DOM's nodes and
+listeners, the renderer's resident memory (`ps`, as above) — and the time of one edit, an element renamed
+as the Properties tab renames it: in the page, until what it set off in its task is done, then the UI
+blocked until the findings came and it settled. Then a selection's time, the median of five, with *Sync
+selection* on and off. The lines under the table: with ten tabs, opening the first, its view changed since
+it was last open; the model opened again over another, with one tab and then with its ten kept, until
+they are back, and the memory then; and opening one of those ten not opened since.
+
+```console
+$ npm run bench -- --tabs
+layout-2000.ttl, tabs …
+  opened again with one tab in 1.35 s
+  1 tabs: 97 MB heap, edit 236 ms in the page
+  5 tabs: 143 MB heap, edit 211 ms in the page
+  10 tabs: 202 MB heap, edit 206 ms in the page
+  ten tabs kept, opened again in 1.89 s
+Tabs on the bench view (2,000 elements, 4,000 relationships)
+
+| Tabs | Heap (MB) | DOM nodes | Listeners | Renderer (MiB) | Edit: in the page (ms) | Edit: UI blocked, findings included (ms) | Selection, Sync selection on (ms) | Selection, off (ms) |
+|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| 1 | 97 | 136,043 | 17,986 | 1462 | 236 | 199 | 59 | 45.5 |
+| 5 | 143 | 327,045 | 26,256 | 1961 | 211 | 179 | 63.4 | 52.2 |
+| 10 | 202 | 565,535 | 36,591 | 2328 | 206 | 176 | 93.7 | 66.1 |
+
+- A tab opened, its view changed while it was not open (10 tabs): 471 ms
+- The model opened again, one tab: 1.35 s (UI blocked 1302 ms)
+- The model opened again, its 10 tabs kept: 1.89 s (UI blocked 1846 ms); then 97 MB heap, 136,848 DOM nodes, 18,393 listeners, renderer 1679 MiB
+- A tab of those opened, not opened since: 744 ms
+```
+
+A tab not open keeps its drawing, so the memory grows with the tabs; it is brought up to date only as it
+opens, so an edit costs what it costs with one tab, and opening it costs a switch of tabs and one sync of its
+diagram. Of a model's tabs put back, only those open in their places are drawn: the others cost nothing until
+first opened, when they are drawn.
 
 ### `npm run bench:model`
 

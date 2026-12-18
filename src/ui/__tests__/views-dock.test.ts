@@ -353,6 +353,35 @@ describe('<la-views>', () => {
     expect(events).toEqual([]);
   });
 
+  it('says when a pane’s tab opens — put in use, pressed, its place’s open tab closed — and which panes are shown (VT-DD-12)', async () => {
+    const { views, element, tab } = await mount();
+    const shown: string[] = [];
+    views.addEventListener('pane-shown', (e) => shown.push((e as CustomEvent<{ id: string }>).detail.id));
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'beside' });
+    expect(['a', 'b', 'c', 'gone'].map((id) => views.isShown(id))).toEqual([false, true, true, false]);
+    shown.length = 0;
+
+    // Put in use by la-gram, quietly: said all the same, the pane being due its changes.
+    views.usePane('a');
+    expect(shown).toEqual(['a']);
+    expect(['a', 'b'].map((id) => views.isShown(id))).toEqual([true, false]);
+    // Pressed.
+    tab('b')!.closest('.dv-tab')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    expect(shown).toEqual(['a', 'b']);
+    // Its place's open tab closed: the tab that opens there, not put in use.
+    views.usePane('c');
+    views.removePane('b');
+    expect(shown).toEqual(['a', 'b', 'a']);
+    expect(views.isShown('a')).toBe(true);
+    // Shown already: nothing said.
+    views.usePane('a');
+    views.usePane('c');
+    expect(shown).toEqual(['a', 'b', 'a']);
+  });
+
   it('puts every tab in one place, in order after the pane in use’s, closing none (Req 24.1, VT-DD-7)', async () => {
     const { views, api, grid, element, events } = await mount();
     views.addPane('a', element('A'), { title: 'A' });
