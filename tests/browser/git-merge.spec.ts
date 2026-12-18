@@ -874,6 +874,11 @@ describe('a concept’s history, and a link to a version (Req 18.33, 18.34)', ()
     await warning.locator('.la-button.primary').click();
     await warning.waitFor({ state: 'detached' });
     await until(async () => (await nameOf(a, moved)).length === 1, 'the move');
+    // The model tree's root is the model's name still, not *Model*.
+    await until(
+      async () => (await a.locator('model-explorer .row[data-kind="model"] .label').innerText().catch(() => '')) === 'Shop',
+      'the tree’s root named Shop',
+    );
     await commit('Move the shop', `<${NEW}>`);
     await closeMessages(a);
 
