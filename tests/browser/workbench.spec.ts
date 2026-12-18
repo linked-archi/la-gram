@@ -4067,6 +4067,83 @@ describe('two selected elements, and catalog and matrix views', () => {
     expect(await catalog.locator('.type-header').innerText()).toBe('Business Actor (2)');
     findings.push('catalog: lists its members by type, adds from the picker: ok');
   });
+
+  it('a catalog’s cell takes the focus when double-clicked; left as it was, or by Escape, it writes nothing; a name in two languages is not edited in place; an integer stays one (Req 12.6)', async () => {
+    const catalog = page.locator(paneSelector((await panes(page)).find((p) => p.inUse)!.id)).locator('catalog-view');
+    const [shop, payments] = (await model(page)).actors;
+    // The two actors the catalog lists: one named in two languages, each with a count.
+    await page.evaluate(([a, b]) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      app.components.store.update(`PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+        PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+        DELETE { ?e skos:prefLabel ?name } WHERE { VALUES ?e { <${a}> <${b}> } ?e skos:prefLabel ?name } ;
+        INSERT DATA {
+          <${a}> skos:prefLabel "Shop"@en, "Winkel"@nl ; <https://example.org/ns#count> "7"^^xsd:integer .
+          <${b}> skos:prefLabel "Payments"@en ; <https://example.org/ns#count> "3"^^xsd:integer .
+        }`);
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+    }, [shop, payments]);
+    await until(async () => (await catalog.locator('th').allInnerTexts()).includes('count'), 'the count column');
+    /** The model's statements, each as written: what an edit that writes nothing leaves as it was. */
+    const written = () =>
+      page.evaluate(() =>
+        (window as any).__LA_GRAM_APP__.components.store
+          .getQuads(null, null, null, { termType: 'DefaultGraph', value: '' })
+          .map((q: any) => `${q.subject.value} ${q.predicate.value} ${q.object.value} ${q.object.language ?? ''} ${q.object.datatype?.value ?? ''}`)
+          .sort(),
+      );
+    const cell = async (name: string, column: string) =>
+      catalog.locator('tbody tr', { hasText: name }).locator('td').nth((await catalog.locator('th').allInnerTexts()).indexOf(column));
+    const input = catalog.locator('.cell-input');
+    const focused = () => catalog.evaluate((el) => el.shadowRoot!.activeElement?.classList.contains('cell-input') ?? false);
+    const before = await written();
+
+    // Double-clicked, the input has the focus: a click elsewhere leaves it, writing nothing, the text unchanged.
+    await (await cell('Shop', 'count')).dblclick();
+    await until(focused, 'the input focused');
+    await catalog.locator('.catalog-header').click();
+    await until(async () => (await input.count()) === 0, 'the input left');
+    expect(await written()).toEqual(before);
+
+    // Typed over, then Escape: Chrome blurs the input it takes away, and nothing is written.
+    await (await cell('Shop', 'count')).dblclick();
+    await until(focused, 'the input focused');
+    await page.keyboard.type('9');
+    await page.keyboard.press('Escape');
+    await until(async () => (await input.count()) === 0, 'the input gone');
+    expect(await written()).toEqual(before);
+
+    // A name in two languages: not edited in place, the catalog says where it is.
+    await (await cell('Shop', 'prefLabel')).dblclick();
+    expect(await catalog.locator('.catalog-notice').innerText()).toBe('Several values: change them in Properties.');
+    expect(await input.count()).toBe(0);
+    expect(await written()).toEqual(before);
+
+    // An integer: text it does not admit refused, the input kept; 12, an integer still.
+    await (await cell('Shop', 'count')).dblclick();
+    await until(focused, 'the input focused');
+    await page.keyboard.type('twelve');
+    await page.keyboard.press('Enter');
+    expect(await catalog.locator('.catalog-notice').innerText()).toBe('“twelve” is not a valid integer: nothing was written.');
+    expect(await input.getAttribute('aria-invalid')).toBe('true');
+    await page.keyboard.press('Escape');
+    expect(await written()).toEqual(before);
+    await (await cell('Shop', 'count')).dblclick();
+    await until(focused, 'the input focused');
+    await page.keyboard.type('12');
+    await page.keyboard.press('Enter');
+    const counts = () =>
+      page.evaluate(
+        (a) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: a }, { termType: 'NamedNode', value: 'https://example.org/ns#count' }, null, { termType: 'DefaultGraph', value: '' })
+            .map((q: any) => `${q.object.value} ${q.object.datatype.value}`),
+        shop,
+      );
+    await until(async () => (await counts())[0] === '12 http://www.w3.org/2001/XMLSchema#integer', 'the count written');
+    expect(await counts()).toEqual(['12 http://www.w3.org/2001/XMLSchema#integer']);
+    findings.push('catalog: a cell double-clicked takes the focus; left or Escape writes nothing; several values not edited; an integer stays one: ok');
+  });
 });
 
 describe('the model tree makes elements and views in a folder (Req 10.16)', () => {

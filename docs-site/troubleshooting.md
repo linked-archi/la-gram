@@ -224,6 +224,8 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.
+- **Undoing an edit made in a catalog.** A catalog keeps no steps to undo; a value edited in one
+  ([Catalog](guide/catalog-and-matrix.md#catalog)) is changed back by editing it again.
 - **Asking about the relationships of several elements dragged onto another place** with what its view shows: one
   element asks ([Several views at once](guide/models-and-views.md#split-view)); for several, *Draw relationships…*
   in the right-click menu draws them ([Draw them later](guide/canvas.md#draw-relationships-later)).

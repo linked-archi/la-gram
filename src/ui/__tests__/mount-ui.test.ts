@@ -293,11 +293,12 @@ describe('mountUi', () => {
       expect(ui.matrixView.rdfStore).toBe(store);
     });
 
-    it('gives the element manager to the catalog, and routes property edits through the App', () => {
+    it('routes the property panel’s edits and the catalog’s through the App', () => {
       // The property panel emits edits instead of writing: the App tags text
       // with its language, which the Linked.Archi shapes require of labels.
       expect(ui.propertyPanel.elementManager).toBeUndefined();
-      expect(ui.catalogView.elementManager).toBe(app.components.elementManager);
+      // A catalog's cell too: the App replaces the value edited, not every value of the property (Req 12.6).
+      expect((ui.catalogView as unknown as { elementManager?: unknown }).elementManager).toBeUndefined();
     });
 
     it('Suggested for ‹type› is off at first: the app’s switchboard turns it on (Req 3.36)', () => {

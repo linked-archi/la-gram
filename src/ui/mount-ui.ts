@@ -225,7 +225,7 @@ import type { ValidationPanel, ValidationNavigateDetail, ValidationSwitchesDetai
 import { validationHeldNote } from './panels/validation-panel.js';
 import type { SparqlEditor } from './panels/sparql-editor.js';
 import type { TypeGuidePanel } from './panels/type-guide-panel.js';
-import type { CatalogView, CatalogSelectDetail } from './views/catalog-view.js';
+import type { CatalogView, CatalogEditDetail, CatalogSelectDetail } from './views/catalog-view.js';
 import type { MatrixView } from './views/matrix-view.js';
 import type { RdfPanel, RdfDownloadDetail, RdfPanelContent, RdfPanelRequest, RdfSelectDetail } from './panels/rdf-panel.js';
 import type { GraphPanel, GraphDownloadDetail, GraphNewViewDetail, GraphOpenSparqlDetail, GraphTypeLook, GraphTypeOption } from './panels/graph-panel.js';
@@ -781,7 +781,6 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
     const catalog = document.createElement('catalog-view');
     catalog.rdfStore = store;
-    catalog.elementManager = elementManager;
     catalog.viewManager = viewManager;
     catalog.typeLabelOf = typeLabelOf;
     catalog.classesAbove = (iri) => closure(iri);
@@ -863,6 +862,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         : undefined;
     resize?.observe(host);
 
+    // A cell edited in place (Req 12.6), written as the Properties tab's edits are: that value replaced, the others
+    // left. On the pane's own canvas, which shows no view while the pane shows the catalog: no step is recorded, a
+    // catalog keeping none.
+    const onCatalogEdit = (e: Event): void => editProperty((e as CustomEvent<CatalogEditDetail>).detail, canvas);
+    catalog.addEventListener('catalog-edit', onCatalogEdit);
+
     const pane: Pane = {
       id,
       element,
@@ -878,6 +883,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         element.removeEventListener('pointerdown', onPress, true);
         element.removeEventListener('focusin', onPress);
         catalog.removeEventListener('view-members-change', onViewMembersChange);
+        catalog.removeEventListener('catalog-edit', onCatalogEdit);
         matrix.removeEventListener('view-members-change', onViewMembersChange);
         canvas.destroy();
         element.remove();
@@ -1699,9 +1705,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // Each edit is one step on the open view's undo stack (`recordChange`); with
   // no view open it is made as it is.
 
-  /** Make a property change; tell the app when the canvas did not record it (it does when it did). */
-  const changeProperties = (elementIri: string, apply: () => void): void => {
-    if (!diagramCanvas.recordChange(apply)) eventBus.emit('model-changed', { origin: 'properties', iri: elementIri });
+  /**
+   * Make a property change, on the pane in use's canvas or on `on`, a catalog's own; tell the app when the canvas did
+   * not record it (it does when it did).
+   */
+  const changeProperties = (elementIri: string, apply: () => void, on: DiagramCanvas = diagramCanvas): void => {
+    if (!on.recordChange(apply)) eventBus.emit('model-changed', { origin: 'properties', iri: elementIri });
   };
 
   /**
@@ -1781,8 +1790,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (stale.length > 0) store.removeQuads(stale);
   };
 
-  /** Replace one value of a property — only it: the name in another language stays; on each selected (Req 3.34). */
-  const editProperty = (d: PropertyEditDetail): void => {
+  /**
+   * Replace one value of a property — only it: the name in another language stays; on each selected (Req 3.34). On the
+   * pane in use's canvas, or on `on`, a catalog's (Req 12.6).
+   */
+  const editProperty = (d: PropertyEditDetail, on?: DiagramCanvas): void => {
     changeProperties(d.elementIri, () => {
       for (const iri of changedConcepts(d)) {
         // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
@@ -1802,7 +1814,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         if (replaced.length > 0) store.removeQuads(replaced);
         store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
       }
-    });
+    }, on);
   };
 
   const onPropertyEdit = (e: Event): void => editProperty((e as CustomEvent<PropertyEditDetail>).detail);
