@@ -31,6 +31,7 @@ import {
   type MenuItemConstructorOptions,
 } from 'electron';
 import { HELP_LINKS, LICENCE, TAGLINE } from './help-links.js';
+import type { DesktopMenuCommand } from './platform/desktop-bridge.js';
 import { readFile, rename, writeFile } from 'fs/promises';
 import path from 'path';
 import { RendererWatch } from './platform/renderer-gone.js';
@@ -266,9 +267,44 @@ function createWindow(): BrowserWindow {
  * pages — the same as the toolbar's Help — in place of Electron's own links.
  * About la-gram is in the app menu on macOS, at the end of Help elsewhere; it
  * shows the version, what la-gram is and its licence.
+ *
+ * The File, View and Window menus are written out, with the items their roles
+ * give, for the tabs' commands and keys (Req 24.15, VT-DD-20): *Close tab*
+ * (Ctrl+W, ⌘W) in File, *Next tab* (Ctrl+Tab) and *Previous tab*
+ * (Ctrl+Shift+Tab) in View, each sent to the page, which runs it on the place in
+ * use. The window closes with Ctrl+Shift+W (⇧⌘W), where the roles gave it Ctrl+W
+ * (⌘W): in File on macOS, in Window elsewhere, as the roles have it.
  */
 function installMenu(): void {
   const mac = process.platform === 'darwin';
+  const toPage =
+    (command: DesktopMenuCommand): MenuItemConstructorOptions['click'] =>
+    (_item, window) => {
+      const target = window instanceof BrowserWindow ? window : BrowserWindow.getFocusedWindow();
+      target?.webContents.send('la-gram:menu-command', command);
+    };
+  const closeWindow: MenuItemConstructorOptions = { role: 'close', label: 'Close window', accelerator: 'CommandOrControl+Shift+W' };
+  const file: MenuItemConstructorOptions[] = [
+    { id: 'close-tab', label: 'Close tab', accelerator: 'CommandOrControl+W', click: toPage('close-tab') },
+    ...(mac ? [closeWindow] : ([{ type: 'separator' }, { role: 'quit' }] as MenuItemConstructorOptions[])),
+  ];
+  const view: MenuItemConstructorOptions[] = [
+    { id: 'next-tab', label: 'Next tab', accelerator: 'Control+Tab', click: toPage('next-tab') },
+    { id: 'previous-tab', label: 'Previous tab', accelerator: 'Control+Shift+Tab', click: toPage('previous-tab') },
+    { type: 'separator' },
+    { role: 'reload' },
+    { role: 'forceReload' },
+    { role: 'toggleDevTools' },
+    { type: 'separator' },
+    { role: 'resetZoom' },
+    { role: 'zoomIn' },
+    { role: 'zoomOut' },
+    { type: 'separator' },
+    { role: 'togglefullscreen' },
+  ];
+  const windows: MenuItemConstructorOptions[] = mac
+    ? [{ role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, { role: 'front' }]
+    : [{ role: 'minimize' }, { role: 'zoom' }, closeWindow];
   app.setAboutPanelOptions({
     applicationName: 'la-gram',
     applicationVersion: __LA_GRAM_BUILD__.version,
@@ -286,10 +322,10 @@ function installMenu(): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       ...(mac ? ([{ role: 'appMenu' }] as MenuItemConstructorOptions[]) : []),
-      { role: 'fileMenu' },
+      { role: 'fileMenu', submenu: file },
       { role: 'editMenu' },
-      { role: 'viewMenu' },
-      { role: 'windowMenu' },
+      { role: 'viewMenu', submenu: view },
+      { role: 'windowMenu', submenu: windows },
       { role: 'help', submenu: help },
     ]),
   );

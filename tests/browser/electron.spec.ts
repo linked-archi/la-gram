@@ -93,8 +93,9 @@ describe.skipIf(!existsSync(MAIN) || !binaryInstalled)('the desktop build', () =
       expect(renderer.url).toBe('app://la-gram/index.html');
       expect(renderer.require).toBe('undefined');
       expect(renderer.process).toBe('undefined');
-      // Files chosen in a dialog, and the Git module's secrets (encrypted by the main process).
+      // Files chosen in a dialog, the Git module's secrets (encrypted by the main process), and the menus' commands.
       expect(renderer.bridge).toEqual([
+        'onMenuCommand',
         'readFile',
         'secretDelete',
         'secretGet',
@@ -175,6 +176,66 @@ describe.skipIf(!existsSync(MAIN) || !binaryInstalled)('the desktop build', () =
       await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
       app.process().kill();
       rmSync(dir, { recursive: true, force: true });
+    }
+  }, 90_000);
+
+  it('has the tabs’ commands in its menus, with their keys — the window closing by Ctrl+Shift+W — run in the page (Req 24.15)', async () => {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name, value]) => name !== 'ELECTRON_RUN_AS_NODE' && value !== undefined),
+    ) as Record<string, string>;
+    const app = await electron.launch({ args: [MAIN], cwd: PROJECT_ROOT, env });
+    try {
+      const page = await app.firstWindow();
+      await page.waitForFunction(() => (window as any).__LA_GRAM_APP__?.loadedMetamodel && (window as any).__LA_GRAM_UI__, undefined, {
+        timeout: 30_000,
+      });
+      const items = await app.evaluate(({ Menu }) => {
+        const menu = Menu.getApplicationMenu()!;
+        const item = (id: string) => {
+          const found = menu.getMenuItemById(id);
+          return found && { label: found.label, accelerator: found.accelerator };
+        };
+        const closes = menu.items.flatMap((top) => top.submenu?.items ?? []).filter((i) => i.role === 'close');
+        return {
+          next: item('next-tab'),
+          previous: item('previous-tab'),
+          closeTab: item('close-tab'),
+          closeWindow: closes.map((i) => ({ label: i.label, accelerator: i.accelerator })),
+        };
+      });
+      expect(items).toEqual({
+        next: { label: 'Next tab', accelerator: 'Control+Tab' },
+        previous: { label: 'Previous tab', accelerator: 'Control+Shift+Tab' },
+        closeTab: { label: 'Close tab', accelerator: 'CommandOrControl+W' },
+        closeWindow: [{ label: 'Close window', accelerator: 'CommandOrControl+Shift+W' }],
+      });
+      // Two tabs; each item, chosen in the menu, acts on them.
+      const views = await page.evaluate(async () => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const main: string = app.session.activeViewIri;
+        const other: string = app.session.createView('Diagram', { label: 'Other', open: false });
+        await (window as any).__LA_GRAM_UI__.openInNewTab(other);
+        return { main, other };
+      });
+      const choose = (id: string) =>
+        app.evaluate(({ Menu, BrowserWindow }, id) => Menu.getApplicationMenu()!.getMenuItemById(id)!.click(undefined, BrowserWindow.getAllWindows()[0]), id);
+      const inUse = () => page.evaluate(() => (window as any).__LA_GRAM_APP__.session.activeViewIri as string);
+      const tabs = () => page.evaluate(() => (window as any).__LA_GRAM_UI__.panes().length as number);
+      await choose('next-tab');
+      await expect.poll(inUse).toBe(views.main);
+      await choose('previous-tab');
+      await expect.poll(inUse).toBe(views.other);
+      await choose('close-tab');
+      await expect.poll(tabs).toBe(1);
+      expect(await inUse()).toBe(views.main);
+      // The last tab stays open, and so does the window.
+      await choose('close-tab');
+      await page.waitForTimeout(200);
+      expect(await tabs()).toBe(1);
+      expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+    } finally {
+      await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
+      app.process().kill();
     }
   }, 90_000);
 

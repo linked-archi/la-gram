@@ -2,7 +2,8 @@
  * The views in a dock of their own (WB-DD-14, Req 24): any number of panes, each a dock panel with a tab named after
  * its view, dragged by that tab beside, under or among another pane's tabs. `<la-views>` lies in the views panel,
  * under the canvas toolbar, which stays one over all the panes. Each place — a dockview group — shows its tabs, one
- * pane too, and ends in ＋, which asks `mount-ui` for the list of views (Req 24.4, 24.11; VT-DD-2, VT-DD-3).
+ * pane too, and ends in ＋, which asks `mount-ui` for the list of views (Req 24.4, 24.11; VT-DD-2, VT-DD-3). A tab's
+ * right-click menu closes it, the other tabs of its place, or those to its right (Req 24.15, VT-DD-20).
  *
  * A pane's content is a `<slot>` of `<la-views>` (WB-DD-1): the pane stays its child, as `mount-ui` appends it, and
  * docking moves the slot. Every pane is rendered (dockview's `always`): one whose tab is not open is hidden where it is,
@@ -30,6 +31,7 @@ import {
 import { LitElement, css, html, nothing, render, unsafeCSS } from 'lit';
 import { customElement } from 'lit/decorators.js';
 import { DOCK_CSS, DOCK_THEME_CLASS } from './theme.js';
+import { LaTabMenu, type TabMenuAction, type TabMenuEntry } from './tab-menu.js';
 
 /** Where a pane opens, from the pane in use (WB-21): beside it, under it, or as a tab in its group. */
 export type PaneSide = 'beside' | 'below' | 'tab';
@@ -244,6 +246,8 @@ export class LaViews extends LitElement {
   private places = 0;
   /** The tab Tab reaches in a place, by the place's id, where ← → Home End moved it from the open tab (VT-DD-11). */
   private readonly stops = new Map<string, string>();
+  /** A tab's menu, while one is open (Req 24.15): one at a time. */
+  private menu: LaTabMenu | undefined;
   private readonly disposers: Array<() => void> = [];
 
   constructor() {
@@ -257,7 +261,8 @@ export class LaViews extends LitElement {
       // ＋ right after the place's last tab shown (VT-DD-3): dockview lays out tabs, left actions, then the void.
       createLeftHeaderActionComponent: (group) => new OpenViewButton(this, group),
       createWatermarkComponent: () => new NoWatermark(),
-      // No menu: dockview's free items include Pop out and closing without la-gram (WB-DD-11).
+      // No menu of dockview's: its free items include Pop out and closing without la-gram (WB-DD-11). A tab's menu is
+      // la-gram's own (`openTabMenu`, VT-DD-20).
       getTabContextMenuItems: () => [],
       // A pane is never taken out of the page: a tab not open is hidden, at its size (WB-DD-14).
       defaultRenderer: 'always',
@@ -278,9 +283,10 @@ export class LaViews extends LitElement {
   /**
    * A pane in the dock, its element slotted: the first anywhere; else opened from the pane `from`, as `side` says —
    * beside it or under it, taking half its room as a tab dropped on that edge would, or as a tab in its place, right
-   * after it (Req 24.12, VT-DD-5). It is the dock's active pane, as the pane in use is.
+   * after it (Req 24.12, VT-DD-5). It is the dock's active pane, as the pane in use is — but a tab opened `behind`
+   * (Req 24.15): its place's open tab and the dock's active pane stay as they are.
    */
-  addPane(id: string, element: HTMLElement, options: { title: string; view?: string; from?: string; side?: PaneSide }): void {
+  addPane(id: string, element: HTMLElement, options: { title: string; view?: string; from?: string; side?: PaneSide; behind?: boolean }): void {
     this.slotPane(id, element);
     const params = options.view ? { view: options.view } : {};
     const from = options.from ? this.api.getPanel(options.from) : undefined;
@@ -290,6 +296,7 @@ export class LaViews extends LitElement {
         return;
       }
       const side = options.side ?? 'beside';
+      const behind = side === 'tab' && options.behind === true;
       // A tab after the one it is opened from, not last in the row: the view one was in stays beside the new one.
       const after = side === 'tab' ? { index: from.group.panels.indexOf(from) + 1 } : {};
       const panel = this.api.addPanel({
@@ -298,12 +305,12 @@ export class LaViews extends LitElement {
         title: options.title,
         params,
         position: { referencePanel: from, direction: 'within', ...after },
-        ...(side === 'tab' ? {} : { inactive: true }),
+        ...(side === 'tab' && !behind ? {} : { inactive: true }),
       });
       // Moved out of the group as a drop moves a tab, the new group takes half the pane's room (dockview's
       // `Sizing.Split`), the other panes keeping theirs; added beside it, the whole row would share out evenly.
       if (side !== 'tab') panel.api.moveTo({ group: from.group, position: side === 'below' ? 'bottom' : 'right' });
-      panel.api.setActive();
+      if (!behind) panel.api.setActive();
     });
     this.refresh();
     this.scheduleSave();
@@ -587,6 +594,18 @@ export class LaViews extends LitElement {
       const sash = sashOf(e);
       if (sash) shareEqually(sash);
     };
+    // A right-click on a tab, or the menu key on it, opens its menu (Req 24.15, VT-DD-20): anywhere on dockview's tab,
+    // its edges too. Not on a tab's copy in ∨'s list, which has no id.
+    const onContextMenu = (e: MouseEvent): void => {
+      const tab = e.composedPath().find((t): t is HTMLElement => t instanceof HTMLElement && t.classList.contains('dv-tab'));
+      const button = tab?.querySelector<HTMLButtonElement>('.pane-tab[data-pane]');
+      if (!tab || !button?.dataset.pane) return;
+      e.preventDefault();
+      // Opened from the keyboard, the event's point is on the focused tab, or nowhere: the menu opens under the tab.
+      const box = tab.getBoundingClientRect();
+      const onTab = e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+      this.openTabMenu(button.dataset.pane, button, onTab && box.width > 0 ? { x: e.clientX, y: e.clientY } : undefined);
+    };
     // Dockview's groups, contents and tabs take the focus, and it focuses them itself: la-gram's keys and clipboard
     // would miss what comes from them (WB-DD-17). They take none, but the dividers, which take la-gram's keys.
     const focusable = (): void => {
@@ -601,11 +620,13 @@ export class LaViews extends LitElement {
     const onPageHide = (): void => this.flush();
     this.dockElement.addEventListener('keydown', onKeyDown, true);
     this.dockElement.addEventListener('dblclick', onDblClick);
+    this.dockElement.addEventListener('contextmenu', onContextMenu);
     globalThis.addEventListener?.('pagehide', onPageHide);
     this.disposers.push(
       () => focusWatch.disconnect(),
       () => this.dockElement.removeEventListener('keydown', onKeyDown, true),
       () => this.dockElement.removeEventListener('dblclick', onDblClick),
+      () => this.dockElement.removeEventListener('contextmenu', onContextMenu),
       () => globalThis.removeEventListener?.('pagehide', onPageHide),
     );
   }
@@ -654,6 +675,56 @@ export class LaViews extends LitElement {
     this.say('pane-use', id);
   }
 
+  // ── A tab's menu (Req 24.15, VT-DD-20) ────────────────────────────────
+
+  /**
+   * A tab's menu opened, at `at` — the pointer — or under the tab: *Close*, but on the last tab; *Close the other tabs*
+   * and *Close the tabs to the right*, those of its place, while it has any.
+   */
+  openTabMenu(id: string, tab: HTMLElement, at?: { x: number; y: number }): void {
+    const place = this.placeOf(id);
+    if (place === undefined) return;
+    this.menu?.close(false);
+    const tabs = this.panesOf(place);
+    const entries: TabMenuEntry[] = [
+      { action: 'close', label: 'Close', disabled: this.paneCount < 2 },
+      { action: 'close-others', label: 'Close the other tabs', disabled: tabs.length < 2 },
+      { action: 'close-right', label: 'Close the tabs to the right', disabled: tabs.indexOf(id) === tabs.length - 1 },
+    ];
+    const menu = new LaTabMenu();
+    menu.entries = entries;
+    menu.label = this.api.getPanel(id)?.title ?? '';
+    menu.addEventListener('tab-menu-choose', (e) => this.closeTabs(id, (e as CustomEvent<{ action: TabMenuAction }>).detail.action));
+    menu.addEventListener('tab-menu-closed', () => {
+      if (this.menu === menu) this.menu = undefined;
+    });
+    this.menu = menu;
+    menu.open(tab, at);
+  }
+
+  /**
+   * What a tab's menu chose: the tab closed, or the other tabs of its place, or those to its right there, each as its ×
+   * closes it, through `mount-ui` (`pane-close`), which may close none. When the pane in use, or the place's open tab,
+   * is among those closed, the tab is put in use first: no other tab comes into use, to be drawn, only to close. The
+   * focus, on the tab closed, goes to its place's open tab.
+   */
+  private closeTabs(id: string, action: TabMenuAction): void {
+    const place = this.placeOf(id);
+    if (place === undefined) return;
+    const tabs = this.panesOf(place);
+    const closing = action === 'close' ? [id] : action === 'close-others' ? tabs.filter((t) => t !== id) : tabs.slice(tabs.indexOf(id) + 1);
+    if (closing.length === 0 || (action === 'close' && this.paneCount < 2)) return;
+    const inUse = this.api.activePanel?.id;
+    const open = this.openTabOf(place);
+    if (action !== 'close' && closing.some((t) => t === inUse || t === open)) this.choose(id);
+    for (const each of closing) this.askToClose(each);
+    const focused = this.shadowRoot?.activeElement;
+    if (focused && focused.isConnected) return;
+    const to = this.api.getPanel(id) ? id : (this.openTabOf(place) ?? this.api.activePanel?.id);
+    const buttons = this.shadowRoot ? [...this.shadowRoot.querySelectorAll<HTMLButtonElement>('.pane-tab[data-pane]')] : [];
+    buttons.find((button) => button.dataset.pane === to)?.focus();
+  }
+
   /** Change the dock without saying so or keeping it: la-gram's own changes, and a model opening. */
   quietly(change: () => void): void {
     this.quiet++;
@@ -670,6 +741,7 @@ export class LaViews extends LitElement {
 
   dispose(): void {
     this.flush();
+    this.menu?.close(false);
     for (const off of this.disposers.splice(0)) off();
     this.api.dispose();
   }

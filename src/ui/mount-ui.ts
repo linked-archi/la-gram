@@ -142,6 +142,7 @@ import { exportedDifferentlyMessage, importedMessage, notKeptMessage } from '../
 import { copyPicture } from '../import-export/image-clipboard.js';
 import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutBlocks, systemOf, versionText, type AboutContext } from './help.js';
 import { isElectronEnvironment } from '../platform/platform-factory.js';
+import { desktopBridge, isDesktopMenuCommand } from '../platform/desktop-bridge.js';
 import type { ModelEventHandler } from './event-bus.js';
 import { BusyIndicator } from './busy.js';
 import { LaViews, SESSION_VIEWS_KEY, type PaneSide, type ViewListRequest } from './dock/views.js';
@@ -926,6 +927,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let used: Pane[] = [firstPane];
   /** The pane in use (SV-3): what everything that acts on the open view acts on. */
   let pane = firstPane;
+  /**
+   * The pane in use, and the last tab opened behind from it (`openBehind`): the next one opened behind goes after that
+   * one. Forgotten once another pane is put in use.
+   */
+  let behind: { from: Pane; last: Pane } | undefined;
   // The pane in use's parts, under the names the rest of this file has always used.
   let canvasHost = firstPane.host;
   let catalogView = firstPane.catalog;
@@ -1928,9 +1934,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const onPanelNavigate = (e: Event): void => {
     void revealAnywhere((e as CustomEvent<{ iri: string }>).detail.iri);
   };
-  /** *Appears in views* and *Referenced from* (Req 3.23): a view named, opened in its tab or a new one (Req 24.13). */
+  /**
+   * *Appears in views* and *Referenced from* (Req 3.23): a view named, opened in its tab or a new one (Req 24.13), the
+   * concept revealed there; middle-clicked, in a new tab behind the tab in use (Req 24.15).
+   */
   const onPanelOpenView = async (e: Event): Promise<void> => {
-    const { viewIri, iri } = (e as CustomEvent<{ viewIri: string; iri?: string }>).detail;
+    const { viewIri, iri, behind: openedBehind } = (e as CustomEvent<{ viewIri: string; iri?: string; behind?: boolean }>).detail;
+    if (openedBehind) {
+      openBehind(viewIri);
+      return;
+    }
     await openByName(viewIri);
     if (iri) diagramCanvas.reveal(iri);
   };
@@ -1946,9 +1959,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const onOpenReferencedView: ModelEventHandler = (event) => {
     const viewIri = event.detail?.viewIri as string | undefined;
     const known = Boolean(viewIri && viewManager.getView?.(viewIri));
-    // *Open beside* (SV-5) and *Open in a new tab* (WB-21).
+    // *Open beside* (SV-5), *Open in a new tab* (WB-21), and a middle-click, behind (Req 24.15).
     if (known && event.detail?.beside === true) void openBeside(viewIri!);
     else if (known && event.detail?.newTab === true) void openInNewTab(viewIri!);
+    else if (known && event.detail?.behind === true) openBehind(viewIri!);
     else openReferencedView(viewIri);
   };
   /**
@@ -2101,6 +2115,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       case 'open-view-in-new-tab':
         await openInNewTab(iri);
+        return;
+      // A middle-click on a view's row (Req 24.15): in a new tab behind the tab in use.
+      case 'open-view-behind':
+        openBehind(iri);
         return;
       case 'reference-in-view':
         // A reference to it at the centre of the open diagram, selected (VR-2); offered only when one can be made.
@@ -3305,6 +3323,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     void bringUp(next);
     used = [next, ...used.filter((p) => p !== next)];
     if (next === pane) return;
+    behind = undefined;
     const searching = !canvasFind.hidden;
     if (searching) diagramCanvas.endSearch();
     diagramCanvas.setInUse(false);
@@ -3503,6 +3522,33 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   /** *Open in a new tab* (WB-21): the view in a pane more, a tab after the tab in use, in its place, put in use. */
   const openInNewTab = (viewIri: string): Promise<void> => openPane(viewIri, 'tab');
+
+  /**
+   * A view opened behind (Req 24.15, VT-DD-20) — a middle-click on a view's row in the model tree, on a view reference
+   * or on a view's link in the Properties tab: a new tab, whether or not the view has one, after the tab in use and after
+   * the tabs opened behind from it since it was put in use, in the order they were opened, as a browser opens links.
+   * Not put in use: the tab in use stays open and in use, and the new tab is drawn when it is first opened (VT-DD-12).
+   */
+  const openBehind = (viewIri: string): void => {
+    if (!viewManager.getView?.(viewIri)) return;
+    const last = behind?.from === pane && panes.includes(behind.last) && views.sameGroup(behind.last.id, pane.id) ? behind.last : pane;
+    const next = addPane();
+    views.addPane(next.id, next.element, { title: '', from: last.id, side: 'tab', behind: true });
+    behind = { from: pane, last: next };
+    showInPane(next, viewIri);
+    markViolations();
+    showPanes();
+    syncSelectionMarks();
+  };
+
+  /** *Next tab* and *Previous tab* (Req 24.15): the tab after or before the tab in use in its place, the last's next the first. */
+  const stepTab = (by: 1 | -1): void => {
+    const place = views.placeOf(pane.id);
+    const tabs = place === undefined ? [] : views.panesOf(place).flatMap((id) => paneById(id) ?? []);
+    const at = tabs.indexOf(pane);
+    if (tabs.length < 2 || at < 0) return;
+    usePane(tabs[(at + by + tabs.length) % tabs.length]!);
+  };
 
   /**
    * A view opened in a place, as its ＋ opens one (Req 24.11): its tab there put in use — the one used last, if it has
@@ -5373,7 +5419,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           return;
         }
         case 'shortcuts':
-          await showDetails('Keyboard shortcuts', shortcutBlocks(isMacPlatform(), BUILD.channel));
+          await showDetails('Keyboard shortcuts', shortcutBlocks(isMacPlatform(), BUILD.channel, desktopBridge()?.onMenuCommand !== undefined));
           return;
         // The panels' default arrangement back. Where they were is not kept, so it asks first (WB-8).
         case 'reset-panels':
@@ -5405,6 +5451,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
             showPanes();
             syncSelectionMarks();
           }
+          return;
+        // The desktop app's menus and their keys (Req 24.15, VT-DD-20), on the place in use.
+        case 'next-tab':
+        case 'previous-tab':
+          stepTab(command === 'next-tab' ? 1 : -1);
+          return;
+        case 'close-tab':
+          closePane(pane);
           return;
         case 'new-view':
           return newView((value as ViewKind) ?? 'Diagram');
@@ -5691,6 +5745,22 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     void runCommand({ command: key === 'o' ? 'open-model' : 'save' });
   };
   globalThis.addEventListener?.('keydown', onFileKey);
+
+  // The desktop app's *Next tab*, *Previous tab* and *Close tab*, from its menus and their keys (Req 24.15, VT-DD-20):
+  // not under a dialog, as the page's own keys are not. A browser keeps those keys: none is taken there.
+  const stopMenuCommands = desktopBridge()?.onMenuCommand?.((command) => {
+    if (!isDesktopMenuCommand(command) || document.querySelector('.la-dialog')) return;
+    void runCommand({ command });
+  });
+
+  // A middle-click on one of la-gram's own links — `href="#"`, which acts here and leads nowhere — opens la-gram in no
+  // other browser tab (Req 24.15, VT-DD-20). A view's link in the Properties tab opens its view behind, as a view's row
+  // in the tree does.
+  const onAuxClick = (e: MouseEvent): void => {
+    if (e.button !== 1) return;
+    if (e.composedPath().some((t) => t instanceof HTMLAnchorElement && t.getAttribute('href') === '#')) e.preventDefault();
+  };
+  root.addEventListener('auxclick', onAuxClick);
 
   // Ctrl+F (⌘F on a Mac): the search of where the focus is (Req 23.7) — the RDF panel's in it, the tree's filter in
   // the tree, the canvas's anywhere else while a diagram is open — in place of the browser's own. In the SPARQL
@@ -5993,6 +6063,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     rdfPanel.removeEventListener('rdf-maximize-toggle', onRdfMaximizeToggle);
     globalThis.removeEventListener?.('keydown', onHistoryKey);
     globalThis.removeEventListener?.('keydown', onFileKey);
+    stopMenuCommands?.();
+    root.removeEventListener('auxclick', onAuxClick);
     globalThis.removeEventListener?.('keydown', onFindKey);
     globalThis.removeEventListener?.('pointerdown', onPressed, true);
     canvasToolbar.removeEventListener('canvas-search', openCanvasSearch);

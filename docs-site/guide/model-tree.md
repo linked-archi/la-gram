@@ -156,11 +156,13 @@ With a property:
 | click | a row | selects it: on the canvas too, and in the Properties tab |
 | ++ctrl++-click (++cmd++ on a Mac), ++shift++-click | rows | selects several |
 | **double-click** | a view | opens it: its tab is brought forward, or it opens in a new tab ([Open a view](models-and-views.md#open-a-view)) |
+| middle-click | a view | opens it in a new tab behind the tab in use, which stays open and in use, even when it has a tab |
 | double-click | an element or a relationship | selects it on the canvas: in the view in use when it shows it, else in a tab whose diagram does, else in a new tab on the first diagram that does |
 | double-click | the model | opens *Model settings* |
 
 1. Double-click "Who is who" under *Views*: the catalog opens in a new tab.
 2. Double-click "Gift wrapping" under *Elements*: the diagram's tab is brought forward, with "Gift wrapping" selected.
+3. Middle-click "Who is who": another tab *Who is who (catalog)* opens after the diagram's, which stays in use.
 
 ## Placed marker {#placed-marker}
 

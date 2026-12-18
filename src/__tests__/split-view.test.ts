@@ -2148,3 +2148,177 @@ describe('where a view opens (Req 24.13, VT-DD-13)', () => {
     }
   }, 60_000);
 });
+
+describe('keys and gestures for tabs (Req 24.15, VT-DD-20)', () => {
+  beforeAll(() => vi.stubGlobal('localStorage', new MemoryStorage()));
+  afterAll(() => vi.unstubAllGlobals());
+
+  const tabsIn = (mounted: MountedUi) => [...mounted.views.shadowRoot!.querySelectorAll('.pane-tab')].map((t) => t.textContent!.trim());
+  const inUse = (mounted: MountedUi) => mounted.panes().find((p) => p.inUse)!;
+  const pressTabIn = async (mounted: MountedUi, pane: { id: string }) => {
+    mounted.views
+      .shadowRoot!.querySelector(`.pane-tab[data-pane="${pane.id}"]`)!
+      .closest('.dv-tab')!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+    await frame();
+  };
+
+  it('puts the next or the previous tab of the place in use in use, the last’s next the first, and closes the tab in use, the last tab staying (the desktop app’s menus)', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      const first = own.session.createView('Diagram', { label: 'First', open: false });
+      const second = own.session.createView('Catalog', { label: 'Second', open: false });
+      await mounted.openInNewTab(first);
+      await mounted.openInNewTab(second);
+      expect(tabsIn(mounted)).toEqual(['Default View', 'First', 'Second (catalog)']);
+      expect(inUse(mounted).viewIri).toBe(second);
+      // From the last, the first; back from the first, the last; then the one before.
+      await mounted.runCommand({ command: 'next-tab' });
+      expect(inUse(mounted).viewIri).toBe(main);
+      expect(own.session.activeViewIri).toBe(main);
+      await mounted.runCommand({ command: 'previous-tab' });
+      expect(inUse(mounted).viewIri).toBe(second);
+      await mounted.runCommand({ command: 'previous-tab' });
+      expect(inUse(mounted).viewIri).toBe(first);
+      expect(own.session.activeViewIri).toBe(first);
+      // A place of its own beside, one tab: its tabs alone are gone along, so nothing changes.
+      await mounted.split('side-by-side');
+      const beside = inUse(mounted);
+      expect(mounted.views.placeCount).toBe(2);
+      await mounted.runCommand({ command: 'next-tab' });
+      expect(inUse(mounted).id).toBe(beside.id);
+      // *Close tab*: the tab in use, and the one used last comes into use — here, First's in the other place.
+      await mounted.runCommand({ command: 'close-tab' });
+      expect(mounted.panes()).toHaveLength(3);
+      expect(inUse(mounted).viewIri).toBe(first);
+      await mounted.runCommand({ command: 'close-tab' });
+      await mounted.runCommand({ command: 'close-tab' });
+      expect(mounted.panes()).toHaveLength(1);
+      // The last tab stays, its view with it.
+      const last = inUse(mounted);
+      await mounted.runCommand({ command: 'close-tab' });
+      expect(mounted.panes().map((p) => p.id)).toEqual([last.id]);
+      expect(own.session.activeViewIri).toBe(last.viewIri);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('runs the desktop app’s menu commands — not under a dialog, nothing else — and stops listening when disposed', async () => {
+    const own = await createApp({ assetMode: 'offline', validationDelayMs: 0 });
+    let send: ((command: string) => void) | undefined;
+    const stop = vi.fn();
+    vi.stubGlobal('laGramDesktop', {
+      onMenuCommand: (listener: (command: string) => void) => {
+        send = listener;
+        return stop;
+      },
+    });
+    const root = document.createElement('div');
+    document.body.append(root);
+    let mounted: MountedUi;
+    try {
+      mounted = mountUi(own, root, { dialogs, pickFile: async () => null, saveFile: () => undefined });
+    } finally {
+      // Only the menus' listener is wanted of the desktop app: the rest runs as in a browser.
+      vi.stubGlobal('laGramDesktop', undefined);
+    }
+    own.announceLoadedMetamodel();
+    try {
+      const main = own.session.activeViewIri!;
+      const first = own.session.createView('Diagram', { label: 'First', open: false });
+      await mounted.openInNewTab(first);
+      expect(send).toBeTypeOf('function');
+      send!('next-tab');
+      await settled();
+      expect(inUse(mounted).viewIri).toBe(main);
+      // Not one of the menus' commands: left.
+      send!('open-model');
+      send!('split');
+      await settled();
+      expect(mounted.panes()).toHaveLength(2);
+      // Under a dialog, the keys are the dialog's: nothing closes behind it.
+      const dialog = document.createElement('div');
+      dialog.className = 'la-dialog';
+      document.body.append(dialog);
+      send!('close-tab');
+      await settled();
+      expect(mounted.panes()).toHaveLength(2);
+      dialog.remove();
+      send!('close-tab');
+      await settled();
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([first]);
+    } finally {
+      mounted.dispose();
+      root.remove();
+    }
+    expect(stop).toHaveBeenCalledTimes(1);
+  }, 60_000);
+
+  it('opens a view middle-clicked — its row in the tree, a reference, its link in Properties — in a new tab after the tab in use and those opened behind from it, not put in use, drawn when first opened', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      const first = own.session.createView('Diagram', { label: 'First', open: false });
+      const second = own.session.createView('Catalog', { label: 'Second', open: false });
+      const mainPane = mounted.panes()[0]!;
+      // A view's row in the tree: a tab after the tab in use; Main's stays in use and open, the new one not drawn.
+      mounted.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'open-view-behind', iri: first, kind: 'view' } }));
+      await settled();
+      expect(tabsIn(mounted)).toEqual(['Default View', 'First']);
+      expect(mounted.panes().map((p) => [p.viewIri, p.inUse, p.shown, p.drawn])).toEqual([
+        [main, true, true, true],
+        [first, false, false, false],
+      ]);
+      expect(own.session.activeViewIri).toBe(main);
+      // A view's link in Properties, then a reference to Main, which has a tab: each a new tab, after those before it.
+      mounted.propertyPanel.dispatchEvent(new CustomEvent('panel-open-view', { detail: { viewIri: second, behind: true }, bubbles: true, composed: true }));
+      own.components.eventBus.emit('open-referenced-view', { nodeIri: 'urn:n', viewIri: main, behind: true });
+      await settled();
+      expect(tabsIn(mounted)).toEqual(['Default View', 'First', 'Second (catalog)', 'Default View']);
+      expect(inUse(mounted).id).toBe(mainPane.id);
+      expect(mounted.appToolbar.backLabel).toBe('');
+      // Opened, a tab is drawn, as any tab first shown (VT-DD-12), with nothing to go back to.
+      const firstPane = mounted.panes()[1]!;
+      await pressTabIn(mounted, firstPane);
+      await vi.waitFor(() => expect(mounted.panes()[1]!.drawn).toBe(true));
+      expect(own.session.activeViewIri).toBe(first);
+      expect(mounted.appToolbar.backLabel).toBe('');
+      // Another tab put in use: the next one opened behind goes right after it.
+      mounted.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'open-view-behind', iri: second, kind: 'view' } }));
+      await settled();
+      expect(tabsIn(mounted)).toEqual(['Default View', 'First', 'Second (catalog)', 'Second (catalog)', 'Default View']);
+      expect(inUse(mounted).id).toBe(firstPane.id);
+      // A view not in the model: said so, no tab.
+      own.components.eventBus.emit('open-referenced-view', { nodeIri: 'urn:n', viewIri: 'urn:gone', behind: true });
+      await settled();
+      expect(mounted.panes()).toHaveLength(5);
+      expect(dialogs.toast).toHaveBeenLastCalledWith('The view this reference opens is not in the model.', 'warning');
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('keeps a middle-click on la-gram’s own links in the page: la-gram opens in no other browser tab', async () => {
+    const { ui: mounted, dispose } = await mountedApp();
+    try {
+      const middle = (href: string, button = 1) => {
+        const link = document.createElement('a');
+        link.setAttribute('href', href);
+        // Anywhere in la-gram, a panel's shadow root too: the Properties tab's links are there.
+        mounted.propertyPanel.shadowRoot!.append(link);
+        const e = new MouseEvent('auxclick', { bubbles: true, composed: true, cancelable: true, button });
+        link.dispatchEvent(e);
+        link.remove();
+        return e.defaultPrevented;
+      };
+      expect(middle('#')).toBe(true);
+      // A link to a page is the browser's to open; and only the middle button is la-gram's.
+      expect(middle('https://example.org/')).toBe(false);
+      expect(middle('#', 2)).toBe(false);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+});

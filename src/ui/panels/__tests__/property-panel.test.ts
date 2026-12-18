@@ -661,6 +661,32 @@ describe('PropertyPanel', () => {
       expect(renderPanel({ selectedIri: view, _entries: entries, heading: { kind: 'View' }, analysis: ANALYSIS })).not.toContain('Opens');
     });
 
+    it('opens a view’s link middle-clicked — Appears in views, Referenced from — in a new tab behind, la-gram in no other browser tab (Req 24.15)', () => {
+      const ctx = makeCtx({
+        selectedIri: 'https://example.org/view/2',
+        analysis: ANALYSIS,
+        heading: { kind: 'View', referencedFrom: [{ iri: 'https://example.org/view/1', label: 'Index' }] },
+      });
+      ctx._openBehind = (PropertyPanel.prototype as any)._openBehind.bind(ctx);
+      // Both lists' links take the middle-click.
+      const views = flat(ctx._renderViews());
+      const holders = flat((PropertyPanel.prototype as any)._renderReferencedFrom.call(ctx));
+      expect(views).toMatch(/@auxclick=.*_openBehind\(e, v\.iri\)/s);
+      expect(holders).toMatch(/@auxclick=.*_openBehind\(e, view\.iri\)/s);
+      const click = (button: number) => ({ button, preventDefault: vi.fn() });
+      const middle = click(1);
+      ctx._openBehind(middle, 'https://example.org/v1');
+      expect(middle.preventDefault).toHaveBeenCalled();
+      expect(ctx.dispatchEvent.mock.calls.map(([e]: [CustomEvent]) => [e.type, e.detail])).toEqual([
+        ['panel-open-view', { viewIri: 'https://example.org/v1', behind: true }],
+      ]);
+      // Another button than the middle one: nothing, the browser's own.
+      const other = click(2);
+      ctx._openBehind(other, 'https://example.org/v1');
+      expect(other.preventDefault).not.toHaveBeenCalled();
+      expect(ctx.dispatchEvent).toHaveBeenCalledTimes(1);
+    });
+
     it('lists the views referencing a view — Referenced from, each opening it — and nothing with none (VR-11)', () => {
       const view = 'https://example.org/view/2';
       const ctx = makeCtx({

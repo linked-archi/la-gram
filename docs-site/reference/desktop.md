@@ -8,7 +8,8 @@ The desktop app is the web app in an Electron window, with the browser's limits 
 without Node, isolated from the desktop, and reaches the system only through a narrow bridge. What it
 looks like to use is in [Desktop app](../getting-started/desktop.md); this page says how it is built.
 The browser suite's `tests/browser/electron.spec.ts` checks the window's page, its isolation, its
-Content-Security-Policy, its file access and what it says when its renderer goes ([Testing](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-testbrowser)).
+Content-Security-Policy, its file access, its menus' commands for the tabs and what it says when its renderer
+goes ([Testing](https://github.com/linked-archi/la-gram/blob/main/DEVELOPING.md#npm-run-testbrowser)).
 
 ## The window {#window}
 
@@ -111,7 +112,14 @@ writeFile(path, content)                   the same, written
 secretsAvailable()                         whether tokens can be kept encrypted here
 secretGet(key), secretSet(key, value),     Git tokens in secrets.json, keys git:<host>
 secretDelete(key), secretKeys()
+onMenuCommand(listener)                    the menus' commands for the page, until the function it returns is called
 ```
+
+- **Menus:** the other way, from the main process to the page. *Close tab*, *Next tab* and *Previous tab*
+  ([Menu bar](../getting-started/desktop.md#menu-bar)) send `close-tab`, `next-tab` and `previous-tab` to the
+  window's page, which runs them on the place in use; anything else sent is left. The menus give them the keys
+  ++ctrl+w++ (++cmd+w++), ++ctrl+tab++ and ++ctrl+shift+tab++, and the window's close ++ctrl+shift+w++
+  (++shift+cmd+w++), where Electron's own menus close the window with ++ctrl+w++ (++cmd+w++).
 
 - **Files:** `readFile` and `writeFile` refuse any path not chosen in a dialog in this session, with
   *Only a file chosen in a dialog can be read*.

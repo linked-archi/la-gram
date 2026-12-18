@@ -66,16 +66,16 @@ https://app.linked.archi/la-gram/docs/.
 ## Menu bar {#menu-bar}
 
 The desktop app's menu bar has Electron's standard **File, Edit, View, Window and Help** menus, with
-la-gram's pages in Help in place of Electron's own links. On macOS the app menu, named la-gram, comes
-first.
+la-gram's pages in Help in place of Electron's own links, and the views' tabs' commands in File and View. On
+macOS the app menu, named la-gram, comes first.
 
 | Menu | What is in it |
 |---|---|
 | la-gram (macOS only) | *About la-gram*, hiding, and quitting |
-| File | closing the window (on Windows and Linux, quitting) |
+| File | *Close tab*; on macOS *Close window*, on Windows and Linux quitting |
 | Edit | undo, cut, copy and paste in text fields |
-| View | reloading, zoom and full screen |
-| Window | minimizing and the window list |
+| View | *Next tab* and *Previous tab*, then reloading, zoom and full screen |
+| Window | minimizing and the window list; on Windows and Linux, *Close window* |
 | Help | *la-gram documentation* (https://app.linked.archi/la-gram/docs/), the Linked.Archi guides (*Linked.Archi documentation*, *Quick start*, *Modelling guide*, *ArchiMate 4.0 primer*, *Names, labels and pictures per audience*, *Metamodel catalogue*), then *la-gram: what it does (README)*, *Source code* and *Report a problem or an idea*; on Windows and Linux, *About la-gram* last |
 
 la-gram's own menu, under its icon at the top left of the window, is there too, with
@@ -85,6 +85,34 @@ The **About panel** is the system's own. la-gram gives it its name, its version,
 *Semantic Modeller for Enterprise and IT Architecture* with the licence (Apache License 2.0), the source
 code's address and the icon; each system shows what its About panel has room for. The la-gram menu's *About la-gram* dialog says more: where it runs, the
 metamodels loaded, the components it is built with.
+
+The tabs' commands act on the [views' tabs](../guide/models-and-views.md#split-view) of the place in use, and
+take the keys a browser keeps for its own tabs; in the web app the browser keeps them.
+
+=== "Windows and Linux"
+
+    | Menu entry | Keys | Does |
+    |---|---|---|
+    | *File › Close tab* | ++ctrl+w++ | closes the tab in use; the last tab stays |
+    | *View › Next tab* | ++ctrl+tab++ | opens the next tab of the place in use, the last tab's next being the first |
+    | *View › Previous tab* | ++ctrl+shift+tab++ | opens the tab before |
+    | *Window › Close window* | ++ctrl+shift+w++ | closes the window |
+
+=== "macOS"
+
+    | Menu entry | Keys | Does |
+    |---|---|---|
+    | *File › Close tab* | ++cmd+w++ | closes the tab in use; the last tab stays |
+    | *File › Close window* | ++shift+cmd+w++ | closes the window |
+    | *View › Next tab* | ++ctrl+tab++ | opens the next tab of the place in use, the last tab's next being the first |
+    | *View › Previous tab* | ++ctrl+shift+tab++ | opens the tab before |
+
+The keys work in a text field too, and not while one of la-gram's dialogs is open. Closing a tab forgets its
+undo steps, without asking; what was changed stays in the model.
+
+1. Make a second view: ＋ after the tabs, then *New diagram…*. It opens in a new tab.
+2. Press ++ctrl+tab++: the first view's tab opens. Press it again: the second's.
+3. Press ++ctrl+w++ (++cmd+w++ on a Mac): the second view's tab closes, and the window stays open.
 
 To read the quick start from the desktop app:
 
@@ -123,7 +151,7 @@ closing asks nothing.
     window. Clicking its Dock icon opens a new window, with a new, empty model. *la-gram › Quit la-gram*
     (++cmd+q++) ends it.
 
-    1. Close the window (++cmd+w++).
+    1. Close the window (++shift+cmd+w++).
     2. Click la-gram's icon in the Dock: a new window opens.
 
 === "Windows and Linux"

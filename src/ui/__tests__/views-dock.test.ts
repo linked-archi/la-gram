@@ -169,6 +169,137 @@ describe('<la-views>', () => {
     expect(views.placeCount).toBe(1);
   });
 
+  it('opens a tab behind after the tab it is opened from, its place’s open tab and the pane in use as they were (Req 24.15)', async () => {
+    const { views, api, grid, element, events } = await mount();
+    const shown: string[] = [];
+    views.addEventListener('pane-shown', (e) => shown.push((e as CustomEvent<{ id: string }>).detail.id));
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'beside' });
+    shown.length = 0;
+    views.addPane('c', element('C'), { title: 'C', from: 'a', side: 'tab', behind: true });
+    views.addPane('d', element('D'), { title: 'D', from: 'c', side: 'tab', behind: true });
+    expect(grid()).toEqual(['a c d', 'b']);
+    // B, beside, stays in use; A stays the open tab of its place; C and D are not shown, so not drawn (VT-DD-12).
+    expect(api.activePanel?.id).toBe('b');
+    expect(views.openTabOf(views.placeOf('a')!)).toBe('a');
+    expect(['a', 'b', 'c', 'd'].map((id) => views.isShown(id))).toEqual([true, true, false, false]);
+    expect(shown).toEqual([]);
+    expect(events).toEqual([]);
+    // `behind` is for a tab: a pane beside is opened as ever, the dock's active pane.
+    views.addPane('e', element('E'), { title: 'E', from: 'b', side: 'beside', behind: true });
+    expect(api.activePanel?.id).toBe('e');
+  });
+
+  it('opens a tab’s own menu on a right-click on it: Close, Close the other tabs, Close the tabs to the right, of its place (Req 24.15, VT-DD-20)', async () => {
+    const { views, api, root, element, tab, events } = await mount();
+    const menu = () => document.querySelector('la-tab-menu') as (HTMLElement & { updateComplete: Promise<boolean> }) | null;
+    const entries = () =>
+      [...menu()!.shadowRoot!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map((b) => [b.textContent!.trim(), b.getAttribute('aria-disabled')]);
+    const choose = (name: string) =>
+      [...menu()!.shadowRoot!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent!.trim() === name)!.click();
+    const rightClick = async (target: Element) => {
+      const e = new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, button: 2, clientX: 5, clientY: 5 });
+      target.dispatchEvent(e);
+      await menu()?.updateComplete;
+      return e;
+    };
+    // One tab: its menu, each entry said not to be chosen now; chosen, nothing.
+    views.addPane('a', element('A'), { title: 'A' });
+    expect((await rightClick(tab('a')!)).defaultPrevented).toBe(true);
+    expect(entries()).toEqual([
+      ['Close', 'true'],
+      ['Close the other tabs', 'true'],
+      ['Close the tabs to the right', 'true'],
+    ]);
+    expect(menu()!.shadowRoot!.querySelector('[role="menu"]')!.getAttribute('aria-label')).toBe('A');
+    choose('Close');
+    expect(menu()).not.toBeNull();
+    expect(events).toEqual([]);
+
+    // Four tabs, B in use: C's menu, by a right-click on dockview's tab around its button.
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'tab' });
+    views.addPane('d', element('D'), { title: 'D', from: 'c', side: 'tab' });
+    views.usePane('b');
+    await rightClick(tab('c')!.closest('.dv-tab')!);
+    // One menu at a time; dockview's own stays empty.
+    expect(document.querySelectorAll('la-tab-menu')).toHaveLength(1);
+    expect(root.querySelector('.dv-context-menu')).toBeNull();
+    expect(entries()).toEqual([
+      ['Close', 'false'],
+      ['Close the other tabs', 'false'],
+      ['Close the tabs to the right', 'false'],
+    ]);
+    // Its first entry has the focus.
+    expect(menu()!.shadowRoot!.activeElement?.textContent?.trim()).toBe('Close');
+    // To the right: D, through `mount-ui`; B, in use and open, stays so.
+    choose('Close the tabs to the right');
+    expect(menu()).toBeNull();
+    expect(events).toEqual(['close:d']);
+    expect(api.activePanel?.id).toBe('b');
+    events.length = 0;
+    // The others: C put in use first, B being in use and among them; then A, B and D closed, in their order.
+    await rightClick(tab('c')!);
+    choose('Close the other tabs');
+    expect(events).toEqual(['use:c', 'close:a', 'close:b', 'close:d']);
+    expect(api.activePanel?.id).toBe('c');
+    events.length = 0;
+    // Close: the tab itself, as its × does.
+    await rightClick(tab('a')!);
+    choose('Close');
+    expect(events).toEqual(['close:a']);
+    // The last tab of its place has none to its right.
+    await rightClick(tab('d')!);
+    expect(entries()[2]).toEqual(['Close the tabs to the right', 'true']);
+  });
+
+  it('moves along its menu by ↑ ↓ Home End, and closes it by Esc, Tab or a press outside, the focus back on the tab but for the press (VT-DD-20)', async () => {
+    const { views, element, tab } = await mount();
+    const menu = () => document.querySelector('la-tab-menu') as (HTMLElement & { updateComplete: Promise<boolean> }) | null;
+    const focused = () => menu()!.shadowRoot!.activeElement?.textContent?.trim();
+    const key = (name: string) =>
+      menu()!.shadowRoot!.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, composed: true, cancelable: true }));
+    const open = async (id: string) => {
+      tab(id)!.focus();
+      // The menu key on the focused tab: the event's point is not on it, so the menu opens under the tab.
+      tab(id)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true }));
+      await menu()!.updateComplete;
+    };
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    await open('a');
+    expect(focused()).toBe('Close');
+    key('ArrowDown');
+    expect(focused()).toBe('Close the other tabs');
+    key('End');
+    expect(focused()).toBe('Close the tabs to the right');
+    key('ArrowDown');
+    expect(focused()).toBe('Close');
+    key('ArrowUp');
+    expect(focused()).toBe('Close the tabs to the right');
+    key('Home');
+    expect(focused()).toBe('Close');
+    // Esc: closed, the focus back on the tab.
+    key('Escape');
+    expect(menu()).toBeNull();
+    expect(views.shadowRoot!.activeElement).toBe(tab('a'));
+    // Tab, likewise.
+    await open('a');
+    key('Tab');
+    expect(menu()).toBeNull();
+    expect(views.shadowRoot!.activeElement).toBe(tab('a'));
+    // B's menu: nothing to its right, said so, and still reached by the keys; chosen by Enter's click, nothing.
+    await open('b');
+    key('End');
+    expect(focused()).toBe('Close the tabs to the right');
+    expect(menu()!.shadowRoot!.activeElement!.getAttribute('aria-disabled')).toBe('true');
+    (menu()!.shadowRoot!.activeElement as HTMLButtonElement).click();
+    expect(menu()).not.toBeNull();
+    // A press outside: closed, the focus left to the press.
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true }));
+    expect(menu()).toBeNull();
+  });
+
   it('ends each place’s tabs in ＋, which asks for the list of views under it and puts no pane in use (Req 24.11, VT-DD-3)', async () => {
     const { views, api, element, pluses, events } = await mount();
     views.addPane('a', element('A'), { title: 'A' });

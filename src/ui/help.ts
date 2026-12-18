@@ -209,9 +209,9 @@ export function keyCombo(combo: string, mac: boolean): string {
 
 /**
  * The keyboard and mouse shortcuts, by where they work, then the documentation's page of them — `channel` the
- * build's ({@link docsHref}).
+ * build's ({@link docsHref}). The desktop app's own, its menus' keys for the tabs, only in the desktop app (`desktop`).
  */
-export function shortcutBlocks(mac: boolean, channel?: string): DetailBlock[] {
+export function shortcutBlocks(mac: boolean, channel?: string, desktop = false): DetailBlock[] {
   const keys = (...combos: string[]) => combos.map((c) => keyCombo(c, mac)).join(' / ');
   const section = (text: string, rows: Array<[string, string]>): DetailBlock[] => [
     { kind: 'heading', text },
@@ -248,10 +248,19 @@ export function shortcutBlocks(mac: boolean, channel?: string): DetailBlock[] {
       [keys('Enter', 'Shift+Enter'), 'The next match, the previous'],
       [keys('Esc'), 'Close the search'],
     ]),
-    // A view's tab (Req 24.4): closed by the middle button; the arrows move along a place's tabs.
+    // A view's tab (Req 24.4): closed by the middle button; the arrows move along a place's tabs. A view opened behind,
+    // a tab's menu, and in the desktop app its menus' keys (Req 24.15).
     ...section('Views', [
       [keys('Alt+←', 'Alt+→'), 'The view before, the view after'],
+      ...(desktop
+        ? ([
+            [keys('Ctrl+Tab', 'Ctrl+Shift+Tab'), 'The next tab, the previous one, in the place in use'],
+            [keys('Mod+W'), `Close the tab in use (${keyCombo('Mod+Shift+W', mac)} closes the window)`],
+          ] as Array<[string, string]>)
+        : []),
       [keys('Middle-click'), "Close a view's tab"],
+      [keys('Middle-click'), "Open a view in a new tab behind: its row in the model tree, a reference to it, its link in the Properties tab"],
+      [keys('Right-click'), "A view's tab: close it, the other tabs of its place, or the tabs to its right"],
       [keys('←', '→', 'Home', 'End'), "Move along a place's tabs, from one of them; Enter opens the tab reached"],
     ]),
     ...section('Model tree', [[keys('Mod+Click', 'Shift+Click'), 'Select several']]),

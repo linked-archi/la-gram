@@ -7,8 +7,25 @@
  * And secrets — the Git module's access tokens (Req 18.5): the main process
  * keeps them encrypted with the operating system's keychain (`safeStorage`),
  * under keys `git:<host>`; the renderer never sees the encrypted file.
+ *
+ * And the other way, what the menus ask of the page: the tabs' commands, which
+ * the menus give their keys (Req 24.15, VT-DD-20).
  */
 import type { FileFilter } from './interfaces.js';
+
+/**
+ * What the desktop app's menus ask of the page (Req 24.15, VT-DD-20): *Next tab*
+ * (Ctrl+Tab), *Previous tab* (Ctrl+Shift+Tab) and *Close tab* (Ctrl+W, ⌘W),
+ * each on the place in use. A browser keeps those keys: there, none is taken.
+ */
+export type DesktopMenuCommand = 'next-tab' | 'previous-tab' | 'close-tab';
+
+const MENU_COMMANDS: ReadonlySet<string> = new Set<DesktopMenuCommand>(['next-tab', 'previous-tab', 'close-tab']);
+
+/** Whether what the menus sent is one of their commands: anything else is left. */
+export function isDesktopMenuCommand(command: unknown): command is DesktopMenuCommand {
+  return typeof command === 'string' && MENU_COMMANDS.has(command);
+}
 
 export interface DesktopBridge {
   /** The native open dialog; the chosen path, or `null` when cancelled. */
@@ -29,6 +46,11 @@ export interface DesktopBridge {
   secretDelete?(key: string): Promise<void>;
   /** The keys secrets are kept under. */
   secretKeys?(): Promise<string[]>;
+  /**
+   * Listen to the menus' commands (Req 24.15): each as the menus send it, to be
+   * checked by {@link isDesktopMenuCommand}. Returns what stops listening.
+   */
+  onMenuCommand?(listener: (command: string) => void): () => void;
 }
 
 /** The bridge, when the page runs in the desktop build. */

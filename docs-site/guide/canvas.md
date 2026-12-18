@@ -455,6 +455,7 @@ is drawn as a blue-grey box with a small view in its top left, and shows the nam
 | make one | drag a view's row from the model tree onto the diagram; or right-click the row and choose *Reference in the open view*, which puts it in the middle of what you see |
 | put it inside an element, a group or a shape | let go of the row over it, or drag the reference into it; in an element's box, choose what that stands for: **Has Part**, **Refines** or **None** |
 | open the view it references | double-click it, or choose *Open view* on its pad or in its right-click menu, or *Open* in the Properties tab: the view opens in the tab in use, and ++alt+left++ comes back ([Back and forward](models-and-views.md#back-and-forward)) |
+| open it in a new tab | choose *Open in a new tab* in its right-click menu; or middle-click it, which opens it behind the tab in use, the diagram staying open and in use ([Open a view](models-and-views.md#open-a-view)) |
 | rename the view | press ++f2++, or choose *Rename* in its right-click menu: every reference to the view shows the new name |
 | give it text of its own | type in *Text* in the Properties tab; empty it to show no text at all, and choose × beside *Text* to show the view's name again |
 | point it at another view | choose *Change…* under *Opens* in the Properties tab, and pick the view |
@@ -499,6 +500,7 @@ its own — and *Opens*, the name of the view it opens, with two buttons:
 3. Drag the *Who is who* row from the tree onto "Payments"' empty corner, and let go: another reference to
    it is drawn inside "Payments", and la-gram asks *Which relationship?*.
 4. Choose **Refines**: the catalog refines "Payments", shown by the nesting.
+5. Middle-click that reference: the catalog opens in a new tab behind, and the diagram stays open.
 
 ### Zoom in {#zoom-in}
 

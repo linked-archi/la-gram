@@ -56,6 +56,20 @@ describe('the keyboard shortcuts', () => {
     expect(mac).toContainEqual(['⌘F', 'Search the diagram; in the RDF panel, its text; in the model tree, its filter']);
   });
 
+  it("say a view's tab's gestures; the desktop app's keys for the tabs only there, a browser keeping them (Req 24.15)", () => {
+    const rowsOf = (blocks: ReturnType<typeof shortcutBlocks>) => blocks.flatMap((b) => (b.kind === 'rows' ? b.rows : []));
+    const web = rowsOf(shortcutBlocks(false));
+    expect(web).toContainEqual(['Middle-click', "Open a view in a new tab behind: its row in the model tree, a reference to it, its link in the Properties tab"]);
+    expect(web).toContainEqual(['Right-click', "A view's tab: close it, the other tabs of its place, or the tabs to its right"]);
+    expect(web.some(([keys]) => keys.includes('Tab') || keys.includes('+W'))).toBe(false);
+    const desktop = rowsOf(shortcutBlocks(false, undefined, true));
+    expect(desktop).toContainEqual(['Ctrl+Tab / Ctrl+Shift+Tab', 'The next tab, the previous one, in the place in use']);
+    expect(desktop).toContainEqual(['Ctrl+W', 'Close the tab in use (Ctrl+Shift+W closes the window)']);
+    const mac = rowsOf(shortcutBlocks(true, undefined, true));
+    expect(mac).toContainEqual(['⌃Tab / ⌃⇧Tab', 'The next tab, the previous one, in the place in use']);
+    expect(mac).toContainEqual(['⌘W', 'Close the tab in use (⇧⌘W closes the window)']);
+  });
+
   it("end with the documentation's page of them, the published one: the release's, or the alpha's", () => {
     const linkOf = (blocks: ReturnType<typeof shortcutBlocks>) => blocks.at(-1);
     expect(linkOf(shortcutBlocks(false))).toEqual({

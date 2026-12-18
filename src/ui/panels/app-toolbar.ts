@@ -102,7 +102,14 @@ export type ToolbarCommand =
    * pane in use or under it; `join` moves every tab into the pane in use's place (VT-DD-7); `sync-selection` switches
    * *Sync selection*.
    */
-  | 'split';
+  | 'split'
+  /**
+   * The desktop app's menus (Req 24.15, VT-DD-20), on the place in use: its next or its previous tab put in use, the
+   * last's next being the first; or the tab in use closed, the last tab staying.
+   */
+  | 'next-tab'
+  | 'previous-tab'
+  | 'close-tab';
 
 /** Detail of `toolbar-command`. */
 export interface ToolbarCommandDetail {
