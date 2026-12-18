@@ -335,14 +335,64 @@ export function paneTabSelector(id) {
   return `${VIEWS} .pane-tab[data-pane="${id}"]`;
 }
 
-/** A pane's ×, *Close this pane*, beside its tab; the last pane has none. */
+/** A pane's ×, *Close this tab*, beside its tab; the last pane has none. */
 export function paneCloseSelector(id) {
   return `${paneTabSelector(id)} + .pane-close`;
 }
 
+/** ＋ after the tabs of the place a pane is in (Req 24.11): *Open a view*. */
+export function openViewButton(page, id) {
+  return page.locator(`${VIEWS} .dv-groupview`, { has: page.locator(`.pane-tab[data-pane="${id}"]`) }).locator('.pane-open');
+}
+
+/** The list of views ＋ opens, drawn in the document. */
+export const VIEW_LIST = 'la-view-list';
+
+/** The pane in use, by its id. */
+const paneInUse = async (page) => (await panes(page)).find((p) => p.inUse)?.id;
+
+/**
+ * Open a view from ＋ after the tabs of the pane in use's place, as a user does (Req 24.11): its row in the list
+ * chosen — its tab there brought forward, else a new tab after the open one — and put in use.
+ */
+export async function openFromList(page, viewIri, { timeout = WAIT_MS } = {}) {
+  await openViewButton(page, await paneInUse(page)).click({ timeout });
+  await page.locator(`${VIEW_LIST} [data-view="${viewIri}"]`).click({ timeout });
+  await until(async () => (await panes(page)).find((p) => p.inUse)?.viewIri === viewIri, `the view ${viewIri} in use`, timeout);
+}
+
+/**
+ * Make a view from ＋ after the tabs of the pane in use's place (Req 24.11): its *New …* entry chosen. The name and the
+ * viewpoint are asked next; the view opens in a new tab after the open one.
+ */
+export async function newViewFromList(page, kind, { timeout = WAIT_MS } = {}) {
+  await openViewButton(page, await paneInUse(page)).click({ timeout });
+  await page.locator(`${VIEW_LIST} [data-make="${kind}"]`).click({ timeout });
+}
+
+/** Close every tab but the one in use, by their ×: one pane left, as before a view was opened in a new tab. */
+export async function closeOtherTabs(page, { timeout = WAIT_MS } = {}) {
+  for (const p of await panes(page)) {
+    if (!p.inUse) await page.locator(paneCloseSelector(p.id)).click({ timeout });
+  }
+  await until(async () => (await panes(page)).length === 1, 'one tab', timeout);
+}
+
+/** The tabs of each place, by their panes' ids, in the order they are drawn: a new tab comes after the open one (Req 24.12). */
+export const tabRows = (page) =>
+  page.locator(`${VIEWS} .dv-groupview`).evaluateAll((groups) => groups.map((g) => [...g.querySelectorAll('.pane-tab')].map((t) => t.dataset.pane)));
+
 /** The element a pane is drawn in: its own, slotted where the views' dock lays its panel. */
 export function paneSelector(id) {
   return `${VIEWS} > .la-pane[slot="${id}"]`;
+}
+
+/**
+ * The pane in use's element, as it is now: what a test reads or presses there, when other tabs hold diagrams, catalogs
+ * and matrices of their own.
+ */
+export async function inUsePane(page) {
+  return page.locator(paneSelector(await paneInUse(page)));
 }
 
 /** The dividers between panes, focusable (WB-24): dockview's sashes in the views' dock, those drawn. */

@@ -144,4 +144,4 @@ by default the element and the depth (*Web shop — 2 hops*).
 *.ttl ⬇* downloads the graph's triples as Turtle instead.
 
 1. Select "Web shop", at depth 2.
-2. Choose *＋ New view*, and *OK*: the view "Web shop — 2 hops" opens, laid out as the graph was.
+2. Choose *＋ New view*, and *OK*: the view "Web shop — 2 hops" opens in a new tab, laid out as the graph was.

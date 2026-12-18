@@ -315,8 +315,9 @@ and their position. If you both change the same name, the Conflicts tab offers b
 the outstanding conflicts before pulling again.
 
 Pull keeps edits made while it is reading the repository. Saving to a local file does not make those
-edits count as saved to Git. A pull with changes is one undoable step; undo restores the earlier model
-as local changes against the pulled version. A pull with no model changes adds no undo step. The
+edits count as saved to Git. A pull with changes is one undoable step, in a diagram
+([as a restore is](history.md#restore)); undo restores the earlier model as local changes against the
+pulled version. A pull with no model changes adds no undo step. The
 result message says whether changes arrived, local changes remain, or conflicts need attention.
 
 Pull is available outside shared rooms. Finish a pending *Update from main…* with *Save to Git* first.
@@ -480,7 +481,7 @@ the two versions and a button for each:
 
 "Mine" is the model here; "theirs" the version merged with. Until a choice is made, the model holds the
 version before either change, a deleted concept kept. A choice can be changed, and each is one undoable
-step. A click on what a conflict is about shows it.
+step, in a diagram ([as a restore is](history.md#restore)). A click on what a conflict is about shows it.
 
 1. Open the *Conflicts* tab.
 2. For the name of "Web shop", choose *Take theirs*.

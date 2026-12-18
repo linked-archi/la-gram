@@ -322,6 +322,7 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
         source: gitHistorySource(openContext, binding, {
           replace: (snapshot) => merging.support.replace(snapshot),
           clearConflicts: () => merging.support.clear(),
+          undoSaid: () => ui.wholeChangeUndo('it'),
           room: () => app.collaborationRoom,
           model: () => app.session.modelIri,
           texts: versionTexts,

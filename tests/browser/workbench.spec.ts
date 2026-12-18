@@ -32,6 +32,11 @@ import {
   moveFloating,
   openTab,
   dockPane,
+  closeOtherTabs,
+  inUsePane,
+  newViewFromList,
+  openFromList,
+  openViewButton,
   panelBox,
   panelTabSelector,
   paneBox,
@@ -43,7 +48,9 @@ import {
   resizePanel,
   resizeWindow,
   restoreGroup,
+  tabRows,
   tabSelector,
+  VIEW_LIST,
   type PanelId,
 } from './shell.mjs';
 
@@ -85,6 +92,18 @@ async function model(page: Page) {
       ) as Record<string, string[]>,
     };
   });
+}
+
+/**
+ * Wait for the view named `label` to be in use, in the tab it opened in, then close the other tabs: a flow written for
+ * one pane goes on with one, the page's locators finding the canvas drawn (Req 24.12: a new view opens in a new tab).
+ */
+async function onlyTab(page: Page, label: string): Promise<void> {
+  await until(async () => {
+    const iri = (await model(page)).views.find((v) => v.label === label)?.iri;
+    return iri !== undefined && (await panes(page)).find((p) => p.inUse)?.viewIri === iri;
+  }, `the view ${label} in use`);
+  await closeOtherTabs(page);
 }
 
 /** Drag the Business Actor entry from the palette onto the canvas at an offset. */
@@ -168,10 +187,15 @@ describe('views: one model, many views', () => {
     ({ page, session } = await openPage());
   }, 120_000);
 
-  it('starts with a model and a default view, shown in the toolbar and the tree', async () => {
+  it('starts with a model and a default view, shown in a tab over the canvas and in the tree', async () => {
     const m = await model(page);
     expect(m.views.map((v) => v.label)).toEqual(['Default View']);
-    await expect(page.locator('app-toolbar select[aria-label="Open view"]').inputValue()).resolves.toBe(m.activeView);
+    // Its tab, with ＋ after it, is the list of the views open: the top bar has no list of its own (Req 24.1, 24.11).
+    const open = await panes(page);
+    expect(open.map((p) => p.viewIri)).toEqual([m.activeView]);
+    expect((await page.locator(paneTabSelector(open[0]!.id)).innerText()).trim()).toBe('Default View');
+    expect(await openViewButton(page, open[0]!.id).isVisible()).toBe(true);
+    expect(await page.locator('app-toolbar select[aria-label="Open view"]').count()).toBe(0);
     expect(await page.locator('model-explorer .row[data-kind="model"]').count()).toBe(1);
   });
 
@@ -186,14 +210,23 @@ describe('views: one model, many views', () => {
     expect(await row.locator('.placed').count()).toBe(1);
   });
 
-  it('a new view from the toolbar opens empty; dragging from the tree places the same element', async () => {
-    await page.locator('app-toolbar button[data-menu="new-view"]').click();
-    await page.locator('app-toolbar button[data-command="new-view"][data-value="Diagram"]').click();
+  it('a new view from ＋ opens empty in a new tab after the open one; dragging from the tree places the same element', async () => {
+    const [first] = await panes(page);
+    await newViewFromList(page, 'Diagram');
     await answerPrompt(page, 'Context');
     // Then the viewpoint chooser, with "— none —" preselected.
     await page.locator('.la-dialog .la-choice-list').waitFor({ state: 'visible' });
     await page.locator('.la-dialog .la-button.primary').click();
     await until(async () => (await model(page)).views.length === 2, 'the second view');
+    await until(async () => (await panes(page)).length === 2, 'the new tab');
+    // In use, after the tab it was made from, which keeps its view (Req 24.12).
+    const made = (await panes(page)).find((p) => p.id !== first!.id)!;
+    expect(made.inUse).toBe(true);
+    expect((await panes(page)).find((p) => p.id === first!.id)?.viewIri).toBe(first!.viewIri);
+    expect(await tabRows(page)).toEqual([[first!.id, made.id]]);
+    expect(await page.locator(`${paneSelector(made.id)} ${SHAPE}`).count()).toBe(0);
+    // One tab again for the rest of this flow, whose locators are the page's: the canvas drawn is the new view's.
+    await closeOtherTabs(page);
     expect(await page.locator(SHAPE).count()).toBe(0);
 
     const m = await model(page);
@@ -1924,8 +1957,10 @@ describe('appending from the context pad', () => {
         }),
       'the new view',
     );
-    await until(async () => (await page.locator(SHAPE).count()) === 2, 'its two elements on the canvas');
-    const [first, second] = await Promise.all([page.locator(SHAPE).nth(0).boundingBox(), page.locator(SHAPE).nth(1).boundingBox()]);
+    // In a tab of its own: the view the graph was asked about keeps its tab.
+    const shapes = (await inUsePane(page)).locator(SHAPE);
+    await until(async () => (await shapes.count()) === 2, 'its two elements on the canvas');
+    const [first, second] = await Promise.all([shapes.nth(0).boundingBox(), shapes.nth(1).boundingBox()]);
     const apart = Math.abs(first!.x - second!.x) >= first!.width || Math.abs(first!.y - second!.y) >= first!.height;
     expect(apart).toBe(true);
     // As drawn: the centres in the view differ by 1.3 times what they differ by in the drawing (placeNodes rounds).
@@ -3412,7 +3447,8 @@ describe('changing an element’s type', () => {
     await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('canvas').zoom(1.7, { x: 300, y: 200 }));
     const left = await viewbox();
 
-    await page.locator('app-toolbar select[aria-label="Open view"]').selectOption(views.second);
+    // Opened from the tree, in the tab in use: Back is that tab's.
+    await page.locator(`model-explorer .row[data-kind="view"][data-iri="${views.second}"]`).dblclick();
     await until(async () => (await active()) === views.second, 'the second view');
     const back = page.locator('app-toolbar button[data-command="view-back"]');
     expect(await back.getAttribute('title')).toBe('Back to Default View (Alt+←)');
@@ -3895,11 +3931,12 @@ describe('collaboration: two pages, one room', () => {
   it('B joins A’s room and receives A’s model', async () => {
     const [ma, mb] = [await model(a), await model(b)];
     expect(mb.views).toEqual(ma.views);
-    // …and shows it: the view selector names the room's view.
-    await until(
-      async () => (await b.locator('app-toolbar select[aria-label="Open view"]').inputValue()) === mb.activeView,
-      'B’s view selector',
-    );
+    // …and shows it: B's tab in use is the room's view, by its name.
+    const label = mb.views.find((v) => v.iri === mb.activeView)?.label;
+    await until(async () => {
+      const used = (await panes(b)).find((p) => p.inUse);
+      return used?.viewIri === mb.activeView && (await b.locator(paneTabSelector(used.id)).innerText()).trim() === label;
+    }, 'B’s tab on the room’s view');
   });
 
   it('an element created on A appears on B’s canvas and tree', async () => {
@@ -4013,13 +4050,16 @@ describe('two selected elements, and catalog and matrix views', () => {
   });
 
   it('a catalog lists the elements added to it, by type', async () => {
-    await page.locator('app-toolbar button[data-menu="new-view"]').click();
-    await page.locator('app-toolbar button[data-command="new-view"][data-value="Catalog"]').click();
+    const before = (await panes(page)).map((p) => p.id);
+    await newViewFromList(page, 'Catalog');
     await answerPrompt(page, 'People');
     const chooser = page.locator('.la-dialog .la-choice-list');
     if (await chooser.isVisible().catch(() => false)) await page.locator('.la-dialog .la-button.primary').click();
 
-    const catalog = page.locator('catalog-view');
+    // In a tab of its own, in use: each tab has a catalog, hidden while it shows a diagram.
+    await until(async () => (await panes(page)).some((p) => p.inUse && !before.includes(p.id)), 'its tab');
+    const made = (await panes(page)).find((p) => p.inUse)!;
+    const catalog = page.locator(paneSelector(made.id)).locator('catalog-view');
     await catalog.waitFor({ state: 'visible' });
     expect(await catalog.locator('.empty-message').innerText()).toContain('lists no elements yet');
     await catalog.locator('.view-add select').selectOption({ label: 'Business Actor (2)' });
@@ -4192,7 +4232,12 @@ describe('the model tree makes elements and views in a folder (Req 10.16)', () =
     const chooser = page.locator('.la-dialog .la-choice-list');
     if (await chooser.isVisible().catch(() => false)) await page.locator('.la-dialog .la-button.primary').click();
 
-    await page.locator('catalog-view').waitFor({ state: 'visible' });
+    // In a tab of its own, in use: each tab has a catalog, hidden while it shows a diagram.
+    await until(async () => {
+      const made = await model(page);
+      return made.views.some((v) => v.label === 'All customers' && v.iri === made.activeView);
+    }, 'the catalog in use');
+    await (await inUsePane(page)).locator('catalog-view').waitFor({ state: 'visible' });
     const m = await model(page);
     const catalog = m.views.find((v) => v.label === 'All customers')!;
     expect(m.activeView).toBe(catalog.iri);
@@ -4238,7 +4283,8 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
     page.evaluate((v) => ((window as any).__LA_GRAM_APP__.components.viewManager.getLinks(v) as any[]).map((l) => l.relationshipIri as string), view);
   const dragFromTree = async (iri: string, dx: number, dy: number) => {
     const from = (await row(iri).boundingBox())!;
-    const host = (await page.locator('.la-diagram-host').boundingBox())!;
+    // The tab in use's diagram: the views duplicated opened tabs of their own.
+    const host = (await (await inUsePane(page)).locator('.la-diagram-host').boundingBox())!;
     await page.mouse.move(from.x + 40, from.y + from.height / 2);
     await page.mouse.down();
     await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
@@ -4266,6 +4312,7 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
 
   it('Duplicate on a view and on an element of a folder: the copy in the same folder, a view opened, an element selected', async () => {
     // A folder of views with a view in it, a folder of elements with an element in it, made in the tree.
+    const first = (await model(page)).activeView;
     const folderRow = (kind: 'view' | 'element', label: string) =>
       page.locator(`model-explorer .row[data-kind="folder"][data-id^="folder-iri:${kind}:"]`, { hasText: label });
     await treeMenu(page.locator('model-explorer .row[data-id="folder:views"]'), 'new-folder');
@@ -4285,6 +4332,9 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
     expect(await filedIn(copiedView)).toEqual([landscapes]);
     await until(async () => (await model(page)).activeView === copiedView, 'the copy opened');
     await row(copiedView).waitFor({ state: 'visible' });
+    // Each in a tab of its own, after the tab in use when it was made (Req 24.12).
+    const viewOf = new Map((await panes(page)).map((p) => [p.id, p.viewIri]));
+    expect((await tabRows(page)).map((tabs) => tabs.map((id) => viewOf.get(id)))).toEqual([[first, landscape, copiedView]]);
 
     await treeMenu(page.locator('model-explorer .row[data-id="folder:elements"]'), 'new-folder');
     await answerPrompt(page, 'Systems');
@@ -4311,6 +4361,8 @@ describe('the tree filters once typing pauses, duplicates into folders, and asks
     // In no view, ready to be dragged onto one.
     expect(Object.values((await model(page)).nodesIn).flat()).not.toContain(copyIri);
     await session.screenshot('workbench-tree-duplicate');
+    // One tab again, the copy's, for the tests after this one, whose locators are the page's.
+    await closeOtherTabs(page);
     findings.push('tree: Duplicate a view or an element → the copy in the same folder: ok');
   });
 
@@ -5594,12 +5646,12 @@ describe('copy and paste on the canvas', () => {
     await page.keyboard.press('Escape');
 
     // Another view: pasted with the pointer over it — the same two elements, placed again.
-    await page.locator('app-toolbar button[data-menu="new-view"]').click();
-    await page.locator('app-toolbar button[data-command="new-view"][data-value="Diagram"]').click();
+    await newViewFromList(page, 'Diagram');
     await answerPrompt(page, 'Copies');
     await page.locator('.la-dialog .la-choice-list').waitFor({ state: 'visible' });
     await page.locator('.la-dialog .la-button.primary').click();
     await until(async () => (await model(page)).views.length === 2, 'the second view');
+    await onlyTab(page, 'Copies');
     const host = await page.locator('.la-diagram-host').boundingBox();
     await page.mouse.move(host!.x + 300, host!.y + 250);
     await page.keyboard.press('ControlOrMeta+v');
@@ -5738,7 +5790,7 @@ describe('arranging a view', () => {
 });
 
 describe('the loader', () => {
-  it('shows a loader while a large diagram opens from the toolbar’s View list, gone once it is drawn (Req 11.13)', async () => {
+  it('shows a loader while a large diagram opens from ＋’s list of views, gone once it is drawn (Req 11.13)', async () => {
     const { page } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
     const large = await page.evaluate(() => {
@@ -5762,11 +5814,12 @@ describe('the loader', () => {
         if (text && !w.__loader.includes(text)) w.__loader.push(text);
       }).observe(document.body, { childList: true, subtree: true });
     });
-    await page.locator('app-toolbar select[aria-label="Open view"]').selectOption(large);
+    // In a new tab: the default view's, empty, stays open beside it.
+    await openFromList(page, large);
     await until(async () => (await page.locator('.djs-container .djs-shape').count()) === 600, 'the large view drawn');
     await until(async () => (await page.locator('.la-busy').count()) === 0, 'the loader gone');
     expect(await page.evaluate(() => (window as any).__loader)).toEqual(['Opening Large landscape (600 shapes)…']);
-    findings.push('loader: shown while a 600-shape view opened from the toolbar, gone once drawn: ok');
+    findings.push('loader: shown while a 600-shape view opened from ＋’s list, gone once drawn: ok');
   }, 120_000);
 });
 
@@ -5868,8 +5921,9 @@ describe('the views at once', () => {
     await until(async () => (await pane(second).locator(SHAPE).count()) === 2 && (await pane(first).locator(SHAPE).count()) === 2, 'both panes drawn');
     expect(await pane(second).getAttribute('class')).toContain('la-pane-in-use');
 
-    // Detail in the second pane, Web Shop selected there; then Web Shop selected in the first, which is put in use.
-    await page.locator('app-toolbar select[aria-label="Open view"]').selectOption(iris.detail);
+    // Detail in the second pane, opened from the tree in its tab; Web Shop selected there; then Web Shop selected in the
+    // first, which is put in use.
+    await page.locator(`model-explorer .row[data-kind="view"][data-iri="${iris.detail}"]`).dblclick();
     await until(async () => (await page.locator(paneTabSelector(second)).textContent())?.trim() === 'Detail', 'Detail on the second pane’s tab');
     await shape(second, iris.webShop).click();
     await shape(first, iris.webShop).click();
@@ -5955,8 +6009,8 @@ describe('the views at once', () => {
     // Moved by its tab, as a panel is docked: under the first, and in use (WB-20).
     await dockPane(page, third, first, 'bottom');
     expect(await inUse()).toBe(third);
-    // Main in it: Payments alone, where Detail has it too.
-    await page.locator('app-toolbar select[aria-label="Open view"]').selectOption(iris.main);
+    // Main in it, from the tree: Payments alone, where Detail has it too.
+    await page.locator(`model-explorer .row[data-kind="view"][data-iri="${iris.main}"]`).dblclick();
     await until(async () => (await pane(third).locator(SHAPE).count()) === 1, 'Main in the third pane');
 
     // Among another's tabs, and open there: in use. The pane now under it is clipped away, its drawing still lying
@@ -5991,10 +6045,11 @@ describe('the views at once', () => {
     await until(async () => (await panes(page)).length === 2, 'two panes');
     expect(await inUse()).toBe(second);
     expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__.session.activeViewIri)).toBe(iris.detail);
-    // The other closed: one pane, no tab row.
+    // The other closed: one pane, its tab still shown, with no × (Req 24.4).
     await page.locator(paneCloseSelector(first)).click();
     await until(async () => (await panes(page)).length === 1, 'one pane');
-    expect(await page.locator(paneTabSelector(second)).isVisible()).toBe(false);
+    expect(await page.locator(paneTabSelector(second)).isVisible()).toBe(true);
+    expect(await page.locator(paneCloseSelector(second)).count()).toBe(0);
     findings.push(
       'views at once: panes beside and under the pane in use, keys in the pane in use only, the selection outlined in the others, a pane moved by its tab and among another’s tabs, the dividers dragged and keyed, closed: ok',
     );
@@ -6172,6 +6227,180 @@ describe('the views at once', () => {
     await letGo();
     expect(await nodes(iris.detail)).toHaveLength(inDetail);
     findings.push('views at once: a palette entry, a tree row and what is moved carried into the pane reached and placed in its view; moved back, moved: ok');
+  }, 120_000);
+});
+
+describe('view tabs (Req 24.4, 24.11, 24.12)', () => {
+  /** A page with Main, its view renamed, holding Web Shop and Payments; Detail holding Web Shop; People, a catalog. */
+  const setUp = async () => {
+    const { session, page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const iris = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const [m, main] = [app.session.modelIri, app.session.activeViewIri];
+      app.session.renameView(main, 'Main');
+      const detail = app.session.createView('Diagram', { label: 'Detail', open: false });
+      const people = app.session.createView('Catalog', { label: 'People', open: false });
+      const [webShop, payments] = ['Web Shop', 'Payments'].map((label, i) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', m, { label }).value;
+        app.components.viewManager.addElementToView(main, iri, { x: 80 + i * 220, y: 120, width: 150, height: 70 });
+        return iri as string;
+      });
+      app.components.viewManager.addElementToView(detail, webShop, { x: 80, y: 120, width: 150, height: 70 });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { main: main as string, detail: detail as string, people: people as string, webShop: webShop!, payments: payments! };
+    });
+    const [main] = await panes(page);
+    await until(async () => (await page.locator(paneSelector(main!.id)).locator(SHAPE).count()) === 2, 'Main drawn');
+    return { session, page, iris, main: main!.id };
+  };
+  const inUse = async (page: Page) => (await panes(page)).find((p) => p.inUse)?.id;
+
+  it('＋ lists the views and opens one in a new tab after the open one, or brings its tab forward; each tab keeps its zoom, selection and undo', async () => {
+    const { session, page, iris, main } = await setUp();
+    const pane = (id: string) => page.locator(paneSelector(id));
+    /** The pane in use's canvas: its zoom and what is selected in it. */
+    const canvasState = () =>
+      page.evaluate(() => {
+        const canvas = (window as any).__LA_GRAM_UI__.diagramCanvas;
+        return { scale: Math.round(canvas.getDiagram().get('canvas').viewbox().scale * 100) / 100, selected: canvas.selectedIris() as string[] };
+      });
+
+    // ＋: the views by kind, Main marked as having a tab here, then the three to make.
+    await openViewButton(page, main).click();
+    const list = page.locator(VIEW_LIST);
+    await list.waitFor({ state: 'visible' });
+    // As written, not as drawn: the headings are set in capitals.
+    expect((await list.locator('.group').allTextContents()).map((t) => t.trim())).toEqual(['Diagrams', 'Catalogs']);
+    expect((await list.locator('[data-view] .name').allInnerTexts()).map((t) => t.trim())).toEqual(['Detail', 'Main', 'People']);
+    expect(await list.locator(`[data-view="${iris.main}"] .here`).count()).toBe(1);
+    expect(await list.locator(`[data-view="${iris.detail}"] .here`).count()).toBe(0);
+    expect(await list.locator('[data-make]').count()).toBe(3);
+    await session.screenshot('view-tabs-list');
+    // Found by typing: Enter opens Detail in a tab after Main's, in use, Main's tab keeping its view.
+    await page.keyboard.type('deta');
+    expect(await list.locator('[data-view]').count()).toBe(1);
+    await page.keyboard.press('Enter');
+    await list.waitFor({ state: 'detached' });
+    await until(async () => (await panes(page)).length === 2, 'Detail in a tab of its own');
+    const detail = (await panes(page)).find((p) => p.viewIri === iris.detail)!.id;
+    expect(await inUse(page)).toBe(detail);
+    expect(await tabRows(page)).toEqual([[main, detail]]);
+    expect((await panes(page)).find((p) => p.id === main)?.viewIri).toBe(iris.main);
+    await until(async () => (await pane(detail).locator(SHAPE).count()) === 1, 'Detail drawn');
+
+    // Detail zoomed out, Web Shop selected; then, by its tab, Payments taken out of Main.
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('canvas').zoom(0.6));
+    await pane(detail).locator(SHAPE).first().click();
+    const left = await canvasState();
+    expect(left).toEqual({ scale: 0.6, selected: [iris.webShop] });
+    await page.locator(paneTabSelector(main)).click();
+    await until(async () => (await inUse(page)) === main, 'Main in use by its tab');
+    await pane(main).locator(SHAPE).filter({ hasText: 'Payments' }).click();
+    await page.keyboard.press('Delete');
+    await until(async () => (await pane(main).locator(SHAPE).count()) === 1, 'Payments out of Main');
+
+    // Back on Detail's tab: as it was left. Back on Main's: its undo is still there.
+    await page.locator(paneTabSelector(detail)).click();
+    await until(async () => (await inUse(page)) === detail, 'Detail in use by its tab');
+    expect(await canvasState()).toEqual(left);
+    await page.locator(paneTabSelector(main)).click();
+    await until(async () => (await inUse(page)) === main, 'Main in use again');
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await pane(main).locator(SHAPE).count()) === 2, 'Payments back in Main by undo');
+
+    // ＋ on a view with a tab here: that tab brought forward, no tab more.
+    await openFromList(page, iris.detail);
+    expect((await panes(page)).map((p) => p.id)).toEqual([main, detail]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('view tabs: ＋ lists the views, opens one in a new tab after the open one or brings its tab forward; each tab keeps its zoom, selection and undo: ok');
+  }, 120_000);
+
+  it('a middle-click closes a tab, never the last; Split › All tabs in one place joins the places, closing none', async () => {
+    const { page, iris, main } = await setUp();
+    // Detail beside Main, and People in a tab after Detail's.
+    await page.evaluate((v) => (window as any).__LA_GRAM_UI__.split('side-by-side', v.detail), iris);
+    await until(async () => (await panes(page)).length === 2, 'Detail beside Main');
+    const detail = (await panes(page)).find((p) => p.viewIri === iris.detail)!.id;
+    await openFromList(page, iris.people);
+    const people = (await panes(page)).find((p) => p.viewIri === iris.people)!.id;
+    expect(await tabRows(page)).toEqual([[main], [detail, people]]);
+
+    // All in one place, the place of the tab in use: its tabs, then the others'; the tab in use still in use.
+    await page.locator('app-toolbar button[data-menu="split"]').click();
+    await page.locator('app-toolbar .dropdown.split [data-value="join"]').click();
+    await until(async () => (await tabRows(page)).length === 1, 'one place');
+    expect(await tabRows(page)).toEqual([[detail, people, main]]);
+    expect(await inUse(page)).toBe(people);
+    expect(await paneDividers(page).count()).toBe(0);
+
+    // A middle-click closes a tab, open or not, in use or not; the last one stays.
+    await page.locator(paneTabSelector(main)).click({ button: 'middle' });
+    await until(async () => (await panes(page)).length === 2, 'Main’s tab closed');
+    expect(await inUse(page)).toBe(people);
+    await page.locator(paneTabSelector(people)).click({ button: 'middle' });
+    await until(async () => (await panes(page)).length === 1, 'People’s tab closed');
+    expect(await inUse(page)).toBe(detail);
+    await page.locator(paneTabSelector(detail)).click({ button: 'middle' });
+    // Nothing to wait for: a moment for a close there should not be.
+    await page.waitForTimeout(300);
+    expect((await panes(page)).map((p) => p.id)).toEqual([detail]);
+    findings.push('view tabs: a middle-click closes a tab, never the last; all the tabs in one place, none closed: ok');
+  }, 120_000);
+
+  it('keeps the tab row where it is on a catalog’s tab; past the row’s room the tabs fold into ∨, ＋ in sight; Tab reaches one tab a place', async () => {
+    const { session, page, iris, main } = await setUp();
+    const rowTop = async () => (await page.locator(paneTabSelector(main)).boundingBox())!.y;
+    const toolbarShown = () => page.locator('canvas-toolbar').evaluate((t) => getComputedStyle(t).visibility);
+    const top = await rowTop();
+
+    // People, a catalog: the canvas's toolbar hidden where it is, the row not moved up into its room.
+    await openFromList(page, iris.people);
+    expect(await toolbarShown()).toBe('hidden');
+    expect(await rowTop()).toBe(top);
+    await page.locator(paneTabSelector(main)).click();
+    await until(async () => (await toolbarShown()) === 'visible', 'the canvas toolbar shown on a diagram’s tab');
+    expect(await rowTop()).toBe(top);
+
+    // Ten diagrams more, with long names: the tabs past the row's room are in ∨, and ＋ is in sight after the others.
+    const many = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      return Array.from({ length: 10 }, (_, i) => app.session.createView('Diagram', { label: `A diagram with a long name ${i + 1}`, open: false }) as string);
+    });
+    await page.evaluate(async (v) => {
+      for (const iri of v) await (window as any).__LA_GRAM_UI__.openInPlace(iri);
+    }, many);
+    await until(async () => (await panes(page)).length === 12, 'twelve tabs');
+    await page.locator('la-views .dv-tabs-overflow-dropdown-root').waitFor({ state: 'visible' });
+    const plus = openViewButton(page, main);
+    const [views, box] = [await panelBox(page, 'views'), (await plus.boundingBox())!];
+    expect(box.x).toBeGreaterThanOrEqual(views.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(views.x + views.width + 0.5);
+    const hit = await page.evaluate(
+      ([x, y]) => (document.querySelector('la-views')!.shadowRoot!.elementFromPoint(x!, y!) as HTMLElement | null)?.className,
+      [box.x + box.width / 2, box.y + box.height / 2],
+    );
+    expect(hit).toBe('pane-open');
+    await session.screenshot('view-tabs-overflow');
+
+    // Tab reaches the open tab of each place, no other; ← → move along the row, Enter opens the tab reached.
+    const stops = () => page.locator('la-views .pane-tab[tabindex="0"]').evaluateAll((tabs) => tabs.map((t) => (t as HTMLElement).dataset.pane));
+    expect(await stops()).toEqual([await inUse(page)]);
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.split('side-by-side'));
+    await until(async () => (await tabRows(page)).length === 2, 'two places');
+    const open = (await stops()) as string[];
+    expect(open).toHaveLength(2);
+    await page.locator(paneTabSelector(open[0]!)).focus();
+    await page.keyboard.press('ArrowLeft');
+    const reached = await page.evaluate(() => (document.querySelector('la-views')!.shadowRoot!.activeElement as HTMLElement | null)?.dataset.pane);
+    expect(reached).toBeDefined();
+    expect(reached).not.toBe(open[0]);
+    expect((await stops()).sort()).toEqual([reached, open[1]].sort());
+    await page.keyboard.press('Enter');
+    await until(async () => (await inUse(page)) === reached, 'the tab reached by the keys in use');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('view tabs: the row stays on a catalog’s tab; past its room the tabs in ∨, ＋ in sight; Tab reaches one tab a place: ok');
   }, 120_000);
 });
 
@@ -6756,12 +6985,14 @@ describe('a concept typed with classes beside its type (Req 2.28)', () => {
     expect(fields.slice(fields.indexOf('Type'), fields.indexOf('Type') + 4)).toEqual(['Type', 'Profile', 'Profile', 'Model']);
 
     // A catalog offers the model's types to add from, a class beside as none, and lists a member under its type.
-    await page.locator('app-toolbar button[data-menu="new-view"]').click();
-    await page.locator('app-toolbar button[data-command="new-view"][data-value="Catalog"]').click();
+    const before = (await panes(page)).map((p) => p.id);
+    await newViewFromList(page, 'Catalog');
     await answerPrompt(page, 'Depot');
     const chooser = page.locator('.la-dialog .la-choice-list');
     if (await chooser.isVisible().catch(() => false)) await page.locator('.la-dialog .la-button.primary').click();
-    const catalog = page.locator('catalog-view');
+    // In a tab of its own, in use: each tab has a catalog, hidden while it shows a diagram.
+    await until(async () => (await panes(page)).some((p) => p.inUse && !before.includes(p.id)), 'its tab');
+    const catalog = page.locator(paneSelector((await panes(page)).find((p) => p.inUse)!.id)).locator('catalog-view');
     await catalog.waitFor({ state: 'visible' });
     const offered = async () => (await catalog.locator('.view-add select option').allInnerTexts()).map((option) => option.trim()).slice(1);
     await until(async () => (await offered()).length > 0, 'the types to add from');
@@ -6998,8 +7229,6 @@ describe('narrow windows (Req 15.7, 15.13–15.15)', () => {
       ['Redo', 'button[data-command="redo"]', null],
       ['Back', 'button[data-command="view-back"]', '[data-command="view-back"]'],
       ['Forward', 'button[data-command="view-forward"]', '[data-command="view-forward"]'],
-      ['View', 'select[aria-label="Open view"]', null],
-      ['New view', 'button[data-menu="new-view"]', '[data-more="new-view"]'],
       ['Split', 'button[data-menu="split"]', '[data-more="split"]'],
       ['Viewpoint', 'select[aria-label="Viewpoint of the open view"]', '[data-more="viewpoint"]'],
       ['Presentation', 'select[aria-label="Presentation context"]', '[data-more="presentation"]'],
@@ -7025,6 +7254,12 @@ describe('narrow windows (Req 15.7, 15.13–15.15)', () => {
       if (hasMore) await page.keyboard.press('Escape');
       return missing;
     };
+    /** The open view's tab and ＋ after it, within the window: the views open are listed over the canvas (Req 24.11). */
+    const tabsInSight = async (width: number): Promise<boolean> => {
+      const [only] = await panes(page);
+      const boxes = [await page.locator(paneTabSelector(only!.id)).boundingBox(), await openViewButton(page, only!.id).boundingBox()];
+      return boxes.every((box) => box !== null && box.width > 0 && box.x >= 0 && box.x + box.width <= width + 0.5);
+    };
     const rows = () =>
       page.evaluate(() => {
         const items = [...document.querySelector('canvas-toolbar')!.shadowRoot!.querySelector('.toolbar')!.children];
@@ -7035,6 +7270,7 @@ describe('narrow windows (Req 15.7, 15.13–15.15)', () => {
       await resizeWindow(page, width, 900);
       await until(async () => (await page.evaluate(() => document.querySelector('app-toolbar')!.scrollWidth)) <= width, `the toolbar within ${width} px`);
       expect(await unreachable(width), `at ${width} px`).toEqual([]);
+      expect(await tabsInSight(width), `the tab and ＋ at ${width} px`).toBe(true);
       if (width <= 1024) expect(await rows(), `the canvas toolbar's rows at ${width} px`).toBe(1);
     }
 

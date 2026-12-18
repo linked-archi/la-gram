@@ -127,7 +127,7 @@ The Graph tab's *＋ New view* makes a view the same way ([Graph](graph.md#new-v
 1. Run the query below.
 2. Choose *Render as new view*.
 3. Name it "What realizes what", and choose *OK*: a diagram with "Payments", "Card payment", "Web
-   shop" and "Online ordering", and the two Realizations.
+   shop" and "Online ordering", and the two Realizations, opens in a new tab.
 
 ```sparql
 PREFIX am4: <https://meta.linked.archi/archimate4/onto#>

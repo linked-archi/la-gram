@@ -25,7 +25,7 @@ la-gram starts with an empty model, *Untitled model*, and ArchiMate 4.0 loaded.
    later.
 4. Choose *Create*.
 
-The toolbar shows the model's name, and the canvas the model's one view, *Default View*, empty.
+The toolbar shows the model's name, and the canvas the model's one view, empty, under its tab, *Default View*.
 
 ## 2. Place elements
 

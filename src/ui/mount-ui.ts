@@ -33,7 +33,7 @@ import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-s
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked.archi/kernel/rdf-engine/iri.js';
 import type { RelationshipInfo, ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
-import { MemoryVersionStore, VersionHistory, createVersionStore } from '@linked.archi/kernel/model-manager/version-history.js';
+import { MemoryVersionStore, VersionHistory, createVersionStore, quadsOf } from '@linked.archi/kernel/model-manager/version-history.js';
 import { scopedName } from '../storage-scope.js';
 import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestoreDetail } from './panels/history-panel.js';
 import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
@@ -144,7 +144,8 @@ import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutB
 import { isElectronEnvironment } from '../platform/platform-factory.js';
 import type { ModelEventHandler } from './event-bus.js';
 import { BusyIndicator } from './busy.js';
-import { LaViews, SESSION_VIEWS_KEY, type PaneSide } from './dock/views.js';
+import { LaViews, SESSION_VIEWS_KEY, type PaneSide, type ViewListRequest } from './dock/views.js';
+import type { LaViewList, ViewListChoice } from './panels/view-list.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
 import { PersonalSettings } from '../settings.js';
 import type { CatalogueEntry } from '@linked.archi/kernel/metamodel-manager/catalogue.js';
@@ -160,6 +161,7 @@ import { CATALOGUE_KIND_LABELS } from '@linked.archi/kernel/metamodel-manager/ca
 // Side-effect imports: register the custom elements.
 import './app-shell.js';
 import './panels/app-toolbar.js';
+import './panels/view-list.js';
 import './panels/palette-panel.js';
 import './panels/canvas-toolbar.js';
 import './panels/find-bar.js';
@@ -244,6 +246,7 @@ import {
 import { carriesFiles, entriesFromDrop, pickUploadEntries, readUploadFiles, type UploadEntry } from '../upload/upload-files.js';
 import { describeUpload } from '../upload/describe-upload.js';
 import { NotationStyleRegistry } from './canvas/notation-styles.js';
+import { undoBringsBack } from './canvas/undo-steps.js';
 
 // The diagram canvas is a plain class, not a custom element: it takes a host
 // DOM node in its constructor and manages that subtree itself.
@@ -346,14 +349,46 @@ export interface MountedUi {
    * pane more beside it — put in use.
    */
   openBeside(viewIri: string): Promise<void>;
-  /** *Open in a new tab* (WB-21): the view in a pane more, a tab in the pane in use's group, put in use. */
+  /** *Open in a new tab* (WB-21): the view in a pane more, a tab after the tab in use, in its place, put in use. */
   openInNewTab(viewIri: string): Promise<void>;
-  /** *Close the other panes* (WB-21): every pane but the one in use. */
+  /**
+   * The view opened in a place as its ＋ opens one (Req 24.11): its tab there put in use, else a new tab after the
+   * place's open tab. The place is the pane in use's unless given, by its id in the views' dock.
+   */
+  openInPlace(viewIri: string, place?: string): Promise<void>;
+  /** *All tabs in one place* (Req 24.1, VT-DD-7): every tab moved into the pane in use's place, none closed. */
+  join(): void;
+  /**
+   * A change of the whole model — these N-Triples lines `removed` from it, these `added`, made by `apply` — recorded as
+   * one step to undo where it can be undone (Req 9.14, VT-DD-8): when it takes the view in use away, a diagram it
+   * leaves is put in use first. False where nothing records it, a catalog or a matrix in use, or a tab on a view gone
+   * before: `apply` has run all the same.
+   */
+  recordWholeChange(change: { removed: readonly string[]; added: readonly string[] }, apply: () => void): boolean;
+  /**
+   * What a dialog asking for such a change says of undo, before the change is known, as the tab in use is now: that
+   * undo in the diagram in use after it takes `what` back, that it cannot, or with a catalog or a matrix in use that
+   * it may not.
+   */
+  wholeChangeUndo(what: string): string;
+  /** Every pane but the one in use closed — for the tests: another model opened closes them in `onModelLoaded`. */
   closeOtherPanes(): void;
   /** Put a pane in use, by its place among the panes, in the order they were opened. */
   usePane(index: number): void;
-  /** The panes, in the order they were opened: each one's id in the views' dock, what it shows, and which is in use. */
-  panes(): Array<{ id: string; element: HTMLElement; canvas: DiagramCanvas; kind: CanvasViewKind; viewIri?: string; inUse: boolean }>;
+  /**
+   * The panes, in the order they were opened: each one's id in the views' dock, what it shows, which is in use, the
+   * place its tab is in, and whether its tab is the open one there.
+   */
+  panes(): Array<{
+    id: string;
+    element: HTMLElement;
+    canvas: DiagramCanvas;
+    kind: CanvasViewKind;
+    viewIri?: string;
+    inUse: boolean;
+    place: string | undefined;
+    shown: boolean;
+  }>;
   /** The views' dock (WB-DD-14). */
   views: LaViews;
   /** Put a marker on these concepts in every pane, and in a pane opened later: what collaborators hold. */
@@ -885,6 +920,41 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   views.addEventListener('pane-use', onPaneUse);
   views.addEventListener('pane-close', onPaneClose);
+
+  // ── ＋ after each place's tabs: the list of views (Req 24.11, VT-DD-3) ──
+  /** The list open under a ＋, if any: one at a time. */
+  let viewList: LaViewList | undefined;
+  const onViewList = (e: Event): void => {
+    const { place, anchor } = (e as CustomEvent<ViewListRequest>).detail;
+    const shown = viewList;
+    if (shown) {
+      // ＋ pressed again closes its list, as a toggle; another place's ＋ opens that place's.
+      const again = shown.anchor === anchor;
+      shown.close(again);
+      if (again) return;
+    }
+    const list = document.createElement('la-view-list');
+    list.views = viewManager.getViews().map(({ iri, label, type }) => ({ iri, label, type }));
+    list.here = new Set(views.panesOf(place).flatMap((id) => paneById(id)?.viewIri ?? []));
+    list.addEventListener('view-list-choose', (c) => void chooseFromList(place, (c as CustomEvent<ViewListChoice>).detail));
+    list.addEventListener('view-list-closed', () => {
+      if (viewList === list) viewList = undefined;
+    });
+    viewList = list;
+    list.open(anchor);
+  };
+  /** A view chosen from a place's list opens there; a kind of view, made, opens in a new tab there (Req 24.11). */
+  const chooseFromList = async (place: string, choice: ViewListChoice): Promise<void> => {
+    if ('viewIri' in choice) await openInPlace(choice.viewIri, place);
+    else await newView(choice.kind, undefined, place);
+  };
+  views.addEventListener('view-list', onViewList);
+  /** The places changed — a tab dragged out to an edge, or among another place's tabs: whether the views are split. */
+  const onPlacesChange = (): void => {
+    showPanes();
+    syncSelectionMarks();
+  };
+  views.addEventListener('places-change', onPlacesChange);
   /** Each pane's canvas: what is said to every canvas — the palette, the switches, markers — is said to each. */
   const eachCanvas = (act: (canvas: DiagramCanvas) => void): void => {
     for (const p of panes) act(p.canvas);
@@ -1405,6 +1475,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * is drawn, which holds the page until it is. Await it before acting on the view opened.
    */
   const openView = async (viewIri: string): Promise<void> => {
+    // Shown already in the pane in use: nothing to open (VT-DD-9 e). Opened again, it was drawn afresh, which forgets
+    // its undo steps — the tab one is in, named again from the tree or a panel.
+    if (viewIri === pane.viewIri && viewIri === session.activeViewIri) return;
     const info = viewManager.getView?.(viewIri);
     const shapes =
       info?.type === 'Diagram' && viewIri !== pane.viewIri
@@ -1986,7 +2059,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       }
       case 'duplicate-view': {
         // The copy is filed where the view is — in its folder, else in none (Req 10.27) — in the same change as the
-        // copy, which collaborators receive as one update; then opened and shown in the tree.
+        // copy, which collaborators receive as one update; then opened in a new tab after the tab in use, which keeps
+        // its view (Req 24.12, VT-DD-5), and shown in the tree.
         const modelIri = session.modelIri;
         const folderIri = modelContents().folders?.find((f) => f.members.includes(iri))?.iri;
         let copy = '';
@@ -1998,7 +2072,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         if (batching.batch) batching.batch(duplicate);
         else duplicate();
         modelExplorer.refresh();
-        await openView(copy);
+        await openPane(copy, 'tab');
         modelExplorer.revealIri(copy);
         return;
       }
@@ -2021,8 +2095,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           { confirmLabel: 'Delete view', danger: true },
         );
         if (!ok) return;
-        // Another diagram open: one step on its undo stack — undone, the view comes back with its references — and
-        // the references to it there leave the canvas with it. The open view deleted, another opens, afresh.
+        // The view in use, with another tab to take over: that tab is put in use first, as on closing (VT-DD-8). Then
+        // the deletion is one step on the undo stack of the diagram in use — undone, the view comes back with its
+        // references — and the references to it there leave the canvas with it; its tabs close (Req 24.7). The view in
+        // use deleted with no other tab, another view opens in it, afresh.
+        if (iri === pane.viewIri) {
+          const other = nextInUse(pane, (p) => p.viewIri !== iri);
+          if (other) usePane(other);
+        }
         if (iri !== session.activeViewIri) diagramCanvas.recordChange(() => session.deleteView(iri));
         else session.deleteView(iri);
         return;
@@ -2091,20 +2171,33 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   // ── New views and elements, from the toolbar and the model tree (Req 10.16) ──
 
-  /** A new view of a kind, named — and given a viewpoint — in a dialog, in `folderIri` when given; opened. */
-  const newView = async (kind: ViewKind, folderIri?: string): Promise<void> => {
+  /**
+   * A new view of a kind, named — and given a viewpoint — in a dialog, in `folderIri` when given; opened in a new tab
+   * after the tab in use, or, made from a place's ＋, after that place's open tab (Req 24.11, 24.12, VT-DD-5), which
+   * keeps its view.
+   */
+  const newView = async (kind: ViewKind, folderIri?: string, place?: string): Promise<void> => {
     const name = await dialogs.prompt(`New ${kind.toLowerCase()}`, 'Name', `New ${kind.toLowerCase()}`);
     if (name === null) return;
     // The metamodels expect every view to declare its viewpoint; offer
     // the choice up front (none is allowed, and settable later).
     const viewpoint = viewpointManager.getViewpoints().length > 0 ? await chooseViewpoint() : '';
-    const viewIri = session.createView(kind, { label: name, ...(viewpoint ? { viewpointIri: viewpoint } : {}), ...(folderIri ? { folderIri } : {}) });
+    const viewIri = session.createView(kind, {
+      label: name,
+      ...(viewpoint ? { viewpointIri: viewpoint } : {}),
+      ...(folderIri ? { folderIri } : {}),
+      open: false,
+    });
     if (folderIri) {
       usedFolder(folderIri);
       modelExplorer.refresh();
       // Shown in its folder, folded until now, as an element made in one is (Req 10.22).
       modelExplorer.revealIri(viewIri);
     }
+    // The place's open tab as it is now: another, if its tab closed while the name was asked for; the place gone,
+    // the tab in use.
+    const from = (place === undefined ? undefined : paneById(views.openTabOf(place) ?? '')) ?? pane;
+    await openPane(viewIri, 'tab', from);
   };
 
   /**
@@ -2946,12 +3039,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   palettePanel.addEventListener('palette-show-assets', () => void runCommand({ command: 'show-assets' }));
 
   // ── Views on the canvas ──────────────────────────────────────────────
-  /** The pane in use shows a diagram, a catalog or a matrix; the canvas toolbar is a diagram's. */
+  /**
+   * The pane in use shows a diagram, a catalog or a matrix; the canvas toolbar is a diagram's. Over a catalog or a
+   * matrix it keeps its room, empty (VT-DD-10): the tabs lie under it, and would move up under the pointer as a
+   * catalog's tab is pressed.
+   */
   const setActiveCanvasView = (kind: CanvasViewKind): void => {
     activeKind = kind;
     pane.kind = kind;
     canvasHost.hidden = kind !== 'diagram';
-    canvasToolbar.hidden = kind !== 'diagram';
+    canvasToolbar.style.visibility = kind === 'diagram' ? '' : 'hidden';
     catalogView.hidden = kind !== 'catalog';
     matrixView.hidden = kind !== 'matrix';
   };
@@ -3003,18 +3100,44 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let syncSelection = views.syncSelection;
   /** Being put in use: the session's open view is the pane's, its drawing kept (split view's SV-DD-1). */
   let switchingPane = false;
+  /** A tab's command stack, the one its diagram's undo and redo work on. */
+  const stackOf = (p: Pane): unknown => (p.canvas.getDiagram() as unknown as { get(name: string): unknown } | null)?.get('commandStack');
+  /**
+   * Whether the tab in use holds its view gone (VT-DD-8): undo there brings it back, because of the steps undo takes
+   * back, the last to touch the view's `rdf:type arch:View` statement took it away — a change of the whole model that
+   * found no diagram to hand over to (`handOverFor`). As the stack says, so again on redo, and after another such
+   * change; not once undo has brought the view back, nor after a step that brought it back otherwise, nor once another
+   * view opens in the tab, which clears its steps.
+   */
+  const holds = (p: Pane): boolean => {
+    const viewIri = p.viewIri;
+    if (p !== pane || p.kind !== 'diagram' || !viewIri) return false;
+    // A view there is not held, and its steps, a whole model each where a restore is among them, are not walked.
+    if (viewManager.getView?.(viewIri)) return false;
+    return undoBringsBack(
+      stackOf(p),
+      (q) => q.subject.value === viewIri && q.predicate.value === IRI.rdfType && q.object.value === IRI.View && q.graph.termType === 'DefaultGraph',
+    );
+  };
+  /** A view opened by a hand-over (`handOver`): no view the person opened, so a maximized panel stays so. */
+  let handingOver = false;
   /** What other collaborators hold: marked and locked in every pane, and in a pane opened later. */
   let heldByOthers: { marker?: string; iris: ReadonlySet<string> } = { iris: new Set() };
   let lockedByOthers: ReadonlySet<string> = new Set();
 
-  /** The panes' tabs, each its view's name, which pane is in use, and the toolbar's *Split* — as the panes are now. */
+  /**
+   * The panes' tabs, each its view's name, which pane is in use, and the toolbar's *Split* — as the panes are now. The
+   * views are split while their tabs are in more than one place (Req 24.1, VT-DD-7): only then is the pane in use
+   * outlined, and *Split* pressed.
+   */
   const showPanes = (): void => {
-    const split = panes.length > 1;
+    const split = views.placeCount > 1;
     for (const p of panes) {
       const info = p.viewIri ? viewManager.getView?.(p.viewIri) : undefined;
       // A catalog's and a matrix's with its kind (WB-20); the view kept with the pane (WB-23).
       const title = info ? `${info.label || 'Untitled view'}${info.type !== 'Diagram' ? ` (${info.type.toLowerCase()})` : ''}` : '';
-      views.setPane(p.id, { title, view: p.viewIri });
+      // The tab that holds its view gone keeps the view's name, which undo brings back (`holds`).
+      if (info || !holds(p)) views.setPane(p.id, { title, view: p.viewIri });
       p.element.classList.toggle('la-pane-in-use', split && p === pane);
     }
     appToolbar.split = split;
@@ -3050,6 +3173,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const searching = !canvasFind.hidden;
     if (searching) diagramCanvas.endSearch();
     diagramCanvas.setInUse(false);
+    // Left, the tab that holds its view gone closes now, its steps with it, as the next change would close it: put in
+    // use again, nothing would follow it, the session opening no view that is gone (VT-DD-8).
+    if (holds(pane)) syncPanes();
     pane = next;
     canvasHost = next.host;
     catalogView = next.catalog;
@@ -3073,17 +3199,30 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
   };
 
-  /** Bring every pane but the one in use up to date from the store (SV-7, SV-DD-2): once for a burst of changes. */
-  let otherPanesDue = false;
-  const syncOtherPanes = (): void => {
-    if (panes.length < 2 || otherPanesDue) return;
-    otherPanesDue = true;
+  /**
+   * Bring the panes up to date from the store (SV-7, SV-DD-2), once for a burst of changes: every pane but the one in
+   * use — which what changed it has drawn — and every tab's name, one pane's too (VT-DD-9 b). A pane whose view is gone
+   * — deleted here, by undo, by a collaborator, from Git — closes, the pane in use's too (Req 24.7, VT-DD-8): the pane
+   * that comes into use is the one closing it chooses; with no other, another view of the model opens in it. The tab in
+   * use stays on its view gone while undo there brings it back (`holds`).
+   *
+   * Nothing while a model opens: from the file read, which replaces the store, to the model adopted (`App.openModel`),
+   * the views of the model before are gone and the new model is not yet the session's. A view opened then would be
+   * drawn before the model is ready, and the panes closed then would be kept as the model before's, wiping its record.
+   * In a room, likewise between the updates of a collaborator who opened another model: it reaches the room as two,
+   * the model removed, then the new one (`modelHeld`). `model-loaded` settles the panes after.
+   */
+  let panesDue = false;
+  const syncPanes = (): void => {
+    if (panesDue) return;
+    panesDue = true;
     queueMicrotask(() => {
-      otherPanesDue = false;
+      panesDue = false;
+      if (app.openingModel || (app.collaborationRoom !== undefined && !modelHeld())) return;
+      const gone = (p: Pane): boolean => !p.viewIri || !viewManager.getView?.(p.viewIri);
       for (const p of [...panes]) {
         if (p === pane) continue;
-        // Its view deleted — here, by undo, by a collaborator: the pane closes.
-        if (!p.viewIri || !viewManager.getView?.(p.viewIri)) {
+        if (gone(p)) {
           closePane(p);
           continue;
         }
@@ -3091,9 +3230,32 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         else if (p.kind === 'catalog') p.catalog.refresh();
         else p.matrix.refresh();
       }
+      if (pane.viewIri && gone(pane) && !holds(pane)) {
+        if (panes.length > 1) closePane(pane);
+        else {
+          // Another of the model's views, a diagram first; none made, as the session's own `ensureView` would: a view
+          // made here would reach every collaborator, one from each whose tab showed the view gone. With none left,
+          // the tab stays as it is.
+          const left = viewManager.getViews();
+          const next = left.find((v) => v.type === 'Diagram') ?? left[0];
+          if (next) void openView(next.iri);
+        }
+      }
       showPanes();
       syncSelectionMarks();
     });
+  };
+
+  /**
+   * Whether the store holds the session's model: not between the updates of a collaborator who opened another model,
+   * nor while a model's file opens, between its read and its adoption.
+   */
+  const modelHeld = (): boolean => {
+    const model = session.modelIri;
+    if (!model) return true;
+    return store
+      .getQuads(namedNode(model) as unknown as NamedNode, namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode)
+      .some((q) => q.object.value === NAMESPACES.arch + 'Model' && q.graph.termType === 'DefaultGraph');
   };
 
   /** Show a view in a pane not in use, as it is opened in the one in use — drawn, its own history begun. */
@@ -3128,12 +3290,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * A pane more (WB-20, WB-21) on `viewIri`, opened from the pane in use — beside it, under it, or as a tab in its
-   * group — and put in use.
+   * A pane more (WB-20, WB-21) on `viewIri`, opened from the pane `from` — the pane in use unless said — beside it,
+   * under it, or as a tab after it, in its place; put in use.
    */
-  const openPane = async (viewIri: string, side: PaneSide): Promise<void> => {
+  const openPane = async (viewIri: string, side: PaneSide, from: Pane = pane): Promise<void> => {
     if (!viewManager.getView?.(viewIri)) return;
-    const from = pane;
     const next = addPane();
     views.addPane(next.id, next.element, { title: '', from: from.id, side });
     markViolations();
@@ -3148,10 +3309,23 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (viewIri) await openPane(viewIri, orientation === 'stacked' ? 'below' : 'beside');
   };
 
-  /** Close a pane (SV-4): closing the pane in use puts the one used before it in use. The last pane stays. */
+  /**
+   * The pane to put in use when `leaving`, the pane in use, closes or its view goes (Req 24.4, VT-DD-6): of those that
+   * may be, the one used last in its place, else the one used last anywhere; none if no other may be.
+   */
+  const nextInUse = (leaving: Pane, may: (p: Pane) => boolean = () => true): Pane | undefined => {
+    const place = views.placeOf(leaving.id);
+    const others = [...used, ...panes].filter((p, i, all) => p !== leaving && panes.includes(p) && may(p) && all.indexOf(p) === i);
+    return others.find((p) => views.placeOf(p.id) === place) ?? others[0];
+  };
+
+  /**
+   * Close a pane (SV-4): closing the pane in use puts in use the one used last in its place, else the one used last
+   * (VT-DD-6). The last pane stays.
+   */
   const closePane = (closing: Pane): void => {
     if (panes.length < 2 || !panes.includes(closing)) return;
-    if (closing === pane) usePane(used.find((p) => p !== closing && panes.includes(p)) ?? panes.find((p) => p !== closing)!);
+    if (closing === pane) usePane(nextInUse(closing)!);
     panes.splice(panes.indexOf(closing), 1);
     used = used.filter((p) => p !== closing);
     views.removePane(closing.id);
@@ -3175,12 +3349,125 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     await openView(viewIri);
   };
 
-  /** *Open in a new tab* (WB-21): the view in a pane more, a tab in the pane in use's group, put in use. */
+  /** *Open in a new tab* (WB-21): the view in a pane more, a tab after the tab in use, in its place, put in use. */
   const openInNewTab = (viewIri: string): Promise<void> => openPane(viewIri, 'tab');
 
-  /** *Close the other panes* (WB-21), and another model opened (SV-9): the pane in use stays, alone. */
+  /**
+   * A view opened in a place, as its ＋ opens one (Req 24.11): its tab there put in use — the one used last, if it has
+   * more than one — else a new tab after the place's open tab.
+   */
+  const openInPlace = async (viewIri: string, place = views.placeOf(pane.id)): Promise<void> => {
+    if (!viewManager.getView?.(viewIri) || place === undefined) return;
+    const here = views.panesOf(place).flatMap((id) => paneById(id) ?? []);
+    const tab = used.find((p) => here.includes(p) && p.viewIri === viewIri) ?? here.find((p) => p.viewIri === viewIri);
+    if (tab) {
+      usePane(tab);
+      return;
+    }
+    await openPane(viewIri, 'tab', paneById(views.openTabOf(place) ?? '') ?? pane);
+  };
+
+  /** *All tabs in one place* (Req 24.1, VT-DD-7): every tab moved into the pane in use's place, none closed. */
+  const joinPlaces = (): void => {
+    views.join(pane.id);
+    showPanes();
+    syncSelectionMarks();
+  };
+
+  /** Every pane but the one in use closed — the tests': another model opened closes them in `onModelLoaded` (SV-9). */
   const closeOtherPanes = (): void => {
     for (const p of [...panes]) if (p !== pane) closePane(p);
+  };
+
+  /**
+   * What comes first in a change of the whole model recorded as a step to undo — a checkpoint restored (Req 9.14), a
+   * merge, a conflict's side chosen — that `keeps` these views (VT-DD-8). Recorded on a tab whose view the change takes
+   * away, the step would go with that tab, as it closes or another view opens in it; and only a diagram records one:
+   * - `stay`: the view in use is kept — the step recorded on it when it is a diagram, on a catalog or a matrix not —
+   *   or the tab in use holds its view gone (`holds`): another view opened in it would clear the step that undo
+   *   brings the view back by, so the change is recorded there too, a step more to undo;
+   * - `use`: of the tabs on a diagram the change keeps, the one used last in the place, else anywhere, put in use;
+   * - `open`: else such a diagram opened in the tab in use, whose steps begin again with this one;
+   * - `hold`: no diagram kept, the diagram in use stays on its view gone, which undo there brings back, as before the
+   *   tabs (`holds`);
+   * - `none`: no diagram kept and a catalog or a matrix in use, or a tab on a view gone before the change that undo
+   *   does not bring back — the one tab, with no view left (`syncPanes`): nothing records the step, as the tab goes,
+   *   or another view, one the change brings, opens in it, clearing its steps.
+   */
+  type HandOver = { to: 'stay' | 'hold' | 'none' } | { to: 'use'; tab: Pane } | { to: 'open'; viewIri: string };
+  const handOverFor = (keeps: (viewIri: string) => boolean): HandOver => {
+    if (!pane.viewIri) return { to: 'stay' };
+    // A view gone before the change has no statement in it: `keeps` would say yes.
+    const here = Boolean(viewManager.getView?.(pane.viewIri));
+    if (here ? keeps(pane.viewIri) : holds(pane)) return { to: 'stay' };
+    const stays = (viewIri: string | undefined): boolean => Boolean(viewIri && keeps(viewIri) && viewManager.getView?.(viewIri));
+    const tab = nextInUse(pane, (p) => p.kind === 'diagram' && stays(p.viewIri));
+    if (tab) return { to: 'use', tab };
+    const diagram = viewManager.getViews().find((v) => v.type === 'Diagram' && stays(v.iri));
+    if (diagram) return { to: 'open', viewIri: diagram.iri };
+    return { to: pane.kind === 'diagram' && here ? 'hold' : 'none' };
+  };
+  /** Whether the step will be recorded, as the hand-over leaves a diagram in use or not. */
+  const recordsStep = (handing: HandOver): boolean =>
+    handing.to === 'stay' ? pane.kind === 'diagram' && Boolean(pane.viewIri) : handing.to !== 'none';
+  /**
+   * What a change of the whole model's dialog says of undo, before it is asked (VT-DD-8). With the hand-over known,
+   * whether the step is recorded. Without it — *Open this version*, which asks before the version is read — as the
+   * tab in use is now: a diagram there, or one holding its view gone, records it whatever the change keeps; a catalog
+   * or a matrix only where the change takes its view away and keeps a diagram.
+   */
+  const undoSaid = (what: string, handing?: HandOver): string => {
+    const diagram = pane.kind === 'diagram' && Boolean(pane.viewIri);
+    const recorded = handing
+      ? recordsStep(handing)
+      : diagram && (Boolean(viewManager.getView?.(pane.viewIri ?? '')) || holds(pane));
+    if (recorded) return `Undo, in the diagram in use after it, takes ${what} back while that diagram stays open.`;
+    if (diagram) return 'It cannot be undone: the view of the tab in use is gone.';
+    return handing
+      ? 'With a catalog or a matrix in use it cannot be undone: open a diagram first to be able to undo it.'
+      : 'With a catalog or a matrix in use it may not be undoable: open a diagram first to be able to undo it.';
+  };
+  const handOver = (handing: HandOver): void => {
+    if (handing.to === 'use') usePane(handing.tab);
+    else if (handing.to === 'open') {
+      handingOver = true;
+      try {
+        session.openView(handing.viewIri);
+      } finally {
+        handingOver = false;
+      }
+    }
+  };
+  /**
+   * The change made by `apply` recorded as one step to undo, handed over first: a tab left on its view gone holds it
+   * by that step (`holds`). False where nothing records it: `apply` has run all the same.
+   */
+  const recordWholeChange = (keeps: (viewIri: string) => boolean, apply: () => void): boolean => {
+    const handing = handOverFor(keeps);
+    handOver(handing);
+    // Not on a tab whose steps are about to go: undo would seem to have it until they do.
+    if (!recordsStep(handing)) {
+      apply();
+      return false;
+    }
+    return diagramCanvas.recordChange(apply);
+  };
+
+  /**
+   * The views these N-Triples lines make views: by the `arch:View` statement the view manager knows a view by. Only
+   * those lines are read, so a whole checkpoint is not.
+   */
+  const viewsIn = (lines: readonly string[]): Set<string> => {
+    const typed = ` <${IRI.rdfType}> <${IRI.View}> .`;
+    return new Set(quadsOf(lines.filter((line) => line.endsWith(typed))).map((q) => q.subject.value));
+  };
+
+  /** A view put in use: the pane that shows it — the one used last — else a new tab after the tab in use. */
+  const putViewInUse = async (viewIri: string): Promise<void> => {
+    if (pane.viewIri === viewIri || !viewManager.getView?.(viewIri)) return;
+    const showing = used.find((p) => panes.includes(p) && p.viewIri === viewIri) ?? panes.find((p) => p.viewIri === viewIri);
+    if (showing) usePane(showing);
+    else await openPane(viewIri, 'tab');
   };
 
   /**
@@ -3497,18 +3784,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const { id } = (e as CustomEvent<HistoryRestoreDetail>).detail;
     const commit = historyPanel.commits.find((c) => c.id === id);
     if (!commit) return;
+    // Recorded where it can be undone: on a diagram the checkpoint has too (VT-DD-8) — and said so before it is asked.
+    const restored = viewsIn(commit.triples);
+    const keeps = (viewIri: string): boolean => restored.has(viewIri);
+    const undo = undoSaid('the restore', handOverFor(keeps));
     const go = await dialogs.confirm(
       'Restore this checkpoint',
       `The model becomes the checkpoint of ${new Date(commit.timestamp).toLocaleString()}${commit.message ? ` ("${commit.message}")` : ''}. ` +
-        'Changes since the last checkpoint are replaced — save a checkpoint first to keep them. Undo takes the restore back while this view stays open.',
+        `Changes since the last checkpoint are replaced — save a checkpoint first to keep them. ${undo}`,
       { confirmLabel: 'Restore', ...(app.collaborationRoom ? { details: [`It is restored for everyone in room "${app.collaborationRoom}".`] } : {}) },
     );
     if (!go) return;
     // A version restored is that version, its stamps with it: no edit to record.
     const restore = versionHistory.restorer(commit);
-    if (!diagramCanvas.recordChange(() => app.withoutStamps(restore))) {
-      eventBus.emit('model-changed', { origin: 'history' });
-    }
+    if (!recordWholeChange(keeps, () => app.withoutStamps(restore))) eventBus.emit('model-changed', { origin: 'history' });
     eventBus.emit('views-changed', {});
     await refreshHistory();
   };
@@ -3915,12 +4204,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // by ELK, with its routes (Req 21.10).
     const laidOut = drawn ? undefined : await layoutPlan(plan.elements, plan.relationships);
     const bounds = laidOut?.bounds ?? placeNodes(plan.elements, options.centres!, sizeOf, { spread: 1.3 });
-    session.createViewWith(
+    const viewIri = session.createViewWith(
       label,
       plan.elements.map((iri) => ({ iri, bounds: bounds.get(iri)! })),
       plan.relationships,
-      { ...(options.viewpoint ? { viewpointIri: options.viewpoint } : {}), ...(laidOut ? { routes: laidOut.routes } : {}) },
+      { ...(options.viewpoint ? { viewpointIri: options.viewpoint } : {}), ...(laidOut ? { routes: laidOut.routes } : {}), open: false },
     );
+    // In a new tab after the tab in use, which keeps its view (Req 24.12, VT-DD-5).
+    await openPane(viewIri, 'tab');
     const following = options.viewpoint ? ` (${labelOf(store, options.viewpoint)})` : '';
     dialogs.toast(`New view "${label.trim()}"${following}: ${counts}.`);
   };
@@ -4150,8 +4441,6 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const refreshToolbar = (): void => {
     showModelName();
-    appToolbar.views = viewManager.getViews();
-    appToolbar.activeViewIri = session.activeViewIri ?? '';
     const named = (iri: string | undefined) => (iri ? viewManager.getView?.(iri)?.label || 'Untitled view' : '');
     appToolbar.backLabel = named(viewHistory.peekBack()?.viewIri);
     appToolbar.forwardLabel = named(viewHistory.peekForward()?.viewIri);
@@ -4950,7 +5239,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         // *Split* (SV-1, SV-8).
         case 'split':
           if (value === 'side-by-side' || value === 'stacked') await split(value);
-          else if (value === 'close') closeOtherPanes();
+          else if (value === 'join') joinPlaces();
           else if (value === 'sync-selection') {
             syncSelection = !syncSelection;
             views.syncSelection = syncSelection;
@@ -5210,6 +5499,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     viewHistory.leave(placeOnCanvas());
     const visit = direction === 'back' ? viewHistory.back() : viewHistory.forward();
     if (!visit) return;
+    // Back to the view shown, over one deleted since: not opened again (VT-DD-9 e), only put back as it was left.
+    if (visit.viewIri === pane.viewIri) {
+      if (visit.place?.viewbox) diagramCanvas.restoreViewport(visit.place.viewbox);
+      diagramCanvas.selectIris(visit.place?.selection ?? []);
+      refreshToolbar();
+      return;
+    }
     travelling = visit;
     void openView(visit.viewIri);
   };
@@ -5282,6 +5578,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const sameModel = Boolean(event.detail?.previousModelIri);
     // What closes or moves now is not kept as the last model's panes: they stay kept as they were.
     views.model = undefined;
+    // The list under a ＋ listed the last model's views.
+    viewList?.close(false);
     // Once the model's view has opened, which the session says after this.
     queueMicrotask(() => void settlePanes(!sameModel));
     for (const p of [...panes]) {
@@ -5355,18 +5653,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // A view opened from a maximized panel (a new view from results, a
     // revealed concept) is what the user wants to see: put the panel back. Not
     // the RDF panel: a concept picked in it opens its view behind it, and the
-    // reading goes on.
-    if (!workbench.isMaximized('rdf')) workbench.restore();
+    // reading goes on. Nor a view a hand-over opened: the History or Conflicts
+    // tab the change was made in stays as it was, as when a tab is put in use.
+    if (!handingOver && !workbench.isMaximized('rdf')) workbench.restore();
     syncSelectionMarks();
   };
 
   const onViewsChanged: ModelEventHandler = (event) => {
-    // A re-pointed viewpoint on the open view changes what is greyed out.
-    if (event.detail?.viewIri === session.activeViewIri) showActiveView();
+    // The open view renamed, or its viewpoint re-pointed, which changes what is greyed out: what follows it, without
+    // drawing it again — its zoom, selection and undo steps kept (VT-DD-9 f).
+    if (event.detail?.viewIri === session.activeViewIri) followActiveView();
     else refreshToolbar();
     // A view renamed is renamed in its pane's header; deleted, its pane closes (SV-7).
     showPanes();
-    syncOtherPanes();
+    syncPanes();
   };
 
   const onModelChanged: ModelEventHandler = (event) => {
@@ -5393,10 +5693,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       // A view's viewpoint may have changed — unless the guide shows a palette pick.
       if (!guideFromPalette) typeGuidePanel.guideIri = guideIriFor(propertyPanel.selectedIri);
     }
-    // A view deleted or brought back — undone, redone — is in the toolbar's list as the model has it.
-    const views = viewManager.getViews();
-    const listed = (list: ReadonlyArray<{ iri: string; label: string; type: string }>) => list.map((v) => `${v.iri} ${v.type} ${v.label}`).join('\n');
-    if (listed(views) !== listed(appToolbar.views)) appToolbar.views = views;
+    // A view renamed — undone, redone, by a collaborator — is renamed in its tabs, one pane's too (VT-DD-9 b).
+    showPanes();
     showModelName();
   };
 
@@ -5431,8 +5729,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     graphPanel.scheduleRefresh();
     if (!catalogView.hidden) catalogView.refresh();
     if (!matrixView.hidden) matrixView.refresh();
-    // The other panes, from the store (SV-7).
-    syncOtherPanes();
+    // The other panes, from the store (SV-7), and every tab's name.
+    syncPanes();
   };
   const RDF_REFRESH_EVENTS = [
     'model-changed',
@@ -5482,8 +5780,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   if (session.activeViewIri) showActiveView();
   else refreshToolbar();
   if (options.rdfOpen) setRdfPanelOpen(true);
-  // Its panes put back, if it was split here (WB-23): once what mounting does in this turn is done.
-  queueMicrotask(() => void settlePanes(true));
+  // Its panes put back, if it was split here (WB-23): once what mounting does in this turn is done. In the editing
+  // session, the view the editor opened the model on is in use after (Req 24.9, VT-DD-9 d): the pane that shows it,
+  // else a new tab in the place in use — not the pane that was in use when the panes were kept.
+  const editorView = options.editingSession ? session.activeViewIri : undefined;
+  queueMicrotask(() => void settlePanes(true).then(() => (editorView ? putViewInUse(editorView) : undefined)));
 
   const refresh = (): void => {
     refreshGraphs();
@@ -5601,6 +5902,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     modelExplorer.eventBus = undefined;
     views.removeEventListener('pane-use', onPaneUse);
     views.removeEventListener('pane-close', onPaneClose);
+    views.removeEventListener('view-list', onViewList);
+    views.removeEventListener('places-change', onPlacesChange);
+    viewList?.close(false);
     views.removeEventListener('mousemove', onPanesMouseMove);
     for (const type of ENDING_UNSTARTED) document.removeEventListener(type, forgetUnstarted, true);
     views.dispose();
@@ -5634,13 +5938,37 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     split: (orientation, viewIri) => split(orientation, viewIri),
     openBeside,
     openInNewTab,
+    openInPlace,
+    join: () => joinPlaces(),
+    recordWholeChange: ({ removed, added }, apply) => {
+      // The model moved to another namespace, or another model in its place (DD-41): nothing is handed over, as the
+      // session's resync, after, opens a view of the model it then is — the view in use under its new IRI where the
+      // move keeps it, else its first diagram, else its first view — a fresh undo history begun. A version with no
+      // model statement in place of the one taken away is no other model.
+      const model = session.modelIri;
+      const typed = ` <${IRI.rdfType}> <${IRI.Model}> .`;
+      const replaced = Boolean(model) && removed.includes(`<${model}>${typed}`) && added.some((line) => line.endsWith(typed));
+      const gone = viewsIn(removed);
+      const back = viewsIn(added);
+      return recordWholeChange(replaced ? () => true : (viewIri) => !gone.has(viewIri) || back.has(viewIri), apply);
+    },
+    wholeChangeUndo: (what) => undoSaid(what),
     closeOtherPanes,
     usePane: (index) => {
       const p = panes[index];
       if (p) usePane(p);
     },
     panes: () =>
-      panes.map((p) => ({ id: p.id, element: p.element, canvas: p.canvas, kind: p.kind, ...(p.viewIri ? { viewIri: p.viewIri } : {}), inUse: p === pane })),
+      panes.map((p) => ({
+        id: p.id,
+        element: p.element,
+        canvas: p.canvas,
+        kind: p.kind,
+        ...(p.viewIri ? { viewIri: p.viewIri } : {}),
+        inUse: p === pane,
+        place: views.placeOf(p.id),
+        shown: views.isOpen(p.id),
+      })),
     views,
     setCanvasMarkers: (marker, iris) => {
       heldByOthers = { marker, iris };

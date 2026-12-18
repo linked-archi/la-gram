@@ -106,7 +106,10 @@ describe('the workbench', () => {
   it('starts with a new model conforming to ArchiMate 4.0, one open diagram, and a palette', () => {
     expect(app.session.metamodelIris()).toEqual(['https://meta.linked.archi/archimate4/metamodel#ArchiMate4']);
     expect(app.session.activeViewIri).toBeDefined();
-    expect(ui.appToolbar.views).toHaveLength(1);
+    expect(app.components.viewManager.getViews()).toHaveLength(1);
+    // Its tab, the one: no list of views in the top bar (Req 24.4, VT-DD-4).
+    expect(ui.panes().map((p) => p.viewIri)).toEqual([app.session.activeViewIri]);
+    expect(ui.appToolbar.shadowRoot!.querySelector('select[aria-label="Open view"]')).toBeNull();
     expect(ui.palettePanel.palette.elementGroups.length).toBeGreaterThan(0);
     expect(ui.appToolbar.loadedMetamodels.map((m) => m.label)).toEqual(['ArchiMate 4.0 Metamodel']);
     expect(ui.appToolbar.presentationContexts.length).toBeGreaterThan(0);
@@ -1637,12 +1640,17 @@ describe('the workbench', () => {
     ]);
     expect(editor.querySelector('tbody tr')!.textContent).toMatch(/me:.*Clerk.*mr:.*am4:Assignment.*me:.*Cashier/s);
 
-    // … and its rows become a view.
+    // … and its rows become a view, in a new tab after the tab in use, which keeps its view (Req 24.12).
+    const tabsBefore = ui.panes();
+    const inUseBefore = tabsBefore.find((p) => p.inUse)!;
     script.answers.push('Clerk and role');
     editor.querySelector<HTMLButtonElement>('.view-btn')!.click();
     await vi.waitFor(() => expect(app.components.viewManager.getViews().some((v) => v.label === 'Clerk and role')).toBe(true));
     const fromQuery = app.components.viewManager.getViews().find((v) => v.label === 'Clerk and role')!;
     expect(app.session.activeViewIri).toBe(fromQuery.iri);
+    expect(ui.panes()).toHaveLength(tabsBefore.length + 1);
+    expect(ui.panes().find((p) => p.inUse)!.viewIri).toBe(fromQuery.iri);
+    expect(ui.panes().find((p) => p.id === inUseBefore.id)!.viewIri).toBe(inUseBefore.viewIri);
     expect(app.components.viewManager.getNodes(fromQuery.iri).map((n) => n.elementIri).sort()).toEqual([clerk, role].sort());
     expect(app.components.viewManager.getLinks(fromQuery.iri)).toHaveLength(1);
 
@@ -1666,6 +1674,8 @@ describe('the workbench', () => {
     expect(vi.mocked(script.dialogs.prompt).mock.calls.at(-1)).toEqual(['New view', 'Name — 3 elements, 2 relationships', 'Clerk — 2 hops']);
     const fromGraph = app.components.viewManager.getViews().find((v) => v.label === 'Clerk — 2 hops')!;
     expect(ui.workbench.isMaximized('graph')).toBe(false);
+    expect(ui.panes().find((p) => p.inUse)!.viewIri).toBe(fromGraph.iri);
+    expect(ui.panes()).toHaveLength(tabsBefore.length + 2);
     const nodes = app.components.viewManager.getNodes(fromGraph.iri);
     expect(nodes).toHaveLength(3);
     expect(app.components.viewManager.getLinks(fromGraph.iri)).toHaveLength(2);
@@ -1673,6 +1683,8 @@ describe('the workbench', () => {
     const clerkNode = nodes.find((n) => n.elementIri === clerk)!;
     expect(clerkNode.bounds).toMatchObject({ x: 40, y: 40, width: 120, height: 55 });
     for (const view of [fromQuery, fromGraph]) app.session.deleteView(view.iri);
+    // Their tabs closed, or another view opened in the one in use: one pane, for the tests after.
+    ui.closeOtherPanes();
     ui.graphPanel.setDepth(1);
 
     // The graph's triples go to a Turtle file with the model's prefixes.
@@ -2519,10 +2531,8 @@ describe('the workbench', () => {
     expect(registry.get(reference)).toBeUndefined();
     expect(app.components.relationshipManager.getRelationshipsOf!(shop)).toEqual([]);
     expect(registry.get(refines!.iri)).toBeUndefined();
-    expect(ui.appToolbar.views.map((view) => view.iri)).not.toContain(payments);
     await ui.runCommand({ command: 'undo' });
     expect(views.getView(payments)?.label).toBe('Payments');
-    expect(ui.appToolbar.views.map((view) => view.iri)).toContain(payments);
     expect(referencesIn(holder).map((n) => n.nodeIri).sort()).toEqual([reference, another].sort());
     expect(referencesIn(third)).toHaveLength(1);
     expect(registry.get(another)).toBeDefined();
@@ -2827,12 +2837,22 @@ describe('the workbench', () => {
     script.answers.push('Landscape', '');
     act({ action: 'new-diagram', iri: folder('Landscapes')!.iri, kind: 'folder', folderKind: 'view' });
     await vi.waitFor(() => expect(view('Landscape')).toBeDefined());
+    const landscapeTab = ui.panes().find((p) => p.inUse)!;
+    expect(landscapeTab.viewIri).toBe(view('Landscape')!.iri);
+    const tabs = ui.panes().length;
     act({ action: 'duplicate-view', iri: view('Landscape')!.iri, kind: 'view' });
     await vi.waitFor(() => expect(view('Landscape (copy)')).toBeDefined());
     const copiedView = view('Landscape (copy)')!.iri;
     expect(folder('Landscapes')!.members).toContain(copiedView);
     await vi.waitFor(() => expect(app.session.activeViewIri).toBe(copiedView));
     expect(ui.modelExplorer.selectedIri).toBe(copiedView);
+    // In a new tab after the tab in use, which keeps its view (Req 24.12).
+    expect(ui.panes()).toHaveLength(tabs + 1);
+    const copyTab = ui.panes().find((p) => p.inUse)!;
+    expect(copyTab.viewIri).toBe(copiedView);
+    expect(ui.views.paneIds().indexOf(copyTab.id)).toBe(ui.views.paneIds().indexOf(landscapeTab.id) + 1);
+    expect(ui.views.sameGroup(copyTab.id, landscapeTab.id)).toBe(true);
+    expect(ui.panes().find((p) => p.id === landscapeTab.id)!.viewIri).toBe(view('Landscape')!.iri);
     // A view in no folder: its copy in none.
     act({ action: 'duplicate-view', iri: start, kind: 'view' });
     await vi.waitFor(() => expect(views.getViews().filter((v) => v.label === `${views.getView(start)!.label} (copy)`)).toHaveLength(1));
@@ -2882,13 +2902,22 @@ describe('the workbench', () => {
     await vi.waitFor(() => expect(folders().filter((f) => ['Landscapes', 'Systems'].includes(f.label))).toEqual([]));
   });
 
-  it('creates, names and opens a new view from the toolbar', async () => {
+  it('creates, names and opens a new view in a new tab after the tab in use, which keeps its view (Req 24.12)', async () => {
+    const before = ui.panes();
+    const was = before.find((p) => p.inUse)!;
     script.answers.push('Application landscape');
     await ui.runCommand({ command: 'new-view', value: 'Diagram' });
     const view = app.components.viewManager.getViews().find((v) => v.label === 'Application landscape');
     expect(view).toBeDefined();
     expect(app.session.activeViewIri).toBe(view!.iri);
-    expect(ui.appToolbar.activeViewIri).toBe(view!.iri);
+    expect(ui.panes()).toHaveLength(before.length + 1);
+    const made = ui.panes().find((p) => p.inUse)!;
+    expect(made.viewIri).toBe(view!.iri);
+    expect(ui.views.paneIds().indexOf(made.id)).toBe(ui.views.paneIds().indexOf(was.id) + 1);
+    expect(ui.panes().find((p) => p.id === was.id)!.viewIri).toBe(was.viewIri);
+    // The tab it was made from closed, for the tests after: one pane, on the new view.
+    ui.closeOtherPanes();
+    expect(ui.panes().map((p) => p.viewIri)).toEqual([view!.iri]);
   });
 
   it('File: sections with icons, the formats under Save as, a module under its submenu, the view under Export view', async () => {
@@ -3192,7 +3221,7 @@ describe('the workbench', () => {
 
     expect(modelQuads(app.components.store).length).toBe(before);
     expect(contents().elements.map((e) => e.label)).toContain('Web Shop');
-    expect(ui.appToolbar.views.map((v) => v.label).sort()).toEqual(['Application landscape', 'Default View']);
+    expect(app.components.viewManager.getViews().map((v) => v.label).sort()).toEqual(['Application landscape', 'Default View']);
   });
 
   it('opens a large diagram under the loader, a small one at once (Req 11.13)', async () => {
@@ -3622,13 +3651,13 @@ describe('the workbench', () => {
       [130, 37],
     ]);
     // Its viewpoint, by the format's name: ArchiMate 3.2's of that name.
-    expect(ui.appToolbar.views.map((v) => v.viewpointIri)).toEqual([
+    expect(app.components.viewManager.getViews().map((v) => v.viewpointIri)).toEqual([
       'https://meta.linked.archi/archimate3/viewpoints#ApplicationCooperationViewpoint',
     ]);
     expect(app.loadedMetamodels().map((m) => m.metamodelIri)).toContain(
       'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2',
     );
-    expect(ui.appToolbar.views.map((v) => v.label)).toEqual(['Main']);
+    expect(app.components.viewManager.getViews().map((v) => v.label)).toEqual(['Main']);
     // The imported diagram is on the canvas.
     const [web] = contents().elements.filter((e) => e.label === 'Web');
     expect(web.typeIri).toBe(`${AM3}ApplicationComponent`);
@@ -3698,7 +3727,7 @@ describe('the workbench', () => {
     expect(app.session.modelIri).toBe('https://acme.com/ea/shop/model');
     // The imported names keep their local parts (DD-41): `view/v`, `element/a`.
     expect(app.session.activeViewIri).toBe('https://acme.com/ea/shop/view/v');
-    expect(ui.appToolbar.activeViewIri).toBe('https://acme.com/ea/shop/view/v');
+    expect(ui.panes().find((p) => p.inUse)!.viewIri).toBe('https://acme.com/ea/shop/view/v');
     const web = contents().elements.find((e) => e.label === 'Web')!;
     expect(web.iri).toBe('https://acme.com/ea/shop/element/a');
     expect(ui.diagramCanvas.getElement(web.iri)?.bounds).toMatchObject({ x: 10, y: 10 });

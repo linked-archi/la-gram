@@ -7,7 +7,7 @@ description: Catalog views, tables of elements, and matrix views, grids of relat
 Besides diagrams, a view can be a catalog or a matrix ([New view](models-and-views.md#new-view)). Either
 presents the elements it is given, as a diagram does: an element is a member of the view
 (`arch:inView`), and removing it from the view leaves it in the model. They have no canvas toolbar, and
-open from the *View* selector or the model tree like any view.
+open from ＋ after the tabs or the model tree like any view ([Open a view](models-and-views.md#open-a-view)).
 
 ## Catalog {#catalog}
 
@@ -38,7 +38,7 @@ m:customer arch:inView m:view-who-is-who .
 m:shop-team arch:inView m:view-who-is-who .
 ```
 
-1. In the *View* selector, choose "Who is who (catalog)".
+1. Click ＋ after the tabs, and choose "Who is who": the catalog opens in a tab of its own.
 2. Double-click "Shop team" in the *prefLabel* column, type "Shop operations", and press ++enter++.
 
 ## Matrix {#matrix}

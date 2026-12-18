@@ -75,8 +75,9 @@ Elements come from the palette or the model tree:
 - **From the model tree**, drag an element's row onto the canvas, or choose *Add to current view* in its
   right-click menu. It is placed (again, if the view already shows it).
 
-With [several views at once](models-and-views.md#split-view), drag onto any pane: the pane is put in use as the
-pointer reaches it, and the element lands there. Elements dragged from one pane onto another are placed there too.
+With [several views at once](models-and-views.md#split-view), drag onto the diagram of any place: its tab is put in
+use as the pointer reaches it, and the element lands there. Elements dragged from one place onto another are placed
+there too.
 
 A relationship type in the palette is placed the same way: click it, then click the source, then the
 target.
@@ -523,7 +524,7 @@ they stay in line, and turns a right angle when one moves aside.
 A line under the pointer is shown by a light band along it, and a selected line by a blue one, with its handles:
 its ends, its bendpoints and the middle of each segment. The band follows the line, diagonal or bent, and never
 boxes it in. A line marked for another reason shows the same band in that colour: another line of a relationship
-selected ([Placed twice](#placed-twice)), a [search](#search) match, or a line selected in another pane or by a
+selected ([Placed twice](#placed-twice)), a [search](#search) match, or a line selected in another tab or by a
 collaborator.
 
 1. Drag "Gift wrapping" a little to the right: its line follows.
@@ -943,7 +944,8 @@ The toolbar's tooltips say *Undo (Ctrl+Z)* and *Redo (Ctrl+Y)* on every platform
 
 What undo does not cover:
 
-- The undo history belongs to the **open view**: it starts again when another view opens.
+- The undo history belongs to the **view's tab**: it is kept while you work in other tabs, starts again when another
+  view opens in that tab, and is forgotten when the tab closes.
 - Changes that do not come from the canvas are not on it: a collaborator's edit, an opened or imported
   file, and a model-level delete from the model tree of a concept the open view does not show.
 
@@ -963,7 +965,7 @@ Right-click on the canvas for what applies to what is under the pointer.
 | a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show history* (not for a derived relationship the model does not state), *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a [line from a figure](#lines-from-figures) | *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
 | a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
-| a view reference | *Open view*, *Open beside*, *Open in a new tab* ([Several views at once](models-and-views.md#split-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree*, *Show history* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
+| a view reference | *Open view*, *Open beside* ([Several views at once](models-and-views.md#split-view)), *Open in a new tab* ([Open a view](models-and-views.md#open-a-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree*, *Show history* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
 | the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Draw relationships…* ([Draw them later](#draw-relationships-later)), *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Show history*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
 | one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 

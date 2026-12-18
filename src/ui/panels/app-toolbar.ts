@@ -2,11 +2,14 @@
  * App toolbar — the bar across the top.
  *
  * ```
- * [◭] la-gram ▾ │ Order Platform ● │ File ▾  Metamodels ▾ │ View: [Main ▾] [+] [◫] Viewpoint: [— ▾] │ Presentation: [Architect ▾] │ ◉ room · 2
+ * [◭] la-gram ▾ │ Order Platform ● │ File ▾  Metamodels ▾ ↶ ↷ │ ← → [◫] Viewpoint: [— ▾] │ Presentation: [Architect ▾] │ ◉ room · 2
  *
  * The icon and name open la-gram's own menu: About, the keyboard shortcuts, the
  * guides and la-gram's pages.
  * ```
+ *
+ * The open views are not listed here: each has its tab over the canvas, where ＋
+ * opens another (Req 24.4, 24.11; VT-DD-4).
  *
  * The bar cuts nothing off (Req 15.7): as it
  * narrows, its selectors narrow and lose their names and the panel toggles their
@@ -28,7 +31,6 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { ViewInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import {
   CATALOGUE_KIND_LABELS,
   type CatalogueEntry,
@@ -96,8 +98,9 @@ export type ToolbarCommand =
   /** Download the desktop app, in la-gram's menu: the latest release's, a link for each platform. */
   | 'download'
   /**
-   * The *Split* menu (Req 24, WB-21): `side-by-side` or `stacked` opens the view in use in a pane more, beside the pane
-   * in use or under it; `close` closes every pane but the one in use; `sync-selection` switches *Sync selection*.
+   * The *Split* menu (Req 24.1, WB-21): `side-by-side` or `stacked` opens the view in use in a pane more, beside the
+   * pane in use or under it; `join` moves every tab into the pane in use's place (VT-DD-7); `sync-selection` switches
+   * *Sync selection*.
    */
   | 'split';
 
@@ -141,8 +144,8 @@ export interface CollabIndicator {
 
 /**
  * What the bar gives up as it narrows, in order (Req 15.7): at step n, the first n — each kept by the steps after
- * it. `compact` shows la-gram's menu as its icon and *Share* as its dot; the others go into *More* (⋯); `model-name`
- * leaves the model's name out, its unsaved-changes dot staying.
+ * it. `compact` shows la-gram's menu as its icon and *Share* as its dot; the others go into *More* (⋯) —
+ * `navigation` is ← → and *Split* —; `model-name` leaves the model's name out, its unsaved-changes dot staying.
  */
 export const STEPS = ['compact', 'presentation', 'viewpoint', 'panels', 'navigation', 'metamodels', 'model-name'] as const;
 
@@ -150,7 +153,7 @@ export const STEPS = ['compact', 'presentation', 'viewpoint', 'panels', 'navigat
 export type Step = (typeof STEPS)[number];
 
 /** The toolbar's menus. */
-type Menu = 'file' | 'metamodels' | 'new-view' | 'split' | 'app' | 'more';
+type Menu = 'file' | 'metamodels' | 'split' | 'app' | 'more';
 
 /** What a change of these leaves the bar as wide as it was: no need to fit it again. */
 const FIT_IGNORES: ReadonlySet<PropertyKey> = new Set(['_step', '_open', '_sub', '_moreOpen']);
@@ -477,7 +480,7 @@ export class AppToolbar extends LitElement {
     }
     /* A narrower bar, narrower selectors; then the selectors without their
        names, then the panel toggles without their words (each says it on
-       hover) — so the bar holds everything down to 1100 px. Narrower, it takes
+       hover) — so the bar holds everything down to 960 px. Narrower, it takes
        the steps of STEPS (Req 15.7). By the bar's own width: a host may give
        la-gram part of a window. */
     @container (max-width: 1680px) {
@@ -502,16 +505,6 @@ export class AppToolbar extends LitElement {
       label.field select {
         max-width: 96px;
       }
-    }
-    /* The view selector keeps its width while the bar takes its steps — a selector that shrank would hide that the
-       bar is too wide — and once every step is taken, narrows to what is left. */
-    label.field.view.shrink {
-      flex: 0 1 auto;
-      min-width: 48px;
-      overflow: hidden;
-    }
-    label.field.view.shrink select {
-      min-width: 0;
     }
     /* Step 1: la-gram's menu as its icon, Share as its dot — each named on hover and to assistive technology. */
     .brand.compact .brand-name,
@@ -602,8 +595,6 @@ export class AppToolbar extends LitElement {
 
   @property({ type: String }) modelLabel = 'Untitled model';
   @property({ type: Boolean }) dirty = false;
-  @property({ attribute: false }) views: ViewInfo[] = [];
-  @property({ type: String }) activeViewIri = '';
   /** The view Back would go to, by name; empty when there is none. */
   @property({ type: String }) backLabel = '';
   /** The view Forward would go to, by name; empty when there is none. */
@@ -638,7 +629,7 @@ export class AppToolbar extends LitElement {
   /** The channel la-gram is built for (`alpha`), whose documentation its menu opens; empty for a release. */
   @property({ type: String }) channel = '';
 
-  /** Whether the views are split (Req 24): more than one pane. */
+  /** Whether the views are split (Req 24.1): their tabs in more than one place. */
   @property({ type: Boolean }) split = false;
   /** Whether the selection in the pane in use is outlined in the other panes. */
   @property({ type: Boolean }) syncSelection = true;
@@ -727,7 +718,6 @@ export class AppToolbar extends LitElement {
       const select = this.renderRoot.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
       if (select && select.value !== value) select.value = value;
     };
-    set('Open view', this.activeViewIri);
     set('Viewpoint of the open view', this.activeViewpointIri);
     set('Presentation context', this.activeContextIri);
     if (changed.has('_open') || changed.has('_sub') || changed.has('_moreOpen')) this._keepInView();
@@ -1045,18 +1035,7 @@ export class AppToolbar extends LitElement {
     </button>`;
   }
 
-  private _newViewMenu() {
-    return html`<div class="dropdown" role="menu">${this._newViewEntries()}</div>`;
-  }
-
-  /** *New view*'s entries: in its own menu, or in a section of ⋯. */
-  private _newViewEntries() {
-    return html`<button data-command="new-view" data-value="Diagram" @click=${() => this._cmd('new-view', 'Diagram')}>New diagram</button>
-      <button data-command="new-view" data-value="Catalog" @click=${() => this._cmd('new-view', 'Catalog')}>New catalog</button>
-      <button data-command="new-view" data-value="Matrix" @click=${() => this._cmd('new-view', 'Matrix')}>New matrix</button>`;
-  }
-
-  /** The *Split* menu (Req 24): the two orientations, the one in force marked; closing; *Sync selection*. */
+  /** The *Split* menu (Req 24.1): the two orientations; all the tabs in one place; *Sync selection*. */
   private _splitMenu() {
     return html`<div class="dropdown split" role="menu">${this._splitEntries()}</div>`;
   }
@@ -1069,10 +1048,17 @@ export class AppToolbar extends LitElement {
         <span class="check"></span><span class="label">${label}</span>
       </button>`;
     return html`
-      ${open('side-by-side', 'Side by side', 'Open the view in use again, in a pane beside it')}
-      ${open('stacked', 'One above the other', 'Open the view in use again, in a pane under it')}
-      <button role="menuitem" data-command="split" data-value="close" ?disabled=${!this.split} @click=${() => this._cmd('split', 'close')}>
-        <span class="check"></span><span class="label">Close the other panes</span>
+      ${open('side-by-side', 'Side by side', 'Open the view in use again, in a place beside it')}
+      ${open('stacked', 'One above the other', 'Open the view in use again, in a place under it')}
+      <button
+        role="menuitem"
+        data-command="split"
+        data-value="join"
+        title="Move every tab into the place of the tab in use, closing none"
+        ?disabled=${!this.split}
+        @click=${() => this._cmd('split', 'join')}
+      >
+        <span class="check"></span><span class="label">All tabs in one place</span>
       </button>
       <hr />
       <button
@@ -1080,7 +1066,7 @@ export class AppToolbar extends LitElement {
         aria-checked=${this.syncSelection ? 'true' : 'false'}
         data-command="split"
         data-value="sync-selection"
-        title="Outline what is selected in the pane in use in the other panes too"
+        title="Outline what is selected in the tab in use in the other tabs too"
         @click=${() => this._cmd('split', 'sync-selection')}
       >
         <span class="check">${this.syncSelection ? '✓' : ''}</span><span class="label">Sync selection</span>
@@ -1159,7 +1145,6 @@ export class AppToolbar extends LitElement {
         <button role="menuitem" data-command="view-forward" ?disabled=${!this.forwardLabel} @click=${() => this._cmd('view-forward')}>
           <span class="check">→</span><span class="label">${this.forwardLabel ? `Forward to ${this.forwardLabel}` : 'Forward'}</span>
         </button>`);
-      content.push(this._moreSection('new-view', 'New view', this._newViewEntries()));
       content.push(this._moreSection('split', 'Split', this._splitEntries()));
     }
     if (this._took('viewpoint')) {
@@ -1319,26 +1304,7 @@ export class AppToolbar extends LitElement {
               @click=${() => this._cmd('view-forward')}
             >
               →
-            </button>`
-        : nothing}
-      <label class="field view ${this._step >= STEPS.length ? 'shrink' : ''}" title="View"
-        ><span class="field-name">View</span>
-        <select
-          aria-label="Open view"
-          @change=${(e: Event) => this._cmd('open-view', (e.target as HTMLSelectElement).value)}
-        >
-          ${this.views.map(
-            (v) => html`<option value=${v.iri} ?selected=${v.iri === this.activeViewIri}>
-              ${v.label || 'Untitled'}${v.type !== 'Diagram' ? ` (${v.type.toLowerCase()})` : ''}
-            </option>`,
-          )}
-        </select>
-      </label>
-      ${navigation
-        ? html`<div class="menu-wrap">
-              <button class="icon" title="New view" aria-label="New view" data-menu="new-view" @click=${() => this._toggle('new-view')}>＋</button>
-              ${this._open === 'new-view' ? this._newViewMenu() : nothing}
-            </div>
+            </button>
             <div class="menu-wrap">
               <button
                 class="icon split-button"
