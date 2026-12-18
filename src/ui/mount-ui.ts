@@ -345,10 +345,17 @@ export interface MountedUi {
    */
   split(orientation: SplitOrientation, viewIri?: string): Promise<void>;
   /**
-   * *Open beside* (WB-21): the view in the pane shown beside the pane in use and used before it — or, with none, in a
-   * pane more beside it — put in use.
+   * *Open beside* (Req 24.5, VT-DD-17): the view in a tab of the place beside the place in use — of the others, the one
+   * used last — its tab there if it has one, else a new tab after that place's open tab; with one place, in a pane more
+   * beside the pane in use. Put in use.
    */
   openBeside(viewIri: string): Promise<void>;
+  /**
+   * A view opened by its name, as the model tree and the Properties tab open one (Req 24.13, VT-DD-13 Rule 1): in its
+   * tab — the place in use's, else the one used last — else in a new tab after the tab in use; put in use, no visit of
+   * the tab in use before it.
+   */
+  openByName(viewIri: string): Promise<void>;
   /** *Open in a new tab* (WB-21): the view in a pane more, a tab after the tab in use, in its place, put in use. */
   openInNewTab(viewIri: string): Promise<void>;
   /**
@@ -1515,22 +1522,33 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     `Opening ${viewManager.getView?.(viewIri)?.label || 'the view'} (${shapes.toLocaleString('en')} shapes)…`;
 
   /**
-   * Show a concept: select it on the canvas when the open view has it,
-   * otherwise open a view that does, otherwise just select it in the tree.
+   * Show a concept, as the model tree, the Validation tab, a query's results, the RDF panel and the Properties tab reveal
+   * one (Req 24.13, VT-DD-13 Rule 1): selected on the canvas when the view in use has it; else in a tab whose diagram
+   * has it — the place in use's, else the one used last (VT-DD-14) — put in use; else in a new tab after the tab in use,
+   * on the first diagram by name that has it; else just selected in the tree.
    */
   const revealAnywhere = async (iri: string): Promise<void> => {
     if (diagramCanvas.reveal(iri)) {
       selectConcept(iri, { fromCanvas: true });
       return;
     }
-    const views = typeof viewManager.viewsContaining === 'function' ? viewManager.viewsContaining(iri) : [];
-    const diagram = views.find((v) => viewManager.getView?.(v)?.type === 'Diagram');
-    if (diagram) {
-      await openView(diagram);
+    const containing = typeof viewManager.viewsContaining === 'function' ? viewManager.viewsContaining(iri) : [];
+    const diagrams = containing.filter((v) => viewManager.getView?.(v)?.type === 'Diagram');
+    const tab = tabWhere((p) => p.kind === 'diagram' && diagrams.includes(p.viewIri ?? ''));
+    const first = [...diagrams].sort(byName)[0];
+    if (tab) {
+      usePane(tab);
+      await bringUp(tab);
+      diagramCanvas.reveal(iri);
+    } else if (first) {
+      await openInNewTab(first);
       diagramCanvas.reveal(iri);
     }
     selectConcept(iri, { fromCanvas: true });
   };
+  /** Views in the order of their names, as ＋'s list has them. */
+  const byName = (a: string, b: string): number =>
+    (viewManager.getView?.(a)?.label ?? '').localeCompare(viewManager.getView?.(b)?.label ?? '', undefined, { sensitivity: 'base', numeric: true });
 
   // ── An element's type: from the property panel ───────────────────────
   /** An element can be changed to any loaded element type; other concepts show theirs read-only. */
@@ -1910,13 +1928,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const onPanelNavigate = (e: Event): void => {
     void revealAnywhere((e as CustomEvent<{ iri: string }>).detail.iri);
   };
+  /** *Appears in views* and *Referenced from* (Req 3.23): a view named, opened in its tab or a new one (Req 24.13). */
   const onPanelOpenView = async (e: Event): Promise<void> => {
     const { viewIri, iri } = (e as CustomEvent<{ viewIri: string; iri?: string }>).detail;
-    await openView(viewIri);
+    await openByName(viewIri);
     if (iri) diagramCanvas.reveal(iri);
   };
 
-  /** Open the view a reference opens — or, not in the model, say so (Req 3.23): the canvas's double-click, pad and menu, and the panel's *Open*. */
+  /**
+   * Open the view a reference opens — or, not in the model, say so (Req 3.23): the canvas's double-click, pad and menu,
+   * and the panel's *Open*. A link followed, in the tab in use, a visit ← comes back from (Req 24.13, VT-DD-13 Rule 2).
+   */
   const openReferencedView = (viewIri: string | undefined): void => {
     if (viewIri && viewManager.getView?.(viewIri)) void openView(viewIri);
     else dialogs.toast('The view this reference opens is not in the model.', 'warning');
@@ -1929,7 +1951,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     else if (known && event.detail?.newTab === true) void openInNewTab(viewIri!);
     else openReferencedView(viewIri);
   };
-  /** Zoomed into from an element or a relationship it refines (VC-6): the view opens, and Back comes back. */
+  /**
+   * Zoomed into from an element or a relationship it refines (VC-6): a link followed, the view opens in the tab in use,
+   * and Back comes back (Req 24.13, VT-DD-13 Rule 2).
+   */
   const onOpenView: ModelEventHandler = (event) => {
     const viewIri = event.detail?.viewIri as string | undefined;
     if (viewIri && viewManager.getView?.(viewIri)) void openView(viewIri);
@@ -2021,7 +2046,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onExplorerActivate = (e: Event): void => {
     const { iri, kind } = (e as CustomEvent<ExplorerSelectDetail>).detail;
-    if (kind === 'view') void openView(iri);
+    // A view named: in its tab, or a new one (Req 10.4, 24.13).
+    if (kind === 'view') void openByName(iri);
     else if (kind === 'model') void runCommand({ command: 'model-settings' });
     else void revealAnywhere(iri);
   };
@@ -2068,7 +2094,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       case 'new-element':
         return newElement(detail.iri || undefined, detail.typeIri);
       case 'open-view':
-        await openView(iri);
+        await openByName(iri);
         return;
       case 'open-view-beside':
         await openBeside(iri);
@@ -3439,18 +3465,40 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * *Open beside* (SV-5, WB-21): the view in the pane beside the pane in use — the one used before it, shown in another
-   * group — put in use; with none, in a pane more beside the pane in use.
+   * *Open beside* (SV-5, WB-21; Req 24.5, VT-DD-17): the view in a tab of the place beside the place in use — of the
+   * others, the one whose pane was used last — its tab there if it has one, else a new tab after that place's open tab,
+   * no view there replaced; put in use. With one place, in a pane more beside the pane in use.
    */
   const openBeside = async (viewIri: string): Promise<void> => {
     if (!viewManager.getView?.(viewIri)) return;
-    const beside = used.find((p) => p !== pane && panes.includes(p) && views.isOpen(p.id) && !views.sameGroup(p.id, pane.id));
-    if (!beside) {
-      await openPane(viewIri, 'beside');
-      return;
-    }
-    usePane(beside);
-    await openView(viewIri);
+    const beside = [...used, ...panes].find((p) => p !== pane && panes.includes(p) && !views.sameGroup(p.id, pane.id));
+    const place = beside && views.placeOf(beside.id);
+    if (place === undefined) await openPane(viewIri, 'beside');
+    else await openInPlace(viewIri, place);
+  };
+
+  /**
+   * Of the tabs that `show` what is asked for, the one a view named or a concept revealed puts in use (VT-DD-14): in the
+   * place in use, else elsewhere; the one used last of several.
+   */
+  const tabWhere = (show: (p: Pane) => boolean): Pane | undefined => {
+    const place = views.placeOf(pane.id);
+    const tabs = [...used, ...panes].filter((p, i, all) => panes.includes(p) && all.indexOf(p) === i && show(p));
+    return tabs.find((p) => views.placeOf(p.id) === place) ?? tabs[0];
+  };
+
+  /**
+   * A view opened by its name (Req 24.13, VT-DD-13 Rule 1) — a double-click or *Open* in the model tree, *Appears in
+   * views* and *Referenced from* in the Properties tab: in its tab (`tabWhere`), brought up to date, else in a new tab
+   * after the tab in use. Either is put in use, and is no visit of the tab in use before it, whose *Back* stays as it was.
+   */
+  const openByName = async (viewIri: string): Promise<void> => {
+    if (!viewManager.getView?.(viewIri)) return;
+    const tab = tabWhere((p) => p.viewIri === viewIri);
+    if (tab) {
+      usePane(tab);
+      await bringUp(tab);
+    } else await openInNewTab(viewIri);
   };
 
   /** *Open in a new tab* (WB-21): the view in a pane more, a tab after the tab in use, in its place, put in use. */
@@ -6049,6 +6097,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     },
     split: (orientation, viewIri) => split(orientation, viewIri),
     openBeside,
+    openByName,
     openInNewTab,
     openInPlace,
     join: () => joinPlaces(),

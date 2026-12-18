@@ -155,12 +155,12 @@ With a property:
 |---|---|---|
 | click | a row | selects it: on the canvas too, and in the Properties tab |
 | ++ctrl++-click (++cmd++ on a Mac), ++shift++-click | rows | selects several |
-| **double-click** | a view | opens it |
-| double-click | an element or a relationship | shows it on the canvas, opening a view that has it when the open one does not |
+| **double-click** | a view | opens it: its tab is brought forward, or it opens in a new tab ([Open a view](models-and-views.md#open-a-view)) |
+| double-click | an element or a relationship | selects it on the canvas: in the view in use when it shows it, else in a tab whose diagram does, else in a new tab on the first diagram that does |
 | double-click | the model | opens *Model settings* |
 
-1. Double-click "Who is who" under *Views*: the catalog opens.
-2. Double-click "Gift wrapping" under *Elements*: the diagram opens again, with "Gift wrapping" selected.
+1. Double-click "Who is who" under *Views*: the catalog opens in a new tab.
+2. Double-click "Gift wrapping" under *Elements*: the diagram's tab is brought forward, with "Gift wrapping" selected.
 
 ## Placed marker {#placed-marker}
 

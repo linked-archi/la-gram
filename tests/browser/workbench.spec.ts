@@ -3424,7 +3424,7 @@ describe('changing an element’s type', () => {
     findings.push('right-click menu on a relationship (over its handles) and on the empty canvas, for the view; export as SVG and PNG from it, glyphs in the files: ok');
   }, 90_000);
 
-  it('goes back to the previous view as it was left — zoom and scroll — from the toolbar or with Alt+←', async () => {
+  it('opens a view double-clicked in the tree in its tab, else a new one; follows a view reference in the tab in use, and goes back to the view as it was left — zoom and scroll — from the toolbar or with Alt+← (Req 11.11, 24.13)', async () => {
     const { page } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
     const views = await page.evaluate(() => {
@@ -3435,34 +3435,62 @@ describe('changing an element’s type', () => {
       app.components.eventBus.emit('model-changed', { origin: 'test' });
       return { first, second: app.session.createView('Diagram', { label: 'Elsewhere', open: false }) as string };
     });
-    const canvas = () => (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('canvas');
     const viewbox = () =>
       page.evaluate(() => {
         const vb = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('canvas').viewbox();
         return { x: Math.round(vb.x), y: Math.round(vb.y), scale: Math.round(vb.scale * 100) / 100 };
       });
     const active = () => page.evaluate(() => (window as any).__LA_GRAM_APP__.session.activeViewIri as string);
-    void canvas;
+    const tabs = async () => (await page.locator('la-views .pane-tab').allInnerTexts()).map((t) => t.trim());
+    const row = (iri: string) => page.locator(`model-explorer .row[data-kind="view"][data-iri="${iri}"]`);
+    const back = page.locator('app-toolbar button[data-command="view-back"]');
     // Zoomed in somewhere in the first view.
     await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('canvas').zoom(1.7, { x: 300, y: 200 }));
     const left = await viewbox();
 
-    // Opened from the tree, in the tab in use: Back is that tab's.
-    await page.locator(`model-explorer .row[data-kind="view"][data-iri="${views.second}"]`).dblclick();
+    // A view named — double-clicked in the tree — opens in a new tab, which has nothing to go back to; named again, the
+    // first view's tab is put in use, as it was left: no tab more (Rule 1).
+    await row(views.second).dblclick();
     await until(async () => (await active()) === views.second, 'the second view');
-    const back = page.locator('app-toolbar button[data-command="view-back"]');
+    expect(await tabs()).toEqual(['Default View', 'Elsewhere']);
+    expect(await back.getAttribute('title')).toBe('Back (no earlier view)');
+    await row(views.first).dblclick();
+    await until(async () => (await active()) === views.first, 'the first view’s tab');
+    expect(await tabs()).toEqual(['Default View', 'Elsewhere']);
+    expect(await viewbox()).toEqual(left);
+
+    // A link followed — a reference to the second view, made from the tree and double-clicked — opens in the tab in
+    // use, though the view has a tab of its own; Back is that tab's (Rule 2).
+    await row(views.second).click({ button: 'right' });
+    await page.locator('model-explorer .menu button[data-action="reference-in-view"]').click();
+    const reference = () =>
+      page.evaluate(
+        (view) =>
+          ((window as any).__LA_GRAM_APP__.components.viewManager.getNodes(view) as any[]).find((n) => n.figure?.kind === 'reference')
+            ?.nodeIri as string | undefined,
+        views.first,
+      );
+    await until(async () => Boolean(await reference()), 'the reference');
+    const drawn = page.locator(`.djs-element[data-element-id="${await reference()}"]`);
+    await drawn.waitFor({ state: 'visible' });
+    const followed = await viewbox();
+    await drawn.dblclick();
+    await until(async () => (await active()) === views.second, 'the view referenced');
+    expect(await tabs()).toEqual(['Elsewhere', 'Elsewhere']);
     expect(await back.getAttribute('title')).toBe('Back to Default View (Alt+←)');
     await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('canvas').zoom(0.6));
 
     await back.click();
     await until(async () => (await active()) === views.first, 'back to the first view');
-    expect(await viewbox()).toEqual(left);
-    // Forward with the keyboard, the canvas focused.
-    await page.locator('.la-diagram-host').click({ position: { x: 600, y: 400 } });
+    expect(await tabs()).toEqual(['Default View', 'Elsewhere']);
+    expect(await viewbox()).toEqual(followed);
+    // Forward with the keyboard, the canvas in use focused.
+    await (await inUsePane(page)).locator('.la-diagram-host').click({ position: { x: 600, y: 400 } });
     await page.keyboard.press('Alt+ArrowRight');
     await until(async () => (await active()) === views.second, 'forward to the second view');
     expect((await viewbox()).scale).toBe(0.6);
-    findings.push('back and forward between views, as they were left: ok');
+    expect(await tabs()).toEqual(['Elsewhere', 'Elsewhere']);
+    findings.push('a view named in its tab or a new one; a link followed in the tab, back and forward as it was left: ok');
   }, 90_000);
 });
 
@@ -5998,9 +6026,9 @@ describe('the views at once', () => {
     await until(async () => (await pane(second).locator(SHAPE).count()) === 2 && (await pane(first).locator(SHAPE).count()) === 2, 'both panes drawn');
     expect(await pane(second).getAttribute('class')).toContain('la-pane-in-use');
 
-    // Detail in the second pane, opened from the tree in its tab; Web Shop selected there; then Web Shop selected in the
-    // first, which is put in use.
-    await page.locator(`model-explorer .row[data-kind="view"][data-iri="${iris.detail}"]`).dblclick();
+    // Detail in the second pane, by the open-view command, which opens it in the tab in use (VT-DD-19) — the tree would
+    // open it in a tab more (Req 24.13); Web Shop selected there; then Web Shop selected in the first, which is put in use.
+    await page.evaluate((view) => (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: view }), iris.detail);
     await until(async () => (await page.locator(paneTabSelector(second)).textContent())?.trim() === 'Detail', 'Detail on the second pane’s tab');
     await shape(second, iris.webShop).click();
     await shape(first, iris.webShop).click();
@@ -6086,8 +6114,9 @@ describe('the views at once', () => {
     // Moved by its tab, as a panel is docked: under the first, and in use (WB-20).
     await dockPane(page, third, first, 'bottom');
     expect(await inUse()).toBe(third);
-    // Main in it, from the tree: Payments alone, where Detail has it too.
-    await page.locator(`model-explorer .row[data-kind="view"][data-iri="${iris.main}"]`).dblclick();
+    // Main in it, by the open-view command — the tree would put Main's tab in use, the first (Req 24.13): Payments alone,
+    // where Detail has it too.
+    await page.evaluate((view) => (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: view }), iris.main);
     await until(async () => (await pane(third).locator(SHAPE).count()) === 1, 'Main in the third pane');
 
     // Among another's tabs, and open there: in use. The pane now under it is clipped away, its drawing still lying
