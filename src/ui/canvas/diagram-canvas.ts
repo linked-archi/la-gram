@@ -863,6 +863,11 @@ export class DiagramCanvas {
    * collaborator's selection did, a view opened after validation ran) gets it.
    */
   private markerSets = new Map<string, ReadonlySet<string>>();
+  /**
+   * Markers kept by {@link keepMarkers} and not yet put on the shapes drawn before: a canvas not shown is marked when
+   * it is (VT-DD-12).
+   */
+  private readonly owedMarkers = new Set<string>();
 
   /** The palette definition currently in force. */
   private paletteDefinition: PaletteDefinition;
@@ -1559,6 +1564,8 @@ export class DiagramCanvas {
     this.viewIri = viewIri;
     this.clearDiagram();
     if (viewIri && this.viewManager) this.syncFromStore();
+    // Every shape is drawn anew, each with the markers kept for it: none is owed.
+    this.owedMarkers.clear();
     services.commandStack.clear();
     this.drawnThisTask = viewIri;
     queueMicrotask(() => {
@@ -2233,25 +2240,53 @@ export class DiagramCanvas {
    */
   setMarkers(marker: string, iris: ReadonlySet<string>): void {
     this.markerSets.set(marker, iris);
+    this.owedMarkers.delete(marker);
+    this.putMarkers([marker]);
+  }
+
+  /**
+   * Keep a marker for exactly the given concepts, as {@link setMarkers} does, without walking the canvas: a shape drawn
+   * later gets it, and those drawn already when {@link showKeptMarkers} is called. A canvas not shown is marked when it
+   * is shown, not on every change (VT-DD-12).
+   */
+  keepMarkers(marker: string, iris: ReadonlySet<string>): void {
+    this.markerSets.set(marker, iris);
+    this.owedMarkers.add(marker);
+  }
+
+  /** Every marker kept since it was last shown put on exactly the shapes it names, and taken off the others. */
+  showKeptMarkers(): void {
+    if (this.owedMarkers.size === 0) return;
+    const owed = [...this.owedMarkers];
+    this.owedMarkers.clear();
+    this.putMarkers(owed);
+  }
+
+  /** The markers put on exactly the shapes and lines their kept concepts name, and off the others: one walk for all. */
+  private putMarkers(markers: readonly string[]): void {
     const services = this.services();
     if (!services) return;
     for (const element of services.elementRegistry.getAll()) {
       if (!element.parent) continue;
       const iri = element.businessObject?.iri;
-      const want = iri !== undefined && iris.has(iri);
-      const has = services.canvas.hasMarker(element, marker);
-      if (want && !has) services.canvas.addMarker(element, marker);
-      if (!want && has) services.canvas.removeMarker(element, marker);
+      for (const marker of markers) {
+        const want = iri !== undefined && this.markerSets.get(marker)?.has(iri) === true;
+        const has = services.canvas.hasMarker(element, marker);
+        if (want && !has) services.canvas.addMarker(element, marker);
+        if (!want && has) services.canvas.removeMarker(element, marker);
+      }
     }
   }
 
   /**
    * Lock concepts another collaborator is editing: they cannot be moved,
-   * resized, deleted or re-routed here, and wear the `la-locked` marker.
+   * resized, deleted or re-routed here, and wear the `la-locked` marker —
+   * at once, or on a canvas not `shown`, kept until it is (VT-DD-12).
    */
-  setLockedIris(iris: ReadonlySet<string>): void {
+  setLockedIris(iris: ReadonlySet<string>, shown = true): void {
     this.locked = iris;
-    this.setMarkers(LOCKED_MARKER, iris);
+    if (shown) this.setMarkers(LOCKED_MARKER, iris);
+    else this.keepMarkers(LOCKED_MARKER, iris);
   }
 
   /** The visible area, in diagram coordinates — restored with {@link restoreViewport}. */

@@ -48,6 +48,17 @@
  *
  *   node scripts/bench.mjs --layout             the layout sweep alone
  *
+ * Tabs (key design decision 120), on the bench view — the one diagram of
+ * `layout-2000.ttl`, 2 000 elements and 4 000 relationships — with 1, 5 and 10
+ * tabs on it: the memory after a collection (the JS heap, the DOM's nodes and
+ * listeners, the renderer's resident memory) and the time of one edit and of one
+ * selection, *Sync selection* on and off. With ten, the time to open a tab whose
+ * view changed while it was not open. Then the model is opened again over
+ * another, with one tab and with its ten kept: the time until settled, the memory
+ * then, and the time to open one of its tabs not opened since:
+ *
+ *   node scripts/bench.mjs --tabs               the tabs pass alone
+ *
  * After the results are written, the run fails (exit 1) when a sweep row was not
  * laid out as the limits say, a node limit is above 3 000, or a diagram of up to
  * 2 000 elements was placed in the grid at CPU rate 1.
@@ -81,20 +92,23 @@ function options(argv) {
     const i = argv.indexOf(`--${name}`);
     return i >= 0 ? argv[i + 1] : undefined;
   };
-  // Options that take a value; --graph and --layout take none.
+  // Options that take a value; --graph, --layout and --tabs take none.
   const flags = new Set(['--sizes', '--view-size', '--nesting', '--out']);
   const files = argv.filter((a, i) => !a.startsWith('--') && !flags.has(argv[i - 1]));
   const graph = argv.includes('--graph');
   const layout = argv.includes('--layout');
+  const tabs = argv.includes('--tabs');
+  const some = graph || layout || tabs;
   return {
     files,
-    sizes: value('sizes') ? value('sizes').split(',').map(Number) : files.length > 0 || graph || layout ? [] : DEFAULT_SIZES,
+    sizes: value('sizes') ? value('sizes').split(',').map(Number) : files.length > 0 || some ? [] : DEFAULT_SIZES,
     viewSize: Number(value('view-size') ?? 40),
     nesting: Number(value('nesting') ?? 0),
-    // Alone, each runs only its sweep; together, both sweeps and no models.
-    alone: graph || layout,
-    graph: graph || !layout,
-    layout: layout || !graph,
+    // Each alone runs only its pass, several theirs and no models; none, the models and every pass.
+    alone: some,
+    graph: graph || !some,
+    layout: layout || !some,
+    tabs: tabs || !some,
     out: value('out') ?? path.join(OUT, `results-${new Date().toISOString().replace(/[:.]/g, '-')}.json`),
   };
 }
@@ -399,6 +413,63 @@ function instrument() {
   }, 5);
 }
 
+/**
+ * The page's main thread as `instrument` records it, and waits on it: `until` a test of the state holds; a `phase` from
+ * `start` (page time) is over when no long task ran for a while after `doneAt`, and says how long it took, the UI
+ * blocked, the longest task and the longest the UI was held; `findings`, those of the first validation published after
+ * the `seen`th, `start` being when it was asked for.
+ */
+function watcher(page) {
+  const now = () => page.evaluate(() => performance.now());
+  const state = () =>
+    page.evaluate(() => ({
+      now: performance.now(),
+      tasks: window.__bench?.tasks ?? [],
+      holds: window.__bench?.holds ?? [],
+      validations: window.__bench?.validations ?? [],
+      ready: window.__bench?.ready,
+    }));
+  const until = async (test, what) => {
+    const started = Date.now();
+    for (;;) {
+      const s = await state();
+      if (test(s)) return s;
+      if (Date.now() - started > LIMIT_MS) throw new Error(`Gave up waiting for ${what}`);
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  };
+  const phase = async (start, doneAt) => {
+    const s = await until((s) => {
+      const lastEnd = Math.max(doneAt ?? start, ...s.tasks.filter(([t]) => t >= start).map(([t, d]) => t + d));
+      return s.now - lastEnd >= QUIET_MS;
+    }, 'the UI to settle');
+    const tasks = s.tasks.filter(([t]) => t >= start);
+    const end = Math.max(doneAt ?? start, ...tasks.map(([t, d]) => t + d));
+    const holds = s.holds.filter(([t, d]) => t + d >= start && t <= end);
+    return {
+      ms: Math.round(end - start),
+      blockedMs: Math.round(tasks.reduce((a, [, d]) => a + d, 0)),
+      longestMs: Math.round(Math.max(0, ...tasks.map(([, d]) => d))),
+      longestHoldMs: Math.round(Math.max(0, ...holds.map(([, d]) => d))),
+    };
+  };
+  const findings = async (start, seen) => {
+    const s = await until((s) => s.validations.length > seen, 'the findings');
+    const v = s.validations[seen];
+    return { findings: v.count, findingsAfterMs: Math.round(v.at - start) };
+  };
+  return { now, state, until, phase, findings };
+}
+
+/** Wait until the pane in use has drawn `n` shapes: the other panes' are in the page too (key design decision 118). */
+async function drawnInUse(page, n) {
+  await page.waitForFunction(
+    (n) => (window.__LA_GRAM_UI__.panes().find((p) => p.inUse)?.element.querySelectorAll('.djs-shape').length ?? 0) >= n,
+    n,
+    { timeout: LIMIT_MS, polling: 'raf' },
+  );
+}
+
 async function measureModel(file) {
   const exchange = path.extname(file).toLowerCase() === '.xml';
   const { server, base, modelPath } = await serve(file);
@@ -422,46 +493,7 @@ async function measureModel(file) {
       if (note) notes.push(note);
     });
     page.on('crash', () => process.stderr.write('the page crashed … '));
-    const now = () => page.evaluate(() => performance.now());
-    const state = () =>
-      page.evaluate(() => ({
-        now: performance.now(),
-        tasks: window.__bench?.tasks ?? [],
-        holds: window.__bench?.holds ?? [],
-        validations: window.__bench?.validations ?? [],
-        ready: window.__bench?.ready,
-      }));
-    const until = async (test, what) => {
-      const started = Date.now();
-      for (;;) {
-        const s = await state();
-        if (test(s)) return s;
-        if (Date.now() - started > LIMIT_MS) throw new Error(`Gave up waiting for ${what}`);
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    };
-    /** A phase from `start` (page time) on: over when no long task ran for a while after `doneAt`. */
-    const phase = async (start, doneAt) => {
-      const s = await until((s) => {
-        const lastEnd = Math.max(doneAt ?? start, ...s.tasks.filter(([t]) => t >= start).map(([t, d]) => t + d));
-        return s.now - lastEnd >= QUIET_MS;
-      }, 'the UI to settle');
-      const tasks = s.tasks.filter(([t]) => t >= start);
-      const end = Math.max(doneAt ?? start, ...tasks.map(([t, d]) => t + d));
-      const holds = s.holds.filter(([t, d]) => t + d >= start && t <= end);
-      return {
-        ms: Math.round(end - start),
-        blockedMs: Math.round(tasks.reduce((a, [, d]) => a + d, 0)),
-        longestMs: Math.round(Math.max(0, ...tasks.map(([, d]) => d))),
-        longestHoldMs: Math.round(Math.max(0, ...holds.map(([, d]) => d))),
-      };
-    };
-    /** The findings of the first validation published after the `seen`th, `start` being when it was asked for. */
-    const findings = async (start, seen) => {
-      const s = await until((s) => s.validations.length > seen, 'the findings');
-      const v = s.validations[seen];
-      return { findings: v.count, findingsAfterMs: Math.round(v.at - start) };
-    };
+    const { now, state, until, phase, findings } = watcher(page);
 
     // Opening, from navigation (page time 0) to the app ready and settled — or, an exchange file, the import into the
     // app opened empty, from the file chosen to the model in and settled. The file is given by path: Playwright
@@ -522,7 +554,7 @@ async function measureModel(file) {
     if (facts.largest && facts.largest.nodes > 0) {
       const start = await now();
       await page.evaluate((iri) => window.__LA_GRAM_UI__.runCommand({ command: 'open-view', value: iri }), facts.largest.iri);
-      await page.waitForFunction(() => document.querySelectorAll('.djs-shape').length > 0, null, { timeout: LIMIT_MS, polling: 'raf' });
+      await drawnInUse(page, 1);
       view = { nodes: facts.largest.nodes, ...(await phase(start, await now())) };
     }
 
@@ -673,7 +705,7 @@ async function measureLayout(file) {
       return v;
     });
     await page.evaluate((iri) => window.__LA_GRAM_UI__.runCommand({ command: 'open-view', value: iri }), view.iri);
-    await page.waitForFunction((n) => document.querySelectorAll('.djs-shape').length >= n, view.nodes, { timeout: LIMIT_MS, polling: 500 });
+    await drawnInUse(page, view.nodes);
     // Validation runs in a worker; the layout's is not to share the machine with it.
     for (const started = Date.now(); Date.now() - started < LIMIT_MS; ) {
       if (!(await page.evaluate(() => window.__LA_GRAM_APP__.validationPending()))) break;
@@ -727,6 +759,194 @@ async function measureLayout(file) {
       await setPass(page, cdp, undefined);
     }
     return { model: path.basename(file), elements: view.nodes, relationships: view.links, rows };
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+/** The tabs pass's numbers of tabs on the bench view. */
+const TAB_COUNTS = [1, 5, 10];
+/** The bench view's model: one diagram of 2 000 elements and 4 000 relationships. */
+const TABS_VIEW_ELEMENTS = 2000;
+
+/**
+ * Tabs on the bench view (key design decision 120): the view opened and validation let finish; then for 1, 5 and 10
+ * tabs on it — each tab more opened as *Open in a new tab* opens one, drawn — the memory, and the time of one edit
+ * and of one selection with *Sync selection* on and off. With ten, the time to open the first tab, its view changed
+ * while it was not open. Then the model opened again over another, with one tab and with its ten kept (WB-23): the
+ * time until settled, the memory then, and the time to open a tab of it not opened since.
+ */
+async function measureTabs(file) {
+  const { server, base, modelPath } = await serve(file);
+  const executablePath = process.env.LA_GRAM_CHROME;
+  const browser = await chromium.launch({ ...(executablePath ? { executablePath } : { channel: 'chrome' }), args: ['--disable-gpu'] });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1600, height: 1000 } })).newPage();
+    await page.addInitScript(instrument);
+    page.on('crash', () => process.stderr.write('the page crashed … '));
+    const { now, state, phase, findings } = watcher(page);
+    await page.goto(`${base}/index.html?model=${encodeURIComponent(base + modelPath)}`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__bench?.ready != null && window.__LA_GRAM_APP__.components.viewManager.getViews().length > 0, null, {
+      timeout: LIMIT_MS,
+      polling: 500,
+    });
+    const view = await page.evaluate(() => {
+      const vm = window.__LA_GRAM_APP__.components.viewManager;
+      const v = vm.getViews().map((v) => ({ iri: v.iri, nodes: vm.getNodes(v.iri), links: vm.getLinks(v.iri).length })).sort((a, b) => b.nodes.length - a.nodes.length)[0];
+      return { iri: v.iri, nodes: v.nodes.length, links: v.links, elements: v.nodes.slice(0, 3).map((n) => n.elementIri) };
+    });
+    await page.evaluate((iri) => window.__LA_GRAM_UI__.runCommand({ command: 'open-view', value: iri }), view.iri);
+    await drawnInUse(page, view.nodes);
+    const idle = async () => {
+      for (const started = Date.now(); Date.now() - started < LIMIT_MS; ) {
+        if (!(await page.evaluate(() => window.__LA_GRAM_APP__.validationPending()))) break;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      await phase(await now());
+    };
+    await idle();
+    const cdp = await page.context().newCDPSession(page);
+    /** The memory after a collection: the JS heap (MB), the DOM's nodes and listeners, the renderer (MiB). */
+    const memory = async () => {
+      await cdp.send('HeapProfiler.collectGarbage');
+      const heapMB = Math.round((await cdp.send('Runtime.getHeapUsage')).usedSize / 1e6);
+      const { nodes, jsEventListeners } = await cdp.send('Memory.getDOMCounters');
+      return { heapMB, nodes, listeners: jsEventListeners, rendererMiB: rendererMiB() };
+    };
+    /**
+     * One edit: an element of the view renamed, as the Properties tab renames it. The page's own time, until what it
+     * set off in this task is done; then until the findings come and the UI has settled after them.
+     */
+    let renamed = 0;
+    const edit = async () => {
+      const seen = (await state()).validations.length;
+      const start = await now();
+      const pageMs = await page.evaluate(
+        async ([iri, label]) => {
+          const t0 = performance.now();
+          window.__LA_GRAM_APP__.components.eventBus.emit('property-edited', {
+            elementIri: iri,
+            property: 'http://www.w3.org/2004/02/skos/core#prefLabel',
+            value: label,
+          });
+          await new Promise((r) => setTimeout(r, 0));
+          return performance.now() - t0;
+        },
+        [view.elements[0], `Renamed by the benchmark ${++renamed}`],
+      );
+      const found = await findings(start, seen);
+      const settled = await phase(start, start + found.findingsAfterMs);
+      return { pageMs: Math.round(pageMs), blockedMs: settled.blockedMs, ms: settled.ms, findingsAfterMs: found.findingsAfterMs };
+    };
+    /** One selection in the tab in use, the page's own time until what it set off is done: the median of five. */
+    const select = () =>
+      page.evaluate(async (iris) => {
+        const ui = window.__LA_GRAM_UI__;
+        const times = [];
+        for (let i = 0; i < 5; i++) {
+          const t0 = performance.now();
+          ui.diagramCanvas.selectIris([iris[i % 2]]);
+          await new Promise((r) => setTimeout(r, 0));
+          times.push(performance.now() - t0);
+        }
+        ui.diagramCanvas.selectIris([]);
+        await new Promise((r) => setTimeout(r, 0));
+        return Math.round(times.sort((a, b) => a - b)[2] * 10) / 10;
+      }, view.elements.slice(1));
+    const syncSelection = (on) =>
+      page.evaluate(async (on) => {
+        const ui = window.__LA_GRAM_UI__;
+        if (ui.appToolbar.syncSelection !== on) await ui.runCommand({ command: 'split', value: 'sync-selection' });
+      }, on);
+    /**
+     * A tab put in use, as a press on it puts it: the page's own time until its view is drawn there, brought up to date,
+     * and what that set off is done.
+     */
+    const open = (index) =>
+      page.evaluate(
+        async ([index, n]) => {
+          const ui = window.__LA_GRAM_UI__;
+          const shapes = () => ui.panes().find((p) => p.inUse)?.element.querySelectorAll('.djs-shape').length ?? 0;
+          const t0 = performance.now();
+          ui.usePane(index);
+          while (shapes() < n || document.querySelector('.la-busy')) await new Promise((r) => requestAnimationFrame(r));
+          await new Promise((r) => setTimeout(r, 0));
+          return Math.round(performance.now() - t0);
+        },
+        [index, view.nodes],
+      );
+    /**
+     * The model opened again over another, as *File › Open* opens it: the page's own time until its tabs are back —
+     * `tabs` of them, the loader gone, the tab in use drawn — then until the UI has settled.
+     */
+    const reopen = async (tabs) => {
+      await page.evaluate(() => {
+        window.__LA_GRAM_UI__.views.flush();
+        window.__LA_GRAM_APP__.newModel('Another');
+      });
+      await phase(await now());
+      const start = await now();
+      const pageMs = await page.evaluate(
+        async ([url, name, tabs, n]) => {
+          const ui = window.__LA_GRAM_UI__;
+          const text = await (await fetch(url)).text();
+          const t0 = performance.now();
+          await window.__LA_GRAM_APP__.openModel(text, name);
+          const back = () =>
+            ui.panes().length === tabs &&
+            !document.querySelector('.la-busy') &&
+            (ui.panes().find((p) => p.inUse)?.element.querySelectorAll('.djs-shape').length ?? 0) >= n;
+          while (!back()) await new Promise((r) => requestAnimationFrame(r));
+          await new Promise((r) => setTimeout(r, 0));
+          return Math.round(performance.now() - t0);
+        },
+        [base + modelPath, path.basename(file), tabs, view.nodes],
+      );
+      const settled = await phase(start, await now());
+      await idle();
+      return { pageMs, ms: settled.ms, blockedMs: settled.blockedMs };
+    };
+    const tabCount = () => page.evaluate(() => window.__LA_GRAM_UI__.panes().length);
+
+    const reopenedOne = await reopen(1);
+    process.stderr.write(`  opened again with one tab in ${s(reopenedOne.pageMs)} s\n`);
+    const rows = [];
+    for (const tabs of TAB_COUNTS) {
+      while ((await tabCount()) < tabs) {
+        await page.evaluate((iri) => window.__LA_GRAM_UI__.openInNewTab(iri), view.iri);
+        await drawnInUse(page, view.nodes);
+      }
+      await idle();
+      const row = { tabs, ...(await memory()), edit: await edit() };
+      await syncSelection(true);
+      row.selectOnMs = await select();
+      await syncSelection(false);
+      row.selectOffMs = await select();
+      await syncSelection(true);
+      rows.push(row);
+      process.stderr.write(`  ${tabs} tabs: ${row.heapMB} MB heap, edit ${row.edit.pageMs} ms in the page\n`);
+    }
+    // The first tab, not open since the edit: brought up to date as it opens.
+    await edit();
+    const openStaleMs = await open(0);
+    await idle();
+    const reopenedTen = await reopen(TAB_COUNTS.at(-1));
+    const restored = await memory();
+    // A tab of those brought back, not opened since: the second, the first being in use.
+    const openRestoredMs = await open(1);
+    process.stderr.write(`  ten tabs kept, opened again in ${s(reopenedTen.pageMs)} s\n`);
+    return {
+      model: path.basename(file),
+      elements: view.nodes,
+      relationships: view.links,
+      rows,
+      openStaleMs,
+      reopenedOne,
+      reopenedTen,
+      restored,
+      openRestoredMs,
+    };
   } finally {
     await browser.close();
     server.close();
@@ -825,6 +1045,29 @@ function layoutTable(layouts) {
   return lines.join('\n');
 }
 
+/** Tabs on the bench view: the memory and the times for each number of tabs, then opening them and the model again. */
+function tabsTable(t) {
+  const lines = [
+    `Tabs on the bench view (${t.elements.toLocaleString('en-GB')} elements, ${t.relationships.toLocaleString('en-GB')} relationships)`,
+    '',
+    '| Tabs | Heap (MB) | DOM nodes | Listeners | Renderer (MiB) | Edit: in the page (ms) | Edit: UI blocked, findings included (ms) | Selection, Sync selection on (ms) | Selection, off (ms) |',
+    '|--:|--:|--:|--:|--:|--:|--:|--:|--:|',
+  ];
+  for (const r of t.rows)
+    lines.push(
+      `| ${r.tabs} | ${r.heapMB} | ${r.nodes.toLocaleString('en-GB')} | ${r.listeners.toLocaleString('en-GB')} | ${r.rendererMiB ?? '–'} | ${r.edit.pageMs} | ${r.edit.blockedMs} | ${r.selectOnMs} | ${r.selectOffMs} |`,
+    );
+  const last = t.rows.at(-1)?.tabs;
+  lines.push(
+    '',
+    `- A tab opened, its view changed while it was not open (${last} tabs): ${t.openStaleMs} ms`,
+    `- The model opened again, one tab: ${s(t.reopenedOne.pageMs)} s (UI blocked ${t.reopenedOne.blockedMs} ms)`,
+    `- The model opened again, its ${last} tabs kept: ${s(t.reopenedTen.pageMs)} s (UI blocked ${t.reopenedTen.blockedMs} ms); then ${t.restored.heapMB} MB heap, ${t.restored.nodes.toLocaleString('en-GB')} DOM nodes, ${t.restored.listeners.toLocaleString('en-GB')} listeners, renderer ${t.restored.rendererMiB ?? '–'} MiB`,
+    `- A tab of those opened, not opened since: ${t.openRestoredMs} ms`,
+  );
+  return lines.join('\n');
+}
+
 /** *Arrange view…*'s check: at CPU rate 1, a diagram of up to 2 000 elements laid out by ELK, nothing over anything. */
 function layoutErrors(layouts) {
   const errors = [];
@@ -886,11 +1129,19 @@ async function main() {
       process.stderr.write(`${path.basename(file)}, Arrange view …\n`);
       layouts.push(await measureLayout(file));
     }
+  // Tabs on the bench view, last (or alone, with --tabs).
+  let tabs = null;
+  if (opts.tabs) {
+    const file = generatedLayout(TABS_VIEW_ELEMENTS);
+    process.stderr.write(`${path.basename(file)}, tabs …\n`);
+    tabs = await measureTabs(file);
+  }
   mkdirSync(path.dirname(opts.out), { recursive: true });
-  writeFileSync(opts.out, JSON.stringify({ date: new Date().toISOString(), rows, sweeps, layouts }, null, 1));
+  writeFileSync(opts.out, JSON.stringify({ date: new Date().toISOString(), rows, sweeps, layouts, tabs }, null, 1));
   if (rows.length > 0) console.log(table(rows) + '\n');
   for (const sweep of sweeps) console.log(sweepTable(sweep) + '\n');
   if (layouts.length > 0) console.log(layoutTable(layouts) + '\n');
+  if (tabs) console.log(tabsTable(tabs) + '\n');
   console.log(path.relative(ROOT, opts.out));
   // After the results are written, so that a run that fails keeps them.
   const errors = sweeps.flatMap(sweepErrors);

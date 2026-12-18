@@ -6171,6 +6171,75 @@ describe('the views at once', () => {
     findings.push('views at once: a model’s panes put back when it is opened again after a reload, each on its view: ok');
   }, 120_000);
 
+  it('brings a tab not open up to date as it opens: a name changed in the other tab shows there; brought back after a reload, drawn as it opens (Req 24.14)', async () => {
+    const { page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const iris = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const [m, main] = [app.session.modelIri, app.session.activeViewIri];
+      app.session.renameView(main, 'Main');
+      const webShop = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', m, { label: 'Web Shop' }).value;
+      app.components.viewManager.addElementToView(main, webShop, { x: 80, y: 120, width: 150, height: 70 });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { main: main as string, webShop: webShop as string };
+    });
+    const shape = (id: string) => page.locator(paneSelector(id)).locator(`.djs-shape[data-element-id="${iris.webShop}"]`);
+    const name = async (id: string) =>
+      (await shape(id).locator('text tspan').evaluateAll((lines) => lines.map((t) => t.textContent ?? '')))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const state = (): Promise<Array<{ id: string; inUse: boolean; drawn: boolean; stale: boolean }>> =>
+      page.evaluate(() => (window as any).__LA_GRAM_UI__.panes().map((p: any) => ({ id: p.id, inUse: p.inUse, drawn: p.drawn, stale: p.stale })));
+    // Main again, in a new tab put in use: the first tab not open.
+    await page.evaluate((v) => (window as any).__LA_GRAM_UI__.openInNewTab(v.main), iris);
+    await until(async () => (await panes(page)).length === 2, 'a second tab');
+    const [first, second] = (await panes(page)).map((p) => p.id);
+    await until(async () => (await shape(second!).count()) === 1, 'Main drawn in the second tab');
+
+    // Renamed in its box in the second tab; the first, its tab not open, waits.
+    await shape(second!).dblclick();
+    const editor = page.locator('.djs-direct-editing-content');
+    await editor.waitFor({ state: 'visible' });
+    await page.keyboard.type('Shop Front');
+    await page.keyboard.press('Enter');
+    await editor.waitFor({ state: 'hidden' });
+    await until(async () => (await name(second!)) === 'Shop Front', 'the new name in the second tab');
+    expect(await name(first!)).toBe('Web Shop');
+    expect((await state()).map((p) => p.stale)).toEqual([true, false]);
+
+    // Its tab pressed: in use, the new name there.
+    await page.locator(paneTabSelector(first!)).click();
+    await until(async () => (await panes(page)).find((p) => p.inUse)?.id === first, 'the first tab in use');
+    expect(await name(first!)).toBe('Shop Front');
+
+    // After a reload, the model opened again: its tabs back, the one open drawn, the other as its tab opens.
+    const saved = await page.evaluate(() => {
+      (window as any).__LA_GRAM_UI__.views.flush();
+      return (window as any).__LA_GRAM_APP__.saveModel();
+    });
+    const leave = (dialog: Dialog) => void dialog.accept();
+    page.on('dialog', leave);
+    await page.reload();
+    await waitForAppReady(page);
+    page.off('dialog', leave);
+    await page.evaluate(async (file) => {
+      await (window as any).__LA_GRAM_APP__.openModel(file.text, file.fileName);
+    }, saved);
+    await until(async () => (await panes(page)).length === 2, 'the two tabs back');
+    await until(async () => (await shape(first!).count()) === 1, 'the tab open drawn');
+    expect(await state()).toEqual([
+      { id: first, inUse: true, drawn: true, stale: false },
+      { id: second, inUse: false, drawn: false, stale: false },
+    ]);
+    expect(await shape(second!).count()).toBe(0);
+    await page.locator(paneTabSelector(second!)).click();
+    await until(async () => (await shape(second!).count()) === 1, 'the second tab drawn as it opens');
+    expect(await name(second!)).toBe('Shop Front');
+    findings.push('views at once: a tab not open brought up to date as it opens; brought back after a reload, drawn as it opens: ok');
+  }, 120_000);
+
   it('carries a drag into the pane it reaches: a palette entry, a tree row and what is moved placed in its view; moved back, moved (Req 24.10)', async () => {
     const { session, page } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });

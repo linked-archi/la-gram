@@ -140,6 +140,9 @@ What helps:
   Validation tab, when you want its findings.
 - **Leave it memory**: close other large programs while a large model opens — browsers with many tabs, virtual
   machines, other modelling tools.
+- **Close the views' tabs you are done with**: each keeps its diagram drawn, its tab open or not — about 100 MB for a
+  diagram of 6,000 shapes and lines. A model's tabs put back as it opens again are drawn only as you open them
+  ([Several views at once](guide/models-and-views.md#split-view)).
 - **Give the system room**: swap, or compressed memory such as zram on Linux, lets the system set aside what is idle
   instead of stopping a program.
 - **Check that it was memory**: on Linux, the system's log names the program it stopped.

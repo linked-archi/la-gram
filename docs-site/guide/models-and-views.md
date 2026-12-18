@@ -120,7 +120,8 @@ tab in use, in place of its view, which ← brings back. *Open in a new tab*, in
 model tree and of a view reference, opens it in a tab after the tab in use.
 
 A diagram of 500 shapes and lines or more takes a moment to draw: a spinner and its name — *Opening
-Landscape (2,941 shapes)…* — show until it is drawn.
+Landscape (2,941 shapes)…* — show until it is drawn, as it opens, and as its tab is first opened once a model's tabs
+are [put back](#split-view).
 
 1. Open the example model.
 2. Click ＋ after the tab *How the shop serves its customers*, and choose "Who is who". The catalog opens in a tab
@@ -171,14 +172,15 @@ new place shows the same view; open another in it as any view is opened.
   that view in another place — of the other places, the one you used last — and adds no tab there: the tab open in
   that place is put in use, and shows the view in place of the one it showed, which ← brings back. With one place
   only, it opens a place more, on the right of the one you work in.
-- **Every tab stays up to date**: an edit in any of them, in a panel, by a collaborator or from Git shows in all.
-  Deleting a view closes its tabs; the last tab stays: deleted by you, the model's first diagram opens in it, a new
+- **Every tab stays up to date**: an edit in any of them, in a panel, by a collaborator or from Git shows at once in
+  the tabs open, and in a tab not open as you open it, with *Sync selection*'s outlines and the findings' marks; it
+  keeps its zoom, scroll, selection and undo steps. Deleting a view closes its tabs, open or not; the last tab stays: deleted by you, the model's first diagram opens in it, a new
   *Default View* if it has none; deleted by a collaborator or from Git, another of its views opens, a diagram first,
   and none is made. A checkpoint restored, a pull, a conflict's side chosen or *Open this version* that takes away
   the view you work in first puts in use a diagram it keeps, if it keeps one, so that undo takes it back; else your
   diagram's tab stays on its view, gone, until undo brings it back ([Restore](history.md#restore)). Opening another model closes the other tabs; opening again a model you had more
-  than one tab of puts its tabs back as they were, each on its view, the tab you worked in in use. Your browser
-  remembers the tabs of the last ten such models ([stored data](../reference/stored-data.md#split)).
+  than one tab of puts its tabs back as they were, each on its view, the tab you worked in in use: those open in their
+  places are drawn, the others as you first open them. Your browser remembers the tabs of the last ten such models ([stored data](../reference/stored-data.md#split)).
 - **Dragging onto another place** puts its open tab in use as the pointer reaches its diagram, and what you drag lands
   there: a palette entry, a figure from the canvas toolbar, a model-tree row — a catalog or a matrix in use too — and
   elements dragged out of another place's diagram. ++esc++ while dragging places nothing.
