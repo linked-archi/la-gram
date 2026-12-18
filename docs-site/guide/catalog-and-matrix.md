@@ -12,16 +12,20 @@ open from ＋ after the tabs or the model tree like any view ([Open a view](mode
 ## Catalog {#catalog}
 
 A catalog lists its elements in **one table per type**, with a column for each property they have, as the
-Properties tab lists them: the name (`prefLabel`) and the definition first, then the rest. Structural links
+Properties tab lists them: the name (`prefLabel`) and the definition first, then the rest by name. A
+[custom property](properties.md#custom-properties) has a column of its own, headed by its name as the
+Properties tab names it, *Cost center (EUR)*, and one without a name is *Unnamed property*. Structural links
 such as `arch:inModel`, the provenance of edits, and what a relationship states from its source
 (`serves`, `qualifiedServing`), which a [matrix](#matrix) shows, are left out. A cell shows **every value**
-its element has; one in a language other than English is marked with it (*Winkel* `nl`).
+its element has; one in a language other than English is marked with it (*Winkel* `nl`), and an amount
+with its currency (*450.50* `EUR`).
 
 | To | Do |
 |---|---|
 | edit a value | double-click its cell, type, then ++enter++ or a click elsewhere to keep it, ++esc++ to drop it |
 | take an element out of the catalog | ✕ at the end of its row: the element stays in the model |
 | select an element | click its row: it is selected in the Properties tab and the model tree |
+| undo a change made in the catalog | ++ctrl+z++ (++cmd+z++ on a Mac) or ↶ in the toolbar, with its tab in use; ++ctrl+y++ or ↷ redoes it ([Undo](#catalog-undo)) |
 
 A cell is edited in place when it holds **one value that is not a link**, or none in a column whose values
 are all written alike. Only that value is replaced, and it keeps its language and its datatype: an integer
@@ -30,6 +34,25 @@ catalog says why, and ++enter++ leaves the cell open to correct it. Nothing is w
 unchanged, or emptied: a value is removed in the Properties tab. A cell with **several values**, a name in
 two languages among them, or with a **link** to another resource is changed in the Properties tab;
 double-clicked, the catalog says so.
+
+A custom property's value is replaced as the Properties tab replaces it: as text, in its language, and an
+amount keeps its currency. In an empty cell of its column, the value typed is a custom property of that name
+added to the element, written as the column's values are: in their language, or an amount in their
+currency. Where they differ, or have a datatype, the catalog says to add one in the Properties tab.
+
+### Undo {#catalog-undo}
+
+Each change made in a catalog is **one step to undo in its tab**, as a diagram's are in its own: a cell
+edited, the elements of a type added with *Add*, an element taken out with ✕, and an edit in the Properties
+tab or the model tree made while the catalog is in use. Like a diagram's, the steps stay while you work in
+other tabs, start again when another view opens in the tab, and go when it closes
+([Undo does not undo it](../troubleshooting.md#undo)). A cell you leave by clicking in another tab is still
+a step of the catalog's tab. While you type in a cell, ++ctrl+z++ undoes your typing, not the catalog's last
+step.
+
+A change of the whole model made with a catalog in use, such as a checkpoint restored or a pull, is not a
+step: it cannot be undone there, and the catalog's steps before it go ([Restore](history.md#restore)). A
+matrix keeps no steps.
 
 The example's catalog, "Who is who", presents the two business actors. In the file, that is all it takes:
 
@@ -50,6 +73,7 @@ m:shop-team arch:inView m:view-who-is-who .
 
 1. Click ＋ after the tabs, and choose "Who is who": the catalog opens in a tab of its own.
 2. Double-click "Shop team" in the *prefLabel* column, type "Shop operations", and press ++enter++.
+3. Press ++ctrl+z++ (++cmd+z++ on a Mac): "Shop team" is back.
 
 ## Matrix {#matrix}
 

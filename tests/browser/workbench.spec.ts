@@ -4253,6 +4253,64 @@ describe('two selected elements, and catalog and matrix views', () => {
     expect(await counts()).toEqual(['12 http://www.w3.org/2001/XMLSchema#integer']);
     findings.push('catalog: a cell double-clicked takes the focus; left or Escape writes nothing; several values not edited; an integer stays one: ok');
   });
+
+  it('a catalog’s edit is undone by Ctrl+Z in its tab and redone by Ctrl+Y, Ctrl+Z typed in a cell being the cell’s own; a custom property has a column of its name (Req 12.5, 12.6)', async () => {
+    const catalog = page.locator(paneSelector((await panes(page)).find((p) => p.inUse)!.id)).locator('catalog-view');
+    const [shop] = (await model(page)).actors;
+    const valuesOf = (subject: string, predicate: string) =>
+      page.evaluate(
+        ([s, p]) =>
+          (window as any).__LA_GRAM_APP__.components.store
+            .getQuads({ termType: 'NamedNode', value: s }, { termType: 'NamedNode', value: p }, null, { termType: 'DefaultGraph', value: '' })
+            .map((q: any) => q.object.value),
+        [subject, predicate],
+      );
+    const count = () => valuesOf(shop!, 'https://example.org/ns#count');
+    const cell = async (name: string, column: string) =>
+      catalog.locator('tbody tr', { hasText: name }).locator('td').nth((await catalog.locator('th').allInnerTexts()).indexOf(column));
+    const focused = () => catalog.evaluate((el) => el.shadowRoot!.activeElement?.classList.contains('cell-input') ?? false);
+    // The shop's count made 12 in the last test: a step of the catalog's tab.
+    expect(await count()).toEqual(['12']);
+    await catalog.locator('.catalog-header').click();
+    await page.keyboard.press('Control+z');
+    await until(async () => (await count())[0] === '7', 'the edit undone');
+    await until(async () => (await (await cell('Shop', 'count')).innerText()).trim() === '7', 'the catalog showing it');
+    await page.keyboard.press('Control+y');
+    await until(async () => (await count())[0] === '12', 'the edit redone');
+
+    // Typed in a cell, Ctrl+Z is the cell's own: the model is left as it is.
+    await (await cell('Payments', 'count')).dblclick();
+    await until(focused, 'the input focused');
+    await page.keyboard.type('45');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Escape');
+    expect(await count()).toEqual(['12']);
+    expect(await valuesOf((await model(page)).actors[1]!, 'https://example.org/ns#count')).toEqual(['3']);
+
+    // A custom property: a column headed by its name, its value edited in its pair, and undone.
+    const pair = `${shop}/property/cost-center`;
+    await page.evaluate(
+      ([a, p]) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        app.components.store.update(`PREFIX schema: <https://schema.org/>
+          INSERT DATA { <${a}> schema:additionalProperty <${p}> . <${p}> a schema:PropertyValue ; schema:name "Cost center" ; schema:value "4711" . }`);
+        app.components.eventBus.emit('model-changed', { origin: 'test' });
+      },
+      [shop!, pair],
+    );
+    await until(async () => (await catalog.locator('th').allInnerTexts()).includes('Cost center'), 'the custom property’s column');
+    expect(await catalog.locator('th').allInnerTexts()).not.toContain('additionalProperty');
+    await (await cell('Shop', 'Cost center')).dblclick();
+    await until(focused, 'the input focused');
+    await page.keyboard.type('4712');
+    await page.keyboard.press('Enter');
+    const cost = () => valuesOf(pair, 'https://schema.org/value');
+    await until(async () => (await cost())[0] === '4712', 'the value replaced in its pair');
+    await catalog.locator('.catalog-header').click();
+    await page.keyboard.press('Control+z');
+    await until(async () => (await cost())[0] === '4711', 'the custom property’s edit undone');
+    findings.push('catalog: Ctrl+Z and Ctrl+Y in its tab undo and redo its edits, Ctrl+Z in a cell is the cell’s; a custom property’s column by its name: ok');
+  });
 });
 
 describe('the model tree makes elements and views in a folder (Req 10.16)', () => {

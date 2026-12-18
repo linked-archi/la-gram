@@ -84,7 +84,9 @@ The canvas takes these keys when it has the focus: click an empty part of it fir
     | ++enter++ / ++esc++ while renaming | keep the new name / keep the old one |
 
 - **Undo** covers what you change in this view: placing, moving, connecting, renaming, deleting from the
-  view, and property edits. Its history belongs to the view's tab: it is kept while you work in other tabs, starts
+  view, and property edits. With a [catalog](../guide/catalog-and-matrix.md#catalog-undo)'s tab in use, ++ctrl+z++
+  and ++ctrl+y++ undo and redo what you changed in it, its cells and the elements added to it or taken out; with a
+  matrix's, nothing. Its history belongs to the view's tab: it is kept while you work in other tabs, starts
   again when another view opens in that tab, and is forgotten when the tab closes. Changes that come from elsewhere
   (a collaborator, an import, a deletion from the model tree of a concept not on the canvas) are not undone from here;
   see [Undo](../troubleshooting.md#undo).

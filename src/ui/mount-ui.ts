@@ -884,10 +884,22 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     resize?.observe(host);
 
     // A cell edited in place (Req 12.6), written as the Properties tab's edits are: that value replaced, the others
-    // left. On the pane's own canvas, which shows no view while the pane shows the catalog: no step is recorded, a
-    // catalog keeping none.
-    const onCatalogEdit = (e: Event): void => editProperty((e as CustomEvent<CatalogEditDetail>).detail, canvas);
+    // left. A step on the pane's own canvas, which keeps the catalog's steps while the pane shows it — whichever pane
+    // is in use as the cell is left — so that undo in the catalog's tab takes it back, as a diagram's tab takes back
+    // its own. A custom property's empty cell: a pair of its name added, its value written as its column's are.
+    const onCatalogEdit = (e: Event): void => {
+      const d = (e as CustomEvent<CatalogEditDetail>).detail;
+      const name = d.customName;
+      if (name === undefined || d.pair) {
+        editProperty(d, canvas);
+        return;
+      }
+      const iri = d.elementIri;
+      changeProperties(iri, () => store.addQuads(customPropertyQuads(store, iri, name, d.value, definedPropertyId(store, name), d.language, d.currency)), canvas);
+    };
     catalog.addEventListener('catalog-edit', onCatalogEdit);
+    // The elements of a type added to the catalog, or one taken out: a step on its tab's canvas, as an edit is.
+    catalog.record = (apply) => canvas.recordChange(apply);
 
     const pane: Pane = {
       id,
@@ -1744,8 +1756,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   // ── Property panel → model ───────────────────────────────────────────
-  // Each edit is one step on the open view's undo stack (`recordChange`); with
-  // no view open it is made as it is.
+  // Each edit is one step on the open view's undo stack (`recordChange`) — a
+  // catalog's too (Req 12.6); with no view open, or a matrix, it is made as it is.
 
   /**
    * Make a property change, on the pane in use's canvas or on `on`, a catalog's own; tell the app when the canvas did
@@ -3139,13 +3151,22 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return type === 'Catalog' ? 'catalog' : type === 'Matrix' ? 'matrix' : 'diagram';
   };
 
+  /**
+   * What a pane's canvas shows for its view: a diagram drawn; for a catalog none, the catalog's steps kept on it from
+   * now on (Req 12.6); for a matrix none. Each begins its steps afresh.
+   */
+  const showOnCanvas = (canvas: DiagramCanvas, kind: CanvasViewKind, viewIri: string | undefined): void => {
+    if (kind === 'catalog' && viewIri) canvas.showCatalog(viewIri);
+    else canvas.showView(kind === 'diagram' ? viewIri : undefined);
+  };
+
   /** Put the session's open view on screen, in the pane in use, with its viewpoint applied. */
   const showActiveView = (): void => {
     const viewIri = session.activeViewIri;
     const kind = kindOfView(viewIri);
     pane.viewIri = viewIri;
     setActiveCanvasView(kind);
-    diagramCanvas.showView(kind === 'diagram' ? viewIri : undefined);
+    showOnCanvas(diagramCanvas, kind, viewIri);
     pane.drawn = true;
     pane.stale = false;
     // A catalog lists, and a matrix indexes, the elements the view presents (arch:inView).
@@ -3256,7 +3277,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     p.catalog.hidden = kind !== 'catalog';
     p.matrix.hidden = kind !== 'matrix';
     p.canvas.setModelIri(session.modelIri ?? DEFAULT_MODEL_IRI);
-    p.canvas.showView(kind === 'diagram' ? viewIri : undefined);
+    showOnCanvas(p.canvas, kind, viewIri);
     p.catalog.viewIri = kind === 'catalog' && viewIri ? viewIri : '';
     p.matrix.viewIri = kind === 'matrix' && viewIri ? viewIri : '';
     if (kind === 'catalog') p.catalog.refresh();
@@ -3646,6 +3667,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // Not on a tab whose steps are about to go: undo would seem to have it until they do.
     if (!recordsStep(handing)) {
       apply();
+      // A catalog in use keeps steps of its own (Req 12.6), made on the model before this change, which none records:
+      // undo would take them back across it. They go with it, as a diagram's go when another view opens in its tab.
+      if (pane.kind === 'catalog') (stackOf(pane) as { clear(): void } | undefined)?.clear();
       return false;
     }
     return diagramCanvas.recordChange(apply);
@@ -5900,7 +5924,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   const onModelChanged: ModelEventHandler = (event) => {
     followOwnTypes();
-    if (event.detail?.origin !== 'canvas') diagramCanvas.syncFromStore();
+    // The canvas in use drew what it changed itself; not a catalog's step on another pane's canvas, its cell left as
+    // this pane was put in use (Req 12.6), which shows no view.
+    if (event.detail?.origin !== 'canvas' || event.detail.viewIri !== diagramCanvas.currentView()) diagramCanvas.syncFromStore();
     propertyPanel.reload();
     // What is not committed yet, while the History tab shows it — and where the model is bound now (a merge rebinds it).
     if (historyShown && session.modelIri) {

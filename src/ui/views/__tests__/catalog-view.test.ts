@@ -6,17 +6,28 @@ import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import {
+  CUSTOM_PROPERTY,
+  addCustomProperty,
+  addCustomPropertyValues,
+  customPropertiesOf,
+} from '@linked.archi/kernel/model-manager/custom-properties.js';
+import type { ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { propertyStatements } from '../../concept-properties.js';
+import { customPropertyKey } from '../../panels/tree-filter.js';
 import {
   CatalogView,
   type CatalogRow,
   type CatalogEditDetail,
   type CatalogSelectDetail,
   type CatalogColumn,
+  type CatalogCustomValue,
   iriLabel,
   discoverColumns,
   buildCatalogRows,
   cellEditing,
+  customCellEditing,
+  customWrittenAlike,
   refusal,
   writtenAlike,
 } from '../catalog-view.js';
@@ -608,5 +619,205 @@ describe('a cell edited in place (Req 12.6)', () => {
     // Its text, typed long before, is not there again, to be written once clicked into and left.
     expect(open(view)).toBeNull();
     expect(edits).toEqual([]);
+  });
+});
+
+// ── A custom property's column, headed by its name (Req 12.5, 12.6) ─────
+
+describe('a custom property’s column, headed by its name (Req 12.5, 12.6)', () => {
+  const members = new Set([`${M}shop`, `${M}payments`, `${M}betaling`]);
+  const COMPONENT = 'urn:t#Component';
+
+  /**
+   * The shop's components with custom properties: the shop's plain, in Dutch, an amount in euros and one of no name;
+   * the payments' of two values; the betaling's a pair of none.
+   */
+  async function withCustom(): Promise<{ store: OxigraphRdfStore; pairs: Record<string, string> }> {
+    const store = await loaded();
+    const pairs = {
+      shopCost: addCustomProperty(store, `${M}shop`, 'Cost center', '4711'),
+      shopBudget: addCustomProperty(store, `${M}shop`, 'Budget', '450.50', undefined, undefined, 'EUR'),
+      shopNote: addCustomProperty(store, `${M}shop`, 'Omschrijving', 'Winkel', undefined, 'nl'),
+      shopLoose: addCustomProperty(store, `${M}shop`, '', 'loose'),
+      paymentsOwner: addCustomProperty(store, `${M}payments`, 'Owner', 'Finance'),
+      betalingCost: addCustomProperty(store, `${M}betaling`, 'Cost center', undefined),
+    };
+    addCustomPropertyValues(store, pairs.paymentsOwner, [{ value: 'Treasury' }]);
+    return { store, pairs };
+  }
+  const read = (store: OxigraphRdfStore) => {
+    const quads = modelQuads(store);
+    const isProperty = propertyStatements(store, quads);
+    const customOf = (owner: string) => customPropertiesOf(store, owner);
+    const columns = discoverColumns(quads, COMPONENT, members, isProperty, customOf);
+    return { columns, rows: buildCatalogRows(quads, COMPONENT, columns, members, isProperty, customOf) };
+  };
+
+  it('has a column for each name, headed by it among the others, and none of the pairs’ IRIs', async () => {
+    const { columns } = read((await withCustom()).store);
+    expect(columns.map((c) => c.label)).toEqual([
+      'prefLabel',
+      'definition',
+      'Budget',
+      'Cost center',
+      'count',
+      'created',
+      'Omschrijving',
+      'Owner',
+      'status',
+      'tag',
+      'Unnamed property',
+    ]);
+    expect(columns.find((c) => c.label === 'Cost center')).toEqual({ predicate: customPropertyKey('Cost center'), label: 'Cost center', customName: 'Cost center' });
+    expect(columns.find((c) => c.label === 'Unnamed property')).toMatchObject({ predicate: customPropertyKey(''), customName: '' });
+    expect(columns.some((c) => c.predicate === CUSTOM_PROPERTY)).toBe(false);
+  });
+
+  it('holds every value of every pair of a name, a pair of none as one that says nothing', async () => {
+    const { store, pairs } = await withCustom();
+    const { rows } = read(store);
+    const row = (iri: string) => rows.find((r) => r.iri === iri)!;
+    expect(row(`${M}shop`).custom.get(customPropertyKey('Budget'))).toEqual([{ pair: pairs.shopBudget, said: { value: '450.50', currency: 'EUR' } }]);
+    expect(row(`${M}shop`).custom.get(customPropertyKey('Omschrijving'))).toEqual([{ pair: pairs.shopNote, said: { value: 'Winkel', language: 'nl' } }]);
+    expect(row(`${M}payments`).custom.get(customPropertyKey('Owner'))!.map((v) => v.said!.value)).toEqual(['Finance', 'Treasury']);
+    expect(row(`${M}betaling`).custom.get(customPropertyKey('Cost center'))).toEqual([{ pair: pairs.betalingCost }]);
+    expect(row(`${M}payments`).custom.has(customPropertyKey('Cost center'))).toBe(false);
+    expect(row(`${M}shop`).properties.has(CUSTOM_PROPERTY)).toBe(false);
+  });
+
+  it('edits one value in place, in its pair, and an empty cell as its column’s values are all written', () => {
+    const plain: CatalogCustomValue = { pair: 'urn:p#1', said: { value: '4711' } };
+    expect(customCellEditing([plain])).toEqual({ editable: true, text: '4711', of: plain });
+    expect(customCellEditing([{ pair: 'urn:p#2' }])).toEqual({ editable: true, text: '', of: { pair: 'urn:p#2' } });
+    expect(customCellEditing([plain, { pair: 'urn:p#3', said: { value: 'x' } }])).toEqual({
+      editable: false,
+      reason: 'Several values: change them in Properties.',
+    });
+    const dutch = (value: string): CatalogCustomValue => ({ pair: `urn:p#${value}`, said: { value, language: 'nl' } });
+    expect(customWrittenAlike([dutch('a'), dutch('b'), { pair: 'urn:p#none' }])).toEqual({ language: 'nl' });
+    expect(customWrittenAlike([{ pair: 'urn:p#4', said: { value: '1', currency: 'EUR' } }])).toEqual({ currency: 'EUR' });
+    expect(customWrittenAlike([])).toEqual({});
+    expect(customWrittenAlike([dutch('a'), plain])).toBeUndefined();
+    expect(customWrittenAlike([{ pair: 'urn:p#5', said: { value: '7', datatype: XSD + 'integer' } }])).toBeUndefined();
+    expect(customCellEditing([], { language: 'nl' })).toEqual({ editable: true, text: '', as: { language: 'nl' } });
+    expect(customCellEditing([], undefined)).toEqual({ editable: false, reason: 'Add a value in Properties.' });
+    // A custom property's value is written as text: only none is refused.
+    expect(refusal('twelve')).toBe('');
+    expect(refusal(' ')).toBe('Nothing was written: a value is removed in Properties.');
+  });
+
+  describe('in the catalog', () => {
+    afterEach(() => {
+      document.body.innerHTML = '';
+    });
+
+    async function mounted(store: RdfStore, viewManager?: ViewManager, record?: (apply: () => void) => unknown) {
+      const view = document.createElement('catalog-view');
+      view.rdfStore = store;
+      if (viewManager) view.viewManager = viewManager;
+      if (record) view.record = record;
+      view.viewIri = `${M}catalog`;
+      document.body.appendChild(view);
+      await view.updateComplete;
+      const edits: CatalogEditDetail[] = [];
+      view.addEventListener('catalog-edit', (e) => edits.push((e as CustomEvent<CatalogEditDetail>).detail));
+      return { view, edits };
+    }
+    const headers = (view: CatalogView) => [...view.shadowRoot!.querySelectorAll('th')].map((th) => th.textContent!.trim());
+    const cellOf = (view: CatalogView, name: string, column: string): HTMLTableCellElement => {
+      const row = [...view.shadowRoot!.querySelectorAll('tbody tr')].find((tr) => tr.querySelector('td')!.textContent!.includes(name))!;
+      return row.querySelectorAll('td')[headers(view).indexOf(column)] as HTMLTableCellElement;
+    };
+    const edit = async (view: CatalogView, name: string, column: string, text: string) => {
+      cellOf(view, name, column).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await view.updateComplete;
+      const input = view.shadowRoot!.querySelector<HTMLInputElement>('.cell-input')!;
+      input.value = text;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await view.updateComplete;
+    };
+    const notice = (view: CatalogView) => view.shadowRoot!.querySelector('.catalog-notice')?.textContent?.trim() ?? '';
+
+    it('shows each value as the Properties tab does: its language where not English, an amount with its currency', async () => {
+      const { view } = await mounted((await withCustom()).store);
+      expect(headers(view)).toContain('Cost center');
+      expect(headers(view)).not.toContain('additionalProperty');
+      const shown = (name: string, column: string) => cellOf(view, name, column).textContent!.replace(/\s+/g, ' ').trim();
+      expect(shown('Shop', 'Budget')).toBe('450.50 EUR');
+      expect(cellOf(view, 'Shop', 'Budget').querySelector('.language')!.getAttribute('title')).toBe('Currency');
+      expect(shown('Shop', 'Omschrijving')).toBe('Winkel nl');
+      expect(shown('Shop', 'Unnamed property')).toBe('loose');
+      expect(shown('Betaling', 'Cost center')).toBe('');
+    });
+
+    it('asks for a value to be replaced in its pair, a pair of none given one, and a pair added where there is none', async () => {
+      const { store, pairs } = await withCustom();
+      const { view, edits } = await mounted(store);
+      const custom = (elementIri: string, customName: string) => ({ elementIri, predicate: CUSTOM_PROPERTY, customName });
+
+      await edit(view, 'Shop', 'Cost center', '4712');
+      await edit(view, 'Shop', 'Budget', '500');
+      await edit(view, 'Betaling', 'Cost center', '4800');
+      // None: the column's values are text, none of them in a language; in Dutch, an Omschrijving in Dutch.
+      await edit(view, 'Payments', 'Cost center', '4900');
+      await edit(view, 'Betaling', 'Omschrijving', 'Kassa');
+      expect(edits).toEqual([
+        { ...custom(`${M}shop`, 'Cost center'), value: '4712', pair: pairs.shopCost, pairValue: { value: '4711' }, previous: '4711' },
+        { ...custom(`${M}shop`, 'Budget'), value: '500', pair: pairs.shopBudget, pairValue: { value: '450.50', currency: 'EUR' }, previous: '450.50' },
+        { ...custom(`${M}betaling`, 'Cost center'), value: '4800', pair: pairs.betalingCost },
+        { ...custom(`${M}payments`, 'Cost center'), value: '4900' },
+        { ...custom(`${M}betaling`, 'Omschrijving'), value: 'Kassa', language: 'nl' },
+      ]);
+    });
+
+    it('says why a cell of several values is not edited in place, and refuses none', async () => {
+      const { view, edits } = await mounted((await withCustom()).store);
+      const owner = cellOf(view, 'Payments', 'Owner');
+      expect(owner.title).toBe('Several values: change them in Properties.');
+      owner.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await view.updateComplete;
+      expect(view.shadowRoot!.querySelector('.cell-input')).toBeNull();
+      expect(notice(view)).toBe('Several values: change them in Properties.');
+      await edit(view, 'Shop', 'Cost center', '');
+      expect(notice(view)).toBe('Nothing was written: a value is removed in Properties.');
+      expect(edits).toEqual([]);
+    });
+
+    it('adds the elements of a type, and takes one out, each a change it asks to be recorded as one step (Req 12.6)', async () => {
+      const store = await loaded();
+      const IN_VIEW = NAMESPACES.arch + 'inView';
+      const { namedNode, quad } = DataFactory;
+      let recording = false;
+      const outside: string[] = [];
+      const membership = (iri: string) => quad(namedNode(iri), namedNode(IN_VIEW), namedNode(`${M}catalog`)) as unknown as Quad;
+      const viewManager = {
+        addMember: vi.fn((_view: string, iri: string) => (recording ? store.addQuads([membership(iri)]) : outside.push(iri))),
+        removeMember: vi.fn((_view: string, iri: string) => (recording ? store.removeQuads([membership(iri)]) : outside.push(iri))),
+      } as unknown as ViewManager;
+      const record = vi.fn((apply: () => void) => {
+        recording = true;
+        try {
+          apply();
+        } finally {
+          recording = false;
+        }
+      });
+      const { view } = await mounted(store, viewManager, record);
+      // Add › the actors: the customer, in one change.
+      const select = view.shadowRoot!.querySelector<HTMLSelectElement>('.view-add select')!;
+      select.value = 'urn:t#Actor';
+      select.dispatchEvent(new Event('change'));
+      await view.updateComplete;
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(store.getQuads(namedNode(`${M}customer`) as unknown as NamedNode, namedNode(IN_VIEW) as unknown as NamedNode)).toHaveLength(1);
+      // ✕ on the shop's row: another.
+      const shopRow = [...view.shadowRoot!.querySelectorAll('tbody tr')].find((tr) => tr.textContent!.includes('Shop'))!;
+      shopRow.querySelector<HTMLButtonElement>('td.row-actions button')!.click();
+      await view.updateComplete;
+      expect(record).toHaveBeenCalledTimes(2);
+      expect(store.getQuads(namedNode(`${M}shop`) as unknown as NamedNode, namedNode(IN_VIEW) as unknown as NamedNode)).toHaveLength(0);
+      expect(outside).toEqual([]);
+    });
   });
 });

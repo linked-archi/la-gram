@@ -276,7 +276,8 @@ place, and removed with its bin. It takes values proposed, *+ Add a value* and +
 *Suggested for ‹type›* and *Add a property…* offer the model's custom properties by name. Click its name for its
 *Name*, to [rename it](#rename-a-custom-property), *Convert to*, to [make it a property](#convert), the property's
 IRI, `schema:additionalProperty`, and its *Property value IRI*. A property in the model's namespace is typed with
-its prefix, `m:owner`.
+its prefix, `m:owner`. A [catalog](catalog-and-matrix.md#catalog) has a column for each custom property, headed by
+its name, its values edited in place.
 
 1. Select "Web shop", open *Properties*, and choose *+ Add property*.
 2. Type "Cost center (EUR)": the last entry reads *＋ Custom property: Cost center (EUR)*. Press ++enter++.
