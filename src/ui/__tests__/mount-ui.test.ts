@@ -8,6 +8,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { DataFactory } from 'n3';
 import type { NamedNode, Quad } from '@rdfjs/types';
 import type {
@@ -1050,6 +1052,36 @@ describe('mountUi', () => {
       expect(ui.shell.parentElement).toBeNull();
       expect(eventBus.listenerCount('validation-updated')).toBe(0);
       expect(eventBus.listenerCount('metamodel-loaded')).toBe(0);
+    });
+
+    it('lets the app go: the dock of the panels keeps no listener on the window, nor dockview its drop targets', async () => {
+      // A full collection on demand: V8's `gc`, exposed to a context made after the flag is set.
+      v8.setFlagsFromString('--expose-gc');
+      const gc = vm.runInNewContext('gc') as () => void;
+      const mountedAndDisposed = async (): Promise<WeakRef<App>> => {
+        const own = new App(buildComponents());
+        const ownRoot = document.createElement('div');
+        document.body.appendChild(ownRoot);
+        const mounted = mountUi(own, ownRoot);
+        // Drawn first, as la-gram is by the time it is taken off the page.
+        await new Promise((resolve) => setTimeout(resolve));
+        mounted.dispose();
+        ownRoot.remove();
+        return new WeakRef(own);
+      };
+      const first = await mountedAndDisposed();
+      // jsdom's selectors keep the last tree they searched, which another app's mount takes the place of.
+      await mountedAndDisposed();
+      // Collected once nothing holds it: a weak reference is cleared only after the task it was read in.
+      for (let attempt = 0; attempt < 40 && first.deref(); attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        // An update the app had under way searched its own tree last: jsdom's selectors search the document again, by
+        // a selector new each time, which nwsapi does not answer from what it keeps.
+        document.querySelector('*');
+        document.querySelectorAll(`[data-searched="${attempt}"]`);
+        gc();
+      }
+      expect(first.deref()).toBeUndefined();
     });
   });
 });

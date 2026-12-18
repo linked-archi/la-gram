@@ -166,6 +166,8 @@ export class Dock {
   /** While the dock is being made, or a change is under way, nothing is said. */
   private quiet = true;
   private readonly disposers: Array<() => void> = [];
+  /** Disposed: the record was written then, and is written no more (`save`); disposed again, nothing is done. */
+  private disposed = false;
 
   constructor(
     readonly host: DockHost,
@@ -306,11 +308,14 @@ export class Dock {
     this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY);
   }
 
-  /** The record, written now. Not while held (narrow) or while a group is maximized: a reload starts restored (WB-5). */
+  /**
+   * The record, written now. Not while held (narrow) or while a group is maximized: a reload starts restored (WB-5).
+   * Nor once disposed: it was written then, the dock's last, and nothing of dockview disposed is read after.
+   */
   save(): void {
     clearTimeout(this.saveTimer);
     this.saveTimer = undefined;
-    if (this.recordHeld || this.api.hasMaximizedGroup()) return;
+    if (this.disposed || this.recordHeld || this.api.hasMaximizedGroup()) return;
     const dock = this.api.toJSON();
     const record: DockRecord = {
       version: RECORD_VERSION,
@@ -997,8 +1002,15 @@ export class Dock {
     return this.panel(id)?.group.api.location.type === 'floating';
   }
 
+  /**
+   * The record written, then the dock let go: its listeners, the window's `pagehide` among them, and dockview's, whose
+   * drop targets it keeps for every page. Either would keep the dock, its host and what the panels show from being
+   * collected once la-gram is taken off the page.
+   */
   dispose(): void {
+    if (this.disposed) return;
     this.save();
+    this.disposed = true;
     for (const off of this.disposers.splice(0)) off();
     this.api.dispose();
   }

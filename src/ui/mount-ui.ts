@@ -6141,6 +6141,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     for (const type of ENDING_UNSTARTED) document.removeEventListener(type, forgetUnstarted, true);
     views.dispose();
     for (const p of panes) p.dispose();
+    // The workbench's dock: left, its listener on the window and dockview's drop targets would keep the shell, and the
+    // app with it, once la-gram is off the page.
+    shell.dispose();
     shell.remove();
   };
 
