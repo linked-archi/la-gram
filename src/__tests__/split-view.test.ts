@@ -307,26 +307,35 @@ describe('the views at once (Req 24)', () => {
     expect(ui.panes()).toHaveLength(1);
   });
 
-  it('opens a view beside from the model tree and from a view reference: in the pane beside, or a pane more (SV-5, WB-21)', async () => {
+  it('opens a view beside from the model tree and from a view reference: in a tab of the place beside, or a place more (SV-5, WB-21, Req 24.5)', async () => {
     treeAction('open-view-beside', detail);
     await vi.waitFor(() => expect(ui.panes()).toHaveLength(2));
     await settled();
-    let [first, second] = ui.panes();
+    const [first, second] = ui.panes();
     expect(first!.viewIri).toBe(main);
     expect(second!.viewIri).toBe(detail);
     expect(second!.inUse).toBe(true);
     expect(ui.views.sameGroup(first!.id, second!.id)).toBe(false);
 
-    // From a reference in Main: into the pane beside, which is put in use — no pane more.
-    await ui.runCommand({ command: 'open-view', value: main });
+    // From a reference in Main to Detail, which has its tab beside: that tab put in use — no tab more.
     press(first!.element);
     app.components.eventBus.emit('open-referenced-view', { nodeIri: 'urn:n', viewIri: detail, beside: true });
     await settled();
-    [first, second] = ui.panes();
     expect(ui.panes()).toHaveLength(2);
     expect(second!.inUse).toBe(true);
-    expect(second!.viewIri).toBe(detail);
-    expect(first!.viewIri).toBe(main);
+    // To Main, which has no tab there: a new tab after the open one there, the view it shows kept (VT-DD-17).
+    press(first!.element);
+    app.components.eventBus.emit('open-referenced-view', { nodeIri: 'urn:n', viewIri: main, beside: true });
+    await settled();
+    const third = ui.panes()[2]!;
+    expect(ui.panes().map((p) => p.viewIri)).toEqual([main, detail, main]);
+    expect(third.inUse).toBe(true);
+    expect(arrangement()).toEqual({ row: [first!.id, `${second!.id} ${third.id}`] });
+    closeOf(third).click();
+    expect(ui.panes().map((p) => [p.viewIri, p.inUse])).toEqual([
+      [main, false],
+      [detail, true],
+    ]);
   });
 
   it('opens a view in a new tab among the pane in use’s, the pane it covers clipped away (WB-21, WB-DD-14)', async () => {
@@ -356,12 +365,16 @@ describe('the views at once (Req 24)', () => {
     expect(fourth.viewIri).toBe(main);
     expect(ui.views.sameGroup(fourth.id, third.id)).toBe(true);
 
-    // *Open beside* now: the pane beside, in another group — not a tab of its own group, though used since.
+    // *Open beside* now: a tab in the place beside — not in the pane in use's own place, whose tabs were used since — the
+    // view shown there kept (Req 24.5, VT-DD-17).
     treeAction('open-view-beside', main);
     await settled();
-    expect(ui.panes()).toHaveLength(4);
-    expect(ui.panes()[1]!.inUse).toBe(true);
-    expect(ui.panes()[1]!.viewIri).toBe(main);
+    expect(ui.panes()).toHaveLength(5);
+    const fifth = ui.panes()[4]!;
+    expect(fifth.inUse).toBe(true);
+    expect(fifth.viewIri).toBe(main);
+    expect(ui.views.sameGroup(fifth.id, second!.id)).toBe(true);
+    expect(ui.panes()[1]!.viewIri).toBe(detail);
 
     // The first's tab pressed: open again, and in use.
     await pressTab(first!);
@@ -1989,6 +2002,147 @@ describe('a tab not open waits (Req 24.14, VT-DD-12)', () => {
       expect(document.querySelector('.la-busy')).toBeNull();
       expect(waiting!.canvas.currentView()).toBe(waiting!.viewIri);
       expect(waiting!.element.querySelectorAll('.djs-shape')).toHaveLength(500);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+});
+
+describe('where a view opens (Req 24.13, VT-DD-13)', () => {
+  beforeAll(() => vi.stubGlobal('localStorage', new MemoryStorage()));
+  afterAll(() => vi.unstubAllGlobals());
+
+  const tabsIn = (mounted: MountedUi) => [...mounted.views.shadowRoot!.querySelectorAll('.pane-tab')].map((t) => t.textContent!.trim());
+  const pressTabIn = async (mounted: MountedUi, pane: { id: string }) => {
+    mounted.views
+      .shadowRoot!.querySelector(`.pane-tab[data-pane="${pane.id}"]`)!
+      .closest('.dv-tab')!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+    await frame();
+  };
+  /** A row of the model tree double-clicked. */
+  const doubleClicked = (mounted: MountedUi, iri: string, kind = 'view') =>
+    mounted.modelExplorer.dispatchEvent(new CustomEvent('explorer-activate', { detail: { iri, kind } }));
+  const inUse = (mounted: MountedUi) => mounted.panes().find((p) => p.inUse)!;
+
+  it('opens a view named — a double-click or Open in the tree, Appears in views — in its tab, else in a new tab after the tab in use, no visit of the tab before (Rule 1)', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      const first = own.session.createView('Diagram', { label: 'First', open: false });
+      const second = own.session.createView('Catalog', { label: 'Second', open: false });
+      const mainPane = mounted.panes()[0]!;
+      // Double-clicked in the tree: a new tab, put in use; Main's tab keeps its view, and has nothing to go back to.
+      doubleClicked(mounted, first);
+      await vi.waitFor(() => expect(mounted.panes()).toHaveLength(2));
+      expect(mounted.panes().map((p) => [p.viewIri, p.inUse])).toEqual([
+        [main, false],
+        [first, true],
+      ]);
+      expect(own.session.activeViewIri).toBe(first);
+      expect(mounted.appToolbar.backLabel).toBe('');
+      await pressTabIn(mounted, mainPane);
+      expect(own.session.activeViewIri).toBe(main);
+      expect(mounted.appToolbar.backLabel).toBe('');
+      // *Open* in the tree's menu: a new tab after the tab in use, Main's, not after the last.
+      mounted.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'open-view', iri: second, kind: 'view' } }));
+      await vi.waitFor(() => expect(mounted.panes()).toHaveLength(3));
+      expect(tabsIn(mounted)).toEqual(['Default View', 'Second (catalog)', 'First']);
+      // Named again, from the tree, then from *Appears in views*: its tab put in use, no tab more.
+      doubleClicked(mounted, first);
+      await settled();
+      expect(mounted.panes()).toHaveLength(3);
+      expect(own.session.activeViewIri).toBe(first);
+      mounted.propertyPanel.dispatchEvent(new CustomEvent('panel-open-view', { detail: { viewIri: main }, bubbles: true, composed: true }));
+      await settled();
+      expect(mounted.panes()).toHaveLength(3);
+      expect(inUse(mounted).id).toBe(mainPane.id);
+      expect(mounted.appToolbar.backLabel).toBe('');
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('looks for a view’s tab in the place in use first, else the one used last elsewhere (VT-DD-14)', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const detail = own.session.createView('Diagram', { label: 'Detail', open: false });
+      const left = mounted.panes()[0]!;
+      // A place on the right, Detail in a tab there.
+      await mounted.split('side-by-side');
+      const right = mounted.panes()[1]!;
+      await mounted.openInNewTab(detail);
+      const rightDetail = mounted.panes()[2]!;
+      expect(mounted.views.sameGroup(right.id, rightDetail.id)).toBe(true);
+      // From the left place: Detail's tab elsewhere, put in use there.
+      press(left.element);
+      doubleClicked(mounted, detail);
+      await settled();
+      expect(mounted.panes()).toHaveLength(3);
+      expect(inUse(mounted).id).toBe(rightDetail.id);
+      // Detail in a tab of the left place too, the right one used since: from the left place, the left one.
+      press(left.element);
+      await mounted.openInNewTab(detail);
+      const leftDetail = mounted.panes()[3]!;
+      expect(mounted.views.sameGroup(left.id, leftDetail.id)).toBe(true);
+      press(rightDetail.element);
+      await pressTabIn(mounted, left);
+      expect(inUse(mounted).id).toBe(left.id);
+      doubleClicked(mounted, detail);
+      await settled();
+      expect(mounted.panes()).toHaveLength(4);
+      expect(inUse(mounted).id).toBe(leftDetail.id);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('follows a link in the tab in use — a view reference, Zoom in — and ← comes back (Rule 2)', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      const detail = own.session.createView('Diagram', { label: 'Detail', open: false });
+      const refined = own.session.createView('Diagram', { label: 'Refined', open: false });
+      own.components.eventBus.emit('open-referenced-view', { nodeIri: 'urn:reference', viewIri: detail });
+      await settled();
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([detail]);
+      expect(mounted.appToolbar.backLabel).toBe('Default View');
+      own.components.eventBus.emit('open-view', { viewIri: refined });
+      await settled();
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([refined]);
+      await mounted.runCommand({ command: 'view-back' });
+      expect(own.session.activeViewIri).toBe(detail);
+      await mounted.runCommand({ command: 'view-back' });
+      expect(own.session.activeViewIri).toBe(main);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('reveals a concept in a tab whose diagram has it, the one used last, else in a new tab on the first diagram by name that has it', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const zeta = own.session.createView('Diagram', { label: 'Zeta', open: false });
+      const alpha = own.session.createView('Diagram', { label: 'alpha', open: false });
+      const iri = own.components.elementManager.createElement(`${AM4}ApplicationComponent`, own.session.modelIri!, { label: 'Shown elsewhere' }).value;
+      for (const view of [zeta, alpha]) own.components.viewManager.addElementToView(view, iri, { x: 100, y: 100, width: 120, height: 55 });
+      own.components.eventBus.emit('model-changed', { origin: 'test' });
+      await settled();
+      const mainPane = mounted.panes()[0]!;
+      // Double-clicked in the tree, no tab having it: the first diagram by name, whatever its case, in a new tab.
+      doubleClicked(mounted, iri, 'element');
+      await vi.waitFor(() => expect(mounted.diagramCanvas.selectedIris()).toEqual([iri]));
+      expect(mounted.panes()).toHaveLength(2);
+      expect(inUse(mounted).viewIri).toBe(alpha);
+      // Zeta in a tab too, used last; from Main's tab, a finding of it clicked: Zeta's tab, no tab more.
+      await mounted.openInNewTab(zeta);
+      const zetaPane = mounted.panes()[2]!;
+      await pressTabIn(mounted, mainPane);
+      expect(inUse(mounted).id).toBe(mainPane.id);
+      mounted.validationPanel.dispatchEvent(new CustomEvent('validation-navigate', { detail: { focusNodeIri: iri } }));
+      await vi.waitFor(() => expect(inUse(mounted).id).toBe(zetaPane.id));
+      await vi.waitFor(() => expect(mounted.diagramCanvas.selectedIris()).toEqual([iri]));
+      expect(mounted.panes()).toHaveLength(3);
     } finally {
       dispose();
     }

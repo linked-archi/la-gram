@@ -113,13 +113,13 @@ With the example model:
 
     | Keys | Does |
     |---|---|
-    | ++alt+left++ / ++alt+right++ | open the view before / after, in the order you opened them |
+    | ++alt+left++ / ++alt+right++ | open the view before / after in the tab in use, in the order you followed links to them |
 
 === "macOS"
 
     | Keys | Does |
     |---|---|
-    | ++option+left++ / ++option+right++ | open the view before / after, in the order you opened them |
+    | ++option+left++ / ++option+right++ | open the view before / after in the tab in use, in the order you followed links to them |
 
 They work anywhere but in a text field, where they move the cursor by a word, and not while a dialog is
 open. The toolbar's ← and → buttons do the same, and their tooltips name the view they go to. They go back and
@@ -142,7 +142,8 @@ In the list ＋ opens, typing finds a view by its name; ++up++ and ++down++ move
 view or makes the new one, and ++esc++ or ++tab++ closes the list
 ([Open a view](../guide/models-and-views.md#open-a-view)).
 
-1. In the model tree, double-click *Who is who*: the catalog view opens.
+1. In the model tree, right-click *Who is who* and choose *Reference in the open view*, then double-click the
+   reference on the diagram: the catalog view opens in the diagram's place.
 2. Press ++alt+left++ (++option+left++): *How the shop serves its customers* is open again.
 3. Press ++alt+right++ (++option+right++): *Who is who*.
 

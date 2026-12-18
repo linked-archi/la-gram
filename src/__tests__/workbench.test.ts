@@ -2337,7 +2337,7 @@ describe('the workbench', () => {
     app.components.eventBus.emit('model-changed', { origin: 'test' });
   });
 
-  it('goes back and forward between the views opened — from the toolbar, the tree, the property panel — as they were left', async () => {
+  it('goes back and forward between the views followed in the tab — the open-view command, a view reference, Zoom in — as they were left (Req 11.11, 24.13)', async () => {
     const start = app.session.activeViewIri!;
     const model = app.session.modelIri!;
     const second = app.session.createView('Diagram', { label: 'Second', open: false });
@@ -2349,13 +2349,15 @@ describe('the workbench', () => {
     const at = () => app.session.activeViewIri;
     const labels = () => [ui.appToolbar.backLabel, ui.appToolbar.forwardLabel];
 
-    // The toolbar's view list, then the tree, then the property panel's "Appears in views".
+    // The open-view command, then a view reference followed, then Zoom in: links followed, in the tab in use (VT-DD-13
+    // Rule 2).
     await ui.runCommand({ command: 'open-view', value: second });
     ui.diagramCanvas.reveal(actor);
-    ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'open-view', iri: third, kind: 'view' } }));
+    app.components.eventBus.emit('open-referenced-view', { nodeIri: 'urn:reference', viewIri: third });
     await vi.waitFor(() => expect(at()).toBe(third));
-    ui.propertyPanel.dispatchEvent(new CustomEvent('panel-open-view', { detail: { viewIri: start }, bubbles: true, composed: true }));
+    app.components.eventBus.emit('open-view', { viewIri: start });
     expect(at()).toBe(start);
+    expect(ui.panes()).toHaveLength(1);
     expect(labels()).toEqual(['Third', '']);
 
     await ui.runCommand({ command: 'view-back' });

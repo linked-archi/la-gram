@@ -536,10 +536,12 @@ first. The count on the tab is the number of relationships.
 ## Appears in views {#appears-in-views}
 
 *Appears in views* lists the views the concept is drawn in (*In no view.* when there are none). Clicking
-one opens it with the concept selected, and ← in the toolbar goes back.
+one opens it with the concept selected: its tab is brought forward, or it opens in a new tab
+([Open a view](models-and-views.md#open-a-view)).
 
 1. Select "Customer", and open *Appears in views*.
-2. It lists "How the shop serves its customers" and "Who is who". Click "Who is who": the catalog opens.
+2. It lists "How the shop serves its customers" and "Who is who". Click "Who is who": the catalog opens in a
+   new tab.
 
 ## Change type {#change-type}
 

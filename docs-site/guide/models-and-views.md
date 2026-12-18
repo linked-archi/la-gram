@@ -113,11 +113,19 @@ those with a tab there. Type to find one, then click it, or reach it with ++up++
 with a tab there has its tab brought forward, and another opens in a new tab after the open one. ++esc++ closes the
 list. It ends with *New diagram…*, *New catalog…* and *New matrix…* ([New view](#new-view)).
 
-A view also opens from the model tree (a double-click, or *Open* in its menu), from *Appears in views* and *Referenced
-from* in the Properties tab, from a [view reference](canvas.md#view-references) on a diagram (a double-click, or *Open
-view*), and from an element or a relationship the view refines ([Zoom in](canvas.md#zoom-in)). These open it in the
-tab in use, in place of its view, which ← brings back. *Open in a new tab*, in the right-click menu of a view in the
-model tree and of a view reference, opens it in a tab after the tab in use.
+A view you name opens in its tab, or in a new one: double-clicked in the model tree, *Open* in its menu, or clicked
+under *Appears in views* or *Referenced from* in the Properties tab. A view with a tab has that tab brought forward:
+in the place you work in if it has one there, else the one you used last. A view without one opens in a new tab after
+the tab in use, which keeps its view. A link you follow opens in the tab in use, in place of its view, which ← brings
+back: a [view reference](canvas.md#view-references) on a diagram (a double-click, *Open view*, or *Open* in the
+Properties tab), or an element or a relationship the view refines ([Zoom in](canvas.md#zoom-in)). *Open in a new
+tab*, in the right-click menu of a view in the model tree and of a view reference, opens it in a new tab after the tab
+in use, even when it has one.
+
+A concept you show — double-clicked in the model tree, a finding in the Validation tab, a query's result, a link in
+the RDF panel or the Properties tab — is selected in the view in use when that view shows it. Else a tab whose
+diagram shows it is put in use, looked for as a view's tab is; else the first diagram that shows it, by name, opens
+in a new tab.
 
 A diagram of 500 shapes and lines or more takes a moment to draw: a spinner and its name — *Opening
 Landscape (2,941 shapes)…* — show until it is drawn, as it opens, and as its tab is first opened once a model's tabs
@@ -131,15 +139,16 @@ are [put back](#split-view).
 ## Back and forward {#back-and-forward}
 
 ← and → in the toolbar, or ++alt+left++ and ++alt+right++ (++option+left++ and ++option+right++ on a
-Mac), go back to the views you came from in the tab in use, however you got there: the model tree, *Appears
-in views*, a view reference, *Zoom in*, a revealed concept. Each view comes back as you left it, with its zoom, scroll
-and selection. Each tab has its own history, and ← → act on the tab in use.
+Mac), go back to the views you came from in the tab in use, by the links you followed there: a view reference,
+*Zoom in*. Each view comes back as you left it, with its zoom, scroll and selection. Each tab has its own history,
+and ← → act on the tab in use; a new tab has nothing to go back to.
 Pointing at ← says where it goes, *Back to How the shop serves its customers (Alt+←)*; with nowhere to
 go, it is greyed out (*Back (no earlier view)*).
 
-1. In the example, double-click "Who is who" in the model tree: the catalog takes the diagram's place in its tab.
-2. Click ←: the diagram comes back, as it was.
-3. Click →: the catalog again.
+1. In the example, right-click "Who is who" in the model tree, and choose *Reference in the open view*.
+2. Double-click the reference on the diagram: the catalog takes the diagram's place in its tab.
+3. Click ←: the diagram comes back, as it was.
+4. Click →: the catalog again.
 
 ## Several views at once {#split-view}
 
@@ -159,8 +168,8 @@ new place shows the same view; open another in it as any view is opened.
 
 - **The tab in use** is the one you last clicked: it is blue, and, with more than one place, the view it shows is
   outlined. *Viewpoint*, ← and →, undo and redo, the keys, the canvas toolbar, the palette, the Properties tab, the RDF
-  panel's *View* and search act on it, and a view opened from the model tree (a double-click, *Open*) or from a link in
-  a panel opens in it.
+  panel's *View* and search act on it. A link followed opens in it; a view named opens in its tab, the one in the
+  place of the tab in use first, or in a new tab after it ([Open a view](#open-a-view)).
 - **Closing the tab in use** puts in use the tab you used last in its place, or, with none left there, the one you
   used last.
 - **Drag a tab** to move it: onto an edge of another place to put it beside, above or under that place, or onto the
@@ -169,9 +178,9 @@ new place shows the same view; open another in it as any view is opened.
 - **The dividers**: drag one to share the room; with a divider focused, ++left++ / ++right++ (++up++ / ++down++
   between places one above the other) move it by 5 % of its row, and a double-click shares the row's room equally.
 - ***Open beside***, in the right-click menu of a view in the model tree and of a view reference on a diagram, opens
-  that view in another place — of the other places, the one you used last — and adds no tab there: the tab open in
-  that place is put in use, and shows the view in place of the one it showed, which ← brings back. With one place
-  only, it opens a place more, on the right of the one you work in.
+  that view in another place — of the other places, the one you used last: its tab there is put in use, or a new tab
+  after that place's open tab, which keeps its view. With one place only, it opens a place more, on the right of the
+  one you work in.
 - **Every tab stays up to date**: an edit in any of them, in a panel, by a collaborator or from Git shows at once in
   the tabs open, and in a tab not open as you open it, with *Sync selection*'s outlines and the findings' marks; it
   keeps its zoom, scroll, selection and undo steps. Deleting a view closes its tabs, open or not; the last tab stays: deleted by you, the model's first diagram opens in it, a new
@@ -214,7 +223,7 @@ references has no such list.
 1. In the example, right-click "Who is who" in the model tree, and choose *Reference in the open view*.
 2. Double-click the reference on the diagram: the catalog opens.
 3. Click "Who is who" in the model tree: its Properties tab lists "How the shop serves its customers"
-   under *Referenced from*. Click it: the diagram opens again.
+   under *Referenced from*. Click it: the diagram opens again, in a new tab; the catalog keeps its own.
 
 ## New view {#new-view}
 
