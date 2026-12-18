@@ -1049,17 +1049,27 @@ peers the same — dependency identity and asset ownership.
 
 #### Trying a change before it is published
 
-A change to meta's assets or to the kernel is tried in la-gram before either is published. It uses the three
-checkouts side by side (here `linked-archi-meta/`, `tools/platform/kernel/` and `tools/modeller/la-gram/`), and
-nothing is committed in la-gram:
+A change to meta's assets or to the kernel is tried in la-gram before either is published. It uses the checkouts
+side by side (here `meta/`, which holds `meta-index` and the module repositories its `module-layout.json` names,
+then `tools/platform/kernel/` and `tools/modeller/la-gram/`), and nothing is committed in la-gram:
 
-1. **meta.** Make the change and run its checks: `.scripts/validate.sh`, which needs Java 25.
-2. **The kernel** takes meta's working copy into `assets/`. Run `--check` first: only the files changed in meta
-   should differ. Skip the two `sync-assets` lines for a kernel change without assets.
+1. **meta.** Make the change in the module repository that holds the file. meta-index assembles the modules into
+   one tree, with every file at its published path, and its checks run there; they need Java 25. From
+   `meta/meta-index`, with its `.venv` set up as its README says (`prepare` takes a folder that does not exist
+   yet):
 
    ```sh
-   npm run sync-assets -- --meta ../../../linked-archi-meta --check
-   npm run sync-assets -- --meta ../../../linked-archi-meta
+   .venv/bin/python build.py lock build/try.lock.json
+   .venv/bin/python build.py prepare build/try.lock.json build/try
+   (cd build/try/tree && bash .scripts/validate.sh --ci)
+   ```
+
+2. **The kernel** takes that tree into `assets/`. Run `--check` first: only the files changed in meta should
+   differ. Skip the two `sync-assets` lines for a kernel change without assets.
+
+   ```sh
+   npm run sync-assets -- --meta ../../../meta/meta-index/build/try/tree --check
+   npm run sync-assets -- --meta ../../../meta/meta-index/build/try/tree
    npm run typecheck && npm test
    npm pack --ignore-scripts --pack-destination dist/npm
    ```
