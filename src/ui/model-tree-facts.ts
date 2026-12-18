@@ -12,11 +12,10 @@ import { DataFactory } from 'n3';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { IRI, T, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { IRI, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { CUSTOM_PROPERTY, customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
-import { isQualifiedPredicate } from '@linked.archi/kernel/model-manager/cascade.js';
 import { fieldName, type NameOf } from '@linked.archi/kernel/model-manager/field-names.js';
-import { HIDDEN_FIELDS } from './panels/property-panel.js';
+import { propertyStatements } from './concept-properties.js';
 import {
   MAX_VALUES_LISTED,
   customPropertyKey,
@@ -29,9 +28,6 @@ const DEFAULT_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
 
 const SKOS_PREF_LABEL = NAMESPACES.skos + 'prefLabel';
 const SKOS_DEFINITION = NAMESPACES.skos + 'definition';
-
-/** Not offered: a concept's type and model, which the tree shows otherwise, and what the Properties tab leaves out. */
-const LEFT_OUT: ReadonlySet<string> = new Set([NAMESPACES.rdf + 'type', IRI.inModel, ...HIDDEN_FIELDS]);
 
 /** The fragment after `#`, or the last path segment. */
 function lastPart(iri: string): string {
@@ -64,10 +60,11 @@ export function conceptsInViews(store: RdfStore): Set<string> {
 
 /**
  * The properties of the concepts named, as the Properties tab lists them (Req 10.20), and the properties they have:
- * each value of a property the concept is the subject of, but for its type, its model, its provenance and what the
- * tab leaves out (`HIDDEN_FIELDS`), the way to each relationship it is the source of and the relationships stated
- * from it, which its Analysis tab lists; and its custom properties, each by its name. Name and Definition are offered
- * whoever has them, a concept without either being what a filter on them finds.
+ * each value of a property the concept is the subject of, but for what is none of its properties
+ * (`propertyStatements`: its type, its model, its provenance, what the tab leaves out, the way to each relationship it
+ * is the source of and the relationships stated from it, which its Analysis tab lists); and its custom properties,
+ * each by its name. Name and Definition are offered whoever has them, a concept without either being what a filter
+ * on them finds.
  */
 export function readConceptProperties(store: RdfStore, concepts: ReadonlySet<string>, nameOf?: NameOf): ConceptPropertyIndex {
   const quads = modelQuads(store);
@@ -79,19 +76,7 @@ export function readConceptProperties(store: RdfStore, concepts: ReadonlySet<str
     if (!values) own.set(key, [value]);
     else if (!values.some((v) => v.value === value.value)) values.push(value);
   };
-  // A relationship's source: what leads to it from there is no property of the source.
-  const sources = new Map<string, string>();
-  for (const q of quads) if (q.predicate.value === IRI.source) sources.set(q.subject.value, q.object.value);
-  const cached = (test: (predicate: string) => boolean) => {
-    const known = new Map<string, boolean>();
-    return (predicate: string): boolean => {
-      let answer = known.get(predicate);
-      if (answer === undefined) known.set(predicate, (answer = test(predicate)));
-      return answer;
-    };
-  };
-  const leadsToRelationship = cached((predicate) => isQualifiedPredicate(store, predicate));
-  const statesRelationship = cached((predicate) => store.getQuads(null, T.unqualifiedForm, nn(predicate)).length > 0);
+  const isProperty = propertyStatements(store, quads);
   const owners = new Set<string>();
   for (const q of quads) {
     const subject = q.subject.value;
@@ -101,10 +86,9 @@ export function readConceptProperties(store: RdfStore, concepts: ReadonlySet<str
       owners.add(subject);
       continue;
     }
-    if (LEFT_OUT.has(predicate) || predicate.startsWith(NAMESPACES.prov)) continue;
+    if (!isProperty(q)) continue;
     if (q.object.termType === 'NamedNode') {
       const object = q.object.value;
-      if (leadsToRelationship(predicate) || sources.get(object) === subject || statesRelationship(predicate)) continue;
       add(subject, predicate, { value: object, label: nameOf?.(object) ?? lastPart(object) });
     } else if (q.object.termType === 'Literal') {
       add(subject, predicate, { value: q.object.value, label: q.object.value });

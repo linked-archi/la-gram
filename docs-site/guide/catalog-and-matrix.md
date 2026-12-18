@@ -11,15 +11,25 @@ open from ＋ after the tabs or the model tree like any view ([Open a view](mode
 
 ## Catalog {#catalog}
 
-A catalog lists its elements in **one table per type**, with a column for each property they have: the
-name (`prefLabel`) and the definition first, then the rest. Structural links such as `arch:inModel` are
-left out.
+A catalog lists its elements in **one table per type**, with a column for each property they have, as the
+Properties tab lists them: the name (`prefLabel`) and the definition first, then the rest. Structural links
+such as `arch:inModel`, the provenance of edits, and what a relationship states from its source
+(`serves`, `qualifiedServing`), which a [matrix](#matrix) shows, are left out. A cell shows **every value**
+its element has; one in a language other than English is marked with it (*Winkel* `nl`).
 
 | To | Do |
 |---|---|
-| edit a value | double-click its cell, type, then ++enter++ to keep it or ++esc++ to drop it |
+| edit a value | double-click its cell, type, then ++enter++ or a click elsewhere to keep it, ++esc++ to drop it |
 | take an element out of the catalog | ✕ at the end of its row: the element stays in the model |
 | select an element | click its row: it is selected in the Properties tab and the model tree |
+
+A cell is edited in place when it holds **one value that is not a link**, or none in a column whose values
+are all written alike. Only that value is replaced, and it keeps its language and its datatype: an integer
+stays an integer. Text its datatype does not admit, such as *twelve* for an integer, is not written: the
+catalog says why, and ++enter++ leaves the cell open to correct it. Nothing is written when the text is
+unchanged, or emptied: a value is removed in the Properties tab. A cell with **several values**, a name in
+two languages among them, or with a **link** to another resource is changed in the Properties tab;
+double-clicked, the catalog says so.
 
 The example's catalog, "Who is who", presents the two business actors. In the file, that is all it takes:
 

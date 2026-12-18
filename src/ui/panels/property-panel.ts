@@ -39,6 +39,7 @@ import {
 import { APPEARANCE_FIELDS, type AppearanceSelection, type FigureChoices, type ImageChoices, type ImageScope, type LabelChoices } from '../appearance-selection.js';
 import type { PairValue } from '../custom-property-values.js';
 import { isOwnClass, typesAbove } from '../own-definitions.js';
+import { HIDDEN_FIELDS } from '../concept-properties.js';
 import { lookFieldStyles, renderLookFields, renderLookPreview } from './look-fields.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
@@ -478,25 +479,11 @@ const DEFAULT_FIELD_PLACEHOLDER: Record<string, string> = {
   [SKOS_DEFINITION]: 'Add a definition…',
 };
 
-/**
- * Not listed: the views a concept is in are in the toolbar and under
- * "Appears in views", so an `arch:inView` row per view repeats them.
- */
 // A colour's code box: what it shows, and what typed or pasted there sets (Req 3.37) — the look's fields' own.
 export { colourCode, colourFromText } from './look-fields.js';
 
-// A SKOS-XL name's link and a picture's: the names and pictures for each presentation are shown as such
-// (Names by presentation, Pictures by presentation). An element's own look and the style sets a model uses are its
-// look, shown in the Appearance tab (core-vis 0.11). The model tree's filter leaves them out too (Req 10.20).
-export const HIDDEN_FIELDS: ReadonlySet<string> = new Set([
-  NAMESPACES.arch + 'inView',
-  NAMESPACES.rdf + 'reifies',
-  'http://www.w3.org/2008/05/skos-xl#altLabel',
-  NAMESPACES.arch + 'prefVisNotation',
-  NAMESPACES.arch + 'altVisNotation',
-  NAMESPACES['arch-vis'] + 'conceptStyle',
-  NAMESPACES['arch-vis'] + 'usesStyleSet',
-]);
+// What the tab does not list, which the model tree's filter and a catalog leave out too (Req 10.20, 12.5).
+export { HIDDEN_FIELDS };
 
 /**
  * Links made elsewhere, neither removed nor chosen in the panel: the model a concept is in, a relationship's ends (on
