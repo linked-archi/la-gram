@@ -841,6 +841,16 @@ export class AppShell extends LitElement implements Workbench {
     this._dock?.save();
   }
 
+  /**
+   * The dock let go, for good, as la-gram is taken off the page (`mountUi`'s dispose): its listener on the window and
+   * dockview's drop targets would keep the shell, its panels and the app from being collected. Not on disconnecting,
+   * which a shell moved in the page does too, and which writes the record only. The dock is kept, disposed, so that
+   * nothing asked of the shell after makes another.
+   */
+  dispose(): void {
+    this._dock?.dispose();
+  }
+
   private _onModelChange = (_event: ModelEvent): void => {
     this.requestUpdate();
   };

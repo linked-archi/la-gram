@@ -607,6 +607,18 @@ describe('AppShell', () => {
       expect(width('palette')).toBe(250);
     });
 
+    it('disposed, writes the arrangement once, and nothing of its dock gone as it is taken off the page', async () => {
+      const first = await mount();
+      first.shell.hide('palette');
+      first.shell.dispose();
+      const written = first.storage.getItem(ARRANGEMENT_KEY);
+      first.shell.remove();
+      expect(first.storage.getItem(ARRANGEMENT_KEY)).toBe(written);
+      // The next page puts it back as it was left.
+      const { shell } = await mount(first.storage);
+      expect([shell.restoreFailed, shell.isShown('palette')]).toEqual([false, false]);
+    });
+
     it('is not kept while a group is maximized: the next page starts restored, with a change made just before (WB-5)', async () => {
       const first = await mount();
       first.shell.hide('palette');

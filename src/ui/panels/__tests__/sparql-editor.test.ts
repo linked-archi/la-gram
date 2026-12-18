@@ -854,4 +854,20 @@ describe('<sparql-editor> in the page (WB-DD-1)', () => {
       .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: true, bubbles: true, cancelable: true }));
     expect(store.query).toHaveBeenCalledWith('ASK { ?s ?p ?o }');
   });
+
+  it('taken out of the page before its first render, makes no editor until it is put back: nothing would destroy it', async () => {
+    const editor = document.createElement('sparql-editor') as SparqlEditor;
+    document.body.append(editor);
+    editor.remove();
+    await editor.updateComplete;
+    // Rendered out of the page: an editor made then would listen to the document for good (CodeMirror's
+    // `selectionchange`), as la-gram taken off the page at once leaves it.
+    const editors = () => [...editor.shadowRoot!.querySelectorAll('.editor-container .cm-editor')];
+    expect(editors()).toHaveLength(0);
+
+    document.body.append(editor);
+    await editor.updateComplete;
+    expect(editors()).toHaveLength(1);
+    expect(editor.getQuery()).toContain('SELECT ?s ?p ?o');
+  });
 });

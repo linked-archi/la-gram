@@ -968,7 +968,9 @@ export class SparqlEditor extends LitElement {
 
   override firstUpdated(): void {
     this._editorContainer = this.renderRoot.querySelector('.editor-container');
-    if (this._editorContainer) {
+    // Not if taken out of the page before its first render: no disconnectedCallback would destroy the editor then, and
+    // CodeMirror's listener on the document would keep it, and what it shows, for good. Put back, connectedCallback makes it.
+    if (this._editorContainer && this.isConnected) {
       this._initEditor(this._editorContainer);
     }
   }
