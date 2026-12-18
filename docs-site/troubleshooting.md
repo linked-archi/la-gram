@@ -162,12 +162,14 @@ $ journalctl -k | grep -i 'out of memory'
 ## Undo does not undo it {#undo}
 
 Undo (++ctrl+z++, ++cmd+z++ on a Mac) reverses what you did **in the tab in use**: placing, moving,
-connecting, renaming, deleting from the view, and property edits. It does not reverse:
+connecting, renaming, deleting from the view, and property edits; in a catalog, its cells edited and the
+elements added to it or taken out ([Catalog](guide/catalog-and-matrix.md#catalog-undo)). It does not reverse:
 
 - **a change from elsewhere**: a collaborator's edit, an import, a model opened over the old one;
 - **a deletion from the model tree** of a concept that is not on the canvas;
 - **what you did in another tab**: each tab has its own undo history, kept while you work in other tabs, and it
   starts again when another view opens in that tab;
+- **what you did with a matrix in use**: a matrix keeps no undo history;
 - **what you did in a tab since closed**: its undo history went with it; what you changed stays in the model.
 
 To get back to an earlier state, use a History checkpoint ([History](guide/history.md#restore)), or Git.
@@ -227,8 +229,6 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.
-- **Undoing an edit made in a catalog.** A catalog keeps no steps to undo; a value edited in one
-  ([Catalog](guide/catalog-and-matrix.md#catalog)) is changed back by editing it again.
 - **Asking about the relationships of several elements dragged onto another place** with what its view shows: one
   element asks ([Several views at once](guide/models-and-views.md#split-view)); for several, *Draw relationships…*
   in the right-click menu draws them ([Draw them later](guide/canvas.md#draw-relationships-later)).

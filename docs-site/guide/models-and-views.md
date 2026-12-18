@@ -331,11 +331,11 @@ menu, asks first: *Delete the view "Who is who"? The elements and relationships 
 model.* The [references to it](canvas.md#view-references) in other views go with it, and so do the
 relationships with it, as an element's relationships go with the element; the question counts them: *3
 references to it, in 2 other views, and 2 relationships with it are deleted with it.* A view reference's
-*Delete view from model…* deletes its view the same way. Deleted while another diagram is open, the view
-is one step to undo there, which brings it back with its references and its relationships. When another view has a
-tab, deleting the view in use first puts a tab of another view in use, as closing the tab in use does: the one you
-used last in the same place, or, with none there, the one you used last anywhere. When that tab shows a diagram, the
-deletion is a step to undo there.
+*Delete view from model…* deletes its view the same way. Deleted while another diagram or a catalog is open, the
+view is one step to undo there, which brings it back with its references and its relationships. When another view has
+a tab, deleting the view in use first puts a tab of another view in use, as closing the tab in use does: the one you
+used last in the same place, or, with none there, the one you used last anywhere. When that tab shows a diagram or a
+catalog, the deletion is a step to undo there.
 
 1. Right-click "Who is who" in the model tree, and choose *Delete view (keeps its elements)*.
 2. Choose *Delete view* to confirm. "Customer" and "Shop team" are still under *Elements*.

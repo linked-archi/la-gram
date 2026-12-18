@@ -3,7 +3,8 @@
 /**
  * A catalog's cells edited in place (Req 12.6), end to end: the real `createApp()` mounted by the real `mountUi()`, a
  * catalog opened in a tab, its cells double-clicked, typed in and left as a modeller does, and the model as the store
- * then holds it.
+ * then holds it; each change made in the catalog a step to undo in its tab, and a custom property a column of its
+ * name (Req 12.5).
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -15,6 +16,7 @@ import type { Dialogs } from '../ui/dialogs.js';
 import type { CatalogView } from '../ui/views/catalog-view.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { addCustomProperty, customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 
 installJsdomSvgSupport();
@@ -45,9 +47,10 @@ beforeAll(async () => {
 
 afterAll(() => ui.dispose());
 
-/** An element of the model, with these further statements, in a new catalog opened in the tab in use. */
+/** An element of the model, with these further statements, in a new catalog opened in the tab in use: the one tab. */
 const catalogOf = async (elements: Array<{ label: string; more: Array<[string, ReturnType<typeof literal> | NamedNode]> }>) => {
   const { elementManager, viewManager, store } = app.components;
+  ui.closeOtherPanes();
   const catalog = app.session.createView('Catalog', { label: 'Inventory', open: false });
   const iris = elements.map(({ label, more }) => {
     const iri = elementManager.createElement(`${AM4}ApplicationComponent`, app.session.modelIri!, { label }).value;
@@ -94,6 +97,22 @@ const press = (input: HTMLInputElement, key: string) => input.dispatchEvent(new 
 /** The input left: a click elsewhere, or — in Chrome — the input taken away while it has the focus. */
 const leave = (input: HTMLInputElement) => input.dispatchEvent(new FocusEvent('blur'));
 const pressPane = (element: Element) => element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+/** A cell double-clicked, typed in, and Enter pressed. */
+const edit = async (view: CatalogView, name: string, column: string, text: string) => {
+  const input = (await opened(view, cellOf(view, name, column)))!;
+  type(input, text);
+  press(input, 'Enter');
+  await view.updateComplete;
+};
+/** A tab's steps to undo: its canvas's command stack, which keeps a catalog's while the tab shows it (Req 12.6). */
+const stepsIn = (pane: { canvas: { getDiagram(): unknown } }) =>
+  (pane.canvas.getDiagram() as { get(name: string): { canUndo(): boolean; canRedo(): boolean } }).get('commandStack');
+const inUse = () => ui.panes().find((p) => p.inUse)!;
+/** After the task that changed the model: the other panes are brought up to date then (SV-DD-2). */
+const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+/** Ctrl+Z, pressed on what has the focus, or on the page. */
+const ctrlZ = (target: EventTarget = document) =>
+  target.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, composed: true, cancelable: true }));
 
 describe('a catalog’s cell edited in place (Req 12.6)', () => {
   it('left with nothing changed, or by Escape, leaves the model as it was', async () => {
@@ -162,40 +181,228 @@ describe('a catalog’s cell edited in place (Req 12.6)', () => {
     expect(valuesOf(iris[0]!, `${EX}status`)).toEqual(['https://example.org/ref#active']);
   });
 
-  it('is the model’s change, told to the other panes, and no diagram’s step to undo, though one is put in use before it is left', async () => {
-    const { elementManager, viewManager, store } = app.components;
-    // The model's diagram in the tab in use, a catalog beside it.
+  it('is a step of the catalog’s tab though the diagram beside is put in use before it is left, the diagram drawn anew', async () => {
+    const { elementManager, viewManager } = app.components;
+    ui.closeOtherPanes();
+    // The model's diagram in the tab in use, showing an element; a catalog of it beside.
     const diagram = viewManager.getViews().find((v) => v.type === 'Diagram')!.iri;
-    await ui.runCommand({ command: 'open-view', value: diagram });
-    const catalog = app.session.createView('Catalog', { label: 'Archive list', open: false });
     const iri = elementManager.createElement(`${AM4}ApplicationComponent`, app.session.modelIri!, { label: 'Archive' }).value;
-    store.addQuads([quad(namedNode(iri), namedNode(`${EX}tier`), literal('gold')) as unknown as Quad]);
+    viewManager.addElementToView(diagram, iri, { x: 100, y: 100, width: 120, height: 55 });
+    await ui.runCommand({ command: 'open-view', value: diagram });
+    ui.diagramCanvas.syncFromStore();
+    const catalog = app.session.createView('Catalog', { label: 'Archive list', open: false });
     viewManager.addMember!(catalog, iri);
     await ui.openBeside(catalog);
-    const iris = [iri];
     const catalogPane = ui.panes().find((p) => p.viewIri === catalog)!;
     const diagramPane = ui.panes().find((p) => p.viewIri === diagram)!;
     const view = catalogPane.element.querySelector('catalog-view')!;
     view.refresh();
     await view.updateComplete;
-    const changes = vi.fn();
-    app.components.eventBus.on('model-changed', changes);
-    try {
-      pressPane(view);
-      expect(ui.panes().find((p) => p.inUse)!.id).toBe(catalogPane.id);
-      const input = (await opened(view, cellOf(view, 'Archive', 'tier')))!;
-      type(input, 'platinum');
-      // A press on the diagram beside puts it in use before the input is left.
-      pressPane(diagramPane.element);
-      expect(ui.panes().find((p) => p.inUse)!.id).toBe(diagramPane.id);
-      leave(input);
-      await view.updateComplete;
-      expect(valuesOf(iris[0]!, `${EX}tier`)).toEqual(['platinum^^xsd:string']);
-      expect(changes).toHaveBeenCalledWith(expect.objectContaining({ detail: { origin: 'properties', iri: iris[0] } }));
-      const commands = (diagramPane.canvas.getDiagram() as unknown as { get(name: string): { canUndo(): boolean } }).get('commandStack');
-      expect(commands.canUndo()).toBe(false);
-    } finally {
-      app.components.eventBus.off('model-changed', changes);
-    }
+    const registry = (diagramPane.canvas.getDiagram() as unknown as { get(name: string): { get(id: string): { businessObject: { label?: string } } | undefined } }).get('elementRegistry');
+    const drawnName = () => registry.get(iri)?.businessObject.label;
+    expect(drawnName()).toBe('Archive');
+
+    pressPane(view);
+    expect(inUse().id).toBe(catalogPane.id);
+    const input = (await opened(view, cellOf(view, 'Archive', 'prefLabel')))!;
+    type(input, 'Archives');
+    // A press on the diagram beside puts it in use before the input is left.
+    pressPane(diagramPane.element);
+    expect(inUse().id).toBe(diagramPane.id);
+    leave(input);
+    await view.updateComplete;
+    expect(valuesOf(iri, SKOS_PREF_LABEL)).toEqual(['Archives@en']);
+    // The diagram in use, which did not make the change, draws it; the step is the catalog's, not the diagram's.
+    expect(drawnName()).toBe('Archives');
+    expect(stepsIn(diagramPane).canUndo()).toBe(false);
+    expect(stepsIn(catalogPane).canUndo()).toBe(true);
+
+    // Undone in the catalog's tab: the old name, on the diagram beside as well.
+    pressPane(view);
+    await ui.runCommand({ command: 'undo' });
+    await settled();
+    expect(valuesOf(iri, SKOS_PREF_LABEL)).toEqual(['Archive@en']);
+    expect(drawnName()).toBe('Archive');
+  });
+});
+
+describe('a catalog’s changes, steps to undo in its tab (Req 12.6)', () => {
+  it('takes a cell’s edit back on undo and makes it again on redo, the catalog showing each, as Ctrl+Z does', async () => {
+    const { view, iris } = await catalogOf([{ label: 'Ledger book', more: [[`${EX}tier`, literal('gold')]] }]);
+    const tier = () => valuesOf(iris[0]!, `${EX}tier`);
+    await edit(view, 'Ledger book', 'tier', 'silver');
+    expect(tier()).toEqual(['silver^^xsd:string']);
+    expect(stepsIn(inUse()).canUndo()).toBe(true);
+    await ui.runCommand({ command: 'undo' });
+    await view.updateComplete;
+    expect(tier()).toEqual(['gold^^xsd:string']);
+    expect(cellOf(view, 'Ledger book', 'tier').textContent!.trim()).toBe('gold');
+    await ui.runCommand({ command: 'redo' });
+    await view.updateComplete;
+    expect(tier()).toEqual(['silver^^xsd:string']);
+    expect(cellOf(view, 'Ledger book', 'tier').textContent!.trim()).toBe('silver');
+
+    // Ctrl+Z typed in a cell is the cell's own; on the page, the catalog's tab's.
+    const input = (await opened(view, cellOf(view, 'Ledger book', 'tier')))!;
+    ctrlZ(input);
+    expect(tier()).toEqual(['silver^^xsd:string']);
+    press(input, 'Escape');
+    leave(input);
+    await view.updateComplete;
+    ctrlZ();
+    expect(tier()).toEqual(['gold^^xsd:string']);
+  });
+
+  it('takes back, in turn, an element taken out of the catalog and the elements of a type added to it', async () => {
+    const { elementManager, viewManager, store } = app.components;
+    ui.closeOtherPanes();
+    const catalog = app.session.createView('Catalog', { label: 'Staff', open: false });
+    const clerk = elementManager.createElement(`${AM4}BusinessActor`, app.session.modelIri!, { label: 'Clerk' }).value;
+    const porter = elementManager.createElement(`${AM4}BusinessActor`, app.session.modelIri!, { label: 'Porter' }).value;
+    viewManager.addMember!(catalog, clerk);
+    await ui.runCommand({ command: 'open-view', value: catalog });
+    const view = ui.catalogView;
+    view.refresh();
+    await view.updateComplete;
+    const members = () =>
+      store
+        .getQuads(null, namedNode(NAMESPACES.arch + 'inView') as unknown as NamedNode, namedNode(catalog) as unknown as NamedNode)
+        .map((q) => q.subject.value)
+        .sort();
+    const rows = () => [...view.shadowRoot!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td')!.textContent!.trim());
+
+    // Add › the business actors: the porter, one step.
+    const select = view.shadowRoot!.querySelector<HTMLSelectElement>('.view-add select')!;
+    select.value = `${AM4}BusinessActor`;
+    select.dispatchEvent(new Event('change'));
+    await view.updateComplete;
+    expect(members()).toEqual([clerk, porter].sort());
+    // ✕ on the clerk's row: another.
+    const clerkRow = [...view.shadowRoot!.querySelectorAll('tbody tr')].find((tr) => tr.textContent!.includes('Clerk'))!;
+    clerkRow.querySelector<HTMLButtonElement>('td.row-actions button')!.click();
+    await view.updateComplete;
+    expect(members()).toEqual([porter]);
+
+    await ui.runCommand({ command: 'undo' });
+    await view.updateComplete;
+    expect(members()).toEqual([clerk, porter].sort());
+    expect(rows()).toEqual(['Clerk', 'Porter']);
+    await ui.runCommand({ command: 'undo' });
+    await view.updateComplete;
+    expect(members()).toEqual([clerk]);
+    expect(rows()).toEqual(['Clerk']);
+  });
+
+  it('heads a custom property’s column by its name, edits its value in its pair, gives a pair with none one, adds a pair to an empty cell, and undoes each (Req 12.5)', async () => {
+    const { view, iris } = await catalogOf([
+      { label: 'Billing', more: [] },
+      { label: 'Treasury', more: [] },
+    ]);
+    const [billing, treasury] = iris as [string, string];
+    const { store } = app.components;
+    const costCenter = addCustomProperty(store, billing, 'Cost center', '4711');
+    addCustomProperty(store, billing, 'Budget', '450.50', undefined, undefined, 'EUR');
+    addCustomProperty(store, billing, 'Omschrijving', 'Facturatie', undefined, 'nl');
+    const note = addCustomProperty(store, treasury, 'Note', undefined);
+    view.refresh();
+    await view.updateComplete;
+    const headers = [...view.shadowRoot!.querySelectorAll('th')].map((th) => th.textContent!.trim());
+    expect(headers).toEqual(expect.arrayContaining(['Budget', 'Cost center', 'Omschrijving']));
+    expect(headers).not.toContain('additionalProperty');
+    /** An element's custom properties of a name: each pair, and what it says. */
+    const said = (iri: string, name: string) =>
+      customPropertiesOf(store, iri)
+        .filter((p) => p.name === name)
+        .map((p) => ({ iri: p.iri, values: p.values }));
+
+    // Replaced in its pair, which keeps its IRI; an amount keeps its currency.
+    await edit(view, 'Billing', 'Cost center', '4712');
+    expect(said(billing, 'Cost center')).toEqual([{ iri: costCenter, values: [{ value: '4712' }] }]);
+    await edit(view, 'Billing', 'Budget', '500');
+    expect(said(billing, 'Budget').map((p) => p.values)).toEqual([[{ value: '500', currency: 'EUR' }]]);
+    // An empty cell: a pair of its name added, written as its column's values are.
+    await edit(view, 'Treasury', 'Cost center', '4800');
+    expect(said(treasury, 'Cost center').map((p) => p.values)).toEqual([[{ value: '4800' }]]);
+    await edit(view, 'Treasury', 'Omschrijving', 'Schatkist');
+    expect(said(treasury, 'Omschrijving').map((p) => p.values)).toEqual([[{ value: 'Schatkist', language: 'nl' }]]);
+    expect(cellOf(view, 'Treasury', 'Omschrijving').textContent!.replace(/\s+/g, ' ').trim()).toBe('Schatkist nl');
+    // A pair with no value: given one, as text, as the Properties tab gives it.
+    await edit(view, 'Treasury', 'Note', 'Vault');
+    expect(said(treasury, 'Note')).toEqual([{ iri: note, values: [{ value: 'Vault' }] }]);
+
+    for (let step = 0; step < 5; step++) await ui.runCommand({ command: 'undo' });
+    expect(said(treasury, 'Note')).toEqual([{ iri: note, values: [] }]);
+    expect(said(treasury, 'Omschrijving')).toEqual([]);
+    expect(said(treasury, 'Cost center')).toEqual([]);
+    expect(said(billing, 'Budget').map((p) => p.values)).toEqual([[{ value: '450.50', currency: 'EUR' }]]);
+    expect(said(billing, 'Cost center')).toEqual([{ iri: costCenter, values: [{ value: '4711' }] }]);
+  });
+
+  it('keeps its steps while another tab is in use, and begins them again when another view opens in its tab', async () => {
+    const { view, iris, catalog } = await catalogOf([{ label: 'Vault', more: [[`${EX}tier`, literal('gold')]] }]);
+    const tier = () => valuesOf(iris[0]!, `${EX}tier`);
+    await edit(view, 'Vault', 'tier', 'silver');
+    const catalogPane = inUse();
+    // A diagram in a tab of its own, put in use: undo there is the diagram's, and leaves the catalog's edit.
+    const diagram = app.components.viewManager.getViews().find((v) => v.type === 'Diagram')!.iri;
+    await ui.openInNewTab(diagram);
+    expect(inUse().viewIri).toBe(diagram);
+    await ui.runCommand({ command: 'undo' });
+    expect(tier()).toEqual(['silver^^xsd:string']);
+    // The catalog's tab put in use again: its step is undone.
+    ui.usePane(ui.panes().findIndex((p) => p.id === catalogPane.id));
+    expect(inUse().id).toBe(catalogPane.id);
+    await ui.runCommand({ command: 'undo' });
+    expect(tier()).toEqual(['gold^^xsd:string']);
+    await ui.runCommand({ command: 'redo' });
+    expect(stepsIn(inUse()).canUndo()).toBe(true);
+
+    // Another view opened in its tab: its steps begin again, and again when the catalog opens there once more.
+    const other = app.session.createView('Catalog', { label: 'Other list', open: false });
+    await ui.runCommand({ command: 'open-view', value: other });
+    expect(stepsIn(inUse()).canUndo()).toBe(false);
+    await ui.runCommand({ command: 'open-view', value: catalog });
+    expect(stepsIn(inUse()).canUndo()).toBe(false);
+    await ui.runCommand({ command: 'undo' });
+    expect(tier()).toEqual(['silver^^xsd:string']);
+
+    // An edit in the Properties tab, made with the catalog in use, is a step of its tab too.
+    ui.propertyPanel.dispatchEvent(
+      new CustomEvent('property-edit', { detail: { elementIri: iris[0], predicate: `${EX}tier`, value: 'bronze', datatype: NAMESPACES.xsd + 'string', previous: 'silver' } }),
+    );
+    expect(tier()).toEqual(['bronze^^xsd:string']);
+    await ui.runCommand({ command: 'undo' });
+    expect(tier()).toEqual(['silver^^xsd:string']);
+
+    // A matrix opened in its tab keeps none.
+    const matrix = app.session.createView('Matrix', { label: 'Grid', open: false });
+    await ui.runCommand({ command: 'open-view', value: matrix });
+    expect(ui.activeCanvasView()).toBe('matrix');
+    expect(ui.diagramCanvas.recordChange(() => undefined)).toBe(false);
+  });
+
+  it('records a view deleted from the model tree with it in use, as a diagram does: undo brings the view back', async () => {
+    const { catalog } = await catalogOf([{ label: 'Kiosk', more: [] }]);
+    const { viewManager } = app.components;
+    const doomed = app.session.createView('Diagram', { label: 'Doomed', open: false });
+    ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'delete-view', iri: doomed, kind: 'view' } }));
+    await vi.waitFor(() => expect(viewManager.getView(doomed)).toBeUndefined());
+    expect(inUse().viewIri).toBe(catalog);
+    await ui.runCommand({ command: 'undo' });
+    expect(viewManager.getView(doomed)).toBeDefined();
+  });
+
+  it('records no step for a change of the whole model made with it in use, and lets its steps before it go', async () => {
+    const { view, iris } = await catalogOf([{ label: 'Depot', more: [[`${EX}tier`, literal('gold')]] }]);
+    const tier = () => valuesOf(iris[0]!, `${EX}tier`);
+    await edit(view, 'Depot', 'tier', 'silver');
+    const note = quad(namedNode(iris[0]!), namedNode(`${EX}note`), literal('merged')) as unknown as Quad;
+    // As a merge's: recorded nowhere.
+    expect(ui.recordWholeChange({ removed: [], added: [] }, () => app.components.store.addQuads([note]))).toBe(false);
+    expect(stepsIn(inUse()).canUndo()).toBe(false);
+    await ui.runCommand({ command: 'undo' });
+    // Not taken back across the change: the edit before it stays, as the change does.
+    expect(tier()).toEqual(['silver^^xsd:string']);
+    expect(valuesOf(iris[0]!, `${EX}note`)).toEqual(['merged^^xsd:string']);
   });
 });

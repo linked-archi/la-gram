@@ -10,12 +10,23 @@
  * from the catalog (its membership, not the element). Given only a
  * `typeFilter`, it lists every element of that type in the store, as before.
  *
+ * A custom property — a name and a value no vocabulary declares, a pair the
+ * element has through `schema:additionalProperty` — has a column of its own,
+ * headed by its name as the Properties tab names it, in place of a column of
+ * its pairs' IRIs (Req 12.5).
+ *
  * A cell shows every value its element has (Req 12.6). Double-clicked, a cell
  * holding one literal — or none, in a column whose values are all written alike
  * — is edited in place: where the text changed, `catalog-edit` asks `mount-ui`
  * to replace that value, in its language and of its datatype, the property's
- * other values left. Text its datatype does not admit is refused, with a
- * message. A cell holding several values or a link is changed in Properties.
+ * other values left; a custom property's value is replaced in its pair, as the
+ * Properties tab replaces it, and an empty cell's is a pair of its name added.
+ * Text its datatype does not admit is refused, with a message. A cell holding
+ * several values or a link is changed in Properties.
+ *
+ * Each change it asks for, and each element added to the catalog or taken out
+ * of it, is a step to undo on the catalog's tab (Req 12.6): `mount-ui` records
+ * the edits, and `record` the changes to its membership.
  */
 
 import { LitElement, html, css, nothing } from 'lit';
@@ -26,8 +37,16 @@ import type { ViewManager } from '@linked.archi/kernel/model-manager/interfaces.
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { selectLocalizedLiteral } from '@linked.archi/kernel/rdf-engine/localized-text.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { fitsDatatype } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import {
+  CUSTOM_PROPERTY,
+  customPropertiesOf,
+  fitsDatatype,
+  type CustomProperty,
+  type CustomPropertyValue,
+} from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { isNoProperty, propertyStatements } from '../concept-properties.js';
+import type { PairValue } from '../custom-property-values.js';
+import { customPropertyKey } from '../panels/tree-filter.js';
 import { addableTypes, elementsOfType, renderAddPicker, viewMembers, type AddableType, type ClassesAbove, type ViewMember } from './view-members.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
@@ -37,21 +56,37 @@ const SKOS_PREF_LABEL = NAMESPACES.skos + 'prefLabel';
 const SKOS_DEFINITION = NAMESPACES.skos + 'definition';
 const XSD_STRING = NAMESPACES.xsd + 'string';
 
+/** A custom property's value in a catalog's cell (Req 12.5): its pair, and what it says — nothing, for a pair with no value. */
+export interface CatalogCustomValue {
+  /** The pair's IRI. */
+  pair: string;
+  /** The value, as `customPropertiesOf` reads it: text, in its language, or an amount in its currency. */
+  said?: CustomPropertyValue;
+}
+
 /** A single row in the catalog table. */
 export interface CatalogRow {
   /** IRI of the element. */
   iri: string;
   /** Each column's values, by its predicate: every one the element has, by text (Req 12.6). */
   properties: Map<string, Term[]>;
+  /**
+   * Each custom property's values, by its column's predicate (`customPropertyKey`): every value of every pair of its
+   * name the element has (Req 12.5). Read where the rows are given the element's custom properties, else empty.
+   */
+  custom: Map<string, CatalogCustomValue[]>;
 }
 
 /**
  * A cell edited in place (Req 12.6), for `mount-ui` to write as the Properties tab's edits are written: the value
  * `previous` replaced by the text typed, in `language`, else of `datatype` — the value's own, or as its column's
- * values are written — and the property's other values left.
+ * values are written — and the property's other values left. A custom property's (`customName`): the value
+ * `pairValue` of its `pair` replaced, as the Properties tab replaces it; with no pair, one of its name added, its
+ * value in `language` or an amount in `currency`, as its column's values are written.
  */
 export interface CatalogEditDetail {
   elementIri: string;
+  /** The property; a custom property's `schema:additionalProperty`. */
   predicate: string;
   /** The text typed. */
   value: string;
@@ -63,6 +98,14 @@ export interface CatalogEditDetail {
   language?: string;
   /** Else its datatype: `xsd:string` for text in no language. */
   datatype?: string;
+  /** A custom property's cell: its name, as written. */
+  customName?: string;
+  /** Its pair, the element's one of that name; absent where the element has none. */
+  pair?: string;
+  /** Which of the pair's values is replaced; absent where the pair has none, which is given one. */
+  pairValue?: PairValue;
+  /** A pair added: the currency of the amount its value is, as its column's are (the kernel's KD-43). */
+  currency?: string;
 }
 
 /** Detail emitted when a row is clicked/selected. */
@@ -72,18 +115,35 @@ export interface CatalogSelectDetail {
 
 /** Column definition for the catalog table. */
 export interface CatalogColumn {
-  /** Full predicate IRI. */
+  /** Full predicate IRI; a custom property's column, its key (`customPropertyKey`). */
   predicate: string;
   /** Human-readable header label. */
   label: string;
+  /** A custom property's column (Req 12.5): its name, as written — `''` for pairs with none. */
+  customName?: string;
 }
+
+/** The custom properties of an element (`customPropertiesOf`): given, each has a column of its name (Req 12.5). */
+export type CustomPropertiesOf = (owner: string) => readonly CustomProperty[];
 
 /** How a literal is written: in its language, else of its datatype — `xsd:string` for text in no language. */
 export type Written = { language: string } | { datatype: string };
 
+/** How a custom property's value is written, as a pair's value added among others is (Req 12.6): in a language, as an amount in a currency, or neither. */
+export type CustomWritten = { language?: string; currency?: string };
+
 /** How a cell is edited in place (Req 12.6): the text it starts with, the value it replaces, how it is written; or why not. */
 export type CellEditing =
   | { editable: true; text: string; previous?: Term; as: Written }
+  | { editable: false; reason: string };
+
+/**
+ * How a custom property's cell is edited in place (Req 12.6): its one value replaced in its pair — `of`, a pair with no
+ * value given one —; or, with none, a pair of its name added, its value written `as` its column's are; or why not.
+ */
+export type CustomCellEditing =
+  | { editable: true; text: string; of: CatalogCustomValue }
+  | { editable: true; text: ''; as: CustomWritten }
   | { editable: false; reason: string };
 
 // ── Pure functions (exported for unit testing) ──────────────────────────
@@ -116,18 +176,49 @@ function elementsOf(quads: Quad[], typeFilter: string, members?: ReadonlySet<str
  * them — no structural link, no provenance (`isNoProperty`), and, `isProperty` given (`propertyStatements`), nothing
  * that leads to or states a relationship either — and no triple term.
  */
-function isShown(q: Quad, isProperty?: (q: Quad) => boolean): boolean {
-  return q.object.termType !== 'Quad' && !isNoProperty(q.predicate.value) && (isProperty?.(q) ?? true);
+function isShown(q: Quad, isProperty?: (q: Quad) => boolean, customOf?: CustomPropertiesOf): boolean {
+  return q.object.termType !== 'Quad' && !isNoProperty(q.predicate.value) && (isProperty?.(q) ?? true) && !(customOf && isPairLink(q));
+}
+
+/**
+ * Whether `q` links an element to a pair of its custom properties — every resource it has through
+ * `schema:additionalProperty`, as `customPropertiesOf` reads them — shown by the pair's name and values, not its IRI, as
+ * the Properties tab shows it (Req 12.5).
+ */
+function isPairLink(q: Quad): boolean {
+  return q.predicate.value === CUSTOM_PROPERTY && q.object.termType === 'NamedNode';
+}
+
+/**
+ * Each element's custom properties (Req 12.5), as `customPropertiesOf` reads them from `store`: read once for its
+ * columns and its row, and only for an element that links a pair among the model's statements `quads` — few do.
+ */
+function customPropertiesReader(store: RdfStore, quads: readonly Quad[]): CustomPropertiesOf {
+  const owners = new Set<string>();
+  for (const q of quads) if (isPairLink(q)) owners.add(q.subject.value);
+  const read = new Map<string, readonly CustomProperty[]>();
+  return (owner) => {
+    if (!owners.has(owner)) return [];
+    let pairs = read.get(owner);
+    if (!pairs) read.set(owner, (pairs = customPropertiesOf(store, owner)));
+    return pairs;
+  };
+}
+
+/** What a custom property's column is headed by: its name, as the Properties tab names it. */
+function customLabel(name: string): string {
+  return name || 'Unnamed property';
 }
 
 /**
  * Discovers the columns of a catalog's table: the properties its elements of `typeFilter` have (of `members`, when
- * given), each one shown (`isShown`). skos:prefLabel and skos:definition are placed first if present, the rest
- * sorted by label.
+ * given), each one shown (`isShown`), and — given `customOf` — a column for each name of a custom property they have,
+ * headed by it (Req 12.5). skos:prefLabel and skos:definition are placed first if present, the rest sorted by label.
  *
  * @param quads - The model's statements (`modelQuads`)
  * @param typeFilter - The rdf:type IRI to filter elements by
  * @param isProperty - Which statements are properties (`propertyStatements`), beyond what their predicate says
+ * @param customOf - An element's custom properties (`customPropertiesOf`)
  * @returns Ordered array of column definitions
  */
 export function discoverColumns(
@@ -135,13 +226,14 @@ export function discoverColumns(
   typeFilter: string,
   members?: ReadonlySet<string>,
   isProperty?: (q: Quad) => boolean,
+  customOf?: CustomPropertiesOf,
 ): CatalogColumn[] {
   const elementIris = elementsOf(quads, typeFilter, members);
 
   // Collect the properties those elements have
   const predicateSet = new Set<string>();
   for (const q of quads) {
-    if (elementIris.has(q.subject.value) && isShown(q, isProperty)) {
+    if (elementIris.has(q.subject.value) && isShown(q, isProperty, customOf)) {
       predicateSet.add(q.predicate.value);
     }
   }
@@ -157,11 +249,17 @@ export function discoverColumns(
     }
   }
 
-  // Remaining predicates sorted alphabetically by label
-  const remaining = [...predicateSet].sort((a, b) => iriLabel(a).localeCompare(iriLabel(b)));
-  for (const pred of remaining) {
-    columns.push({ predicate: pred, label: iriLabel(pred) });
-  }
+  // The custom properties, a column for each name, by its key.
+  const custom = new Map<string, string>();
+  if (customOf) for (const iri of elementIris) for (const pair of customOf(iri)) custom.set(customPropertyKey(pair.name), pair.name);
+
+  // Remaining predicates sorted alphabetically by label, the custom properties' among them
+  const remaining: CatalogColumn[] = [
+    ...[...predicateSet].map((predicate) => ({ predicate, label: iriLabel(predicate) })),
+    ...[...custom].map(([predicate, customName]) => ({ predicate, label: customLabel(customName), customName })),
+  ];
+  remaining.sort((a, b) => a.label.localeCompare(b.label) || a.predicate.localeCompare(b.predicate));
+  columns.push(...remaining);
 
   return columns;
 }
@@ -174,6 +272,7 @@ export function discoverColumns(
  * @param typeFilter - The rdf:type IRI to filter elements by
  * @param columns - Column definitions (predicates to include)
  * @param isProperty - Which statements are properties (`propertyStatements`), as `discoverColumns` was given
+ * @param customOf - An element's custom properties (`customPropertiesOf`), as `discoverColumns` was given
  * @returns Array of CatalogRow objects, by name, then IRI
  */
 export function buildCatalogRows(
@@ -182,6 +281,7 @@ export function buildCatalogRows(
   columns: CatalogColumn[],
   members?: ReadonlySet<string>,
   isProperty?: (q: Quad) => boolean,
+  customOf?: CustomPropertiesOf,
 ): CatalogRow[] {
   // Build a map of element IRI → its values, by property
   const rowMap = new Map<string, Map<string, Term[]>>();
@@ -192,22 +292,39 @@ export function buildCatalogRows(
   const columnPredicates = new Set(columns.map((c) => c.predicate));
   for (const q of quads) {
     const properties = rowMap.get(q.subject.value);
-    if (!properties || !columnPredicates.has(q.predicate.value) || !isShown(q, isProperty)) continue;
+    if (!properties || !columnPredicates.has(q.predicate.value) || !isShown(q, isProperty, customOf)) continue;
     const values = properties.get(q.predicate.value);
     if (values) values.push(q.object as Term);
     else properties.set(q.predicate.value, [q.object as Term]);
   }
 
   // Convert to CatalogRow array, each cell's values by text, the rows by name then IRI
+  const customColumns = new Set(columns.flatMap((c) => (c.customName !== undefined ? [c.predicate] : [])));
   const rows: CatalogRow[] = [];
   for (const [iri, properties] of rowMap) {
     for (const values of properties.values()) values.sort((a, b) => a.value.localeCompare(b.value) || languageOf(a).localeCompare(languageOf(b)));
-    rows.push({ iri, properties });
+    rows.push({ iri, properties, custom: customValues(customOf && customColumns.size > 0 ? customOf(iri) : [], customColumns) });
   }
 
   rows.sort((a, b) => rowName(a).localeCompare(rowName(b)) || a.iri.localeCompare(b.iri));
 
   return rows;
+}
+
+/**
+ * An element's custom properties' values, by their columns' predicates (`customPropertyKey`), of those `columns` has:
+ * each value of each pair of a name, in the order `customPropertiesOf` reads them; a pair with no value, one that says
+ * nothing (Req 12.5).
+ */
+function customValues(pairs: readonly CustomProperty[], columns: ReadonlySet<string>): Map<string, CatalogCustomValue[]> {
+  const values = new Map<string, CatalogCustomValue[]>();
+  for (const pair of pairs) {
+    const key = customPropertyKey(pair.name);
+    if (!columns.has(key)) continue;
+    const said: CatalogCustomValue[] = pair.values.length > 0 ? pair.values.map((value) => ({ pair: pair.iri, said: value })) : [{ pair: pair.iri }];
+    values.set(key, [...(values.get(key) ?? []), ...said]);
+  }
+  return values;
 }
 
 /** A row's name, by which the rows are in order: its English one, else one in no language, else any; else its IRI. */
@@ -252,10 +369,43 @@ export function cellEditing(values: readonly Term[], addedAs?: Written): CellEdi
   return addedAs ? { editable: true, text: '', as: addedAs } : { editable: false, reason: 'Add a value in Properties.' };
 }
 
-/** Why `text` is not written as a value written `as` (Req 12.6), or `''`: none is typed, or its datatype does not admit it. */
-export function refusal(text: string, as: Written): string {
+/**
+ * How every one of a custom property's values is written, where all are alike — in one language, or amounts in one
+ * currency — as a value added among them is (Req 12.6); with none, as text in no language, as the Properties tab adds
+ * one. None where they differ, or where one is of a datatype, which a pair added does not write.
+ */
+export function customWrittenAlike(values: readonly CatalogCustomValue[]): CustomWritten | undefined {
+  let alike: CustomWritten | undefined;
+  for (const { said } of values) {
+    if (!said) continue;
+    if (said.datatype) return undefined;
+    const as: CustomWritten = { ...(said.language ? { language: said.language } : {}), ...(said.currency ? { currency: said.currency } : {}) };
+    if (alike && (alike.language !== as.language || alike.currency !== as.currency)) return undefined;
+    alike ??= as;
+  }
+  return alike ?? {};
+}
+
+/**
+ * How a custom property's cell is edited in place (Req 12.6): its one value, replaced in its pair as the Properties
+ * tab replaces it — a pair with no value given one —; or, with none, a pair of its name added, written as its column's
+ * values all are (`addedAs`, from `customWrittenAlike`). Several values — of one pair, or of two of the name — and a
+ * cell with none in a column whose values differ are changed in Properties.
+ */
+export function customCellEditing(values: readonly CatalogCustomValue[], addedAs?: CustomWritten): CustomCellEditing {
+  if (values.length > 1) return { editable: false, reason: 'Several values: change them in Properties.' };
+  const [value] = values;
+  if (value) return { editable: true, text: value.said?.value ?? '', of: value };
+  return addedAs ? { editable: true, text: '', as: addedAs } : { editable: false, reason: 'Add a value in Properties.' };
+}
+
+/**
+ * Why `text` is not written as a value written `as` (Req 12.6), or `''`: none is typed, or its datatype does not admit
+ * it. Without `as`, a custom property's value, which is written as text: only none is refused.
+ */
+export function refusal(text: string, as?: Written): string {
   if (text.trim() === '') return 'Nothing was written: a value is removed in Properties.';
-  if ('datatype' in as && !fitsDatatype(text, as.datatype)) {
+  if (as && 'datatype' in as && !fitsDatatype(text, as.datatype)) {
     return `“${text}” is not a valid ${iriLabel(as.datatype)}: nothing was written.`;
   }
   return '';
@@ -267,9 +417,71 @@ function shownValue(term: Term) {
   return language && language !== 'en' ? html`${term.value} <span class="language">${language}</span>` : term.value;
 }
 
+/** A custom property's value as its cell shows it: as the Properties tab does, its text marked with its language where that is not English, an amount with its currency. */
+function shownCustomValue(said: CustomPropertyValue | undefined) {
+  if (!said) return '';
+  if (said.currency) return html`${said.value} <span class="language" title="Currency">${said.currency}</span>`;
+  return said.language && said.language !== 'en' ? html`${said.value} <span class="language">${said.language}</span>` : said.value;
+}
+
+/** How a value added to an empty cell of a column is written: a property's (`writtenAlike`), a custom property's (`customWrittenAlike`). */
+type AddedAs = Written | CustomWritten | undefined;
+
 /** How a value added to an empty cell of each column is written: as all the column's values are, where they are alike. */
-function addedAsOf(columns: CatalogColumn[], rows: CatalogRow[]): Map<string, Written | undefined> {
-  return new Map(columns.map((c) => [c.predicate, writtenAlike(rows.flatMap((row) => row.properties.get(c.predicate) ?? []))]));
+function addedAsOf(columns: CatalogColumn[], rows: CatalogRow[]): Map<string, AddedAs> {
+  return new Map(
+    columns.map((c) => [
+      c.predicate,
+      c.customName !== undefined
+        ? customWrittenAlike(rows.flatMap((row) => row.custom.get(c.predicate) ?? []))
+        : writtenAlike(rows.flatMap((row) => row.properties.get(c.predicate) ?? [])),
+    ]),
+  );
+}
+
+/** Which of its pair's values a custom property's cell shows: as the Properties tab names the one it replaces. */
+function pairValueOf(said: CustomPropertyValue): PairValue {
+  return { value: said.value, ...(said.language ? { language: said.language } : {}), ...(said.currency ? { currency: said.currency } : {}) };
+}
+
+/** A cell as it is edited in place (Req 12.6): the text it starts with, why a text typed is not written, and what asks for it to be. */
+interface CellEdit {
+  text: string;
+  refused(text: string): string;
+  detail(text: string): CatalogEditDetail;
+}
+
+/** How a cell is edited in place (Req 12.6), or why it is not: a property's (`cellEditing`) or a custom property's (`customCellEditing`). */
+function cellEditOf(row: CatalogRow, col: CatalogColumn, addedAs: AddedAs): CellEdit | { reason: string } {
+  const customName = col.customName;
+  if (customName !== undefined) {
+    const editing = customCellEditing(row.custom.get(col.predicate) ?? [], addedAs as CustomWritten | undefined);
+    if (!editing.editable) return { reason: editing.reason };
+    const custom = { elementIri: row.iri, predicate: CUSTOM_PROPERTY, customName };
+    return {
+      text: editing.text,
+      refused: (text) => refusal(text),
+      detail: (value) => {
+        if (!('of' in editing)) return { ...custom, value, ...editing.as };
+        const said = editing.of.said;
+        return { ...custom, value, pair: editing.of.pair, ...(said ? { pairValue: pairValueOf(said), previous: said.value } : {}) };
+      },
+    };
+  }
+  const editing = cellEditing(row.properties.get(col.predicate) ?? [], addedAs as Written | undefined);
+  if (!editing.editable) return { reason: editing.reason };
+  const previous = editing.previous;
+  return {
+    text: editing.text,
+    refused: (text) => refusal(text, editing.as),
+    detail: (value) => ({
+      elementIri: row.iri,
+      predicate: col.predicate,
+      value,
+      ...(previous ? { previous: previous.value, previousLanguage: languageOf(previous) } : {}),
+      ...editing.as,
+    }),
+  };
 }
 
 // ── Lit Component ───────────────────────────────────────────────────────
@@ -425,11 +637,18 @@ export class CatalogView extends LitElement {
   classesAbove?: ClassesAbove;
 
   /**
+   * Makes a change to the catalog's membership — the elements of a type added, one taken out — as one step to undo on
+   * the catalog's tab (Req 12.6): `mount-ui` records it on the tab's canvas. Unset, the change is made as it is.
+   */
+  @property({ attribute: false })
+  record: (apply: () => void) => unknown = (apply) => apply();
+
+  /**
    * The members, grouped by type, each with its columns and rows, and how a value added to an empty cell of a column is
    * written: as the column's values all are (Req 12.6).
    */
   @state()
-  private _groups: Array<{ typeIri: string; columns: CatalogColumn[]; rows: CatalogRow[]; addedAs: Map<string, Written | undefined> }> = [];
+  private _groups: Array<{ typeIri: string; columns: CatalogColumn[]; rows: CatalogRow[]; addedAs: Map<string, AddedAs> }> = [];
 
   @state()
   private _addable: AddableType[] = [];
@@ -445,7 +664,7 @@ export class CatalogView extends LitElement {
   private _rows: CatalogRow[] = [];
 
   /** How a value added to an empty cell of a column is written, by its predicate: as `_groups` has it, for `typeFilter`. */
-  private _addedAs = new Map<string, Written | undefined>();
+  private _addedAs = new Map<string, AddedAs>();
 
   /** Tracks which cell is being edited: `${iri}|${predicate}` or empty. */
   @state()
@@ -454,8 +673,8 @@ export class CatalogView extends LitElement {
   @state()
   private _editValue = '';
 
-  /** How the cell being edited is: the text it started with, the value it replaces, how it is written. */
-  private _editing?: Extract<CellEditing, { editable: true }>;
+  /** How the cell being edited is: the text it started with, why a text is not written, what asks for it to be. */
+  private _editing?: CellEdit;
 
   /** The text typed was refused, on Enter: the input stays, marked, until the text changes. */
   @state()
@@ -495,18 +714,20 @@ export class CatalogView extends LitElement {
   }
 
   private _rebuildTable(): void {
-    if (this.rdfStore && this.viewIri) {
+    const store = this.rdfStore;
+    if (store && this.viewIri) {
       // The model's statements, not the metamodels' (Req 12.5).
-      const quads = modelQuads(this.rdfStore);
-      const isProperty = propertyStatements(this.rdfStore, quads);
+      const quads = modelQuads(store);
+      const isProperty = propertyStatements(store, quads);
+      const customOf = customPropertiesReader(store, quads);
       const members: ViewMember[] = viewMembers(quads, this.viewIri, this.classesAbove);
       const memberIris = new Set(members.map((m) => m.iri));
       const types = [...new Set(members.map((m) => m.typeIri))].sort((a, b) =>
         this.typeLabelOf(a).localeCompare(this.typeLabelOf(b)),
       );
       this._groups = types.map((typeIri) => {
-        const columns = discoverColumns(quads, typeIri, memberIris, isProperty);
-        const rows = buildCatalogRows(quads, typeIri, columns, memberIris, isProperty);
+        const columns = discoverColumns(quads, typeIri, memberIris, isProperty, customOf);
+        const rows = buildCatalogRows(quads, typeIri, columns, memberIris, isProperty, customOf);
         return { typeIri, columns, rows, addedAs: addedAsOf(columns, rows) };
       });
       this._addable = addableTypes(quads, this.viewIri, this.classesAbove);
@@ -514,16 +735,17 @@ export class CatalogView extends LitElement {
     }
     this._groups = [];
 
-    if (!this.rdfStore || !this.typeFilter) {
+    if (!store || !this.typeFilter) {
       this._columns = [];
       this._rows = [];
       this._addedAs = new Map();
       return;
     }
-    const quads = modelQuads(this.rdfStore);
-    const isProperty = propertyStatements(this.rdfStore, quads);
-    this._columns = discoverColumns(quads, this.typeFilter, undefined, isProperty);
-    this._rows = buildCatalogRows(quads, this.typeFilter, this._columns, undefined, isProperty);
+    const quads = modelQuads(store);
+    const isProperty = propertyStatements(store, quads);
+    const customOf = customPropertiesReader(store, quads);
+    this._columns = discoverColumns(quads, this.typeFilter, undefined, isProperty, customOf);
+    this._rows = buildCatalogRows(quads, this.typeFilter, this._columns, undefined, isProperty, customOf);
     this._addedAs = addedAsOf(this._columns, this._rows);
   }
 
@@ -539,14 +761,14 @@ export class CatalogView extends LitElement {
   }
 
   /** A cell double-clicked: edited in place where it can be, else what says why not (Req 12.6). */
-  private _startEdit(iri: string, predicate: string, editing: CellEditing): void {
-    if (!editing.editable) {
-      this._notice = editing.reason;
+  private _startEdit(iri: string, predicate: string, edit: CellEdit | { reason: string }): void {
+    if ('reason' in edit) {
+      this._notice = edit.reason;
       return;
     }
     this._editingCell = `${iri}|${predicate}`;
-    this._editValue = editing.text;
-    this._editing = editing;
+    this._editValue = edit.text;
+    this._editing = edit;
     this._refused = false;
     this._notice = '';
   }
@@ -563,7 +785,7 @@ export class CatalogView extends LitElement {
    * ended — by Escape, or by Enter before the blur that the input's going brings. Text its datatype does not admit, or
    * none, is refused with a message: Enter keeps the input, marked; left, it closes.
    */
-  private _commitEdit(iri: string, predicate: string, left = false): void {
+  private _commitEdit(left = false): void {
     const editing = this._editing;
     if (!editing) return;
     const text = this._editValue;
@@ -571,7 +793,7 @@ export class CatalogView extends LitElement {
       this._endEdit();
       return;
     }
-    const refused = refusal(text, editing.as);
+    const refused = editing.refused(text);
     if (refused) {
       this._notice = refused;
       if (left) this._endEdit();
@@ -580,28 +802,15 @@ export class CatalogView extends LitElement {
     }
     this._endEdit();
     this._notice = '';
-    const previous = editing.previous;
-    this.dispatchEvent(
-      new CustomEvent<CatalogEditDetail>('catalog-edit', {
-        detail: {
-          elementIri: iri,
-          predicate,
-          value: text,
-          ...(previous ? { previous: previous.value, previousLanguage: languageOf(previous) } : {}),
-          ...editing.as,
-        },
-        bubbles: true,
-        composed: true,
-      }),
-    );
+    this.dispatchEvent(new CustomEvent<CatalogEditDetail>('catalog-edit', { detail: editing.detail(text), bubbles: true, composed: true }));
 
     this._rebuildTable();
   }
 
-  private _onCellKeydown(e: KeyboardEvent, iri: string, predicate: string): void {
+  private _onCellKeydown(e: KeyboardEvent): void {
     if (e.key === 'Enter') {
       e.preventDefault();
-      this._commitEdit(iri, predicate);
+      this._commitEdit();
     } else if (e.key === 'Escape') {
       // Nothing written: the blur as the input goes finds the edit ended.
       this._endEdit();
@@ -609,9 +818,8 @@ export class CatalogView extends LitElement {
     }
   }
 
-  private _renderCell(row: CatalogRow, col: CatalogColumn, addedAs?: Written) {
+  private _renderCell(row: CatalogRow, col: CatalogColumn, addedAs?: AddedAs) {
     const cellKey = `${row.iri}|${col.predicate}`;
-    const values = row.properties.get(col.predicate) ?? [];
 
     if (this._editingCell === cellKey) {
       return html`
@@ -627,18 +835,22 @@ export class CatalogView extends LitElement {
             }}
             @blur=${(e: FocusEvent) => {
               // Not an input an earlier edit left, blurred as this one takes the focus.
-              if (e.target === this.renderRoot.querySelector('.cell-input')) this._commitEdit(row.iri, col.predicate, true);
+              if (e.target === this.renderRoot.querySelector('.cell-input')) this._commitEdit(true);
             }}
-            @keydown=${(e: KeyboardEvent) => this._onCellKeydown(e, row.iri, col.predicate)}
+            @keydown=${(e: KeyboardEvent) => this._onCellKeydown(e)}
           />
         </td>
       `;
     }
 
-    const editing = cellEditing(values, addedAs);
+    const edit = cellEditOf(row, col, addedAs);
+    const shown =
+      col.customName !== undefined
+        ? (row.custom.get(col.predicate) ?? []).map(({ said }) => html`<div>${shownCustomValue(said)}</div>`)
+        : (row.properties.get(col.predicate) ?? []).map((value) => html`<div>${shownValue(value)}</div>`);
     return html`
-      <td title=${editing.editable ? nothing : editing.reason} @dblclick=${() => this._startEdit(row.iri, col.predicate, editing)}>
-        ${values.map((value) => html`<div>${shownValue(value)}</div>`)}
+      <td title=${'reason' in edit ? edit.reason : nothing} @dblclick=${() => this._startEdit(row.iri, col.predicate, edit)}>
+        ${shown}
       </td>
     `;
   }
@@ -647,16 +859,24 @@ export class CatalogView extends LitElement {
     return this._notice ? html`<div class="catalog-notice" role="alert">${this._notice}</div>` : nothing;
   }
 
-  /** Add the model's elements of a type to the catalog. */
+  /** Add the model's elements of a type to the catalog: one step to undo (Req 12.6). */
   private _addType(typeIri: string): void {
-    if (!this.rdfStore || !this.viewManager?.addMember) return;
-    for (const iri of elementsOfType(modelQuads(this.rdfStore), typeIri, this.classesAbove)) this.viewManager.addMember(this.viewIri, iri);
+    const views = this.viewManager;
+    if (!this.rdfStore || !views?.addMember) return;
+    const viewIri = this.viewIri;
+    const elements = elementsOfType(modelQuads(this.rdfStore), typeIri, this.classesAbove);
+    this.record(() => {
+      for (const iri of elements) views.addMember!(viewIri, iri);
+    });
     this._membersChanged();
   }
 
-  /** Take an element out of the catalog (its membership; the element stays in the model). */
+  /** Take an element out of the catalog (its membership; the element stays in the model): a step to undo (Req 12.6). */
   private _remove(iri: string): void {
-    this.viewManager?.removeMember?.(this.viewIri, iri);
+    const views = this.viewManager;
+    if (!views?.removeMember) return;
+    const viewIri = this.viewIri;
+    this.record(() => views.removeMember!(viewIri, iri));
     this._membersChanged();
   }
 

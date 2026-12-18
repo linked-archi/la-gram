@@ -1561,6 +1561,7 @@ export class DiagramCanvas {
   showView(viewIri: string | undefined): void {
     const services = this.services();
     if (!services) return;
+    this.catalogIri = undefined;
     if (viewIri && viewIri === this.viewIri && viewIri === this.drawnThisTask) {
       this.syncFromStore();
       return;
@@ -1579,6 +1580,22 @@ export class DiagramCanvas {
     });
     // No view: nothing to find any more.
     if (!viewIri) this.searchAgain();
+  }
+
+  /**
+   * The catalog its pane shows instead of a view ({@link showCatalog}): the changes made in it are steps on this
+   * canvas's stack ({@link recordChange}), as a diagram's are on its own (Req 12.6).
+   */
+  private catalogIri: string | undefined;
+
+  /**
+   * Show a catalog in the pane instead of a view: the canvas cleared, as for none, and a fresh undo history begun —
+   * the catalog's, whose edits are recorded on it from now on, so that undo in its tab takes them back (Req 12.6).
+   */
+  showCatalog(catalogIri: string): void {
+    if (!this.services()) return;
+    this.showView(undefined);
+    this.catalogIri = catalogIri;
   }
 
   /**
@@ -5281,12 +5298,13 @@ export class DiagramCanvas {
   /**
    * Run a change made outside the canvas — a property edited in the panel — as
    * one undoable step on the canvas's command stack, so undo and redo take it
-   * back with the rest. False when there is no open view to record it on: the
+   * back with the rest. With a catalog shown instead of a view, a step of the
+   * catalog's (Req 12.6). False when there is neither to record it on: the
    * change is then made as it is, and is not undoable.
    */
   recordChange(apply: () => void): boolean {
     const services = this.services();
-    if (!services || !this.viewIri || !this.changeStore) {
+    if (!services || !(this.viewIri || this.catalogIri) || !this.changeStore) {
       apply();
       return false;
     }
