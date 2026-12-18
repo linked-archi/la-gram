@@ -650,14 +650,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // The model's contents for the tree, the RDF panel and the Graph tab, kept up
   // to date by the store's changes rather than read whole after each (Task 22).
   const contentsIndex = new ModelContentsIndex(store, () => closure);
-  // A model made, or its IRI moved — to another namespace, by undo, from a collaborator, by a restore — is read whole:
-  // the kernel's index, reading the model's new IRI before its old one goes, then drops the model with the old one,
-  // and the tree's root read *Model* in place of its name (Req 9.7b).
-  const isModelType = (q: Quad): boolean => q.predicate.value === IRI.rdfType && q.object.value === IRI.Model;
-  const stopIndexing = (store as Partial<ObservableRdfStore>).subscribe?.((change) => {
-    if (change.added.some(isModelType) || change.removed.some(isModelType)) contentsIndex.invalidate();
-    else contentsIndex.note(change);
-  });
+  const stopIndexing = (store as Partial<ObservableRdfStore>).subscribe?.((change) => contentsIndex.note(change));
   // A folder with no name shown as *Untitled 2*, not by its IRI (AX-37).
   const modelContents = () => withUntitledFolders(store, contentsIndex.contents(viewManager.getViews()));
   let classClosure: ClassClosure = buildClassClosure(store);
