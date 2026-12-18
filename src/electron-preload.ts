@@ -7,9 +7,10 @@
  * call a message to the main process, which reads or writes only a file the user
  * chose in a dialog. `ElectronPlatformService` is its one user. And secrets — the
  * Git module's tokens — which the main process keeps encrypted with the system
- * keychain (`git/credentials.ts`).
+ * keychain (`git/credentials.ts`). And the menus' commands for the page — the
+ * tabs' (Req 24.15) — which `mount-ui` listens to.
  */
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { DesktopBridge } from './platform/desktop-bridge.js';
 
 const bridge: DesktopBridge = {
@@ -22,6 +23,13 @@ const bridge: DesktopBridge = {
   secretSet: (key, value) => ipcRenderer.invoke('la-gram:secret-set', key, value),
   secretDelete: (key) => ipcRenderer.invoke('la-gram:secret-delete', key),
   secretKeys: () => ipcRenderer.invoke('la-gram:secret-keys'),
+  onMenuCommand: (listener) => {
+    const forward = (_event: IpcRendererEvent, command: unknown): void => {
+      if (typeof command === 'string') listener(command);
+    };
+    ipcRenderer.on('la-gram:menu-command', forward);
+    return () => void ipcRenderer.removeListener('la-gram:menu-command', forward);
+  },
 };
 
 contextBridge.exposeInMainWorld('laGramDesktop', bridge);

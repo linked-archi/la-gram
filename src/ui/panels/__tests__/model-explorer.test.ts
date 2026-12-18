@@ -573,6 +573,30 @@ describe('<model-explorer>', () => {
     expect(el.shadowRoot!.querySelector('.menu')).toBeNull();
   });
 
+  it('opens a view’s row middle-clicked in a new tab behind, its press starting no autoscroll; other rows take no middle-click (Req 24.15)', async () => {
+    const el = await mount();
+    const actions: ExplorerActionDetail[] = [];
+    el.addEventListener('explorer-action', (e) => actions.push((e as CustomEvent<ExplorerActionDetail>).detail));
+    const drags: ExplorerDragDetail[] = [];
+    el.addEventListener('explorer-drag-start', (e) => drags.push((e as CustomEvent<ExplorerDragDetail>).detail));
+    const middle = (target: Element, type: 'mousedown' | 'auxclick', button = 1) => {
+      const e = new MouseEvent(type, { bubbles: true, composed: true, cancelable: true, button });
+      target.dispatchEvent(e);
+      return e;
+    };
+    expect(middle(row(el, `${M}/view/2`), 'mousedown').defaultPrevented).toBe(true);
+    expect(middle(row(el, `${M}/view/2`), 'auxclick').defaultPrevented).toBe(true);
+    expect(actions).toEqual([{ action: 'open-view-behind', iri: `${M}/view/2`, kind: 'view' }]);
+    // An element's row, and another button than the middle one: nothing.
+    expect(middle(row(el, `${M}/element/a`), 'mousedown').defaultPrevented).toBe(false);
+    expect(middle(row(el, `${M}/element/a`), 'auxclick').defaultPrevented).toBe(false);
+    expect(middle(row(el, `${M}/view/2`), 'auxclick', 2).defaultPrevented).toBe(false);
+    expect(actions).toHaveLength(1);
+    // Nor does the middle button's press begin a drag of the row.
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 300, clientY: 10 }));
+    expect(drags).toEqual([]);
+  });
+
   it('turns a press on an element into a drag only past the threshold', async () => {
     const el = await mount();
     const drags: ExplorerDragDetail[] = [];

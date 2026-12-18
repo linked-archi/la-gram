@@ -106,7 +106,14 @@ six rows scrolls under its headings.
 Each view open has a tab over the canvas, which names it, a catalog or a matrix with its kind after it: *Who is
 who (catalog)*. Click a tab to open it; × (*Close this tab*) or a middle-click closes it. The last tab has no ×. Each
 tab keeps its view as you left it, with its zoom, scroll, selection, undo steps and [← → history](#back-and-forward).
-Closing a tab forgets its undo steps and its ← → history; what you changed in it stays in the model.
+Closing a tab forgets its undo steps and its ← → history, without asking; what you changed in it stays in the model.
+
+Right-click a tab for its menu, which closes tabs of its place: *Close*, *Close the other tabs* or *Close the tabs to
+the right*. When one of those it closes is open, or in use, the tab you right-clicked is opened and put in use first.
+An entry with nothing to close is greyed out: *Close* on the last tab, the others of a tab alone in its place. In the
+[desktop app](../getting-started/desktop.md#menu-bar), ++ctrl+tab++ and ++ctrl+shift+tab++ open the next and the
+previous tab of the place in use, and ++ctrl+w++ (++cmd+w++) closes the tab in use; in a browser these keys stay the
+browser's ([Keyboard and mouse](../reference/keyboard.md#views)).
 
 ＋ after the tabs (*Open a view*) lists the model's views by name, under *Diagrams*, *Catalogs* and *Matrices*; ● marks
 those with a tab there. Type to find one, then click it, or reach it with ++up++ and ++down++ and press ++enter++: a view
@@ -122,6 +129,11 @@ Properties tab), or an element or a relationship the view refines ([Zoom in](can
 tab*, in the right-click menu of a view in the model tree and of a view reference, opens it in a new tab after the tab
 in use, even when it has one.
 
+A middle-click opens a view in a new tab behind the tab in use, which stays open and in use, even when the view has a
+tab: its row in the model tree, a view reference on a diagram, or its link under *Appears in views* or *Referenced
+from* in the Properties tab. Several middle-clicked in a row open after the tab in use in the order you clicked them,
+and each is drawn as you first open its tab.
+
 A concept you show — double-clicked in the model tree, a finding in the Validation tab, a query's result, a link in
 the RDF panel or the Properties tab — is selected in the view in use when that view shows it. Else a tab whose
 diagram shows it is put in use, looked for as a view's tab is; else the first diagram that shows it, by name, opens
@@ -135,6 +147,9 @@ are [put back](#split-view).
 2. Click ＋ after the tab *How the shop serves its customers*, and choose "Who is who". The catalog opens in a tab
    of its own, after the diagram's.
 3. Click the diagram's tab: the diagram is back, as you left it.
+4. Middle-click "Who is who" in the model tree: a second tab *Who is who (catalog)* opens right after the diagram's,
+   which stays open.
+5. Right-click the diagram's tab, and choose *Close the other tabs*: the diagram's tab is the only one left.
 
 ## Back and forward {#back-and-forward}
 
@@ -217,8 +232,8 @@ new place shows the same view; open another in it as any view is opened.
 ## Referenced from {#referenced-from}
 
 A view's Properties tab lists, under *Referenced from*, the views that hold a
-[reference](canvas.md#view-references) to it, each a link that opens that view. A view no other view
-references has no such list.
+[reference](canvas.md#view-references) to it, each a link that opens that view, or, middle-clicked, opens it in
+a new tab behind the tab in use. A view no other view references has no such list.
 
 1. In the example, right-click "Who is who" in the model tree, and choose *Reference in the open view*.
 2. Double-click the reference on the diagram: the catalog opens.

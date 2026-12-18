@@ -2213,6 +2213,30 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     expect(Object.keys(f.canvas.contextPadProvider.getContextPadEntries(registryOf(f).get(note) as never))).toEqual(['delete', 'connect']);
   });
 
+  it('middle-clicked — pressed and let go on it by the middle button, the canvas not dragged — asks to open its view behind (Req 24.15)', () => {
+    const bus = new EventBus();
+    const asked: unknown[] = [];
+    bus.on('open-referenced-view', (event) => void asked.push(event.detail));
+    const { f, payments, shop } = scene({ eventBus: bus });
+    const node = placed(f, payments);
+    f.canvas.syncFromStore();
+    const gfxOf = (iri: string) => registryOf(f).getGraphics(registryOf(f).get(iri)!) as unknown as SVGElement;
+    // As the browser sends them: on the shape's drawing, to diagram-js's own listeners.
+    const click = (down: string, up: string, options: { button?: number; moved?: number } = {}) => {
+      const { button = 1, moved = 0 } = options;
+      gfxOf(down).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button, clientX: 100, clientY: 100 }));
+      gfxOf(up).dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button, clientX: 100 + moved, clientY: 100 }));
+    };
+    click(node, node, { moved: 4 });
+    expect(asked).toEqual([{ nodeIri: node, viewIri: payments, behind: true }]);
+    // Moved past where the middle button drags the canvas; let go elsewhere; the primary button; an element: nothing.
+    click(node, node, { moved: 30 });
+    click(node, shop);
+    click(node, node, { button: 0 });
+    click(shop, shop);
+    expect(asked).toHaveLength(1);
+  });
+
   it('connects to an element by a relationship with the view as its end — the core’s, where no language relates them; undoably (VC-3)', () => {
     const { f, payments, shop } = scene();
     const node = placed(f, payments);

@@ -3492,6 +3492,87 @@ describe('changing an element’s type', () => {
     expect(await tabs()).toEqual(['Elsewhere', 'Elsewhere']);
     findings.push('a view named in its tab or a new one; a link followed in the tab, back and forward as it was left: ok');
   }, 90_000);
+
+  it('opens a view middle-clicked — a reference to it, its row in the tree, its link in Properties — in a new tab behind, la-gram in no other browser tab; a tab’s menu closes the tabs to its right, or the others (Req 24.15)', async () => {
+    const { page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const views = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const first = app.session.activeViewIri as string;
+      const second = app.session.createView('Diagram', { label: 'Elsewhere', open: false }) as string;
+      const actor = app.components.elementManager.createElement('https://meta.linked.archi/archimate4/onto#BusinessActor', app.session.modelIri, { label: 'Clerk' }).value;
+      for (const view of [first, second]) app.components.viewManager.addElementToView(view, actor, { x: 200, y: 150, width: 120, height: 55 });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { first, second, actor: actor as string };
+    });
+    const active = () => page.evaluate(() => (window as any).__LA_GRAM_APP__.session.activeViewIri as string);
+    const tabs = async () => (await page.locator('la-views .pane-tab').allInnerTexts()).map((t) => t.trim());
+    const row = (iri: string) => page.locator(`model-explorer .row[data-kind="view"][data-iri="${iri}"]`);
+    const browserTabs = page.context().pages().length;
+
+    // A reference to Elsewhere, made from the tree, middle-clicked: a tab after the tab in use, which stays in use.
+    await row(views.second).click({ button: 'right' });
+    await page.locator('model-explorer .menu button[data-action="reference-in-view"]').click();
+    const reference = () =>
+      page.evaluate(
+        (view) =>
+          ((window as any).__LA_GRAM_APP__.components.viewManager.getNodes(view) as any[]).find((n) => n.figure?.kind === 'reference')
+            ?.nodeIri as string | undefined,
+        views.first,
+      );
+    await until(async () => Boolean(await reference()), 'the reference');
+    const drawn = page.locator(`.djs-element[data-element-id="${await reference()}"]`);
+    await drawn.waitFor({ state: 'visible' });
+    await drawn.click({ button: 'middle' });
+    await until(async () => (await tabs()).length === 2, 'a tab behind, from the reference');
+    expect(await tabs()).toEqual(['Default View', 'Elsewhere']);
+    expect(await active()).toBe(views.first);
+    // Its row in the tree: another, after the one opened behind before it.
+    await row(views.first).click({ button: 'middle' });
+    await until(async () => (await tabs()).length === 3, 'a tab behind, from the tree');
+    expect(await tabs()).toEqual(['Default View', 'Elsewhere', 'Default View']);
+    expect(await active()).toBe(views.first);
+    // Its link in the Properties tab's *Appears in views*, whose `#` would open la-gram in another browser tab.
+    await page.evaluate((actor) => (window as any).__LA_GRAM_UI__.selectConcept(actor), views.actor);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="views"]').click();
+    await panel.locator('.analysis-list a', { hasText: 'Elsewhere' }).click({ button: 'middle' });
+    await until(async () => (await tabs()).length === 4, 'a tab behind, from Properties');
+    expect(await tabs()).toEqual(['Default View', 'Elsewhere', 'Default View', 'Elsewhere']);
+    expect(await active()).toBe(views.first);
+    await page.waitForTimeout(300);
+    expect(page.context().pages()).toHaveLength(browserTabs);
+
+    // The second tab's menu: *Close the tabs to the right*; the tab in use, left of it, stays so.
+    const tab = (n: number) => page.locator('la-views .pane-tab').nth(n);
+    const menu = page.locator('la-tab-menu');
+    await tab(1).click({ button: 'right' });
+    await menu.waitFor({ state: 'visible' });
+    expect((await menu.locator('[role="menuitem"]').allInnerTexts()).map((t) => t.trim())).toEqual([
+      'Close',
+      'Close the other tabs',
+      'Close the tabs to the right',
+    ]);
+    await menu.locator('[role="menuitem"]', { hasText: 'Close the tabs to the right' }).click();
+    await until(async () => (await tabs()).length === 2, 'the tabs to its right closed');
+    expect(await tabs()).toEqual(['Default View', 'Elsewhere']);
+    expect(await active()).toBe(views.first);
+    // *Close the other tabs*, from Elsewhere's: it comes into use, drawn, and the tab in use closes.
+    await tab(1).click({ button: 'right' });
+    await menu.locator('[role="menuitem"]', { hasText: 'Close the other tabs' }).click();
+    await until(async () => (await tabs()).length === 1, 'the other tab closed');
+    expect(await tabs()).toEqual(['Elsewhere']);
+    expect(await active()).toBe(views.second);
+    await (await inUsePane(page)).locator(`.djs-element[data-element-id="${views.actor}"]`).first().waitFor({ state: 'visible' });
+    // The last tab's menu: nothing to choose; Esc closes it, the focus back on the tab.
+    await tab(0).click({ button: 'right' });
+    await menu.waitFor({ state: 'visible' });
+    expect(await menu.locator('[role="menuitem"][aria-disabled="true"]').count()).toBe(3);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    expect(await page.evaluate(() => (document.querySelector('la-views')!.shadowRoot!.activeElement as HTMLElement | null)?.className)).toBe('pane-tab');
+    findings.push('a view middle-clicked opens in a tab behind, la-gram in no other browser tab; the tab menu closes to the right and the others: ok');
+  }, 90_000);
 });
 
 describe('model questions', () => {

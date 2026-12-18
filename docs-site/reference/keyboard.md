@@ -114,17 +114,27 @@ With the example model:
     | Keys | Does |
     |---|---|
     | ++alt+left++ / ++alt+right++ | open the view before / after in the tab in use, in the order you followed links to them |
+    | ++ctrl+tab++ / ++ctrl+shift+tab++ | in the desktop app, open the next / previous tab of the place in use, the last tab's next being the first |
+    | ++ctrl+w++ | in the desktop app, close the tab in use; the last tab stays. ++ctrl+shift+w++ closes the window |
 
 === "macOS"
 
     | Keys | Does |
     |---|---|
     | ++option+left++ / ++option+right++ | open the view before / after in the tab in use, in the order you followed links to them |
+    | ++ctrl+tab++ / ++ctrl+shift+tab++ | in the desktop app, open the next / previous tab of the place in use, the last tab's next being the first |
+    | ++cmd+w++ | in the desktop app, close the tab in use; the last tab stays. ++shift+cmd+w++ closes the window |
 
-They work anywhere but in a text field, where they move the cursor by a word, and not while a dialog is
-open. The toolbar's ← and → buttons do the same, and their tooltips name the view they go to. They go back and
-forward in the tab in use: each tab has its own history. The views' tabs, and
-[several views at once](../guide/models-and-views.md#split-view), take these:
+++alt+left++ and ++alt+right++ work anywhere but in a text field, where they move the cursor by a word, and not
+while a dialog is open. The toolbar's ← and → buttons do the same, and their tooltips name the view they go to.
+They go back and forward in the tab in use: each tab has its own history.
+
+The desktop app's keys for the tabs are those of its menus: *File › Close tab*, *View › Next tab* and
+*View › Previous tab* ([Menu bar](../getting-started/desktop.md#menu-bar)). They work in a text field too, and not
+while one of la-gram's dialogs is open. In a browser the browser keeps them, to move between its own tabs and
+close them: la-gram takes none of them there.
+
+The views' tabs, and [several views at once](../guide/models-and-views.md#split-view), take these:
 
 | Keys and gestures | Does |
 |---|---|
@@ -132,11 +142,26 @@ forward in the tab in use: each tab has its own history. The views' tabs, and
 | ++left++ / ++right++, ++home++, ++end++ on a view's tab | move along its row's tabs |
 | ++enter++ or ++space++ on a view's tab | open it, and put it in use |
 | middle-click a view's tab | close it; the last tab stays |
+| right-click a view's tab; on Windows and Linux, ++shift+f10++ or the menu key on it too | its menu: *Close*, *Close the other tabs*, *Close the tabs to the right* |
+| middle-click a view's row in the model tree, a view reference on the canvas, or a view's link in the Properties tab | open the view in a new tab behind the tab in use, which stays open and in use |
 | ++left++ / ++right++ on a focused divider between places (++up++ / ++down++ between places one above the other) | move it by 5 % of its row |
 | double-click a divider between places | share its row's room equally |
 | drag a view's tab | put it beside, above or under another place, or among another place's tabs |
 
-++delete++ and ++backspace++ on a view's tab do nothing: × on the tab, or a middle-click, closes it.
+++delete++ and ++backspace++ on a view's tab do nothing: × on the tab, a middle-click or its menu's *Close*
+closes it.
+
+A tab's menu acts on the tabs of its place. *Close the other tabs* closes all of them but this one, and *Close the
+tabs to the right* those after it; when one of them is open, or in use, this tab is opened and put in use first. In
+the menu ++up++ and ++down++, ++home++ and ++end++ move, ++enter++ chooses, and ++esc++ or ++tab++ closes it. An
+entry that has nothing to close — *Close* on the last tab, the others of a tab alone in its place — is greyed out.
+
+Closing a tab, by any of these, forgets its undo steps and its ← and →, without asking: what was changed stays in
+the model.
+
+A view middle-clicked opens in a new tab even when it has one already. Several in a row open in the order you
+middle-clicked them, after the tab in use; each is drawn when you first open it. A view's link in the Properties
+tab, middle-clicked, does not open la-gram again in another browser tab.
 
 In the list ＋ opens, typing finds a view by its name; ++up++ and ++down++ move along the rows, ++enter++ opens the
 view or makes the new one, and ++esc++ or ++tab++ closes the list
@@ -146,6 +171,12 @@ view or makes the new one, and ++esc++ or ++tab++ closes the list
    reference on the diagram: the catalog view opens in the diagram's place.
 2. Press ++alt+left++ (++option+left++): *How the shop serves its customers* is open again.
 3. Press ++alt+right++ (++option+right++): *Who is who*.
+
+To open views behind and close them again:
+
+1. In the model tree, middle-click *How the shop serves its customers*: a tab of that name opens after the tab in
+   use, *Who is who (catalog)*, which stays open.
+2. Right-click the new tab and choose *Close the other tabs*: it alone is left, in use.
 
 ## Search {#search}
 
@@ -205,6 +236,7 @@ In the *Questions* menu, ++up++ and ++down++ move between the questions and ++es
     | ++shift++ + click | select every row from the last one clicked to this one |
     | ++ctrl+c++ | copy the selected elements and relationships, to paste into a diagram |
     | ++esc++ while dragging rows | cancel the drag |
+    | middle-click a view's row | open the view in a new tab behind the tab in use ([Views](#views)) |
 
 === "macOS"
 
@@ -214,6 +246,7 @@ In the *Questions* menu, ++up++ and ++down++ move between the questions and ++es
     | ++shift++ + click | select every row from the last one clicked to this one |
     | ++cmd+c++ | copy the selected elements and relationships, to paste into a diagram |
     | ++esc++ while dragging rows | cancel the drag |
+    | middle-click a view's row | open the view in a new tab behind the tab in use ([Views](#views)) |
 
 Several rows are selected to move them to a folder together, with *Move … to folder…* or by dragging.
 Views, elements, relationships and folders can be selected so; the model's own row and the group
@@ -275,6 +308,7 @@ undoes your typing there, and ++backspace++ deletes a character, not the selecte
     | ++shift++ + drag on the canvas | select with a lasso |
     | drag on an empty part of the canvas | move around the diagram |
     | double-click | rename what is under the pointer; a view reference: open the view it references |
+    | middle-click a view reference | open the view it references in a new tab behind the tab in use |
     | right-click | the right-click menu of what is under the pointer, or of the canvas |
     | scroll | scroll up and down |
     | ++shift++ + scroll | scroll sideways |
@@ -289,6 +323,7 @@ undoes your typing there, and ++backspace++ deletes a character, not the selecte
     | ++shift++ + drag on the canvas | select with a lasso |
     | drag on an empty part of the canvas | move around the diagram |
     | double-click | rename what is under the pointer; a view reference: open the view it references |
+    | middle-click a view reference | open the view it references in a new tab behind the tab in use |
     | right-click, or ++ctrl++ + click | the right-click menu of what is under the pointer, or of the canvas |
     | scroll | scroll up and down |
     | ++shift++ + scroll | scroll sideways |
@@ -328,7 +363,8 @@ Alt+←.
 
 It leaves out a few that this page has: the [panels'](#panels) keys and gestures, ++enter++ and ++esc++ while
 renaming, ++esc++ to cancel a tree drag, the keys of the catalog
-cells and the *Questions* menu, and the [Graph tab](#graph-tab)'s gestures.
+cells and the *Questions* menu, and the [Graph tab](#graph-tab)'s gestures. The desktop app's keys for the
+tabs are in it only in the desktop app.
 
 1. Open la-gram's menu, at the top left.
 2. Choose *Keyboard shortcuts*: the list opens in a dialog. Press ++esc++ to close it.

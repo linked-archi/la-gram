@@ -3215,6 +3215,16 @@ export class PropertyPanel extends LitElement {
     `;
   }
 
+  /**
+   * A view's link middle-clicked — *Appears in views*, *Referenced from* (Req 24.15, VT-DD-20): the view opened in a new
+   * tab behind the tab in use, and not la-gram in another browser tab, as the link's `#` would.
+   */
+  private _openBehind(e: MouseEvent, viewIri: string): void {
+    if (e.button !== 1) return;
+    e.preventDefault();
+    this._emit('panel-open-view', { viewIri, behind: true });
+  }
+
   /** The views the concept is drawn in. */
   private _renderViews() {
     const a = this.analysis;
@@ -3224,7 +3234,10 @@ export class PropertyPanel extends LitElement {
         ? html`<ul class="analysis-list">
             ${a.views.map(
               (v) => html`<li>
-                <a href="#" @click=${(e: Event) => { e.preventDefault(); this._emit('panel-open-view', { viewIri: v.iri, iri: this.selectedIri }); }}
+                <a
+                  href="#"
+                  @click=${(e: Event) => { e.preventDefault(); this._emit('panel-open-view', { viewIri: v.iri, iri: this.selectedIri }); }}
+                  @auxclick=${(e: MouseEvent) => this._openBehind(e, v.iri)}
                   >${v.label || v.iri}</a
                 >
               </li>`,
@@ -3928,6 +3941,7 @@ export class PropertyPanel extends LitElement {
                   e.preventDefault();
                   this._emit('panel-open-view', { viewIri: view.iri });
                 }}
+                @auxclick=${(e: MouseEvent) => this._openBehind(e, view.iri)}
                 >${view.label}</a
               >
             </li>`,

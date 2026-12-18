@@ -350,6 +350,8 @@ export type ExplorerAction =
   | 'open-view-beside'
   /** The view in a pane more, a tab among the pane in use's (WB-21). */
   | 'open-view-in-new-tab'
+  /** A view's row middle-clicked (Req 24.15): the view in a new tab behind the tab in use. In no menu. */
+  | 'open-view-behind'
   | 'reference-in-view'
   | 'rename-view'
   | 'duplicate-view'
@@ -2014,9 +2016,18 @@ export class ModelExplorer extends LitElement {
   }
 
   private _onRowDown(e: MouseEvent, node: TreeNode): void {
+    // A view's row takes the middle button (`_onRowAuxClick`): its press starts no autoscroll, where there is one.
+    if (e.button === 1 && node.kind === 'view' && node.iri) e.preventDefault();
     if (e.button !== 0) return;
     const targets = this._dragTargets(node);
     if (targets.folders || targets.canvas) this._press = { node, x: e.clientX, y: e.clientY };
+  }
+
+  /** A view's row middle-clicked (Req 24.15, VT-DD-20): the view opened in a new tab behind the tab in use. */
+  private _onRowAuxClick(e: MouseEvent, node: TreeNode): void {
+    if (e.button !== 1 || node.kind !== 'view' || !node.iri) return;
+    e.preventDefault();
+    this._emit<ExplorerActionDetail>('explorer-action', { action: 'open-view-behind', iri: node.iri, kind: node.kind });
   }
 
   private _onDocumentMove = (e: MouseEvent): void => {
@@ -2575,6 +2586,7 @@ export class ModelExplorer extends LitElement {
           @dblclick=${() => this._activate(node)}
           @contextmenu=${(e: MouseEvent) => this._openMenu(e, node)}
           @mousedown=${(e: MouseEvent) => this._onRowDown(e, node)}
+          @auxclick=${(e: MouseEvent) => this._onRowAuxClick(e, node)}
         >
           <span
             class="toggle"

@@ -594,6 +594,12 @@ const { namedNode } = DataFactory;
 const ROOT_ID = 'urn:la-gram:diagram-root';
 
 /**
+ * How far, in pixels, the pointer may move between a middle button's press and its release for a middle-click: as far
+ * as diagram-js's `MoveCanvas` lets it before the press drags the canvas (Req 24.15).
+ */
+const MIDDLE_CLICK_SLOP = 15;
+
+/**
  * Whether a triggering event looks like a click rather than a drag.
  *
  * diagram-js's tools take an `autoActivate` flag: a `dragstart` already *is* the
@@ -3296,16 +3302,16 @@ export class DiagramCanvas {
    * Ask the app to open the view a reference opens (`open-referenced-view`): its
    * double-click, its pad's and its menu's *Open view*. The app opens it, or
    * says it is not in the model (Req 3.23). `where`: in the pane beside, or in a
-   * new tab (Req 24, WB-21).
+   * new tab (Req 24, WB-21); or, middle-clicked, in a new tab behind (Req 24.15).
    */
-  private openReferencedView(element: DjsShape, where?: 'beside' | 'new-tab'): void {
+  private openReferencedView(element: DjsShape, where?: 'beside' | 'new-tab' | 'behind'): void {
     const figure = element.businessObject?.kind === 'figure' ? element.businessObject.figure : undefined;
     const nodeIri = this.nodeKeyOf(element);
     if (figure?.kind !== 'reference' || !nodeIri) return;
     this.eventBus.emit('open-referenced-view', {
       nodeIri,
       ...(figure.view ? { viewIri: figure.view } : {}),
-      ...(where === 'beside' ? { beside: true } : where === 'new-tab' ? { newTab: true } : {}),
+      ...(where === 'beside' ? { beside: true } : where === 'new-tab' ? { newTab: true } : where === 'behind' ? { behind: true } : {}),
     });
   }
 
@@ -5948,6 +5954,20 @@ export class DiagramCanvas {
     // A reference to another view opens it when double-clicked (Req 3.23, VR-DD-3); F2 renames its view (VC-DD-4).
     djs.on('element.dblclick', (event: { element?: DjsShape }) => {
       if (event.element && isViewReference(event.element)) this.openReferencedView(event.element);
+    });
+    // Middle-clicked, in a new tab behind (Req 24.15, VT-DD-20): pressed and let go on it with the middle button, the
+    // pointer moved less than the middle button's drag of the canvas takes (`MoveCanvas`, from 15 pixels).
+    let middlePress: { element: DjsShape; x: number; y: number } | undefined;
+    djs.on('element.mousedown', 2000, (event: { element?: DjsShape; originalEvent?: MouseEvent }) => {
+      const e = event.originalEvent;
+      middlePress = e?.button === 1 && event.element && isViewReference(event.element) ? { element: event.element, x: e.clientX, y: e.clientY } : undefined;
+    });
+    djs.on('element.mouseup', (event: { element?: DjsShape; originalEvent?: MouseEvent }) => {
+      const e = event.originalEvent;
+      const press = middlePress;
+      middlePress = undefined;
+      if (e?.button !== 1 || !press || press.element !== event.element) return;
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= MIDDLE_CLICK_SLOP) this.openReferencedView(press.element, 'behind');
     });
 
     // The open view's own row, dragged from the model tree, makes nothing on its own diagram (VR-1): refused as it
