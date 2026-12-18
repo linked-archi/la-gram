@@ -66,6 +66,11 @@ export interface GitHistoryOptions {
   replace(snapshot: string[]): void;
   /** Take away a merge's conflicts: they are about the model being replaced. */
   clearConflicts?(): void;
+  /**
+   * What the dialog says of undo, as the tab in use is now: the version is read only once it is asked; else that undo
+   * in the diagram in use after it takes it back.
+   */
+  undoSaid?(): string;
   /** The room the model is shared in, if it is. */
   room?(): string | undefined;
   /** The open model's IRI: a version that has the model under another is opened only once its user agrees. */
@@ -374,7 +379,8 @@ export function gitHistorySource(ctx: GitOpenContext, binding: GitBinding, optio
     const go = await ctx.dialogs.confirm(
       'Open this version',
       `The model becomes ${binding.path} as commit ${short}${when} had it. It stays bound to ${binding.branch}: ` +
-        'Save to Git commits it there, on top of the version last opened or saved. Undo takes it back while this view stays open.',
+        'Save to Git commits it there, on top of the version last opened or saved. ' +
+        (options.undoSaid?.() ?? 'Undo, in the diagram in use after it, takes it back while that diagram stays open.'),
       { confirmLabel: 'Open this version', ...(room ? { details: [`It changes for everyone in room "${room}".`] } : {}) },
     );
     if (!go) return;

@@ -90,10 +90,33 @@ export declare function resizeWindow(page: Page, width: number, height: number):
 
 /** A pane's tab in the views' dock, by its pane's id (`window.__LA_GRAM_UI__.panes()`): its view's name. */
 export declare function paneTabSelector(id: string): string;
-/** A pane's ×, *Close this pane*, beside its tab; the last pane has none. */
+/** A pane's ×, *Close this tab*, beside its tab; the last pane has none. */
 export declare function paneCloseSelector(id: string): string;
+/** ＋ after the tabs of the place a pane is in (Req 24.11): *Open a view*. */
+export declare function openViewButton(page: Page, id: string | undefined): Locator;
+/** The list of views ＋ opens, drawn in the document. */
+export declare const VIEW_LIST: string;
+/**
+ * Open a view from ＋ after the tabs of the pane in use's place, as a user does (Req 24.11): its row in the list
+ * chosen — its tab there brought forward, else a new tab after the open one — and put in use.
+ */
+export declare function openFromList(page: Page, viewIri: string, options?: WaitOptions): Promise<void>;
+/**
+ * Make a view from ＋ after the tabs of the pane in use's place (Req 24.11): its *New …* entry chosen. The name and the
+ * viewpoint are asked next; the view opens in a new tab after the open one.
+ */
+export declare function newViewFromList(page: Page, kind: 'Diagram' | 'Catalog' | 'Matrix', options?: WaitOptions): Promise<void>;
+/** Close every tab but the one in use, by their ×: one pane left, as before a view was opened in a new tab. */
+export declare function closeOtherTabs(page: Page, options?: WaitOptions): Promise<void>;
+/** The tabs of each place, by their panes' ids, in the order they are drawn: a new tab comes after the open one (Req 24.12). */
+export declare function tabRows(page: Page): Promise<string[][]>;
 /** The element a pane is drawn in: its own, slotted where the views' dock lays its panel. */
 export declare function paneSelector(id: string): string;
+/**
+ * The pane in use's element, as it is now: what a test reads or presses there, when other tabs hold diagrams, catalogs
+ * and matrices of their own.
+ */
+export declare function inUsePane(page: Page): Promise<Locator>;
 /** The dividers between panes, focusable (WB-24): dockview's sashes in the views' dock, those drawn. */
 export declare function paneDividers(page: Page): Locator;
 /** The panes, in the order la-gram opened them: each one's id, its view, and whether it is the pane in use. */

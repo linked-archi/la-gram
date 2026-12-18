@@ -8,7 +8,7 @@ The workbench, part by part. This page is the tour: the panels and how to arrang
 menu and its messages. The pages after it each take one part.
 
 <figure markdown="span">
-  ![The la-gram workbench with the Acme online shop open, its panels as they are at first: the toolbar at the top; on the left the model tree under its tab, Model, with the About panel under it; the diagram in the middle with the canvas toolbar above it and Linked.Archi's mark at its bottom right; on the right the palette under its tab, Palette; and under the canvas a row of five tabs, Properties open, with maximize, fold and float at its right end, as the tree's and the palette's tabs have maximize and float.](../assets/screenshots/guide/index/workbench.png)
+  ![The la-gram workbench with the Acme online shop open, its panels as they are at first: the toolbar at the top; on the left the model tree under its tab, Model, with the About panel under it; in the middle the canvas toolbar, under it the view's tab, How the shop serves its customers, with ＋ after it, and under that the diagram, Linked.Archi's mark at its bottom right; on the right the palette under its tab, Palette; and under the canvas a row of five tabs, Properties open, with maximize, fold and float at its right end, as the tree's and the palette's tabs have maximize and float.](../assets/screenshots/guide/index/workbench.png)
   <figcaption>The workbench with the example model open.</figcaption>
 </figure>
 
@@ -18,9 +18,9 @@ At first, la-gram lays the panels out so:
 
 | Where | What | Page |
 |---|---|---|
-| Top | the toolbar: la-gram's menu, the model's name, *File*, *Metamodels*, undo and redo, back and forward, the view, its viewpoint and presentation, the panel toggles, *Share* | this one |
+| Top | the toolbar: la-gram's menu, the model's name, *File*, *Metamodels*, undo and redo, back and forward, *Split*, the view's viewpoint and presentation, the panel toggles, *Share* | this one |
 | Left | the model tree, *Model*, with *About ‹type›* under it | [Model tree](model-tree.md), [Palette and About ‹type›](palette.md) |
-| Middle | the open view: a diagram with the canvas toolbar above it, or a catalog or matrix | [Canvas](canvas.md), [Catalog and matrix](catalog-and-matrix.md) |
+| Middle | the views: the canvas toolbar, then a tab for each view open and ＋ after them, then the open one, a diagram, a catalog or a matrix | [Models and views](models-and-views.md#open-a-view), [Canvas](canvas.md), [Catalog and matrix](catalog-and-matrix.md) |
 | Under the view | the tabs: *Properties*, *Validation*, *SPARQL Query*, *Graph*, *History* | [below](#bottom-tabs) |
 | Right | the palette; at the far right, the RDF panel when it is shown | [Palette](palette.md), [RDF panel](rdf-panel.md) |
 
@@ -46,10 +46,11 @@ the size it had, beside the view, among other tabs or floating. Which panels are
 
 ## Tabs {#bottom-tabs}
 
-Every panel but the view has a tab, and panels docked together share a row of tabs. At first the row under the
+Every panel but the views has a tab, and panels docked together share a row of tabs; the views have tabs of their
+own, each naming the view it shows ([Open a view](models-and-views.md#open-a-view)). At first the row under the
 canvas has five: *Properties*, *Validation* (with the number of violations on it), *SPARQL Query*, *Graph* and
 *History*. A module adds its own there: Git storage adds *Git* for a model in Git, and *Conflicts* while a merge
-has any left to choose. A tab cannot be closed.
+has any left to choose. A panel's tab cannot be closed.
 
 Click a tab to open its panel. Each row keeps its open tab, the next time too. At the row's right end are its
 buttons, each saying what it does when you point at it:
@@ -239,17 +240,17 @@ In a narrow window la-gram cuts nothing off: what has no room goes where you can
 
 ### The toolbar {#narrow-toolbar}
 
-The toolbar holds everything from **1100 px** wide. As it narrows, it makes room in steps:
+The toolbar holds everything from **960 px** wide. As it narrows, it makes room in steps:
 
 | Toolbar width | The toolbar |
 |---|---|
-| 1680 px or less | the *View*, *Viewpoint* and *Presentation* selectors narrow |
-| 1500 px or less | the selectors lose their names (*View*, *Viewpoint*, *Presentation*) |
-| 1340 px or less | the panel toggles lose their words: ☰, ▦ and { } alone |
-| 1150 px or less | the selectors narrow again |
+| 1680 px or less | the *Viewpoint* and *Presentation* selectors narrow |
+| 1500 px or less | the selectors lose their names (*Viewpoint*, *Presentation*) |
+| 1340 px or less | the panel toggles lose their words: ☰, ▦ and { } alone, and the selectors narrow again |
+| 1150 px or less | the selectors narrow once more |
 
-Narrower still, it takes the next step whenever what it shows does not fit. At what width depends on the model's
-name, the room's, and whether the loaded metamodels have presentations:
+Narrower still, it takes the next step whenever what it shows does not fit. At what width depends on the room's name
+and whether the loaded metamodels have presentations; a long model name is cut short first:
 
 | Step | The toolbar |
 |---|---|
@@ -257,26 +258,25 @@ name, the room's, and whether the loaded metamodels have presentations:
 | 2 | *Presentation* moves into ⋯ |
 | 3 | *Viewpoint* moves into ⋯ |
 | 4 | the panel toggles move into ⋯ |
-| 5 | ← and →, ＋ (*New view*) and the split button move into ⋯ |
+| 5 | ← and → and the split button move into ⋯ |
 | 6 | *Metamodels* moves into ⋯ |
 | 7 | the model's name goes; its ● for unsaved changes stays |
 
-la-gram's menu, *File*, undo and redo, the *View* selector, ⋯ and *Share* always stay, and after the last step the
-*View* selector narrows to what is left. Widening gives each step back. Each control says what it is when you point
-at it.
+la-gram's menu, *File*, undo and redo, ⋯ and *Share* always stay. Widening gives each step back. Each control says
+what it is when you point at it.
 
-⋯ (*More*), at the toolbar's right end, lists what the toolbar has no room for, in the toolbar's order: *Back to
-‹view›* and *Forward to ‹view›*; *Metamodels*, *New view*, *Split*, *Viewpoint* and *Presentation*, each a section
-that opens under its entry, ✓ by *Sync selection* while it is on and by the viewpoint and the presentation in force;
-then *Model tree*,
-*Palette* and *RDF panel*, ✓ while shown. → or ++enter++ opens a section, ← or ++esc++ closes it, and ++esc++ closes
-⋯. A menu opened near the window's right edge opens leftwards, inside the window.
+⋯ (*More*), at the toolbar's right end, lists what the toolbar has no room for, in the toolbar's order: *Metamodels*;
+*Back to ‹view›* and *Forward to ‹view›*; *Split*, *Viewpoint* and *Presentation*; then *Model tree*, *Palette* and
+*RDF panel*, ✓ while shown. *Metamodels*, *Split*, *Viewpoint* and *Presentation* are each a section that opens under
+its entry, ✓ by *Sync selection* while it is on and by the viewpoint and the presentation in force. → or ++enter++
+opens a section, ← or ++esc++ closes it, and ++esc++ closes ⋯. A menu opened near the window's right edge opens
+leftwards, inside the window.
 
 !!! example "On a laptop screen"
 
     At 1280 px wide, the toolbar shows ☰, ▦ and { } without *Model*, *Palette* and *RDF*, and the
     selectors without their names. Pointing at { } says *Show the model as RDF (Turtle) on the right*.
-    At 900 px, with ArchiMate 4.0 loaded, *Presentation* and *Viewpoint* are in ⋯: choose ⋯, then
+    At 760 px, with ArchiMate 4.0 loaded, *Presentation* and *Viewpoint* are in ⋯: choose ⋯, then
     *Viewpoint*, then a viewpoint.
 
 ### Side panels {#narrow-side-panels}
@@ -296,7 +296,8 @@ workspace is resized by its inner edge, up to the window's width less 48 px.
 
 The canvas toolbar keeps to one row, moving the buttons it has no room for into ▾ beside *Arrange view…*
 ([When it is narrow](canvas.md#toolbar-narrow)). A row of tabs keeps to one line, the tabs it has no room for in ∨ at
-its end ([Tabs](#bottom-tabs)), and its buttons at its right end.
+its end ([Tabs](#bottom-tabs)), and its buttons at its right end. So does a row of the views' tabs, ＋ staying after
+the tabs it shows.
 
 ## Window title {#window-title}
 

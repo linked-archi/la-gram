@@ -12,8 +12,6 @@ const WIDTHS: Array<[string, (e: Element) => number]> = [
   ['button[data-command="redo"]', () => 30],
   ['button[data-command="view-back"]', () => 30],
   ['button[data-command="view-forward"]', () => 30],
-  ['label.field.view', () => 100],
-  ['button[data-menu="new-view"]', () => 30],
   ['button[data-menu="split"]', () => 30],
   ['select[aria-label="Viewpoint of the open view"]', () => 100],
   ['select[aria-label="Presentation context"]', () => 100],
@@ -40,8 +38,6 @@ async function mount(width: number): Promise<{ bar: AppToolbar; resize: (to: num
   const bar = document.createElement('app-toolbar');
   Object.assign(bar, {
     modelLabel: 'Acme online shop',
-    views: [{ iri: 'urn:v1', label: 'Main', type: 'Diagram' }],
-    activeViewIri: 'urn:v1',
     viewpoints: [
       { iri: `${VP}Layered`, label: 'Layered' },
       { iri: `${VP}Service`, label: 'Service Realization' },
@@ -78,36 +74,36 @@ afterEach(() => {
 
 describe('the toolbar cuts nothing off (Req 15.7)', () => {
   it('takes the steps that make it fit, in order, as it narrows — and gives them back as it widens', async () => {
-    // All of it: 1030 px.
+    // All of it: 900 px. No list of views, nor its ＋: each view has its tab over the canvas (VT-DD-4).
     const { bar, resize } = await mount(1100);
     expect(bar.steps).toEqual([]);
     expect($(bar, 'button[data-menu="more"]')).toBeNull();
-    await resize(1000);
+    expect($(bar, 'select[aria-label="Open view"]')).toBeNull();
+    expect($(bar, 'button[data-menu="new-view"]')).toBeNull();
+    await resize(870);
     expect(bar.steps).toEqual(['compact']);
     expect($(bar, 'button.brand')!.classList.contains('compact')).toBe(true);
     expect($(bar, 'button.collab')!.classList.contains('compact')).toBe(true);
-    await resize(900);
+    await resize(770);
     expect(bar.steps).toEqual(['compact', 'presentation']);
     expect($(bar, 'select[aria-label="Presentation context"]')).toBeNull();
     expect($(bar, 'button[data-menu="more"]')).not.toBeNull();
-    await resize(400);
+    await resize(300);
     expect(bar.steps).toEqual([...STEPS]);
     for (const gone of ['button[data-menu="metamodels"]', 'button[data-command="view-back"]', 'button[data-menu="split"]', 'button[data-command="toggle-rdf"]', 'button.model-name']) {
       expect($(bar, gone)).toBeNull();
     }
     // What always stays.
-    for (const kept of ['button.brand', 'button[data-menu="file"]', 'button[data-command="undo"]', 'button[data-command="redo"]', 'label.field.view', 'button[data-menu="more"]', 'button.collab']) {
+    for (const kept of ['button.brand', 'button[data-menu="file"]', 'button[data-command="undo"]', 'button[data-command="redo"]', 'button[data-menu="more"]', 'button.collab']) {
       expect($(bar, kept)).not.toBeNull();
     }
-    // Every step taken, the view selector narrows to what is left.
-    expect($(bar, 'label.field.view')!.classList.contains('shrink')).toBe(true);
     await resize(1100);
     expect(bar.steps).toEqual([]);
     expect($(bar, 'button[data-menu="metamodels"]')).not.toBeNull();
   });
 
   it('keeps the unsaved-changes dot when the name goes, and fits again when what it shows changes', async () => {
-    const { bar } = await mount(400);
+    const { bar } = await mount(300);
     expect($(bar, 'button.model-name')).toBeNull();
     bar.dirty = true;
     await bar.updateComplete;
@@ -140,7 +136,6 @@ describe('More (⋯) (Req 15.7)', () => {
     expect(menu.classList.contains('to-left')).toBe(true);
     expect([...menu.querySelectorAll('[data-more]')].map((b) => b.getAttribute('data-more'))).toEqual([
       'metamodels',
-      'new-view',
       'split',
       'viewpoint',
       'presentation',
@@ -157,7 +152,7 @@ describe('More (⋯) (Req 15.7)', () => {
     expect(menu.querySelector('button[data-command="toggle-explorer"]')!.getAttribute('aria-checked')).toBe('true');
   });
 
-  it('does what the bar does: a viewpoint, a presentation, a panel, a new view', async () => {
+  it('does what the bar does: a viewpoint, a presentation, a panel', async () => {
     const { bar } = await mount(400);
     const seen = commands(bar);
     const open = async () => {
@@ -184,13 +179,10 @@ describe('More (⋯) (Req 15.7)', () => {
     (await section('presentation')).querySelector<HTMLButtonElement>(`button[data-value="${CTX}Executive"]`)!.click();
     await open();
     $<HTMLButtonElement>(bar, '.dropdown.more button[data-command="toggle-palette"]')!.click();
-    await open();
-    (await section('new-view')).querySelector<HTMLButtonElement>('button[data-value="Matrix"]')!.click();
     expect(seen).toEqual([
       { command: 'set-viewpoint', value: `${VP}Layered` },
       { command: 'set-context', value: `${CTX}Executive` },
       { command: 'toggle-palette' },
-      { command: 'new-view', value: 'Matrix' },
     ]);
   });
 

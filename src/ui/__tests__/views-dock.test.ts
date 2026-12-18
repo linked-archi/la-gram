@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { DockviewApi } from 'dockview';
-import { KEPT_MODELS, KEY_STEP, LaViews, SESSION_VIEWS_KEY, VIEWS_KEY } from '../dock/views.js';
+import { KEPT_MODELS, KEY_STEP, LaViews, SESSION_VIEWS_KEY, VIEWS_KEY, type ViewListRequest } from '../dock/views.js';
 import { MemoryStorage } from '../../git/__tests__/memory-storage.js';
 
 /** A serialized grid as nested lists, each group its panes' ids. */
@@ -35,10 +35,12 @@ async function mount(storage = new MemoryStorage(), recordKey?: string) {
   const close = (id: string) => tab(id)?.parentElement?.querySelector<HTMLButtonElement>('.pane-close') ?? null;
   const content = (id: string) => root.querySelector<HTMLSlotElement>(`slot[name="${id}"]`)!.parentElement!;
   const tabRows = () => [...root.querySelectorAll<HTMLElement>('.dv-tabs-and-actions-container')];
+  const pluses = () => [...root.querySelectorAll<HTMLButtonElement>('.dv-left-actions-container .pane-open')];
   const events: string[] = [];
   views.addEventListener('pane-use', (e) => events.push(`use:${(e as CustomEvent<{ id: string }>).detail.id}`));
   views.addEventListener('pane-close', (e) => events.push(`close:${(e as CustomEvent<{ id: string }>).detail.id}`));
-  return { views, api, root, storage, element, grid, width, height, tab, close, content, tabRows, events };
+  views.addEventListener('view-list', (e) => events.push(`list:${(e as CustomEvent<ViewListRequest>).detail.place}`));
+  return { views, api, root, storage, element, grid, width, height, tab, close, content, tabRows, pluses, events };
 }
 
 /** The tasks dockview leaves: its overlays are placed in an animation frame. */
@@ -58,8 +60,8 @@ describe('<la-views>', () => {
     // Its element stays a child of the dock, slotted where the dock draws it (WB-DD-1).
     expect(a.parentElement).toBe(views);
     expect(a.slot).toBe('a');
-    // One pane: no tab row (Req 24.4).
-    expect(tabRows().map((r) => r.style.display)).toEqual(['none']);
+    // One pane: its tab row shown too (Req 24.4, VT-DD-2).
+    expect(tabRows().map((r) => r.style.display)).toEqual(['']);
 
     views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'beside' });
     expect(grid()).toEqual(['a', 'b']);
@@ -152,6 +154,219 @@ describe('<la-views>', () => {
     views.removePane('b');
     expect(api.panels.map((p) => p.id)).toEqual(['a']);
     expect(close('a')).toBeNull();
+  });
+
+  it('opens a new tab right after the tab it is opened from, not last in its place (Req 24.12, VT-DD-5)', async () => {
+    const { views, grid, element } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    views.addPane('c', element('C'), { title: 'C', from: 'a', side: 'tab' });
+    expect(grid()).toEqual(['a c b']);
+    views.addPane('d', element('D'), { title: 'D', from: 'b', side: 'tab' });
+    expect(grid()).toEqual(['a c b d']);
+    expect(views.panesOf(views.placeOf('a')!)).toEqual(['a', 'c', 'b', 'd']);
+    expect(views.openTabOf(views.placeOf('a')!)).toBe('d');
+    expect(views.placeCount).toBe(1);
+  });
+
+  it('ends each place’s tabs in ＋, which asks for the list of views under it and puts no pane in use (Req 24.11, VT-DD-3)', async () => {
+    const { views, api, element, pluses, events } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    expect(pluses()).toHaveLength(1);
+    const [plus] = pluses();
+    expect(plus!.getAttribute('aria-label')).toBe('Open a view');
+    expect(plus!.getAttribute('aria-haspopup')).toBe('listbox');
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'beside' });
+    expect(pluses()).toHaveLength(2);
+    expect(views.placeCount).toBe(2);
+    expect(api.activePanel?.id).toBe('b');
+
+    // The first place's ＋: pressed, then clicked — the list asked for that place, the pane in use left as it is.
+    const first = pluses().find((button) => button.closest('.dv-groupview')!.contains(views.shadowRoot!.querySelector('[data-pane="a"]')))!;
+    const pressed = new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0, cancelable: true });
+    first.dispatchEvent(pressed);
+    const down = new MouseEvent('mousedown', { bubbles: true, composed: true, button: 0, cancelable: true });
+    first.dispatchEvent(down);
+    // It keeps the focus where it is: in the list's field, while one is open.
+    expect(down.defaultPrevented).toBe(true);
+    first.click();
+    expect(api.activePanel?.id).toBe('b');
+    expect(events).toEqual([`list:${views.placeOf('a')}`]);
+  });
+
+  it('closes a tab by a middle-click on it, but not the last, nor from the overflow list (Req 24.4)', async () => {
+    const { views, api, tab, events } = await mount();
+    const middle = (target: Element, type: 'mousedown' | 'auxclick') => {
+      const e = new MouseEvent(type, { bubbles: true, composed: true, button: 1, cancelable: true });
+      target.dispatchEvent(e);
+      return e;
+    };
+    views.addPane('a', views.ownerDocument.createElement('div'), { title: 'A' });
+    middle(tab('a')!, 'auxclick');
+    expect(events).toEqual([]);
+    views.addPane('b', views.ownerDocument.createElement('div'), { title: 'B', from: 'a', side: 'tab' });
+    // No autoscroll begun by the press.
+    expect(middle(tab('a')!, 'mousedown').defaultPrevented).toBe(true);
+    middle(tab('a')!, 'auxclick');
+    expect(events).toEqual(['close:a']);
+    // The secondary button closes nothing.
+    tab('b')!.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, composed: true, button: 2 }));
+    expect(events).toEqual(['close:a']);
+    // Nor does a middle-click on the tab's copy in ∨'s list, which dockview draws with the same renderer.
+    const copy = (api.getPanel('b') as unknown as { view: { createTabRenderer(at: string): { element: HTMLElement } } }).view.createTabRenderer(
+      'headerOverflow',
+    );
+    document.body.append(copy.element);
+    expect(middle(copy.element, 'mousedown').defaultPrevented).toBe(false);
+    middle(copy.element, 'auxclick');
+    expect(events).toEqual(['close:a']);
+  });
+
+  it('lets Tab reach the open tab of each place and its ×; ← → Home End carry the stop along the row (VT-DD-11)', async () => {
+    const { views, tab, close, element } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'beside' });
+    const stops = () => ['a', 'b', 'c'].map((id) => [tab(id)!.getAttribute('tabindex'), close(id)!.getAttribute('tabindex')].join(' '));
+    expect(stops()).toEqual(['-1 -1', '0 0', '0 0']);
+    // ← from B: A focused, the stop on it.
+    tab('b')!.focus();
+    tab('b')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, composed: true }));
+    expect(views.shadowRoot!.activeElement).toBe(tab('a'));
+    expect(stops()).toEqual(['0 0', '-1 -1', '0 0']);
+    // Its tab opened: the stop on the open tab again.
+    views.usePane('b');
+    views.usePane('a');
+    expect(stops()).toEqual(['0 0', '-1 -1', '0 0']);
+    views.usePane('b');
+    expect(stops()).toEqual(['-1 -1', '0 0', '0 0']);
+  });
+
+  it('moves the focus and the Tab stop by ← → Home End, and keeps one stop a place as tabs open or are renamed (VT-DD-11)', async () => {
+    const { views, root, element, tab, close } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'tab' });
+    const stops = () => ['a', 'b', 'c'].map((id) => [tab(id)!.getAttribute('tabindex'), close(id)!.getAttribute('tabindex')].join(' '));
+    const key = (id: string, k: string) => tab(id)!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true, cancelable: true }));
+    expect(stops()).toEqual(['-1 -1', '-1 -1', '0 0']);
+    tab('c')!.focus();
+    key('c', 'Home');
+    expect(root.activeElement).toBe(tab('a'));
+    expect(stops()).toEqual(['0 0', '-1 -1', '-1 -1']);
+    key('a', 'ArrowRight');
+    expect(root.activeElement).toBe(tab('b'));
+    expect(stops()).toEqual(['-1 -1', '0 0', '-1 -1']);
+    // B renamed: drawn again, it keeps the stop the arrow gave it, and the place has one.
+    views.setPane('b', { title: 'B renamed' });
+    expect(stops()).toEqual(['-1 -1', '0 0', '-1 -1']);
+    key('b', 'End');
+    expect(root.activeElement).toBe(tab('c'));
+    expect(stops()).toEqual(['-1 -1', '-1 -1', '0 0']);
+    // Moved to A, then another tab opened: the stop is the open tab's alone.
+    key('c', 'Home');
+    views.usePane('b');
+    expect(stops()).toEqual(['-1 -1', '0 0', '-1 -1']);
+  });
+
+  it('gives the stop back to the open tab when the tab that had it closes or goes to a place of its own (VT-DD-11)', async () => {
+    const { views, api, element, tab, close } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'tab' });
+    views.addPane('d', element('D'), { title: 'D', from: 'c', side: 'tab' });
+    const stops = (ids: string[]) => ids.map((id) => [tab(id)!.getAttribute('tabindex'), close(id)!.getAttribute('tabindex')].join(' '));
+    const key = (id: string, k: string) => tab(id)!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, composed: true, cancelable: true }));
+    // D open; Home gives A the stop, and A closes: the open tab has it again.
+    key('d', 'Home');
+    expect(stops(['a', 'b', 'c', 'd'])).toEqual(['0 0', '-1 -1', '-1 -1', '-1 -1']);
+    views.removePane('a');
+    expect(stops(['b', 'c', 'd'])).toEqual(['-1 -1', '-1 -1', '0 0']);
+    // Home gives B the stop, and B is dragged to a place of its own: each place has one, D's and B's.
+    key('d', 'Home');
+    const b = api.getPanel('b')!;
+    b.api.moveTo({ group: b.group, position: 'right' });
+    await settled();
+    expect(views.placeCount).toBe(2);
+    expect(stops(['c', 'd'])).toEqual(['-1 -1', '0 0']);
+    expect(stops(['b'])).toEqual(['0 0']);
+  });
+
+  it('leaves Alt+← and Alt+→ to the page from a focused tab: Back and Forward (Req 11.11)', async () => {
+    const { views, root, element, tab } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    tab('b')!.focus();
+    let heard = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey) heard++;
+    };
+    window.addEventListener('keydown', onKey);
+    try {
+      const alt = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, composed: true, cancelable: true });
+      tab('b')!.dispatchEvent(alt);
+      expect(alt.defaultPrevented).toBe(false);
+      expect(heard).toBe(1);
+      expect(root.activeElement).toBe(tab('b'));
+    } finally {
+      window.removeEventListener('keydown', onKey);
+    }
+  });
+
+  it('says when the number of places changes, by a drag too, the pane in use as it was (Req 24.1)', async () => {
+    const { views, api, element } = await mount();
+    const counts: number[] = [];
+    views.addEventListener('places-change', (e) => counts.push((e as CustomEvent<{ count: number }>).detail.count));
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    await settled();
+    expect(counts).toEqual([1]);
+    // B, in use, dropped on its place's right edge: a place more, and B still in use, which dockview says nothing of.
+    const b = api.getPanel('b')!;
+    b.api.moveTo({ group: b.group, position: 'right' });
+    await settled();
+    expect(views.placeCount).toBe(2);
+    expect(api.activePanel?.id).toBe('b');
+    expect(counts).toEqual([1, 2]);
+    // Dropped among A's tabs again: one place.
+    b.api.moveTo({ group: api.getPanel('a')!.group, position: 'center' });
+    await settled();
+    expect(views.placeCount).toBe(1);
+    expect(counts).toEqual([1, 2, 1]);
+  });
+
+  it('closes a tab without putting its place in use: la-gram chooses the pane in use (VT-DD-6)', async () => {
+    const { views, api, element, events } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+    views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'beside' });
+    expect(api.activePanel?.id).toBe('c');
+    // B, open in the other place, closed: A opens there, and C stays in use.
+    views.removePane('b');
+    expect(views.isOpen('a')).toBe(true);
+    expect(api.activePanel?.id).toBe('c');
+    expect(api.activeGroup?.id).toBe(views.placeOf('c'));
+    // A place's last tab closed: the place goes, and C stays in use.
+    views.removePane('a');
+    expect(views.placeCount).toBe(1);
+    expect(api.activePanel?.id).toBe('c');
+    expect(events).toEqual([]);
+  });
+
+  it('puts every tab in one place, in order after the pane in use’s, closing none (Req 24.1, VT-DD-7)', async () => {
+    const { views, api, grid, element, events } = await mount();
+    views.addPane('a', element('A'), { title: 'A' });
+    views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'beside' });
+    views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'below' });
+    views.addPane('d', element('D'), { title: 'D', from: 'a', side: 'tab' });
+    views.usePane('b');
+    expect(views.placeCount).toBe(3);
+    views.join('b');
+    expect(views.placeCount).toBe(1);
+    expect(grid()).toEqual(['b a d c']);
+    expect(api.activePanel?.id).toBe('b');
+    expect(views.isOpen('b')).toBe(true);
+    expect(events).toEqual([]);
   });
 
   it('keeps a model’s panes once split — the last split first, at most ten — and forgets them closed to one (WB-23)', async () => {
@@ -262,6 +477,7 @@ describe('<la-views>', () => {
     expect(sash.getAttribute('tabindex')).toBe('0');
     expect(sash.getAttribute('role')).toBe('separator');
     expect(sash.getAttribute('aria-orientation')).toBe('vertical');
+    expect(sash.getAttribute('aria-label')).toBe('Divider between the places');
     // Dockview's own groups, tabs and contents take no focus.
     const focusable = [...root.querySelectorAll<HTMLElement>('[tabindex]')].filter((el) => [...el.classList].some((c) => c.startsWith('dv-')));
     expect(focusable.every((el) => el.classList.contains('dv-sash'))).toBe(true);

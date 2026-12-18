@@ -1,7 +1,8 @@
 /**
  * The views in a dock of their own (WB-DD-14, Req 24): any number of panes, each a dock panel with a tab named after
  * its view, dragged by that tab beside, under or among another pane's tabs. `<la-views>` lies in the views panel,
- * under the canvas toolbar, which stays one over all the panes.
+ * under the canvas toolbar, which stays one over all the panes. Each place — a dockview group — shows its tabs, one
+ * pane too, and ends in ＋, which asks `mount-ui` for the list of views (Req 24.4, 24.11; VT-DD-2, VT-DD-3).
  *
  * A pane's content is a `<slot>` of `<la-views>` (WB-DD-1): the pane stays its child, as `mount-ui` appends it, and
  * docking moves the slot. Every pane is rendered (dockview's `always`): one whose tab is not open is hidden where it is,
@@ -16,8 +17,11 @@ import {
   createDockview,
   themeLight,
   type DockviewApi,
+  type DockviewGroupPanel,
   type GroupPanelPartInitParameters,
   type IContentRenderer,
+  type IDockviewPanel,
+  type IHeaderActionsRenderer,
   type ITabRenderer,
   type IWatermarkRenderer,
   type SerializedDockview,
@@ -69,12 +73,22 @@ export interface KeptArrangement {
   readonly dock: unknown;
 }
 
-/** What `<la-views>` says, as `CustomEvent<{ id: string }>`s. */
+/** What `<la-views>` says. */
 export interface LaViewsEventMap {
   /** A pane was put in use from the dock: its tab pressed, or dropped somewhere. */
   'pane-use': CustomEvent<{ id: string }>;
-  /** A pane's × was pressed: `mount-ui` closes it. */
+  /** A pane's × was pressed, or its tab middle-clicked: `mount-ui` closes it. */
   'pane-close': CustomEvent<{ id: string }>;
+  /** A place's ＋ was pressed (Req 24.11): `mount-ui` opens the list of views under `anchor`, for that place. */
+  'view-list': CustomEvent<ViewListRequest>;
+  /** The number of places changed, by la-gram or by a drag (Req 24.1): `mount-ui` shows whether the views are split. */
+  'places-change': CustomEvent<{ count: number }>;
+}
+
+/** Where the list of views is asked for: the place, by its id, and its ＋, under which the list opens. */
+export interface ViewListRequest {
+  readonly place: string;
+  readonly anchor: HTMLElement;
 }
 
 @customElement('la-views')
@@ -179,6 +193,28 @@ export class LaViews extends LitElement {
       .pane-tab-copy {
         padding: 0 8px;
       }
+      /* ＋ after a place's tabs (Req 24.11, VT-DD-3): as high as the row, and square. */
+      .pane-open-part {
+        display: flex;
+        height: 100%;
+      }
+      .pane-open {
+        flex: none;
+        width: 28px;
+        height: 100%;
+        border: 0;
+        background: none;
+        font: inherit;
+        font-size: 16px;
+        line-height: 1;
+        color: var(--la-text-muted);
+        cursor: pointer;
+      }
+      .pane-open:hover,
+      .pane-open[aria-expanded='true'] {
+        color: var(--la-text);
+        background: var(--la-tab-row-hover);
+      }
       /* The dividers between panes take the keys (WB-24): focused, in the accent. */
       .dv-sash:focus-visible {
         background-color: var(--la-accent);
@@ -199,6 +235,10 @@ export class LaViews extends LitElement {
   private modelIri: string | undefined;
   /** While above 0, nothing is said or kept: la-gram's own changes, a model opening. */
   private quiet = 0;
+  /** How many places there were when last said (`places-change`). */
+  private places = 0;
+  /** The tab Tab reaches in a place, by the place's id, where ← → Home End moved it from the open tab (VT-DD-11). */
+  private readonly stops = new Map<string, string>();
   private readonly disposers: Array<() => void> = [];
 
   constructor() {
@@ -209,6 +249,8 @@ export class LaViews extends LitElement {
       createComponent: ({ id }) => new PaneContent(id),
       defaultTabComponent: 'la-gram-pane',
       createTabComponent: () => new PaneTab(this),
+      // ＋ right after the place's last tab shown (VT-DD-3): dockview lays out tabs, left actions, then the void.
+      createLeftHeaderActionComponent: (group) => new OpenViewButton(this, group),
       createWatermarkComponent: () => new NoWatermark(),
       // No menu: dockview's free items include Pop out and closing without la-gram (WB-DD-11).
       getTabContextMenuItems: () => [],
@@ -230,8 +272,8 @@ export class LaViews extends LitElement {
 
   /**
    * A pane in the dock, its element slotted: the first anywhere; else opened from the pane `from`, as `side` says —
-   * beside it or under it, taking half its room as a tab dropped on that edge would, or as a tab in its group. It is
-   * the dock's active pane, as the pane in use is.
+   * beside it or under it, taking half its room as a tab dropped on that edge would, or as a tab in its place, right
+   * after it (Req 24.12, VT-DD-5). It is the dock's active pane, as the pane in use is.
    */
   addPane(id: string, element: HTMLElement, options: { title: string; view?: string; from?: string; side?: PaneSide }): void {
     this.slotPane(id, element);
@@ -243,12 +285,14 @@ export class LaViews extends LitElement {
         return;
       }
       const side = options.side ?? 'beside';
+      // A tab after the one it is opened from, not last in the row: the view one was in stays beside the new one.
+      const after = side === 'tab' ? { index: from.group.panels.indexOf(from) + 1 } : {};
       const panel = this.api.addPanel({
         id,
         component: 'pane',
         title: options.title,
         params,
-        position: { referencePanel: from, direction: 'within' },
+        position: { referencePanel: from, direction: 'within', ...after },
         ...(side === 'tab' ? {} : { inactive: true }),
       });
       // Moved out of the group as a drop moves a tab, the new group takes half the pane's room (dockview's
@@ -266,10 +310,16 @@ export class LaViews extends LitElement {
     if (element.parentNode !== this) this.append(element);
   }
 
-  /** A pane out of the dock; `mount-ui` disposes of its element. */
+  /**
+   * A pane out of the dock; `mount-ui` disposes of its element, and puts in use the pane it chooses (Req 24.4,
+   * VT-DD-6). Left to itself, dockview would make the closed tab's place the active one, and open the tab it chose
+   * there, with no word to `mount-ui`: the record would keep a pane in use that is not.
+   */
   removePane(id: string): void {
     const panel = this.api.getPanel(id);
-    if (panel) this.quietly(() => this.api.removePanel(panel));
+    // Dockview passes `skipSetActiveGroup` on to the group at run time, though its API does not declare it.
+    const remove = this.api.removePanel.bind(this.api) as (panel: IDockviewPanel, options: { skipSetActiveGroup: boolean }) => void;
+    if (panel) this.quietly(() => remove(panel, { skipSetActiveGroup: true }));
     this.refresh();
     this.scheduleSave();
   }
@@ -298,6 +348,29 @@ export class LaViews extends LitElement {
     return panel !== undefined && panel.group.activePanel === panel;
   }
 
+  /**
+   * Whether Tab reaches a pane's tab (VT-DD-11): one tab per place — the one ← → Home End moved to, else the open one.
+   * Every tab is drawn by this one rule, so a tab drawn again, renamed or opened, leaves its place neither two stops
+   * nor none.
+   */
+  isStop(id: string): boolean {
+    const panel = this.api.getPanel(id);
+    if (!panel) return false;
+    const { group } = panel;
+    const moved = this.stops.get(group.id);
+    const stop = moved !== undefined && group.panels.some((p) => p.id === moved) ? moved : group.activePanel?.id;
+    return stop === id;
+  }
+
+  /** Tab's stop in a pane's place moved to its tab — by ← → Home End — or, a tab having opened, to the open tab. */
+  moveStop(id: string, to: 'here' | 'open'): void {
+    const place = this.placeOf(id);
+    if (place === undefined) return;
+    if (to === 'here') this.stops.set(place, id);
+    else this.stops.delete(place);
+    this.refresh();
+  }
+
   /** Whether two panes share a group, as tabs. */
   sameGroup(a: string, b: string): boolean {
     const first = this.api.getPanel(a);
@@ -307,6 +380,47 @@ export class LaViews extends LitElement {
   /** The panes in the dock, by id: its groups in their order, and each group's tabs in theirs. */
   paneIds(): string[] {
     return this.api.groups.flatMap((group) => group.panels.map((panel) => panel.id));
+  }
+
+  // ── The places (Req 24.1, VT-DD-7) ─────────────────────────────────────
+
+  /** How many places the panes are in — dockview's groups: the views are split while there is more than one. */
+  get placeCount(): number {
+    return this.api.groups.length;
+  }
+
+  /** The place a pane is in, by its group's id. */
+  placeOf(id: string): string | undefined {
+    return this.api.getPanel(id)?.group.id;
+  }
+
+  /** The pane whose tab is open in a place. */
+  openTabOf(place: string): string | undefined {
+    return this.api.getGroup(place)?.activePanel?.id;
+  }
+
+  /** The panes of a place, in their tabs' order. */
+  panesOf(place: string): string[] {
+    return this.api.getGroup(place)?.panels.map((panel) => panel.id) ?? [];
+  }
+
+  /**
+   * *All tabs in one place* (Req 24.1, VT-DD-7): the tabs of every other place moved, in order, after those of the
+   * pane in use's place, none closed. The pane in use stays in use, its tab open: dockview opens a moved place's open
+   * tab in the place it joins.
+   */
+  join(inUse: string): void {
+    const panel = this.api.getPanel(inUse);
+    if (!panel) return;
+    const target = panel.group;
+    this.quietly(() => {
+      for (const group of this.api.groups.filter((g) => g !== target)) {
+        group.api.moveTo({ group: target, position: 'center', skipSetActive: true });
+      }
+      panel.api.setActive();
+    });
+    this.refresh();
+    this.scheduleSave();
   }
 
   // ── Kept per model (WB-23) ─────────────────────────────────────────────
@@ -429,7 +543,18 @@ export class LaViews extends LitElement {
           this.scheduleSave();
         }),
       ),
-      disposable(api.onDidLayoutChange(() => this.scheduleSave())),
+      disposable(
+        api.onDidLayoutChange(() => {
+          this.scheduleSave();
+          // A tab dragged to an edge, or a place's last tab dragged among another's, changes the places with the same
+          // pane in use, of which dockview says nothing: Split, the outline and *All tabs in one place* follow the
+          // number of places (Req 24.1, 24.3). Said after la-gram's own changes too, which is harmless.
+          const places = api.groups.length;
+          if (places === this.places) return;
+          this.places = places;
+          this.dispatchEvent(new CustomEvent('places-change', { detail: { count: places } }));
+        }),
+      ),
       disposable(api.onDidAddPanel(() => this.refresh())),
       disposable(api.onDidRemovePanel(() => this.refresh())),
     );
@@ -485,15 +610,11 @@ export class LaViews extends LitElement {
     if (size > 0) dragSash(sash, (on ? 1 : -1) * KEY_STEP * size);
   }
 
-  /** The panes' state drawn again: one pane has no tab row (Req 24.4), and the last has no ×. */
+  /**
+   * The tabs drawn again: the last pane's has no × (Req 24.4). The tab row is shown with one pane too (VT-DD-2): its
+   * tab names the open view, which no list in the top bar does any more, and its ＋ opens another.
+   */
   private refresh(): void {
-    const alone = this.api.panels.length <= 1;
-    for (const group of this.api.groups) {
-      if (group.header.hidden === alone) continue;
-      group.header.hidden = alone;
-      // The group measures its tab row once, and sizes its panes' boxes by it: measured again, at once.
-      group.model.relayout();
-    }
     for (const tab of this.tabs) tab.refresh();
   }
 
@@ -502,9 +623,14 @@ export class LaViews extends LitElement {
     return this.api.panels.length;
   }
 
-  /** A pane's tab pressed by its × (WB-20). */
+  /** A pane's tab closed by its ×, or by a middle-click on it (WB-20, Req 24.4). */
   askToClose(id: string): void {
     this.say('pane-close', id);
+  }
+
+  /** A place's ＋ pressed (Req 24.11): the list of views asked for, under it. */
+  askForList(place: string, anchor: HTMLElement): void {
+    this.dispatchEvent(new CustomEvent('view-list', { detail: { place, anchor } satisfies ViewListRequest }));
   }
 
   /** A pane's tab chosen by the keyboard (Enter, Space): its pane put in use, as a press on it does. */
@@ -569,8 +695,12 @@ class PaneContent implements IContentRenderer {
 }
 
 /**
- * A pane's tab (WB-20): its view's name, a catalog's and a matrix's with its kind, and × (*Close this pane*) — but on
- * the last pane. Dockview opens a tab on `pointerdown`, and a drag of the tab moves its pane.
+ * A pane's tab (WB-20, Req 24.4): its view's name, a catalog's and a matrix's with its kind, and × (*Close this tab*) —
+ * but on the last pane, which a middle-click does not close either. Dockview opens a tab on a primary button's
+ * `pointerdown`, and a drag of the tab moves its pane.
+ *
+ * Tab reaches one tab per place (VT-DD-11): the open one and its ×; the others take the focus from ← → Home End, which
+ * carry the stop along the row. With ten tabs open, Tab would otherwise stop twenty times.
  */
 class PaneTab implements ITabRenderer {
   readonly element = document.createElement('div');
@@ -581,6 +711,22 @@ class PaneTab implements ITabRenderer {
 
   constructor(private readonly views: LaViews) {
     this.element.className = 'pane-tab-part';
+    // A middle-click closes the tab (Req 24.4): dockview opens and drags tabs by the primary button only. The press is
+    // kept from starting the browser's autoscroll, where it has one.
+    const onMouseDown = (e: MouseEvent): void => {
+      if (e.button === 1 && this.location === 'header') e.preventDefault();
+    };
+    const onAuxClick = (e: MouseEvent): void => {
+      if (e.button !== 1 || this.location !== 'header') return;
+      e.preventDefault();
+      if (this.views.paneCount > 1) this.views.askToClose(this.id);
+    };
+    this.element.addEventListener('mousedown', onMouseDown);
+    this.element.addEventListener('auxclick', onAuxClick);
+    this.unsubscribe.push(
+      () => this.element.removeEventListener('mousedown', onMouseDown),
+      () => this.element.removeEventListener('auxclick', onAuxClick),
+    );
   }
 
   init(params: TabPartInitParameters): void {
@@ -591,7 +737,15 @@ class PaneTab implements ITabRenderer {
       this.title = e.title;
       this.refresh();
     });
-    this.unsubscribe.push(() => title.dispose());
+    // Its tab opened: Tab's stop in its place goes to it, from wherever ← → had moved it.
+    const visibility = params.api.onDidVisibilityChange((e) => {
+      if (e.isVisible) this.views.moveStop(this.id, 'open');
+      else this.refresh();
+    });
+    this.unsubscribe.push(
+      () => title.dispose(),
+      () => visibility.dispose(),
+    );
     this.views.tabs.add(this);
     this.refresh();
   }
@@ -603,15 +757,24 @@ class PaneTab implements ITabRenderer {
       return;
     }
     const closable = this.views.paneCount > 1;
+    const stop = this.views.isStop(this.id) ? '0' : '-1';
     render(
-      html`<button class="pane-tab" data-pane=${this.id} title=${this.title} @click=${(e: MouseEvent) => this.onClick(e)} @keydown=${(e: KeyboardEvent) => this.onKey(e)}>
+      html`<button
+          class="pane-tab"
+          data-pane=${this.id}
+          title=${this.title}
+          tabindex=${stop}
+          @click=${(e: MouseEvent) => this.onClick(e)}
+          @keydown=${(e: KeyboardEvent) => this.onKey(e)}
+        >
           ${this.title}
         </button>
         ${closable
           ? html`<button
               class="pane-close"
-              title="Close this pane"
+              title="Close this tab"
               aria-label=${`Close ${this.title}`}
+              tabindex=${stop}
               @pointerdown=${(e: Event) => e.stopPropagation()}
               @click=${(e: Event) => {
                 e.stopPropagation();
@@ -630,10 +793,11 @@ class PaneTab implements ITabRenderer {
     if (e.detail === 0) this.views.choose(this.id);
   }
 
-  /** ← and →, Home and End move along the row's tabs (WB-11), as the panels' tabs do. */
+  /** ← and →, Home and End move along the row's tabs (WB-11), as the panels' tabs do, and carry its Tab stop. */
   private onKey(e: KeyboardEvent): void {
     const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
-    if (!keys.includes(e.key)) return;
+    // Alt+← and Alt+→ are Back and Forward (Req 11.11), from a focused tab too: left to the page.
+    if (!keys.includes(e.key) || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const row = this.element.closest('.dv-tabs-container');
     const buttons = row ? [...row.querySelectorAll<HTMLButtonElement>('.pane-tab')] : [];
     const at = buttons.indexOf(e.currentTarget as HTMLButtonElement);
@@ -641,12 +805,56 @@ class PaneTab implements ITabRenderer {
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : e.key === 'ArrowLeft' ? Math.max(0, at - 1) : Math.min(buttons.length - 1, at + 1);
     e.preventDefault();
     e.stopPropagation();
-    buttons[next]?.focus();
+    const to = buttons[next];
+    if (!to?.dataset.pane) return;
+    this.views.moveStop(to.dataset.pane, 'here');
+    to.focus();
   }
 
   dispose(): void {
     for (const off of this.unsubscribe.splice(0)) off();
     this.views.tabs.delete(this);
+    render(nothing, this.element);
+  }
+}
+
+/**
+ * ＋ after a place's tabs (Req 24.11, VT-DD-3): the list of views asked for, under it, to open one in that place or make
+ * one there. Its press is its own, as ×'s is: pressing it puts no pane in use. Nor does it take the focus from an open
+ * list's field, which would close the list before ＋'s click could close it.
+ */
+class OpenViewButton implements IHeaderActionsRenderer {
+  readonly element = document.createElement('div');
+
+  constructor(
+    private readonly views: LaViews,
+    private readonly group: DockviewGroupPanel,
+  ) {
+    this.element.className = 'pane-open-part';
+  }
+
+  init(): void {
+    render(
+      html`<button
+        class="pane-open"
+        title="Open a view"
+        aria-label="Open a view"
+        aria-haspopup="listbox"
+        aria-expanded="false"
+        @pointerdown=${(e: Event) => e.stopPropagation()}
+        @mousedown=${(e: Event) => e.preventDefault()}
+        @click=${(e: MouseEvent) => {
+          e.stopPropagation();
+          this.views.askForList(this.group.id, e.currentTarget as HTMLElement);
+        }}
+      >
+        ＋
+      </button>`,
+      this.element,
+    );
+  }
+
+  dispose(): void {
     render(nothing, this.element);
   }
 }
@@ -672,7 +880,7 @@ function asDivider(sash: HTMLElement): void {
   if (sash.getAttribute('role') !== 'separator') sash.setAttribute('role', 'separator');
   const orientation = vertical ? 'vertical' : 'horizontal';
   if (sash.getAttribute('aria-orientation') !== orientation) sash.setAttribute('aria-orientation', orientation);
-  if (sash.getAttribute('aria-label') !== 'Divider between the panes') sash.setAttribute('aria-label', 'Divider between the panes');
+  if (sash.getAttribute('aria-label') !== 'Divider between the places') sash.setAttribute('aria-label', 'Divider between the places');
   const title = 'Drag to share the room; double-click to share it equally';
   if (sash.title !== title) sash.title = title;
 }

@@ -103,87 +103,104 @@ six rows scrolls under its headings.
 
 ## Open a view {#open-a-view}
 
-The *View* selector in the toolbar lists the model's views by name, a catalog or matrix with its kind
-after it: *Who is who (catalog)*. Choosing one opens it. A view also opens from the model tree (a
-double-click, or *Open* in its menu), from *Appears in views* and *Referenced from* in the Properties tab,
-from a [view reference](canvas.md#view-references) on a diagram (a double-click, or *Open view*), and from
-an element or a relationship the view refines ([Zoom in](canvas.md#zoom-in)).
+Each view open has a tab over the canvas, which names it, a catalog or a matrix with its kind after it: *Who is
+who (catalog)*. Click a tab to open it; × (*Close this tab*) or a middle-click closes it. The last tab has no ×. Each
+tab keeps its view as you left it, with its zoom, scroll, selection, undo steps and [← → history](#back-and-forward).
+Closing a tab forgets its undo steps and its ← → history; what you changed in it stays in the model.
+
+＋ after the tabs (*Open a view*) lists the model's views by name, under *Diagrams*, *Catalogs* and *Matrices*; ● marks
+those with a tab there. Type to find one, then click it, or reach it with ++up++ and ++down++ and press ++enter++: a view
+with a tab there has its tab brought forward, and another opens in a new tab after the open one. ++esc++ closes the
+list. It ends with *New diagram…*, *New catalog…* and *New matrix…* ([New view](#new-view)).
+
+A view also opens from the model tree (a double-click, or *Open* in its menu), from *Appears in views* and *Referenced
+from* in the Properties tab, from a [view reference](canvas.md#view-references) on a diagram (a double-click, or *Open
+view*), and from an element or a relationship the view refines ([Zoom in](canvas.md#zoom-in)). These open it in the
+tab in use, in place of its view, which ← brings back. *Open in a new tab*, in the right-click menu of a view in the
+model tree and of a view reference, opens it in a tab after the tab in use.
 
 A diagram of 500 shapes and lines or more takes a moment to draw: a spinner and its name — *Opening
 Landscape (2,941 shapes)…* — show until it is drawn.
 
 1. Open the example model.
-2. In the toolbar's *View*, choose "Who is who (catalog)". The catalog takes the canvas's place.
+2. Click ＋ after the tab *How the shop serves its customers*, and choose "Who is who". The catalog opens in a tab
+   of its own, after the diagram's.
+3. Click the diagram's tab: the diagram is back, as you left it.
 
 ## Back and forward {#back-and-forward}
 
 ← and → in the toolbar, or ++alt+left++ and ++alt+right++ (++option+left++ and ++option+right++ on a
-Mac), go back to the views you came from, however you got there: the selector, the model tree, *Appears
-in views*, a view reference, *Zoom in*, a revealed concept. Each view comes back as you left it, with its zoom, scroll and selection.
-With [several views at once](#split-view), each pane has its own history, and ← → act on the pane in use.
+Mac), go back to the views you came from in the tab in use, however you got there: the model tree, *Appears
+in views*, a view reference, *Zoom in*, a revealed concept. Each view comes back as you left it, with its zoom, scroll
+and selection. Each tab has its own history, and ← → act on the tab in use.
 Pointing at ← says where it goes, *Back to How the shop serves its customers (Alt+←)*; with nowhere to
 go, it is greyed out (*Back (no earlier view)*).
 
-1. In the example, open "Who is who (catalog)" from the *View* selector.
+1. In the example, double-click "Who is who" in the model tree: the catalog takes the diagram's place in its tab.
 2. Click ←: the diagram comes back, as it was.
 3. Click →: the catalog again.
 
 ## Several views at once {#split-view}
 
-***Split***, the two-pane button beside the *View* selector's ＋, opens the view you work in again in a pane more,
-beside it or under it: a diagram beside the diagram it details, a diagram beside its catalog, two parts of one large
-diagram. Its menu:
+***Split***, the two-pane button after ← and →, opens the view you work in again in a place more, beside it or under
+it: a diagram beside the diagram it details, a diagram beside its catalog, two parts of one large diagram. Each place
+has its row of tabs, with ＋ after them. *Split*'s menu:
 
 | Entry | Does |
 |---|---|
-| *Side by side* | opens the view in use in a pane on the right of the pane in use, which gives it half its room |
-| *One above the other* | the same, in a pane under the pane in use |
-| *Close the other panes* | closes every pane but the one you work in; greyed out with one pane |
-| *Sync selection* | outlines, dashed, in the other panes what is selected in the pane you work in: **on**, or off; remembered in this browser ([stored data](../reference/stored-data.md#split)) |
+| *Side by side* | opens the view in use in a place on the right of the place in use, which gives it half its room |
+| *One above the other* | the same, in a place under the place in use |
+| *All tabs in one place* | moves every tab into the place of the tab in use, closing none; greyed out with one place |
+| *Sync selection* | outlines, dashed, in the other tabs what is selected in the tab you work in: **on**, or off; remembered in this browser ([stored data](../reference/stored-data.md#split)) |
 
-The button stays pressed while there is more than one pane, and the menu ticks *Sync selection* while it is on. A new
-pane shows the same view; open another in it as any view is opened.
+The button stays pressed while there is more than one place, and the menu ticks *Sync selection* while it is on. A
+new place shows the same view; open another in it as any view is opened.
 
-- **The pane in use** is the one you last clicked: its tab is blue and it is outlined. The *View* selector,
-  *Viewpoint*, ← and →, undo and redo, the keys, the canvas toolbar, the palette, the Properties tab, the RDF panel's
-  *View* and search act on it, and any view you open opens in it. Each pane keeps its own zoom, selection, undo steps
-  and ← → history.
-- **Tabs**: with more than one pane, each has a tab that names its view — a catalog or a matrix with its kind, *Who is
-  who (catalog)* — and × (*Close this pane*), which closes it. Closing the pane in use puts the one you used before it
-  in use. Panes can share a place as tabs: the open one shows, and the others keep their views as you left them.
-- **Drag a tab** to move its pane: onto an edge of another pane to put it beside, above or under that pane, or onto
-  the middle of a pane or its tabs to make it a tab there. Panes stay among the views: a panel does not go among them,
-  and a pane does not go among the panels.
+- **The tab in use** is the one you last clicked: it is blue, and, with more than one place, the view it shows is
+  outlined. *Viewpoint*, ← and →, undo and redo, the keys, the canvas toolbar, the palette, the Properties tab, the RDF
+  panel's *View* and search act on it, and a view opened from the model tree (a double-click, *Open*) or from a link in
+  a panel opens in it.
+- **Closing the tab in use** puts in use the tab you used last in its place, or, with none left there, the one you
+  used last.
+- **Drag a tab** to move it: onto an edge of another place to put it beside, above or under that place, or onto the
+  middle of a place or its tabs to make it a tab there. Tabs stay among the views: a panel does not go among them,
+  and a tab does not go among the panels.
 - **The dividers**: drag one to share the room; with a divider focused, ++left++ / ++right++ (++up++ / ++down++
-  between panes one above the other) move it by 5 % of its row, and a double-click shares the row's room equally.
+  between places one above the other) move it by 5 % of its row, and a double-click shares the row's room equally.
 - ***Open beside***, in the right-click menu of a view in the model tree and of a view reference on a diagram, opens
-  that view in the pane beside the one you work in — of the panes beside it, the one you used last — or, with none,
-  in a pane more on its right. ***Open in a new tab***, in the same menus, opens it in a pane more, a tab beside the
-  pane in use's.
-- **Every pane stays up to date**: an edit in any of them, in a panel, by a collaborator or from Git shows in all.
-  Deleting a view closes its pane. Opening another model closes the other panes; opening again a model you split puts
-  its panes back as they were, each on its view, the pane you worked in in use. Your browser remembers the panes of
-  the last ten models you split ([stored data](../reference/stored-data.md#split)).
-- **Dragging onto another pane** puts that pane in use as the pointer reaches its diagram, and what you drag lands
+  that view in another place — of the other places, the one you used last — and adds no tab there: the tab open in
+  that place is put in use, and shows the view in place of the one it showed, which ← brings back. With one place
+  only, it opens a place more, on the right of the one you work in.
+- **Every tab stays up to date**: an edit in any of them, in a panel, by a collaborator or from Git shows in all.
+  Deleting a view closes its tabs; the last tab stays: deleted by you, the model's first diagram opens in it, a new
+  *Default View* if it has none; deleted by a collaborator or from Git, another of its views opens, a diagram first,
+  and none is made. A checkpoint restored, a pull, a conflict's side chosen or *Open this version* that takes away
+  the view you work in first puts in use a diagram it keeps, if it keeps one, so that undo takes it back; else your
+  diagram's tab stays on its view, gone, until undo brings it back ([Restore](history.md#restore)). Opening another model closes the other tabs; opening again a model you had more
+  than one tab of puts its tabs back as they were, each on its view, the tab you worked in in use. Your browser
+  remembers the tabs of the last ten such models ([stored data](../reference/stored-data.md#split)).
+- **Dragging onto another place** puts its open tab in use as the pointer reaches its diagram, and what you drag lands
   there: a palette entry, a figure from the canvas toolbar, a model-tree row — a catalog or a matrix in use too — and
-  elements dragged out of another pane's diagram. ++esc++ while dragging places nothing.
-- **Elements dragged onto a pane on another view** are placed there as well, and stay where they were. One element,
-  or one view reference, is placed as from the model tree, at the size it has, and
+  elements dragged out of another place's diagram. ++esc++ while dragging places nothing.
+- **Elements dragged onto a place showing another view** are placed there as well, and stay where they were. One
+  element, or one view reference, is placed as from the model tree, at the size it has, and
   [asks about its relationships](canvas.md#draw-relationships). Several are placed as
   [*Paste*](canvas.md#copy-and-paste) places them, where you let go: the same elements, the lines between them, and
-  groups, notes and shapes as copies. Dragged onto a pane on the same view, or back onto their own pane, they move.
+  groups, notes and shapes as copies. Dragged onto a place showing the same view, or back onto their own, they move.
 
-1. Open the example model, and choose *Split › Side by side*: "How the shop serves its customers" is in two panes,
+1. Open the example model, and choose *Split › Side by side*: "How the shop serves its customers" is in two places,
    the right one in use.
-2. In the *View* selector, choose "Who is who (catalog)": the catalog opens on the right, the diagram stays on the
-   left.
-3. Click *Customer* in the left pane: the left pane is in use, and the catalog marks Customer's row.
-4. Drag the tab *Who is who (catalog)* onto the bottom edge of the left pane: the catalog lies under the diagram.
-5. Click × on the catalog's tab: one pane again.
-6. Choose *Split › Side by side*, then ＋ › *New diagram*: the new diagram opens, empty, in the right pane.
-7. Drag "Payments" from the left pane onto the right one: the right pane is in use, and "Payments" is placed there.
-   The left pane still shows it.
-8. Click "Card payment" on the left, Shift-click "Web shop", and drag them onto the right pane: both are placed
+2. Click ＋ after the right place's tab, and choose "Who is who": the catalog opens there, in a tab after the
+   diagram's; the left place still shows the diagram.
+3. Click *Customer* in the left place: its tab is in use, and the catalog marks Customer's row.
+4. Drag the tab *Who is who (catalog)* onto the bottom edge of the left place: the catalog lies under the diagram.
+5. Choose *Split › All tabs in one place*: the three tabs are in one place. Close the catalog's tab and one of the
+   diagram's with their ×: one tab again.
+6. Choose *Split › Side by side*, then ＋ › *New diagram…* in the right place, and *OK* to its name and viewpoint: the
+   new diagram opens, empty, in a tab there.
+7. Drag "Payments" from the left place onto the right one: the right place's tab is in use, and "Payments" is placed
+   there. The left place still shows it.
+8. Click "Card payment" on the left, Shift-click "Web shop", and drag them onto the right place: both are placed
    there, with the *Serving* line between them.
 
 ## Referenced from {#referenced-from}
@@ -199,24 +216,26 @@ references has no such list.
 
 ## New view {#new-view}
 
-＋ beside the *View* selector opens the new-view menu; the model's menu in the model tree has the same
-three, and so do the *Views* group's and a folder of views', which put the view in that folder
+＋ after the tabs ends its list with *New diagram…*, *New catalog…* and *New matrix…*; the model's menu in the model
+tree has the same three, *New diagram view*, *New catalog view* and *New matrix view*, and so do the *Views* group's
+and a folder of views', which put the view in that folder
 ([New views and elements](model-tree.md#new-views-and-elements)):
 
 | Entry | Makes |
 |---|---|
-| *New diagram* | a diagram: elements drawn and connected |
-| *New catalog* | a catalog: a table of elements, one per type |
-| *New matrix* | a matrix: elements of two types, and the relationships between them |
+| *New diagram…* | a diagram: elements drawn and connected |
+| *New catalog…* | a catalog: a table of elements, one per type |
+| *New matrix…* | a matrix: elements of two types, and the relationships between them |
 
 Each asks for a *Name* (by default **New diagram**, **New catalog** or **New matrix**), then, when the
 loaded metamodels have viewpoints, which viewpoint the view follows (see [Viewpoints](#viewpoints)). The new
-view opens at once.
+view opens at once, in a new tab after the tab in use, which keeps its view; made from ＋, after that place's open
+tab.
 
-1. Choose ＋ › *New matrix*.
+1. Choose ＋ › *New matrix…*.
 2. Name it "Who serves what", and choose *OK*.
-3. Choose **— none —** in the viewpoint list, and *OK*. The empty matrix opens; add its elements as
-   [Catalog and matrix views](catalog-and-matrix.md) says.
+3. Choose **— none —** in the viewpoint list, and *OK*. The empty matrix opens in a tab of its own; add its elements
+   as [Catalog and matrix views](catalog-and-matrix.md) says.
 
 ## Viewpoints {#viewpoints}
 
@@ -287,7 +306,10 @@ model.* The [references to it](canvas.md#view-references) in other views go with
 relationships with it, as an element's relationships go with the element; the question counts them: *3
 references to it, in 2 other views, and 2 relationships with it are deleted with it.* A view reference's
 *Delete view from model…* deletes its view the same way. Deleted while another diagram is open, the view
-is one step to undo there, which brings it back with its references and its relationships.
+is one step to undo there, which brings it back with its references and its relationships. When another view has a
+tab, deleting the view in use first puts a tab of another view in use, as closing the tab in use does: the one you
+used last in the same place, or, with none there, the one you used last anywhere. When that tab shows a diagram, the
+deletion is a step to undo there.
 
 1. Right-click "Who is who" in the model tree, and choose *Delete view (keeps its elements)*.
 2. Choose *Delete view* to confirm. "Customer" and "Shop team" are still under *Elements*.
@@ -298,9 +320,9 @@ is one step to undo there, which brings it back with its references and its rela
 *Duplicate view*, in the canvas's right-click menu, and *Duplicate* in the model tree make a copy of a
 view: *How the shop serves its customers (copy)*, with the same elements and relationships placed the same
 way, with their looks — given the same [styles](appearance.md#styles), which they go on following. The copy is
-in the [folder](model-tree.md#folders) the view is in — in none when it is in none — and is opened and shown in
-the model tree.
+in the [folder](model-tree.md#folders) the view is in — in none when it is in none — and opens in a new tab after
+the tab in use, shown in the model tree.
 
 1. Right-click "How the shop serves its customers" in the model tree, and choose *Duplicate*.
-2. "How the shop serves its customers (copy)" opens, drawn as the view is, and its row is selected in the
-   tree, under *Views*.
+2. "How the shop serves its customers (copy)" opens in a tab of its own, drawn as the view is, and its row is
+   selected in the tree, under *Views*.

@@ -248,7 +248,12 @@ export function shortcutBlocks(mac: boolean, channel?: string): DetailBlock[] {
       [keys('Enter', 'Shift+Enter'), 'The next match, the previous'],
       [keys('Esc'), 'Close the search'],
     ]),
-    ...section('Views', [[keys('Alt+←', 'Alt+→'), 'The view before, the view after']]),
+    // A view's tab (Req 24.4): closed by the middle button; the arrows move along a place's tabs.
+    ...section('Views', [
+      [keys('Alt+←', 'Alt+→'), 'The view before, the view after'],
+      [keys('Middle-click'), "Close a view's tab"],
+      [keys('←', '→', 'Home', 'End'), "Move along a place's tabs, from one of them; Enter opens the tab reached"],
+    ]),
     ...section('Model tree', [[keys('Mod+Click', 'Shift+Click'), 'Select several']]),
     ...section('SPARQL', [[keys('Mod+Enter'), 'Run the query']]),
     ...section('Dialogs and lists', [

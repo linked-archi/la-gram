@@ -27,8 +27,9 @@ export type ModelEventType =
   /** The canvas switched to another view (`{ viewIri }`). */
   | 'view-opened'
   /**
-   * A view reference asked to open the view it references (`{ viewIri?, nodeIri }`): double-clicked, or its pad's
-   * or its menu's *Open view* (Req 3.23). No `viewIri` when it names none.
+   * A view reference asked to open the view it references (`{ viewIri?, nodeIri, beside?, newTab? }`): double-clicked,
+   * or its pad's or its menu's *Open view* (Req 3.23); `beside: true` from its menu's *Open beside*, `newTab: true` from
+   * *Open in a new tab* (Req 24.5, WB-21). No `viewIri` when it names none.
    */
   | 'open-referenced-view'
   /** Open a view of the model (`{ viewIri }`): zoomed into from an element or a relationship it refines (VC-6). */

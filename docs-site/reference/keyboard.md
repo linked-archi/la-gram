@@ -84,9 +84,10 @@ The canvas takes these keys when it has the focus: click an empty part of it fir
     | ++enter++ / ++esc++ while renaming | keep the new name / keep the old one |
 
 - **Undo** covers what you change in this view: placing, moving, connecting, renaming, deleting from the
-  view, and property edits. Its history belongs to the open view and starts again when another view
-  opens. Changes that come from elsewhere (a collaborator, an import, a deletion from the model tree of a
-  concept not on the canvas) are not undone from here; see [Undo](../troubleshooting.md#undo).
+  view, and property edits. Its history belongs to the view's tab: it is kept while you work in other tabs, starts
+  again when another view opens in that tab, and is forgotten when the tab closes. Changes that come from elsewhere
+  (a collaborator, an import, a deletion from the model tree of a concept not on the canvas) are not undone from here;
+  see [Undo](../troubleshooting.md#undo).
 - **++f2++** acts on one selected element, relationship or figure only, and not while the focus is in a
   text field. On a [view reference](../guide/canvas.md#view-references) it renames the view, every
   reference to it with it; the reference's own text is its *Text* in the Properties tab. Clicking elsewhere while renaming keeps the new name, as ++enter++ does.
@@ -121,19 +122,25 @@ With the example model:
     | ++option+left++ / ++option+right++ | open the view before / after, in the order you opened them |
 
 They work anywhere but in a text field, where they move the cursor by a word, and not while a dialog is
-open. The toolbar's ← and → buttons do the same, and their tooltips name the view they go to. With
-[several views at once](../guide/models-and-views.md#split-view), they go back and forward in the pane in use, and
-the panes take these:
+open. The toolbar's ← and → buttons do the same, and their tooltips name the view they go to. They go back and
+forward in the tab in use: each tab has its own history. The views' tabs, and
+[several views at once](../guide/models-and-views.md#split-view), take these:
 
 | Keys and gestures | Does |
 |---|---|
-| ++left++ / ++right++, ++home++, ++end++ on a pane's tab | move along its row's tabs |
-| ++enter++ or ++space++ on a pane's tab | put its pane in use |
-| ++left++ / ++right++ on a focused divider between panes (++up++ / ++down++ between panes one above the other) | move it by 5 % of its row |
-| double-click a divider between panes | share its row's room equally |
-| drag a pane's tab | put its pane beside, above or under another, or among another's tabs |
+| ++tab++ | reaches one tab a row — the open one, or the one ++left++, ++right++, ++home++ or ++end++ moved to since a tab last opened there — then its × and ＋ |
+| ++left++ / ++right++, ++home++, ++end++ on a view's tab | move along its row's tabs |
+| ++enter++ or ++space++ on a view's tab | open it, and put it in use |
+| middle-click a view's tab | close it; the last tab stays |
+| ++left++ / ++right++ on a focused divider between places (++up++ / ++down++ between places one above the other) | move it by 5 % of its row |
+| double-click a divider between places | share its row's room equally |
+| drag a view's tab | put it beside, above or under another place, or among another place's tabs |
 
-++delete++ and ++backspace++ on a pane's tab do nothing: × on the tab closes its pane.
+++delete++ and ++backspace++ on a view's tab do nothing: × on the tab, or a middle-click, closes it.
+
+In the list ＋ opens, typing finds a view by its name; ++up++ and ++down++ move along the rows, ++enter++ opens the
+view or makes the new one, and ++esc++ or ++tab++ closes the list
+([Open a view](../guide/models-and-views.md#open-a-view)).
 
 1. In the model tree, double-click *Who is who*: the catalog view opens.
 2. Press ++alt+left++ (++option+left++): *How the shop serves its customers* is open again.

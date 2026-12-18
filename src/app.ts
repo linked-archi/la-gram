@@ -321,6 +321,8 @@ export class App {
   private validationLimit: number | undefined;
   /** The model the user had validated anyway, past the limit, until another opens (Req 6.17). */
   private validatedAnyway: string | null = null;
+  /** Model files being opened: read and their metamodels loaded, not yet adopted (`openingModel`). */
+  private openingModels = 0;
   /** The ArchiMate 4 draft's exchange format, a test feature (AX4-2): off until its module starts. */
   private archimate4Exchange = false;
   /** Whether its module is offered here (AX4-2): listed in File › Settings…, unless the deployment makes it unavailable. */
@@ -827,14 +829,23 @@ export class App {
   async openModel(text: string, fileName: string): Promise<OpenedModel> {
     // Validating anyway was for the model open until now (Req 6.17): this one, past the limit, is held as it is read.
     this.validatedAnyway = null;
-    // Opening is no edit: what the file says, and what the repairs on opening add, are not stamped.
-    const { quadCount } = this.withoutStamps(() => this.modelIO.load(text, fileName));
-    const declared = new Set(
-      modelQuads(this.components.store)
-        .filter((q) => q.predicate.value === NAMESPACES.arch + 'modelConformsToMetamodel' || q.predicate.value === NAMESPACES.arch + 'conformsToMetamodel')
-        .map((q) => q.object.value),
-    );
-    const missingMetamodels = declared.size > 0 ? await this.useMetamodels(declared) : [];
+    let quadCount: number;
+    let missingMetamodels: string[];
+    // Between the file read and its adoption, the store holds a model the session has not taken yet, even one of the
+    // same IRI: what follows the session's model waits (`openingModel`). Over before adopting, which says it is open.
+    this.openingModels++;
+    try {
+      // Opening is no edit: what the file says, and what the repairs on opening add, are not stamped.
+      ({ quadCount } = this.withoutStamps(() => this.modelIO.load(text, fileName)));
+      const declared = new Set(
+        modelQuads(this.components.store)
+          .filter((q) => q.predicate.value === NAMESPACES.arch + 'modelConformsToMetamodel' || q.predicate.value === NAMESPACES.arch + 'conformsToMetamodel')
+          .map((q) => q.object.value),
+      );
+      missingMetamodels = declared.size > 0 ? await this.useMetamodels(declared) : [];
+    } finally {
+      this.openingModels--;
+    }
     const adopted = this.withoutStamps(() =>
       this.session.adopt({
         fallbackLabel: fileName.replace(/\.[^.]+$/, ''),
@@ -843,6 +854,14 @@ export class App {
     );
     this.scheduleValidation();
     return { ...adopted, quadCount, missingMetamodels };
+  }
+
+  /**
+   * Whether a model file is being opened: read, and its metamodels loaded, not yet adopted (`openModel`). What follows
+   * the session's model — the panes' views (Req 24.7, 24.9) — waits: the store holds the file's model, not the session's.
+   */
+  get openingModel(): boolean {
+    return this.openingModels > 0;
   }
 
   /** Open an already adopted host draft in a fresh editing session. */

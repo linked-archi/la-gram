@@ -58,7 +58,8 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
       // Another version's statements, its stamps with them: no edit of this person's to record.
       app.withoutStamps(() => (typeof batching.batch === 'function' ? batching.batch(run) : run()));
     };
-    if (!ui.diagramCanvas.recordChange(apply)) eventBus.emit('model-changed', { origin: 'git' });
+    // Recorded where it can be undone: on a diagram the change leaves in the model (VT-DD-8).
+    if (!ui.recordWholeChange({ removed, added }, apply)) eventBus.emit('model-changed', { origin: 'git' });
     eventBus.emit('views-changed', {});
   };
 
@@ -80,7 +81,14 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
       ),
     }),
     replace: (snapshot) => {
-      const { added, removed } = diffSnapshots(snapshotOf(modelQuads(store)), snapshot);
+      const now = snapshotOf(modelQuads(store));
+      // A version with no model statement — the file as it was before la-gram first saved it — keeps the open model's
+      // own statements, as opening that file adopts a model: the session's model stays in the store, and with it what
+      // follows the model, the tabs among them (Req 24.7).
+      const model = app.session.modelIri;
+      const typed = ` <${NAMESPACES.rdf}type> <${NAMESPACES.arch}Model> .`;
+      const own = model && !snapshot.some((line) => line.endsWith(typed)) ? now.filter((line) => line.startsWith(`<${model}> `)) : [];
+      const { added, removed } = diffSnapshots(now, own.length > 0 ? [...new Set([...snapshot, ...own])].sort() : snapshot);
       change(removed, added);
       // The model under another IRI: moved to another namespace on the other side, or replaced
       // there (DD-41). The session follows it, and with it the binding to its file (`model-loaded`'s

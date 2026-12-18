@@ -3,11 +3,22 @@
  * the menu the drawing opened). diagram-js's command stack groups its actions by an id — undo takes back every
  * action of the last id, redo redoes every action of the next — and gives each `execute` an id of its own.
  * diagram-js 14 has no public way to make a later execution part of an earlier one, so this sets the later
- * one's ids on the stack; where the stack is not as expected, it changes nothing.
+ * one's ids on the stack; where the stack is not as expected, it changes nothing. It reads the stack too: the
+ * last step, and whether undo brings back a statement a step took away (VT-DD-8).
  */
+
+/** A statement, as far as {@link undoBringsBack} reads it. */
+export interface StatementLike {
+  subject: { value: string };
+  predicate: { value: string };
+  object: { value: string };
+  graph: { termType: string };
+}
 
 interface StackAction {
   id?: number;
+  /** A recorded change's context (`RdfChangeContext` in `rdf-modeling.ts`): what the step changed in the store. */
+  context?: { diff?: { added?: unknown; removed?: unknown } };
 }
 
 interface StackInternals {
@@ -24,6 +35,25 @@ function internals(commandStack: unknown): StackInternals | undefined {
 export function lastStepId(commandStack: unknown): number | undefined {
   const stack = internals(commandStack);
   return stack ? stack._stack[stack._stackIdx]?.id : undefined;
+}
+
+/**
+ * Whether undo, step after step, brings back a statement now gone: of the steps undo takes back, the last whose
+ * recorded change touches what `matches` took it away. Read newest first from what each step recorded it changed; a
+ * step that added it ends the search, as does the stack's bottom — a view opened clears the stack
+ * (`DiagramCanvas.showView`), and a step done after an undo drops those redo had.
+ */
+export function undoBringsBack(commandStack: unknown, matches: (statement: StatementLike) => boolean): boolean {
+  const stack = internals(commandStack);
+  if (!stack) return false;
+  for (let i = stack._stackIdx; i >= 0; i--) {
+    const diff = stack._stack[i]?.context?.diff;
+    if (!diff || !Array.isArray(diff.added) || !Array.isArray(diff.removed)) continue;
+    // Added last, by a change that removed and added it again too: it is there after the step.
+    if ((diff.added as StatementLike[]).some(matches)) return false;
+    if ((diff.removed as StatementLike[]).some(matches)) return true;
+  }
+  return false;
 }
 
 /**

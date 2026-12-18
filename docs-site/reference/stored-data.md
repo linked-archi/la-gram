@@ -11,7 +11,7 @@ own: a Git token goes only to its Git host, when you use Git storage.
 
 | Where | Holds |
 |---|---|
-| `localStorage`, keys starting `la-gram:` | settings, module switches, the arrangement of the panels and their choices, the panes of the models you split, Git bindings, and, if you ask, Git tokens in the web app |
+| `localStorage`, keys starting `la-gram:` | settings, module switches, the arrangement of the panels and their choices, the views' tabs of the models you had several tabs of, Git bindings, and, if you ask, Git tokens in the web app |
 | IndexedDB `la-gram-history` | History checkpoints |
 | IndexedDB `la-gram-git-versions` | the versions of Git files History read, so that each is read once ([Git versions](#git-versions)) |
 | IndexedDB `la-gram-git-changes` | what each commit of a Git file changed, in short, for a concept's history ([Git changes](#git-changes)) |
@@ -119,18 +119,19 @@ Each is off until you switch it on.
 | `la-gram:about-sections` | which sections of *About ‹type›* are open | **as la-gram opens them** |
 | `la-gram:matrix-axes:<viewIri>` | a matrix view's row and column types, per view | **the two most common types** |
 
-## The panes {#split}
+## The views' tabs {#split}
 
-`la-gram:views`: what [*Split*](../guide/models-and-views.md#split-view) keeps, one JSON object, written a moment after
-a change and when the page closes. It holds whether *Sync selection* is on, and the panes of the last ten models you
-split, the last first: for each model, by its IRI, each pane's view, where the panes lie and their sizes, and the pane
-you worked in. Opening one of those models again puts its panes back; a model closed to one pane leaves it. A reload
-starts la-gram on a new model, with one pane. *Reset the panels…* leaves the panes as they are.
+`la-gram:views`: what the [views' tabs](../guide/models-and-views.md#open-a-view) and
+[*Split*](../guide/models-and-views.md#split-view) keep, one JSON object, written a moment after a change and when the
+page closes. It holds whether *Sync selection* is on, and the tabs of the last ten models you had more than one tab
+of, the last first: for each model, by its IRI, each tab's view, where the places lie and their sizes, and the tab you
+worked in. Opening one of those models again puts its tabs back; a model closed to one tab leaves it. A reload starts
+la-gram on a new model, with one tab. *Reset the panels…* leaves the tabs as they are.
 
 | Holds | Default |
 |---|---|
 | *Sync selection*: `false` once switched off, `true` once switched on again | **on** |
-| the panes of a model split here, for the last ten | **none**: a model opens on one pane |
+| the tabs of a model with more than one tab here, for the last ten | **none**: a model opens on one tab |
 
 One that la-gram cannot read, or of another version, is read as none. la-gram once kept the split of two panes under
 three keys of its own, `la-gram:split-orientation`, `la-gram:split-share` and `la-gram:split-sync-selection`: a first
@@ -234,8 +235,8 @@ These are **not kept** between visits, on purpose or for now:
   a file or to Git, or save a checkpoint in History, which is kept. Optional [auto-commit](../guide/git.md#auto-commit)
   saves to Git only after explicit enablement, and can pause or have edits still waiting.
 - **A maximized panel**: a reload starts with it restored.
-- **The panes, over a reload**: la-gram starts on a new model, with one pane. Open the model you were working on
-  again, and its panes come back ([The panes](#split)).
+- **The views' tabs, over a reload**: la-gram starts on a new model, with one tab. Open the model you were working on
+  again, and its tabs come back ([The views' tabs](#split)).
 - **The presentation** chosen in the toolbar: each visit starts with *Default notation*.
 - **Recent folders** of *Move to folder…*: for the session only.
 - **A Git token** not remembered, as above.

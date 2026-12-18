@@ -11,8 +11,20 @@ import { createApp, type App } from '../app.js';
 import { mountUi, type MountedUi } from '../ui/mount-ui.js';
 import type { Dialogs } from '../ui/dialogs.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
-import type { DiagramCanvas } from '../ui/canvas/diagram-canvas.js';
+import { DiagramCanvas } from '../ui/canvas/diagram-canvas.js';
 import type { DockviewApi } from 'dockview';
+import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { LaViews, SESSION_VIEWS_KEY } from '../ui/dock/views.js';
+import { MemoryStorage } from '../git/__tests__/memory-storage.js';
+import { startMerging } from '../git/merge-support.js';
+import { quadsOf, snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
+import { IRI, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { declaredNamespaceQuads, namespaceQuads, planNamespaceChange, readModelNamespace } from '@linked.archi/kernel/model-manager/model-namespace.js';
+import * as Y from 'yjs';
+import { RdfYjsBinding } from '../collab/rdf-yjs-binding.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
+import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { ModelIO } from '@linked.archi/kernel/import-export/model-io.js';
 
 installJsdomSvgSupport();
 
@@ -22,17 +34,18 @@ const SKOS_PREF_LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
 
 let app: App;
 let ui: MountedUi;
+/** The dialogs: nothing answered, and yes to what is confirmed, unless a test answers otherwise. */
+const dialogs: Dialogs = {
+  prompt: vi.fn(async () => null),
+  form: vi.fn(async () => null),
+  confirm: vi.fn(async () => true),
+  choose: vi.fn(async () => null),
+  info: vi.fn(async () => undefined),
+  toast: vi.fn(),
+};
 
 beforeAll(async () => {
   app = await createApp({ assetMode: 'offline', validationDelayMs: 0 });
-  const dialogs: Dialogs = {
-    prompt: vi.fn(async () => null),
-    form: vi.fn(async () => null),
-    confirm: vi.fn(async () => true),
-    choose: vi.fn(async () => null),
-    info: vi.fn(async () => undefined),
-    toast: vi.fn(),
-  };
   const root = document.createElement('div');
   document.body.append(root);
   ui = mountUi(app, root, { dialogs, pickFile: async () => null, saveFile: () => undefined });
@@ -84,6 +97,35 @@ const pressTab = async (pane: { id: string }) => {
 const treeAction = (action: string, iri: string) =>
   ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action, iri, kind: 'view' } }));
 
+/** An element of the model, placed in the view in use as one step on its tab's undo stack. */
+const placedAsStep = (label: string): { view: string; iri: string } => {
+  const view = app.session.activeViewIri!;
+  const iri = app.components.elementManager.createElement(`${AM4}ApplicationComponent`, app.session.modelIri!, { label }).value;
+  ui.diagramCanvas.recordChange(() => app.components.viewManager.addElementToView(view, iri, { x: 600, y: 300, width: 120, height: 55 }));
+  return { view, iri };
+};
+const inView = (view: string, iri: string) => app.components.viewManager.getNodes(view).some((n) => n.elementIri === iri);
+/** A change from elsewhere — a collaborator's, Git's — in the store, with no word but that the model changed. */
+const changedElsewhere = (change: () => void) => {
+  change();
+  app.components.eventBus.emit('model-changed', { origin: 'remote' });
+};
+
+/** The ＋ of the place a pane's tab is in (Req 24.11). */
+const plusOf = (pane: { id: string }) =>
+  [...dockRoot().querySelectorAll<HTMLElement>('.dv-groupview')]
+    .find((group) => group.querySelector(`.pane-tab[data-pane="${pane.id}"]`))!
+    .querySelector<HTMLButtonElement>('.pane-open')!;
+/** The list under a ＋, while it is open. */
+const viewList = () => document.querySelector('la-view-list') as (HTMLElement & { here: ReadonlySet<string>; updateComplete: Promise<boolean> }) | null;
+/** Chosen from the list under a pane's place's ＋: a view by its IRI, or a kind of view to make. */
+const chooseUnder = async (pane: { id: string }, choice: { view: string } | { make: string }) => {
+  plusOf(pane).click();
+  await viewList()!.updateComplete;
+  const row = 'view' in choice ? `[data-view="${choice.view}"]` : `[data-make="${choice.make}"]`;
+  viewList()!.shadowRoot!.querySelector<HTMLElement>(row)!.click();
+};
+
 /** An element of the model, placed in `viewIri`. */
 const placed = (viewIri: string, label: string, x = 100): string => {
   const iri = app.components.elementManager.createElement(`${AM4}ApplicationComponent`, app.session.modelIri!, { label }).value;
@@ -103,8 +145,10 @@ describe('the views at once (Req 24)', () => {
     shared = placed(main, 'Web Shop');
     expect(ui.panes()).toHaveLength(1);
     expect(ui.appToolbar.split).toBe(false);
-    // One pane: no tab row, nothing marked in use.
-    expect(tabRowsShown()).toEqual([false]);
+    // One pane: its tab shown — its view's name, no × — and nothing marked in use (Req 24.4, VT-DD-2).
+    expect(tabRowsShown()).toEqual([true]);
+    expect(titles()).toEqual(['Main']);
+    expect(closeOf(ui.panes()[0]!)).toBeNull();
     expect(ui.panes()[0]!.element.classList.contains('la-pane-in-use')).toBe(false);
 
     await ui.runCommand({ command: 'split', value: 'side-by-side' });
@@ -138,7 +182,6 @@ describe('the views at once (Req 24)', () => {
     expect(second!.viewIri).toBe(detail);
     expect(first!.viewIri).toBe(main);
     expect(app.session.activeViewIri).toBe(detail);
-    expect(ui.appToolbar.activeViewIri).toBe(detail);
     // Its own history: back to Main.
     expect(ui.appToolbar.backLabel).toBe('Main');
     expect(tabOf(second!).textContent!.trim()).toBe('Detail');
@@ -148,7 +191,6 @@ describe('the views at once (Req 24)', () => {
     [first, second] = ui.panes();
     expect(first!.inUse).toBe(true);
     expect(app.session.activeViewIri).toBe(main);
-    expect(ui.appToolbar.activeViewIri).toBe(main);
     expect(ui.diagramCanvas).toBe(first!.canvas);
     // Drawn already: the same diagram, not drawn again.
     expect(first!.canvas.getDiagram()).toBe(drawn);
@@ -231,7 +273,7 @@ describe('the views at once (Req 24)', () => {
     second!.canvas.selectIris([]);
   });
 
-  it('opens a pane under the pane in use, outlining in every other, and closes the other panes (SV-1, WB-21, WB-22)', async () => {
+  it('opens a pane under the pane in use, outlining in every other, and puts all the tabs in one place (SV-1, WB-21, WB-22, VT-DD-7)', async () => {
     const [first, second] = ui.panes();
     await ui.runCommand({ command: 'split', value: 'stacked' });
     expect(ui.panes()).toHaveLength(3);
@@ -248,15 +290,21 @@ describe('the views at once (Req 24)', () => {
     expect(marked(third.canvas, shared)).toBe(false);
     third.canvas.selectIris([]);
 
-    await ui.runCommand({ command: 'split', value: 'close' });
-    expect(ui.panes()).toHaveLength(1);
-    expect(ui.panes()[0]!.canvas).toBe(third.canvas);
+    await ui.runCommand({ command: 'split', value: 'join' });
+    // Every tab in the pane in use's place, after its own, none closed; the pane in use still in use, its tab open.
+    expect(ui.panes()).toHaveLength(3);
+    expect(arrangement()).toEqual(`${third.id} ${first!.id} ${second!.id}`);
+    expect(ui.panes().find((p) => p.inUse)!.canvas).toBe(third.canvas);
+    expect(ui.views.isOpen(third.id)).toBe(true);
+    // One place: not split, no pane outlined.
     expect(ui.appToolbar.split).toBe(false);
-    expect(ui.panes()[0]!.element.classList.contains('la-pane-in-use')).toBe(false);
-    expect(tabRowsShown()).toEqual([false]);
-    expect([first!.element.isConnected, second!.element.isConnected]).toEqual([false, false]);
-    // Its keys still bound: the one canvas takes them.
+    expect(ui.panes().some((p) => p.element.classList.contains('la-pane-in-use'))).toBe(false);
+    expect(tabRowsShown()).toEqual([true]);
+    expect([first!.element.isConnected, second!.element.isConnected]).toEqual([true, true]);
+    // Its keys still bound: the canvas in use takes them.
     expect(keysOf(third.canvas)).toBe(document);
+    ui.closeOtherPanes();
+    expect(ui.panes()).toHaveLength(1);
   });
 
   it('opens a view beside from the model tree and from a view reference: in the pane beside, or a pane more (SV-5, WB-21)', async () => {
@@ -357,17 +405,119 @@ describe('the views at once (Req 24)', () => {
     expect(ui.panes()[0]!.inUse).toBe(true);
   });
 
-  it('shows a catalog in a pane, the canvas toolbar only over a diagram in use (SV-6)', async () => {
+  it('puts in use, as the tab in use closes, the tab used last in its place, else the pane used last (Req 24.4, VT-DD-6)', async () => {
+    const [a] = ui.panes();
+    await ui.openInNewTab(detail);
+    const b = ui.panes()[1]!;
+    await ui.split('side-by-side');
+    const c = ui.panes()[2]!;
+    expect(ui.views.sameGroup(a!.id, b.id)).toBe(true);
+    // Used: A, then C, then B — B's tab open again in A's place. Put in use as the keyboard puts them: a press on a
+    // tab in another place puts that place's open tab in use first.
+    ui.usePane(0);
+    ui.usePane(2);
+    ui.usePane(1);
+    expect(ui.panes().find((p) => p.inUse)!.id).toBe(b.id);
+    expect(ui.views.isOpen(b.id)).toBe(true);
+    closeOf(b).click();
+    // A, in B's place — not C, though used since A.
+    expect(ui.panes().find((p) => p.inUse)!.id).toBe(a!.id);
+    expect(ui.views.isOpen(a!.id)).toBe(true);
+    expect(app.session.activeViewIri).toBe(a!.viewIri);
+    // The last tab of its place closed: the pane used last, elsewhere.
+    closeOf(a!).click();
+    expect(ui.panes().map((p) => [p.id, p.inUse])).toEqual([[c.id, true]]);
+    await ui.runCommand({ command: 'open-view', value: main });
+  });
+
+  it('keeps the tab’s undo steps when the view in use is opened again (VT-DD-9 e)', async () => {
+    const { view, iri } = placedAsStep('Kept on opening');
+    expect(inView(view, iri)).toBe(true);
+    // Opened again from the tree, as the tree's double-click opens it.
+    ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-activate', { detail: { iri: view, kind: 'view' } }));
+    await ui.runCommand({ command: 'open-view', value: view });
+    await settled();
+    await ui.runCommand({ command: 'undo' });
+    expect(inView(view, iri)).toBe(false);
+  });
+
+  it('keeps the tab’s undo steps when the view in use is renamed or given a viewpoint, and renames its tab (VT-DD-9 f)', async () => {
+    const { view, iri } = placedAsStep('Kept on renaming');
+    app.session.renameView(view, 'Main renamed');
+    expect(titles()).toEqual(['Main renamed']);
+    const viewpoint = app.components.viewpointManager.getViewpoints()[0]!.iri;
+    app.session.setViewpoint(view, viewpoint);
+    expect(ui.appToolbar.activeViewpointIri).toBe(viewpoint);
+    app.session.setViewpoint(view, undefined);
+    await settled();
+    await ui.runCommand({ command: 'undo' });
+    expect(inView(view, iri)).toBe(false);
+    app.session.renameView(view, 'Main');
+  });
+
+  it('renames a tab as its view is renamed elsewhere, one pane’s too (VT-DD-9 b)', async () => {
+    expect(ui.panes()).toHaveLength(1);
+    const view = app.session.activeViewIri!;
+    changedElsewhere(() => app.components.viewManager.renameView(view, 'Renamed elsewhere'));
+    await settled();
+    expect(titles()).toEqual(['Renamed elsewhere']);
+    changedElsewhere(() => app.components.viewManager.renameView(view, 'Main'));
+    await settled();
+    expect(titles()).toEqual(['Main']);
+  });
+
+  it('closes the tab of the view in use when its view goes elsewhere, or, alone, opens another view in it (Req 24.7, VT-DD-8)', async () => {
+    const going = app.session.createView('Diagram', { label: 'Going', open: false });
+    await ui.openInNewTab(going);
+    const [first, second] = ui.panes();
+    expect(second!.inUse).toBe(true);
+    changedElsewhere(() => app.components.viewManager.deleteView(going));
+    await settled();
+    expect(ui.panes().map((p) => [p.id, p.inUse])).toEqual([[first!.id, true]]);
+    expect(app.session.activeViewIri).toBe(first!.viewIri);
+
+    // Alone: another view of the model opens in it.
+    const alone = app.session.createView('Diagram', { label: 'Alone', open: false });
+    await ui.runCommand({ command: 'open-view', value: alone });
+    changedElsewhere(() => app.components.viewManager.deleteView(alone));
+    await settled();
+    const now = app.session.activeViewIri!;
+    expect(now).not.toBe(alone);
+    expect(app.components.viewManager.getView(now)).toBeDefined();
+    expect(ui.panes().map((p) => p.viewIri)).toEqual([now]);
+    await ui.runCommand({ command: 'open-view', value: main });
+  });
+
+  it('deletes the view in use from the tree as a step of the tab that takes over, which undo brings back (Req 24.7, VT-DD-8)', async () => {
+    const doomed = app.session.createView('Diagram', { label: 'Doomed', open: false });
+    await ui.openInNewTab(doomed);
+    const [first] = ui.panes();
+    treeAction('delete-view', doomed);
+    await vi.waitFor(() => expect(ui.panes()).toHaveLength(1));
+    expect(ui.panes()[0]!.id).toBe(first!.id);
+    expect(ui.panes()[0]!.inUse).toBe(true);
+    expect(app.session.activeViewIri).toBe(main);
+    expect(app.components.viewManager.getView(doomed)).toBeUndefined();
+    // One step back in the tab in use: the view is in the model again; its tab stays closed.
+    await ui.runCommand({ command: 'undo' });
+    expect(app.components.viewManager.getView(doomed)).toBeDefined();
+    expect(ui.panes()).toHaveLength(1);
+    app.session.deleteView(doomed);
+  });
+
+  it('shows a catalog in a pane, the canvas toolbar’s tools only over a diagram in use, its room kept (SV-6, VT-DD-10)', async () => {
     const catalog = app.session.createView('Catalog', { label: 'Inventory', open: false });
     await ui.openBeside(catalog);
     const [first, second] = ui.panes();
     expect(second!.kind).toBe('catalog');
     expect(second!.element.querySelector('catalog-view')!.hidden).toBe(false);
     expect(second!.element.querySelector<HTMLElement>('.la-diagram-host')!.hidden).toBe(true);
-    expect(ui.canvasToolbar.hidden).toBe(true);
+    // Its room kept, empty: the tabs under it stay where they are.
+    expect(ui.canvasToolbar.hidden).toBe(false);
+    expect(ui.canvasToolbar.style.visibility).toBe('hidden');
     expect(tabOf(second!).textContent!.trim()).toBe('Inventory (catalog)');
     press(first!.element);
-    expect(ui.canvasToolbar.hidden).toBe(false);
+    expect(ui.canvasToolbar.style.visibility).toBe('');
     expect(ui.activeCanvasView()).toBe('diagram');
     // Sync selection: the catalog marks the row of what the diagram in use has selected.
     first!.canvas.selectIris([shared]);
@@ -441,7 +591,7 @@ describe('the views at once (Req 24)', () => {
     expect(ui.views.paneIds()).toHaveLength(2);
   });
 
-  it('splits from the top bar: Split beside the View list, its menu opening panes (SV-1, WB-21)', async () => {
+  it('splits from the top bar: Split after Back and Forward, its menu opening panes and putting the tabs in one place (SV-1, WB-21, VT-DD-4)', async () => {
     ui.closeOtherPanes();
     const bar = ui.appToolbar.shadowRoot!;
     const open = async () => {
@@ -455,9 +605,11 @@ describe('the views at once (Req 24)', () => {
         checked: b.getAttribute('aria-checked'),
         disabled: b.disabled,
       }));
-    // Beside the View list's ＋.
+    // After Back and Forward: the View list and its ＋ are gone, the tabs and their ＋ in their place.
     const button = bar.querySelector('button[data-menu="split"]')!;
-    expect(button.parentElement!.previousElementSibling!.querySelector('[data-menu="new-view"]')).not.toBeNull();
+    expect(button.parentElement!.previousElementSibling!.getAttribute('data-command')).toBe('view-forward');
+    expect(bar.querySelector('select[aria-label="Open view"]')).toBeNull();
+    expect(bar.querySelector('[data-menu="new-view"]')).toBeNull();
     expect(button.getAttribute('aria-label')).toBe('Split');
     await ui.appToolbar.updateComplete;
     expect(button.getAttribute('aria-pressed')).toBe('false');
@@ -465,9 +617,11 @@ describe('the views at once (Req 24)', () => {
     expect(entries(menu)).toEqual([
       { label: 'Side by side', checked: null, disabled: false },
       { label: 'One above the other', checked: null, disabled: false },
-      { label: 'Close the other panes', checked: null, disabled: true },
+      { label: 'All tabs in one place', checked: null, disabled: true },
       { label: 'Sync selection', checked: 'true', disabled: false },
     ]);
+    // In the words la-gram shows, tabs and places (VT-DD-21).
+    expect([...menu.querySelectorAll('button')].map((b) => b.title).filter((title) => /\bpanes?\b/.test(title))).toEqual([]);
     menu.querySelector<HTMLButtonElement>('[data-value="stacked"]')!.click();
     await vi.waitFor(() => expect(ui.panes()).toHaveLength(2));
     await ui.appToolbar.updateComplete;
@@ -477,11 +631,173 @@ describe('the views at once (Req 24)', () => {
     expect(entries(menu).map((e) => [e.label, e.checked, e.disabled])).toEqual([
       ['Side by side', null, false],
       ['One above the other', null, false],
-      ['Close the other panes', null, false],
+      ['All tabs in one place', null, false],
       ['Sync selection', 'true', false],
     ]);
-    menu.querySelector<HTMLButtonElement>('[data-value="close"]')!.click();
-    await vi.waitFor(() => expect(ui.panes()).toHaveLength(1));
+    menu.querySelector<HTMLButtonElement>('[data-value="join"]')!.click();
+    await vi.waitFor(() => expect(ui.views.placeCount).toBe(1));
+    expect(ui.panes()).toHaveLength(2);
+    ui.closeOtherPanes();
+  });
+
+  it('is split while a tab dragged to an edge has a place of its own, the pane in use outlined, and not once it is back (Req 24.1, VT-DD-7)', async () => {
+    expect(ui.panes()).toHaveLength(1);
+    const dragged = app.session.createView('Diagram', { label: 'Dragged', open: false });
+    await ui.openInNewTab(dragged);
+    const [stays, moving] = ui.panes();
+    expect(moving!.inUse).toBe(true);
+    expect(ui.appToolbar.split).toBe(false);
+    // The tab in use dropped on the right of its own place, as dockview moves it: the pane in use is the same one.
+    const { api } = ui.views as unknown as { api: DockviewApi };
+    const panel = api.getPanel(moving!.id)!;
+    panel.api.moveTo({ group: panel.group, position: 'right' });
+    await settled();
+    await ui.appToolbar.updateComplete;
+    expect(ui.views.placeCount).toBe(2);
+    expect(ui.panes().find((p) => p.inUse)!.id).toBe(moving!.id);
+    expect(ui.appToolbar.split).toBe(true);
+    expect(moving!.element.classList.contains('la-pane-in-use')).toBe(true);
+    // Dropped back among the other's tabs: one place, nothing outlined.
+    panel.api.moveTo({ group: api.getPanel(stays!.id)!.group, position: 'center' });
+    await settled();
+    await ui.appToolbar.updateComplete;
+    expect(ui.views.placeCount).toBe(1);
+    expect(ui.appToolbar.split).toBe(false);
+    expect(moving!.element.classList.contains('la-pane-in-use')).toBe(false);
+    ui.usePane(0);
+    ui.closeOtherPanes();
+    app.session.deleteView(dragged);
+  });
+
+  it('opens what is chosen under the ＋ of a place not in use in that place, and makes a view there (Req 24.11, 24.12)', async () => {
+    expect(ui.panes()).toHaveLength(1);
+    const beside = app.session.createView('Diagram', { label: 'Beside', open: false });
+    await ui.split('side-by-side', beside);
+    const [a, b] = ui.panes();
+    expect(a!.place).not.toBe(b!.place);
+    ui.usePane(0);
+    // B's ＋: its list marks the views with a tab in B; pressed again, it closes its list.
+    plusOf(b!).click();
+    expect([...viewList()!.here]).toEqual([beside]);
+    plusOf(b!).click();
+    expect(viewList()).toBeNull();
+    // A's view chosen there: a new tab in B after its open tab, in use.
+    await chooseUnder(b!, { view: a!.viewIri! });
+    await vi.waitFor(() => expect(ui.panes()).toHaveLength(3));
+    const c = ui.panes()[2]!;
+    expect(c.viewIri).toBe(a!.viewIri);
+    expect(ui.views.panesOf(b!.place!)).toEqual([b!.id, c.id]);
+    expect(c.inUse).toBe(true);
+    // With A in use, a new diagram made under B's ＋: in a new tab in B.
+    ui.usePane(0);
+    vi.mocked(dialogs.prompt).mockResolvedValueOnce('Made in B');
+    await chooseUnder(b!, { make: 'Diagram' });
+    await vi.waitFor(() => expect(ui.panes()).toHaveLength(4));
+    const d = ui.panes()[3]!;
+    expect(app.components.viewManager.getView(d.viewIri!)?.label).toBe('Made in B');
+    expect(ui.views.panesOf(b!.place!)).toEqual([b!.id, c.id, d.id]);
+    expect(d.inUse).toBe(true);
+    ui.usePane(0);
+    ui.closeOtherPanes();
+    for (const view of [beside, d.viewIri!]) app.session.deleteView(view);
+  });
+
+  it('makes the view asked for under a place’s ＋ after the tab open there once it is named, its tab then closed meanwhile (Req 24.11)', async () => {
+    expect(ui.panes()).toHaveLength(1);
+    const kept = app.session.createView('Diagram', { label: 'Kept in P', open: false });
+    const going = app.session.createView('Diagram', { label: 'Going from P', open: false });
+    // P: Kept, then Going, open; the pane in use in another place.
+    await ui.split('side-by-side', kept);
+    await ui.openInNewTab(going);
+    const inP = ui.panes().find((p) => p.viewIri === kept)!;
+    const place = inP.place!;
+    ui.usePane(0);
+    let name!: (value: string | null) => void;
+    vi.mocked(dialogs.prompt).mockImplementationOnce(() => new Promise((resolve) => (name = resolve)));
+    await chooseUnder(inP, { make: 'Diagram' });
+    await settled();
+    // While it is named, Going deleted elsewhere: its tab closes, and Kept is P's open tab.
+    changedElsewhere(() => app.components.viewManager.deleteView(going));
+    await settled();
+    expect(ui.views.panesOf(place)).toEqual([inP.id]);
+    name('Made in P');
+    await vi.waitFor(() => expect(ui.panes()).toHaveLength(3));
+    const made = ui.panes()[2]!;
+    expect(app.components.viewManager.getView(made.viewIri!)?.label).toBe('Made in P');
+    expect(ui.views.panesOf(place)).toEqual([inP.id, made.id]);
+    ui.usePane(0);
+    ui.closeOtherPanes();
+    for (const view of [kept, made.viewIri!]) app.session.deleteView(view);
+  });
+
+  it('restores a checkpoint without the view in use as a step of the tab that takes over, which undo takes back (Req 9.14, VT-DD-8)', async () => {
+    const history = ui.historyPanel;
+    const views = app.components.viewManager;
+    ui.workbench.show('history');
+    const checkpoint = async (message: string) => {
+      const before = history.commits.length;
+      history.dispatchEvent(new CustomEvent('history-commit', { detail: { message } }));
+      await vi.waitFor(() => expect(history.commits.length).toBe(before + 1));
+    };
+    const restore = async (going: string) => {
+      history.dispatchEvent(new CustomEvent('history-restore', { detail: { id: history.commits[0]!.id } }));
+      await vi.waitFor(() => expect(views.getView(going)).toBeUndefined());
+      await settled();
+    };
+
+    // One tab, on a view made since the checkpoint: another view of the model opens in it.
+    expect(ui.panes()).toHaveLength(1);
+    await checkpoint('Before the view');
+    const fresh = app.session.createView('Diagram', { label: 'Fresh', open: false });
+    await ui.runCommand({ command: 'open-view', value: fresh });
+    const worked = placed(fresh, 'Worked on');
+    await restore(fresh);
+    const now = app.session.activeViewIri!;
+    expect(views.getView(now)).toBeDefined();
+    expect(ui.panes().map((p) => p.viewIri)).toEqual([now]);
+    await ui.runCommand({ command: 'undo' });
+    expect(views.getView(fresh)).toBeDefined();
+    expect(inView(fresh, worked)).toBe(true);
+
+    // Beside a tab whose view the checkpoint has: that tab put in use, and its own step stays under the restore's.
+    const { view: keep, iri: step } = placedAsStep('Placed before the checkpoint');
+    await checkpoint('Before the second view');
+    const fresh2 = app.session.createView('Diagram', { label: 'Fresh 2', open: false });
+    await ui.openInNewTab(fresh2);
+    const [kept] = ui.panes();
+    await restore(fresh2);
+    expect(ui.panes().map((p) => [p.id, p.inUse])).toEqual([[kept!.id, true]]);
+    expect(app.session.activeViewIri).toBe(keep);
+    await ui.runCommand({ command: 'undo' });
+    expect(views.getView(fresh2)).toBeDefined();
+    expect(inView(keep, step)).toBe(true);
+    await ui.runCommand({ command: 'undo' });
+    expect(inView(keep, step)).toBe(false);
+    for (const view of [fresh, fresh2]) app.session.deleteView(view);
+    // Main, under the IRI it has since the model moved, and the bottom panel's first tab, as before.
+    await ui.runCommand({ command: 'open-view', value: movedViews[0]! });
+    expect(titles()).toEqual(['Main']);
+    ui.workbench.show('properties');
+  });
+
+  it('takes a merge that removes the view in use as a step of the tab that takes over, which undo takes back (VT-DD-8)', async () => {
+    const views = app.components.viewManager;
+    const { support, stop } = startMerging(app, ui);
+    try {
+      const theirs = app.session.createView('Diagram', { label: 'Deleted in the other version', open: false });
+      await ui.openInNewTab(theirs);
+      const [first] = ui.panes();
+      // The merged version: the model without that view.
+      support.replace(snapshotOf(modelQuads(app.components.store)).filter((line) => !line.includes(`<${theirs}>`)));
+      await settled();
+      expect(views.getView(theirs)).toBeUndefined();
+      expect(ui.panes().map((p) => [p.id, p.inUse])).toEqual([[first!.id, true]]);
+      await ui.runCommand({ command: 'undo' });
+      expect(views.getView(theirs)).toBeDefined();
+      app.session.deleteView(theirs);
+    } finally {
+      stop();
+    }
   });
 });
 
@@ -636,4 +952,829 @@ describe('a drag carried into the pane it reaches (Req 24.10)', () => {
     expect(elementsIn(from)).toHaveLength(placedBefore);
     expect(elementsIn(into)).toHaveLength(inInto);
   });
+});
+
+describe('the editing session’s view (Req 24.9, VT-DD-9 d)', () => {
+  it('is in use once the kept panes are back, not the pane that was in use when they were kept', async () => {
+    // A model of two diagrams, as a host hands it over.
+    const source = await createApp({ assetMode: 'offline', validationDelayMs: 0 });
+    const first = source.session.activeViewIri!;
+    const second = source.session.createView('Diagram', { label: 'Second', open: false });
+    const modelIri = source.session.modelIri!;
+    const quads = modelQuads(source.components.store);
+    // Kept in the editing session's own record: both, the second in use. Node's own `localStorage` stub shadows jsdom's
+    // here; a store in memory stands in.
+    vi.stubGlobal('localStorage', new MemoryStorage());
+    const kept = new LaViews();
+    kept.recordKey = SESSION_VIEWS_KEY;
+    document.body.append(kept);
+    await kept.updateComplete;
+    kept.model = modelIri;
+    kept.addPane('kept-1', document.createElement('div'), { title: 'First', view: first });
+    kept.addPane('kept-2', document.createElement('div'), { title: 'Second', view: second, from: 'kept-1', side: 'tab' });
+    kept.flush();
+    expect(kept.kept(modelIri)?.inUse).toBe('kept-2');
+    kept.dispose();
+    kept.remove();
+
+    // The editor opens the model on the first.
+    const editing = await createApp({ assetMode: 'offline', validationDelayMs: 0, newModel: false, recordEdits: true });
+    editing.openEditingSnapshot(quads, modelIri, first);
+    const root = document.createElement('div');
+    document.body.append(root);
+    const dialogs: Dialogs = {
+      prompt: vi.fn(async () => null),
+      form: vi.fn(async () => null),
+      confirm: vi.fn(async () => true),
+      choose: vi.fn(async () => null),
+      info: vi.fn(async () => undefined),
+      toast: vi.fn(),
+    };
+    const mounted = mountUi(editing, root, { editingSession: true, dialogs, pickFile: async () => null, saveFile: () => undefined });
+    try {
+      await vi.waitFor(() => expect(mounted.panes()).toHaveLength(2));
+      await settled();
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([first, second]);
+      expect(editing.session.activeViewIri).toBe(first);
+      expect(mounted.panes().find((p) => p.inUse)!.viewIri).toBe(first);
+    } finally {
+      mounted.dispose();
+      root.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+/** An app of its own, mounted: for a test that changes which views the model has, or opens another model. */
+const mountedApp = async (): Promise<{ app: App; ui: MountedUi; dispose(): void }> => {
+  const own = await createApp({ assetMode: 'offline', validationDelayMs: 0 });
+  const root = document.createElement('div');
+  document.body.append(root);
+  const mounted = mountUi(own, root, { dialogs, pickFile: async () => null, saveFile: () => undefined });
+  own.announceLoadedMetamodel();
+  return {
+    app: own,
+    ui: mounted,
+    dispose: () => {
+      mounted.dispose();
+      root.remove();
+    },
+  };
+};
+
+describe('the one tab’s view deleted elsewhere (Req 24.7, VT-DD-8)', () => {
+  it('opens another of the model’s views in it, the catalog the only one left, and makes none', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const views = own.components.viewManager;
+      const only = own.session.activeViewIri!;
+      expect(views.getViews().map((v) => v.iri)).toEqual([only]);
+      const catalog = own.session.createView('Catalog', { label: 'Inventory', open: false });
+      // A collaborator deletes the diagram. A view made here would reach the room, one from each tab showing it.
+      views.deleteView(only);
+      own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      expect(views.getViews().map((v) => v.iri)).toEqual([catalog]);
+      expect(own.session.activeViewIri).toBe(catalog);
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([catalog]);
+    } finally {
+      dispose();
+    }
+    // An app made in the test: as long as on CI, for a loaded machine.
+  }, 60_000);
+
+  it('opens a diagram left before a catalog, though the catalog’s name comes first', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const views = own.components.viewManager;
+      const only = own.session.activeViewIri!;
+      const catalog = own.session.createView('Catalog', { label: 'Applications', open: false });
+      const diagram = own.session.createView('Diagram', { label: 'Landscape', open: false });
+      expect(views.getViews().map((v) => v.iri).indexOf(catalog)).toBeLessThan(views.getViews().map((v) => v.iri).indexOf(diagram));
+      views.deleteView(only);
+      own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      expect(own.session.activeViewIri).toBe(diagram);
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([diagram]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('makes no view when none is left: the tab stays as it is', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const views = own.components.viewManager;
+      const only = own.session.activeViewIri!;
+      views.deleteView(only);
+      own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      expect(views.getViews()).toEqual([]);
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([only]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+});
+
+describe('a change of the whole model that takes the view in use away (Req 9.14, VT-DD-8)', () => {
+  const checkpoint = async (ui: MountedUi) => {
+    const history = ui.historyPanel;
+    const before = history.commits.length;
+    history.dispatchEvent(new CustomEvent('history-commit', { detail: { message: 'Checkpoint' } }));
+    await vi.waitFor(() => expect(history.commits.length).toBe(before + 1));
+  };
+  /** The checkpoint `id` restored, `going` gone with it. */
+  const restoreTo = async (own: App, ui: MountedUi, id: string, going: string) => {
+    ui.historyPanel.dispatchEvent(new CustomEvent('history-restore', { detail: { id } }));
+    await vi.waitFor(() => expect(own.components.viewManager.getView(going)).toBeUndefined());
+    await settled();
+  };
+  /** The newest checkpoint restored, `going` gone with it. */
+  const restoreNewest = (own: App, ui: MountedUi, going: string) => restoreTo(own, ui, ui.historyPanel.commits[0]!.id, going);
+  /** A checkpoint saved, and its id. */
+  const checkpointId = async (ui: MountedUi): Promise<string> => {
+    await checkpoint(ui);
+    return ui.historyPanel.commits[0]!.id;
+  };
+  /** An element placed in the view in use, as a step of its tab's. */
+  const placedAsStepIn = (own: App, ui: MountedUi, label: string): string => {
+    const view = own.session.activeViewIri!;
+    const iri = own.components.elementManager.createElement(`${AM4}ApplicationComponent`, own.session.modelIri!, { label }).value;
+    expect(ui.diagramCanvas.recordChange(() => own.components.viewManager.addElementToView(view, iri, { x: 100, y: 100, width: 120, height: 55 }))).toBe(true);
+    return iri;
+  };
+  const placedIn = (own: App, view: string, iri: string) => own.components.viewManager.getNodes(view).some((n) => n.elementIri === iri);
+  const tabs = (ui: MountedUi) => ui.panes().map((p) => [p.viewIri, p.inUse]);
+  const titlesOf = (ui: MountedUi) => [...ui.views.shadowRoot!.querySelectorAll('.pane-tab')].map((t) => t.textContent!.trim());
+  /** What the restore's dialog said, asked last. */
+  const restoreSaid = () => String(vi.mocked(dialogs.confirm).mock.calls.at(-1)?.[1]);
+  /** A change from elsewhere — a collaborator's — in the store, with no word but that the model changed. */
+  const elsewhere = (own: App, change: () => void) => {
+    change();
+    own.components.eventBus.emit('model-changed', { origin: 'remote' });
+  };
+  /** One tab, or two with `withCatalog`, on `Fresh`, made since the checkpoint; the checkpoint's diagram deleted since. */
+  const heldAfterRestore = async (own: App, ui: MountedUi, withCatalog = false) => {
+    const main = own.session.activeViewIri!;
+    const catalog = withCatalog ? own.session.createView('Catalog', { label: 'Inventory', open: false }) : undefined;
+    await checkpoint(ui);
+    const fresh = own.session.createView('Diagram', { label: 'Fresh', open: false });
+    await ui.runCommand({ command: 'open-view', value: fresh });
+    if (catalog) {
+      await ui.openInNewTab(catalog);
+      ui.usePane(0);
+    }
+    own.session.deleteView(main);
+    await settled();
+    const worked = placedAsStepIn(own, ui, 'Worked on');
+    await restoreNewest(own, ui, fresh);
+    return { main, catalog, fresh, worked };
+  };
+
+  it('hands a restore over to a diagram the checkpoint keeps, opened in the tab in use, not to a catalog’s tab, which records nothing', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      const catalog = own.session.createView('Catalog', { label: 'Inventory', open: false });
+      await ui.runCommand({ command: 'open-view', value: catalog });
+      await checkpoint(ui);
+      const fresh = own.session.createView('Diagram', { label: 'Fresh', open: false });
+      await ui.openInNewTab(fresh);
+      const worked = placedAsStepIn(own, ui, 'Worked on');
+      await restoreNewest(own, ui, fresh);
+      expect(tabs(ui)).toEqual([
+        [catalog, false],
+        [main, true],
+      ]);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(fresh)).toBeDefined();
+      expect(placedIn(own, fresh, worked)).toBe(true);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('hands a merge over to a diagram the merged version keeps, not to a catalog’s tab', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    const { support, stop } = startMerging(own, ui);
+    try {
+      const main = own.session.activeViewIri!;
+      const catalog = own.session.createView('Catalog', { label: 'Inventory', open: false });
+      await ui.runCommand({ command: 'open-view', value: catalog });
+      const theirs = own.session.createView('Diagram', { label: 'Deleted in the other version', open: false });
+      await ui.openInNewTab(theirs);
+      support.replace(snapshotOf(modelQuads(own.components.store)).filter((line) => !line.includes(`<${theirs}>`)));
+      await settled();
+      expect(tabs(ui)).toEqual([
+        [catalog, false],
+        [main, true],
+      ]);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(theirs)).toBeDefined();
+    } finally {
+      stop();
+      dispose();
+    }
+  }, 60_000);
+
+  it('leaves the one tab on its view gone when the checkpoint keeps no view the model has now, so that undo takes the restore back', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const { fresh, worked } = await heldAfterRestore(own, ui);
+      expect(restoreSaid()).toContain('Undo, in the diagram in use after it, takes the restore back while that diagram stays open.');
+      // Held, the tab keeps its view's name.
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      expect(titlesOf(ui)).toEqual(['Fresh']);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(fresh)).toBeDefined();
+      expect(placedIn(own, fresh, worked)).toBe(true);
+      // Another view opened in it, the tab holds nothing: that view deleted elsewhere, another opens in it.
+      const next = own.session.createView('Diagram', { label: 'Next', open: false });
+      await ui.runCommand({ command: 'open-view', value: next });
+      own.components.viewManager.deleteView(next);
+      own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('holds again on redo; once undo has brought the view back, holds nothing: deleted elsewhere then, another view opens in the one tab', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const { fresh } = await heldAfterRestore(own, ui);
+      await ui.runCommand({ command: 'undo' });
+      await ui.runCommand({ command: 'redo' });
+      await settled();
+      expect(own.components.viewManager.getView(fresh)).toBeUndefined();
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      expect(own.components.viewManager.getView(fresh)).toBeDefined();
+      const other = own.session.createView('Diagram', { label: 'Other', open: false });
+      elsewhere(own, () => own.components.viewManager.deleteView(fresh));
+      await settled();
+      expect(tabs(ui)).toEqual([[other, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('with another tab, holds nothing once undo has brought the view back: deleted elsewhere then, its tab closes', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const { catalog, fresh } = await heldAfterRestore(own, ui, true);
+      expect(tabs(ui)).toEqual([
+        [fresh, true],
+        [catalog, false],
+      ]);
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      elsewhere(own, () => own.components.viewManager.deleteView(fresh));
+      await settled();
+      expect(tabs(ui)).toEqual([[catalog, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('holds through a second change that keeps no diagram either, so that undo, step after step, takes both back', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      const withMain = await checkpointId(ui);
+      const other = own.session.createView('Diagram', { label: 'Other', open: false });
+      await ui.runCommand({ command: 'open-view', value: other });
+      own.session.deleteView(main);
+      await settled();
+      const withOther = await checkpointId(ui);
+      const fresh = own.session.createView('Diagram', { label: 'Fresh', open: false });
+      await ui.runCommand({ command: 'open-view', value: fresh });
+      own.session.deleteView(other);
+      await settled();
+      const worked = placedAsStepIn(own, ui, 'Worked on');
+      await restoreTo(own, ui, withMain, fresh);
+      await restoreTo(own, ui, withOther, main);
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      // The second taken back: the tab holds on, its view taken away by the first.
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      expect(own.components.viewManager.getView(main)).toBeDefined();
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      expect(titlesOf(ui)).toEqual(['Fresh']);
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      expect(own.components.viewManager.getView(fresh)).toBeDefined();
+      expect(placedIn(own, fresh, worked)).toBe(true);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('holds nothing once a later change has brought the view back: deleted elsewhere then, another view opens in the one tab', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      const withMain = await checkpointId(ui);
+      const fresh = own.session.createView('Diagram', { label: 'Fresh', open: false });
+      await ui.runCommand({ command: 'open-view', value: fresh });
+      own.session.deleteView(main);
+      await settled();
+      placedAsStepIn(own, ui, 'Worked on');
+      const withFresh = await checkpointId(ui);
+      await restoreTo(own, ui, withMain, fresh);
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      // Brought back by a restore recorded in the tab, not by undo.
+      await restoreTo(own, ui, withFresh, main);
+      expect(own.components.viewManager.getView(fresh)).toBeDefined();
+      const other = own.session.createView('Diagram', { label: 'Other', open: false });
+      elsewhere(own, () => own.components.viewManager.deleteView(fresh));
+      await settled();
+      expect(tabs(ui)).toEqual([[other, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('closes the tab that holds as another tab is put in use, the step with it, and the panels follow the tab put in use', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const { catalog, fresh } = await heldAfterRestore(own, ui, true);
+      expect(titlesOf(ui)).toEqual(['Fresh', 'Inventory (catalog)']);
+      ui.usePane(1);
+      await settled();
+      expect(tabs(ui)).toEqual([[catalog, true]]);
+      expect(own.session.activeViewIri).toBe(catalog);
+      expect(ui.activeCanvasView()).toBe('catalog');
+      expect(own.components.viewManager.getView(fresh)).toBeUndefined();
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('holds nothing once another model opens: its view in use deleted elsewhere, another of its views opens', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      await heldAfterRestore(own, ui);
+      own.newModel('Other');
+      await settled();
+      const first = own.session.activeViewIri!;
+      const second = own.session.createView('Diagram', { label: 'Second', open: false });
+      elsewhere(own, () => own.components.viewManager.deleteView(first));
+      await settled();
+      expect(tabs(ui)).toEqual([[second, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('records nothing with a catalog in use and no diagram kept, as its dialog says: the tab goes as any whose view goes', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      own.session.createView('Catalog', { label: 'Kept catalog', open: false });
+      await checkpoint(ui);
+      const going = own.session.createView('Catalog', { label: 'Going', open: false });
+      await ui.runCommand({ command: 'open-view', value: going });
+      own.session.deleteView(main);
+      await settled();
+      await restoreNewest(own, ui, going);
+      await settled();
+      expect(restoreSaid()).toContain('With a catalog or a matrix in use it cannot be undone: open a diagram first to be able to undo it.');
+      // The one tab's view gone: a diagram first, the one the checkpoint brought back.
+      expect(tabs(ui)).toEqual([[main, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('opens a diagram the checkpoint keeps in the tab in use without taking a maximized History tab out of its room', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      await checkpoint(ui);
+      const fresh = own.session.createView('Diagram', { label: 'Fresh', open: false });
+      await ui.runCommand({ command: 'open-view', value: fresh });
+      ui.workbench.show('history');
+      ui.workbench.maximize('history');
+      await settled();
+      expect(ui.workbench.isMaximized('history')).toBe(true);
+      await restoreNewest(own, ui, fresh);
+      expect(tabs(ui)).toEqual([[main, true]]);
+      expect(ui.workbench.isMaximized('history')).toBe(true);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('hands over, and the tabs follow, when a change takes the model statement away with no other model in its place', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const store = own.components.store;
+      const model = own.session.modelIri!;
+      const main = own.session.activeViewIri!;
+      const fresh = own.session.createView('Diagram', { label: 'Fresh', open: false });
+      const third = own.session.createView('Diagram', { label: 'Third', open: false });
+      await ui.openInNewTab(fresh);
+      await ui.openInNewTab(third);
+      ui.usePane(1);
+      const removed = snapshotOf(modelQuads(store)).filter((line) => line.startsWith(`<${model}> `) || line.includes(`<${fresh}>`));
+      expect(ui.recordWholeChange({ removed, added: [] }, () => store.removeQuads(quadsOf(removed)))).toBe(true);
+      await settled();
+      // The tab used last before it, on a diagram the change keeps, put in use, the step its own; the gone view's closed.
+      expect(tabs(ui)).toEqual([
+        [main, false],
+        [third, true],
+      ]);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(fresh)).toBeDefined();
+      expect(modelQuads(store).some((q) => q.subject.value === model && q.object.value === IRI.Model)).toBe(true);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('keeps the model statement of a Git version that has none, as opening that file adopts one, the tabs following', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    const { support, stop } = startMerging(own, ui);
+    try {
+      const store = own.components.store;
+      const model = own.session.modelIri!;
+      const main = own.session.activeViewIri!;
+      const second = own.session.createView('Diagram', { label: 'Second', open: false });
+      await ui.openInNewTab(second);
+      ui.usePane(0);
+      // The file before la-gram first saved it: no statement of the model's own, and no `second`.
+      support.replace(snapshotOf(modelQuads(store)).filter((line) => !line.startsWith(`<${model}> `) && !line.includes(`<${second}>`)));
+      await settled();
+      expect(modelQuads(store).some((q) => q.subject.value === model && q.object.value === IRI.Model)).toBe(true);
+      expect(own.session.modelIri).toBe(model);
+      expect(tabs(ui)).toEqual([[main, true]]);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(second)).toBeDefined();
+    } finally {
+      stop();
+      dispose();
+    }
+  }, 60_000);
+
+  it('so too with two tabs on views made since the checkpoint: the other closes, and undo brings both views back', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      await checkpoint(ui);
+      const first = own.session.createView('Diagram', { label: 'First', open: false });
+      const second = own.session.createView('Diagram', { label: 'Second', open: false });
+      await ui.runCommand({ command: 'open-view', value: first });
+      await ui.openInNewTab(second);
+      own.session.deleteView(main);
+      await settled();
+      const worked = placedAsStepIn(own, ui, 'Worked on');
+      await restoreNewest(own, ui, second);
+      expect(tabs(ui)).toEqual([[second, true]]);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(first)).toBeDefined();
+      expect(own.components.viewManager.getView(second)).toBeDefined();
+      expect(placedIn(own, second, worked)).toBe(true);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('keeps the view in use in use, under its new IRI, when a merge moves the model, a view outside its namespace in another tab (DD-41)', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    const { support, stop } = startMerging(own, ui);
+    try {
+      const store = own.components.store;
+      const views = own.components.viewManager;
+      const model = own.session.modelIri!;
+      const { namespace: from, prefix } = readModelNamespace(store, model);
+      const outside = views.createView('Diagram', undefined, { iri: 'https://other.example/views/zebra', label: 'Zebra', modelIri: model }).value;
+      const middle = own.session.createView('Diagram', { label: 'Middle', open: false });
+      await ui.runCommand({ command: 'open-view', value: outside });
+      await ui.openInNewTab(middle);
+      // The other version: the model moved to another namespace, as Model settings moves it.
+      const to = 'https://example.org/moved/shop/';
+      const plan = planNamespaceChange(store, model, from, to);
+      const removed = new Set(snapshotOf([...declaredNamespaceQuads(store, model), ...plan.remove]));
+      const added = snapshotOf([...plan.add, ...namespaceQuads(plan.mapping.get(model)!, to, prefix)]);
+      support.replace([...new Set([...snapshotOf(modelQuads(store)).filter((line) => !removed.has(line)), ...added])].sort());
+      await settled();
+      await settled();
+      expect(tabs(ui)).toEqual([
+        [outside, false],
+        [`${to}${middle.slice(from.length)}`, true],
+      ]);
+    } finally {
+      stop();
+      dispose();
+    }
+  }, 60_000);
+
+  /** Whether the model has statements about `iri`. */
+  const has = (own: App, iri: string) => modelQuads(own.components.store).some((q) => q.subject.value === iri);
+  /** An element made in the store, as from elsewhere: no step of a tab's. */
+  const madeElsewhere = (own: App, label: string) =>
+    own.components.elementManager.createElement(`${AM4}ApplicationComponent`, own.session.modelIri!, { label }).value;
+  /** The checkpoint `id` restored, the element `since`, made after it, gone with it. */
+  const restoreOver = async (own: App, ui: MountedUi, id: string, since: string) => {
+    ui.historyPanel.dispatchEvent(new CustomEvent('history-restore', { detail: { id } }));
+    await vi.waitFor(() => expect(has(own, since)).toBe(false));
+    await settled();
+  };
+
+  it('records a second restore on the tab that holds, as a step more, and opens no view the restore keeps there: undo takes both back', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const { main, fresh, worked } = await heldAfterRestore(own, ui);
+      expect(own.components.viewManager.getView(main)).toBeDefined();
+      expect(ui.wholeChangeUndo('it')).toBe('Undo, in the diagram in use after it, takes it back while that diagram stays open.');
+      const since = madeElsewhere(own, 'Since');
+      await restoreOver(own, ui, ui.historyPanel.commits[0]!.id, since);
+      expect(restoreSaid()).toContain('Undo, in the diagram in use after it, takes the restore back while that diagram stays open.');
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      expect(titlesOf(ui)).toEqual(['Fresh']);
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      expect(own.components.viewManager.getView(fresh)).toBeUndefined();
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      expect(own.components.viewManager.getView(fresh)).toBeDefined();
+      expect(placedIn(own, fresh, worked)).toBe(true);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('records nothing on the one tab left on a view gone before, with no view left, and its dialog says so: a view the change brings opens in it', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const views = own.components.viewManager;
+      const main = own.session.activeViewIri!;
+      const withMain = await checkpointId(ui);
+      const fresh = own.session.createView('Diagram', { label: 'Fresh', open: false });
+      await ui.runCommand({ command: 'open-view', value: fresh });
+      own.session.deleteView(main);
+      await settled();
+      elsewhere(own, () => views.deleteView(fresh));
+      await settled();
+      expect(views.getViews()).toEqual([]);
+      expect(tabs(ui)).toEqual([[fresh, true]]);
+      const gone = 'It cannot be undone: the view of the tab in use is gone.';
+      expect(ui.wholeChangeUndo('it')).toBe(gone);
+      // A merge's change: run, and recorded nowhere.
+      let made = '';
+      expect(ui.recordWholeChange({ removed: [], added: [] }, () => void (made = madeElsewhere(own, 'Merged')))).toBe(false);
+      expect(has(own, made)).toBe(true);
+      await restoreOver(own, ui, withMain, made);
+      expect(restoreSaid()).toContain(gone);
+      expect(tabs(ui)).toEqual([[main, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('records nothing with a catalog in use that the checkpoint keeps, as its dialog says, and undo changes nothing', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const catalog = own.session.createView('Catalog', { label: 'Inventory', open: false });
+      await ui.runCommand({ command: 'open-view', value: catalog });
+      expect(ui.wholeChangeUndo('it')).toBe('With a catalog or a matrix in use it may not be undoable: open a diagram first to be able to undo it.');
+      await checkpoint(ui);
+      const since = madeElsewhere(own, 'Since');
+      await restoreOver(own, ui, ui.historyPanel.commits[0]!.id, since);
+      expect(restoreSaid()).toContain('With a catalog or a matrix in use it cannot be undone: open a diagram first to be able to undo it.');
+      expect(tabs(ui)).toEqual([[catalog, true]]);
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      expect(has(own, since)).toBe(false);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('hands over to the tab used last in the place of the tab in use, before one used later in another place', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const store = own.components.store;
+      const going = own.session.createView('Diagram', { label: 'Going', open: false });
+      const same = own.session.createView('Diagram', { label: 'Same place', open: false });
+      const other = own.session.createView('Diagram', { label: 'Other place', open: false });
+      await ui.runCommand({ command: 'open-view', value: going });
+      await ui.openInNewTab(same);
+      ui.usePane(0);
+      await ui.split('side-by-side', other);
+      ui.usePane(0);
+      await settled();
+      const placeOf = (view: string) => ui.panes().find((p) => p.viewIri === view)!.place;
+      expect(placeOf(same)).toBe(placeOf(going));
+      expect(placeOf(other)).not.toBe(placeOf(going));
+      // Used last before the tab in use: the other place's, then the same place's.
+      const removed = snapshotOf(modelQuads(store)).filter((line) => line.includes(`<${going}>`));
+      expect(ui.recordWholeChange({ removed, added: [] }, () => store.removeQuads(quadsOf(removed)))).toBe(true);
+      await settled();
+      expect(ui.panes().find((p) => p.inUse)?.viewIri).toBe(same);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(going)).toBeDefined();
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+});
+
+describe('a model opened that conforms to a metamodel not loaded (Req 24.9)', () => {
+  /** A model file of `model`, conforming to ArchiMate 3.2 or 4.0, with one element and the `views` given. */
+  const modelFile = (model: string, archimate: 3 | 4, views = '') => {
+    const [metamodel, onto] =
+      archimate === 3
+        ? ['https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2', 'https://meta.linked.archi/archimate3/onto#']
+        : ['https://meta.linked.archi/archimate4/metamodel#ArchiMate4', 'https://meta.linked.archi/archimate4/onto#'];
+    return `
+@base <${model}/> .
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am: <${onto}> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+<graph/model> {
+  <${model}> a arch:Model ; skos:prefLabel "Shop"@en ; arch:modelConformsToMetamodel <${metamodel}> .
+}
+<graph/semantic> {
+  <element/teller> a am:BusinessActor, arch:Element, arch:ModelConcept ; arch:inModel <${model}> ; skos:prefLabel "Teller"@en .
+  ${views}
+}
+`;
+  };
+  /** A view of `model`'s, of a kind, in its file. */
+  const viewIn = (model: string, view: string, kind: 'Diagram' | 'Catalog') =>
+    `<${view}> a arch:View, arch:${kind}, arch:ModelConcept ; arch:inModel <${model}> ; skos:prefLabel "${kind}"@en .`;
+
+  let own: App;
+  let mounted: MountedUi;
+  let dispose: () => void;
+  let left: string;
+  let leftNamespace: string;
+  /** The model each view is opened in, as it opens. */
+  const openedIn: Array<string | undefined> = [];
+  const onOpened = () => openedIn.push(own.session.modelIri);
+
+  beforeAll(async () => {
+    // The tabs kept per model, in a store of the test's own: Node's `localStorage` shadows jsdom's.
+    vi.stubGlobal('localStorage', new MemoryStorage());
+    ({ app: own, ui: mounted, dispose } = await mountedApp());
+    own.components.eventBus.on('view-opened', onOpened);
+    left = own.session.modelIri!;
+    leftNamespace = own.session.namespace()!.namespace;
+  }, 60_000);
+
+  afterAll(() => {
+    own.components.eventBus.off('view-opened', onOpened);
+    dispose();
+    vi.unstubAllGlobals();
+  });
+
+  const inModel = (view: string) =>
+    own.components.store.getQuads(nn(view) as never, nn(IRI.inModel) as never, null, null).map((q) => q.object.value);
+  /** `model`'s file opened: a view opened only once the model is the session's, the view it opens on its own. */
+  const opens = async (model: string, text: string): Promise<string> => {
+    openedIn.length = 0;
+    const opened = await own.openModel(text, 'shop.trig');
+    await settled();
+    await settled();
+    expect(opened.modelIri).toBe(model);
+    expect(openedIn.length).toBeGreaterThan(0);
+    expect(openedIn.every((m) => m === model)).toBe(true);
+    expect(opened.viewIri.startsWith(`${model}/view/`)).toBe(true);
+    expect(inModel(opened.viewIri)).toEqual([model]);
+    expect(own.saveModel('trig').text).not.toContain(leftNamespace);
+    return opened.viewIri;
+  };
+
+  it('makes a view for an ArchiMate 3.2 model with none, opened while 4.0 is loaded, in that model, and keeps the tabs of the model left', async () => {
+    const first = own.session.activeViewIri!;
+    const second = own.session.createView('Diagram', { label: 'Second', open: false });
+    await mounted.split('side-by-side', second);
+    mounted.views.flush();
+    expect(mounted.views.kept(left)?.panes.map((p) => p.view)).toEqual([first, second]);
+    await opens('https://example.org/la/model/shop', modelFile('https://example.org/la/model/shop', 3));
+    mounted.views.flush();
+    expect(mounted.views.kept(left)?.panes.map((p) => p.view)).toEqual([first, second]);
+  });
+
+  it('makes a view for an ArchiMate 4.0 model whose one view is a catalog, opened while 3.2 is loaded, in that model', async () => {
+    const model = 'https://example.org/la/model/shop2';
+    const catalog = `${model}/view/list`;
+    expect(await opens(model, modelFile(model, 4, viewIn(model, catalog, 'Catalog')))).not.toBe(catalog);
+  });
+
+  it('opens the diagram of an ArchiMate 3.2 model, opened while 4.0 is loaded, once the model is the session’s', async () => {
+    const model = 'https://example.org/la/model/shop3';
+    const diagram = `${model}/view/main`;
+    expect(await opens(model, modelFile(model, 3, viewIn(model, diagram, 'Diagram')))).toBe(diagram);
+  });
+
+  it('opens and draws no view while a file of the same model opens, one conforming to a metamodel not loaded', async () => {
+    // The model open, on ArchiMate 3.2 (the test before opened it); its file of the same IRI, on 4.0, not loaded, with a
+    // diagram the tab in use does not show.
+    expect(own.loadedMetamodels().map((m) => m.metamodelIri)).not.toContain('https://meta.linked.archi/archimate4/metamodel#ArchiMate4');
+    const model = own.session.modelIri!;
+    const other = `${model}/view/other`;
+    expect(own.session.activeViewIri).not.toBe(other);
+    // From the call until the session adopts the model — told by `adopt` itself, not by the flag the guard reads.
+    let reading = false;
+    const opening: string[] = [];
+    const onOpening = () => {
+      if (reading) opening.push('view-opened');
+    };
+    own.components.eventBus.on('view-opened', onOpening);
+    const showView = DiagramCanvas.prototype.showView;
+    const drawn = vi.spyOn(DiagramCanvas.prototype, 'showView').mockImplementation(function (this: DiagramCanvas, ...args: Parameters<DiagramCanvas['showView']>) {
+      if (reading) opening.push('drawn');
+      return showView.apply(this, args);
+    });
+    const adopt = own.session.adopt;
+    const adopting = vi.spyOn(own.session, 'adopt').mockImplementation((...args: Parameters<App['session']['adopt']>) => {
+      reading = false;
+      return adopt.apply(own.session, args);
+    });
+    try {
+      reading = true;
+      const opened = await own.openModel(modelFile(model, 4, viewIn(model, other, 'Diagram')), 'shop.trig');
+      await settled();
+      expect(adopting).toHaveBeenCalledTimes(1);
+      expect(opened.viewIri).toBe(other);
+      expect(opening).toEqual([]);
+      expect(own.session.activeViewIri).toBe(other);
+    } finally {
+      adopting.mockRestore();
+      drawn.mockRestore();
+      own.components.eventBus.off('view-opened', onOpening);
+    }
+  });
+});
+
+describe('a collaborator in the room opening another model (Req 24.9)', () => {
+  beforeAll(() => vi.stubGlobal('localStorage', new MemoryStorage()));
+  afterAll(() => vi.unstubAllGlobals());
+
+  it('keeps the tabs of the model left as they were, though the model reaches the room as two updates: removed, then the new one', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    // This peer and a collaborator, each bound to the room's document, each update relayed in a task of its own, as a
+    // server relays it.
+    const peerDoc = new Y.Doc();
+    const otherDoc = new Y.Doc();
+    const relayed: string[] = [];
+    otherDoc.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin === 'relay') return;
+      relayed.push('update');
+      setTimeout(() => Y.applyUpdate(peerDoc, update, 'relay'), 0);
+    });
+    peerDoc.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin !== 'relay') Y.applyUpdate(otherDoc, update, 'relay');
+    });
+    // As `collab/start.ts` binds this peer.
+    own.collaborationRoom = 'shop';
+    const peer = new RdfYjsBinding(own.components.store as unknown as ObservableRdfStore, peerDoc, {
+      singleValued: () => own.singleValued(),
+      onRemoteChange: () => {
+        own.session.resync();
+        own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      },
+    });
+    peer.start('push-local');
+    const otherStore = new ObservableRdfStore(new OxigraphRdfStore());
+    const other = new RdfYjsBinding(otherStore, otherDoc, {});
+    other.start('prefer-room');
+    try {
+      const left = own.session.modelIri!;
+      const first = own.session.activeViewIri!;
+      const second = own.session.createView('Diagram', { label: 'Second', open: false });
+      await mounted.split('side-by-side', second);
+      await settled();
+      await settled();
+      mounted.views.flush();
+      relayed.length = 0;
+      const model = 'https://example.org/la/model/shop';
+      new ModelIO(otherStore).load(
+        `
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+<${model}> a arch:Model ; skos:prefLabel "Shop"@en ; arch:modelConformsToMetamodel <https://meta.linked.archi/archimate4/metamodel#ArchiMate4> .
+<${model}/view/main> a arch:View, arch:Diagram, arch:ModelConcept ; arch:inModel <${model}> ; skos:prefLabel "Main"@en .
+`,
+        'shop.ttl',
+      );
+      expect(relayed).toHaveLength(2);
+      for (let i = 0; i < 6; i++) await settled();
+      mounted.views.flush();
+      expect(own.session.modelIri).toBe(model);
+      expect(mounted.views.kept(left)?.panes.map((p) => p.view)).toEqual([first, second]);
+    } finally {
+      peer.stop();
+      other.stop();
+      own.collaborationRoom = undefined;
+      dispose();
+    }
+  }, 60_000);
 });

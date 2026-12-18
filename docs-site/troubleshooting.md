@@ -158,19 +158,20 @@ $ journalctl -k | grep -i 'out of memory'
 
 ## Undo does not undo it {#undo}
 
-Undo (++ctrl+z++, ++cmd+z++ on a Mac) reverses what you did **in the open view**: placing, moving,
+Undo (++ctrl+z++, ++cmd+z++ on a Mac) reverses what you did **in the tab in use**: placing, moving,
 connecting, renaming, deleting from the view, and property edits. It does not reverse:
 
 - **a change from elsewhere**: a collaborator's edit, an import, a model opened over the old one;
 - **a deletion from the model tree** of a concept that is not on the canvas;
-- **what you did in another view**: each view has its own undo history, and it starts again when another
-  view opens.
+- **what you did in another tab**: each tab has its own undo history, kept while you work in other tabs, and it
+  starts again when another view opens in that tab;
+- **what you did in a tab since closed**: its undo history went with it; what you changed stays in the model.
 
 To get back to an earlier state, use a History checkpoint ([History](guide/history.md#restore)), or Git.
 
 1. Rename *Gift wrapping* on the canvas, then press ++ctrl+z++: the old name is back.
-2. Rename it again, open *Who is who*, and come back: ++ctrl+z++ does nothing, since the view's history
-   started again.
+2. Rename it again, double-click *Who is who* in the model tree, and click ← to come back: ++ctrl+z++ does nothing,
+   since the tab's undo history started again when another view opened in it.
 
 ## Files in the desktop app {#files-in-the-desktop-app}
 
@@ -223,7 +224,7 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **A collaboration room bound to a Git branch.** [Optional auto-commit](guide/git.md#auto-commit)
   works on a bound model outside a shared room. Enable it for the model and destination in
   *File › Settings… › Git storage*.
-- **Asking about the relationships of several elements dragged onto another pane** with what its view shows: one
+- **Asking about the relationships of several elements dragged onto another place** with what its view shows: one
   element asks ([Several views at once](guide/models-and-views.md#split-view)); for several, *Draw relationships…*
   in the right-click menu draws them ([Draw them later](guide/canvas.md#draw-relationships-later)).
 

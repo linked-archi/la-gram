@@ -52,7 +52,24 @@ and in either of two forms:
 *Restore this checkpoint*, under a checkpoint's changes, makes the model that checkpoint again. It asks
 first, in *Restore this checkpoint*: *The model becomes the checkpoint of … Changes since the last
 checkpoint are replaced — save a checkpoint first to keep them.* In a collaboration room, it is restored
-for everyone in the room. *Restore* confirms, and undo takes the restore back while the view stays open.
+for everyone in the room. *Restore* confirms.
+
+The restore is one step to undo, in a diagram — each tab has steps of its own:
+
+- the view you work in, when the checkpoint has it: a diagram there takes the step, a catalog or a matrix
+  none;
+- else a diagram both the model and the checkpoint have, put in use first: its tab, or opened in yours;
+- else your diagram's tab, which stays on its view, gone, and keeps its name until undo brings the view
+  back; put another tab in use, and it closes, the restore kept. Another restore there is a step more,
+  and no view opens in the tab.
+
+Undo takes the restore back while that diagram stays open. A catalog or a matrix keeps no steps: with one
+in use that the checkpoint has, or with one in use and no diagram taking over, the restore cannot be
+undone — open a diagram first. Nor can it be undone in the one tab left on a view deleted elsewhere when
+no view was left: the view the checkpoint brings opens in it. The dialog says which before you choose. A
+pull, a conflict's side chosen and *Open this version* are undone the same way; *Open this version*'s
+dialog asks before the version is read, so with a catalog or a matrix in use it says only that it may not
+be undoable.
 
 1. Click "Before the payments", and choose *Restore this checkpoint*.
 2. Choose *Restore*: "Gift wrap" is "Gift wrapping" again.
@@ -76,8 +93,10 @@ remembered here ([Git versions](../reference/stored-data.md#git-versions)). They
 page, so the canvas and the other tabs stay responsive; choosing another commit stops the comparison under
 way, and a commit compared before shows again at once.
 
-*Open this version* makes the model the file at that commit, after asking, undoably, and still bound to
-its branch: the next save commits to the branch as usual. A commit that has the model in another
+*Open this version* makes the model the file at that commit, after asking, as one step to undo
+([as a restore is](#restore)), and still bound to its branch: the next save commits to the branch as usual.
+A file from before la-gram first saved it, with no model of its own, keeps the open model's name and
+settings. A commit that has the model in another
 namespace, from before or after a move, asks a second time, *Open and move*: the open model moves there with
 it, still bound to its file, and undo does not take the move back
 ([Moving the model to another namespace](git.md#namespace)).
