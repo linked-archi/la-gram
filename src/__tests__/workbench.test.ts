@@ -3809,6 +3809,11 @@ describe('the workbench', () => {
         .map((li) => `${li.querySelector('.message')!.textContent!.trim()} — ${li.querySelector('.what')?.textContent?.trim()}`)
         .filter((row) => row.startsWith('History: '));
     };
+    /**
+     * The rows, waited for: the tab compares the checkpoints with the concept a turn at a time, as many as 30 ms allow
+     * (`CHECKPOINTS_TURN_MS`), so that on a slow machine the rows come over several renders.
+     */
+    const rowsAre = (expected: string[]) => vi.waitFor(async () => expect(await rows()).toEqual(expected), { timeout: 10_000 });
 
     const teller = els.createElement(type, model, { label: 'History teller' }).value;
     app.components.viewManager.addElementToView(view, teller, { x: 640, y: 520, width: 120, height: 55 });
@@ -3830,13 +3835,13 @@ describe('the workbench', () => {
     const onShape = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry.get(teller)) as Record<string, { action: () => void }>;
     onShape['history']!.action();
     expect([ui.workbench.isVisible('history'), history.concept]).toEqual([true, { iri: teller, name: 'History cashier' }]);
-    expect(await rows()).toEqual(['History: one renamed — changed', 'History: two made — added']);
+    await rowsAre(['History: one renamed — changed', 'History: two made — added']);
     expect(history.shadowRoot!.querySelector('.concept-name')?.textContent).toBe('History of History cashier');
 
     // In the tree, the row's menu: the other element — placed since, which is its view's change and not its own.
     ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'show-history', iri: clerk, kind: 'element' } }));
     expect(history.concept).toEqual({ iri: clerk, name: 'History clerk' });
-    expect(await rows()).toEqual(['History: two made — added']);
+    await rowsAre(['History: two made — added']);
     // Renamed while the tab shows its history: the line above the list follows.
     await rename(clerk, 'History clerk', 'History registrar');
     expect(history.concept).toEqual({ iri: clerk, name: 'History registrar' });
@@ -3846,7 +3851,7 @@ describe('the workbench', () => {
     const onView = ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(canvasRoot) as Record<string, { action: () => void }>;
     onView['history']!.action();
     expect(history.concept?.iri).toBe(view);
-    expect((await rows())[0]).toBe('History: the other placed — changed');
+    await vi.waitFor(async () => expect((await rows())[0]).toBe('History: the other placed — changed'), { timeout: 10_000 });
 
     // Show all: the whole history again.
     history.shadowRoot!.querySelector<HTMLButtonElement>('button.show-all')!.click();

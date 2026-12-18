@@ -102,7 +102,8 @@ describe('uploading several files or a folder', () => {
     const before = toasts.length;
 
     dropFiles(root, [shapes]);
-    await vi.waitFor(() => expect(toasts.length).toBeGreaterThan(before));
+    // The file read, parsed and loaded before the toast: past waitFor's one second on a slow machine.
+    await vi.waitFor(() => expect(toasts.length).toBeGreaterThan(before), { timeout: 10_000 });
 
     expect(toasts.at(-1)).toBe('Added 1 document.');
     expect(app.uploads.files().map((f) => f.path)).toContain('acme-shapes.ttl');
