@@ -1,8 +1,8 @@
 /**
  * What the browser tests and the scripts do to the panels round the views, in one place: open a tab, fold it, lay a
  * panel over the workspace, dock it elsewhere, float it, a panel's box, resize a panel, narrow the window (WB-DD-4).
- * And to the panes in the views' own dock: a pane's tab, its ×, its box, the dividers, a pane moved by its tab
- * (WB-DD-14).
+ * And to the panes in the views' own dock: a pane's tab, its ×, its box, the dividers, a pane moved by its tab, the
+ * views full screen (WB-DD-14, Req 24.16).
  *
  * Where the panels are drawn and the handles they are dragged by are the dock's and the shell's, and change with its
  * layout: a spec or a script asks here, so such a change is made here once. What is on screen is asked of the app's
@@ -259,7 +259,8 @@ export async function moveFloating(page, id, by) {
  * puts it back.
  */
 export async function maximize(page, id, { timeout = WAIT_MS, doubleClick = false } = {}) {
-  if (id === 'views' || id === 'guide') throw new Error(`the ${id} panel has no ⤢: the views are what the others lie over`);
+  if (id === 'views') throw new Error('the views have no ⤢ of the panel: each place has its own, fullScreenButton (Req 24.16)');
+  if (id === 'guide') throw new Error('the guide has no ⤢: it is part of the tree');
   if (!(await isMaximized(page, id))) {
     if (SIDE.has(id) && (await isNarrow(page))) {
       if (id !== 'rdf') throw new Error(`narrow, the ${id} panel has no ⤢: only the RDF panel is laid over the workspace`);
@@ -340,10 +341,37 @@ export function paneCloseSelector(id) {
   return `${paneTabSelector(id)} + .pane-close`;
 }
 
+/** The place a pane is in: its group in the views' dock, its tab row with its tabs and its buttons, and its panes. */
+function placeOf(page, id) {
+  return page.locator(`${VIEWS} .dv-groupview`, { has: page.locator(`.pane-tab[data-pane="${id}"]`) });
+}
+
 /** ＋ after the tabs of the place a pane is in (Req 24.11): *Open a view*. */
 export function openViewButton(page, id) {
-  return page.locator(`${VIEWS} .dv-groupview`, { has: page.locator(`.pane-tab[data-pane="${id}"]`) }).locator('.pane-open');
+  return placeOf(page, id).locator('.pane-open');
 }
+
+/**
+ * The empty part of the tab row of the place a pane is in, after its tabs and ＋: a double-click there, or on a tab,
+ * lays the views over the workspace, that place alone (Req 24.16).
+ */
+export function tabRowSpace(page, id) {
+  return placeOf(page, id).locator('.dv-void-container');
+}
+
+/** ⤢ at the right end of the tab row of the place a pane is in (Req 24.16): the views full screen, that place alone; ⤡ then. */
+export function fullScreenButton(page, id) {
+  return placeOf(page, id).locator('.pane-full[data-action="full-screen"]');
+}
+
+/** *⊞ All places*, in the tab row of the place shown alone, full screen (Req 24.16): every place shown again. */
+export function allPlacesButton(page) {
+  return page.locator(`${VIEWS} .pane-full[data-action="all"]`);
+}
+
+/** The panes shown, by their ids, in the order la-gram opened them: each place's open tab; the place alone's only. */
+export const shownPanes = (page) =>
+  page.evaluate(() => window.__LA_GRAM_UI__.panes().flatMap((p) => (p.shown ? [p.id] : [])));
 
 /** The list of views ＋ opens, drawn in the document. */
 export const VIEW_LIST = 'la-view-list';
@@ -421,9 +449,7 @@ const sameGroup = (page, a, b) => page.evaluate(([x, y]) => window.__LA_GRAM_UI_
 export async function dockPane(page, id, onto, where, { timeout = WAIT_MS } = {}) {
   const tab = page.locator(paneTabSelector(id));
   if (where === 'tabs') {
-    // The group whose tabs hold the other pane's: `has` looks inside each group.
-    const row = page.locator(`${VIEWS} .dv-groupview`, { has: page.locator(`.pane-tab[data-pane="${onto}"]`) }).locator('.dv-void-container');
-    await tab.dragTo(row, { timeout });
+    await tab.dragTo(tabRowSpace(page, onto), { timeout });
     await until(() => sameGroup(page, id, onto), `the pane ${id} among the pane ${onto}'s tabs`, timeout);
     return;
   }

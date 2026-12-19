@@ -9,7 +9,7 @@
  * A panel, by its id: la-gram's own, or a tab a module added ({@link Workbench.addPanel}).
  *
  * - `model`: the model tree, with *About ‹type›* under it, `guide`, which folds on its own;
- * - `views`: the canvas, always shown;
+ * - `views`: the canvas, always shown; laid over the workspace, the views are full screen (Req 24.16);
  * - `palette` and `rdf`: beside the views, each shown or hidden;
  * - `properties`, `validation`, `sparql`, `graph` and `history`: the tabs under the views, which are never hidden.
  */

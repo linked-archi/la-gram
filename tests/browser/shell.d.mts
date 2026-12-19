@@ -68,7 +68,7 @@ export declare function moveFloating(page: Page, id: PanelId, by: { x: number; y
 /**
  * Lay a panel's group over the workspace by its ⤢, unless it is already (WB-DD-9): a tab's, its tab opened first; a
  * side panel's, which must be shown. `doubleClick`, by a double-click on its tab row's empty part instead. Narrow, the
- * RDF panel is laid over the workspace by its own ⤢.
+ * RDF panel is laid over the workspace by its own ⤢. Not the views: each place has its own ⤢, `fullScreenButton`.
  */
 export declare function maximize(page: Page, id: PanelId, options?: WaitOptions & { doubleClick?: boolean }): Promise<void>;
 /** Put a panel's group laid over the workspace back, as a user does: by ⤡, by Esc, or by a double-click on its tab row. */
@@ -94,6 +94,17 @@ export declare function paneTabSelector(id: string): string;
 export declare function paneCloseSelector(id: string): string;
 /** ＋ after the tabs of the place a pane is in (Req 24.11): *Open a view*. */
 export declare function openViewButton(page: Page, id: string | undefined): Locator;
+/**
+ * The empty part of the tab row of the place a pane is in, after its tabs and ＋: a double-click there, or on a tab,
+ * lays the views over the workspace, that place alone (Req 24.16).
+ */
+export declare function tabRowSpace(page: Page, id: string): Locator;
+/** ⤢ at the right end of the tab row of the place a pane is in (Req 24.16): the views full screen, that place alone; ⤡ then. */
+export declare function fullScreenButton(page: Page, id: string): Locator;
+/** *⊞ All places*, in the tab row of the place shown alone, full screen (Req 24.16): every place shown again. */
+export declare function allPlacesButton(page: Page): Locator;
+/** The panes shown, by their ids, in the order la-gram opened them: each place's open tab; the place alone's only. */
+export declare function shownPanes(page: Page): Promise<string[]>;
 /** The list of views ＋ opens, drawn in the document. */
 export declare const VIEW_LIST: string;
 /**

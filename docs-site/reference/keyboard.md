@@ -149,6 +149,8 @@ The views' tabs, and [several views at once](../guide/models-and-views.md#split-
 | ++left++ / ++right++ on a focused divider between places (++up++ / ++down++ between places one above the other) | move it by 5 % of its row |
 | double-click a divider between places | share its row's room equally |
 | drag a view's tab | put it beside, above or under another place, or among another place's tabs |
+| double-click a view's tab, or the empty part of its row | [full screen](../guide/models-and-views.md#full-screen): its place fills the window; full screen, that place alone; on the place alone, everything back |
+| ++esc++ | leave full screen, unless a dialog or a menu is open; while you drag on the canvas, it cancels the drag only |
 
 ++delete++ and ++backspace++ on a view's tab do nothing: × on the tab, a middle-click or its menu's *Close*
 closes it.

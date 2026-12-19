@@ -48,6 +48,10 @@ import {
   resizePanel,
   resizeWindow,
   restoreGroup,
+  allPlacesButton,
+  fullScreenButton,
+  shownPanes,
+  tabRowSpace,
   tabRows,
   tabSelector,
   VIEW_LIST,
@@ -6544,7 +6548,7 @@ describe('the views at once', () => {
   }, 120_000);
 });
 
-describe('view tabs (Req 24.4, 24.11, 24.12)', () => {
+describe('view tabs (Req 24.4, 24.11, 24.12, 24.16)', () => {
   /** A page with Main, its view renamed, holding Web Shop and Payments; Detail holding Web Shop; People, a catalog. */
   const setUp = async () => {
     const { session, page } = await openPage();
@@ -6716,6 +6720,130 @@ describe('view tabs (Req 24.4, 24.11, 24.12)', () => {
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('view tabs: the row stays on a catalog’s tab; past its room the tabs in ∨, ＋ in sight; Tab reaches one tab a place: ok');
   }, 120_000);
+
+  it('lays the views over the workspace by a double-click on a tab or ⤢, that place alone; ⊞ All places, a place alone by a double-click; Esc in a drag is the drag’s; ⤡, Esc, a double-click and a reload put everything back; narrow, the side panels covered', async () => {
+    const { session, page, iris, main } = await setUp();
+    type Box = { x: number; y: number; width: number; height: number };
+    const near = (p: Box, q: Box) => (['x', 'y', 'width', 'height'] as const).every((k) => Math.abs(p[k] - q[k]) < 2);
+    const full = () => isMaximized(page, 'views');
+    const shown = async (ids: string[]) => JSON.stringify(await shownPanes(page)) === JSON.stringify(ids);
+    // Detail beside Main, People in a tab after Detail's, Detail's tab open there and in use.
+    await page.evaluate((v) => (window as any).__LA_GRAM_UI__.split('side-by-side', v.detail), iris);
+    await until(async () => (await panes(page)).length === 2, 'Detail beside Main');
+    const detail = (await panes(page)).find((p) => p.viewIri === iris.detail)!.id;
+    await openFromList(page, iris.people);
+    const people = (await panes(page)).find((p) => p.viewIri === iris.people)!.id;
+    await page.locator(paneTabSelector(detail)).click();
+    await until(async () => (await inUse(page)) === detail, 'Detail in use');
+    expect(await tabRows(page)).toEqual([[main], [detail, people]]);
+    const before = { main: await paneBox(page, main), detail: await paneBox(page, detail), model: await panelBox(page, 'model'), palette: await panelBox(page, 'palette') };
+    /** Every place and panel where it was: the second place's open tab, Detail's or People's, in Detail's box. */
+    const putBack = async () => {
+      const [, second] = await shownPanes(page);
+      return (
+        near(await paneBox(page, main), before.main) &&
+        near(await paneBox(page, second!), before.detail) &&
+        near(await panelBox(page, 'model'), before.model) &&
+        near(await panelBox(page, 'palette'), before.palette)
+      );
+    };
+
+    // A double-click on Main's tab: the views over the whole workspace, the panels hidden, Main's place alone and in use.
+    await page.locator(paneTabSelector(main)).dblclick();
+    await until(full, 'the views full screen');
+    await until(() => shown([main]), 'Main’s place alone');
+    expect([await isVisible(page, 'model'), await isVisible(page, 'palette'), await inUse(page)]).toEqual([false, false, main]);
+    const workspace = await panelBox(page, 'views');
+    expect([Math.round(workspace.x), Math.round(workspace.width)]).toEqual([0, 1600]);
+    // The views' dock follows its new size as its `ResizeObserver` reports, before the next frame is drawn.
+    await until(async () => (await paneBox(page, main)).width > workspace.width - 4, 'Main’s pane across the workspace');
+    // ⤡ pressed in its row, *⊞ All places* beside it.
+    expect(await fullScreenButton(page, main).getAttribute('aria-pressed')).toBe('true');
+    expect(await allPlacesButton(page).count()).toBe(1);
+    await session.screenshot('views-full-screen');
+
+    // Esc while a shape is dragged cancels the drag, and only that: the views stay full screen.
+    const webShop = page.locator(paneSelector(main)).locator(SHAPE).filter({ hasText: 'Web Shop' });
+    const at = (await webShop.boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 + 120, at.y + at.height / 2 + 60, { steps: 6 });
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    // Nothing to wait for: a moment for a change there should not be.
+    await page.waitForTimeout(300);
+    expect([await full(), await shown([main])]).toEqual([true, true]);
+    expect(near((await webShop.boundingBox())!, at)).toBe(true);
+
+    // *⊞ All places*: every place again, sharing the whole workspace, still full screen.
+    await allPlacesButton(page).click();
+    await until(() => shown([main, detail]), 'every place shown');
+    expect([await full(), await allPlacesButton(page).count()]).toEqual([true, 0]);
+    // Half the workspace each, as they shared the views before.
+    const halves = async () => {
+      const [left, right] = [await paneBox(page, main), await paneBox(page, detail)];
+      return Math.abs(left.width - right.width) < 3 && Math.abs(left.width + right.width - workspace.width) < 4;
+    };
+    await until(halves, 'the places sharing the workspace as they shared the views');
+    // A double-click on the empty part of Detail's row: its place alone, Detail in use. People's tab pressed: open there,
+    // its place still alone.
+    await tabRowSpace(page, detail).dblclick();
+    await until(() => shown([detail]), 'Detail’s place alone');
+    expect(await inUse(page)).toBe(detail);
+    await page.locator(paneTabSelector(people)).click();
+    await until(async () => (await inUse(page)) === people, 'People in use by its tab');
+    expect([await full(), await shown([people])]).toEqual([true, true]);
+    // A double-click on People's tab, its place alone: everything put back, every box as it was.
+    await page.locator(paneTabSelector(people)).dblclick();
+    await until(async () => !(await full()), 'full screen ended by a double-click');
+    expect(await shownPanes(page)).toEqual([main, people]);
+    await until(putBack, 'every place and panel as it was');
+
+    // ⤢ in Main's row, then ⤡; ⤢ again, then Esc.
+    await fullScreenButton(page, main).click();
+    await until(async () => (await full()) && (await shown([main])), 'full screen by ⤢, Main’s place alone');
+    await fullScreenButton(page, main).click();
+    await until(async () => !(await full()), 'full screen ended by ⤡');
+    await fullScreenButton(page, people).click();
+    await until(async () => (await full()) && (await shown([people])), 'full screen by ⤢, People’s place alone');
+    await page.keyboard.press('Escape');
+    await until(async () => !(await full()), 'full screen ended by Esc');
+    await until(putBack, 'every place and panel as it was again');
+    expect(await inUse(page)).toBe(people);
+
+    // Full screen as the page goes, Main's place alone: after a reload, the model opened again, its panes are back, every
+    // place shown, and the views are not full screen.
+    await page.locator(paneTabSelector(main)).dblclick();
+    await until(() => shown([main]), 'Main’s place alone again');
+    const saved = await page.evaluate(() => (window as any).__LA_GRAM_APP__.saveModel());
+    const leave = (dialog: Dialog) => void dialog.accept();
+    page.on('dialog', leave);
+    await page.reload();
+    await waitForAppReady(page);
+    page.off('dialog', leave);
+    expect([await full(), await isVisible(page, 'model')]).toEqual([false, true]);
+    await page.evaluate(async (file) => {
+      await (window as any).__LA_GRAM_APP__.openModel(file.text, file.fileName);
+    }, saved);
+    await until(async () => (await panes(page)).length === 3, 'the three panes back');
+    expect(await tabRows(page)).toEqual([[main], [detail, people]]);
+    expect([await full(), await inUse(page), await shownPanes(page)]).toEqual([false, main, [main, people]]);
+
+    // Narrow, the tree lying over the views: full screen covers it, and Esc shows it again.
+    await resizeWindow(page, 900, 900);
+    await page.locator('app-toolbar button[data-command="toggle-explorer"]').click();
+    await until(() => isVisible(page, 'model'), 'the tree over the views');
+    await fullScreenButton(page, people).click();
+    await until(full, 'the views full screen, narrow');
+    expect([await isShown(page, 'model'), await isVisible(page, 'model'), await page.locator('model-explorer').isVisible()]).toEqual([true, false, false]);
+    await page.keyboard.press('Escape');
+    await until(async () => !(await full()) && (await page.locator('model-explorer').isVisible()), 'the tree over the views again');
+    await resizeWindow(page, 1600, 1000);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push(
+      'views full screen: a double-click on a tab and ⤢, a place alone; ⊞ All places; a place alone by a double-click on its row; Esc in a drag kept; ⤡, Esc, a double-click and a reload put back; narrow, the tree covered: ok',
+    );
+  }, 180_000);
 });
 
 describe('drawing order', () => {

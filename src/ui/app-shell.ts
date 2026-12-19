@@ -509,6 +509,9 @@ export class AppShell extends LitElement implements Workbench {
         return;
       }
       if (isSide(id)) {
+        // Narrow, it lies over the views: shown, it puts back a group laid over the workspace, as shown in the dock it
+        // does (Req 11.6).
+        if (this.narrow && !this._shown.has(id)) this.dock.restore();
         this._shown.add(id);
         if (!this.narrow) {
           this.dock.setShown(id, true);
@@ -527,7 +530,10 @@ export class AppShell extends LitElement implements Workbench {
     this._batch(() => {
       this._shown.delete(id);
       if (this._overlayMaximized === id) this._overlayMaximized = undefined;
-      if (!this.narrow) this.dock.setShown(id, false);
+      // Narrow, it lay over the views: hidden, it puts back a group laid over the workspace, as hidden in the dock it
+      // does (Req 11.6).
+      if (this.narrow) this.dock.restore();
+      else this.dock.setShown(id, false);
       this.requestUpdate();
     });
   }
@@ -541,7 +547,11 @@ export class AppShell extends LitElement implements Workbench {
   isVisible(id: PanelId): boolean {
     if (!this.dock.drawn) return false;
     if (id === 'guide') return !this._guide.folded && this.isVisible('model');
-    if (this.narrow && isSide(id)) return this._shown.has(id) && (this._overlayMaximized === undefined || this._overlayMaximized === id);
+    // Narrow, a side panel lies over the views — unless one is laid over the whole workspace: the RDF panel, or a group
+    // of the dock, the views full screen among them, which covers the side panels as it does wide (Req 11.6, 24.16).
+    if (this.narrow && isSide(id)) {
+      return this._shown.has(id) && (this._overlayMaximized === undefined ? this.dock.maximized() === undefined : this._overlayMaximized === id);
+    }
     // A side panel laid over the whole workspace, narrow, covers the dock.
     if (this.narrow && this._overlayMaximized !== undefined) return false;
     return this.dock.isVisible(id);
@@ -565,11 +575,17 @@ export class AppShell extends LitElement implements Workbench {
   maximize(id: PanelId): void {
     this._batch(() => {
       this.show(id);
-      // Narrow, a side panel lies over the dock: the shell lays it over the whole of it.
+      // Narrow, a side panel lies over the dock: the shell lays it over the whole of it. One at a time (WB-DD-9): a group
+      // of the dock laid over the workspace is put back first, and the other way round.
       if (this.narrow && isSide(id)) {
+        this.dock.restore();
         this._overlayMaximized = id;
         this.requestUpdate();
         return;
+      }
+      if (this._overlayMaximized !== undefined) {
+        this._overlayMaximized = undefined;
+        this.requestUpdate();
       }
       this.dock.maximize(id);
     });
@@ -687,6 +703,8 @@ export class AppShell extends LitElement implements Workbench {
         const before = this._last;
         const now = this._snapshot();
         this._last = now;
+        // Narrow, a group of the dock laid over the workspace, or put back, takes the side panels off, or puts them back.
+        if (before && before.maximized !== now.maximized) this.requestUpdate();
         const changes = [...this._pending.splice(0), ...(before ? compare(before, now) : [])];
         for (const change of changes) for (const listener of [...this._listeners]) listener(change);
       } while (this._sayAgain);
@@ -901,21 +919,24 @@ export class AppShell extends LitElement implements Workbench {
     const rdfMaximized = this._overlayMaximized === 'rdf';
     // Under a side panel laid over the whole workspace, the dock is out of reach until it is restored.
     dock.element.inert = narrow && this._overlayMaximized !== undefined;
+    // A group of the dock laid over the workspace — the views full screen among them — covers the side panels lying
+    // over the views, as it covers them wide: they are drawn again as it is restored (Req 11.6, 24.16).
+    const overlays = narrow && (this._overlayMaximized !== undefined || dock.maximized() === undefined);
     return html`
       <div class="shell ${narrow ? 'narrow' : ''}" style=${sizes}>
         <div class="panel-toolbar"><slot name="toolbar"></slot></div>
         <div class="dock-area">
           ${dock.element}
-          ${narrow && this._shown.has('model')
+          ${overlays && this._shown.has('model')
             ? html`<div class="panel-explorer side overlay">${resizeHandle('model', this._resize)}${this._explorerColumn()}</div>`
             : nothing}
-          ${narrow && this._shown.has('palette')
+          ${overlays && this._shown.has('palette')
             ? html`<div class="panel-palette side overlay">
                 ${resizeHandle('palette', this._resize)}
                 <div class="side-body"><slot name="palette"></slot></div>
               </div>`
             : nothing}
-          ${narrow && this._shown.has('rdf')
+          ${overlays && this._shown.has('rdf')
             ? html`<div class="panel-rdf side overlay ${rdfMaximized ? 'maximized' : ''}">
                 ${rdfMaximized ? nothing : resizeHandle('rdf', this._resize)}
                 <slot name="rdf"></slot>

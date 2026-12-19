@@ -169,7 +169,7 @@ go, it is greyed out (*Back (no earlier view)*).
 
 ***Split***, the two-pane button after ← and →, opens the view you work in again in a place more, beside it or under
 it: a diagram beside the diagram it details, a diagram beside its catalog, two parts of one large diagram. Each place
-has its row of tabs, with ＋ after them. *Split*'s menu:
+has its row of tabs, with ＋ after them and ⤢ at the row's right end ([Full screen](#full-screen)). *Split*'s menu:
 
 | Entry | Does |
 |---|---|
@@ -228,6 +228,29 @@ new place shows the same view; open another in it as any view is opened.
    there. The left place still shows it.
 8. Click "Card payment" on the left, Shift-click "Web shop", and drag them onto the right place: both are placed
    there, with the *Serving* line between them.
+
+### Full screen {#full-screen}
+
+A place can fill the window, so that you work on its view with nothing else in sight: the panels and the other places
+are hidden, and its tabs stay, to switch between its views.
+
+| To | Do |
+|---|---|
+| fill the window with a place | double-click one of its tabs, or the empty part of its row; or click ⤢ at the row's right end |
+| show every place, still full screen | click *⊞ All places*, at the right end of the place's row; there with more than one place |
+| show one place alone again | double-click one of its tabs, or the empty part of its row |
+| put everything back | click ⤡, press ++esc++, or double-click the place shown alone |
+
+Everything comes back where it was, each place and panel at its size. A view you open while full screen is shown:
+when its tab is in a place hidden, that place is shown alone instead. Showing or hiding a side panel puts everything
+back too, and ++esc++ while you drag on the canvas cancels the drag only. Full screen is not remembered: la-gram
+starts with the panels in sight.
+
+1. Open the example model, and choose *Split › Side by side*.
+2. Double-click the right place's tab: that place fills the window, and the panels and the left place are hidden.
+3. Click *⊞ All places*: both places fill the window, side by side. Double-click the empty part of the left place's
+   row: the left place alone.
+4. Press ++esc++: the panels and both places are back, at their sizes.
 
 ## Referenced from {#referenced-from}
 

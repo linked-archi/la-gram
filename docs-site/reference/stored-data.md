@@ -125,7 +125,9 @@ Each is off until you switch it on.
 [*Split*](../guide/models-and-views.md#split-view) keep, one JSON object, written a moment after a change and when the
 page closes. It holds whether *Sync selection* is on, and the tabs of the last ten models you had more than one tab
 of, the last first: for each model, by its IRI, each tab's view, where the places lie and their sizes, and the tab you
-worked in. Opening one of those models again puts its tabs back; a model closed to one tab leaves it. A reload starts
+worked in. Opening one of those models again puts its tabs back; a model closed to one tab leaves it. While one place
+is shown alone, [full screen](../guide/models-and-views.md#full-screen), nothing is written: what changed then is
+written once every place is shown again, so a model's tabs never come back with a place alone. A reload starts
 la-gram on a new model, with one tab. *Reset the panels…* leaves the tabs as they are.
 
 | Holds | Default |
