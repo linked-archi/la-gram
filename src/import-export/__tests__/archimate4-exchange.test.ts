@@ -1050,6 +1050,30 @@ describe('an ArchiMate 4 model exported in the draft (AX4-13)', () => {
     }
   });
 
+  it('writes no alignment for an element drawn as its icon with its name under it, which stays under it read again (Req 2.14, Req 13.21)', () => {
+    importXml(DRAFT);
+    const set = (id: string, changes: Parameters<OxigraphViewManager['setAppearance']>[2]) => views().setAppearance(VIEW, node(id).nodeIri, changes);
+    // The clerk's name under its icon — no text position — on its left; a box's name only aligned, on its right.
+    set('id-n-clerk', { textPosition: null, textAlignment: 'left' });
+    set('id-n-handle', { textAlignment: 'right' });
+    const aligned = (xml: string, id: string) => {
+      const doc = new DOMParser().parseFromString(xml, 'application/xml');
+      const n = [...doc.getElementsByTagNameNS(EXCHANGE4_XMLNS, 'node')].find((e) => e.getAttribute('identifier') === id)!;
+      const a = n.getElementsByTagNameNS(EXCHANGE4_XMLNS, 'labelAlignment')[0];
+      return a ? [a.getAttribute('horizontal'), a.getAttribute('vertical')] : undefined;
+    };
+    const { xml } = exportModel();
+    // `<labelAlignment>` wants both halves: written for the icon, either would put its name over it.
+    expect([aligned(xml, 'id-n-clerk'), aligned(xml, 'id-n-handle')]).toEqual([undefined, ['right', 'middle']]);
+    clearModel();
+    importXml(xml);
+    const clerk = node('id-n-clerk').appearance;
+    expect([clerk?.renderingMode, clerk?.textPosition, clerk?.textAlignment]).toEqual(['IconCentric', undefined, undefined]);
+    // Over the icon, at its top: its alignment written with its position, as before.
+    set('id-n-clerk', { textPosition: 'top', textAlignment: 'right' });
+    expect(aligned(exportModel().xml, 'id-n-clerk')).toEqual(['right', 'top']);
+  });
+
   it('lists the elements in ArchiMate 4’s order of domains, the junctions last', () => {
     importXml(DRAFT);
     const { model } = exportModel();

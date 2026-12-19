@@ -178,9 +178,11 @@ right corner, or the lines of the whole figure when it is drawn as its icon, whi
 | Field | Values | Default |
 |---|---|---|
 | *Text alignment* | Left, Centre, Right | **the notation's** |
-| *Text position* | Top, Middle, Bottom | **the notation's** |
+| *Text position* | Top, Middle, Bottom; for an element drawn as its icon, *Under the icon* first | **the notation's**; for an element drawn as its icon, **Under the icon**, unless its notation draws the type as its icon and says another |
 
-An element with something nested inside keeps its name at the top, above what is inside.
+An element with something nested inside keeps its name at the top, above what is inside. An element drawn
+as its icon has its name under the icon, outside its box, unless *Top*, *Middle* or *Bottom* puts it over
+the icon ([Figure tab](#figure-tab)).
 
 1. Select "Place order".
 2. In *Text alignment*, choose Left; in *Text position*, Top.
@@ -238,7 +240,7 @@ notation's own is marked *(notation)*.
 | Figure | Draws the element as |
 |---|---|
 | *Shape with icon* | its shape, with its icon as a badge (ArchiMate's box with the glyph in the corner) |
-| *Icon* | its icon, filled in with its fill colour, with its name under it |
+| *Icon* | its icon over its whole box, filled in with its fill colour, its name under it |
 | *Shape only* | its shape, without the icon |
 | the notation's alternatives | other figures the notation defines for the type, such as a banded box or a 3D box |
 
@@ -251,9 +253,24 @@ encloses — an actor's head, an application component's body — takes its [fil
 its own *Fill colour*, *Gradient* and *Fill opacity*. The glyph's lines take its
 [*Icon colour*](#icon-colour). A picture in place of the glyph is drawn as it is.
 
+The icon takes the element's whole box: as large as the box allows without being stretched, and centred
+in it, so resizing the element resizes the icon. Under the figures, *Text alignment* and *Text position*,
+the Appearance tab's own, say where its name goes:
+
+| *Text position* | The name |
+|---|---|
+| **Under the icon** | under the box, outside it, on up to three lines, as wide as the box, or as a default box where the box is narrower; *Text alignment* sets it from the box's left edge, centred under it, or to its right edge |
+| *Top*, *Middle*, *Bottom* | over the icon, inside the box: from its top, in its middle, at its bottom |
+
+A name under the icon is not part of the element's box: a click on the name does not select the element,
+and a view saved as a picture takes it in.
+
 1. Select "Customer", and open *Properties › Figure*.
-2. Pick *Icon*: "Customer" is drawn as the actor figure, its head in the actor's yellow, its name under it.
-3. In *Appearance*, set *Fill colour* to a light green: the head is green.
+2. Pick *Icon*: "Customer" is drawn as the actor figure over its whole box, its head in the actor's
+   yellow, its name under it.
+3. Under the figures, in *Text position*, choose *Top*: the name is over the actor, at its top. Choose
+   *Under the icon*: it is under it again.
+4. In *Appearance*, set *Fill colour* to a light green: the head is green.
 
 ## Label tab {#label-tab}
 

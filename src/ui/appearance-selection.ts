@@ -214,6 +214,13 @@ export interface AppearanceSelection {
   fields: AppearanceKey[];
   /** Those whose value — its own, else its default — differs among the selected: the tab says so. */
   mixed?: AppearanceKey[];
+  /** Every one is an element drawn as its icon (Req 2.14): the Figure tab says where its name goes. */
+  icons?: boolean;
+  /**
+   * And each one's name is under its icon where its own look says no text position: *Under the icon* is offered — no
+   * position said, as core-vis's `IconCentric` has it — beside the positions over the icon.
+   */
+  underIcon?: boolean;
 }
 
 /** The fields every kind given has. */
@@ -244,11 +251,15 @@ export function figureDefaults(kind: FigureKind): Appearance {
  * notation's text colour, else its line colour, as core-vis has it; where the
  * notation says nothing, la-gram's: centred, the glyph as published (shown
  * black).
+ *
+ * Drawn as its icon (`asIcon`, Req 2.14), its name is under the icon, centred:
+ * the notation's text placement is taken only where the notation draws the
+ * type as its icon — a box's is not said of an icon (`RdfRenderer.iconTextOf`).
  */
-export function elementDefaults(notation: object | undefined): Appearance {
+export function elementDefaults(notation: object | undefined, asIcon = false): Appearance {
   const said = lookOf(notation);
   const lineColor = said.lineColor ?? NOTATION_DEFAULTS.lineColor;
-  return {
+  const look: Appearance = {
     ...BASE,
     iconColor: '#000000',
     textAlignment: 'center',
@@ -259,6 +270,10 @@ export function elementDefaults(notation: object | undefined): Appearance {
     fontColor: said.fontColor ?? lineColor,
     borderStyle: said.borderStyle ?? 'SolidLine',
   };
+  if (!asIcon) return look;
+  const { textPosition: _position, ...under } = look;
+  const forIcon = said.renderingMode === 'IconCentric' ? said : {};
+  return { ...under, textAlignment: forIcon.textAlignment ?? 'center', ...(forIcon.textPosition ? { textPosition: forIcon.textPosition } : {}) };
 }
 
 /**

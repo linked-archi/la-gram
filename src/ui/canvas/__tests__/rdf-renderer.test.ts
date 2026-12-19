@@ -151,7 +151,7 @@ describe('IconCentric', () => {
     lineColor: '#000000',
   };
 
-  it('draws the icon at full width with no shape body', () => {
+  it('draws the icon over the whole shape with no shape body (Req 2.14)', () => {
     const shape = drawWithStyle(iconCentricStyle, { width: 80, height: 80 });
 
     expect(shape.getAttribute('data-rendering-mode')).toBe('IconCentric');
@@ -160,16 +160,16 @@ describe('IconCentric', () => {
 
     const icon = shape.querySelector(`.${RENDER_CLASSES.icon}`)!;
     expect(icon).not.toBeNull();
-    expect(Number(icon.getAttribute('width'))).toBe(80);
-    expect(Number(icon.getAttribute('height'))).toBeGreaterThan(40);
+    expect(['x', 'y', 'width', 'height'].map((name) => Number(icon.getAttribute(name)))).toEqual([0, 0, 80, 80]);
   });
 
-  it('puts the label below the icon', () => {
+  it('puts the label under the shape, outside it — below the icon', () => {
     const shape = drawWithStyle(iconCentricStyle, { width: 80, height: 80 });
     const icon = shape.querySelector(`.${RENDER_CLASSES.icon}`)!;
     const label = shape.querySelector(`.${RENDER_CLASSES.label}`)!;
 
     const iconBottom = Number(icon.getAttribute('y')) + Number(icon.getAttribute('height'));
+    expect(iconBottom).toBe(80);
     expect(Number(label.getAttribute('y'))).toBeGreaterThan(iconBottom);
   });
 

@@ -31,7 +31,7 @@
  * | a line's route | its bendpoints: the route without its ends (AX-14); an end its bends do not give, its `<sourceAttachment>` or `<targetAttachment>` (AX-22) |
  * | an influence's strength (`am:influenceStrength`) | its `modifier` (AX-21) |
  * | a node's or a line's own look | its `<style>`: line and fill colours (the alpha a percentage), line width, font |
- * | an element node drawn as its icon, a node's text alignment or position, where a line's name was moved to | `notation="icon"`, the style's `<labelAlignment>`, the connection's `<labelPosition>`: the ArchiMate 4 draft's, which 3.x files hold too (AX-30) |
+ * | an element node drawn as its icon, a node's text alignment or position, where a line's name was moved to | `notation="icon"`, the style's `<labelAlignment>` (none for an icon with its name under it: Req 13.21), the connection's `<labelPosition>`: the ArchiMate 4 draft's, which 3.x files hold too (AX-30) |
  *
  * Each element, relationship, view, node and line is identified by the last part of its IRI, where the import kept
  * the file's identifier (AX-15, AX-DD-7), so a file imported and exported keeps its identifiers.
@@ -671,7 +671,11 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     // as its icon where it is (AX4-7, AX-30).
     const look = drawnLook(node);
     const icon = look?.renderingMode === 'IconCentric';
-    return { id: '', kind: 'Element', elementRef: idOf.get(node.elementIri)!, ...styleOf(look, nodeKeys), ...(icon ? { notation: 'icon' } : {}), ...bounds };
+    // Drawn as its icon with its name under it — no text position (Req 2.14) — its alignment is not written: the
+    // format says a text's place across and down at once (`<labelAlignment>`), and any place down it puts the name
+    // over the icon, where it is read again (Req 13.21).
+    const keys = icon && !look?.textPosition ? nodeKeys.filter((key) => key !== 'textAlignment') : nodeKeys;
+    return { id: '', kind: 'Element', elementRef: idOf.get(node.elementIri)!, ...styleOf(look, keys), ...(icon ? { notation: 'icon' } : {}), ...bounds };
   }
 
   /**

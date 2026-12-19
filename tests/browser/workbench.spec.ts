@@ -5556,7 +5556,7 @@ describe('the Appearance tab', () => {
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 
-  it('the Figure tab draws an element as its icon; renamed in place, the box is under the icon', async () => {
+  it('the Figure tab draws an element as its icon over its whole box, its name under it or over it; renamed in place, the box is where the name is', async () => {
     const [a] = (await model(page)).actors;
     const panel = page.locator('property-panel');
     const shape = page.locator(`.djs-shape[data-element-id="${a}"]`);
@@ -5587,16 +5587,41 @@ describe('the Appearance tab', () => {
     const [under, over] = [await shape.locator('.la-shape-icon-insides').boundingBox(), await shape.locator('.la-shape-icon').boundingBox()];
     expect(under).toEqual(over);
     await until(async () => flat(await insidesOf(panel.locator('.figure-choice[data-mode="IconCentric"] .figure-icon-insides'))), 'the Icon preview filled in');
+    // Over its whole box (Req 2.14): the icon is the element's bounds — the icon figure's hit area; the shape's own box
+    // takes in its selection outline — with no band kept for its name, which is under them.
+    const drawn = await shape.locator('.la-icon-container').boundingBox();
+    const nameBox = () => shape.locator('.la-shape-label').boundingBox();
+    expect(await shape.locator('.la-shape-icon').boundingBox()).toEqual(drawn);
+    expect((await nameBox())!.y).toBeGreaterThanOrEqual(drawn!.y + drawn!.height - 1);
+    // Where its name goes, under the figures: under the icon — no text position — or over it, from its top.
+    const position = (value: string) => panel.locator(`.figure-text [data-field="textPosition"] button[data-value="${value}"]`);
+    expect(await position('none').getAttribute('aria-pressed')).toBe('true');
     await session.screenshot('appearance-figure');
-    // Renamed in place: the box is the band under the icon, not the whole shape.
+    await position('top').click();
+    await until(async () => {
+      const name = await nameBox();
+      // From the icon's top, inside its box, however many lines the name takes there.
+      return !!name && name.y >= drawn!.y && name.y < drawn!.y + drawn!.height / 4 && name.y + name.height <= drawn!.y + drawn!.height + 1;
+    }, 'its name over the icon, at its top');
+    // Renamed in place there, the box is the icon's.
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
     await page.keyboard.press('F2');
     const editor = page.locator('.djs-direct-editing-parent');
     await editor.waitFor({ state: 'visible' });
-    // The element's bounds: the icon figure's hit area (the shape's own box takes in its selection outline).
-    const [box, drawn] = [await editor.boundingBox(), await shape.locator('.la-icon-container').boundingBox()];
-    expect(box!.height).toBeLessThan(drawn!.height / 2);
-    expect(box!.y + box!.height).toBeCloseTo(drawn!.y + drawn!.height, -1);
+    const typedOver = await editor.boundingBox();
+    expect(typedOver!.y).toBeCloseTo(drawn!.y, -1);
+    expect(typedOver!.height).toBeCloseTo(drawn!.height, -1);
+    await page.keyboard.press('Escape');
+    await editor.waitFor({ state: 'hidden' });
+    // Under it again; renamed in place, the box is under the icon, outside it, where the name is.
+    await position('none').click();
+    await until(async () => ((await nameBox())?.y ?? 0) >= drawn!.y + drawn!.height - 1, 'its name under the icon again');
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
+    await page.keyboard.press('F2');
+    await editor.waitFor({ state: 'visible' });
+    const typedUnder = await editor.boundingBox();
+    expect(typedUnder!.y).toBeGreaterThanOrEqual(drawn!.y + drawn!.height - 1);
+    expect(typedUnder!.x + typedUnder!.width / 2).toBeCloseTo(drawn!.x + drawn!.width / 2, -1);
     await page.keyboard.press('Escape');
     expect(session.diagnostics.pageErrors).toEqual([]);
   });

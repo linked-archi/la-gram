@@ -1290,6 +1290,27 @@ describe("a container's name", () => {
   });
 });
 
+describe('an element drawn as its icon (Req 2.14)', () => {
+  it('a view saved as a picture takes in its name under the icon, outside the icon’s box — not where its name is over it', () => {
+    const f = mount();
+    const actor = f.elements.createElement(ACTOR, f.modelIri, { label: 'Clerk at the branch counter' }).value;
+    const node = f.views.addElementToView(f.viewIri, actor, { x: 0, y: 0, width: 80, height: 80 });
+    f.views.setAppearance(f.viewIri, node, { renderingMode: 'IconCentric' });
+    f.canvas.syncFromStore();
+    const crop = () => f.canvas.toSvgElement(20)!.getAttribute('viewBox')!.split(' ').map(Number);
+    // Its name under the box, wider than the icon: the crop reaches past the 20 px round the icon's box, down and across.
+    const [x, y, width, height] = crop();
+    expect(x).toBeLessThan(-20);
+    expect(x + width).toBeGreaterThan(100);
+    expect(y).toBe(-20);
+    expect(y + height).toBeGreaterThan(80 + 20 + 20);
+    // Over the icon: the crop is the box's, with its padding.
+    f.views.setAppearance(f.viewIri, node, { textPosition: 'top' });
+    f.canvas.syncFromStore();
+    expect(crop()).toEqual([-20, -20, 120, 120]);
+  });
+});
+
 describe('what a nesting shows', () => {
   const NODE = `${AM4}Node`;
   const SOFTWARE = `${AM4}SystemSoftware`;

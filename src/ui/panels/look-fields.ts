@@ -96,6 +96,8 @@ const POSITIONS: ReadonlyArray<[NonNullable<Appearance['textPosition']>, string,
   ['middle', 'Middle', 'M1.5 1.5h13v11h-13zM4 6h8M4 8.5h8'],
   ['bottom', 'Bottom', 'M1.5 1.5h13v11h-13zM4 9h8M4 11.5h8'],
 ];
+/** No text position, for an element drawn as its icon: its name under the icon (Req 2.14) — an icon, lines under it. */
+const UNDER_ICON: [string, string] = ['Under the icon', 'M5.5 1h5v5h-5zM3 9h10M4 11.5h8'];
 /** Where along a line its text sits: a box on the line near its start, at its middle, near its end. */
 const ANCHORS: ReadonlyArray<[NonNullable<Appearance['labelAnchor']>, string, string]> = [
   ['source', 'Near its source', 'M1 7h14M2 4.5h5v5h-5z'],
@@ -169,6 +171,11 @@ export interface LookFieldsOptions {
   fields: readonly AppearanceKey[];
   /** Keys whose value differs among the things edited: marked *mixed*, the first one's shown. */
   mixed?: readonly string[];
+  /**
+   * Each one edited is an element drawn as its icon, its name under the icon where its look says no text position
+   * (Req 2.14): the text position offers *Under the icon* first — none said, pressed where none is drawn with.
+   */
+  underIcon?: boolean;
   /** A value set — or taken back, `null` — for the caller to write. */
   change: (changes: AppearanceChanges) => void;
 }
@@ -240,11 +247,29 @@ export function renderLookFields(options: LookFieldsOptions): TemplateResult {
           }}
         />%`,
     );
-  const segmented = <V extends string>(key: 'textAlignment' | 'textPosition' | 'labelAnchor', label: string, choices: ReadonlyArray<[V, string, string]>) =>
+  // `none`: a first choice that says nothing — its name and picture — pressed where nothing is drawn with.
+  const segmented = <V extends string>(
+    key: 'textAlignment' | 'textPosition' | 'labelAnchor',
+    label: string,
+    choices: ReadonlyArray<[V, string, string]>,
+    none?: [string, string],
+  ) =>
     field(
       key,
       label,
       html`<span class="segmented" role="group" aria-label=${label}>
+          ${none
+            ? html`<button
+                type="button"
+                title=${none[0]}
+                aria-label=${none[0]}
+                data-value="none"
+                aria-pressed=${shown(key) === undefined ? 'true' : 'false'}
+                @click=${() => change({ [key]: null })}
+              >
+                <svg viewBox="0 0 16 14" aria-hidden="true"><path d=${none[1]}></path></svg>
+              </button>`
+            : nothing}
           ${choices.map(
             ([value, name, path]) => html`<button
               type="button"
@@ -327,7 +352,7 @@ export function renderLookFields(options: LookFieldsOptions): TemplateResult {
     sourceDecor: has('sourceDecor') ? decoration('sourceDecor', 'Start arrowhead') : nothing,
     targetDecor: has('targetDecor') ? decoration('targetDecor', 'End arrowhead') : nothing,
     textAlignment: has('textAlignment') ? segmented('textAlignment', 'Text alignment', ALIGNMENTS) : nothing,
-    textPosition: has('textPosition') ? segmented('textPosition', 'Text position', POSITIONS) : nothing,
+    textPosition: has('textPosition') ? segmented('textPosition', 'Text position', POSITIONS, options.underIcon ? UNDER_ICON : undefined) : nothing,
     labelAnchor: has('labelAnchor') ? segmented('labelAnchor', 'Text position', ANCHORS) : nothing,
     font: has('fontName')
       ? field(

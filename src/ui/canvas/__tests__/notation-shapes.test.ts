@@ -405,9 +405,16 @@ describe('labelLayout', () => {
     expect(aboveBadge).toBeLessThan(centred);
   });
 
-  it('places the label in the bottom band for IconCentric', () => {
-    const layout = labelLayout('Actor', 120, 60, { below: true });
-    expect(layout.y).toBeGreaterThan(60 - NOTATION_DEFAULTS.iconCentricLabelBand);
+  it('under the shape — an icon’s name (Req 2.14), a junction’s — its first line just under its bottom edge, centred or aligned', () => {
+    const centred = labelLayout('Actor', 120, 60, { outside: true });
+    expect(centred.y).toBeGreaterThan(60);
+    expect([centred.x, centred.anchor]).toEqual([60, undefined]);
+    expect(labelLayout('Actor', 120, 60, { outside: true, align: 'left' })).toMatchObject({ x: 0, y: centred.y, anchor: 'start' });
+    expect(labelLayout('Actor', 120, 60, { outside: true, align: 'right' })).toMatchObject({ x: 120, y: centred.y, anchor: 'end' });
+    // As wide as the shape, or a default box where that is narrower.
+    expect(labelLayout('Application Collaboration Interface', 60, 60, { outside: true }).lines).toHaveLength(
+      labelLayout('Application Collaboration Interface', NOTATION_DEFAULTS.width, 60, { outside: true }).lines.length,
+    );
   });
 
   it('reserves less width when a badge shares the shape', () => {
@@ -437,7 +444,7 @@ describe('labelLayout', () => {
   });
 
   it('under the shape or under its icon, the most is three lines, however tall the shape', () => {
-    expect(labelLayout(long, 120, 200, { below: true }).lines).toHaveLength(3);
+    expect(labelLayout(long, 120, 200, { outside: true }).lines).toHaveLength(3);
     expect(labelLayout(long, 15, 200, { outside: true }).lines).toHaveLength(3);
   });
 });

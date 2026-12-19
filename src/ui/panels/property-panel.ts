@@ -1845,6 +1845,11 @@ export class PropertyPanel extends LitElement {
       padding: 0 12px;
     }
 
+    /* Where an icon's name goes, under the figures: the Appearance tab's row (Req 2.14). */
+    .figure-text {
+      padding-top: 0;
+    }
+
     .figure-own-picture {
       margin: 10px 12px 0;
       color: #5f6368;
@@ -3983,6 +3988,7 @@ export class PropertyPanel extends LitElement {
           defaults: selection.defaults,
           fields,
           ...(selection.mixed ? { mixed: selection.mixed } : {}),
+          ...(selection.underIcon ? { underIcon: true } : {}),
           change: (changes) => this._appearanceChange(changes),
         })}
         <div class="appearance-footer">
@@ -4099,10 +4105,15 @@ export class PropertyPanel extends LitElement {
   /**
    * The Figure tab: what an element is drawn as — its notation's
    * own figure, the notation's other figures (a banded box, a 3D box, …), its
-   * glyph with its name under it, its shape alone — each a preview to pick. The
-   * notation's is marked, and picked takes the placement's own figure away.
+   * glyph over its whole box with its name under it, its shape alone — each a
+   * preview to pick. The notation's is marked, and picked takes the placement's
+   * own figure away. Drawn as its icon, where its name goes is under them: the
+   * Appearance tab's text alignment and position, *Under the icon* among them
+   * where that is where it goes when nothing says (Req 2.14).
    */
   private _renderFigureChoices(choices: FigureChoices, count: number) {
+    const selection = this.appearance;
+    const iconText = selection?.icons ? (['textAlignment', 'textPosition'] as const).filter((key) => selection.fields.includes(key)) : [];
     // Inside an <svg>, fragments in SVG's namespace.
     const preview = (option: FigureChoices['options'][number]) => {
       const drawn = option.preview;
@@ -4161,6 +4172,18 @@ export class PropertyPanel extends LitElement {
           </button>`,
         )}
       </div>
+      ${selection && iconText.length > 0
+        ? html`<div class="appearance figure-text" role="group" aria-label="Where its name goes">
+            ${renderLookFields({
+              own: selection.own,
+              defaults: selection.defaults,
+              fields: iconText,
+              ...(selection.mixed ? { mixed: selection.mixed } : {}),
+              ...(selection.underIcon ? { underIcon: true } : {}),
+              change: (changes) => this._appearanceChange(changes),
+            })}
+          </div>`
+        : nothing}
       ${count > 1 ? html`<div class="appearance-footer figure-footer"><span>Changes apply to the ${count} selected.</span></div>` : nothing}
     `;
   }

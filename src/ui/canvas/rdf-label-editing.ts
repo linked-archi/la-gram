@@ -28,8 +28,9 @@
  *
  * The box is set as the name is drawn (`RdfRenderer.drawnLook`): in the
  * placement's own font, size and style over its notation's, aligned and placed
- * down the shape as its text is — under an element drawn as its icon, in a
- * group's tab, from a note's top left.
+ * down the shape as its text is — under an element drawn as its icon, or over
+ * the icon where a text position is said for it, in a group's tab, from a
+ * note's top left.
  *
  * The rename is a canvas command, `rdf.element.relabel`: a recorded store change
  * (so undo restores the previous name exactly, and redo re-applies it) that
@@ -343,23 +344,31 @@ export class RdfLabelEditingProvider {
         options: { centerVertically: true, autoResize: false, resizable: false },
       };
     }
-    if (this.renderer?.drawnMode(shape) === 'IconCentric') {
-      // Drawn as its icon: its name under it.
-      const band = Math.min(height, NOTATION_DEFAULTS.iconCentricLabelBand);
+    const icon = this.renderer?.drawnMode(shape) === 'IconCentric';
+    if (icon && !look.textPosition) {
+      // Drawn as its icon, its name under it (Req 2.14): typed where it is drawn, as wide as it is wrapped to — from
+      // the icon's left edge or to its right, as it is aligned — on as many lines as it may take.
+      const wide = Math.max(box.width, NOTATION_DEFAULTS.width * zoom);
+      const left =
+        look.textAlignment === 'left' ? box.x : look.textAlignment === 'right' ? box.x + box.width - wide : box.x + (box.width - wide) / 2;
+      const lines = NOTATION_DEFAULTS.maxLabelLines * Math.round(fontSize * 1.2);
       return {
         text,
-        bounds: { x: box.x, y: box.y + box.height - band * zoom, width: box.width, height: band * zoom },
-        style: { ...font, textAlign: 'center', backgroundColor: 'transparent' },
-        options: { centerVertically: true, autoResize: false, resizable: false },
+        bounds: { x: left, y: box.y + box.height + (NOTATION_DEFAULTS.badgePadding - 2) * zoom, width: wide, height: (lines + 4) * zoom },
+        style: { ...font, paddingTop: px(2), paddingBottom: px(2), textAlign: look.textAlignment ?? 'center', backgroundColor: 'transparent' },
+        options: { centerVertically: false, autoResize: false, resizable: false },
       };
     }
-    // A note's text from its left; an element's clear of the badge glyph in its corner — aligned, from the other side.
+    // A note's text from its left; an element's clear of the badge glyph in its corner — aligned, from the other side;
+    // over its icon, clear of the icon's edges only.
     const badge = NOTATION_DEFAULTS.badgeSize + NOTATION_DEFAULTS.badgePadding;
     const pad = NOTATION_DEFAULTS.badgePadding;
     const side =
       figure?.kind === 'note'
         ? { left: 6, right: 12 }
-        : look.textAlignment === 'left'
+        : icon
+          ? { left: pad, right: pad }
+          : look.textAlignment === 'left'
           ? { left: pad, right: badge + pad }
           : look.textAlignment === 'right'
             ? { left: pad, right: badge + pad }

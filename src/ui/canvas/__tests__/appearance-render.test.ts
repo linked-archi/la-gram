@@ -247,6 +247,68 @@ describe('a placement drawn as another figure (the Figure tab)', () => {
     expect(plain.getAttribute('data-rendering-mode')).toBe('ShapeOnly');
     expect(plain.querySelector(`.${RENDER_CLASSES.badge}`)).toBeNull();
   });
+
+  it('as its icon, the icon over its whole box, its name under the box — across it as it is aligned (Req 2.14)', () => {
+    const shape = draw({ renderingMode: 'IconCentric' });
+    // Fitted and centred over the whole box: no band kept for the name.
+    const icon = shape.querySelector(`.${RENDER_CLASSES.icon}`)!;
+    expect(['x', 'y', 'width', 'height', 'preserveAspectRatio'].map((name) => icon.getAttribute(name))).toEqual(['0', '0', '120', '60', 'xMidYMid meet']);
+    const insides = shape.querySelector(`.${RENDER_CLASSES.iconInsides}`);
+    if (insides) expect([insides.getAttribute('width'), insides.getAttribute('height')]).toEqual(['120', '60']);
+    // Its name under the box, outside it, centred.
+    const name = label(shape);
+    expect(Number(name.getAttribute('y'))).toBeGreaterThan(60);
+    expect([name.getAttribute('x'), name.getAttribute('text-anchor')]).toEqual(['60', 'middle']);
+    harness!.destroy();
+    // Aligned: from the box's left edge, or to its right — under it still.
+    const left = label(draw({ renderingMode: 'IconCentric', textAlignment: 'left' }));
+    expect([left.getAttribute('x'), left.getAttribute('text-anchor'), Number(left.getAttribute('y')) > 60]).toEqual(['0', 'start', true]);
+    harness!.destroy();
+    const right = label(draw({ renderingMode: 'IconCentric', textAlignment: 'right' }));
+    expect([right.getAttribute('x'), right.getAttribute('text-anchor'), Number(right.getAttribute('y')) > 60]).toEqual(['120', 'end', true]);
+  });
+
+  it('as its icon with a text position (core-vis arch-vis:textPosition), its name over the icon, inside its box: from its top, in its middle, at its bottom', () => {
+    const ys = (['top', 'middle', 'bottom'] as const).map((textPosition) => {
+      harness?.destroy();
+      const shape = draw({ renderingMode: 'IconCentric', textPosition });
+      // The icon over the whole box still.
+      expect(shape.querySelector(`.${RENDER_CLASSES.icon}`)!.getAttribute('height')).toBe('60');
+      return Number(label(shape).getAttribute('y'));
+    });
+    for (const y of ys) expect(y).toBeGreaterThan(0);
+    for (const y of ys) expect(y).toBeLessThan(60);
+    expect(ys[0]).toBeLessThan(ys[1]!);
+    expect(ys[1]).toBeLessThan(ys[2]!);
+    harness!.destroy();
+    // Aligned over it, clear of the box's edges.
+    const left = label(draw({ renderingMode: 'IconCentric', textPosition: 'top', textAlignment: 'left' }));
+    expect(left.getAttribute('text-anchor')).toBe('start');
+    expect(Number(left.getAttribute('x'))).toBe(NOTATION_DEFAULTS.badgePadding);
+  });
+
+  it('as its icon, where its name goes is not taken from a notation that draws a box — it is from one that draws the icon', () => {
+    // A box's text from its top left, as ArchiMate's grouping says it: not said of the icon, so its name is under it.
+    const drawAs = (style: VisualStyle, appearance?: Appearance) => {
+      harness?.destroy();
+      const type: ElementTypeInfo = { iri: TYPE_IRI, label: 'Grouping', isAbstract: false, style, renderingMode: effectiveRenderingMode(style) };
+      harness = createRenderHarness(paletteWith([type]));
+      return label(
+        harness.drawShape(
+          { iri: 'https://example.org/model/g1', typeIri: TYPE_IRI, kind: 'element', label: 'Payments', named: true, ...(appearance ? { appearance } : {}) },
+          { width: 120, height: 60 },
+        ),
+      );
+    };
+    const boxed = drawAs({ ...BADGED, textPosition: 'top', textAlignment: 'left' }, { renderingMode: 'IconCentric' });
+    expect([Number(boxed.getAttribute('y')) > 60, boxed.getAttribute('text-anchor')]).toEqual([true, 'middle']);
+    // Its own text position, over the icon.
+    const own = drawAs({ ...BADGED, textPosition: 'top', textAlignment: 'left' }, { renderingMode: 'IconCentric', textPosition: 'bottom' });
+    expect(Number(own.getAttribute('y'))).toBeLessThan(60);
+    // A notation drawing the type as its icon says where the name goes over it.
+    const iconNotation = drawAs({ ...BADGED, renderingMode: 'IconCentric', textPosition: 'top', textAlignment: 'left' });
+    expect([Number(iconNotation.getAttribute('y')) < 30, iconNotation.getAttribute('text-anchor')]).toEqual([true, 'start']);
+  });
 });
 
 describe('a line drawn with its own look', () => {
