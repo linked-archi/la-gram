@@ -1231,12 +1231,7 @@ export class DiagramCanvas {
       },
       selected: () => (this.services()?.selection.get() ?? []) as unknown as ArrangeShape[],
       locked: (shape) => !!shape.businessObject?.iri && this.locked.has(shape.businessObject.iri),
-      defaultSizeOf: (shape) => {
-        const object = shape.businessObject;
-        if (object?.kind === 'figure' && object.figure) return FIGURE_SIZES[object.figure.kind];
-        const style = object?.typeIri ? this.notationStyles.styleFor(object.typeIri) : undefined;
-        return { width: style?.defaultWidth ?? NOTATION_DEFAULTS.width, height: style?.defaultHeight ?? NOTATION_DEFAULTS.height };
-      },
+      defaultSizeOf: (shape) => this.defaultSizeOf(shape),
       // As the renderer would draw it at that size, so the fit is what is drawn (Req 22.13).
       textFitsAt: (shape, width, height) => this.renderer?.textFitsAt(shape as never, width, height),
       // No route given: the layouter draws it as a new line, centre to centre, cropped at the outlines (Req 4.6).
@@ -1248,6 +1243,22 @@ export class DiagramCanvas {
         return true;
       },
     }));
+  }
+
+  /**
+   * A placement's default size: a figure's, its kind's; an element's, its notation's, for the figure it is drawn as
+   * (Req 2.14) — drawn as its icon where its notation draws a box, the square as tall as that box; as a box where its
+   * notation draws its icon, the default box.
+   */
+  private defaultSizeOf(shape: ArrangeShape): { width: number; height: number } {
+    const object = shape.businessObject;
+    if (object?.kind === 'figure' && object.figure) return FIGURE_SIZES[object.figure.kind];
+    const style = object?.typeIri ? this.notationStyles.styleFor(object.typeIri) : undefined;
+    const width = style?.defaultWidth ?? NOTATION_DEFAULTS.width;
+    const height = style?.defaultHeight ?? NOTATION_DEFAULTS.height;
+    const asIcon = object?.kind === 'element' && this.renderer?.drawnMode(shape as never) === 'IconCentric';
+    if (asIcon === (this.notationStyles.renderingModeFor(object?.typeIri) === 'IconCentric')) return { width, height };
+    return asIcon ? { width: height, height } : { width: NOTATION_DEFAULTS.width, height: NOTATION_DEFAULTS.height };
   }
 
   /** What the quick actions may do with the selection as it is. */
@@ -5326,6 +5337,44 @@ export class DiagramCanvas {
     }
     const context: RdfChangeContext = { apply };
     services.commandStack.execute(RDF_STORE_EDIT_COMMAND, context);
+    return true;
+  }
+
+  /**
+   * A look given in the Appearance tab — `apply` — as one undoable step, as {@link recordChange}; and each placement
+   * of `nodeIris` it draws as its icon now, or as a box again, given that figure's size in the same step (Req 2.14):
+   * as its icon, the square that fits in its box — as tall as it was, for a box wider than it is tall — which the icon
+   * fills; as a box, its default size. Each about its centre, its lines docked again as after a resize; a container
+   * never smaller than what it holds.
+   */
+  recordLookChange(apply: () => void, nodeIris: readonly string[]): boolean {
+    const services = this.services();
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    const shapes = nodeIris
+      .map((iri) => this.shapeOfNode(iri))
+      .filter((shape): shape is DjsShape => shape?.businessObject?.kind === 'element' && !shape.waypoints);
+    if (!services || !viewIri || !viewManager || !this.changeStore || shapes.length === 0) return this.recordChange(apply);
+    const asIcon = (shape: DjsShape) => this.renderer?.drawnMode(shape as never) === 'IconCentric';
+    const before = new Map(shapes.map((shape) => [shape, asIcon(shape)]));
+    services.commandStack.execute(IN_ONE_STEP_COMMAND, {
+      run: () => {
+        const context: RdfChangeContext = { apply };
+        services.commandStack.execute(RDF_STORE_EDIT_COMMAND, context);
+        // Drawn with the look just written, as it will be once the step settles: the figure it is drawn as now.
+        for (const shape of shapes) {
+          const node = viewManager.getNode(viewIri, this.nodeKeyOf(shape) ?? '');
+          if (node) this.restyle(shape, this.lookFor(node));
+        }
+        const refigured = shapes.filter((shape) => asIcon(shape) !== before.get(shape));
+        if (refigured.length === 0) return;
+        this.arranger().resizeTo(refigured as unknown as ArrangeShape[], (shape) => {
+          if (!asIcon(shape as unknown as DjsShape)) return this.defaultSizeOf(shape);
+          const side = Math.min(shape.width, shape.height);
+          return { width: side, height: side };
+        });
+      },
+    });
     return true;
   }
 

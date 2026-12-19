@@ -5556,10 +5556,17 @@ describe('the Appearance tab', () => {
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 
-  it('the Figure tab draws an element as its icon over its whole box, its name under it or over it; renamed in place, the box is where the name is', async () => {
+  it('the Figure tab draws an element as its icon over its whole box, made square, its name under it or over it; renamed in place, the box is where the name is; a box again, its default size', async () => {
     const [a] = (await model(page)).actors;
     const panel = page.locator('property-panel');
     const shape = page.locator(`.djs-shape[data-element-id="${a}"]`);
+    // Its placement, as the view holds it.
+    const boundsOf = () =>
+      page.evaluate((iri) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        return app.components.viewManager.getNode(app.session.activeViewIri, iri).bounds as { x: number; y: number; width: number; height: number };
+      }, a);
+    const box = await boundsOf();
     await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), a);
     await panel.locator('.vtab[data-tab="figure"]').click();
     // What its box is filled with — its colour, and the gradient an earlier test may have left it — which its icon is
@@ -5571,6 +5578,10 @@ describe('the Appearance tab', () => {
     expect(look.fill).toMatch(/^#[0-9a-f]{6}$/i);
     await panel.locator('.figure-choice[data-mode="IconCentric"]').click();
     await until(async () => (await shape.locator('[data-rendering-mode]').getAttribute('data-rendering-mode')) === 'IconCentric', 'drawn as its icon');
+    // Made the square that fits in its box, about its centre, in the same step: the icon fills it (Req 2.14).
+    const side = Math.min(box.width, box.height);
+    const square = { x: Math.round(box.x + box.width / 2 - side / 2), y: Math.round(box.y + box.height / 2 - side / 2), width: side, height: side };
+    expect(await boundsOf()).toEqual(square);
     // Its glyph's insides — the actor's head — filled so, under the glyph, once the glyph has been read; and in the
     // tab's Icon preview, in the colour alone, as its previews of a box are.
     // Its SVG is in base64, as the pictures of a view saved as SVG are.
@@ -5623,6 +5634,20 @@ describe('the Appearance tab', () => {
     expect(typedUnder!.y).toBeGreaterThanOrEqual(drawn!.y + drawn!.height - 1);
     expect(typedUnder!.x + typedUnder!.width / 2).toBeCloseTo(drawn!.x + drawn!.width / 2, -1);
     await page.keyboard.press('Escape');
+    await editor.waitFor({ state: 'hidden' });
+    // Its notation's figure, a box again: its default size, about its centre; one undo takes the figure and the size
+    // back together, and one redo does both again.
+    const mode = () => shape.locator('[data-rendering-mode]').getAttribute('data-rendering-mode');
+    await panel.locator('.figure-choice[data-mode="ShapeWithBadge"]').click();
+    await until(async () => (await mode()) === 'ShapeWithBadge', 'a box again');
+    const again = { x: Math.round(square.x + side / 2 - 60), y: Math.round(square.y + side / 2 - 27.5), width: 120, height: 55 };
+    expect(await boundsOf()).toEqual(again);
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await mode()) === 'IconCentric', 'its icon again, undone');
+    expect(await boundsOf()).toEqual(square);
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'redo' }));
+    await until(async () => (await mode()) === 'ShapeWithBadge', 'a box again, redone');
+    expect(await boundsOf()).toEqual(again);
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 

@@ -243,12 +243,17 @@ export class CanvasArrange {
 
   /** Each placement selected, or each of the view, to its default size. */
   defaultSize(wholeView = false): number {
-    const shapes = this.scope(wholeView);
-    const byId = new Map(shapes.map((s) => [s.id, s]));
-    return this.resizeAll(
-      shapes,
-      defaultBounds(shapes.map((s) => this.box(s)), (b) => this.host.defaultSizeOf(byId.get(b.id)!), this.contents(shapes)),
-    );
+    return this.resizeTo(this.scope(wholeView), (s) => this.host.defaultSizeOf(s));
+  }
+
+  /**
+   * Each of `shapes` given the size `sizeOf` says, about its centre — a container never smaller than what it holds —
+   * in one step: how many were resized. One another collaborator holds is left as it is.
+   */
+  resizeTo(shapes: ArrangeShape[], sizeOf: (shape: ArrangeShape) => { width: number; height: number }): number {
+    const free = shapes.filter((s) => isNode(s) && !this.host.locked(s));
+    const byId = new Map(free.map((s) => [s.id, s]));
+    return this.resizeAll(free, defaultBounds(free.map((s) => this.box(s)), (b) => sizeOf(byId.get(b.id)!), this.contents(free)));
   }
 
   /**

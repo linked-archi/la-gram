@@ -250,11 +250,11 @@ describe('a placement drawn as another figure (the Figure tab)', () => {
 
   it('as its icon, the icon over its whole box, its name under the box — across it as it is aligned (Req 2.14)', () => {
     const shape = draw({ renderingMode: 'IconCentric' });
-    // Fitted and centred over the whole box: no band kept for the name.
+    // Stretched over the whole box, which it fills whatever its shape: no band kept for the name.
     const icon = shape.querySelector(`.${RENDER_CLASSES.icon}`)!;
-    expect(['x', 'y', 'width', 'height', 'preserveAspectRatio'].map((name) => icon.getAttribute(name))).toEqual(['0', '0', '120', '60', 'xMidYMid meet']);
+    expect(['x', 'y', 'width', 'height', 'preserveAspectRatio'].map((name) => icon.getAttribute(name))).toEqual(['0', '0', '120', '60', 'none']);
     const insides = shape.querySelector(`.${RENDER_CLASSES.iconInsides}`);
-    if (insides) expect([insides.getAttribute('width'), insides.getAttribute('height')]).toEqual(['120', '60']);
+    if (insides) expect([insides.getAttribute('width'), insides.getAttribute('height'), insides.getAttribute('preserveAspectRatio')]).toEqual(['120', '60', 'none']);
     // Its name under the box, outside it, centred.
     const name = label(shape);
     expect(Number(name.getAttribute('y'))).toBeGreaterThan(60);
