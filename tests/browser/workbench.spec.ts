@@ -5556,7 +5556,7 @@ describe('the Appearance tab', () => {
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 
-  it('the Figure tab draws an element as its icon over its whole box, made square, its name under it or over it; renamed in place, the box is where the name is; a box again, its default size', async () => {
+  it('the Figure tab draws an element as its icon over its whole box, in its proportions, its lines as wide as at its default size; its name under it or over it; renamed in place, the box is where the name is; a box again, its default size', async () => {
     const [a] = (await model(page)).actors;
     const panel = page.locator('property-panel');
     const shape = page.locator(`.djs-shape[data-element-id="${a}"]`);
@@ -5576,33 +5576,96 @@ describe('the Appearance tab', () => {
       return { fill: (own.fillColor ?? defaults.fillColor) as string, gradient: (own.gradient ?? defaults.gradient) as string | undefined };
     });
     expect(look.fill).toMatch(/^#[0-9a-f]{6}$/i);
-    await panel.locator('.figure-choice[data-mode="IconCentric"]').click();
-    await until(async () => (await shape.locator('[data-rendering-mode]').getAttribute('data-rendering-mode')) === 'IconCentric', 'drawn as its icon');
-    // Made the square that fits in its box, about its centre, in the same step: the icon fills it (Req 2.14).
-    const side = Math.min(box.width, box.height);
-    const square = { x: Math.round(box.x + box.width / 2 - side / 2), y: Math.round(box.y + box.height / 2 - side / 2), width: side, height: side };
-    expect(await boundsOf()).toEqual(square);
-    // Its glyph's insides — the actor's head — filled so, under the glyph, once the glyph has been read; and in the
-    // tab's Icon preview, in the colour alone, as its previews of a box are.
-    // Its SVG is in base64, as the pictures of a view saved as SVG are.
-    const insidesOf = async (image: ReturnType<typeof page.locator>) => {
+    // An image's SVG, in base64 as the pictures of a view saved as SVG are.
+    const svgOf = async (image: ReturnType<typeof page.locator>) => {
       const [, svg] = /^data:image\/svg\+xml;base64,(.*)$/.exec((await image.getAttribute('href').catch(() => null)) ?? '') ?? [];
       return svg === undefined ? '' : Buffer.from(svg, 'base64').toString('utf8');
     };
+    const insidesOf = svgOf;
     const flat = (svg: string) => svg.includes(`fill:${look.fill};stroke:none`);
+    // The tab's Icon preview filled in once the glyph has been read — in the colour alone, as its previews of a box are.
+    await until(async () => flat(await insidesOf(panel.locator('.figure-choice[data-mode="IconCentric"] .figure-icon-insides'))), 'the Icon preview filled in');
+    await panel.locator('.figure-choice[data-mode="IconCentric"]').click();
+    await until(async () => (await shape.locator('[data-rendering-mode]').getAttribute('data-rendering-mode')) === 'IconCentric', 'drawn as its icon');
+    // Drawn from what the actor's glyph paints of its 160 by 160 view box: from its arms' ends across, from the top of
+    // its head down, its legs cut where its view box ends. Its lines keep their width.
+    const figure = await svgOf(shape.locator('.la-shape-icon'));
+    expect(figure).toContain('vector-effect:non-scaling-stroke');
+    expect(await shape.locator('.la-shape-icon').getAttribute('data-glyph')).toMatch(/actor\.svg(\?|$)/);
+    const [vx, vy, vw, vh] = /viewBox="([^"]+)"/.exec(figure)![1]!.split(/[\s,]+/).map(Number) as [number, number, number, number];
+    expect(Math.abs(vx - 38)).toBeLessThanOrEqual(1);
+    expect(Math.abs(vw - 84)).toBeLessThanOrEqual(1);
+    expect(vy).toBeLessThanOrEqual(1);
+    expect(vh).toBeGreaterThanOrEqual(159);
+    // Made the largest box in those proportions that fits in its box, about its centre, in the same step: the icon
+    // fills it (Req 2.14).
+    const aspect = vw / vh;
+    const iconWidth = Math.min(box.width, box.height * aspect);
+    const iconHeight = iconWidth / aspect;
+    const fitted = {
+      x: Math.round(box.x + box.width / 2 - iconWidth / 2),
+      y: Math.round(box.y + box.height / 2 - iconHeight / 2),
+      width: Math.round(iconWidth),
+      height: Math.round(iconHeight),
+    };
+    expect(await boundsOf()).toEqual(fitted);
+    // Each of its lines as wide as in the glyph drawn whole at its type's default height, 55 — 10 of 160 there, about
+    // 3.4 — upright and level alike, however the icon is stretched: here drawn 4 times as large, as it is and 3 times
+    // as wide.
+    const lineWidths = await shape.locator('.la-shape-icon').evaluate(async (icon: SVGImageElement, viewBox) => {
+      const [bx, by, bw, bh] = viewBox;
+      const width = Number(icon.getAttribute('width'));
+      const height = Number(icon.getAttribute('height'));
+      const scale = Number(/scale\(([^)]+)\)/.exec(icon.getAttribute('transform') ?? '')?.[1] ?? 1);
+      const measure = async (stretch: number) => {
+        const W = Math.ceil(width * stretch * scale * 4);
+        const H = Math.ceil(height * scale * 4);
+        const outer =
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><g transform="scale(4) scale(${scale})">` +
+          `<image width="${width * stretch}" height="${height}" preserveAspectRatio="none" href="${icon.getAttribute('href')}"/></g></svg>`;
+        const picture = new Image();
+        picture.src = `data:image/svg+xml;base64,${btoa(outer)}`;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(picture, 0, 0);
+        const { data } = context.getImageData(0, 0, W, H);
+        const dark = (x: number, y: number) => data[(y * W + x) * 4 + 3]! > 128;
+        // The painted run through a point of the glyph's, across or down.
+        const run = (gx: number, gy: number, across: boolean) => {
+          const x0 = Math.round(((gx - bx) / bw) * W);
+          const y0 = Math.round(((gy - by) / bh) * H);
+          let n = 0;
+          for (let i = 0; ; i += 1) if (across ? dark(x0 - i, y0) : dark(x0, y0 - i)) n += 1; else break;
+          for (let i = 1; ; i += 1) if (across ? dark(x0 + i, y0) : dark(x0, y0 + i)) n += 1; else break;
+          return n;
+        };
+        // Its body, upright, between its arms and its legs; an arm, level, between its hand and its body.
+        return { upright: run(80, 95, true), level: run(50, 80, false) };
+      };
+      return [await measure(1), await measure(3)];
+    }, [vx, vy, vw, vh]);
+    for (const { upright, level } of lineWidths) {
+      expect(Math.abs(upright - 13.75)).toBeLessThanOrEqual(2);
+      expect(Math.abs(level - 13.75)).toBeLessThanOrEqual(2);
+    }
+    // Its glyph's insides — the actor's head — filled so, under the glyph.
     const asItsBox = (svg: string) =>
       look.gradient ? svg.includes('fill:url(#la-insides-gradient);stroke:none') && svg.includes(`stop-color="${look.fill}"`) : flat(svg);
     await until(async () => asItsBox(await insidesOf(shape.locator('.la-shape-icon-insides'))), 'its icon filled in as its box was');
     expect(await shape.locator('image').evaluateAll((images) => images.map((image) => image.getAttribute('class')))).toEqual(['la-shape-icon-insides', 'la-shape-icon']);
-    // Drawn where the glyph is: an inside is under its outline.
+    // Drawn where the glyph is, from the same part of it: an inside is under its outline.
     const [under, over] = [await shape.locator('.la-shape-icon-insides').boundingBox(), await shape.locator('.la-shape-icon').boundingBox()];
     expect(under).toEqual(over);
-    await until(async () => flat(await insidesOf(panel.locator('.figure-choice[data-mode="IconCentric"] .figure-icon-insides'))), 'the Icon preview filled in');
+    expect(/viewBox="([^"]+)"/.exec(await insidesOf(shape.locator('.la-shape-icon-insides')))?.[1]).toBe(/viewBox="([^"]+)"/.exec(figure)?.[1]);
     // Over its whole box (Req 2.14): the icon is the element's bounds — the icon figure's hit area; the shape's own box
     // takes in its selection outline — with no band kept for its name, which is under them.
     const drawn = await shape.locator('.la-icon-container').boundingBox();
     const nameBox = () => shape.locator('.la-shape-label').boundingBox();
-    expect(await shape.locator('.la-shape-icon').boundingBox()).toEqual(drawn);
+    const icon = (await shape.locator('.la-shape-icon').boundingBox())!;
+    for (const side of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(icon[side] - drawn![side])).toBeLessThan(0.5);
     expect((await nameBox())!.y).toBeGreaterThanOrEqual(drawn!.y + drawn!.height - 1);
     // Where its name goes, under the figures: under the icon — no text position — or over it, from its top.
     const position = (value: string) => panel.locator(`.figure-text [data-field="textPosition"] button[data-value="${value}"]`);
@@ -5640,11 +5703,16 @@ describe('the Appearance tab', () => {
     const mode = () => shape.locator('[data-rendering-mode]').getAttribute('data-rendering-mode');
     await panel.locator('.figure-choice[data-mode="ShapeWithBadge"]').click();
     await until(async () => (await mode()) === 'ShapeWithBadge', 'a box again');
-    const again = { x: Math.round(square.x + side / 2 - 60), y: Math.round(square.y + side / 2 - 27.5), width: 120, height: 55 };
+    const again = {
+      x: Math.round(fitted.x + fitted.width / 2 - 60),
+      y: Math.round(fitted.y + fitted.height / 2 - 27.5),
+      width: 120,
+      height: 55,
+    };
     expect(await boundsOf()).toEqual(again);
     await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
     await until(async () => (await mode()) === 'IconCentric', 'its icon again, undone');
-    expect(await boundsOf()).toEqual(square);
+    expect(await boundsOf()).toEqual(fitted);
     await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'redo' }));
     await until(async () => (await mode()) === 'ShapeWithBadge', 'a box again, redone');
     expect(await boundsOf()).toEqual(again);

@@ -317,7 +317,10 @@ export class RdfLabelEditingProvider {
     const font = this.fontOf(look, px);
     const width = shape.width ?? box.width / zoom;
     const height = shape.height ?? box.height / zoom;
-    if (!labelFitsInside(width, height)) {
+    // Drawn as its icon, its name is where the icon's is drawn, however narrow the icon (Req 2.14): an actor in its
+    // own proportions is narrower than a junction's limit.
+    const icon = this.renderer?.drawnMode(shape) === 'IconCentric';
+    if (!icon && !labelFitsInside(width, height)) {
       // A junction: its name is typed where it is drawn, under it.
       const wide = Math.max(box.width, NOTATION_DEFAULTS.width * zoom);
       return {
@@ -344,7 +347,6 @@ export class RdfLabelEditingProvider {
         options: { centerVertically: true, autoResize: false, resizable: false },
       };
     }
-    const icon = this.renderer?.drawnMode(shape) === 'IconCentric';
     if (icon && !look.textPosition) {
       // Drawn as its icon, its name under it (Req 2.14): typed where it is drawn, as wide as it is wrapped to — from
       // the icon's left edge or to its right, as it is aligned — on as many lines as it may take.

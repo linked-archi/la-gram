@@ -744,7 +744,7 @@ act on every element of the view.
 
 | Field | Does | Values |
 |---|---|---|
-| *Make them* | the size they take | **The largest**, *The smallest*, *The median* (of an even number, the mean of the middle two), *Each its default size* — an element its type's (drawn as its icon, the square as tall as that), a group, note or shape its kind's — *Each fit to its text* ([Fit to text](#fit-to-text)) |
+| *Make them* | the size they take | **The largest**, *The smallest*, *The median* (of an even number, the mean of the middle two), *Each its default size* — an element its type's (drawn as its icon, as tall as that, in the icon's proportions), a group, note or shape its kind's — *Each fit to its text* ([Fit to text](#fit-to-text)) |
 | *Change* | which dimension; the default size sets both | **Width and height**, *Width*, *Height* |
 
 1. Select "Customer" and "Shop team", and choose ▾ › *Sizes…*.

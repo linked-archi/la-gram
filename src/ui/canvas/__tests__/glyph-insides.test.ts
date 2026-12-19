@@ -2,7 +2,8 @@
 
 /**
  * An element drawn as its icon (`IconCentric`) is its notation's glyph filled in, as its box would be (Req 2.14):
- * the parts the glyph leaves unfilled, drawn under it in the element's fill colour.
+ * the parts the glyph leaves unfilled, drawn under it in the element's fill colour. The glyph is drawn from what it
+ * paints, without the room around it, its lines as wide as in the glyph drawn whole at its type's default height.
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
@@ -13,8 +14,8 @@ import type { ElementTypeInfo } from '@linked.archi/kernel/metamodel-manager/int
 import { effectiveRenderingMode } from '@linked.archi/kernel/metamodel-manager/notation.js';
 import type { Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import { inlineImages } from '../../../import-export/svg-png-exporter.js';
-import { parseGlyphInsides } from '../glyph-insides.js';
-import { RENDER_CLASSES, type RdfBusinessObject } from '../rdf-renderer.js';
+import { parseGlyphFigure, parseGlyphInsides } from '../glyph-insides.js';
+import { RENDER_CLASSES, rememberImageSize, type RdfBusinessObject } from '../rdf-renderer.js';
 import { createRenderHarness, paletteWith, type RenderHarness } from './render-harness.js';
 
 // Tests run from the project root; under jsdom `import.meta.url` is not a file URL.
@@ -28,6 +29,9 @@ function svgOf(uri: string): string {
   expect(uri.startsWith(DATA_SVG)).toBe(true);
   return Buffer.from(uri.slice(DATA_SVG.length), 'base64').toString('utf8');
 }
+
+/** The document a `data:` URI of a glyph's carries. */
+const documentOf = (uri: string): Document => new DOMParser().parseFromString(svgOf(uri), 'image/svg+xml');
 
 /** What a `data:` URI of insides draws: each part's name and style, in order. */
 function partsOf(uri: string): Array<{ name: string; style: string | null }> {
@@ -137,6 +141,19 @@ describe("a glyph's insides", () => {
     expect(svgOf(uri)).not.toMatch(/script|<style|<text|<image/);
   });
 
+  it('of the part of the view box an icon is drawn from, stretched over their image as the icon is; each part made once', () => {
+    const insides = parseGlyphInsides(glyph('actor'))!;
+    const crop = { x: 38, y: 0, width: 84, height: 160 };
+    const cropped = insides.filled('#FFFFB5', undefined, crop);
+    const root = documentOf(cropped).documentElement;
+    expect([root.getAttribute('viewBox'), root.getAttribute('preserveAspectRatio')]).toEqual(['38 0 84 160', 'none']);
+    expect(partsOf(cropped)).toEqual([{ name: 'path', style: FILLED('#FFFFB5') }]);
+    expect(insides.filled('#FFFFB5', undefined, { ...crop })).toBe(cropped);
+    // The whole, as the glyph has it.
+    const whole = documentOf(insides.filled('#FFFFB5')).documentElement;
+    expect([whole.getAttribute('viewBox'), whole.getAttribute('preserveAspectRatio')]).toEqual(['0 0 160 160', null]);
+  });
+
   it('are shaded along a gradient as a box is, from the colour to white; each fill made once', () => {
     const insides = parseGlyphInsides(glyph('actor'))!;
     const uri = insides.filled('#FFFFB5', { x1: 0, y1: 0, x2: 0, y2: 1 });
@@ -147,6 +164,46 @@ describe("a glyph's insides", () => {
     expect([...shade.children].map((stop) => stop.getAttribute('stop-color'))).toEqual(['#FFFFB5', '#ffffff']);
     expect(insides.filled('#FFFFB5', { x1: 0, y1: 0, x2: 0, y2: 1 })).toBe(uri);
     expect(insides.filled('#FFFFB5')).not.toBe(uri);
+  });
+});
+
+describe('a glyph drawn as an icon', () => {
+  /** The parts of a glyph's document, by name, in order: what it draws. */
+  const drawnParts = (doc: Document) =>
+    Array.from(doc.documentElement.querySelectorAll('*'))
+      .filter((part) => part.localName !== 'style')
+      .map((part) => part.localName);
+
+  it('is drawn from what it paints, stretched over its image, its lines keeping their width', () => {
+    const figure = parseGlyphFigure(glyph('actor'), { x: 38, y: 0, width: 84, height: 160 })!;
+    expect(figure.viewBox).toEqual({ x: 0, y: 0, width: 160, height: 160 });
+    expect(figure.box).toEqual({ x: 38, y: 0, width: 84, height: 160 });
+    expect(figure.aspect).toBeCloseTo(84 / 160, 10);
+    const drawn = documentOf(figure.uri);
+    const root = drawn.documentElement;
+    expect([root.getAttribute('viewBox'), root.getAttribute('preserveAspectRatio')]).toEqual(['38 0 84 160', 'none']);
+    // Before all it draws, and over what a part says itself.
+    expect(root.firstElementChild!.localName).toBe('style');
+    expect(root.firstElementChild!.textContent).toBe('*{vector-effect:non-scaling-stroke!important}');
+    // All the glyph draws, as it draws it.
+    expect(drawnParts(drawn)).toEqual(drawnParts(new DOMParser().parseFromString(glyph('actor'), 'image/svg+xml')));
+  });
+
+  it('is drawn from its whole view box where what it paints is not known; from its size where it has no view box', () => {
+    const figure = parseGlyphFigure(glyph('role'))!;
+    expect(figure.box).toEqual({ x: 0, y: 0, width: 160, height: 160 });
+    expect(figure.aspect).toBe(1);
+    expect(documentOf(figure.uri).documentElement.getAttribute('viewBox')).toBe('0 0 160 160');
+    const sized = parseGlyphFigure('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16"/></svg>')!;
+    expect(sized.box).toEqual({ x: 0, y: 0, width: 32, height: 16 });
+    expect(sized.aspect).toBe(2);
+  });
+
+  it('is none for what is not SVG, or has neither a view box nor a size', () => {
+    expect(parseGlyphFigure('not svg')).toBeNull();
+    expect(parseGlyphFigure('<html xmlns="http://www.w3.org/1999/xhtml"><body/></html>')).toBeNull();
+    expect(parseGlyphFigure('<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>')).toBeNull();
+    expect(parseGlyphFigure('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 0 16"/>')).toBeNull();
   });
 });
 
@@ -200,9 +257,11 @@ describe('an element drawn as its icon', () => {
   it('is its glyph over its insides in its notation’s fill, drawn again once the glyph has been read', async () => {
     serveGlyphs();
     const shape = draw({ renderingMode: 'IconCentric' });
-    // Until the glyph is read, as it was: the glyph alone.
+    // Until the glyph is read, as it was: the glyph alone, from its address, stretched over the box.
     expect(insidesOf(shape())).toBeNull();
-    expect(shape().querySelector(`.${RENDER_CLASSES.icon}`)).not.toBeNull();
+    const unread = shape().querySelector(`.${RENDER_CLASSES.icon}`)!;
+    expect(unread.getAttribute('href')).toMatch(/actor\.svg$/);
+    expect(['width', 'height', 'transform'].map((name) => unread.getAttribute(name))).toEqual(['120', '80', null]);
 
     await vi.waitFor(() => expect(insidesOf(shape())).not.toBeNull());
     const drawn = [...shape().children].map((part) => part.getAttribute('class'));
@@ -210,9 +269,52 @@ describe('an element drawn as its icon', () => {
     expect(drawn.indexOf(RENDER_CLASSES.iconInsides)).toBe(drawn.indexOf(RENDER_CLASSES.icon) - 1);
     const insides = insidesOf(shape())!;
     const icon = shape().querySelector(`.${RENDER_CLASSES.icon}`)!;
-    for (const name of ['x', 'y', 'width', 'height', 'preserveAspectRatio']) expect(insides.getAttribute(name)).toBe(icon.getAttribute(name));
+    for (const name of ['x', 'y', 'width', 'height', 'preserveAspectRatio', 'transform']) {
+      expect(insides.getAttribute(name)).toBe(icon.getAttribute(name));
+    }
     expect(partsOf(insides.getAttribute('href')!)).toEqual([{ name: 'path', style: FILLED('#FFFFB5') }]);
     expect(fetched.filter((url) => url.endsWith('actor.svg'))).toHaveLength(1);
+  });
+
+  it('is drawn from the glyph read, its lines as wide as in the glyph drawn whole at its type’s default height', async () => {
+    serveGlyphs();
+    const shape = draw({ renderingMode: 'IconCentric' });
+    await vi.waitFor(() => expect(insidesOf(shape())).not.toBeNull());
+    const icon = shape().querySelector(`.${RENDER_CLASSES.icon}`)!;
+    // The glyph's document, its lines keeping their width; the glyph it is drawn from beside it.
+    const root = documentOf(icon.getAttribute('href')!).documentElement;
+    expect(root.querySelector('style')!.textContent).toContain('vector-effect:non-scaling-stroke');
+    expect(icon.getAttributeNS('http://www.w3.org/1999/xlink', 'href')).toBe(icon.getAttribute('href'));
+    expect(icon.getAttribute('data-glyph')).toMatch(/actor\.svg$/);
+    // La-gram's default height, 55, over the glyph's 160: drawn 160/55 times as large as the box, and scaled back.
+    const scale = 55 / 160;
+    expect(icon.getAttribute('transform')).toBe(`scale(${scale})`);
+    expect(Number(icon.getAttribute('width')) * scale).toBeCloseTo(120, 6);
+    expect(Number(icon.getAttribute('height')) * scale).toBeCloseTo(80, 6);
+    harness!.destroy();
+
+    // The notation's own default height.
+    const tall = draw({ renderingMode: 'IconCentric' }, {}, { ...ACTOR, defaultHeight: 80 });
+    expect(tall().querySelector(`.${RENDER_CLASSES.icon}`)!.getAttribute('transform')).toBe('scale(0.5)');
+  });
+
+  it('in the proportions of what it is drawn from, once known; a box in none', async () => {
+    serveGlyphs();
+    const shape = draw({ renderingMode: 'IconCentric' }, {}, { ...ACTOR, iconSymbol: 'archimate4/icons/glyphs/value.svg' });
+    const aspect = () => harness!.renderer().iconAspect(harness!.lastShape());
+    expect(aspect()).toBeUndefined();
+    await vi.waitFor(() => expect(insidesOf(shape())).not.toBeNull());
+    // Its whole view box here, where nothing is drawn to be measured: in a browser, what the glyph paints of it.
+    expect(aspect()).toBe(1);
+    harness!.destroy();
+    draw(undefined, {}, { ...ACTOR, iconSymbol: 'archimate4/icons/glyphs/value.svg' });
+    expect(aspect()).toBeUndefined();
+    harness!.destroy();
+    // A picture of its own, once it has been loaded.
+    draw({ renderingMode: 'IconCentric', iconSymbol: 'https://example.org/own.svg' });
+    expect(aspect()).toBeUndefined();
+    rememberImageSize('https://example.org/own.svg', { width: 200, height: 100 });
+    expect(aspect()).toBe(2);
   });
 
   it('in its placement’s own fill and gradient; its icon colour on the glyph’s lines alone', async () => {
@@ -226,11 +328,12 @@ describe('an element drawn as its icon', () => {
     expect(shape().querySelector(`.${RENDER_CLASSES.icon}`)!.getAttribute('filter')).toMatch(/^url\(#la-icon-colour-/);
   });
 
-  it('is so in a view saved as SVG: its insides kept as they are, in base64 as its glyph is written there', async () => {
+  it('is so in a view saved as SVG: its glyph and its insides kept as they are, in base64 as a picture is written there', async () => {
     serveGlyphs();
     const shape = draw({ renderingMode: 'IconCentric' });
     await vi.waitFor(() => expect(insidesOf(shape())).not.toBeNull());
     const insides = insidesOf(shape())!.getAttribute('href')!;
+    const icon = shape().querySelector(`.${RENDER_CLASSES.icon}`)!.getAttribute('href')!;
 
     const drawn = `<svg xmlns="http://www.w3.org/2000/svg">${new XMLSerializer().serializeToString(shape())}</svg>`;
     const read: string[] = [];
@@ -242,10 +345,9 @@ describe('an element drawn as its icon', () => {
     });
     const images = Array.from(new DOMParser().parseFromString(saved.svg, 'image/svg+xml').getElementsByTagName('image'));
     expect(images.map((image) => image.getAttribute('class'))).toEqual([RENDER_CLASSES.iconInsides, RENDER_CLASSES.icon]);
-    // The glyph alone is read for the file; the insides are in it already.
-    expect(read).toHaveLength(1);
-    expect(read[0]).toMatch(/actor\.svg$/);
-    expect(images[0]!.getAttribute('href')).toBe(insides);
+    // Nothing is read for the file: both are in it already.
+    expect(read).toEqual([]);
+    expect(images.map((image) => image.getAttribute('href'))).toEqual([insides, icon]);
     expect(images.map((image) => image.getAttribute('href')!.startsWith(DATA_SVG))).toEqual([true, true]);
     expect(saved.missing).toEqual([]);
   });
@@ -265,7 +367,9 @@ describe('an element drawn as its icon', () => {
     harness!.destroy();
 
     const own = draw({ renderingMode: 'IconCentric', iconSymbol: 'https://example.org/own.svg' });
-    expect(own().querySelector(`.${RENDER_CLASSES.icon}`)!.getAttribute('href')).toBe('https://example.org/own.svg');
+    const ownIcon = own().querySelector(`.${RENDER_CLASSES.icon}`)!;
+    expect(ownIcon.getAttribute('href')).toBe('https://example.org/own.svg');
+    expect(['width', 'height', 'transform', 'data-glyph'].map((name) => ownIcon.getAttribute(name))).toEqual(['120', '80', null, null]);
     expect(insidesOf(own())).toBeNull();
     harness!.destroy();
     const pictured = draw({ renderingMode: 'IconCentric' }, { elementPicture: 'https://example.org/pictures/customer.png' });
@@ -284,6 +388,8 @@ describe('an element drawn as its icon', () => {
     await vi.waitFor(() => expect(fetched.some((url) => url.endsWith('role.svg'))).toBe(true));
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(insidesOf(shape())).toBeNull();
-    expect(shape().querySelector(`.${RENDER_CLASSES.icon}`)!.getAttribute('href')).toMatch(/role\.svg$/);
+    const icon = shape().querySelector(`.${RENDER_CLASSES.icon}`)!;
+    expect(icon.getAttribute('href')).toMatch(/role\.svg$/);
+    expect(icon.getAttribute('transform')).toBeNull();
   });
 });

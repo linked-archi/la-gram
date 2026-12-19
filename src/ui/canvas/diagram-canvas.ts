@@ -1247,8 +1247,8 @@ export class DiagramCanvas {
 
   /**
    * A placement's default size: a figure's, its kind's; an element's, its notation's, for the figure it is drawn as
-   * (Req 2.14) — drawn as its icon where its notation draws a box, the square as tall as that box; as a box where its
-   * notation draws its icon, the default box.
+   * (Req 2.14) — drawn as its icon where its notation draws a box, as tall as that box, in the icon's proportions
+   * ({@link iconAspectOf}); as a box where its notation draws its icon, the default box.
    */
   private defaultSizeOf(shape: ArrangeShape): { width: number; height: number } {
     const object = shape.businessObject;
@@ -1258,7 +1258,18 @@ export class DiagramCanvas {
     const height = style?.defaultHeight ?? NOTATION_DEFAULTS.height;
     const asIcon = object?.kind === 'element' && this.renderer?.drawnMode(shape as never) === 'IconCentric';
     if (asIcon === (this.notationStyles.renderingModeFor(object?.typeIri) === 'IconCentric')) return { width, height };
-    return asIcon ? { width: height, height } : { width: NOTATION_DEFAULTS.width, height: NOTATION_DEFAULTS.height };
+    return asIcon
+      ? { width: height * this.iconAspectOf(shape), height }
+      : { width: NOTATION_DEFAULTS.width, height: NOTATION_DEFAULTS.height };
+  }
+
+  /**
+   * The proportions, width over height, of what an element drawn as its icon is drawn as (Req 2.14): what its glyph
+   * paints, or its picture, once read (`RdfRenderer.iconAspect`); 1, the square, until they are.
+   */
+  private iconAspectOf(shape: ArrangeShape): number {
+    const aspect = this.renderer?.iconAspect(shape as never);
+    return aspect !== undefined && Number.isFinite(aspect) && aspect > 0 ? aspect : 1;
   }
 
   /** What the quick actions may do with the selection as it is. */
@@ -5343,9 +5354,9 @@ export class DiagramCanvas {
   /**
    * A look given in the Appearance tab — `apply` — as one undoable step, as {@link recordChange}; and each placement
    * of `nodeIris` it draws as its icon now, or as a box again, given that figure's size in the same step (Req 2.14):
-   * as its icon, the square that fits in its box — as tall as it was, for a box wider than it is tall — which the icon
-   * fills; as a box, its default size. Each about its centre, its lines docked again as after a resize; a container
-   * never smaller than what it holds.
+   * as its icon, the largest box in the icon's proportions ({@link iconAspectOf}) that fits in its box — as tall as it
+   * was, for a box wider than the icon — which the icon fills; as a box, its default size. Each about its centre, its
+   * lines docked again as after a resize; a container never smaller than what it holds.
    */
   recordLookChange(apply: () => void, nodeIris: readonly string[]): boolean {
     const services = this.services();
@@ -5370,8 +5381,9 @@ export class DiagramCanvas {
         if (refigured.length === 0) return;
         this.arranger().resizeTo(refigured as unknown as ArrangeShape[], (shape) => {
           if (!asIcon(shape as unknown as DjsShape)) return this.defaultSizeOf(shape);
-          const side = Math.min(shape.width, shape.height);
-          return { width: side, height: side };
+          const aspect = this.iconAspectOf(shape);
+          const width = Math.min(shape.width, shape.height * aspect);
+          return { width, height: width / aspect };
         });
       },
     });

@@ -9,10 +9,14 @@
  * a grouping's tab. A line, an arrow's curve or its chevron enclose nothing, and a part with a fill of its own (an
  * outline, an arrowhead) is drawn by the glyph itself.
  *
- * The glyph stays an `<image>`, drawn as it is published, and so does this: the insides are the glyph's own document
- * with every other part taken away, as a `data:` URI. Nothing of the file enters the page's document — no id, no
- * style, no script — its masks and clips work in it as in the glyph, and a placement's icon colour still recolours
- * the glyph's lines alone.
+ * The glyph stays an `<image>`, and so does this: the insides are the glyph's own document with every other part
+ * taken away, as a `data:` URI. Nothing of the file enters the page's document — no id, no style, no script — its
+ * masks and clips work in it as in the glyph, and a placement's icon colour still recolours the glyph's lines alone.
+ *
+ * The glyph itself is drawn as an icon from a copy of its document too ({@link GlyphFigure}): without the room it
+ * leaves around what it draws in its view box, measured once as the browser draws it ({@link paintedBox}), and with
+ * its lines keeping their width however the icon is stretched. Both are read at once, by the glyph's address
+ * ({@link glyphAt}).
  */
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -184,14 +188,22 @@ export class GlyphInsides {
 
   constructor(private readonly template: Document) {}
 
-  /** The insides filled in `fill`, shaded to white along `gradient` where given: a `data:` URI for an `<image>`. */
-  filled(fill: string, gradient?: GradientVector): string {
-    const key = gradient ? `${fill} ${gradient.x1} ${gradient.y1} ${gradient.x2} ${gradient.y2}` : fill;
+  /**
+   * The insides filled in `fill`, shaded to white along `gradient` where given: a `data:` URI for an `<image>`. With
+   * `crop`, of that part of the view box alone, stretched over the image as an icon is — the part it is drawn from
+   * ({@link GlyphFigure.box}) — so that they lie under it.
+   */
+  filled(fill: string, gradient?: GradientVector, crop?: GlyphBox): string {
+    const key = `${gradient ? `${fill} ${gradient.x1} ${gradient.y1} ${gradient.x2} ${gradient.y2}` : fill}${crop ? ` ${boxText(crop)}` : ''}`;
     const known = this.made.get(key);
     if (known) return known;
 
     const doc = this.template.cloneNode(true) as Document;
     const root = doc.documentElement;
+    if (crop) {
+      root.setAttribute('viewBox', boxText(crop));
+      root.setAttribute('preserveAspectRatio', 'none');
+    }
     let paint = fill;
     if (gradient) {
       // The shade the canvas gives a box (`applyGradient`), each inside across its own bounds.
@@ -258,35 +270,181 @@ export function parseGlyphInsides(svgText: string): GlyphInsides | null {
   return insides > 0 ? new GlyphInsides(parsed) : null;
 }
 
-/** Glyphs' insides by address: read, none or not readable (`null`), or being read. */
-const insidesByAddress = new Map<string, GlyphInsides | null | Promise<GlyphInsides | null>>();
+/** A part of a glyph's view box, in its units. */
+export interface GlyphBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const boxText = (box: GlyphBox): string => `${box.x} ${box.y} ${box.width} ${box.height}`;
+
+/** A glyph's view box: its own, else its width and height from the origin; `undefined` with neither. */
+function viewBoxOf(root: Element): GlyphBox | undefined {
+  const values = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (values.length === 4 && values.every(Number.isFinite) && values[2]! > 0 && values[3]! > 0) {
+    return { x: values[0]!, y: values[1]!, width: values[2]!, height: values[3]! };
+  }
+  const width = parseFloat(root.getAttribute('width') ?? '');
+  const height = parseFloat(root.getAttribute('height') ?? '');
+  return width > 0 && height > 0 ? { x: 0, y: 0, width, height } : undefined;
+}
 
 /**
- * A glyph's insides by its address: known, or — the first time it is asked for — read, which the answer is then a
- * promise of. A glyph that cannot be read has none: it is drawn as it is.
+ * A glyph drawn as an element's icon (Req 2.14): its view box, what it paints of it where that was measured
+ * ({@link paintedBox}), and `uri`, its document as a `data:` URI drawn from that part alone — without the room the
+ * glyph leaves around what it draws — its lines keeping their width however the icon is stretched. That is SVG's
+ * `vector-effect: non-scaling-stroke`, for every part: a line's width is then taken in the units of the image the
+ * glyph is drawn as, which the renderer sizes so that it is as wide as in the glyph drawn whole at its type's
+ * default height. A glyph that draws an outline as a filled shape has it stretched with the rest.
  */
-export function glyphInsidesAt(href: string): GlyphInsides | null | Promise<GlyphInsides | null> {
-  const known = insidesByAddress.get(href);
+export class GlyphFigure {
+  readonly uri: string;
+
+  constructor(
+    template: Document,
+    readonly viewBox: GlyphBox,
+    readonly painted?: GlyphBox,
+  ) {
+    const doc = template.cloneNode(true) as Document;
+    const root = doc.documentElement;
+    root.setAttribute('viewBox', boxText(this.box));
+    root.setAttribute('preserveAspectRatio', 'none');
+    const lines = doc.createElementNS(SVG_NS, 'style');
+    lines.textContent = '*{vector-effect:non-scaling-stroke!important}';
+    root.insertBefore(lines, root.firstChild);
+    this.uri = `data:image/svg+xml;base64,${toBase64(new XMLSerializer().serializeToString(doc))}`;
+  }
+
+  /** What it is drawn from: what it paints, else its whole view box. */
+  get box(): GlyphBox {
+    return this.painted ?? this.viewBox;
+  }
+
+  /** Its proportions as drawn, width over height: the box an element drawn as its icon is given (Req 2.14). */
+  get aspect(): number {
+    return this.box.width / this.box.height;
+  }
+}
+
+/**
+ * A glyph's document drawn as an icon ({@link GlyphFigure}), from `painted` where given, else from its whole view box;
+ * `null` for what is not SVG, or has no view box and no size.
+ */
+export function parseGlyphFigure(svgText: string, painted?: GlyphBox): GlyphFigure | null {
+  if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') return null;
+  const parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+  const root = parsed.documentElement;
+  if (!root || root.localName !== 'svg' || root.namespaceURI !== SVG_NS || parsed.getElementsByTagName('parsererror').length > 0) return null;
+  const viewBox = viewBoxOf(root);
+  return viewBox ? new GlyphFigure(parsed, viewBox, painted) : null;
+}
+
+/** How many pixels a glyph is drawn across its view box's longer side, to be measured. */
+const MEASURE_SIZE = 320;
+/** The opacity, of 255, from which a pixel is painted: the faint edge smoothing leaves is not. */
+const PAINTED = 32;
+
+const tidy = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * What a glyph paints of its view box, in its units: drawn into a canvas {@link MEASURE_SIZE} pixels across its
+ * longer side and read back, so that its lines' caps and joins, its transforms and what its view box cuts off count
+ * as the browser draws them. `undefined` where nothing can be drawn so (no `OffscreenCanvas`: Node, a test), where it
+ * paints nothing, and where reading it back is refused.
+ */
+async function paintedBox(svgText: string, viewBox: GlyphBox): Promise<GlyphBox | undefined> {
+  if (typeof OffscreenCanvas === 'undefined' || typeof Image === 'undefined' || typeof DOMParser === 'undefined') return undefined;
+  const scale = MEASURE_SIZE / Math.max(viewBox.width, viewBox.height);
+  const width = Math.max(1, Math.round(viewBox.width * scale));
+  const height = Math.max(1, Math.round(viewBox.height * scale));
+  try {
+    // Drawn at that size of its own, not scaled up from the size it says (a badge's 16 pixels).
+    const parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml');
+    const root = parsed.documentElement;
+    root.setAttribute('viewBox', boxText(viewBox));
+    root.setAttribute('width', String(width));
+    root.setAttribute('height', String(height));
+    const picture = new Image(width, height);
+    picture.src = `data:image/svg+xml;base64,${toBase64(new XMLSerializer().serializeToString(parsed))}`;
+    await picture.decode();
+    const context = new OffscreenCanvas(width, height).getContext('2d');
+    if (!context) return undefined;
+    context.drawImage(picture, 0, 0, width, height);
+    const { data } = context.getImageData(0, 0, width, height);
+    let left = width;
+    let top = height;
+    let right = -1;
+    let bottom = -1;
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        if (data[(y * width + x) * 4 + 3]! < PAINTED) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+      }
+    }
+    if (right < 0) return undefined;
+    const across = viewBox.width / width;
+    const down = viewBox.height / height;
+    return {
+      x: tidy(viewBox.x + left * across),
+      y: tidy(viewBox.y + top * down),
+      width: tidy((right + 1 - left) * across),
+      height: tidy((bottom + 1 - top) * down),
+    };
+  } catch {
+    return undefined; // not drawn, or not to be read back: drawn from its whole view box
+  }
+}
+
+/** A glyph read: its insides — `null`: it has none — and how it is drawn as an icon. */
+export interface ReadGlyph {
+  insides: GlyphInsides | null;
+  figure: GlyphFigure;
+}
+
+/** Glyphs by address: read, not readable (`null`), or being read. */
+const glyphsByAddress = new Map<string, ReadGlyph | null | Promise<ReadGlyph | null>>();
+
+/**
+ * A glyph by its address: known, or — the first time it is asked for — read, which the answer is then a promise of. A
+ * glyph that cannot be read, or is no SVG, is `null`: it is drawn as it is.
+ */
+export function glyphAt(href: string): ReadGlyph | null | Promise<ReadGlyph | null> {
+  const known = glyphsByAddress.get(href);
   if (known !== undefined) return known;
-  const reading = readGlyphInsides(href).then((insides) => {
-    insidesByAddress.set(href, insides);
-    return insides;
+  const reading = readGlyph(href).then((glyph) => {
+    glyphsByAddress.set(href, glyph);
+    return glyph;
   });
-  insidesByAddress.set(href, reading);
+  glyphsByAddress.set(href, reading);
   return reading;
 }
 
-/** Forget every glyph's insides, so that each is read again when next asked for: for tests, which serve glyphs as they go. */
-export function forgetGlyphInsides(): void {
-  insidesByAddress.clear();
+/** A glyph's insides by its address, as {@link glyphAt} reads it: none where it has none or cannot be read. */
+export function glyphInsidesAt(href: string): GlyphInsides | null | Promise<GlyphInsides | null> {
+  const known = glyphAt(href);
+  return known instanceof Promise ? known.then((glyph) => glyph?.insides ?? null) : (known?.insides ?? null);
 }
 
-async function readGlyphInsides(href: string): Promise<GlyphInsides | null> {
+/** Forget every glyph read, so that each is read again when next asked for: for tests, which serve glyphs as they go. */
+export function forgetGlyphInsides(): void {
+  glyphsByAddress.clear();
+}
+
+async function readGlyph(href: string): Promise<ReadGlyph | null> {
   if (typeof fetch !== 'function') return null;
   try {
     const response = await fetch(href);
     if (!response.ok) return null;
-    return parseGlyphInsides(await response.text());
+    const text = await response.text();
+    const whole = parseGlyphFigure(text);
+    if (!whole) return null;
+    const painted = await paintedBox(text, whole.viewBox);
+    return { insides: parseGlyphInsides(text), figure: (painted && parseGlyphFigure(text, painted)) || whole };
   } catch {
     return null; // unreachable or unreadable: the glyph is drawn as it is
   }

@@ -204,7 +204,7 @@ describe('the grid and sizes', () => {
 });
 
 describe('an element drawn as its icon, its size (Req 2.14)', () => {
-  it('as its icon, the square that fits in its box, in the look’s step — its line docked again; a box again, its default size', () => {
+  it('as its icon, the square that fits in its box until its proportions are known, in the look’s step — its line docked again; a box again, its default size', () => {
     const f = mount(
       [
         { label: 'A', x: 0, y: 0 },
@@ -215,7 +215,7 @@ describe('an element drawn as its icon, its size (Req 2.14)', () => {
     const [a] = f.iris;
     f.look(a!, { renderingMode: 'IconCentric' });
     expect(f.ownLook(a!).renderingMode).toBe('IconCentric');
-    // As tall as it was, about its centre: the icon fills it.
+    // As tall as it was, about its centre: the icon fills it. Its glyph is not read here, so its proportions not known.
     expect(f.bounds()[0]).toEqual({ x: 33, y: 0, width: 55, height: 55 });
     // Its line from the square's edge, not from where the box's was.
     expect(f.drawnRoute(f.lines[0]!)[0]).toMatchObject({ x: 88, y: 28 });
@@ -249,7 +249,33 @@ describe('an element drawn as its icon, its size (Req 2.14)', () => {
     expect(f.bounds()[0]).toEqual({ x: 0, y: 70, width: 60, height: 60 });
   });
 
-  it('its default size, drawn as its icon: the square as tall as its notation’s box', () => {
+  it('as its icon, the largest box in the icon’s proportions that fits in its box: as tall as it was, or as wide', () => {
+    const f = mount([
+      { label: 'A', x: 0, y: 0 },
+      { label: 'B', x: 300, y: 0 },
+    ]);
+    // What its glyph paints, once read: an actor is narrow.
+    const aspect = vi.spyOn(f.canvas.renderer!, 'iconAspect').mockReturnValue(0.6);
+    const [a, b] = f.iris;
+    f.look(a!, { renderingMode: 'IconCentric' });
+    expect(f.bounds()[0]).toEqual({ x: 44, y: 0, width: 33, height: 55 });
+    // An icon wider than the box: as wide as it.
+    aspect.mockReturnValue(4);
+    f.look(b!, { renderingMode: 'IconCentric' });
+    expect(f.bounds()[1]).toEqual({ x: 300, y: 13, width: 120, height: 30 });
+  });
+
+  it('its default size, drawn as its icon: as tall as its notation’s box, in the icon’s proportions', () => {
+    const f = mount([{ label: 'A', x: 0, y: 0, width: 200, height: 100 }]);
+    vi.spyOn(f.canvas.renderer!, 'iconAspect').mockReturnValue(0.6);
+    f.look(f.iris[0]!, { renderingMode: 'IconCentric' });
+    expect(f.bounds()[0]).toEqual({ x: 70, y: 0, width: 60, height: 100 });
+    f.canvas.selectIris(f.iris);
+    expect(f.canvas.defaultSizes()).toBe(1);
+    expect(f.bounds()[0]).toEqual({ x: 84, y: 23, width: 33, height: 55 });
+  });
+
+  it('its default size, drawn as its icon: the square as tall as its notation’s box until its proportions are known', () => {
     const f = mount([{ label: 'A', x: 0, y: 0, width: 200, height: 100 }]);
     f.look(f.iris[0]!, { renderingMode: 'IconCentric' });
     expect(f.bounds()[0]).toEqual({ x: 50, y: 0, width: 100, height: 100 });
