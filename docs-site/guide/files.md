@@ -576,9 +576,11 @@ hold is left out:
 | the currency of an amount, in a file of the draft ArchiMate 4 exchange format | the format has no place for it: the amount is written alone, and the export says *Left out: the currency of 1 amount, which the format has no place for.* |
 
 Other parts of a look — a gradient, a picture, a look for one presentation — are not written, nor are the model's
-styles and an element's own look themselves: a placement given one is written with its values. A view reference to
-a catalog or a matrix is written as a note with its text. A diagram drawn left of or above its origin is moved
-right and down, whole: the format's coordinates are not negative.
+styles and an element's own look themselves: a placement given one is written with its values. Nor is the *Text
+alignment* of an element drawn as its icon with its name under it: a `<labelAlignment>` says where a text goes
+across and down at once, and any place down would put the name over the icon. Imported again, its name is under the
+icon, with the default alignment. A view reference to a catalog or a matrix is written as a note with its text. A
+diagram drawn left of or above its origin is moved right and down, whole: the format's coordinates are not negative.
 
 While a large model is written, a spinner says so (*Exporting Shop…*). It says what it exported, *Exported 120
 elements, 340 relationships and 12 views to shop.xml.*, and the message goes by itself. When something was left
