@@ -274,6 +274,22 @@ describe('the box a name is typed in, set as the name is drawn', () => {
     expect([over.style?.paddingLeft, over.style?.paddingRight]).toEqual([`${NOTATION_DEFAULTS.badgePadding}px`, `${NOTATION_DEFAULTS.badgePadding}px`]);
   });
 
+  it('drawn as its icon however narrow — an actor in its own proportions — where its name is drawn, not as a junction’s', () => {
+    const narrow = { width: 29, height: 55 };
+    // Over it, at its text position: the icon's box.
+    const over = providerWith({ mode: 'IconCentric', look: { textPosition: 'top' } }).provider.activate(shape({}, narrow))!;
+    expect(over.bounds).toEqual({ x: 0, y: 0, ...narrow });
+    expect(over.options?.centerVertically).toBe(false);
+    // Under it: for the three lines it may take, a default box wide, centred under it.
+    const under = providerWith({ mode: 'IconCentric' }).provider.activate(shape({}, narrow))!;
+    expect(under.bounds.y).toBeGreaterThanOrEqual(55);
+    expect(under.bounds.x + under.bounds.width / 2).toBe(14.5);
+    expect(under.bounds.height).toBeGreaterThanOrEqual(3 * NOTATION_DEFAULTS.fontSize);
+    // A box that narrow is a junction's, its name on one line under it.
+    const junction = providerWith().provider.activate(shape({}, narrow))!;
+    expect(junction.bounds.height).toBeLessThan(2 * NOTATION_DEFAULTS.fontSize);
+  });
+
   it('at the bottom of a tall box, a long name starts as high as its lines reach — more than three (Req 22.14)', () => {
     const long = 'Customer onboarding and verification desk of the retail and business banking branches';
     const bottom = providerWith({ look: { textPosition: 'bottom' } }).provider.activate(shape({ label: long }, { width: 160, height: 200 }))!;

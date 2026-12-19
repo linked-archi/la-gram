@@ -26,10 +26,13 @@
  *
  * Drawn as its icon, an element is its icon stretched over its whole box, as
  * core-vis's `IconCentric` draws the icon at full size (Req 2.14): the box is
- * made square when the figure is chosen (`DiagramCanvas.recordLookChange`),
- * and the icon takes the shape the box is given after. Its name is under the
- * box, unless a text position is said for the icon ({@link iconTextOf}), which
- * puts it over the icon, inside the box.
+ * given the icon's proportions when the figure is chosen
+ * (`DiagramCanvas.recordLookChange`, {@link iconAspect}), and the icon takes
+ * the shape the box is given after. The notation's glyph is drawn from what it
+ * paints, without the room around it, its lines keeping their width
+ * (`GlyphFigure`). Its name is under the box, unless a text position is said
+ * for the icon ({@link iconTextOf}), which puts it over the icon, inside the
+ * box.
  *
  * "Inside" is the shape's {@link shapeLayout}: below a band, on a 3D box's front
  * face, above a wave; a `Folder`'s label sits in its tab. A shape's inner lines
@@ -118,7 +121,7 @@ import {
   type TextPosition,
 } from '@linked.archi/kernel/model-manager/appearance.js';
 import { figureColours } from '../figure-bar.js';
-import { glyphInsidesAt } from './glyph-insides.js';
+import { glyphAt, type ReadGlyph } from './glyph-insides.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import {
   NOTATION_DEFAULTS,
@@ -140,6 +143,7 @@ import {
   strokeDashArray,
   type Box,
   svgEl,
+  type SvgAttrs,
   type DecorationEnd,
   type LabelLayout,
   wrapLabel,
@@ -749,8 +753,8 @@ export class RdfRenderer extends BaseRenderer {
   private readonly bus: { fire(event: string, payload: unknown): unknown } | undefined;
   /** What was drawn without its picture, by the picture's address: redrawn once it loads. */
   private waitingForImage = new Map<string, Set<RenderableElement>>();
-  /** What was drawn as its icon before its glyph's insides were read, by the glyph's address: redrawn once they are. */
-  private waitingForInsides = new Map<string, Set<RenderableElement>>();
+  /** What was drawn as its icon before its glyph was read, by the glyph's address: redrawn once it is. */
+  private waitingForGlyphs = new Map<string, Set<RenderableElement>>();
 
   constructor(eventBus: unknown, notationStyles: NotationStyleRegistry, renderOptions: RenderOptions) {
     // BaseRenderer's constructor wires the render.* listeners.
@@ -787,13 +791,17 @@ export class RdfRenderer extends BaseRenderer {
     const iconColor = own?.iconSymbol || elementPicture ? undefined : look.iconColor;
     if (mode === 'IconCentric') {
       this.drawImage(group, element, look, { x: 0, y: 0, width, height });
-      // The notation's glyph filled in as its box would be (Req 2.14); a picture of its own, or its element's, as it is.
-      const insides =
-        own?.iconSymbol || elementPicture
-          ? undefined
-          : this.glyphInsides(element, href as string, style?.fillColor ?? NOTATION_DEFAULTS.fillColor, look.gradient);
+      // The notation's glyph filled in as its box would be (Req 2.14), drawn from what it paints, its lines one width;
+      // a picture of its own, or its element's, as it is.
+      const glyph = own?.iconSymbol || elementPicture ? undefined : this.readGlyph(element, href as string);
+      const fill = style?.fillColor ?? NOTATION_DEFAULTS.fillColor;
+      const insides = glyph?.insides?.filled(fill, look.gradient ? GRADIENT_VECTORS[look.gradient] : undefined, glyph.figure.box);
+      // Each of its lines as wide as in the glyph drawn whole at its type's default height.
+      const figure = glyph
+        ? { href: glyph.figure.uri, scale: (notation?.defaultHeight ?? NOTATION_DEFAULTS.height) / glyph.figure.viewBox.height }
+        : undefined;
       const name = this.iconLabel(element, drawn, width, height);
-      const icon = this.drawIconCentric(group, width, height, label, href as string, look.fontColor, name, insides);
+      const icon = this.drawIconCentric(group, width, height, label, href as string, look.fontColor, name, insides, figure);
       if (own?.iconSymbol) icon.setAttribute('data-own-icon', 'true');
       if (elementPicture) icon.setAttribute('data-element-picture', 'true');
       if (iconColor) colourGlyph(group, icon, iconColor);
@@ -1132,24 +1140,40 @@ export class RdfRenderer extends BaseRenderer {
   }
 
   /**
-   * The insides of the glyph at `href` in `fill`, shaded along `gradient` as a box is — an `<image>`'s address — or
-   * `undefined` where it has none, or until its text is read: `element` is drawn again once it has been.
+   * The notation's glyph at `href` as read (`glyph-insides.ts`) — its insides, the figure drawn of it — or `undefined`
+   * where it cannot be read, and until its text has been: `element` is drawn again once it has.
    */
-  private glyphInsides(element: RenderableElement, href: string, fill: string, gradient: Gradient | undefined): string | undefined {
-    const known = glyphInsidesAt(href);
-    if (!(known instanceof Promise)) return known?.filled(fill, gradient ? GRADIENT_VECTORS[gradient] : undefined);
-    let waiting = this.waitingForInsides.get(href);
+  private readGlyph(element: RenderableElement, href: string): ReadGlyph | undefined {
+    const known = glyphAt(href);
+    if (!(known instanceof Promise)) return known ?? undefined;
+    let waiting = this.waitingForGlyphs.get(href);
     if (!waiting) {
       waiting = new Set<RenderableElement>();
-      this.waitingForInsides.set(href, waiting);
-      void known.then((insides) => {
-        const drawn = this.waitingForInsides.get(href) ?? new Set<RenderableElement>();
-        this.waitingForInsides.delete(href);
-        if (insides) for (const each of drawn) this.bus?.fire('element.changed', { element: each });
+      this.waitingForGlyphs.set(href, waiting);
+      void known.then((glyph) => {
+        const drawn = this.waitingForGlyphs.get(href) ?? new Set<RenderableElement>();
+        this.waitingForGlyphs.delete(href);
+        if (glyph) for (const each of drawn) this.bus?.fire('element.changed', { element: each });
       });
     }
     waiting.add(element);
     return undefined;
+  }
+
+  /**
+   * The proportions of what an element drawn as its icon is drawn as, width over height (Req 2.14): what its
+   * notation's glyph paints, once the glyph has been read; its own picture's or its element's, once that has been
+   * loaded — asked for, it is loaded if it is not yet. `undefined` until then, and for an element drawn as a box.
+   */
+  iconAspect(element: RenderableElement): number | undefined {
+    const drawn = this.shapeLook(element);
+    if (drawn.mode !== 'IconCentric' || !drawn.href) return undefined;
+    if (drawn.own?.iconSymbol || drawn.elementPicture) {
+      const size = this.imageSizeOf(drawn.href, element);
+      return size && size.width > 0 && size.height > 0 ? size.width / size.height : undefined;
+    }
+    const glyph = glyphAt(drawn.href);
+    return glyph && !(glyph instanceof Promise) ? glyph.figure.aspect : undefined;
   }
 
   /**
@@ -1350,7 +1374,12 @@ export class RdfRenderer extends BaseRenderer {
    * IconCentric: the glyph is the element, over its insides (`insides`, an
    * image's address) where it is filled in — both stretched over the whole box,
    * which they fill whatever its shape (Req 2.14) — and its name where
-   * {@link iconLabel} puts it.
+   * {@link iconLabel} puts it. With `figure`, the glyph is drawn from the
+   * notation's glyph read (`GlyphFigure`), whose lines keep their width in the
+   * units of the image it is drawn as: that image, and its insides', are the
+   * box's size over `scale`, and `scale` brings them back to the box, so that
+   * each line is as wide as in the glyph drawn whole at its type's default
+   * height, however the box is stretched.
    *
    * A transparent rectangle over the full bounds gives diagram-js's hover and
    * selection something to sit on — without it only the icon's own painted
@@ -1366,6 +1395,7 @@ export class RdfRenderer extends BaseRenderer {
     fontColor: string | undefined,
     name: { area: Box; options: LabelOptions },
     insides?: string,
+    figure?: { href: string; scale: number },
   ): SVGElement {
     const container = svgEl('rect', { x: 0, y: 0, width, height });
     container.setAttribute('class', RENDER_CLASSES.hitContainer);
@@ -1374,22 +1404,21 @@ export class RdfRenderer extends BaseRenderer {
     container.setAttribute('pointer-events', 'all');
     group.appendChild(container);
 
+    const scale = figure && Number.isFinite(figure.scale) && figure.scale > 0 ? figure.scale : 1;
+    const placed: SvgAttrs =
+      scale === 1 ? { x: 0, y: 0, width, height } : { x: 0, y: 0, width: width / scale, height: height / scale, transform: `scale(${scale})` };
     if (insides) {
       // Where the glyph is, stretched as it is, so that each inside lies under its outline.
-      const under = svgEl('image', { x: 0, y: 0, width, height, href: insides, preserveAspectRatio: 'none' });
+      const under = svgEl('image', { ...placed, href: insides, preserveAspectRatio: 'none' });
       under.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', insides);
       under.setAttribute('class', RENDER_CLASSES.iconInsides);
       group.appendChild(under);
     }
-    const icon = svgEl('image', {
-      x: 0,
-      y: 0,
-      width,
-      height,
-      href,
-      preserveAspectRatio: 'none',
-    });
-    icon.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', href);
+    const drawnHref = figure?.href ?? href;
+    const icon = svgEl('image', { ...placed, href: drawnHref, preserveAspectRatio: 'none' });
+    icon.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', drawnHref);
+    // The glyph it is drawn from.
+    if (figure) icon.setAttribute('data-glyph', href);
     icon.setAttribute('class', RENDER_CLASSES.icon);
     this.removeOnLoadError(icon);
     group.appendChild(icon);

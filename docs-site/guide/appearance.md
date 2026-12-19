@@ -253,13 +253,18 @@ encloses — an actor's head, an application component's body — takes its [fil
 its own *Fill colour*, *Gradient* and *Fill opacity*. The glyph's lines take its
 [*Icon colour*](#icon-colour). A picture in place of the glyph is drawn as it is.
 
-The icon fills the element's whole box. Picking *Icon* — or drawing a picture as the figure from the
-Image tab — makes the box the square that fits in it, about its centre: as tall as it was, for a box wider
-than it is tall. The icon is stretched to whatever shape the box is given after, so resizing the element
-resizes the icon with it; a picture drawn as the figure is stretched so too, and keeps its proportions
-where the box has them. Picking one of the other figures gives the element its default size again, and
-[*Default size*](canvas.md#sizes) makes an element drawn as its icon the square as tall as its type's
-default box. The figure and the size are one step to undo.
+The icon fills the element's whole box. The notation's glyph is drawn without the room it leaves around
+its figure: an actor from the ends of its arms across, and from the top of its head down. Picking *Icon* — or drawing a picture as the figure from the Image tab — gives the box the
+icon's proportions: the largest box in them that fits in the box it had, about its centre, as tall as it
+was for an icon narrower than the box. A picture not loaded yet makes it the square that fits. The icon is
+stretched to whatever shape the box is given after, so resizing the element resizes the icon with it; a
+picture drawn as the figure is stretched so too. Picking one of the other figures gives the element its
+default size again, and [*Default size*](canvas.md#sizes) makes an element drawn as its icon as tall as
+its type's default box, in the icon's proportions. The figure and the size are one step to undo.
+
+The glyph's lines keep their width however the icon is stretched or resized: each is as wide as in the
+glyph drawn at its type's default height, and grows with the zoom alone. An outline the glyph draws as a
+filled shape — a service's, an event's, the actor's head — is stretched with the rest.
 
 Under the figures, *Text alignment* and *Text position*, the Appearance tab's own, say where its name goes:
 
@@ -272,8 +277,8 @@ A name under the icon is not part of the element's box: a click on the name does
 and a view saved as a picture takes it in.
 
 1. Select "Customer", and open *Properties › Figure*.
-2. Pick *Icon*: "Customer" is made a square as tall as it was, drawn as the actor figure over all of it,
-   its head in the actor's yellow, its name under it.
+2. Pick *Icon*: "Customer" is drawn as the actor figure over all of its box, which keeps its height and
+   is now about half as wide as it is tall, its head in the actor's yellow, its name under it.
 3. Under the figures, in *Text position*, choose *Top*: the name is over the actor, at its top. Choose
    *Under the icon*: it is under it again.
 4. In *Appearance*, set *Fill colour* to a light green: the head is green.

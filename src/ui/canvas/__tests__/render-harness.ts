@@ -18,7 +18,7 @@ import type {
   RelationshipTypeInfo,
 } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import { NotationStyleRegistry } from '../notation-styles.js';
-import { rdfRendererModule, type RdfBusinessObject, type RenderOptions } from '../rdf-renderer.js';
+import { rdfRendererModule, type RdfBusinessObject, type RdfRenderer, type RenderableElement, type RenderOptions } from '../rdf-renderer.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 
 export interface RenderHarness {
@@ -29,6 +29,10 @@ export interface RenderHarness {
   drawConnection(businessObject: RdfBusinessObject, waypoints?: Array<{ x: number; y: number }>): SVGElement;
   /** The `<defs>` holding notation markers, when any have been installed. */
   markerDefs(): Element | null;
+  /** The renderer, for what it answers of a shape drawn ({@link lastShape}). */
+  renderer(): RdfRenderer;
+  /** The shape drawn last. */
+  lastShape(): RenderableElement;
   destroy(): void;
 }
 
@@ -73,6 +77,7 @@ export function createRenderHarness(palette: PaletteDefinition, renderOptions?: 
   canvas.setRootElement(root);
 
   let counter = 0;
+  let last: RenderableElement | undefined;
 
   return {
     container,
@@ -87,6 +92,7 @@ export function createRenderHarness(palette: PaletteDefinition, renderOptions?: 
         }),
         root,
       );
+      last = shape as RenderableElement;
       const gfx = get<any>('elementRegistry').getGraphics(shape) as SVGElement;
       const drawn = gfx.querySelector('.la-shape');
       if (!drawn) throw new Error('renderer produced no .la-shape group');
@@ -113,6 +119,15 @@ export function createRenderHarness(palette: PaletteDefinition, renderOptions?: 
 
     markerDefs() {
       return container.querySelector('defs.la-notation-markers');
+    },
+
+    renderer() {
+      return get<RdfRenderer>('rdfRenderer');
+    },
+
+    lastShape() {
+      if (!last) throw new Error('no shape drawn');
+      return last;
     },
 
     destroy() {
