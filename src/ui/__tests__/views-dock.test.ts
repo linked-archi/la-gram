@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { DockviewApi } from 'dockview';
-import { KEPT_MODELS, KEY_STEP, LaViews, SESSION_VIEWS_KEY, VIEWS_KEY, type ViewListRequest } from '../dock/views.js';
+import { KEPT_MODELS, KEY_STEP, LaViews, SESSION_VIEWS_KEY, VIEWS_KEY, type FullScreenRequest, type ViewListRequest } from '../dock/views.js';
 import { MemoryStorage } from '../../git/__tests__/memory-storage.js';
 
 /** A serialized grid as nested lists, each group its panes' ids. */
@@ -653,5 +653,198 @@ describe('<la-views>', () => {
     // ↑ and ↓ move a divider between panes one above the other only.
     sash.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, composed: true }));
     expect(width('a')).toBe(500 - KEY_STEP * 1000);
+  });
+
+  describe('full screen (Req 24.16, VT-DD-23)', () => {
+    /** A double-click, as the browser sends it. */
+    const dblclick = (target: Element) => target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, composed: true }));
+    /** What the dock asks of `mount-ui`: full screen on a place, by its id, or ended (`undefined`). */
+    const asked = (views: LaViews) => {
+      const said: Array<string | undefined> = [];
+      views.addEventListener('full-screen', (e) => said.push((e as CustomEvent<FullScreenRequest>).detail.place));
+      return said;
+    };
+
+    it('is asked for on a place by a double-click on a view’s tab or on its row’s empty part, or by ⤢ — not by ×, ＋, the row’s buttons or a divider', async () => {
+      const { views, api, root, element, tab, close, pluses } = await mount();
+      const said = asked(views);
+      views.addPane('a', element('A'), { title: 'A' });
+      views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'tab' });
+      views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'beside' });
+      await settled();
+      const [left, right] = [views.placeOf('a')!, views.placeOf('c')!];
+      const row = (id: string) => tab(id)!.closest('.dv-groupview')!;
+      const full = (id: string) => row(id).querySelector<HTMLButtonElement>('.pane-full[data-action="full-screen"]')!;
+      // A view's tab, open or not; the empty part of a row.
+      dblclick(tab('a')!);
+      dblclick(row('c').querySelector('.dv-void-container')!);
+      // ⤢ at the row's right end, after the empty part. Pressed, it puts no pane in use: its click asks.
+      expect(full('c').parentElement!.parentElement!.classList.contains('dv-right-actions-container')).toBe(true);
+      expect([full('a').textContent!.trim(), full('a').getAttribute('aria-label'), full('a').title, full('a').getAttribute('aria-pressed')]).toEqual([
+        '⤢',
+        'Full screen',
+        'Full screen: this place over the workspace',
+        'false',
+      ]);
+      full('b').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, composed: true, button: 0 }));
+      expect(api.activePanel?.id).toBe('c');
+      full('b').click();
+      expect(said).toEqual([left, right, left]);
+      // ×, ＋ and ⤢ double-clicked: their two clicks did their own. A divider double-clicked shares the room.
+      dblclick(close('a')!);
+      dblclick(pluses()[0]!);
+      dblclick(full('a'));
+      dblclick(root.querySelector('.dv-sash')!);
+      expect(said).toEqual([left, right, left]);
+      expect(views.fullScreen).toBe(false);
+    });
+
+    it('shows a place alone, its open tab in use; ⊞ All places shows every place again; a double-click shows one alone, then ends it', async () => {
+      const { views, api, element, tab, events } = await mount();
+      const said = asked(views);
+      views.addPane('a', element('A'), { title: 'A' });
+      views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'beside' });
+      views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'below' });
+      await settled();
+      const row = (id: string) => tab(id)!.closest('.dv-groupview')!;
+      const buttons = (id: string) => [...row(id).querySelectorAll<HTMLButtonElement>('.pane-full')].map((b) => b.textContent!.trim());
+      const shown = () => ['a', 'b', 'c'].map((id) => views.isShown(id));
+
+      // Not full screen: no place alone.
+      views.showAlone(views.placeOf('a'));
+      expect([views.alone, shown()]).toEqual([undefined, [true, true, true]]);
+
+      // As `mount-ui` does once the workbench has the views maximized: A's place alone, A put in use, as a press does.
+      views.fullScreen = true;
+      views.showAlone(views.placeOf('a'));
+      expect([views.alone, shown(), api.activePanel?.id]).toEqual([views.placeOf('a'), [true, false, false], 'a']);
+      expect(events).toEqual(['use:a']);
+      expect(buttons('a')).toEqual(['⊞ All places', '⤡']);
+      const restore = row('a').querySelector<HTMLButtonElement>('[data-action="full-screen"]')!;
+      expect([restore.getAttribute('aria-label'), restore.title, restore.getAttribute('aria-pressed')]).toEqual(['Leave full screen', 'Leave full screen (Esc)', 'true']);
+      expect(row('a').querySelector('[data-action="all"]')!.getAttribute('aria-label')).toBe('All places');
+
+      // ⊞ All places: every place, still full screen, each row with ⤡ alone.
+      row('a').querySelector<HTMLButtonElement>('[data-action="all"]')!.click();
+      expect([views.fullScreen, views.alone, shown()]).toEqual([true, undefined, [true, true, true]]);
+      expect(['a', 'b', 'c'].map(buttons)).toEqual([['⤡'], ['⤡'], ['⤡']]);
+
+      // A double-click on C's tab: its place alone, C in use — asking `mount-ui` nothing.
+      dblclick(tab('c')!);
+      expect([views.alone, shown(), api.activePanel?.id]).toEqual([views.placeOf('c'), [false, false, true], 'c']);
+      expect(said).toEqual([]);
+      // On the place alone, a double-click ends full screen, as its ⤡ does: `mount-ui` restores the views.
+      dblclick(tab('c')!);
+      row('c').querySelector<HTMLButtonElement>('[data-action="full-screen"]')!.click();
+      expect(said).toEqual([undefined, undefined]);
+
+      // Ended: every place shown, each row's ⤢ back.
+      views.fullScreen = false;
+      expect([views.alone, shown()]).toEqual([undefined, [true, true, true]]);
+      expect(['a', 'b', 'c'].map(buttons)).toEqual([['⤢'], ['⤢'], ['⤢']]);
+    });
+
+    it('keeps the place alone the pane in use’s, and alone as another place goes; a place more shows every place', async () => {
+      const { views, element, tab } = await mount();
+      const said = asked(views);
+      views.addPane('a', element('A'), { title: 'A' });
+      views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'beside' });
+      views.addPane('c', element('C'), { title: 'C', from: 'b', side: 'beside' });
+      await settled();
+      views.fullScreen = true;
+      views.showAlone(views.placeOf('a'));
+      // B, in another place, put in use — a view named, open there: its place shown alone instead.
+      views.usePane('b');
+      expect([views.alone, ['a', 'b', 'c'].map((id) => views.isShown(id))]).toEqual([views.placeOf('b'), [false, true, false]]);
+      // Another place's last tab closed — its view deleted: B's place still alone, which dockview would not keep.
+      views.removePane('c');
+      expect([views.alone, views.isShown('a'), views.isShown('b')]).toEqual([views.placeOf('b'), false, true]);
+      // A place more — a view opened beside: every place shown, the new one in use.
+      views.addPane('d', element('D'), { title: 'D', from: 'b', side: 'beside' });
+      expect([views.alone, ['a', 'b', 'd'].map((id) => views.isShown(id))]).toEqual([undefined, [true, true, true]]);
+      // The place alone gone with its last tab: every place shown.
+      views.showAlone(views.placeOf('d'));
+      views.removePane('d');
+      expect([views.alone, views.isShown('a'), views.isShown('b')]).toEqual([undefined, true, true]);
+      // One place: none alone, nothing else to hide, and a double-click on its tabs ends full screen.
+      views.join('b');
+      views.showAlone(views.placeOf('b'));
+      expect(views.alone).toBeUndefined();
+      dblclick(tab('b')!);
+      expect(said).toEqual([undefined]);
+    });
+
+    it('shows every place again as it was, sharing the dock as before, though the dock grew and shrank while one was alone', async () => {
+      const { views, api, element, width } = await mount();
+      views.addPane('a', element('A'), { title: 'A' });
+      views.addPane('b', element('B'), { title: 'B', from: 'a', side: 'beside' });
+      // Three tenths of the row and seven: not shared equally, as every place shown again by itself would be.
+      api.getPanel('a')!.group.api.setSize({ width: 300 });
+      expect([width('a'), width('b')]).toEqual([300, 700]);
+      views.fullScreen = true;
+      views.showAlone(views.placeOf('a'));
+      // Laid over the workspace, the dock grows, which dockview hears of in the next frame: the place alone takes it all.
+      api.layout(1600, 900);
+      expect(width('a')).toBe(1600);
+      // *⊞ All places*: three tenths and seven of the dock as it is now.
+      views.showAlone();
+      expect([width('a'), width('b')]).toEqual([480, 1120]);
+      // B alone, the window narrowed meanwhile, then full screen ended and the dock as it was: each place as it was.
+      views.showAlone(views.placeOf('b'));
+      api.layout(1400, 900);
+      views.fullScreen = false;
+      api.layout(1000, 600);
+      expect([width('a'), width('b')]).toEqual([300, 700]);
+      // Alone again, the window resized; the pane in use moved to the other place, which is shown alone instead: put
+      // back, each place as it was.
+      views.fullScreen = true;
+      views.showAlone(views.placeOf('a'));
+      api.layout(1600, 900);
+      views.usePane('b');
+      expect(views.alone).toBe(views.placeOf('b'));
+      views.fullScreen = false;
+      api.layout(1000, 600);
+      expect([width('a'), width('b')]).toEqual([300, 700]);
+    });
+
+    it('keeps the panes as ever, but nothing while a place is alone: a change due is kept as it is shown alone, what changed once every place is shown again (WB-5)', async () => {
+      // A key of its own: a dock of an earlier test, not disposed, writes its record where the storage is now.
+      const key = 'la-gram:views-full-screen';
+      const { views, storage, element } = await mount(new MemoryStorage(), key);
+      type Kept = { model: string; dock: { grid: { maximizedNode?: unknown }; panels: Record<string, unknown> } };
+      const written = () => (JSON.parse(storage.getItem(key)!) as { models: Kept[] }).models.find((m) => m.model === 'urn:model:1')!.dock;
+      const kept = () => Object.keys(written().panels).sort();
+      const delay = () => new Promise((resolve) => setTimeout(resolve, 400));
+      views.model = 'urn:model:1';
+      views.addPane('a', element('A'), { title: 'A', view: 'urn:view:1' });
+      views.fullScreen = true;
+      // Full screen, every place shown: a place more is kept as ever, once the delay has gone by.
+      views.addPane('b', element('B'), { title: 'B', view: 'urn:view:2', from: 'a', side: 'beside' });
+      expect(storage.getItem(key)).toBeNull();
+      await delay();
+      expect(kept()).toEqual(['a', 'b']);
+      // A tab more, due: kept as its place is shown alone. A tab more then: nothing kept, the delay gone by.
+      views.addPane('c', element('C'), { title: 'C', view: 'urn:view:3', from: 'a', side: 'tab' });
+      views.showAlone(views.placeOf('a'));
+      expect(kept()).toEqual(['a', 'b', 'c']);
+      views.addPane('d', element('D'), { title: 'D', view: 'urn:view:4', from: 'c', side: 'tab' });
+      await delay();
+      views.flush();
+      expect(kept()).toEqual(['a', 'b', 'c']);
+      // *⊞ All places*: what changed is kept, every place shown.
+      views.showAlone();
+      views.flush();
+      expect(kept()).toEqual(['a', 'b', 'c', 'd']);
+      expect(written().grid.maximizedNode).toBeUndefined();
+      // Alone again, a tab closed; full screen ended: kept.
+      views.showAlone(views.placeOf('a'));
+      views.removePane('d');
+      views.flush();
+      expect(kept()).toEqual(['a', 'b', 'c', 'd']);
+      views.fullScreen = false;
+      views.flush();
+      expect(kept()).toEqual(['a', 'b', 'c']);
+      expect(written().grid.maximizedNode).toBeUndefined();
+    });
   });
 });

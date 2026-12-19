@@ -6540,6 +6540,13 @@ export class DiagramCanvas {
       this.stopFormatPainter();
       return true;
     });
+    // Esc ends a drag under way, or an armed tool's gesture: diagram-js's dragging cancels it as the key comes up. Taken
+    // as it goes down, the key is the drag's, not the page's, which would put back the views full screen or a panel
+    // laid over the workspace too (Req 24.16, 11.6).
+    djs.on('keyboard.keydown', 1500, (event: { keyEvent?: KeyboardEvent }) => {
+      if (event.keyEvent?.key !== 'Escape' || !this.service<DjsDragging>('dragging')?.context()) return undefined;
+      return true;
+    });
   }
 
   /**

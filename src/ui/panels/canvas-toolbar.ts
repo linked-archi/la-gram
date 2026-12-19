@@ -560,6 +560,8 @@ export class CanvasToolbar extends LitElement {
   private readonly closeMenu = (event: Event): void => {
     if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
     if (!(event instanceof KeyboardEvent) && event.composedPath().includes(this)) return;
+    // Esc closes the menu only: not the page's Esc too, which puts back the views full screen (Req 24.16).
+    if (event instanceof KeyboardEvent) event.preventDefault();
     this.arrangeMenuOpen = false;
     this.lineShapeMenuOpen = false;
     this.orderMenuOpen = false;

@@ -8,7 +8,7 @@ The workbench, part by part. This page is the tour: the panels and how to arrang
 menu and its messages. The pages after it each take one part.
 
 <figure markdown="span">
-  ![The la-gram workbench with the Acme online shop open, its panels as they are at first: the toolbar at the top; on the left the model tree under its tab, Model, with the About panel under it; in the middle the canvas toolbar, under it the view's tab, How the shop serves its customers, with ＋ after it, and under that the diagram, Linked.Archi's mark at its bottom right; on the right the palette under its tab, Palette; and under the canvas a row of five tabs, Properties open, with maximize, fold and float at its right end, as the tree's and the palette's tabs have maximize and float.](../assets/screenshots/guide/index/workbench.png)
+  ![The la-gram workbench with the Acme online shop open, its panels as they are at first: the toolbar at the top; on the left the model tree under its tab, Model, with the About panel under it; in the middle the canvas toolbar, under it the view's tab, How the shop serves its customers, with ＋ after it and full screen at its row's right end, and under that the diagram, Linked.Archi's mark at its bottom right; on the right the palette under its tab, Palette; and under the canvas a row of five tabs, Properties open, with maximize, fold and float at its right end, as the tree's and the palette's tabs have maximize and float.](../assets/screenshots/guide/index/workbench.png)
   <figcaption>The workbench with the example model open.</figcaption>
 </figure>
 
@@ -20,7 +20,7 @@ At first, la-gram lays the panels out so:
 |---|---|---|
 | Top | the toolbar: la-gram's menu, the model's name, *File*, *Metamodels*, undo and redo, back and forward, *Split*, the view's viewpoint and presentation, the panel toggles, *Share* | this one |
 | Left | the model tree, *Model*, with *About ‹type›* under it | [Model tree](model-tree.md), [Palette and About ‹type›](palette.md) |
-| Middle | the views: the canvas toolbar, then a tab for each view open and ＋ after them, then the open one, a diagram, a catalog or a matrix | [Models and views](models-and-views.md#open-a-view), [Canvas](canvas.md), [Catalog and matrix](catalog-and-matrix.md) |
+| Middle | the views: the canvas toolbar, then a tab for each view open, ＋ after them and ⤢ at the row's right end ([Full screen](models-and-views.md#full-screen)), then the open one, a diagram, a catalog or a matrix | [Models and views](models-and-views.md#open-a-view), [Canvas](canvas.md), [Catalog and matrix](catalog-and-matrix.md) |
 | Under the view | the tabs: *Properties*, *Validation*, *SPARQL Query*, *Graph*, *History* | [below](#bottom-tabs) |
 | Right | the palette; at the far right, the RDF panel when it is shown | [Palette](palette.md), [RDF panel](rdf-panel.md) |
 
@@ -115,8 +115,9 @@ A panel folds where it lies above or under another; panels side by side in its r
 model tree, the palette and the RDF panel take the workspace's whole height, so they have no ▾. Folding is
 remembered; a maximized panel is not, so la-gram starts with none.
 
-One panel is maximized at a time. Showing or hiding a side panel restores it, and so does opening a view, unless
-the RDF panel is the one maximized. A floating panel stays over a maximized one.
+One panel is maximized at a time, the views' [full screen](models-and-views.md#full-screen) included. Showing or
+hiding a side panel restores it, and so does opening a view, unless the RDF panel is the one maximized or the views
+are full screen. A floating panel stays over a maximized one.
 
 1. Click *Properties* while it is open: the tabs fold to their row.
 2. Click it again: they unfold.
@@ -284,9 +285,10 @@ leftwards, inside the window.
 Narrower than **1100 px**, the model tree, the palette and the RDF panel lie over the workspace instead of in it, each
 against its own edge, wherever they are docked when it is wide: the tree on the left, the palette and the RDF panel on
 the right. The other panels stay as they are docked, and the view takes the room the side panels leave. Narrowing the
-window to that closes them; ☰, ▦ and { }, or their entries in ⋯, open them over the workspace and close them.
-Widening the window again puts back where they are docked the panels that were shown before. A panel over the
-workspace is resized by its inner edge, up to the window's width less 48 px.
+window to that closes them; ☰, ▦ and { }, or their entries in ⋯, open them over the workspace and close them. A
+maximized panel, and the views' [full screen](models-and-views.md#full-screen), cover them too: opening or closing one
+restores it. Widening the window again puts back where they are docked the panels that were shown before. A panel over
+the workspace is resized by its inner edge, up to the window's width less 48 px.
 
 1. Make the window 1000 px wide: the model tree and the palette close, and the canvas takes their room.
 2. Click ☰: the model tree opens over the canvas's left edge.
@@ -297,7 +299,7 @@ workspace is resized by its inner edge, up to the window's width less 48 px.
 The canvas toolbar keeps to one row, moving the buttons it has no room for into ▾ beside *Arrange view…*
 ([When it is narrow](canvas.md#toolbar-narrow)). A row of tabs keeps to one line, the tabs it has no room for in ∨ at
 its end ([Tabs](#bottom-tabs)), and its buttons at its right end. So does a row of the views' tabs, ＋ staying after
-the tabs it shows.
+the tabs it shows, and ⤢ at its right end.
 
 ## Window title {#window-title}
 

@@ -210,6 +210,28 @@ describe('the keyboard guard', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
+  it('takes Esc while a drag is under way, which ends it as the key comes up: not the page’s, which would put back the views full screen (Req 24.16)', () => {
+    // Nothing under way: Esc is the page's.
+    const idle = keydown('Escape');
+    container.dispatchEvent(idle);
+    expect(idle.defaultPrevented).toBe(false);
+
+    // A drag begun, as a palette entry's, a tool's or a shape's begins.
+    const dragging = (canvas.getDiagram() as unknown as { get(n: string): { init(e: Event, prefix: string, o: object): void; context(): unknown } }).get(
+      'dragging',
+    );
+    dragging.init(new MouseEvent('mousedown', { clientX: 20, clientY: 20 }), 'test.drag', { data: {} });
+    const during = keydown('Escape');
+    container.dispatchEvent(during);
+    expect(during.defaultPrevented, 'Esc was left to the page').toBe(true);
+    // The key up: diagram-js ends the drag, and Esc is the page's again.
+    document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }));
+    expect(dragging.context()).toBeFalsy();
+    const after = keydown('Escape');
+    container.dispatchEvent(after);
+    expect(after.defaultPrevented).toBe(false);
+  });
+
   it('guards a <select> as well, so the axis selector keeps its arrow keys', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);

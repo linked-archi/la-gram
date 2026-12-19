@@ -13,6 +13,11 @@
  *
  * The panes are kept per model, with *Sync selection*, in a record of their own (WB-23), restored when that model opens
  * again. Only this folder imports dockview (WB-DD-13).
+ *
+ * Full screen (Req 24.16, VT-DD-23): a double-click on a view's tab or on the empty part of a place's tab row, or ⤢ at
+ * the row's right end, asks `mount-ui` for the views over the whole workspace, the panels hidden, and that place shown
+ * alone among the views — dockview's maximized group, here as in the panels' dock. *⊞ All places* shows every place
+ * again, still full screen; ⤡, Esc or a double-click on the place alone puts everything back.
  */
 import {
   createDockview,
@@ -90,12 +95,23 @@ export interface LaViewsEventMap {
    * by the person: `mount-ui` brings the pane up to date (VT-DD-12).
    */
   'pane-shown': CustomEvent<{ id: string }>;
+  /**
+   * Full screen asked for (Req 24.16, VT-DD-23): on a place — a double-click on its tabs, or its ⤢ — or ended, `place`
+   * left out — ⤡, or a double-click on the place shown alone. `mount-ui` maximizes the views, then shows that place
+   * alone (`showAlone`), or restores them.
+   */
+  'full-screen': CustomEvent<FullScreenRequest>;
 }
 
 /** Where the list of views is asked for: the place, by its id, and its ＋, under which the list opens. */
 export interface ViewListRequest {
   readonly place: string;
   readonly anchor: HTMLElement;
+}
+
+/** Full screen asked for on a place, by its id, or, with none, ended. */
+export interface FullScreenRequest {
+  readonly place?: string;
 }
 
 @customElement('la-views')
@@ -222,6 +238,37 @@ export class LaViews extends LitElement {
         color: var(--la-text);
         background: var(--la-tab-row-hover);
       }
+      /* ⤢ ⤡ at the right end of a place's tab row, *⊞ All places* before ⤡ (Req 24.16, VT-DD-23): as high as the row,
+         ⤡ in the accent colour, as the panels' ⤢ is when maximized. */
+      .pane-full-part {
+        display: flex;
+        height: 100%;
+      }
+      .pane-full {
+        flex: none;
+        min-width: 28px;
+        height: 100%;
+        border: 0;
+        background: none;
+        font: inherit;
+        font-size: 15px;
+        line-height: 1;
+        padding: 0 6px;
+        color: var(--la-text-muted);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .pane-full[data-action='all'] {
+        font-size: 12px;
+        padding: 0 8px;
+      }
+      .pane-full:hover {
+        color: var(--la-text);
+        background: var(--la-tab-row-hover);
+      }
+      .pane-full[aria-pressed='true'] {
+        color: var(--la-accent);
+      }
       /* The dividers between panes take the keys (WB-24): focused, in the accent. */
       .dv-sash:focus-visible {
         background-color: var(--la-accent);
@@ -248,6 +295,14 @@ export class LaViews extends LitElement {
   private readonly stops = new Map<string, string>();
   /** A tab's menu, while one is open (Req 24.15): one at a time. */
   private menu: LaTabMenu | undefined;
+  /** Each place's ⤢ ⤡ and *⊞ All places*, drawn again as full screen begins, ends or shows another place alone. */
+  readonly fullScreenParts = new Set<FullScreenActions>();
+  /** Whether the views are full screen (Req 24.16): the workbench has them maximized, as `mount-ui` says. */
+  private full = false;
+  /** Whether a change was not kept while a place was shown alone: it is kept once every place is shown again. */
+  private keptLater = false;
+  /** The dock's size as the place now alone was shown alone: the others keep the sizes they had then (`endAlone`). */
+  private aloneAt: { width: number; height: number } | undefined;
   private readonly disposers: Array<() => void> = [];
 
   constructor() {
@@ -260,6 +315,8 @@ export class LaViews extends LitElement {
       createTabComponent: () => new PaneTab(this),
       // ＋ right after the place's last tab shown (VT-DD-3): dockview lays out tabs, left actions, then the void.
       createLeftHeaderActionComponent: (group) => new OpenViewButton(this, group),
+      // ⤢ ⤡ at the row's right end, after the void, as the panels have theirs (VT-DD-23).
+      createRightHeaderActionComponent: (group) => new FullScreenActions(this, group),
       createWatermarkComponent: () => new NoWatermark(),
       // No menu of dockview's: its free items include Pop out and closing without la-gram (WB-DD-11). A tab's menu is
       // la-gram's own (`openTabMenu`, VT-DD-20).
@@ -331,7 +388,13 @@ export class LaViews extends LitElement {
     const panel = this.api.getPanel(id);
     // Dockview passes `skipSetActiveGroup` on to the group at run time, though its API does not declare it.
     const remove = this.api.removePanel.bind(this.api) as (panel: IDockviewPanel, options: { skipSetActiveGroup: boolean }) => void;
+    const alone = this.alone;
+    // Its place going with it, dockview shows every place as it takes the place out (its grid's `removeView`): they are
+    // shown first, each at its size (`endAlone`), and the one shown alone, still there, is shown alone again (Req 24.16).
+    if (alone !== undefined && panel?.group.panels.length === 1) this.endAlone();
     if (panel) this.quietly(() => remove(panel, { skipSetActiveGroup: true }));
+    const still = alone === undefined ? undefined : this.api.getGroup(alone)?.activePanel;
+    if (still && this.alone === undefined && this.api.groups.length > 1) this.makeAlone(still);
     this.refresh();
     this.scheduleSave();
   }
@@ -348,10 +411,22 @@ export class LaViews extends LitElement {
     }
   }
 
-  /** The pane in use (WB-22): the dock's active pane, its tab in the accent colour, its tab open. */
+  /**
+   * The pane in use (WB-22): the dock's active pane, its tab in the accent colour, its tab open. A place shown alone,
+   * full screen, is the pane in use's: a pane of another place put in use — a view named, open there — shows its place
+   * alone instead (Req 24.16).
+   */
   usePane(id: string): void {
     const panel = this.api.getPanel(id);
-    if (panel && this.api.activePanel !== panel) this.quietly(() => panel.api.setActive());
+    if (!panel) return;
+    // A pane of another place put in use, its place is shown alone instead: every place shown first, each at its size
+    // (`endAlone`), as dockview would show them putting it in use; its place alone once it is in use, as dockview,
+    // putting another place in use, says the open tab of the place it leaves is shown, hidden or not.
+    const alone = this.alone;
+    const elsewhere = alone !== undefined && alone !== panel.group.id;
+    if (elsewhere) this.endAlone();
+    if (this.api.activePanel !== panel) this.quietly(() => panel.api.setActive());
+    if (elsewhere) this.makeAlone(panel);
   }
 
   /** Whether a pane's tab is the open one in its group. */
@@ -443,6 +518,115 @@ export class LaViews extends LitElement {
     this.scheduleSave();
   }
 
+  // ── Full screen (Req 24.16, VT-DD-23) ──────────────────────────────────
+
+  /**
+   * Whether the views are full screen, over the whole workspace, the panels hidden: `mount-ui` says so as the workbench
+   * has the views maximized. Ended, a place shown alone is shown with the others again.
+   */
+  get fullScreen(): boolean {
+    return this.full;
+  }
+
+  set fullScreen(on: boolean) {
+    if (on === this.full) return;
+    this.full = on;
+    if (!on) {
+      this.endAlone();
+      this.keepWhatChanged();
+    }
+    this.refreshFullScreen();
+  }
+
+  /** The place shown alone, full screen, by its id; none while every place is shown. */
+  get alone(): string | undefined {
+    return this.api.hasMaximizedGroup() ? this.api.groups.find((g) => g.api.isMaximized())?.id : undefined;
+  }
+
+  /**
+   * Full screen, a place shown alone — its open tab put in use, as a press on it does, so that what acts on the view in
+   * use acts on the one in sight — or, with none given, every place shown again. Nothing while not full screen, and no
+   * place alone where there is one place: nothing else would be hidden.
+   */
+  showAlone(place?: string): void {
+    if (!this.full) return;
+    const open = place === undefined ? undefined : this.api.getGroup(place)?.activePanel;
+    const target = open && this.api.groups.length > 1 ? open : undefined;
+    // Another place alone is shown with the others first, each at its size: dockview, putting the open tab in use,
+    // would show them as they are now.
+    if (this.alone !== target?.group.id) this.endAlone();
+    if (target) {
+      this.choose(target.id);
+      if (!target.group.api.isMaximized()) this.makeAlone(target);
+    } else {
+      this.keepWhatChanged();
+    }
+    this.refreshFullScreen();
+  }
+
+  /**
+   * A place's tabs double-clicked: not full screen, full screen asked for on that place; full screen with every place
+   * shown, that place alone; that place alone, or the only one, full screen ended.
+   */
+  toggleFullScreen(place: string): void {
+    if (!this.full) this.askFullScreen(place);
+    else if (this.api.groups.length > 1 && this.alone !== place) this.showAlone(place);
+    else this.askFullScreen(undefined);
+  }
+
+  /** Full screen asked of `mount-ui`, on a place, or ended: the workbench maximizes and restores the views (WB-DD-3). */
+  askFullScreen(place: string | undefined): void {
+    this.dispatchEvent(new CustomEvent('full-screen', { detail: (place === undefined ? {} : { place }) satisfies FullScreenRequest }));
+  }
+
+  /** Each place's ⤢ ⤡ and *⊞ All places* drawn again. */
+  private refreshFullScreen(): void {
+    for (const part of this.fullScreenParts) part.refresh();
+  }
+
+  /**
+   * A pane's place shown alone (dockview's maximized group), the dock laid out at its size now first: the views have
+   * just been laid over the workspace, of which dockview hears in the next frame. What changed is kept first, every
+   * place in sight: nothing is while one is alone (`scheduleSave`).
+   */
+  private makeAlone(panel: IDockviewPanel): void {
+    this.keepWhatChanged();
+    this.flush();
+    const size = this.sizeNow();
+    this.quietly(() => {
+      this.api.layout(size.width, size.height);
+      this.api.maximizeGroup(panel);
+    });
+    this.aloneAt = size;
+  }
+
+  /**
+   * Every place shown again, as each was before one was shown alone. Dockview keeps the places it hides at their sizes
+   * while the one alone takes all the dock gains or loses — the views laid over the workspace, the window resized — and
+   * shows them at those sizes: the dock is laid out at its size then, every place shown, then at its size now, the
+   * places sharing it as they shared it then (VT-DD-23).
+   */
+  private endAlone(): void {
+    if (!this.api.hasMaximizedGroup()) return;
+    const now = this.sizeNow();
+    const then = this.aloneAt ?? now;
+    this.aloneAt = undefined;
+    this.quietly(() => {
+      this.api.layout(then.width, then.height);
+      this.api.exitMaximizedGroup();
+      this.api.layout(now.width, now.height);
+    });
+  }
+
+  /**
+   * The dock's size now, as its element has it: dockview hears of a change from its `ResizeObserver`, in the next
+   * frame. As last laid out, while the element has none: hidden, or not laid out (jsdom).
+   */
+  private sizeNow(): { width: number; height: number } {
+    const [width, height] = [Math.round(this.dockElement.clientWidth), Math.round(this.dockElement.clientHeight)];
+    return width > 0 && height > 0 ? { width, height } : { width: this.api.width, height: this.api.height };
+  }
+
   // ── Kept per model (WB-23) ─────────────────────────────────────────────
 
   /**
@@ -515,8 +699,22 @@ export class LaViews extends LitElement {
 
   private scheduleSave(): void {
     if (this.quiet > 0 || !this.modelIri) return;
+    // A place shown alone, full screen, nothing is kept (VT-DD-23): dockview's record would keep it alone, where a
+    // reload starts with every place shown, as it starts with no panel maximized (WB-5); and to read the grid, dockview
+    // shows every place for a moment, the panes hidden there brought up to date for nothing (VT-DD-12). What changed
+    // meanwhile is kept once every place is shown again.
+    if (this.alone !== undefined) {
+      this.keptLater = true;
+      return;
+    }
+    this.keptLater = false;
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), SAVE_DELAY);
+  }
+
+  /** What changed while a place was shown alone, kept now that every place is shown. */
+  private keepWhatChanged(): void {
+    if (this.keptLater) this.scheduleSave();
   }
 
   private save(): void {
@@ -524,6 +722,12 @@ export class LaViews extends LitElement {
     this.saveTimer = undefined;
     const model = this.modelIri;
     if (!model) return;
+    // Never a place alone in the record: what is due then — none should be, `makeAlone` writing it first — is kept with
+    // the rest, later.
+    if (this.alone !== undefined) {
+      this.keptLater = true;
+      return;
+    }
     const record = this.readRecord();
     const others = record.models.filter((m) => m.model !== model);
     // One pane is no split to come back: the model opens on its view as any does, and its place goes to another's.
@@ -572,11 +776,15 @@ export class LaViews extends LitElement {
           const places = api.groups.length;
           if (places === this.places) return;
           this.places = places;
+          // *⊞ All places* is there while there is more than one.
+          this.refreshFullScreen();
           this.dispatchEvent(new CustomEvent('places-change', { detail: { count: places } }));
         }),
       ),
       disposable(api.onDidAddPanel(() => this.refresh())),
       disposable(api.onDidRemovePanel(() => this.refresh())),
+      // A place shown alone, or every place again: by la-gram, or by dockview as a place comes or goes (VT-DD-23).
+      disposable(api.onDidMaximizedGroupChange(() => this.refreshFullScreen())),
     );
     // Delete and Backspace on a tab would close its pane, with no word to `mount-ui` (dockview's `_closeTab`): stopped.
     // A pane closes by its ×.
@@ -589,10 +797,20 @@ export class LaViews extends LitElement {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.composedPath().some((t) => t instanceof HTMLElement && t.classList.contains('dv-tab'))) e.stopPropagation();
     };
-    // A double-click on a divider shares its row's room equally (Req 24.2, WB-24).
+    // A double-click on a divider shares its row's room equally (Req 24.2, WB-24). On a view's tab, or on the empty part
+    // of a place's tab row, it is full screen's (Req 24.16, VT-DD-23) — not on ×, ＋ or the row's buttons, whose two
+    // clicks did their own.
     const onDblClick = (e: MouseEvent): void => {
       const sash = sashOf(e);
-      if (sash) shareEqually(sash);
+      if (sash) {
+        shareEqually(sash);
+        return;
+      }
+      const path = e.composedPath().filter((t): t is HTMLElement => t instanceof HTMLElement);
+      if (path.some((t) => t instanceof HTMLButtonElement && !t.classList.contains('pane-tab'))) return;
+      const on = path.find((t) => t.classList.contains('dv-void-container') || (t.classList.contains('dv-tab') && t.querySelector('.pane-tab[data-pane]')));
+      const place = on && this.api.groups.find((g) => g.element.contains(on));
+      if (place) this.toggleFullScreen(place.id);
     };
     // A right-click on a tab, or the menu key on it, opens its menu (Req 24.15, VT-DD-20): anywhere on dockview's tab,
     // its edges too. Not on a tab's copy in ∨'s list, which has no id.
@@ -947,6 +1165,69 @@ class OpenViewButton implements IHeaderActionsRenderer {
   }
 
   dispose(): void {
+    render(nothing, this.element);
+  }
+}
+
+/**
+ * A place's buttons at the right end of its tab row (Req 24.16, VT-DD-23): ⤢ (*Full screen*), which asks for the views
+ * over the workspace with this place alone; full screen, ⤡ (*Leave full screen*), and, on the place shown alone while
+ * there are others, *⊞ All places*, which shows them all, still full screen. Its press is its own, as ＋'s is.
+ */
+class FullScreenActions implements IHeaderActionsRenderer {
+  readonly element = document.createElement('div');
+
+  constructor(
+    private readonly views: LaViews,
+    private readonly group: DockviewGroupPanel,
+  ) {
+    this.element.className = 'pane-full-part';
+  }
+
+  init(): void {
+    this.views.fullScreenParts.add(this);
+    this.refresh();
+  }
+
+  refresh(): void {
+    const full = this.views.fullScreen;
+    const alone = full && this.views.alone === this.group.id && this.views.placeCount > 1;
+    const stop = (e: Event): void => e.stopPropagation();
+    render(
+      html`${alone
+          ? html`<button
+              class="pane-full"
+              data-action="all"
+              title="Show every place, still full screen"
+              aria-label="All places"
+              @pointerdown=${stop}
+              @click=${(e: Event) => {
+                e.stopPropagation();
+                this.views.showAlone();
+              }}
+            >
+              ⊞ All places
+            </button>`
+          : nothing}<button
+          class="pane-full"
+          data-action="full-screen"
+          title=${full ? 'Leave full screen (Esc)' : 'Full screen: this place over the workspace'}
+          aria-label=${full ? 'Leave full screen' : 'Full screen'}
+          aria-pressed=${full ? 'true' : 'false'}
+          @pointerdown=${stop}
+          @click=${(e: Event) => {
+            e.stopPropagation();
+            this.views.askFullScreen(full ? undefined : this.group.id);
+          }}
+        >
+          ${full ? '⤡' : '⤢'}
+        </button>`,
+      this.element,
+    );
+  }
+
+  dispose(): void {
+    this.views.fullScreenParts.delete(this);
     render(nothing, this.element);
   }
 }

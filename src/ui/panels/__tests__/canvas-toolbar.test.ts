@@ -264,12 +264,17 @@ describe('CanvasToolbar', () => {
     // Picking closes the menu.
     expect(root().querySelector('.menu')).toBeNull();
 
-    // Esc closes it, too.
+    // Esc closes it, too — and only it: not the page's Esc, which would put back the views full screen (Req 24.16).
     toggle.click();
     await toolbar.updateComplete;
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    document.dispatchEvent(esc);
     await toolbar.updateComplete;
-    expect(toolbar.fitMenuOpen).toBe(false);
+    expect([toolbar.fitMenuOpen, esc.defaultPrevented]).toEqual([false, true]);
+    // No menu open: Esc is the page's.
+    const free = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    document.dispatchEvent(free);
+    expect(free.defaultPrevented).toBe(false);
   });
 
   it('Match size’s ▾: what the match buttons match to, the one they use marked; picked, it resizes nothing (Req 22.15)', async () => {

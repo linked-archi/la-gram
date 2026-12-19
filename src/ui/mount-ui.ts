@@ -145,7 +145,7 @@ import { isElectronEnvironment } from '../platform/platform-factory.js';
 import { desktopBridge, isDesktopMenuCommand } from '../platform/desktop-bridge.js';
 import type { ModelEventHandler } from './event-bus.js';
 import { BusyIndicator } from './busy.js';
-import { LaViews, SESSION_VIEWS_KEY, type PaneSide, type ViewListRequest } from './dock/views.js';
+import { LaViews, SESSION_VIEWS_KEY, type FullScreenRequest, type PaneSide, type ViewListRequest } from './dock/views.js';
 import type { LaViewList, ViewListChoice } from './panels/view-list.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
 import { PersonalSettings } from '../settings.js';
@@ -1002,6 +1002,30 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     syncSelectionMarks();
   };
   views.addEventListener('places-change', onPlacesChange);
+
+  // ── The views full screen (Req 24.16, VT-DD-23) ──────────────────────
+  /**
+   * Full screen asked for from a place's tabs — double-clicked, or its ⤢ — or ended by its ⤡: the views maximized over
+   * the workspace, as the workbench maximizes a panel, then that place shown alone among them; or put back. Esc, a side
+   * panel shown or hidden, or a panel maximized put them back as they put back a maximized panel (Req 11.6).
+   */
+  const onFullScreen = (e: Event): void => {
+    const { place } = (e as CustomEvent<FullScreenRequest>).detail;
+    if (place === undefined) {
+      workbench.restore();
+      return;
+    }
+    workbench.maximize('views');
+    views.showAlone(place);
+  };
+  views.addEventListener('full-screen', onFullScreen);
+  // The views' dock follows the workbench, whatever put the views back: full screen while they are maximized.
+  views.fullScreen = workbench.isMaximized('views');
+  workbenchListeners.push(
+    workbench.onDidChange((change) => {
+      if (change.type === 'maximized') views.fullScreen = workbench.isMaximized('views');
+    }),
+  );
   /** Each pane's canvas: what is said to every canvas — the palette, the switches, markers — is said to each. */
   const eachCanvas = (act: (canvas: DiagramCanvas) => void): void => {
     for (const p of panes) act(p.canvas);
@@ -5908,7 +5932,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // the RDF panel: a concept picked in it opens its view behind it, and the
     // reading goes on. Nor a view a hand-over opened: the History or Conflicts
     // tab the change was made in stays as it was, as when a tab is put in use.
-    if (!handingOver && !workbench.isMaximized('rdf')) workbench.restore();
+    // Nor the views full screen, where the view opens in sight (Req 24.16).
+    if (!handingOver && !workbench.isMaximized('rdf') && !workbench.isMaximized('views')) workbench.restore();
     syncSelectionMarks();
   };
 
@@ -6161,6 +6186,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     views.removeEventListener('pane-close', onPaneClose);
     views.removeEventListener('view-list', onViewList);
     views.removeEventListener('places-change', onPlacesChange);
+    views.removeEventListener('full-screen', onFullScreen);
     views.removeEventListener('pane-shown', onPaneShown);
     viewList?.close(false);
     views.removeEventListener('mousemove', onPanesMouseMove);

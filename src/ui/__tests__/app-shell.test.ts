@@ -582,6 +582,54 @@ describe('AppShell', () => {
       expect([shell.isMaximized('rdf'), dock.element.inert]).toEqual([false, false]);
     });
 
+    it('lays the views over the workspace, full screen, every panel off screen: Esc puts them back at their sizes (Req 24.16)', async () => {
+      const { shell, width, height, changes } = await mount();
+      shell.maximize('views');
+      expect(changes).toEqual([{ type: 'maximized', id: 'views' }]);
+      expect(['views', 'model', 'palette', 'properties', 'guide'].map((id) => shell.isVisible(id))).toEqual([true, false, false, false, false]);
+      expect([width('views'), height('views')]).toEqual([1400, 860]);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(changes.at(-1)).toEqual({ type: 'maximized', id: undefined });
+      expect([width('model'), width('palette'), height('properties'), width('views')]).toEqual([260, 250, 280, 1400 - 260 - 250]);
+    });
+
+    it('narrow, lays the views full screen over the side panels too; showing or hiding one, or the RDF panel over the workspace, puts them back (Req 11.6, 24.16)', async () => {
+      const { shell, root, dock } = await mount();
+      shell.hide('palette');
+      (shell as unknown as { _measure(width: number): void })._measure(900);
+      shell.show('model');
+      shell.show('rdf');
+      await shell.updateComplete;
+      const overlays = () => [...root.querySelectorAll('.side.overlay')].map((e) => e.classList[0]);
+      expect(overlays()).toEqual(['panel-explorer', 'panel-rdf']);
+
+      // Over the side panels lying over the views, as wide: they are off screen, and stay shown.
+      shell.maximize('views');
+      await shell.updateComplete;
+      expect(overlays()).toEqual([]);
+      expect(['views', 'model', 'rdf', 'properties'].map((id) => shell.isVisible(id))).toEqual([true, false, false, false]);
+      expect([shell.isShown('model'), shell.isShown('rdf')]).toEqual([true, true]);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await shell.updateComplete;
+      expect([shell.isMaximized('views'), overlays()]).toEqual([false, ['panel-explorer', 'panel-rdf']]);
+
+      // A side panel shown or hidden puts the views back, as wide.
+      shell.maximize('views');
+      shell.show('palette');
+      expect([shell.isMaximized('views'), shell.isVisible('palette')]).toEqual([false, true]);
+      shell.maximize('views');
+      shell.hide('model');
+      expect([shell.isMaximized('views'), shell.isShown('model')]).toEqual([false, false]);
+
+      // One over the workspace at a time: the RDF panel's ⤢ puts the views back, and the views the RDF panel.
+      shell.maximize('views');
+      shell.maximize('rdf');
+      expect([shell.isMaximized('views'), shell.isMaximized('rdf')]).toEqual([false, true]);
+      shell.maximize('views');
+      await shell.updateComplete;
+      expect([shell.isMaximized('views'), shell.isMaximized('rdf'), dock.element.inert, overlays()]).toEqual([true, false, false, []]);
+    });
+
     it('keeps the arrangement as one record, and puts it back in the next page (WB-DD-7)', async () => {
       const first = await mount();
       first.shell.hide('palette');

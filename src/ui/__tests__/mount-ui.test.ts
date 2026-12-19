@@ -1044,6 +1044,35 @@ describe('mountUi', () => {
     });
   });
 
+  describe('the views full screen (Req 24.16, VT-DD-23)', () => {
+    it('lays the views over the workspace as a place asks, and the views’ dock follows the workbench as it puts them back', () => {
+      const place = ui.views.placeOf(ui.panes()[0]!.id)!;
+      ui.views.dispatchEvent(new CustomEvent('full-screen', { detail: { place } }));
+      expect([ui.workbench.isMaximized('views'), ui.views.fullScreen]).toEqual([true, true]);
+      // Esc: the workbench puts them back, as it puts back a panel, and the dock hears it.
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect([ui.workbench.isMaximized('views'), ui.views.fullScreen]).toEqual([false, false]);
+      // ⤡ ends it.
+      ui.views.dispatchEvent(new CustomEvent('full-screen', { detail: { place } }));
+      ui.views.dispatchEvent(new CustomEvent('full-screen', { detail: {} }));
+      expect([ui.workbench.isMaximized('views'), ui.views.fullScreen]).toEqual([false, false]);
+      // A panel maximized puts them back: one over the workspace at a time.
+      ui.workbench.maximize('views');
+      expect(ui.views.fullScreen).toBe(true);
+      ui.workbench.maximize('properties');
+      expect(ui.views.fullScreen).toBe(false);
+    });
+
+    it('stays as a view opens, which opens in sight; a panel maximized is put back (Req 11.6)', () => {
+      ui.workbench.maximize('properties');
+      app.components.eventBus.emit('view-opened');
+      expect(ui.workbench.isMaximized('properties')).toBe(false);
+      ui.workbench.maximize('views');
+      app.components.eventBus.emit('view-opened');
+      expect([ui.workbench.isMaximized('views'), ui.views.fullScreen]).toEqual([true, true]);
+    });
+  });
+
   describe('dispose', () => {
     it('removes the shell and stops listening to the bus', () => {
       const { eventBus } = app.components;
