@@ -26,6 +26,7 @@ import type { ContextMenuAction } from '../rdf-context-menu-provider.js';
 import { buildClassClosure } from '../relationship-resolution.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import type { AppearanceChanges } from '@linked.archi/kernel/model-manager/appearance.js';
 
 installJsdomSvgSupport();
 
@@ -116,7 +117,16 @@ function mount(
     fitsAt: (iri: string, width: number, height: number) => canvas.renderer!.textFitsAt(registry.get(iri) as never, width, height),
     /** The right-click menu on a line. */
     menuOn: (iri: string) => (canvas as unknown as { contextMenuActions(target: unknown): ContextMenuAction[] }).contextMenuActions(connection(iri)),
-    commandStack: service<{ undo(): void; canUndo(): boolean }>('commandStack'),
+    /** A look given an element's placement, as the Appearance tab gives it. */
+    look: (iri: string, changes: AppearanceChanges) => {
+      const node = views.getNode(viewIri, iri)!.nodeIri;
+      return canvas.recordLookChange(() => views.setAppearance(viewIri, node, changes), [node]);
+    },
+    /** Its own look, as the view holds it. */
+    ownLook: (iri: string) => views.getNode(viewIri, iri)!.appearance ?? {},
+    /** A line as drawn: where it starts and ends. */
+    drawnRoute: (iri: string) => (connection(iri) as { waypoints: Array<{ x: number; y: number }> }).waypoints,
+    commandStack: service<{ undo(): void; redo(): void; canUndo(): boolean }>('commandStack'),
   };
 }
 
@@ -190,6 +200,62 @@ describe('the grid and sizes', () => {
       [120, 55],
       [120, 55],
     ]);
+  });
+});
+
+describe('an element drawn as its icon, its size (Req 2.14)', () => {
+  it('as its icon, the square that fits in its box, in the look’s step — its line docked again; a box again, its default size', () => {
+    const f = mount(
+      [
+        { label: 'A', x: 0, y: 0 },
+        { label: 'B', x: 300, y: 0 },
+      ],
+      [[0, 1]],
+    );
+    const [a] = f.iris;
+    f.look(a!, { renderingMode: 'IconCentric' });
+    expect(f.ownLook(a!).renderingMode).toBe('IconCentric');
+    // As tall as it was, about its centre: the icon fills it.
+    expect(f.bounds()[0]).toEqual({ x: 33, y: 0, width: 55, height: 55 });
+    // Its line from the square's edge, not from where the box's was.
+    expect(f.drawnRoute(f.lines[0]!)[0]).toMatchObject({ x: 88, y: 28 });
+
+    // The figure and the size: one step.
+    f.commandStack.undo();
+    expect(f.ownLook(a!).renderingMode).toBeUndefined();
+    expect(f.bounds()[0]).toEqual({ x: 0, y: 0, width: 120, height: 55 });
+    expect(f.drawnRoute(f.lines[0]!)[0]).toMatchObject({ x: 120, y: 28 });
+    expect(f.commandStack.canUndo()).toBe(false);
+    f.commandStack.redo();
+    expect(f.ownLook(a!).renderingMode).toBe('IconCentric');
+    expect(f.bounds()[0]).toEqual({ x: 33, y: 0, width: 55, height: 55 });
+
+    // Its notation's figure again, a box: its default size, about its centre.
+    f.look(a!, { renderingMode: null });
+    expect(f.ownLook(a!).renderingMode).toBeUndefined();
+    expect(f.bounds()[0]).toEqual({ x: 1, y: 0, width: 120, height: 55 });
+  });
+
+  it('a box taller than it is wide: the square as wide as it; a look that keeps its figure keeps its size', () => {
+    const f = mount([{ label: 'A', x: 0, y: 0, width: 60, height: 200 }]);
+    const [a] = f.iris;
+    f.look(a!, { renderingMode: 'IconCentric' });
+    expect(f.bounds()[0]).toEqual({ x: 0, y: 70, width: 60, height: 60 });
+    f.look(a!, { fillColor: '#ff0000' });
+    expect(f.bounds()[0]).toEqual({ x: 0, y: 70, width: 60, height: 60 });
+    // Its colour alone taken back.
+    f.commandStack.undo();
+    expect(f.ownLook(a!)).toEqual({ renderingMode: 'IconCentric' });
+    expect(f.bounds()[0]).toEqual({ x: 0, y: 70, width: 60, height: 60 });
+  });
+
+  it('its default size, drawn as its icon: the square as tall as its notation’s box', () => {
+    const f = mount([{ label: 'A', x: 0, y: 0, width: 200, height: 100 }]);
+    f.look(f.iris[0]!, { renderingMode: 'IconCentric' });
+    expect(f.bounds()[0]).toEqual({ x: 50, y: 0, width: 100, height: 100 });
+    f.canvas.selectIris(f.iris);
+    expect(f.canvas.defaultSizes()).toBe(1);
+    expect(f.bounds()[0]).toEqual({ x: 73, y: 23, width: 55, height: 55 });
   });
 });
 

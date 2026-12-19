@@ -2772,12 +2772,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const cleared = detail.clearContext
       ? (Object.fromEntries(detail.clearContext.keys.map((key) => [key, null])) as AppearanceChanges)
       : undefined;
-    diagramCanvas.recordChange(() => {
+    // An element it draws as its icon now, or as a box again, takes that figure's size in the same step (Req 2.14).
+    const elements = targets.filter((target) => target.kind === 'element').map((target) => target.iri);
+    diagramCanvas.recordLookChange(() => {
       for (const target of targets) {
         viewManager.setAppearance!(viewIri, target.iri, changes, detail.context);
         if (cleared && detail.clearContext && target.kind === 'element') viewManager.setAppearance!(viewIri, target.iri, cleared, detail.clearContext.context);
       }
-    });
+    }, elements);
     // The scope a change is made in stays the tabs' until the selection or the presentation changes: a change that
     // empties the presentation's own look (Remove image, a picture given up for its element's) does not switch them
     // to every presentation.

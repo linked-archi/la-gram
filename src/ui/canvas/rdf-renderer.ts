@@ -24,10 +24,12 @@
  * The label takes `arch-vis:fontColor`, else the line colour (on an
  * IconCentric icon, else black).
  *
- * Drawn as its icon, an element is its icon over its whole box, fitted and
- * centred, as core-vis's `IconCentric` draws the icon at full size (Req 2.14):
- * its name under the box, unless a text position is said for the icon
- * ({@link iconTextOf}), which puts it over the icon, inside the box.
+ * Drawn as its icon, an element is its icon stretched over its whole box, as
+ * core-vis's `IconCentric` draws the icon at full size (Req 2.14): the box is
+ * made square when the figure is chosen (`DiagramCanvas.recordLookChange`),
+ * and the icon takes the shape the box is given after. Its name is under the
+ * box, unless a text position is said for the icon ({@link iconTextOf}), which
+ * puts it over the icon, inside the box.
  *
  * "Inside" is the shape's {@link shapeLayout}: below a band, on a 3D box's front
  * face, above a wave; a `Folder`'s label sits in its tab. A shape's inner lines
@@ -1346,8 +1348,9 @@ export class RdfRenderer extends BaseRenderer {
 
   /**
    * IconCentric: the glyph is the element, over its insides (`insides`, an
-   * image's address) where it is filled in — both over the whole box, fitted
-   * and centred (Req 2.14) — and its name where {@link iconLabel} puts it.
+   * image's address) where it is filled in — both stretched over the whole box,
+   * which they fill whatever its shape (Req 2.14) — and its name where
+   * {@link iconLabel} puts it.
    *
    * A transparent rectangle over the full bounds gives diagram-js's hover and
    * selection something to sit on — without it only the icon's own painted
@@ -1372,8 +1375,8 @@ export class RdfRenderer extends BaseRenderer {
     group.appendChild(container);
 
     if (insides) {
-      // Where the glyph is, fitted as it is, so that each inside lies under its outline.
-      const under = svgEl('image', { x: 0, y: 0, width, height, href: insides, preserveAspectRatio: 'xMidYMid meet' });
+      // Where the glyph is, stretched as it is, so that each inside lies under its outline.
+      const under = svgEl('image', { x: 0, y: 0, width, height, href: insides, preserveAspectRatio: 'none' });
       under.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', insides);
       under.setAttribute('class', RENDER_CLASSES.iconInsides);
       group.appendChild(under);
@@ -1384,7 +1387,7 @@ export class RdfRenderer extends BaseRenderer {
       width,
       height,
       href,
-      preserveAspectRatio: 'xMidYMid meet',
+      preserveAspectRatio: 'none',
     });
     icon.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', href);
     icon.setAttribute('class', RENDER_CLASSES.icon);

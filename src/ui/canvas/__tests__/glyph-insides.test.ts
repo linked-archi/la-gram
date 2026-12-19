@@ -206,7 +206,7 @@ describe('an element drawn as its icon', () => {
 
     await vi.waitFor(() => expect(insidesOf(shape())).not.toBeNull());
     const drawn = [...shape().children].map((part) => part.getAttribute('class'));
-    // Under the glyph, where the glyph is and fitted as it is.
+    // Under the glyph, where the glyph is and stretched as it is.
     expect(drawn.indexOf(RENDER_CLASSES.iconInsides)).toBe(drawn.indexOf(RENDER_CLASSES.icon) - 1);
     const insides = insidesOf(shape())!;
     const icon = shape().querySelector(`.${RENDER_CLASSES.icon}`)!;

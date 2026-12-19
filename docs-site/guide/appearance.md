@@ -253,9 +253,15 @@ encloses — an actor's head, an application component's body — takes its [fil
 its own *Fill colour*, *Gradient* and *Fill opacity*. The glyph's lines take its
 [*Icon colour*](#icon-colour). A picture in place of the glyph is drawn as it is.
 
-The icon takes the element's whole box: as large as the box allows without being stretched, and centred
-in it, so resizing the element resizes the icon. Under the figures, *Text alignment* and *Text position*,
-the Appearance tab's own, say where its name goes:
+The icon fills the element's whole box. Picking *Icon* — or drawing a picture as the figure from the
+Image tab — makes the box the square that fits in it, about its centre: as tall as it was, for a box wider
+than it is tall. The icon is stretched to whatever shape the box is given after, so resizing the element
+resizes the icon with it; a picture drawn as the figure is stretched so too, and keeps its proportions
+where the box has them. Picking one of the other figures gives the element its default size again, and
+[*Default size*](canvas.md#sizes) makes an element drawn as its icon the square as tall as its type's
+default box. The figure and the size are one step to undo.
+
+Under the figures, *Text alignment* and *Text position*, the Appearance tab's own, say where its name goes:
 
 | *Text position* | The name |
 |---|---|
@@ -266,11 +272,12 @@ A name under the icon is not part of the element's box: a click on the name does
 and a view saved as a picture takes it in.
 
 1. Select "Customer", and open *Properties › Figure*.
-2. Pick *Icon*: "Customer" is drawn as the actor figure over its whole box, its head in the actor's
-   yellow, its name under it.
+2. Pick *Icon*: "Customer" is made a square as tall as it was, drawn as the actor figure over all of it,
+   its head in the actor's yellow, its name under it.
 3. Under the figures, in *Text position*, choose *Top*: the name is over the actor, at its top. Choose
    *Under the icon*: it is under it again.
 4. In *Appearance*, set *Fill colour* to a light green: the head is green.
+5. In *Figure*, pick *Shape with icon*: "Customer" is a box again, at its default size.
 
 ## Label tab {#label-tab}
 
