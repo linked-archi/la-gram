@@ -775,8 +775,8 @@ it.
   smaller than what it holds.
 - An element with no text, and a junction, whose name is drawn under it, stay as they are. So does an
   element whose text does not fit along what is changed: the name of an element holding others is on two
-  lines at its top, and the name of an element drawn as its icon is on three lines under it, so their
-  height alone does not fit them. la-gram says how many it fitted, and which it left as they are and why:
+  lines at its top, and the name of an element drawn as its icon is on three lines under it — unless a
+  text position puts it over the icon — so their height alone does not fit them. la-gram says how many it fitted, and which it left as they are and why:
   *Fitted 2 elements to their text.*, *It fits its text already.*, *1 element left as it is: its height
   alone does not show all of its text — fit its width, or both.*
 - It is one step to undo. A box is fitted when you ask: renaming an element keeps its size.

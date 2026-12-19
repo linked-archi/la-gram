@@ -64,8 +64,6 @@ export const NOTATION_DEFAULTS = {
   badgePadding: 4,
   /** Corner radius used for `RoundedRectangle`. */
   cornerRadius: 10,
-  /** Height reserved under an `IconCentric` icon for its label. */
-  iconCentricLabelBand: 16,
   /**
    * The fewest lines a name inside its shape is given before the rest is left out: a taller shape gives it as many
    * as it holds (`labelLayout`). Where the shape's height gives no room — a name under its shape or its icon, a
@@ -879,7 +877,7 @@ export function labelLinesHeld(
  * of it: a `Center` badge pushes the label to the lower half, a `BottomCenter`
  * badge pushes it to the upper half. `ShapeOnly` always centres. Inside the
  * shape, the label has as many lines as the height holds ({@link labelLinesHeld});
- * under it or under its icon, {@link NOTATION_DEFAULTS.maxLabelLines}.
+ * under it — a junction's name, or an icon's (Req 2.14) — {@link NOTATION_DEFAULTS.maxLabelLines}.
  */
 export function labelLayout(
   label: string,
@@ -892,13 +890,14 @@ export function labelLayout(
      */
     badgePlacement?: IconPlacement;
     fontSize?: number;
-    /** Reserve the bottom band and put the label in it (IconCentric). */
-    below?: boolean;
-    /** Under the shape, outside it — for a shape too small to hold its name. */
+    /**
+     * Under the shape, outside it — for a shape too small to hold its name, and for an element drawn as its icon,
+     * which takes the whole shape (Req 2.14) — as wide as the shape, or as a default box where that is narrower.
+     */
     outside?: boolean;
     /** At most this many lines; as many as the height holds when absent ({@link labelLinesHeld}). */
     maxLines?: number;
-    /** Across the shape (`arch-vis:textAlignment`): centred when absent. Inside it only. */
+    /** Across the shape (`arch-vis:textAlignment`): centred when absent. Under it, from its left edge or to its right. */
     align?: 'left' | 'center' | 'right';
     /** Down the shape (`arch-vis:textPosition`): in the middle when absent, unless a badge says otherwise. Inside it only. */
     position?: 'top' | 'middle' | 'bottom';
@@ -913,7 +912,7 @@ export function labelLayout(
   const pad = NOTATION_DEFAULTS.badgePadding;
 
   // Aligned left or right, the lines run from the side clear of the badge's corner to the badge.
-  const aligned = !options.outside && !options.below && (options.align === 'left' || options.align === 'right');
+  const aligned = !options.outside && (options.align === 'left' || options.align === 'right');
   const badgeLeft = options.badgePlacement === 'TopLeft';
   const badgeRight = options.badgePlacement === 'TopRight';
   const band = {
@@ -925,27 +924,23 @@ export function labelLayout(
     ? Math.max(band.right - band.left, w * 0.5)
     : options.outside
     ? Math.max(w, NOTATION_DEFAULTS.width)
-    : options.below
-    ? w
     : options.badgePlacement
       ? Math.max(w - NOTATION_DEFAULTS.badgeSize - 2 * pad, w * 0.5)
       : Math.max(w - 2 * pad, w * 0.5);
-  const maxLines =
-    options.maxLines ??
-    (options.outside || options.below ? NOTATION_DEFAULTS.maxLabelLines : labelLinesHeld(h, fontSize, options.badgePlacement));
+  const maxLines = options.maxLines ?? (options.outside ? NOTATION_DEFAULTS.maxLabelLines : labelLinesHeld(h, fontSize, options.badgePlacement));
   const { lines, truncated } = wrapLines(label, available, fontSize, maxLines, options.font);
   const block = lines.length * lineHeight;
 
   if (options.outside) {
-    // First baseline just under the shape's bottom edge.
-    return { lines, x: round(w / 2), y: round(h + NOTATION_DEFAULTS.badgePadding + fontSize * 0.85), lineHeight, truncated };
+    // First baseline just under the shape's bottom edge; aligned, the lines start at its left edge or end at its right.
+    const y = round(h + NOTATION_DEFAULTS.badgePadding + fontSize * 0.85);
+    if (options.align === 'left') return { lines, x: 0, y, lineHeight, anchor: 'start', truncated };
+    if (options.align === 'right') return { lines, x: round(w), y, lineHeight, anchor: 'end', truncated };
+    return { lines, x: round(w / 2), y, lineHeight, truncated };
   }
 
   let centreY: number;
-  if (options.below) {
-    // Sits in the reserved band under the icon.
-    centreY = h - NOTATION_DEFAULTS.iconCentricLabelBand / 2;
-  } else if (options.badgePlacement === 'Center') {
+  if (options.badgePlacement === 'Center') {
     centreY = h - pad - block / 2;
   } else if (options.badgePlacement === 'BottomCenter') {
     centreY = pad + block / 2;

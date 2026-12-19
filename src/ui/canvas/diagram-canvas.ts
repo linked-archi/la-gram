@@ -451,6 +451,8 @@ interface DrawnLook {
   contextBase?: Appearance;
   /** What it draws: an element, a relationship, a reference's view — none for a figure, or a line from a note. */
   concept?: string;
+  /** An element drawn as its icon (Req 2.14): its name under the icon where nothing says where it goes. */
+  asIcon?: boolean;
 }
 
 export interface ConceptDescription {
@@ -2797,6 +2799,10 @@ export class DiagramCanvas {
       : undefined;
     const label = described.every((d) => d.target.kind === 'element') ? this.labelChoices(viewIri, selected[0]!, first.target.iri) : undefined;
     const fields = fieldsFor(described.map((d) => d.target.kind));
+    // Drawn as their icons (Req 2.14): their names under them where no text position is said — as nothing in scope
+    // says one for any of them, *Under the icon* is one to pick.
+    const icons = described.every((d) => d.asIcon);
+    const underIcon = icons && described.every((d) => defaultsOf(d).textPosition === undefined);
     // What each is drawn with: its own value, else its default — the first one's is not the others'.
     const shown = (d: DrawnLook, key: AppearanceKey) => ownOf(d)[key] ?? defaultsOf(d)[key];
     const mixed = fields.filter((key) => described.some((d) => shown(d, key) !== shown(first, key)));
@@ -2820,6 +2826,8 @@ export class DiagramCanvas {
       style,
       ...(context && this.notationStyles.activePresentationContextLabel ? { contextLabel: this.notationStyles.activePresentationContextLabel } : {}),
       ...(mixed.length > 0 ? { mixed } : {}),
+      ...(icons ? { icons } : {}),
+      ...(underIcon ? { underIcon } : {}),
       ...(figure ? { figure } : {}),
       ...(image ? { image: image satisfies ImageChoices } : {}),
       ...(label ? { label } : {}),
@@ -2958,12 +2966,15 @@ export class DiagramCanvas {
         };
       }
       const own = node.appearance ?? {};
+      // As the canvas draws it now: its own figure, else its notation's, as far as its glyph allows.
+      const asIcon = this.renderer?.drawnMode(element as never) === 'IconCentric';
       return {
         target: { iri: node.nodeIri, kind: 'element' },
         own,
-        defaults: elementDefaults(this.notationStyles.styleFor(businessObject.typeIri)),
+        defaults: elementDefaults(this.notationStyles.styleFor(businessObject.typeIri), asIcon),
         ...(contextOwn ? { contextOwn } : {}),
         ...this.inheritedOf(node, own, contextOwn, node.elementIri),
+        ...(asIcon ? { asIcon } : {}),
       };
     }
     if (businessObject.kind === 'relationship' || businessObject.kind === 'connector') {
@@ -4024,6 +4035,11 @@ export class DiagramCanvas {
       // And so does its multiplicity, by its ends.
       for (const { box } of element.waypoints ? connectionMultiplicityLayouts(element as never, this.multiplicityFontOf(element)) : []) {
         points.push({ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y + box.height });
+      }
+      // A name under its shape — an icon's (Req 2.14), a junction's — is outside the shape's box.
+      const under = element.waypoints ? undefined : this.renderer?.nameBoxUnder(element as never);
+      if (under) {
+        points.push({ x: element.x + under.x, y: element.y + under.y }, { x: element.x + under.x + under.width, y: element.y + under.y + under.height });
       }
       for (const p of points) {
         minX = Math.min(minX, p.x);

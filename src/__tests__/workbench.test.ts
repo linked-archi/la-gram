@@ -733,6 +733,70 @@ describe('the workbench', () => {
     els.deleteElement(actor);
   });
 
+  it('says where the name of an element drawn as its icon goes — under it, or over it at a text position — in the Figure tab and the Appearance tab (Req 2.14)', async () => {
+    const els = app.components.elementManager;
+    const views = app.components.viewManager;
+    const view = app.session.activeViewIri!;
+    const actor = els.createElement(`${AM4}BusinessActor`, app.session.modelIri!, { label: 'Icon named' }).value;
+    const node = views.addElementToView(view, actor, { x: 100, y: 1300, width: 80, height: 80 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const panel = ui.propertyPanel;
+    const root = panel.shadowRoot!;
+    const name = () => document.querySelector(`[data-element-iri="${actor}"] .la-shape-label`)!;
+    const position = (value: string) => root.querySelector<HTMLButtonElement>(`.appearance-field[data-field="textPosition"] button[data-value="${value}"]`)!;
+    const pressed = () => root.querySelector(`.appearance-field[data-field="textPosition"] button[aria-pressed="true"]`)?.getAttribute('data-value');
+
+    ui.diagramCanvas.selectIris([actor]);
+    await panel.updateComplete;
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="figure"]')!.click();
+    await panel.updateComplete;
+    // Drawn as its box: the Figure tab says nothing of where its name goes, and the Appearance tab no *Under the icon*.
+    expect(root.querySelector('.figure-text')).toBeNull();
+    expect([panel.appearance?.icons, panel.appearance?.underIcon]).toEqual([undefined, undefined]);
+
+    // As its icon: its name under it — *Under the icon*, no text position, pressed — beside the positions over it.
+    root.querySelector<HTMLButtonElement>('.figure-choice[data-mode="IconCentric"]')!.click();
+    await panel.updateComplete;
+    expect([panel.appearance?.icons, panel.appearance?.underIcon]).toEqual([true, true]);
+    expect([...root.querySelectorAll('.figure-text .appearance-field')].map((f) => f.getAttribute('data-field'))).toEqual(['textAlignment', 'textPosition']);
+    expect([...root.querySelectorAll('.figure-text [data-field="textPosition"] .segmented button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Under the icon',
+      'Top',
+      'Middle',
+      'Bottom',
+    ]);
+    expect(pressed()).toBe('none');
+    expect(Number(name().getAttribute('y'))).toBeGreaterThan(80);
+
+    // Over it, at its top: its own text position, drawn inside the icon's box.
+    position('top').click();
+    await panel.updateComplete;
+    expect(views.getNode(view, node)?.appearance).toEqual({ renderingMode: 'IconCentric', textPosition: 'top' });
+    expect(Number(name().getAttribute('y'))).toBeLessThan(40);
+    expect(pressed()).toBe('top');
+    // The Appearance tab offers the same, *Under the icon* first.
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+    await panel.updateComplete;
+    expect([...root.querySelectorAll('[data-field="textPosition"] .segmented button')].map((b) => b.getAttribute('data-value'))).toEqual(['none', 'top', 'middle', 'bottom']);
+    expect(pressed()).toBe('top');
+    // Under it again: no text position.
+    position('none').click();
+    await panel.updateComplete;
+    expect(views.getNode(view, node)?.appearance).toEqual({ renderingMode: 'IconCentric' });
+    expect(Number(name().getAttribute('y'))).toBeGreaterThan(80);
+    expect(pressed()).toBe('none');
+
+    // Its box again: a text position is said in it, from the middle by default — no *Under the icon*.
+    views.setAppearance!(view, node, { renderingMode: null });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    await panel.updateComplete;
+    expect([...root.querySelectorAll('[data-field="textPosition"] .segmented button')].map((b) => b.getAttribute('data-value'))).toEqual(['top', 'middle', 'bottom']);
+    expect(pressed()).toBe('middle');
+
+    ui.diagramCanvas.selectIris([]);
+    els.deleteElement(actor);
+  });
+
   it('puts a picture in an element or a figure from the Image tab, and sets where a line’s name sits', async () => {
     const els = app.components.elementManager;
     const views = app.components.viewManager;

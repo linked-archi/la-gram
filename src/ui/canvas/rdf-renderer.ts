@@ -18,11 +18,16 @@
  * | mode | shape | icon | label |
  * | --- | --- | --- | --- |
  * | `ShapeWithBadge` | `shapeType`, filled/stroked from the style | glyph as a 16px badge at `iconPlacement` | centred inside |
- * | `IconCentric` | invisible hit container only | glyph at full size, over its insides in the fill | below the icon |
+ * | `IconCentric` | invisible hit container only | glyph over the whole shape, over its insides in the fill | under the shape, or over the icon at its text position |
  * | `ShapeOnly` | `shapeType`, filled/stroked from the style | none at all | centred inside |
  *
- * The label takes `arch-vis:fontColor`, else the line colour (under an
+ * The label takes `arch-vis:fontColor`, else the line colour (on an
  * IconCentric icon, else black).
+ *
+ * Drawn as its icon, an element is its icon over its whole box, fitted and
+ * centred, as core-vis's `IconCentric` draws the icon at full size (Req 2.14):
+ * its name under the box, unless a text position is said for the icon
+ * ({@link iconTextOf}), which puts it over the icon, inside the box.
  *
  * "Inside" is the shape's {@link shapeLayout}: below a band, on a 3D box's front
  * face, above a wave; a `Folder`'s label sits in its tab. A shape's inner lines
@@ -689,7 +694,6 @@ function noteFold(width: number, height: number): number {
 /** How a name is laid out in its area (`labelLayout`), and the font it is drawn in. */
 interface LabelOptions {
   badgePlacement?: VisualStyle['iconPlacement'];
-  below?: boolean;
   outside?: boolean;
   maxLines?: number;
   font?: TextFont;
@@ -786,7 +790,8 @@ export class RdfRenderer extends BaseRenderer {
         own?.iconSymbol || elementPicture
           ? undefined
           : this.glyphInsides(element, href as string, style?.fillColor ?? NOTATION_DEFAULTS.fillColor, look.gradient);
-      const icon = this.drawIconCentric(group, width, height, label, href as string, look.fontColor, font, insides);
+      const name = this.iconLabel(element, drawn, width, height);
+      const icon = this.drawIconCentric(group, width, height, label, href as string, look.fontColor, name, insides);
       if (own?.iconSymbol) icon.setAttribute('data-own-icon', 'true');
       if (elementPicture) icon.setAttribute('data-element-picture', 'true');
       if (iconColor) colourGlyph(group, icon, iconColor);
@@ -867,16 +872,77 @@ export class RdfRenderer extends BaseRenderer {
     return { layout, badgePlacement, label };
   }
 
-  /** Where a shape's text goes at a size, as it is drawn there; none for a name drawn under its shape. */
+  /**
+   * Where a shape's text goes at a size, as it is drawn there; none for a junction's name, drawn under a shape too
+   * small to hold it. An icon's name under it is wrapped to the icon's width — a default box's, where that is
+   * narrower — so a wider icon holds a longer name: its width decides it.
+   */
   private textPlacement(element: RenderableElement, width: number, height: number): TextPlacement | undefined {
     if (element.businessObject?.kind === 'figure') return this.figureTextPlacement(element, width, height);
     const drawn = this.shapeLook(element);
-    if (drawn.mode === 'IconCentric') {
-      return { kind: 'label', text: drawn.label, area: { x: 0, y: 0, width, height }, options: { below: true, font: drawn.font } };
-    }
+    if (drawn.mode === 'IconCentric') return { kind: 'label', text: drawn.label, ...this.iconLabel(element, drawn, width, height) };
     if (!labelFitsInside(width, height)) return undefined;
     const inside = this.insideLayout(element, drawn, width, height);
     return { kind: 'label', text: drawn.label, area: inside.layout.label, options: inside.label };
+  }
+
+  /**
+   * Where the name of an element drawn as its icon goes, at a size (Req 2.14): under the icon, outside its box — as
+   * core-vis's `IconCentric` has it — and across it as its text alignment says; or, where a text position is said for
+   * the icon ({@link iconTextOf}), over the icon inside its box, from its top, in its middle or at its bottom, on as
+   * many lines as the box holds — at the top of its box, on two, once something is drawn inside it, as a box's name.
+   */
+  private iconLabel(element: RenderableElement, drawn: ShapeLook, width: number, height: number): { area: Box; options: LabelOptions } {
+    const { textPosition, textAlignment } = this.iconTextOf(element.businessObject?.typeIri, drawn.own);
+    const align = textAlignment ? { align: textAlignment } : {};
+    if (!textPosition) return { area: { x: 0, y: 0, width, height }, options: { outside: true, font: drawn.font, ...align } };
+    const layout = containerLayout(shapeLayout('Rectangle', width, height), element);
+    return {
+      area: layout.label,
+      options: { font: drawn.font, position: textPosition, ...align, ...(layout.maxLabelLines ? { maxLines: layout.maxLabelLines } : {}) },
+    };
+  }
+
+  /**
+   * What is said of where the name of an element drawn as its icon goes (Req 2.14): its placement's own text position
+   * and alignment (core-vis's `arch-vis:textPosition`, `arch-vis:textAlignment`), else its notation's where the
+   * notation draws its type as its icon. A notation drawing a box says where the text sits in that box — ArchiMate's
+   * grouping, from its top left — which is not said of an icon: taken for one, the name of a grouping drawn as its icon
+   * could never be under it, core-vis having no position to say so. Neither said, the name is under the icon.
+   */
+  private iconTextOf(typeIri: string | undefined, own: Appearance | undefined): Pick<Appearance, 'textPosition' | 'textAlignment'> {
+    const notation = this.notationStyles.styleFor(typeIri);
+    const said = notation?.renderingMode === 'IconCentric' ? lookOf(notation) : {};
+    const textPosition = own?.textPosition ?? said.textPosition;
+    const textAlignment = own?.textAlignment ?? said.textAlignment;
+    return { ...(textPosition ? { textPosition } : {}), ...(textAlignment ? { textAlignment } : {}) };
+  }
+
+  /**
+   * The box a name drawn under its shape takes, in the shape's coordinates — an element drawn as its icon with its name
+   * under it (Req 2.14), a junction's — as wide as it is wrapped to; none for a name inside its shape, or none at all.
+   * A view saved as a picture takes it in (`DiagramCanvas.toSvgElement`): it is outside the shape's bounds.
+   */
+  nameBoxUnder(element: RenderableElement): Box | undefined {
+    const businessObject = element.businessObject;
+    if (businessObject?.kind !== 'element') return undefined;
+    const drawn = this.shapeLook(element);
+    const width = element.width ?? drawn.style?.defaultWidth ?? NOTATION_DEFAULTS.width;
+    const height = element.height ?? drawn.style?.defaultHeight ?? NOTATION_DEFAULTS.height;
+    const options: LabelOptions | undefined =
+      drawn.mode === 'IconCentric'
+        ? this.iconLabel(element, drawn, width, height).options
+        : !labelFitsInside(width, height) && businessObject.named
+          ? { outside: true, font: drawn.font }
+          : undefined;
+    if (!options?.outside) return undefined;
+    const layout = this.layoutLabel(drawn.label, { x: 0, y: 0, width, height }, options);
+    if (layout.lines.length === 0) return undefined;
+    const wide = Math.max(width, NOTATION_DEFAULTS.width);
+    const size = drawn.font.size;
+    const x = layout.anchor === 'start' ? layout.x : layout.anchor === 'end' ? layout.x - wide : layout.x - wide / 2;
+    // From the first line's top to the last line's descenders.
+    return { x: round2(x), y: round2(layout.y - size), width: wide, height: round2((layout.lines.length - 1) * layout.lineHeight + size * 1.3) };
   }
 
   /**
@@ -1162,7 +1228,11 @@ export class RdfRenderer extends BaseRenderer {
     if (businessObject?.kind === 'relationship') {
       return { ...lookOf(this.notationStyles.relationshipStyleFor(businessObject.typeIri)), ...own };
     }
-    return { ...lookOf(this.notationStyles.styleFor(businessObject?.typeIri)), ...own };
+    const look: Appearance = { ...lookOf(this.notationStyles.styleFor(businessObject?.typeIri)), ...own };
+    if (this.drawnMode(element) !== 'IconCentric') return look;
+    // Drawn as its icon, its name is where it is said for the icon: under it when nothing is (Req 2.14).
+    const { textPosition: _position, textAlignment: _alignment, ...rest } = look;
+    return { ...rest, ...this.iconTextOf(businessObject?.typeIri, own) };
   }
 
   /** The figure an element's shape is drawn as now: its own, else its notation's, as far as its glyph allows. */
@@ -1276,11 +1346,13 @@ export class RdfRenderer extends BaseRenderer {
 
   /**
    * IconCentric: the glyph is the element, over its insides (`insides`, an
-   * image's address) where it is filled in.
+   * image's address) where it is filled in — both over the whole box, fitted
+   * and centred (Req 2.14) — and its name where {@link iconLabel} puts it.
    *
    * A transparent rectangle over the full bounds gives diagram-js's hover and
    * selection something to sit on — without it only the icon's own painted
-   * pixels would be interactive.
+   * pixels would be interactive. A name under the box is outside it, as a
+   * junction's is: the pointer takes the box alone.
    */
   private drawIconCentric(
     group: SVGElement,
@@ -1289,7 +1361,7 @@ export class RdfRenderer extends BaseRenderer {
     label: string,
     href: string,
     fontColor: string | undefined,
-    font: TextFont = fontOf(undefined),
+    name: { area: Box; options: LabelOptions },
     insides?: string,
   ): SVGElement {
     const container = svgEl('rect', { x: 0, y: 0, width, height });
@@ -1299,10 +1371,9 @@ export class RdfRenderer extends BaseRenderer {
     container.setAttribute('pointer-events', 'all');
     group.appendChild(container);
 
-    const iconHeight = Math.max(1, height - NOTATION_DEFAULTS.iconCentricLabelBand);
     if (insides) {
       // Where the glyph is, fitted as it is, so that each inside lies under its outline.
-      const under = svgEl('image', { x: 0, y: 0, width, height: iconHeight, href: insides, preserveAspectRatio: 'xMidYMid meet' });
+      const under = svgEl('image', { x: 0, y: 0, width, height, href: insides, preserveAspectRatio: 'xMidYMid meet' });
       under.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', insides);
       under.setAttribute('class', RENDER_CLASSES.iconInsides);
       group.appendChild(under);
@@ -1311,7 +1382,7 @@ export class RdfRenderer extends BaseRenderer {
       x: 0,
       y: 0,
       width,
-      height: iconHeight,
+      height,
       href,
       preserveAspectRatio: 'xMidYMid meet',
     });
@@ -1320,16 +1391,15 @@ export class RdfRenderer extends BaseRenderer {
     this.removeOnLoadError(icon);
     group.appendChild(icon);
 
-    this.appendLabel(group, label, { x: 0, y: 0, width, height }, {
-      below: true,
-      // Under the icon, on the canvas: the line colour is no guide here.
+    this.appendLabel(group, label, name.area, {
+      ...name.options,
+      // On the canvas or on the icon: the line colour is no guide here.
       color: fontColor ?? NOTATION_DEFAULTS.lineColor,
-      font,
     });
     return icon;
   }
 
-  /** Multi-line label, centred in `area` (or below the icon, or under the shape). */
+  /** Multi-line label, centred in `area` (or where its position says, or under the shape). */
   private appendLabel(group: SVGElement, label: string, area: Box, options: LabelOptions & { color: string }): SVGElement | null {
     const font = options.font ?? fontOf(undefined);
     const local = this.layoutLabel(label, area, options);
@@ -1364,7 +1434,6 @@ export class RdfRenderer extends BaseRenderer {
     const css = cssFontOf(font);
     return labelLayout(label, area.width, area.height, {
       badgePlacement: options.badgePlacement,
-      below: options.below,
       outside: options.outside,
       maxLines: options.maxLines,
       fontSize: font.size,

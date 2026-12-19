@@ -249,13 +249,29 @@ describe('the box a name is typed in, set as the name is drawn', () => {
     expect(context.options?.centerVertically).toBe(true);
   });
 
-  it('from the top, or with its last line at the bottom; under an element drawn as its icon', () => {
+  it('from the top, or with its last line at the bottom', () => {
     expect(providerWith({ look: { textPosition: 'top' } }).provider.activate(shape())!.options?.centerVertically).toBe(false);
     const bottom = providerWith({ look: { textPosition: 'bottom' } }).provider.activate(shape())!;
     expect(parseFloat(bottom.style!.paddingTop!)).toBeGreaterThan(40);
-    const icon = providerWith({ mode: 'IconCentric' }).provider.activate(shape())!;
-    expect(icon.bounds.y).toBeGreaterThan(40);
-    expect(icon.bounds.y + icon.bounds.height).toBe(80);
+  });
+
+  it('drawn as its icon: under the icon, outside its box, as wide as the name is wrapped to — over it where a text position is said (Req 2.14)', () => {
+    // Under it: from just below the box, for the three lines it may take, centred across it.
+    const icon = providerWith({ mode: 'IconCentric' }).provider.activate(shape({}, { width: 80, height: 80 }))!;
+    expect(icon.bounds.y).toBeGreaterThanOrEqual(80);
+    expect(icon.bounds.width).toBe(NOTATION_DEFAULTS.width);
+    expect(icon.bounds.x + icon.bounds.width / 2).toBe(40);
+    expect(icon.bounds.height).toBeGreaterThanOrEqual(3 * NOTATION_DEFAULTS.fontSize);
+    expect([icon.style?.textAlign, icon.options?.centerVertically]).toEqual(['center', false]);
+    // Aligned: from the icon's left edge, or to its right.
+    const left = providerWith({ mode: 'IconCentric', look: { textAlignment: 'left' } }).provider.activate(shape({}, { width: 80, height: 80 }))!;
+    expect([left.bounds.x, left.style?.textAlign]).toEqual([0, 'left']);
+    const right = providerWith({ mode: 'IconCentric', look: { textAlignment: 'right' } }).provider.activate(shape({}, { width: 80, height: 80 }))!;
+    expect([right.bounds.x + right.bounds.width, right.style?.textAlign]).toEqual([80, 'right']);
+    // Over it, where its name is drawn: the icon's box, clear of its edges only — no badge to keep clear of.
+    const over = providerWith({ mode: 'IconCentric', look: { textPosition: 'top', textAlignment: 'left' } }).provider.activate(shape())!;
+    expect([over.bounds.y, over.bounds.height, over.options?.centerVertically]).toEqual([0, 80, false]);
+    expect([over.style?.paddingLeft, over.style?.paddingRight]).toEqual([`${NOTATION_DEFAULTS.badgePadding}px`, `${NOTATION_DEFAULTS.badgePadding}px`]);
   });
 
   it('at the bottom of a tall box, a long name starts as high as its lines reach — more than three (Req 22.14)', () => {
