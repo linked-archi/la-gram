@@ -263,8 +263,9 @@ default size again, and [*Default size*](canvas.md#sizes) makes an element drawn
 its type's default box, in the icon's proportions. The figure and the size are one step to undo.
 
 The glyph's lines keep their width however the icon is stretched or resized: each is as wide as in the
-glyph drawn at its type's default height, and grows with the zoom alone. An outline the glyph draws as a
-filled shape — a service's, an event's, the actor's head — is stretched with the rest.
+glyph drawn at its type's default height, and grows with the zoom alone. ArchiMate's glyphs draw every
+outline as a line. What a glyph fills, such as a goal's centre, or an outline it draws as a filled shape, is
+stretched with the rest.
 
 Under the figures, *Text alignment* and *Text position*, the Appearance tab's own, say where its name goes:
 
