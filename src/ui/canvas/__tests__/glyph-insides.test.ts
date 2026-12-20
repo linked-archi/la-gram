@@ -165,6 +165,23 @@ describe("a glyph's insides", () => {
     expect(insides.filled('#FFFFB5', { x1: 0, y1: 0, x2: 0, y2: 1 })).toBe(uri);
     expect(insides.filled('#FFFFB5')).not.toBe(uri);
   });
+
+  it('say they are as large as the image they are drawn as, where it is given: Safari draws their masks at that size', () => {
+    const insides = parseGlyphInsides(glyph('actor'))!;
+    const crop = { x: 38, y: 0, width: 84, height: 160 };
+    const said = (uri: string) => ['width', 'height'].map((name) => documentOf(uri).documentElement.getAttribute(name));
+    // With none given, as the glyph says: the Figure tab's preview.
+    expect(said(insides.filled('#FFFFB5', undefined, crop))).toEqual(['16', '16']);
+    const uri = insides.filled('#FFFFB5', undefined, crop, { width: 84.36363636363636, height: 160 });
+    expect(said(uri)).toEqual(['84.36363636363636', '160']);
+    // Made once for a fill and a size; another size, another document.
+    expect(insides.filled('#FFFFB5', undefined, crop, { width: 84.36363636363636, height: 160 })).toBe(uri);
+    expect(said(insides.filled('#FFFFB5', undefined, crop, { width: 252, height: 480 }))).toEqual(['252', '480']);
+    // No size where it is none.
+    for (const [width, height] of [[0, 160], [84, Number.NaN], [-1, 1]] as const) {
+      expect(said(insides.filled('#FFFFB5', undefined, crop, { width, height }))).toEqual([null, null]);
+    }
+  });
 });
 
 describe('a glyph drawn as an icon', () => {
@@ -179,7 +196,7 @@ describe('a glyph drawn as an icon', () => {
     expect(figure.viewBox).toEqual({ x: 0, y: 0, width: 160, height: 160 });
     expect(figure.box).toEqual({ x: 38, y: 0, width: 84, height: 160 });
     expect(figure.aspect).toBeCloseTo(84 / 160, 10);
-    const drawn = documentOf(figure.uri);
+    const drawn = documentOf(figure.uriAt(84, 160));
     const root = drawn.documentElement;
     expect([root.getAttribute('viewBox'), root.getAttribute('preserveAspectRatio')]).toEqual(['38 0 84 160', 'none']);
     // Before all it draws, and over what a part says itself.
@@ -189,11 +206,26 @@ describe('a glyph drawn as an icon', () => {
     expect(drawnParts(drawn)).toEqual(drawnParts(new DOMParser().parseFromString(glyph('actor'), 'image/svg+xml')));
   });
 
+  it('says it is as large as the image it is drawn as, not the badge the glyph says it is: Safari keeps a line’s width in that size', () => {
+    const figure = parseGlyphFigure(glyph('actor'), { x: 38, y: 0, width: 84, height: 160 })!;
+    // The glyph says 16 by 16.
+    const said = (uri: string) => ['width', 'height'].map((name) => documentOf(uri).documentElement.getAttribute(name));
+    expect(said(`${DATA_SVG}${Buffer.from(glyph('actor')).toString('base64')}`)).toEqual(['16', '16']);
+    const uri = figure.uriAt(84.36363636363636, 160);
+    expect(said(uri)).toEqual(['84.36363636363636', '160']);
+    // Made once for a size; another size, another document.
+    expect(figure.uriAt(84.36363636363636, 160)).toBe(uri);
+    expect(said(figure.uriAt(252, 480))).toEqual(['252', '480']);
+    expect(figure.uriAt(84.36363636363636, 160)).toBe(uri);
+    // No size where it is none.
+    for (const [width, height] of [[0, 160], [84, Number.NaN], [-1, 1]] as const) expect(said(figure.uriAt(width, height))).toEqual([null, null]);
+  });
+
   it('is drawn from its whole view box where what it paints is not known; from its size where it has no view box', () => {
     const figure = parseGlyphFigure(glyph('role'))!;
     expect(figure.box).toEqual({ x: 0, y: 0, width: 160, height: 160 });
     expect(figure.aspect).toBe(1);
-    expect(documentOf(figure.uri).documentElement.getAttribute('viewBox')).toBe('0 0 160 160');
+    expect(documentOf(figure.uriAt(160, 160)).documentElement.getAttribute('viewBox')).toBe('0 0 160 160');
     const sized = parseGlyphFigure('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16"/></svg>')!;
     expect(sized.box).toEqual({ x: 0, y: 0, width: 32, height: 16 });
     expect(sized.aspect).toBe(2);
@@ -291,6 +323,10 @@ describe('an element drawn as its icon', () => {
     expect(icon.getAttribute('transform')).toBe(`scale(${scale})`);
     expect(Number(icon.getAttribute('width')) * scale).toBeCloseTo(120, 6);
     expect(Number(icon.getAttribute('height')) * scale).toBeCloseTo(80, 6);
+    // Its document as large as that image, so that Safari draws its lines as Chrome does; its insides' too, for their masks.
+    expect([root.getAttribute('width'), root.getAttribute('height')]).toEqual([icon.getAttribute('width'), icon.getAttribute('height')]);
+    const under = documentOf(insidesOf(shape())!.getAttribute('href')!).documentElement;
+    expect([under.getAttribute('width'), under.getAttribute('height')]).toEqual([icon.getAttribute('width'), icon.getAttribute('height')]);
     harness!.destroy();
 
     // The notation's own default height.

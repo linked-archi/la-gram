@@ -795,10 +795,20 @@ export class RdfRenderer extends BaseRenderer {
       // a picture of its own, or its element's, as it is.
       const glyph = own?.iconSymbol || elementPicture ? undefined : this.readGlyph(element, href as string);
       const fill = style?.fillColor ?? NOTATION_DEFAULTS.fillColor;
-      const insides = glyph?.insides?.filled(fill, look.gradient ? GRADIENT_VECTORS[look.gradient] : undefined, glyph.figure.box);
+      const gradient = look.gradient ? GRADIENT_VECTORS[look.gradient] : undefined;
+      const read = glyph?.insides;
+      // From the part its figure is drawn from, saying they are as large as the image they are drawn as.
+      const insides =
+        glyph && read
+          ? (imageWidth: number, imageHeight: number) =>
+              read.filled(fill, gradient, glyph.figure.box, { width: imageWidth, height: imageHeight })
+          : undefined;
       // Each of its lines as wide as in the glyph drawn whole at its type's default height.
       const figure = glyph
-        ? { href: glyph.figure.uri, scale: (notation?.defaultHeight ?? NOTATION_DEFAULTS.height) / glyph.figure.viewBox.height }
+        ? {
+            uriAt: (imageWidth: number, imageHeight: number) => glyph.figure.uriAt(imageWidth, imageHeight),
+            scale: (notation?.defaultHeight ?? NOTATION_DEFAULTS.height) / glyph.figure.viewBox.height,
+          }
         : undefined;
       const name = this.iconLabel(element, drawn, width, height);
       const icon = this.drawIconCentric(group, width, height, label, href as string, look.fontColor, name, insides, figure);
@@ -1371,15 +1381,17 @@ export class RdfRenderer extends BaseRenderer {
   }
 
   /**
-   * IconCentric: the glyph is the element, over its insides (`insides`, an
-   * image's address) where it is filled in — both stretched over the whole box,
-   * which they fill whatever its shape (Req 2.14) — and its name where
-   * {@link iconLabel} puts it. With `figure`, the glyph is drawn from the
-   * notation's glyph read (`GlyphFigure`), whose lines keep their width in the
-   * units of the image it is drawn as: that image, and its insides', are the
+   * IconCentric: the glyph is the element, over its insides (`insides`, the
+   * address of their image at its size) where it is filled in — both stretched
+   * over the whole box, which they fill whatever its shape (Req 2.14) — and its
+   * name where {@link iconLabel} puts it. With `figure`, the glyph is drawn from
+   * the notation's glyph read (`GlyphFigure`), whose lines keep their width in
+   * the units of the image it is drawn as: that image, and its insides', are the
    * box's size over `scale`, and `scale` brings them back to the box, so that
    * each line is as wide as in the glyph drawn whole at its type's default
-   * height, however the box is stretched.
+   * height, however the box is stretched. Both documents say they are that
+   * image's size, for Safari to draw them as Chrome does: the figure's lines
+   * (`GlyphFigure.uriAt`), the insides' masks (`GlyphInsides.filled`).
    *
    * A transparent rectangle over the full bounds gives diagram-js's hover and
    * selection something to sit on — without it only the icon's own painted
@@ -1394,8 +1406,8 @@ export class RdfRenderer extends BaseRenderer {
     href: string,
     fontColor: string | undefined,
     name: { area: Box; options: LabelOptions },
-    insides?: string,
-    figure?: { href: string; scale: number },
+    insides?: (imageWidth: number, imageHeight: number) => string,
+    figure?: { uriAt(imageWidth: number, imageHeight: number): string; scale: number },
   ): SVGElement {
     const container = svgEl('rect', { x: 0, y: 0, width, height });
     container.setAttribute('class', RENDER_CLASSES.hitContainer);
@@ -1405,16 +1417,19 @@ export class RdfRenderer extends BaseRenderer {
     group.appendChild(container);
 
     const scale = figure && Number.isFinite(figure.scale) && figure.scale > 0 ? figure.scale : 1;
+    const [imageWidth, imageHeight] = [width / scale, height / scale];
     const placed: SvgAttrs =
-      scale === 1 ? { x: 0, y: 0, width, height } : { x: 0, y: 0, width: width / scale, height: height / scale, transform: `scale(${scale})` };
-    if (insides) {
+      scale === 1 ? { x: 0, y: 0, width, height } : { x: 0, y: 0, width: imageWidth, height: imageHeight, transform: `scale(${scale})` };
+    const insidesHref = insides?.(imageWidth, imageHeight);
+    if (insidesHref) {
       // Where the glyph is, stretched as it is, so that each inside lies under its outline.
-      const under = svgEl('image', { ...placed, href: insides, preserveAspectRatio: 'none' });
-      under.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', insides);
+      const under = svgEl('image', { ...placed, href: insidesHref, preserveAspectRatio: 'none' });
+      under.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', insidesHref);
       under.setAttribute('class', RENDER_CLASSES.iconInsides);
       group.appendChild(under);
     }
-    const drawnHref = figure?.href ?? href;
+    // Its figure saying it is as large as the image it is drawn as.
+    const drawnHref = figure ? figure.uriAt(imageWidth, imageHeight) : href;
     const icon = svgEl('image', { ...placed, href: drawnHref, preserveAspectRatio: 'none' });
     icon.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', drawnHref);
     // The glyph it is drawn from.
