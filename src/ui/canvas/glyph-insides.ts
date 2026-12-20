@@ -182,6 +182,13 @@ function toBase64(text: string): string {
   return btoa(binary);
 }
 
+/** Whether `width` by `height` is a size an image can say it is: both numbers, both more than none. */
+const isSize = (width: number, height: number): boolean =>
+  width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height);
+
+/** How many of a glyph's insides are kept made ({@link GlyphInsides.filled}): one for each fill and size drawn. */
+const INSIDES_KEPT = 128;
+
 /** A glyph's insides, read once: each fill asked for made once. */
 export class GlyphInsides {
   private readonly made = new Map<string, string>();
@@ -191,10 +198,15 @@ export class GlyphInsides {
   /**
    * The insides filled in `fill`, shaded to white along `gradient` where given: a `data:` URI for an `<image>`. With
    * `crop`, of that part of the view box alone, stretched over the image as an icon is — the part it is drawn from
-   * ({@link GlyphFigure.box}) — so that they lie under it.
+   * ({@link GlyphFigure.box}) — so that they lie under it. With `size`, the image's in its units, the document says it
+   * is that large, as the figure's does ({@link GlyphFigure.uriAt}); a size that is not one is not said. WebKit
+   * (Safari) draws a mask at the size a picture says it is and stretches it over the image: the glyph's 16 by 16 blurred
+   * the edge of an inside a mask cuts (a collaboration's circle, behind the other) into a pale band (DD-126).
    */
-  filled(fill: string, gradient?: GradientVector, crop?: GlyphBox): string {
-    const key = `${gradient ? `${fill} ${gradient.x1} ${gradient.y1} ${gradient.x2} ${gradient.y2}` : fill}${crop ? ` ${boxText(crop)}` : ''}`;
+  filled(fill: string, gradient?: GradientVector, crop?: GlyphBox, size?: { width: number; height: number }): string {
+    const key =
+      `${gradient ? `${fill} ${gradient.x1} ${gradient.y1} ${gradient.x2} ${gradient.y2}` : fill}` +
+      `${crop ? ` ${boxText(crop)}` : ''}${size ? ` at ${size.width} ${size.height}` : ''}`;
     const known = this.made.get(key);
     if (known) return known;
 
@@ -203,6 +215,13 @@ export class GlyphInsides {
     if (crop) {
       root.setAttribute('viewBox', boxText(crop));
       root.setAttribute('preserveAspectRatio', 'none');
+    }
+    if (size && isSize(size.width, size.height)) {
+      root.setAttribute('width', String(size.width));
+      root.setAttribute('height', String(size.height));
+    } else if (size) {
+      root.removeAttribute('width');
+      root.removeAttribute('height');
     }
     let paint = fill;
     if (gradient) {
@@ -233,6 +252,8 @@ export class GlyphInsides {
     }
     // In base64, as the pictures of a view saved as SVG are: what reads that file may read no other `data:` URI.
     const uri = `data:image/svg+xml;base64,${toBase64(new XMLSerializer().serializeToString(doc))}`;
+    // The fills and sizes drawn last are kept: a box resized again and again leaves no trail.
+    if (this.made.size >= INSIDES_KEPT) this.made.delete(this.made.keys().next().value!);
     this.made.set(key, uri);
     return uri;
   }
@@ -291,16 +312,28 @@ function viewBoxOf(root: Element): GlyphBox | undefined {
   return width > 0 && height > 0 ? { x: 0, y: 0, width, height } : undefined;
 }
 
+/** How many sizes of one figure are kept made ({@link GlyphFigure.uriAt}): the sizes its elements are drawn at. */
+const SIZES_KEPT = 64;
+
 /**
  * A glyph drawn as an element's icon (Req 2.14): its view box, what it paints of it where that was measured
- * ({@link paintedBox}), and `uri`, its document as a `data:` URI drawn from that part alone — without the room the
- * glyph leaves around what it draws — its lines keeping their width however the icon is stretched. That is SVG's
- * `vector-effect: non-scaling-stroke`, for every part: a line's width is then taken in the units of the image the
+ * ({@link paintedBox}), and its document as a `data:` URI ({@link uriAt}) drawn from that part alone — without the
+ * room the glyph leaves around what it draws — its lines keeping their width however the icon is stretched. That is
+ * SVG's `vector-effect: non-scaling-stroke`, for every part: a line's width is then taken in the units of the image the
  * glyph is drawn as, which the renderer sizes so that it is as wide as in the glyph drawn whole at its type's
  * default height. A glyph that draws an outline as a filled shape has it stretched with the rest.
+ *
+ * The document says it is as large as that image. A picture's lines keep their width in the size it says it is:
+ * WebKit (Safari) draws it at that size and then over the image, where Chrome draws it at the image's size. A glyph
+ * says 16 by 16 — its badge's size — so that in Safari each line, ten units of the glyph's, covered most of the icon,
+ * and with no size said its lines were drawn at the size of its view box, stretched with the icon. Said to be the
+ * image's size, it is drawn alike in both (DD-126).
  */
 export class GlyphFigure {
-  readonly uri: string;
+  /** Its document, ready to be drawn but for its size. */
+  private readonly drawn: Document;
+  /** Its `data:` URIs by the size they say, made once each. */
+  private readonly sized = new Map<string, string>();
 
   constructor(
     template: Document,
@@ -314,7 +347,30 @@ export class GlyphFigure {
     const lines = doc.createElementNS(SVG_NS, 'style');
     lines.textContent = '*{vector-effect:non-scaling-stroke!important}';
     root.insertBefore(lines, root.firstChild);
-    this.uri = `data:image/svg+xml;base64,${toBase64(new XMLSerializer().serializeToString(doc))}`;
+    this.drawn = doc;
+  }
+
+  /**
+   * Its document as a `data:` URI for an image `width` by `height` in the image's units, saying it is that large; a
+   * size that is not one — none, or not a number — is not said.
+   */
+  uriAt(width: number, height: number): string {
+    const key = `${width} ${height}`;
+    const known = this.sized.get(key);
+    if (known) return known;
+    const root = this.drawn.documentElement;
+    if (isSize(width, height)) {
+      root.setAttribute('width', String(width));
+      root.setAttribute('height', String(height));
+    } else {
+      root.removeAttribute('width');
+      root.removeAttribute('height');
+    }
+    const uri = `data:image/svg+xml;base64,${toBase64(new XMLSerializer().serializeToString(this.drawn))}`;
+    // The sizes drawn last are kept: a box resized again and again leaves no trail.
+    if (this.sized.size >= SIZES_KEPT) this.sized.delete(this.sized.keys().next().value!);
+    this.sized.set(key, uri);
+    return uri;
   }
 
   /** What it is drawn from: what it paints, else its whole view box. */
