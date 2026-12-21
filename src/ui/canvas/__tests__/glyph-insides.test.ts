@@ -63,7 +63,11 @@ describe("a glyph's insides", () => {
 
   it('an application component’s body and its two tabs, its masks kept', () => {
     const uri = parseGlyphInsides(glyph('application-component'))!.filled('#B5FFFF');
+    // The body and the first tab twice: the glyph draws each one's line on a copy of it, which a mask cuts where a
+    // tab crosses it. The copy, with no fill, is an inside too, filled where its inside is.
     expect(partsOf(uri)).toEqual([
+      { name: 'rect', style: FILLED('#B5FFFF') },
+      { name: 'rect', style: FILLED('#B5FFFF') },
       { name: 'rect', style: FILLED('#B5FFFF') },
       { name: 'rect', style: FILLED('#B5FFFF') },
       { name: 'rect', style: FILLED('#B5FFFF') },
@@ -88,8 +92,9 @@ describe("a glyph's insides", () => {
     // A path's arrowheads are chevrons: its two dashes alone. A distribution network's too: its body alone.
     expect(names('path')).toEqual(['rect', 'rect']);
     expect(names('distribution-network')).toEqual(['polygon']);
-    // A course of action's target, not the curve of its arrow; a work package's loop encloses nothing.
-    expect(names('course-of-action')).toEqual(['path']);
+    // A course of action's target and the inside of its inner ring, a line, not the curve of its arrow; a work
+    // package's loop encloses nothing.
+    expect(names('course-of-action')).toEqual(['path', 'circle']);
     expect(names('work-package')).toBeNull();
     // A product's box, not the two lines of its corner; an activity's circle, not its tick.
     expect(names('product')).toEqual(['rect']);
