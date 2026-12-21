@@ -6,7 +6,29 @@
  */
 
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import type { Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import { isOverlay, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+
+/**
+ * What *Highlight* gives an element's box or a figure (AL-5): a pale red fill and a red outline — the published
+ * overlay example's *To retire* look, a colour no layer of a notation la-gram ships draws with.
+ */
+export const HIGHLIGHT_BOX: Readonly<Appearance> = { fillColor: '#fce8e6', lineColor: '#d93025' };
+
+/** The colour *Highlight* gives a line (AL-5), with a heavier width ({@link highlightLineWidth}). */
+export const HIGHLIGHT_LINE_COLOUR = '#d93025';
+
+/** The width *Highlight* gives a line drawn `drawn` wide: 3, or one more than it is drawn with where that is 3 or more. */
+export function highlightLineWidth(drawn: number | undefined): number {
+  const width = drawn ?? 1;
+  return width < 3 ? 3 : Math.round(width) + 1;
+}
+
+/**
+ * The highlighter (AL-6): a rectangle with a translucent yellow fill (40 %) and no outline — its line the same yellow,
+ * wholly transparent, a line of core-vis being at least one wide — so that what is under it shows through, marked.
+ */
+export const HIGHLIGHTER_LOOK: Readonly<Appearance> = { fillColor: '#ffeb3b66', lineColor: '#ffeb3b00' };
 
 /** The overlay a model with none is offered: made with the first annotation drawn into it. */
 export const NEW_OVERLAY = 'urn:la-gram:new-overlay';

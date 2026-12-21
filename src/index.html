@@ -273,6 +273,23 @@
     .la-diagram-host .context-pad-zoom-in::before {
       content: "\2295";
     }
+    /* Highlight (AL-5): a box in the highlight's colours; Remove highlight: the same, struck through. */
+    .la-diagram-host .context-pad-highlight::before,
+    .la-diagram-host .context-pad-remove-highlight::before {
+      content: "";
+      display: inline-block;
+      box-sizing: border-box;
+      width: 11px;
+      height: 11px;
+      vertical-align: -1px;
+      background: #fce8e6;
+      border: 2px solid #d93025;
+    }
+
+    .la-diagram-host .context-pad-remove-highlight::before {
+      background: linear-gradient(to top right, #fff 44%, #d93025 44% 58%, #fff 58%);
+    }
+
     /* Append: opens a popup menu of the element types the metamodel permits a
        relationship to. Present only when there is at least one. */
     .la-diagram-host .context-pad-append::before {

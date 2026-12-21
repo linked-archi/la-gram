@@ -205,8 +205,14 @@ export interface AppearanceSelection {
    * otherwise — or the one for every presentation. Every presentation with none
    * chosen.
    */
-  scope?: 'context' | 'every';
-  /** What the first one sets on its own style. */
+  scope?: 'context' | 'every' | 'overlay';
+  /**
+   * The annotations, the third scope (AL-5), offered where every one selected is the diagram's: the overlay whose
+   * highlight the scope `overlay` edits — the one highlighting the first one, else the one drawing goes to, which may
+   * be the one a first annotation makes (`urn:la-gram:new-overlay`) — and its name.
+   */
+  overlay?: { iri: string; name: string };
+  /** What the first one sets on its own style — in the scope `overlay`, its highlight. */
   own: Appearance;
   /** What the first one is drawn with where it sets nothing: its notation's, or la-gram's. */
   defaults: Appearance;

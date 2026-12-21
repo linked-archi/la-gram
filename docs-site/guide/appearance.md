@@ -213,7 +213,8 @@ The format painter, 🖌 in the canvas toolbar, copies a look from one thing to 
 
 ++esc++, or the brush again, puts it down. With a presentation chosen, it copies and gives the look for
 that presentation. A [style](#styles) the look is given goes with it; an element's [own look](#element-look)
-goes to that element's placements only, and to others as its colours.
+goes to that element's placements only, and to others as its colours. A [highlight](#highlight) is not a look:
+the brush neither copies one nor takes one away.
 
 1. Click 🖌 (*Format painter*) in the canvas toolbar.
 2. Click "Web shop", whose look you set.
@@ -226,7 +227,7 @@ goes to that element's placements only, and to others as its colours.
 its notation does, leaving out the colours, fonts and lines set in the view, the styles they are given and
 their own looks. It is **off** by default, remembered in this browser.
 It changes nothing in the model. While it is on, the Appearance tab says so, and what you set there is
-kept but not drawn. A model converted from Archi, or an ArchiMate Exchange file, keeps its diagrams'
+kept but not drawn. A [highlight](#highlight) is drawn over the notation while the annotations are shown. A model converted from Archi, or an ArchiMate Exchange file, keeps its diagrams'
 colours and fonts: *Notation only* shows it as the notation draws it.
 
 1. Click *Notation only*: the colours set on "Web shop" are not drawn.
@@ -430,6 +431,24 @@ What a placement is drawn with, value by value, in the presentation chosen — t
 2. Select "Web shop", and in *Image* give it a picture, *as the figure, its name under it*.
 3. Choose **Developer / Engineering**: "Web shop" is drawn as before. Choose **Executive / C-Level**
    again: the picture is its figure.
+
+## A highlight {#highlight}
+
+A highlight is a look an [annotation overlay](canvas.md#highlights) lays over an element's box, a relationship's
+line, a figure or a line from one, drawn only while the annotations are shown, the same in every presentation.
+With one of the diagram's selected, the bar over the Appearance, Figure and Image tabs has **Highlight in
+Annotations** — the overlay's name — to tick: the Appearance tab then sets the highlight, and says *A highlight
+in Annotations*. Each field starts empty, meaning what it is drawn with under the highlight; a value set is the
+highlight's, and *Reset all* takes the highlight away. A highlight has no *Style* row, and sets no figure and no
+picture: with the box ticked, the Figure and Image tabs say so.
+
+Selected, what is highlighted shows its highlight, the box ticked; untick it for its own look. An annotation has
+no such box: its own look is the overlay's.
+
+1. Select "Web shop", and in *Appearance* tick *Highlight in Annotations*.
+2. Set *Line colour* to red and *Line width* to **Heavy**: "Web shop" is drawn so while the annotations are
+   shown.
+3. Untick it, and set *Fill colour*: that is "Web shop"'s own, drawn under the highlight.
 
 ## Several at once {#several-at-once}
 

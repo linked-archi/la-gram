@@ -2,7 +2,7 @@ import { LitElement, html, css, nothing, svg } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
 import { CANVAS_TOOLS, type CanvasTool } from '../canvas/canvas-tools.js';
-import { FIGURE_CHOICES, type FigureChoice } from '../figure-bar.js';
+import { FIGURE_CHOICES, HIGHLIGHTER, type FigureChoice, type FigurePreset } from '../figure-bar.js';
 import type { SizeDimension, SizeReference } from '../../layout/arrange-geometry.js';
 import { GRID_DEFAULTS, type GridSettings } from '../arrange-settings.js';
 import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
@@ -18,6 +18,8 @@ import { ANNOTATIONS_NAME, NEW_OVERLAY, type DrawingTarget } from '../canvas/ann
 export interface ToolbarFigureDetail {
   kind: FigureChoice['kind'];
   shapeType?: string;
+  /** Made with this look and size: the highlighter (AL-6). */
+  preset?: FigurePreset;
   sourceEvent: MouseEvent;
 }
 
@@ -252,7 +254,7 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * default, the host remembers it). A model nobody annotates has no such switch.
  *
  * Then *Shapes*, which opens a second row: figures drawn with no model element
- * behind them — a group, a sticky note, the core-vis shapes. A figure is pressed
+ * behind them — a group, a sticky note, the highlighter (AL-6), the core-vis shapes. A figure is pressed
  * and dragged onto the canvas, or clicked and then placed, as a palette entry
  * is. Closed by default; the host remembers it.
  *
@@ -823,7 +825,12 @@ export class CanvasToolbar extends LitElement {
     if (event.button !== 0) return;
     this.dispatchEvent(
       new CustomEvent<ToolbarFigureDetail>('figure-drag-start', {
-        detail: { kind: choice.kind, ...(choice.shapeType ? { shapeType: choice.shapeType } : {}), sourceEvent: event },
+        detail: {
+          kind: choice.kind,
+          ...(choice.shapeType ? { shapeType: choice.shapeType } : {}),
+          ...(choice.preset ? { preset: choice.preset } : {}),
+          sourceEvent: event,
+        },
         bubbles: true,
         composed: true,
       }),
@@ -1195,7 +1202,7 @@ export class CanvasToolbar extends LitElement {
                   type="button"
                   title=${`${choice.label} — drag onto the diagram, or click and place it`}
                   aria-label=${choice.label}
-                  data-figure=${choice.shapeType ? choice.shapeType.split('#').pop()! : choice.kind}
+                  data-figure=${choice.preset?.name ?? (choice.shapeType ? choice.shapeType.split('#').pop()! : choice.kind)}
                   @mousedown=${(event: MouseEvent) => this._onFigure(choice, event)}
                   @click=${(event: MouseEvent) => this._onFigure(choice, event)}
                 >
@@ -1218,6 +1225,10 @@ function figureGlyph(choice: FigureChoice) {
     }
     if (choice.kind === 'note') {
       return svg`<path d="M1,1 H14 L19,6 V15 H1 Z" fill="#fff7b3" stroke=${stroke} /><path d="M14,1 V6 H19" fill="none" stroke=${stroke} />`;
+    }
+    // Two lines of text, the second marked: a translucent yellow over it, no outline (AL-6).
+    if (choice.preset === HIGHLIGHTER) {
+      return svg`<path d="M2,4.5 H18 M2,11.5 H15" fill="none" stroke=${stroke} /><rect x="1" y="8" width="17" height="7" fill="#ffeb3b" fill-opacity="0.7" />`;
     }
     switch (choice.shapeType?.split('#').pop()) {
       case 'RoundedRectangle':

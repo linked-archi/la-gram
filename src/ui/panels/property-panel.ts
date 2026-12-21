@@ -374,6 +374,20 @@ export interface AppearanceChangeDetail {
   context?: string;
   /** And these keys taken away from the style for this context, so the one for every context shows there. */
   clearContext?: { context: string; keys: AppearanceKey[] };
+  /**
+   * The overlay whose highlight they are for (AL-5) — the scope bar's third scope — in place of the selected's own
+   * style: its IRI, or `urn:la-gram:new-overlay` for the one the first highlight makes.
+   */
+  overlay?: string;
+}
+
+/**
+ * The scope bar's choice (`look-scope-change`): the look for every presentation, or for the one chosen — or, with
+ * `overlay`, the highlight in the annotations (AL-5).
+ */
+export interface LookScopeChangeDetail {
+  everyContext: boolean;
+  overlay?: boolean;
 }
 
 /** The Image tab's keys: what a picture, where it is and how it is drawn are in a style. */
@@ -2085,10 +2099,17 @@ export class PropertyPanel extends LitElement {
       color: #3c4043;
     }
 
-    .look-every {
+    .look-every,
+    .look-highlight {
       display: inline-flex;
       align-items: center;
       gap: 6px;
+    }
+
+    .not-in-highlight {
+      padding: 4px 12px 0;
+      max-width: 736px;
+      font-size: 12px;
     }
 
     .image-element-picture {
@@ -3984,7 +4005,9 @@ export class PropertyPanel extends LitElement {
     const { own, fields } = selection;
     const count = selection.targets.length;
     const ownSet = fields.filter((key) => own[key] !== undefined);
-    const notationOnly = this.notationOnly && selection.targets.some((t) => t.kind === 'element' || t.kind === 'relationship');
+    // A highlight is drawn over the notation too: Notation only leaves out the look set on the diagram alone (AL-5).
+    const notationOnly =
+      this.notationOnly && selection.scope !== 'overlay' && selection.targets.some((t) => t.kind === 'element' || t.kind === 'relationship');
     return html`
       ${this._renderLookScope()}
       ${notationOnly
@@ -4128,6 +4151,7 @@ export class PropertyPanel extends LitElement {
    */
   private _renderFigureChoices(choices: FigureChoices, count: number) {
     const selection = this.appearance;
+    if (selection?.scope === 'overlay') return this._renderNotInHighlight('figure');
     const iconText = selection?.icons ? (['textAlignment', 'textPosition'] as const).filter((key) => selection.fields.includes(key)) : [];
     // Inside an <svg>, fragments in SVG's namespace.
     const preview = (option: FigureChoices['options'][number]) => {
@@ -4549,34 +4573,62 @@ export class PropertyPanel extends LitElement {
     const selection = this.appearance;
     if (!selection) return nothing;
     const chosen = selection.context !== undefined;
+    // The annotations' scope (AL-5): the selected's highlight, the same in every presentation.
+    const highlight = selection.scope === 'overlay' && selection.overlay !== undefined;
     const every = !chosen || selection.scope !== 'context';
     const name = selection.contextLabel ?? 'the presentation chosen';
+    const scopeChange = (detail: LookScopeChangeDetail) =>
+      this.dispatchEvent(new CustomEvent<LookScopeChangeDetail>('look-scope-change', { detail, bubbles: true, composed: true }));
     return html`<div class="look-scope-bar">
       <p class="look-scope">
-        ${!chosen
-          ? html`For <strong>every presentation</strong>. Choose a presentation above the canvas to set a look for it alone.`
-          : every
-            ? html`For <strong>every presentation</strong>.`
-            : html`For <strong>${name}</strong> — the presentation chosen now.`}
+        ${highlight
+          ? html`A <strong>highlight</strong> in <strong>${selection.overlay!.name}</strong>: drawn over the look while the
+              annotations are shown, the same in every presentation.`
+          : !chosen
+            ? html`For <strong>every presentation</strong>. Choose a presentation above the canvas to set a look for it alone.`
+            : every
+              ? html`For <strong>every presentation</strong>.`
+              : html`For <strong>${name}</strong> — the presentation chosen now.`}
       </p>
-      ${chosen
+      ${chosen && !highlight
         ? html`<label class="look-every">
             <input
               type="checkbox"
               .checked=${live(every)}
-              @change=${(e: Event) =>
-                this.dispatchEvent(
-                  new CustomEvent<{ everyContext: boolean }>('look-scope-change', {
-                    detail: { everyContext: (e.target as HTMLInputElement).checked },
-                    bubbles: true,
-                    composed: true,
-                  }),
-                )}
+              @change=${(e: Event) => scopeChange({ everyContext: (e.target as HTMLInputElement).checked })}
             />
             The same in every presentation
           </label>`
         : nothing}
+      ${selection.overlay
+        ? html`<label class="look-highlight" title="Set a look drawn over this one only while the annotations are shown">
+            <input
+              type="checkbox"
+              .checked=${live(highlight)}
+              @change=${(e: Event) =>
+                scopeChange(
+                  (e.target as HTMLInputElement).checked
+                    ? { everyContext: true, overlay: true }
+                    : // Back to the presentation chosen, as a selection's look begins there.
+                      { everyContext: !chosen },
+                )}
+            />
+            Highlight in ${selection.overlay.name}
+          </label>`
+        : nothing}
     </div>`;
+  }
+
+  /**
+   * The Figure or the Image tab while the scope is the annotations' (AL-5): a highlight is a look laid over, its
+   * colours, lines and text — the figure and the picture are the diagram's.
+   */
+  private _renderNotInHighlight(what: 'figure' | 'picture') {
+    return html`${this._renderLookScope()}
+      <p class="muted not-in-highlight">
+        A highlight sets colours, lines and text, in the Appearance tab. The ${what} is the diagram's: clear
+        <em>Highlight in ${this.appearance?.overlay?.name ?? 'the annotations'}</em> to change it.
+      </p>`;
   }
 
   /**
@@ -4632,6 +4684,7 @@ export class PropertyPanel extends LitElement {
    * `data:image/…` URI is refused where it is typed.
    */
   private _renderImage(choices: ImageChoices, count: number) {
+    if (this.appearance?.scope === 'overlay') return this._renderNotInHighlight('picture');
     // For the presentation chosen, or for every one — with none chosen, or for figures, for every one only.
     const chosen = choices.context !== undefined;
     // The scope the Appearance, Figure and Image tabs share (the scope bar above them).
@@ -4827,7 +4880,14 @@ export class PropertyPanel extends LitElement {
    * show its look (the scope bar), unless `scope` says otherwise.
    */
   private _appearanceChange(changes: AppearanceChanges, scope?: Omit<AppearanceChangeDetail, 'changes'>): void {
-    const inScope = scope ?? (this.appearance?.scope === 'context' && this.appearance.context ? { context: this.appearance.context } : {});
+    const selection = this.appearance;
+    const inScope =
+      scope ??
+      (selection?.scope === 'overlay' && selection.overlay
+        ? { overlay: selection.overlay.iri }
+        : selection?.scope === 'context' && selection.context
+          ? { context: selection.context }
+          : {});
     this.dispatchEvent(
       new CustomEvent<AppearanceChangeDetail>('appearance-change', { detail: { changes, ...inScope }, bubbles: true, composed: true }),
     );

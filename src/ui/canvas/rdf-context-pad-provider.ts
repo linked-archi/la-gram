@@ -129,6 +129,13 @@ export interface PadMenuSupport {
   open(element: ContextPadElement, event: unknown): void;
 }
 
+/** The pad's way to *Highlight* and *Remove highlight* (AL-5): what is offered for the element, and doing it. */
+export interface HighlightSupport {
+  /** *Highlight*'s title where it is offered — naming the overlay where the model has several — and whether *Remove highlight* is. */
+  choices(element: ContextPadElement): { highlight?: string; remove?: boolean };
+  run(element: ContextPadElement, remove: boolean): void;
+}
+
 /** The pad's way to the menu for a selected pair: the two diagram elements, as diagram-js hands them. */
 export interface PairMenuSupport {
   /** Whether the menu has anything to offer for this pair. */
@@ -154,6 +161,7 @@ export class RdfContextPadProvider {
   private appendSupport?: PadMenuSupport;
   private pairSupport?: PairMenuSupport;
   private zoomSupport?: PadMenuSupport;
+  private highlightSupport?: HighlightSupport;
 
   constructor(
     elementManager: ElementManager,
@@ -224,6 +232,8 @@ export class RdfContextPadProvider {
           };
         }
       }
+      // A figure of the diagram, or a line from one, highlighted (AL-5).
+      this.addHighlight(entries, element);
       return entries;
     }
 
@@ -256,6 +266,8 @@ export class RdfContextPadProvider {
     // connection, so the connect entry below never applies to them.
     // Refined by a view — `V arch:refines` it — an element or a relationship zooms into it (VC-6).
     this.addZoomIn(entries, element);
+    // Highlighted over its look while the annotations are shown, or its highlight taken away (AL-5).
+    this.addHighlight(entries, element);
 
     if (element.kind === 'relationship') {
       if (this.replaceSupport?.isAvailable(element)) {
@@ -326,6 +338,36 @@ export class RdfContextPadProvider {
       className: 'context-pad-zoom-in',
       action: (event: unknown) => this.zoomSupport?.open(element, event),
     };
+  }
+
+  /**
+   * *Highlight*, or *Remove highlight* where it is highlighted (AL-5): one entry, which says which — for what is
+   * selected, the pad's element among it.
+   */
+  private addHighlight(entries: Record<string, ContextPadEntry>, element: ContextPadElement): void {
+    const support = this.highlightSupport;
+    if (!support) return;
+    const { highlight, remove } = support.choices(element);
+    if (highlight) {
+      entries['highlight'] = {
+        group: 'edit',
+        title: highlight,
+        className: 'context-pad-highlight',
+        action: () => support.run(element, false),
+      };
+    } else if (remove) {
+      entries['remove-highlight'] = {
+        group: 'edit',
+        title: 'Remove highlight',
+        className: 'context-pad-remove-highlight',
+        action: () => support.run(element, true),
+      };
+    }
+  }
+
+  /** How the pad reaches *Highlight* and *Remove highlight* (AL-5). */
+  setHighlightSupport(highlightSupport: HighlightSupport | undefined): void {
+    this.highlightSupport = highlightSupport;
   }
 
   /** How the pad reaches the views refining what it is on: *Zoom in* (VC-6). */
