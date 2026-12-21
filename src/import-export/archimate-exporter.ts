@@ -175,6 +175,11 @@ export interface ExportLeftOut {
   multiplicities: number;
   /** The currencies of amounts, which the ArchiMate 4 draft has no place for: each amount is written without its own (AX-35). */
   currencies: number;
+  /**
+   * Highlights: the styles an overlay (core-vis 0.13) lays over a placement or a line written. The format has one look
+   * a node or a line, the diagram's own, which is written (AL-13).
+   */
+  highlights: number;
 }
 
 /** What {@link readExchangeModel} read. */
@@ -185,6 +190,11 @@ export interface ExportReport {
   nodeCount: number;
   connectionCount: number;
   folderCount: number;
+  /**
+   * Annotations written: the groups, notes and lines of the model's overlays (core-vis 0.13), which the format has no
+   * place for, written as part of the diagram they are drawn over (AL-13, decision 10).
+   */
+  annotationCount: number;
   leftOut: ExportLeftOut;
 }
 
@@ -271,6 +281,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
     viewpointStatements: 0,
     multiplicities: 0,
     currencies: 0,
+    highlights: 0,
   };
   const objects = (iri: string, predicate: string): Term[] => store.getQuads(nn(iri), nn(predicate), null, MODEL_GRAPH).map((q) => q.object);
   /**
@@ -518,6 +529,12 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
 
   let nodeCount = 0;
   let connectionCount = 0;
+  let annotationCount = 0;
+  /** What written of a view is an annotation, and the highlights laid over it, counted (AL-13). */
+  const annotated = (drawn: { overlay?: string; overlayAppearances?: Record<string, unknown> }): void => {
+    if (drawn.overlay) annotationCount += 1;
+    leftOut.highlights += Object.keys(drawn.overlayAppearances ?? {}).length;
+  };
   const diagrams = new Set(views.map((v) => v.iri));
   for (const info of views) {
     const view: ExchangeView = { id: idOf.get(info.iri)!, nodes: [], connections: [] };
@@ -569,6 +586,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
         drawn.id = ids.take(wantedShapeIdentifier(node.nodeIri, 'node'));
         if (parentId) drawn.parentId = parentId;
         view.nodes.push(drawn);
+        annotated(node);
         visit(node.nodeIri, drawn.id, seen);
       }
     };
@@ -623,6 +641,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
         };
         shapeId.set(link.linkIri, connection.id);
         view.connections.push(connection);
+        annotated(link);
       }
     }
     // Lines that end on each other, round: what they end on is never written.
@@ -748,6 +767,7 @@ export function readExchangeModel(store: RdfStore, modelIri: string, deps: Expor
       nodeCount,
       connectionCount,
       folderCount: countFolders(model.folders ?? []),
+      annotationCount,
       leftOut,
     },
   };
@@ -1442,12 +1462,16 @@ const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? on
 const list = (parts: readonly string[]) => (parts.length <= 1 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /**
- * What the export says (AX-17): *Exported 120 elements, 340 relationships and 12 views to shop.xml.* — and when
- * something was left out, what: *Left out: 3 elements of types the exchange format does not have.* Several parts
+ * What the export says (AX-17): *Exported 120 elements, 340 relationships and 12 views to shop.xml.* — with the
+ * annotations written as part of their diagrams, *3 annotations written as part of the diagram they are drawn over.*
+ * (AL-13) — and when something was left out, what: *Left out: 3 elements of types the exchange format does not have.* Several parts
  * left out are each on a line of their own, as what an import did not keep is (AX-25).
  */
 export function exportMessage(report: ExportReport, fileName: string): string {
-  const said = `Exported ${list([count(report.elementCount, 'element'), count(report.relationshipCount, 'relationship'), count(report.viewCount, 'view')])} to ${fileName}.`;
+  const annotations = report.annotationCount
+    ? ` ${count(report.annotationCount, 'annotation')} written as part of the diagram ${report.annotationCount === 1 ? 'it is' : 'they are'} drawn over.`
+    : '';
+  const said = `Exported ${list([count(report.elementCount, 'element'), count(report.relationshipCount, 'relationship'), count(report.viewCount, 'view')])} to ${fileName}.${annotations}`;
   const l = report.leftOut;
   const parts: string[] = [];
   const types = [l.elements ? count(l.elements, 'element') : '', l.relationships ? count(l.relationships, 'relationship') : ''].filter(Boolean);
@@ -1461,6 +1485,7 @@ export function exportMessage(report: ExportReport, fileName: string): string {
   if (l.viewpointStatements) parts.push(`${count(l.viewpointStatements, 'statement')} of the model’s own viewpoints that an export does not write`);
   if (l.multiplicities) parts.push(`${count(l.multiplicities, 'multiplicity', 'multiplicities')} the format cannot hold`);
   if (l.currencies) parts.push(`the currency of ${count(l.currencies, 'amount')}, which the format has no place for`);
+  if (l.highlights) parts.push(`${count(l.highlights, 'highlight')}, which the format does not draw`);
   if (parts.length === 0) return said;
   return parts.length === 1 ? `${said} Left out: ${parts[0]}.` : `${said}\nLeft out:\n${parts.map((part) => `• ${part}`).join('\n')}`;
 }

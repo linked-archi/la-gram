@@ -9,6 +9,11 @@ export interface DiagramPreviewOptions {
   label: string;
   language?: string;
   resolveAsset?: (path: string) => string;
+  /**
+   * The model's overlays (core-vis 0.13's `arch-vis:Overlay`) whose annotations and highlights are drawn over the
+   * diagram, by IRI. None by default: the diagram alone.
+   */
+  overlays?: readonly string[];
 }
 
 /**

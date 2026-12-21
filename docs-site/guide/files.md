@@ -556,6 +556,7 @@ The file holds everything the import reads, so the import reads it back as the s
 | lines, a line from a note with what it says | `<connection>`s with their bends; an end only where the bends do not give it — where the import, reading the file without it, would [place it](#line-ends) elsewhere — as a `<sourceAttachment>` or `<targetAttachment>` |
 | each placement's, figure's and line's look, as it is drawn for every presentation — a [style](appearance.md#styles) it is given included | its `<style>`: line and fill colours (a line's fill only where the line itself is given one), opacity as a percentage, line width, font |
 | an element drawn as its icon, a text's alignment or position where either is set, a relationship's name moved along its line | `notation="icon"` on the `<node>`, a `<labelAlignment>` in its `<style>`, a `<labelPosition>` in the `<connection>`, as the draft ArchiMate 4 exchange format writes them |
+| [annotations](canvas.md#annotations): the groups, notes and lines drawn over a diagram | `<node>`s and `<connection>`s, as the groups, notes and lines they are, part of the diagram: the format has nothing to draw over one. Imported again, they are part of the diagram |
 
 Each element, relationship, view, placement and line keeps its identifier, so a file imported and exported has
 its own. The model, an element, a relationship, a view, a folder, a placement and a line is written with the
@@ -574,6 +575,7 @@ hold is left out:
 | what a viewpoint of the model's own says beyond its names, its documentation, what it is for and the types it allows — its concerns, the kinds of view it is for — and a type or a purpose the format does not list | an export does not write them |
 | how many may be at a relationship's ends (its multiplicities) | the format has no place for them |
 | the currency of an amount, in a file of the draft ArchiMate 4 exchange format | the format has no place for it: the amount is written alone, and the export says *Left out: the currency of 1 amount, which the format has no place for.* |
+| highlights, an annotation's look laid over an element or a line | the format has one look for each node and line: the diagram's own is written |
 
 Other parts of a look — a gradient, a picture, a look for one presentation — are not written, nor are the model's
 styles and an element's own look themselves: a placement given one is written with its values. Nor is the *Text
@@ -583,7 +585,8 @@ icon, with the default alignment. A view reference to a catalog or a matrix is w
 diagram drawn left of or above its origin is moved right and down, whole: the format's coordinates are not negative.
 
 While a large model is written, a spinner says so (*Exporting Shop…*). It says what it exported, *Exported 120
-elements, 340 relationships and 12 views to shop.xml.*, and the message goes by itself. When something was left
+elements, 340 relationships and 12 views to shop.xml.*, with the annotations written as part of their diagrams,
+*3 annotations written as part of the diagram they are drawn over.*, and the message goes by itself. When something was left
 out, it says what, such as *Left out: 3 elements of types the exchange format does not have.*, each part on a line
 of its own where there are several, and the message stays in the bottom right corner until you close it with its ×.
 
@@ -635,6 +638,11 @@ in the empty canvas's right-click menu, save the open diagram as a picture, name
 | glyphs and pictures | in the file, so it shows them wherever it is opened | in the file |
 | a picture its site does not let la-gram read (no CORS) | linked, and named in a message | left out, and named in a message |
 
+The picture is the diagram as the canvas draws it: with its [annotations](canvas.md#annotations) while they are
+shown, without them while they are hidden. For a view that has any, la-gram says which: *Exported the view as PNG,
+with its annotations.* or *Exported the view as PNG, without its annotations, which are hidden.* To have both
+pictures, export twice, once with the *Annotations* switch off.
+
 Only a diagram exports: with a catalog or matrix open, la-gram says *Open a diagram view to export it.*
 
 1. Open "How the shop serves its customers".
@@ -646,7 +654,8 @@ Only a diagram exports: with a catalog or matrix open, la-gram says *Open a diag
 *File › Export view › Copy as PNG* and *Copy as SVG*, also *Copy view as PNG* and *Copy view as SVG* in the
 empty canvas's right-click menu, put the open diagram on the clipboard, drawn as the export draws it, to
 paste straight into a document, a slide, a chat or a drawing. la-gram says *Copied the view as PNG: paste
-it where you want it.*
+it where you want it.* — for a view that has [annotations](canvas.md#annotations), which way: *Copied the view
+as PNG, with its annotations: paste it where you want it.*
 
 | | *Copy as PNG* | *Copy as SVG* |
 |---|---|---|
@@ -661,6 +670,28 @@ copy it.*
 
 1. Open "How the shop serves its customers", and right-click the empty canvas.
 2. Choose *Copy view as PNG*, then paste into a document: the diagram is there, as a picture.
+
+## A view in Confluence {#confluence}
+
+la-gram has no connection to Confluence: a view goes onto a page as a picture, copied or exported. The picture is
+what the canvas shows, so show or hide the [annotations](canvas.md#annotations) first, with the *Annotations*
+switch; la-gram says which it drew.
+
+- **Copied**: *Copy view as PNG* ([Copy view to the clipboard](#copy-view)), then paste into the page while you
+  edit it. The picture is then part of the page.
+- **Exported**: *Save as PNG…* or *Save as SVG…* ([Export view as SVG or PNG](#export-svg-png)), then insert the
+  file into the page, or attach it. An SVG stays sharp at any size.
+- **The diagram alone, and with its notes**: copy or export twice, once with the annotations hidden.
+
+A picture does not follow the model: once the diagram changes, copy or export it again. A page that draws a view
+live from the model is not something la-gram offers.
+
+1. Open the [core-vis overlay example](https://meta.linked.archi/examples/overlay-example.ttl) in la-gram:
+   `https://app.linked.archi/la-gram/?model=https://meta.linked.archi/examples/overlay-example.ttl`.
+2. In *Landscape*, right-click the empty canvas and choose *Copy view as PNG*: la-gram says *Copied the view as
+   PNG, with its annotations: paste it where you want it.*
+3. Edit the Confluence page, and paste: the diagram is there with the board's notes.
+4. Click *Annotations* above the canvas, copy the view again and paste it below: the diagram alone.
 
 ## Unsaved changes {#unsaved-changes}
 

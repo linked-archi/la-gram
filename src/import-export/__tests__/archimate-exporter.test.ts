@@ -18,6 +18,7 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { addCustomProperty } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { newFolder } from '@linked.archi/kernel/model-manager/folders.js';
+import { newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { applyExchangeModel, ARCHIMATE_NS, parseArchiMateExchange, type ExchangeModel } from '../archimate-importer.js';
 import {
@@ -908,6 +909,7 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
       viewpointStatements: 0,
       multiplicities: 0,
       currencies: 0,
+      highlights: 0,
     });
     // Several parts, each on a line of its own (AX-25).
     expect(exportMessage(report, 'shop.xml')).toBe(
@@ -941,6 +943,63 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
     expect(exportMessage({ ...report, leftOut: { ...none, elements: 3 } }, 'shop.xml')).toBe(
       'Exported 120 elements, 340 relationships and 12 views to shop.xml. Left out: 3 elements of types the exchange format does not have.',
     );
+  });
+});
+
+describe('annotations (AL-13, decision 10)', () => {
+  it('writes them as the groups, notes and lines they are, part of the diagram, and counts them; their highlights left out and counted', () => {
+    const { elements, relationships, views } = managers();
+    const shop = elements.createElement(`${AM3}ApplicationComponent`, MODEL, { iri: `${NS}element/shop`, label: 'Web shop' }).value;
+    const payments = elements.createElement(`${AM3}ApplicationComponent`, MODEL, { iri: `${NS}element/payments`, label: 'Payments' }).value;
+    const serving = relationships.createQualifiedRelationship!({ typeIri: `${AM3}Serving`, sourceIri: shop, targetIri: payments, modelIri: MODEL, iri: `${NS}relationship/serving` }).iri;
+    const view = views.createView('Diagram', undefined, { iri: `${NS}view/main`, label: 'Main', modelIri: MODEL }).value;
+    const shopNode = views.addElementToView(view, shop, { x: 0, y: 0, width: 120, height: 55 }, { iri: `${view}#node-shop` });
+    views.addElementToView(view, payments, { x: 300, y: 0, width: 120, height: 55 }, { iri: `${view}#node-payments` });
+    const line = views.addRelationshipToView(view, serving, undefined, {}, { iri: `${view}#link-serving` })!;
+    const overlay = newOverlayChange(store, MODEL, 'Board');
+    store.addQuads(overlay.add);
+    const group = views.addFigure!(view, { kind: 'group', text: 'Questions', bounds: { x: 0, y: 200, width: 300, height: 150 }, overlay: overlay.iri }, `${view}#node-questions`);
+    const note = views.addFigure!(view, { kind: 'note', text: 'Ask about cost', bounds: { x: 20, y: 240, width: 140, height: 50 }, parentIri: group, overlay: overlay.iri }, `${view}#node-ask`);
+    views.addConnector!(view, { sourceNodeIri: note, targetNodeIri: shopNode }, undefined, `${view}#link-ask`);
+    // A shape of the overlay: no node in the format, as a shape of the diagram has none.
+    views.addFigure!(view, { kind: 'shape', shapeType: `${NAMESPACES['arch-vis']}Ellipse`, bounds: { x: 400, y: 200, width: 80, height: 40 }, overlay: overlay.iri }, `${view}#node-oval`);
+    views.setOverlayAppearance!(view, shopNode, overlay.iri, { fillColor: '#fce8e6' });
+    views.setOverlayAppearance!(view, line, overlay.iri, { lineColor: '#d0021b' });
+
+    const { back, report } = exported();
+    const [main] = back.views;
+    const named = new Map(main!.nodes.map((n) => [n.id, n.label ?? back.elements.find((e) => e.id === n.elementRef)?.name]));
+    expect(main!.nodes.map((n) => [n.kind, named.get(n.id), n.parentId && named.get(n.parentId)]).sort()).toEqual([
+      ['Container', 'Questions', undefined],
+      ['Element', 'Payments', undefined],
+      ['Element', 'Web shop', undefined],
+      ['Label', 'Ask about cost', 'Questions'],
+    ]);
+    expect(main!.connections.map((c) => [named.get(c.source), named.get(c.target)]).sort()).toEqual([
+      ['Ask about cost', 'Web shop'],
+      ['Web shop', 'Payments'],
+    ]);
+    // Each written with the diagram's own look, not the highlight laid over it.
+    expect(main!.nodes.find((n) => named.get(n.id) === 'Web shop')?.style?.fillColor).not.toBe('#fce8e6');
+    expect(report.annotationCount).toBe(3);
+    expect([report.leftOut.highlights, report.leftOut.shapes]).toEqual([2, 1]);
+    expect(exportMessage(report, 'shop.xml')).toBe(
+      [
+        'Exported 2 elements, 1 relationship and 1 view to shop.xml. 3 annotations written as part of the diagram they are drawn over.',
+        'Left out:',
+        '• 1 shape, which the format does not draw',
+        '• 2 highlights, which the format does not draw',
+      ].join('\n'),
+    );
+  });
+
+  it('says one annotation as one, and nothing of annotations in a model that has none', () => {
+    const report = { elementCount: 1, relationshipCount: 0, viewCount: 1, nodeCount: 2, connectionCount: 0, folderCount: 0 };
+    const none = { elements: 0, relationships: 0, relationshipEnds: 0, placements: 0, lines: 0, shapes: 0, views: 0, viewpoints: 0, viewpointStatements: 0, multiplicities: 0, currencies: 0, highlights: 0 };
+    expect(exportMessage({ ...report, annotationCount: 1, leftOut: none }, 'shop.xml')).toBe(
+      'Exported 1 element, 0 relationships and 1 view to shop.xml. 1 annotation written as part of the diagram it is drawn over.',
+    );
+    expect(exportMessage({ ...report, annotationCount: 0, leftOut: none }, 'shop.xml')).toBe('Exported 1 element, 0 relationships and 1 view to shop.xml.');
   });
 });
 

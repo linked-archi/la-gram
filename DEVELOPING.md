@@ -188,8 +188,12 @@ renderDiagramPreview(container, {
   label: diagramLabel,
   language: 'en',
   resolveAsset: path => new URL(`assets/${path}`, assetBase).href,
+  overlays: [boardIri],
 });
 ```
+
+The preview draws the diagram alone unless `overlays` names the model's overlays whose annotations and highlights
+go over it, by IRI; the kernel's `overlaysOf(store)` lists a model's.
 
 #### `npm run build:session`
 

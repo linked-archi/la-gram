@@ -3390,6 +3390,8 @@ describe('changing an element’s type', () => {
     };
     const copiedPng = await clipboard('copy-png');
     expect(Object.keys(copiedPng)).toEqual(['image/png']);
+    // A view with no annotations: nothing said of them (AL-7).
+    await page.locator('.la-toast-text', { hasText: 'Copied the view as PNG: paste it where you want it.' }).first().waitFor({ state: 'visible' });
     const pngCopy = Buffer.from(copiedPng['image/png']!, 'base64');
     expect([pngCopy.readUInt32BE(16), pngCopy.readUInt32BE(20)]).toEqual([svgWidth! * 2, svgHeight! * 2]);
     const copiedSvg = await clipboard('copy-svg');
@@ -7960,6 +7962,22 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     expect(shown.fill).toBe('#fce8e6');
     await session.screenshot('workbench-annotations-shown');
 
+    // Exported and copied as the canvas draws it, and said (AL-7): with the note while shown, without it while hidden.
+    const menu = page.locator('.djs-popup.la-context-menu');
+    const fromMenu = async (id: string) => {
+      const host = (await page.locator('.la-diagram-host').boundingBox())!;
+      await page.mouse.click(host.x + host.width - 60, host.y + host.height - 60, { button: 'right' });
+      await menu.waitFor({ state: 'visible' });
+      await menu.locator(`.entry[data-id="${id}"]`).click();
+    };
+    const exportSvg = async (): Promise<string> => {
+      const [download] = await Promise.all([page.waitForEvent('download'), fromMenu('export-svg')]);
+      return readFile((await download.path())!, 'utf8');
+    };
+    const said = (text: string) => page.locator('.la-toast-text', { hasText: text }).first().waitFor({ state: 'visible' });
+    expect(await exportSvg()).toContain('Ask about cost');
+    await said('Exported the view as SVG, with its annotations.');
+
     // Hidden: neither drawn; the diagram as it was; remembered.
     await switchButton.click();
     expect(await switchButton.getAttribute('aria-pressed')).toBe('false');
@@ -7969,6 +7987,11 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     expect(hidden.fill).not.toBe('#fce8e6');
     expect(await page.evaluate(() => localStorage.getItem('la-gram:canvas-annotations'))).toBe('false');
     await session.screenshot('workbench-annotations-hidden');
+    expect(await exportSvg()).not.toContain('Ask about cost');
+    await said('Exported the view as SVG, without its annotations, which are hidden.');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    await fromMenu('copy-png');
+    await said('Copied the view as PNG, without its annotations, which are hidden: paste it where you want it.');
 
     // Shown again, for the pages after.
     await switchButton.click();

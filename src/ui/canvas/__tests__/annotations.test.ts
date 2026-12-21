@@ -153,7 +153,7 @@ function mount() {
       .map((g) => service<{ get(id: string): Drawn }>('elementRegistry').get(g.getAttribute('data-element-id')!))
       .map((d) => (d ? names[keyOf(d)] : undefined))
       .filter((name): name is string => Boolean(name));
-  return { canvas, store, views, viewIri, overlay: overlay.iri, shopNode, servingLine, diagramNote, diagramNoteLine, group, note, toShop, toLine, drawnOf, runs, named, painted };
+  return { canvas, store, views, modelIri, viewIri, overlay: overlay.iri, shopNode, servingLine, diagramNote, diagramNoteLine, group, note, toShop, toLine, drawnOf, runs, named, painted };
 }
 
 const inOrder = (runs: number[]) => runs.every((run, i) => i === 0 || runs[i - 1]! <= run);
@@ -174,6 +174,32 @@ describe('annotations on the canvas', () => {
     const lastOfDiagram = Math.max(...['shop', 'serving', 'diagram note', 'diagram note line'].map((n) => painted.indexOf(n)));
     const firstAnnotation = Math.min(...['group', 'note', 'to shop', 'to line'].map((n) => painted.indexOf(n)));
     expect(lastOfDiagram).toBeLessThan(firstAnnotation);
+  });
+
+  it('draws the overlays a host names alone, their highlights with them — none, one, or every one (AL-8)', () => {
+    const f = mount();
+    const workshop = newOverlayChange(f.store, f.modelIri, 'Workshop');
+    f.store.addQuads(workshop.add);
+    const idea = f.views.addFigure(f.viewIri, { kind: 'note', text: 'An idea', bounds: { x: 600, y: 300, width: 120, height: 40 }, overlay: workshop.iri });
+    f.views.setOverlayAppearance(f.viewIri, f.shopNode, workshop.iri, { fillColor: '#e6f4ea' });
+    f.canvas.syncFromStore();
+    const look = (iri: string) => f.drawnOf(iri)?.businessObject?.appearance ?? {};
+    const drawn = () => [f.group, f.note, f.toShop, idea].filter((iri) => f.drawnOf(iri)).map((iri) => (iri === idea ? 'idea' : iri === f.toShop ? 'to shop' : iri === f.note ? 'note' : 'group'));
+
+    f.canvas.setOverlaysShown([workshop.iri]);
+    expect(drawn()).toEqual(['idea']);
+    // Workshop's highlight alone: Board's line colour is not laid over Web shop.
+    expect(look(f.shopNode)).toMatchObject({ fillColor: '#e6f4ea' });
+    expect(look(f.shopNode).lineColor).toBeUndefined();
+    expect(f.canvas.annotationsShown()).toBe(false);
+
+    f.canvas.setOverlaysShown([]);
+    expect(drawn()).toEqual([]);
+    expect(look(f.shopNode).fillColor).toBeUndefined();
+
+    f.canvas.setOverlaysShown('all');
+    expect(drawn()).toEqual(['group', 'note', 'to shop', 'idea']);
+    expect(f.canvas.annotationsShown()).toBe(true);
   });
 
   it('draws a line that ends on a line, in the overlay and out of it (AL-14)', () => {
