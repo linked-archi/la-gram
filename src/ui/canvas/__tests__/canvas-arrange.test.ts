@@ -27,6 +27,7 @@ import { buildClassClosure } from '../relationship-resolution.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import type { AppearanceChanges } from '@linked.archi/kernel/model-manager/appearance.js';
+import { newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 
 installJsdomSvgSupport();
 
@@ -105,6 +106,10 @@ function mount(
   const registry = service<{ get(id: string): unknown; getGraphics(element: unknown): SVGElement }>('elementRegistry');
   return {
     canvas,
+    store,
+    views,
+    modelIri,
+    viewIri,
     iris,
     lines,
     bounds,
@@ -410,6 +415,34 @@ describe('arrange relationships, a line selected (LS-9)', () => {
     expect(f.canvas.arrangeRelationships()).toBe(1);
     expect(rightAngled(f.route(f.lines[0]))).toBe(true);
     expect(f.route(f.lines[1])).toEqual(other);
+  });
+});
+
+describe('arrange relationships, annotations over the diagram (AL-4)', () => {
+  it('routes the diagram’s lines as if no annotation were there, and leaves the annotations’ own lines', () => {
+    const f = mount(
+      [
+        { label: 'A', x: 0, y: 100 },
+        { label: 'B', x: 500, y: 100 },
+      ],
+      // A detour, under the note.
+      [[0, 1, [{ x: 60, y: 155 }, { x: 60, y: 300 }, { x: 560, y: 300 }, { x: 560, y: 155 }]]],
+    );
+    const overlay = newOverlayChange(f.store, f.modelIri, 'Board');
+    f.store.addQuads(overlay.add);
+    // A note right across the line — drawn over it — and the note's line to A, bent.
+    const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Over the line', bounds: { x: 220, y: 60, width: 120, height: 140 }, overlay: overlay.iri });
+    const nodeA = f.views.getNode(f.viewIri, f.iris[0])!.nodeIri;
+    const bends = [{ x: 280, y: 60 }, { x: 280, y: 20 }, { x: 60, y: 20 }, { x: 60, y: 100 }];
+    const noteLine = f.views.addConnector(f.viewIri, { sourceNodeIri: note, targetNodeIri: nodeA }, bends)!;
+    f.canvas.syncFromStore();
+
+    expect(f.canvas.arrangeRelationships()).toBe(1);
+    // Straight across, through the note: it is not in the way.
+    const route = f.route(f.lines[0]);
+    expect(route.length).toBe(2);
+    expect(route[0]!.y).toBe(route[1]!.y);
+    expect(f.views.getLinks(f.viewIri).find((l) => l.linkIri === noteLine)!.waypoints).toEqual(bends);
   });
 });
 

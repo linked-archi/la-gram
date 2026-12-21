@@ -28,6 +28,7 @@ import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
 import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
+import { deleteOverlayChange, newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 
 installJsdomSvgSupport();
 
@@ -3928,5 +3929,50 @@ describe('the workbench', () => {
     expect(history.concept?.iri).toBe(teller);
     app.components.eventBus.emit('model-loaded', { modelIri: model });
     expect(history.concept).toBeUndefined();
+  });
+});
+
+describe('annotations over a diagram (AL-3)', () => {
+  it('has the Annotations switch while the model has an overlay; switched off, what is in it is not drawn', async () => {
+    const store = app.components.store;
+    const views = app.components.viewManager;
+    const view = app.session.activeViewIri!;
+    const toolbar = ui.canvasToolbar;
+    const button = () => toolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-switch="annotations"]');
+    const registry = () => (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry');
+    await toolbar.updateComplete;
+    // A model nobody annotates: no switch.
+    expect([toolbar.hasAnnotations, button()]).toEqual([false, null]);
+
+    const overlay = newOverlayChange(store, app.session.modelIri!, 'Board');
+    store.addQuads(overlay.add);
+    const bounds = { x: 100, y: 4000, width: 185, height: 80 };
+    const note = views.addFigure!(view, { kind: 'note', text: 'Ask about cost', bounds, overlay: overlay.iri });
+    const plain = views.addFigure!(view, { kind: 'note', text: 'Plain note', bounds: { ...bounds, x: 400 } });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    await toolbar.updateComplete;
+    expect([toolbar.hasAnnotations, button()?.getAttribute('aria-pressed')]).toEqual([true, 'true']);
+    expect([registry().get(note), registry().get(plain)].map(Boolean)).toEqual([true, true]);
+
+    button()!.click();
+    await toolbar.updateComplete;
+    expect([toolbar.annotations, button()!.getAttribute('aria-pressed'), ui.diagramCanvas.annotationsShown()]).toEqual([false, 'false', false]);
+    // Not drawn, so not found by the diagram's search; the diagram's own note as it was; the model as it was.
+    expect([registry().get(note), registry().get(plain)].map(Boolean)).toEqual([false, true]);
+    expect(ui.diagramCanvas.search('Ask about cost').count).toBe(0);
+    ui.diagramCanvas.endSearch();
+    expect(views.getNodes(view).some((n) => n.nodeIri === note)).toBe(true);
+
+    button()!.click();
+    await toolbar.updateComplete;
+    expect(registry().get(note)).toBeTruthy();
+
+    // The overlay deleted: its note with it, and the switch gone.
+    const removal = deleteOverlayChange(store, views, overlay.iri);
+    store.removeQuads(removal.remove);
+    store.removeQuads(views.collectNodeQuads!(view, plain));
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    await toolbar.updateComplete;
+    expect([toolbar.hasAnnotations, button(), registry().get(note)]).toEqual([false, null, undefined]);
   });
 });

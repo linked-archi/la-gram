@@ -146,6 +146,8 @@ const isNode = (s: ArrangeShape) => {
   return (kind === 'element' || kind === 'figure') && !s.waypoints && !s.labelTarget;
 };
 const isLine = (s: ArrangeShape) => !!s.waypoints && !!s.source && !!s.target && !s.labelTarget;
+/** In an overlay (core-vis 0.13): an annotation over the diagram, or a line from one. */
+const isAnnotation = (s: ArrangeShape) => Boolean(s.businessObject?.overlay);
 
 export class CanvasArrange {
   constructor(private readonly host: ArrangeHost) {}
@@ -284,7 +286,8 @@ export class CanvasArrange {
   /**
    * The selected lines and those touching the selected placements, or every line of the view, routed again around
    * the placements; the placements stay. A connector — a line from a figure — is routed as a relationship's line is.
-   * Routing some of them, the view's other lines stay where they are, and are avoided (LS-9, LS-DD-4).
+   * Routing some of them, the view's other lines stay where they are, and are avoided (LS-9, LS-DD-4). The view's
+   * lines are the diagram's: an annotation's line is routed only when it, or what it ends on, is selected (AL-3).
    */
   arrangeRelationships(wholeView = false): number {
     const all = this.host.all();
@@ -295,7 +298,7 @@ export class CanvasArrange {
     const lines = all
       .filter(isLine)
       .filter((l) => isNode(l.source!) && isNode(l.target!) && !this.host.locked(l))
-      .filter((l) => everything || chosen.has(l.id) || placements.has(l.source!.id) || placements.has(l.target!.id));
+      .filter((l) => (everything ? !isAnnotation(l) : chosen.has(l.id) || placements.has(l.source!.id) || placements.has(l.target!.id)));
     if (lines.length === 0) return 0;
     return this.applyRoutes(lines, this.atRightAngles(all, lines, !everything)).changed;
   }
@@ -325,9 +328,14 @@ export class CanvasArrange {
     return route && route.length >= 2 ? [[id, route]] : [];
   }
 
-  /** The lines' routes from la-gram's router; with `keepOthers`, the view's other lines kept where they are. */
+  /**
+   * The lines' routes from la-gram's router; with `keepOthers`, the view's other lines kept where they are. Annotations
+   * are drawn over the diagram, not in its way: the router avoids the diagram's placements and lines, and knows an
+   * annotation only as the end of a line it routes (AL-4).
+   */
   private atRightAngles(all: ArrangeShape[], lines: ArrangeShape[], keepOthers: boolean): Map<string, Point[]> {
-    const routerNodes: RouterNode[] = all.filter(isNode).map((s) => {
+    const ends = new Set(lines.flatMap((l) => [l.source!.id, l.target!.id]));
+    const routerNodes: RouterNode[] = all.filter((s) => isNode(s) && (!isAnnotation(s) || ends.has(s.id))).map((s) => {
       const b = this.box(s);
       return { id: b.id, x: b.x, y: b.y, width: b.width, height: b.height, ...(b.parentId ? { parentId: b.parentId } : {}) };
     });
@@ -335,7 +343,7 @@ export class CanvasArrange {
     const routing = new Set(edges.map((e) => e.id));
     const kept: KeptLine[] = keepOthers
       ? all
-          .filter((l) => isLine(l) && !routing.has(l.id) && (l.waypoints?.length ?? 0) >= 2)
+          .filter((l) => isLine(l) && !isAnnotation(l) && !routing.has(l.id) && (l.waypoints?.length ?? 0) >= 2)
           .map((l) => ({
             id: l.id,
             points: l.waypoints!.map(({ x, y }) => ({ x, y })),

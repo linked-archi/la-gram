@@ -182,3 +182,43 @@ describe('a reference to another view: its view’s placement, holding nothing (
     expect(allowed('connection.create', { source: note, target: reference })).toBe(false);
   });
 });
+
+describe('annotations: nested only in an annotation of their overlay (AL-2)', () => {
+  const OVERLAY = 'https://example.org/model/overlay/board';
+  const root = {};
+  const figure = (iri: string, kind: string, overlay?: string, size = { width: 400, height: 260 }) => ({
+    ...size,
+    parent: root,
+    businessObject: { iri, typeIri: '', kind: 'figure', figure: { kind }, ...(overlay ? { overlay } : {}) },
+  });
+  const annotationGroup = figure('https://example.org/view/1#node-ag', 'group', OVERLAY);
+  const annotation = figure('https://example.org/view/1#node-an', 'shape', OVERLAY, { width: 100, height: 40 });
+  const otherOverlay = figure('https://example.org/view/1#node-ao', 'shape', 'https://example.org/model/overlay/other', { width: 100, height: 40 });
+  const group = figure('https://example.org/view/1#node-g', 'group');
+  const shape = figure('https://example.org/view/1#node-s', 'shape', undefined, { width: 100, height: 40 });
+  const element = { width: 300, height: 200, parent: root, businessObject: { iri: 'https://example.org/element/a', typeIri: 'urn:t#App', kind: 'element' } };
+
+  const allowed = (action: string, context: unknown) => {
+    const eventBus = new EventBus();
+    new RdfRules(eventBus, new RdfRuleProvider({ getValidRelationships: vi.fn(() => []), createRelationship: vi.fn(), deleteRelationship: vi.fn() }));
+    return eventBus.fire(`commandStack.${action}.canExecute`, { command: action, context });
+  };
+
+  it('an annotation goes into a group of its overlay, or on the diagram — not into the diagram’s group or element', () => {
+    expect(allowed('elements.move', { target: annotationGroup, shapes: [annotation] })).toBe(true);
+    expect(allowed('elements.move', { target: root, shapes: [annotation] })).toBe(true);
+    expect(allowed('elements.move', { target: group, shapes: [annotation] })).toBe(false);
+    expect(allowed('elements.move', { target: element, shapes: [annotation] })).toBe(false);
+    expect(allowed('elements.move', { target: annotationGroup, shapes: [otherOverlay] })).toBe(false);
+    // One of several moved is enough to refuse the drop.
+    expect(allowed('elements.move', { target: annotationGroup, shapes: [annotation, shape] })).toBe(false);
+  });
+
+  it('nothing of the diagram goes into an annotation — moved or made', () => {
+    expect(allowed('elements.move', { target: annotationGroup, shapes: [element] })).toBe(false);
+    expect(allowed('elements.move', { target: annotationGroup, shapes: [shape] })).toBe(false);
+    expect(allowed('shape.create', { target: annotationGroup, shape })).toBe(false);
+    expect(allowed('shape.create', { target: group, shape })).toBe(true);
+    expect(allowed('elements.move', { target: group, shapes: [shape] })).toBe(true);
+  });
+});

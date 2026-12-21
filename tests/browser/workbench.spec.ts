@@ -7896,3 +7896,84 @@ describe('the Linked.Archi mark (Req 15.16)', () => {
     findings.push('Linked.Archi mark: at the bottom right of each diagram, a link to linked.archi, in no export: ok');
   }, 120_000);
 });
+
+describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
+  it('draws a note of an overlay above the diagram, with its highlight; the Annotations switch hides both, and is remembered', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const switchButton = page.locator('canvas-toolbar button[data-switch="annotations"]');
+    // A model nobody annotates: no switch.
+    expect(await switchButton.count()).toBe(0);
+    const ids = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const VIS = 'https://meta.linked.archi/core-vis#';
+      const [m, v] = [app.session.modelIri, app.session.activeViewIri];
+      const views = app.components.viewManager;
+      const make = (label: string, x: number) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', m, { label }).value;
+        return { iri, node: views.addElementToView(v, iri, { x, y: 100, width: 120, height: 55 }) };
+      };
+      const [portal, ledger] = [make('Portal', 100), make('Ledger', 500)];
+      const r = app.components.relationshipManager.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: portal.iri, targetIri: ledger.iri, modelIri: m }).iri;
+      const line = views.addRelationshipToView(v, r);
+      // The overlay, as the kernel writes it: a class and a name.
+      const overlay = 'https://example.org/model/overlay/board';
+      const term = (value: string) => ({ termType: 'NamedNode', value });
+      const graph = { termType: 'DefaultGraph', value: '' };
+      app.components.store.addQuads([
+        { termType: 'Quad', value: '', subject: term(overlay), predicate: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), object: term(VIS + 'Overlay'), graph },
+        {
+          termType: 'Quad', value: '',
+          subject: term(overlay),
+          predicate: term('http://www.w3.org/2004/02/skos/core#prefLabel'),
+          object: { termType: 'Literal', value: 'Board', language: 'en', datatype: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString') },
+          graph,
+        },
+      ]);
+      // A note over the line, its line to Portal, and Portal highlighted.
+      const note = views.addFigure(v, { kind: 'note', text: 'Ask about cost', bounds: { x: 260, y: 90, width: 140, height: 50 }, overlay });
+      const toPortal = views.addConnector(v, { sourceNodeIri: note, targetNodeIri: portal.node });
+      views.setOverlayAppearance(v, portal.node, overlay, { fillColor: '#fce8e6' });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { portal: portal.iri, line, r, note, toPortal };
+    });
+    await switchButton.waitFor({ state: 'visible' });
+    expect(await switchButton.getAttribute('aria-pressed')).toBe('true');
+    const facts = () =>
+      page.evaluate(({ portal, r, note, toPortal }) => {
+        const order = [...document.querySelectorAll('.djs-container .djs-element')].map((g) => g.getAttribute('data-element-id'));
+        return {
+          note: order.indexOf(note),
+          toPortal: order.indexOf(toPortal),
+          line: order.indexOf(r),
+          fill: document.querySelector(`[data-element-iri="${portal}"] .la-shape-body`)?.getAttribute('fill'),
+        };
+      }, ids);
+
+    // Shown: the note painted after — above — the diagram's line, and Portal highlighted.
+    const shown = await facts();
+    expect(shown.note).toBeGreaterThan(-1);
+    expect(shown.line).toBeGreaterThan(-1);
+    expect(shown.note).toBeGreaterThan(shown.line);
+    expect(shown.toPortal).toBeGreaterThan(shown.note);
+    expect(shown.fill).toBe('#fce8e6');
+    await session.screenshot('workbench-annotations-shown');
+
+    // Hidden: neither drawn; the diagram as it was; remembered.
+    await switchButton.click();
+    expect(await switchButton.getAttribute('aria-pressed')).toBe('false');
+    const hidden = await facts();
+    expect([hidden.note, hidden.toPortal]).toEqual([-1, -1]);
+    expect(hidden.line).toBeGreaterThan(-1);
+    expect(hidden.fill).not.toBe('#fce8e6');
+    expect(await page.evaluate(() => localStorage.getItem('la-gram:canvas-annotations'))).toBe('false');
+    await session.screenshot('workbench-annotations-hidden');
+
+    // Shown again, for the pages after.
+    await switchButton.click();
+    expect((await facts()).fill).toBe('#fce8e6');
+    expect(await page.evaluate(() => localStorage.getItem('la-gram:canvas-annotations'))).toBe('true');
+    findings.push('annotations: drawn above the diagram, highlight laid over, switch hides both, remembered: ok');
+  }, 60_000);
+});

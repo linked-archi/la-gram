@@ -64,6 +64,8 @@ import { appearanceOfFigure, type AppearanceSelection } from './appearance-selec
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
+import { annotationsShown, rememberAnnotationsShown } from './annotations-shown.js';
+import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { figureBarOpen, rememberFigureBarOpen } from './figure-bar.js';
 import {
   KIND_FOLDER_NAMES,
@@ -2665,6 +2667,30 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   canvasToolbar.addEventListener('notation-only', onNotationOnly);
 
+  // Annotations — what the model's overlays draw over a diagram to present it, and the highlights they lay over it:
+  // shown unless switched off, remembered per browser (AL-3). The panes shown are drawn again now, the others when
+  // next shown (VT-DD-12).
+  const showAnnotations = (shown: boolean): void => {
+    canvasToolbar.annotations = shown;
+    for (const p of panes) {
+      const now = p.drawn && p.kind === 'diagram' && (p === pane || views.isShown(p.id));
+      p.canvas.setAnnotationsShown(shown, now);
+      if (p.drawn && !now) p.stale = true;
+    }
+  };
+  showAnnotations(annotationsShown());
+  const onAnnotations = (event: Event): void => {
+    const shown = (event as CustomEvent<{ shown: boolean }>).detail?.shown === true;
+    rememberAnnotationsShown(shown);
+    showAnnotations(shown);
+  };
+  canvasToolbar.addEventListener('annotations', onAnnotations);
+  // The switch only while the model has an overlay: a model nobody annotates has nothing to show or hide (AL-3).
+  const showAnnotationsSwitch = (): void => {
+    canvasToolbar.hasAnnotations = overlaysOf(store).length > 0;
+  };
+  showAnnotationsSwitch();
+
   // The format painter, from the toolbar's button; its state shown on the button.
   const onFormatPainter = (): void => diagramCanvas.toggleFormatPainter();
   canvasToolbar.addEventListener('format-painter', onFormatPainter);
@@ -3479,6 +3505,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     next.canvas.setInUse(false);
     next.canvas.setRelationshipNamesShown(canvasToolbar.relationshipNames);
     next.canvas.setNotationOnly(canvasToolbar.notationOnly);
+    next.canvas.setAnnotationsShown(canvasToolbar.annotations, false);
     next.canvas.setLockedIris(lockedByOthers);
     if (heldByOthers.marker) next.canvas.setMarkers(heldByOthers.marker, heldByOthers.iris);
     panes.push(next);
@@ -6013,6 +6040,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (!matrixView.hidden) matrixView.refresh();
     // The other panes, from the store (SV-7), and every tab's name.
     syncPanes();
+    // An overlay made, or the last one deleted — here, by a collaborator, or undone; another model opened.
+    showAnnotationsSwitch();
   };
   const RDF_REFRESH_EVENTS = [
     'model-changed',
@@ -6145,6 +6174,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('style-action', onStyleAction);
     propertyPanel.removeEventListener('concept-look-change', onConceptLookChange);
     canvasToolbar.removeEventListener('notation-only', onNotationOnly);
+    canvasToolbar.removeEventListener('annotations', onAnnotations);
     canvasToolbar.removeEventListener('format-painter', onFormatPainter);
     canvasToolbar.removeEventListener('arrange-view', onArrangeView);
     canvasToolbar.removeEventListener('arrange-dialog', onArrangeDialog);

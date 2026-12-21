@@ -27,7 +27,8 @@ Each links to its page in the documentation.
 - **Any Linked.Archi metamodel** — the bundled ones, the published catalogue, or your own, uploaded.
   [Metamodels](https://app.linked.archi/la-gram/docs/guide/metamodels/)
 - **Drawing by the metamodel's rules** — only the relationships it permits, in its order of proposal;
-  nesting, figures and notes, view references, layout with ELK, copy and paste, undo for everything.
+  nesting, figures and notes, view references, annotations over a diagram shown or hidden, layout with ELK, copy
+  and paste, undo for everything.
   [Drawing on the canvas](https://app.linked.archi/la-gram/docs/guide/canvas/)
 - **Validation as you edit** — the metamodels' SHACL shapes, relationship tables and SPARQL-based rules, in
   a background worker. [Validation](https://app.linked.archi/la-gram/docs/guide/validation/)

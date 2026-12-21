@@ -362,7 +362,7 @@ export class RdfRules extends RuleProvider {
    * `source` is absent for an ordinary palette create, which stays unconstrained.
    */
   private checkCreate(context: CreateContext): boolean {
-    if (!canContain(context.target)) return false;
+    if (!canContain(context.target, context.shape ? [context.shape] : [])) return false;
     const source = context.source;
     if (!source) return true;
     const allowed = this.checkConnect({ source, target: context.shape });
@@ -395,7 +395,8 @@ function isFigure(target: RuleTarget | undefined): boolean {
  * Whether shapes may be dropped into `target`: the diagram, or an element or a
  * figure big enough to hold them — not a relationship, not a junction, not a
  * note, not a reference to another view, and not one of the shapes moved or
- * anything inside them.
+ * anything inside them — nor, for an annotation, into what is not in its overlay, nor anything else into an
+ * annotation.
  */
 function canContain(target: RuleTarget | undefined, moved: readonly RuleTarget[] = []): boolean {
   if (!target) return true;
@@ -405,6 +406,10 @@ function canContain(target: RuleTarget | undefined, moved: readonly RuleTarget[]
   const kind = figure ? target.businessObject?.figure?.kind : undefined;
   if (kind === 'note' || kind === 'reference') return false;
   if (!labelFitsInside(target.width ?? 0, target.height ?? 0)) return false;
+  // A node and the node it is drawn inside are in the same overlay, or in none (core-vis-shapes 0.9.0), which the
+  // kernel keeps to: an annotation goes into an annotation of its overlay, the diagram's into the diagram (AL-2).
+  const overlay = target.businessObject?.overlay;
+  if (moved.some((shape) => shape.businessObject?.overlay !== overlay)) return false;
   for (let at: RuleTarget | undefined = target; at; at = at.parent) {
     if (moved.includes(at)) return false;
   }

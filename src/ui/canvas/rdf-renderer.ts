@@ -433,6 +433,11 @@ export interface RdfBusinessObject {
   /** A figure — a group, a shape, a note — standing for no model element: its node is its `iri`. */
   figure?: FigureInfo;
   /**
+   * The overlay a figure or a line drawn from one is in (core-vis 0.13's `arch-vis:inOverlay`): an annotation, drawn
+   * above the diagram and only while annotations are shown (AL-2, AL-3). Absent, it is part of the diagram.
+   */
+  overlay?: string;
+  /**
    * Its node's drawing order among the shapes in the same place (`arch-vis:zOrder`, core-vis 0.10): drawn above
    * those with a lower one; absent, 0 — the same, by its node's IRI (`rdf-ordering.ts`).
    */

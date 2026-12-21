@@ -239,7 +239,7 @@ import { rdfAutoResizeModule } from './rdf-auto-resize.js';
 import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasClipboardOptions } from './canvas-clipboard.js';
 import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isMacPlatform, keyCombo } from '../help.js';
-import { inFront, isOrderedShape, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
+import { inFront, isOrderedShape, lineIndex, placeKey, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
 import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
@@ -702,7 +702,7 @@ function fragmentLabel(iri: string): string {
 interface DjsServices {
   canvas: {
     addShape(shape: unknown, parent?: unknown, parentIndex?: number): DjsShape;
-    addConnection(connection: unknown, parent?: unknown): DjsShape;
+    addConnection(connection: unknown, parent?: unknown, parentIndex?: number): DjsShape;
     removeShape(shape: unknown): unknown;
     removeConnection(connection: unknown): unknown;
     addMarker(element: unknown, marker: string): void;
@@ -847,6 +847,26 @@ export class DiagramCanvas {
   private contextMenuAt: { x: number; y: number } | undefined;
   /** What the renderer draws beyond the notation — relationships' names — kept here to switch and redraw. */
   private readonly renderOptions: RenderOptions = { relationshipNames: false, notationOnly: false };
+
+  /**
+   * Whether what is in an overlay is drawn — annotations and highlights (core-vis 0.13; AL-3): the canvas toolbar's
+   * *Annotations* switch, on by default. Hidden, an annotation is not on the canvas at all, so nothing that acts on
+   * what is drawn — selection, search, *Fit*, an export — meets it; a highlight is not laid over its diagram element.
+   */
+  private annotationsDrawn = true;
+
+  /** What of a view's nodes and lines is drawn: all of them, or, with annotations hidden, none in an overlay. */
+  private drawable<T extends { overlay?: string }>(all: readonly T[]): T[] {
+    return this.annotationsDrawn ? [...all] : all.filter((drawn) => !drawn.overlay);
+  }
+
+  /**
+   * The overlays drawn over a diagram element: those that lay a style over it while annotations are shown, in the order
+   * of their IRIs — none otherwise. The first build has one overlay a model; the order among several is AL-11's.
+   */
+  private overlaysOver(sources: Pick<LookSources, 'overlayAppearances'>): string[] {
+    return this.annotationsDrawn && sources.overlayAppearances ? Object.keys(sources.overlayAppearances).sort() : [];
+  }
 
   /**
    * Each node's and link's own look as the store last said, by IRI: what a
@@ -1870,8 +1890,10 @@ export class DiagramCanvas {
     const viewIri = this.viewIri;
     if (!services || !viewIri || !this.viewManager) return;
 
-    const nodes = this.viewManager.getNodes(viewIri);
-    const links = this.viewManager.getLinks(viewIri);
+    // What is drawn: with annotations hidden, nothing in an overlay — a line from an annotation is in its overlay too
+    // (core-vis-shapes 0.9.0), so no line is left without an end (AL-3).
+    const nodes = this.drawable(this.viewManager.getNodes(viewIri));
+    const links = this.drawable(this.viewManager.getLinks(viewIri));
     this.appearanceToDraw = new Map();
     this.zOrderToDraw = new Map(nodes.flatMap((n) => (n.zOrder ? [[n.nodeIri, n.zOrder] as const] : [])));
     for (const drawn of [...nodes, ...links]) {
@@ -2078,7 +2100,8 @@ export class DiagramCanvas {
   private applyDrawingOrder(nodes: readonly NodeInfo[]): void {
     const services = this.services();
     if (!services) return;
-    const parents = new Set<DjsShape>();
+    // The root always: it holds the lines, and the runs of the diagram and of the annotations (rdf-ordering.ts).
+    const parents = new Set<DjsShape>([services.canvas.getRootElement() as DjsShape]);
     for (const node of nodes) {
       const shape = this.shapeOfNode(node.nodeIri);
       const object = shape?.businessObject;
@@ -2132,9 +2155,10 @@ export class DiagramCanvas {
     const chosen = shapes.filter((s) => !shapes.some((c) => c !== s && inside(s, c)));
     const moving = new Set(chosen.map((s) => this.nodeInfoOf(s)?.nodeIri).filter((iri): iri is string => Boolean(iri)));
     if (moving.size === 0) return { selected: 0, changed: 0 };
+    // Among the shapes drawn in the same place: an annotation among the annotations, above the diagram (rdf-ordering.ts).
     const groups = new Map<string, NodeInfo[]>();
     for (const node of viewManager.getNodes(viewIri)) {
-      const key = node.parentNodeIri ?? '';
+      const key = placeKey(node);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(node);
     }
@@ -2162,10 +2186,12 @@ export class DiagramCanvas {
    * there, as {@link lookFor} has it: its style for every presentation, based on what it is based on, under its style
    * for the one chosen. Never the style it is based on: what it names is in the look already.
    */
-  private figureFor(node: Pick<NodeInfo, 'figure' | 'contextAppearances' | 'basedOnLooks' | 'basedOnContextLooks'>): FigureInfo | undefined {
+  private figureFor(
+    node: Pick<NodeInfo, 'figure' | 'contextAppearances' | 'basedOnLooks' | 'basedOnContextLooks' | 'overlayAppearances'>,
+  ): FigureInfo | undefined {
     if (!node.figure) return undefined;
     const { kind, view, text } = node.figure;
-    const look = drawnLook({ ...node, appearance: node.figure }, this.notationStyles.activePresentationContext);
+    const look = drawnLook({ ...node, appearance: node.figure }, this.notationStyles.activePresentationContext, this.overlaysOver(node));
     return { kind, ...(view ? { view } : {}), ...(text !== undefined ? { text } : {}), ...(look ?? {}) };
   }
 
@@ -2173,10 +2199,11 @@ export class DiagramCanvas {
    * How a placement or a line is drawn for the presentation context chosen, over its notation — value by value, the
    * first that says it (core-vis 0.11, `drawnLook`): its style for that presentation, then the style that one is based
    * on; its style for every presentation, then the style that one is based on; its element's own look for that
-   * presentation. `undefined` when nothing sets a value.
+   * presentation. Over all of that, while annotations are shown, a highlight: the style an overlay lays over it
+   * (core-vis 0.13; AL-5). `undefined` when nothing sets a value.
    */
   private lookFor(node: LookSources): Appearance | undefined {
-    return drawnLook(node, this.notationStyles.activePresentationContext);
+    return drawnLook(node, this.notationStyles.activePresentationContext, this.overlaysOver(node));
   }
 
   /** Where label expressions read what they show: the model, its prefixes, names. Set by the workbench. */
@@ -2684,7 +2711,11 @@ export class DiagramCanvas {
       const shape = services.elementFactory.createShape({
         id: node.elementIri,
         ...node.bounds,
-        businessObject: { ...this.figureObject(node.elementIri, figure), ...(node.zOrder ? { zOrder: node.zOrder } : {}) },
+        businessObject: {
+          ...this.figureObject(node.elementIri, figure),
+          ...(node.zOrder ? { zOrder: node.zOrder } : {}),
+          ...(node.overlay ? { overlay: node.overlay } : {}),
+        },
       });
       services.canvas.addShape(shape, container, shapeIndex(container, shape));
       if (container !== services.canvas.getRootElement()) this.containersToRedraw.add(container);
@@ -2701,6 +2732,10 @@ export class DiagramCanvas {
       // placement now, of its class (VC-DD-1, VC-DD-2).
       const opened = businessObject.figure?.kind === 'reference' ? businessObject.figure.view : undefined;
       businessObject.figure = figure;
+      // Into an overlay or out of one — by a collaborator, or undone: drawn in the annotations' run, or the diagram's,
+      // once the store is drawn (`applyDrawingOrder`).
+      if (node.overlay) businessObject.overlay = node.overlay;
+      else delete businessObject.overlay;
       if (figure.kind === 'reference') {
         businessObject.nodeIri ??= node.nodeIri;
         businessObject.typeIri = this.referenceTypeOf(figure);
@@ -3070,6 +3105,23 @@ export class DiagramCanvas {
   /** Whether the canvas draws the notation alone. */
   notationOnly(): boolean {
     return this.renderOptions.notationOnly ?? false;
+  }
+
+  /**
+   * Draw what is in the model's overlays — the annotations over the diagram and the highlights laid over its elements
+   * and lines — or leave it out (the canvas toolbar's *Annotations* switch, on by default; AL-3). Only the drawing
+   * changes: the model keeps them either way. A canvas not shown now passes `redraw` false and draws it when it is
+   * next synced.
+   */
+  setAnnotationsShown(shown: boolean, redraw = true): void {
+    if (this.annotationsDrawn === shown) return;
+    this.annotationsDrawn = shown;
+    if (redraw) this.syncFromStore();
+  }
+
+  /** Whether annotations and highlights are drawn. */
+  annotationsShown(): boolean {
+    return this.annotationsDrawn;
   }
 
   /**
@@ -3588,7 +3640,9 @@ export class DiagramCanvas {
     // Its name where the view keeps it: the same offset from the middle of the route as drawn.
     const labelOffset = labelBounds ? labelOffsetOf(connection.waypoints, labelBounds) : undefined;
     if (labelOffset) businessObject.labelOffset = labelOffset;
-    services.canvas.addConnection(connection, services.canvas.getRootElement());
+    // Under the annotations, which are above every line of the diagram (rdf-ordering.ts).
+    const root = services.canvas.getRootElement() as DjsShape;
+    services.canvas.addConnection(connection, root, lineIndex(root as never, connection as never));
     this.applyKeptMarkers(connection);
   }
 
@@ -3600,8 +3654,10 @@ export class DiagramCanvas {
   private syncConnector(link: LinkInfo, existing: DjsShape | undefined): void {
     const services = this.services();
     if (!services) return;
-    const source = this.shapeOfNode(link.sourceNodeIri);
-    const target = this.shapeOfNode(link.targetNodeIri);
+    // Each end a node, or a line: a relationship's line or another such line (core-vis 0.13; AL-14), drawn before it
+    // — the kernel reads a line after the lines it ends on.
+    const source = this.shapeOfNode(link.sourceNodeIri) ?? this.lineOfLink(link.sourceNodeIri);
+    const target = this.shapeOfNode(link.targetNodeIri) ?? this.lineOfLink(link.targetNodeIri);
     // Re-pointed — by a collaborator, or an edit undone: drawn again between its ends.
     if (existing && (existing.source !== source || existing.target !== target)) {
       this.removingFromStore = true;
@@ -3622,6 +3678,9 @@ export class DiagramCanvas {
       // What it says, and where — changed by a collaborator, or an edit undone.
       const drawn = existing.businessObject;
       if (drawn) {
+        // Into an overlay or out of one, with its end: put in its run once the store is drawn (`applyDrawingOrder`).
+        if (link.overlay) drawn.overlay = link.overlay;
+        else delete drawn.overlay;
         const kept = link.text && link.label ? labelOffsetOf(existing.waypoints ?? [], link.label) : undefined;
         const shown = drawn.labelOffset;
         const moved = !kept || !shown ? kept !== shown : Math.abs(kept.x - shown.x) > 1 || Math.abs(kept.y - shown.y) > 1;
@@ -3644,6 +3703,7 @@ export class DiagramCanvas {
       linkIri: link.linkIri,
       typeIri: '',
       kind: 'connector',
+      ...(link.overlay ? { overlay: link.overlay } : {}),
       ...(this.lookFor(link) ? { appearance: this.lookFor(link)! } : {}),
       ...(link.text ? { label: link.text, named: true } : {}),
     };
@@ -3655,7 +3715,9 @@ export class DiagramCanvas {
     // What it says, where the view keeps it.
     const labelOffset = link.text && link.label ? labelOffsetOf(connection.waypoints, link.label) : undefined;
     if (labelOffset) businessObject.labelOffset = labelOffset;
-    services.canvas.addConnection(connection, services.canvas.getRootElement());
+    // In its run: the annotations' lines last, the diagram's under the annotations (rdf-ordering.ts).
+    const root = services.canvas.getRootElement() as DjsShape;
+    services.canvas.addConnection(connection, root, lineIndex(root as never, connection as never));
     this.applyKeptMarkers(connection);
   }
 

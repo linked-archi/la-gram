@@ -155,11 +155,15 @@ const glyph24 = (body: ReturnType<typeof svg>) => html`<svg viewBox="0 0 24 24" 
 
 /**
  * The switches' pictures, each named in its tooltip: *Relationship names*, "Tx" — text — over a line between two
- * ends; *Shapes*, a square, a circle and a triangle; *Notation only*, {@link notationOnlyGlyph}.
+ * ends; *Annotations*, a sticky note with a turned corner over a box; *Shapes*, a square, a circle and a triangle;
+ * *Notation only*, {@link notationOnlyGlyph}.
  */
 const SWITCH_GLYPHS = {
   relationshipNames: glyph24(
     svg`<path d="M6 3h9M10.5 3v11.5M14 10l4 4.5M18 10l-4 4.5"/><circle cx="3.5" cy="19.5" r="1.8"/><circle cx="20.5" cy="19.5" r="1.8"/><path d="M5.3 19.5h13.4"/>`,
+  ),
+  annotations: glyph24(
+    svg`<rect x="2.5" y="10" width="11" height="11" rx="1.5"/><path d="M10 2.5h11.5v8l-3.5 3.5H10z"/><path d="M21.5 10.5H18V14"/>`,
   ),
   shapes: glyph(svg`<rect x="1.5" y="8.5" width="6" height="6"/><circle cx="11.5" cy="11.5" r="3"/><path d="M8 1.5l3.5 5.5h-7z"/>`),
 } as const;
@@ -233,6 +237,9 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * search of the diagram (Req 23.2). Then the switches, each a picture named in its tooltip, so the toolbar takes
  * little room: *Relationship names*, which shows relationships' names on their lines, and *Notation only*, which
  * draws the notation without the look set in the view (each off by default; the host remembers them). Pressed is on.
+ * Between them, while the model has an overlay (`hasAnnotations`), *Annotations*, which shows or hides what is drawn
+ * over the diagram to present it — notes, shapes, the lines from them and highlights (AL-3; on by default, the host
+ * remembers it). A model nobody annotates has no such switch.
  *
  * Then *Shapes*, which opens a second row: figures drawn with no model element
  * behind them — a group, a sticky note, the core-vis shapes. A figure is pressed
@@ -442,6 +449,14 @@ export class CanvasToolbar extends LitElement {
   /** Whether the canvas draws the notation alone, without the look set in the view (the switch's state). */
   @property({ type: Boolean, attribute: false })
   notationOnly = false;
+
+  /** Whether annotations and highlights are drawn (the *Annotations* switch's state). */
+  @property({ type: Boolean, attribute: false })
+  annotations = true;
+
+  /** Whether the model has an overlay: the *Annotations* switch is shown only then (AL-3). */
+  @property({ type: Boolean, attribute: false })
+  hasAnnotations = false;
 
   /** Whether the row of figures is open. */
   @property({ type: Boolean, attribute: false })
@@ -755,6 +770,17 @@ export class CanvasToolbar extends LitElement {
     );
   }
 
+  /** The "Annotations" switch flipped: `annotations` with `{ shown }`. */
+  private _onAnnotationsClick(): void {
+    this.dispatchEvent(
+      new CustomEvent<{ shown: boolean }>('annotations', {
+        detail: { shown: !this.annotations },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
   /** The "Relationship names" switch flipped: `relationship-names` with `{ shown }`. */
   private _onNamesClick(): void {
     this.dispatchEvent(
@@ -1035,6 +1061,19 @@ export class CanvasToolbar extends LitElement {
         >
           ${SWITCH_GLYPHS.relationshipNames}
         </button>
+        ${this.hasAnnotations
+          ? html`<button
+              type="button"
+              class="switch"
+              data-switch="annotations"
+              title="Annotations — show the notes, shapes, lines and highlights drawn over the diagram to present it"
+              aria-label="Annotations"
+              aria-pressed=${this.annotations ? 'true' : 'false'}
+              @click=${() => this._onAnnotationsClick()}
+            >
+              ${SWITCH_GLYPHS.annotations}
+            </button>`
+          : nothing}
         <button
           type="button"
           class="switch"

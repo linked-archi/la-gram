@@ -210,6 +210,8 @@ These are not available in la-gram today. Some are planned; none is promised for
 
 - **Running derivation rules.** la-gram shows the derived relationships a file brings, and confirms one
   into the model on request; it does not derive them itself.
+- **Making annotations.** la-gram shows and hides the annotations and highlights a model holds
+  ([Annotations](guide/canvas.md#annotations)); it does not make them.
 - **Validation on a server.** Validation runs in your browser, and in `la-gram-git check`.
 - **Collaborators' cursors.** Their selections show, and lock what they selected; their pointers do not.
 - **Working offline across reloads** in a collaboration room: changes made while disconnected are kept
