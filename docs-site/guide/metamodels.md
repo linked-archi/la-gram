@@ -72,8 +72,9 @@ In a URL parameter the `#` is written `%23`; in the dialog, as it is.
 
 *Upload metamodel or asset files…* opens *Upload metamodel or asset files*, which takes files from your
 computer, or a folder: drop them on it, or choose them with *Choose files…* or *Choose folder…*. Files or a
-folder dropped anywhere on la-gram's window are uploaded the same way, without the dialog. A folder is read
-with its subfolders.
+folder dropped anywhere on la-gram's window are uploaded the same way, without the dialog, except pictures
+alone dropped on an open diagram, which are [put on it](canvas.md#pictures): drop icons beside the diagram, or
+on the dialog. A folder is read with its subfolders.
 
 | File | What la-gram does with it |
 |---|---|

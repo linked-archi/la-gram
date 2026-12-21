@@ -241,10 +241,21 @@ import { NEST_MENU_ID, RdfNestMenuProvider, nestingOffers, nestingShownBy, relat
 import { REUSE_MENU_ID, RdfReuseMenuProvider, type RdfReuseCheck } from './reuse-relationship.js';
 import { rdfAutoResizeModule } from './rdf-auto-resize.js';
 import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasClipboardOptions } from './canvas-clipboard.js';
-import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
+import { CLIPBOARD_MIME, type ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isMacPlatform, keyCombo } from '../help.js';
 import { inFront, isOrderedShape, lineIndex, overlayOfEnds, placeKey, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
 import type { FigurePreset } from '../figure-bar.js';
+import {
+  PICTURE_LOOK,
+  PICTURE_SHAPE,
+  carriesPicturesOnly,
+  pictureBox,
+  pictureFilesOf,
+  pictureRow,
+  picturesNotice,
+  readPicture,
+  type Picture,
+} from '../pictures.js';
 import { ANNOTATIONS_NAME, HIGHLIGHT_BOX, HIGHLIGHT_LINE_COLOUR, NEW_OVERLAY, highlightLineWidth, overlayToDrawIn, overlayToName } from './annotating.js';
 import { isOverlay, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
@@ -581,6 +592,20 @@ export const SAME_CONCEPT_MARKER = 'la-same-concept';
 
 /** CSS marker for a concept another collaborator has selected. */
 export const LOCKED_MARKER = 'la-locked';
+
+/** The class a diagram's host takes while pictures are dragged over it (Req 3.49). */
+export const PICTURE_DROP_CLASS = 'la-picture-drop';
+
+/** Where pictures are placed when nothing is in sight to place them in: a diagram with no layout (jsdom). */
+const PICTURE_PLACE = { x: 300, y: 200 };
+
+/** The drags a diagram has taken: pictures dragged over it or dropped on it (Req 3.49). */
+const takenDrags = new WeakSet<Event>();
+
+/** Whether a diagram has taken this drag or drop, to place its pictures (Req 3.49): the window does not upload it. */
+export function takenByDiagram(event: Event): boolean {
+  return takenDrags.has(event);
+}
 
 /** Rules a collaborator's lock denies, and where each keeps its elements. */
 const LOCKED_ACTIONS = [
@@ -1006,6 +1031,8 @@ export class DiagramCanvas {
   private pointerClient: { x: number; y: number } | undefined;
   /** The listeners copy and paste added, to take away with the canvas. */
   private clipboardListeners: Array<[EventTarget, string, EventListener]> = [];
+  /** The listeners a picture's drop added (Req 3.49), to take away with the canvas. */
+  private pictureListeners: Array<[EventTarget, string, EventListener]> = [];
   /** Stops redrawing the references to a view renamed in the store ({@link renameReferencesTo}). */
   private stopFollowingViewNames: (() => void) | undefined;
   /** Whether this is the pane in use ({@link setInUse}). */
@@ -1233,6 +1260,7 @@ export class DiagramCanvas {
     this.bindKeyboard(keyboardBindTo);
     this.guardKeyboardAgainstShadowInputs();
     this.bindClipboard();
+    this.bindPictureDrop();
     this.otherwiseNamed.clear();
     this.restackOnlyWhatChanged();
     this.wireDiagramEvents();
@@ -1511,7 +1539,12 @@ export class DiagramCanvas {
     // Only the pane in use takes the clipboard (Req 24): the other pane's canvas listens to the same document.
     on(doc, 'copy', (event) => this.inUse && (clipboard.copyingConcepts() || this.clipboardOwns(event)) && clipboard.onCopyEvent(event as ClipboardEvent));
     on(doc, 'cut', (event) => this.inUse && this.clipboardOwns(event) && clipboard.onCopyEvent(event as ClipboardEvent, true));
-    on(doc, 'paste', (event) => this.inUse && this.clipboardOwns(event) && clipboard.onPasteEvent(event as ClipboardEvent));
+    on(doc, 'paste', (event) => {
+      if (!this.inUse || !this.clipboardOwns(event)) return;
+      // Pictures the clipboard holds — a screenshot, an image copied — placed where the pointer is (Req 3.49); what
+      // la-gram copied is pasted as before.
+      if (!this.pastePictures(event as ClipboardEvent)) clipboard.onPasteEvent(event as ClipboardEvent);
+    });
     on(this.container, 'pointermove', (event) => {
       const e = event as PointerEvent;
       this.pointerClient = { x: e.clientX, y: e.clientY };
@@ -1553,6 +1586,53 @@ export class DiagramCanvas {
   private unbindClipboard(): void {
     for (const [target, type, listener] of this.clipboardListeners) target.removeEventListener(type, listener);
     this.clipboardListeners = [];
+    for (const [target, type, listener] of this.pictureListeners) target.removeEventListener(type, listener);
+    this.pictureListeners = [];
+  }
+
+  /**
+   * Pictures dropped on the diagram (Req 3.49): a drag of picture files and nothing else is the canvas's — shown as it
+   * is over it, and placed where it is let go — and marked taken ({@link takenByDiagram}), so the window does not
+   * upload it (Req 1.15). Any other drop, a folder or a metamodel's files, is uploaded as before.
+   */
+  private bindPictureDrop(): void {
+    if (this.pictureListeners.length > 0) return;
+    const on = (type: string, listener: (event: DragEvent) => void) => {
+      const added = listener as EventListener;
+      this.container.addEventListener(type, added);
+      this.pictureListeners.push([this.container, type, added]);
+    };
+    const cue = (shown: boolean) => this.container.classList.toggle(PICTURE_DROP_CLASS, shown);
+    on('dragover', (event) => {
+      if (!this.takesPictures() || !carriesPicturesOnly(event.dataTransfer)) return cue(false);
+      takenDrags.add(event);
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      cue(true);
+    });
+    on('dragleave', (event) => {
+      if (!this.container.contains(event.relatedTarget as Node | null)) cue(false);
+    });
+    on('drop', (event) => {
+      cue(false);
+      if (!this.takesPictures() || !carriesPicturesOnly(event.dataTransfer)) return;
+      takenDrags.add(event);
+      event.preventDefault();
+      // Taken from the drop now: the browser empties it once this handler returns.
+      const files = pictureFilesOf(event.dataTransfer);
+      void this.placePictureFiles(files, this.diagramPointAt({ x: event.clientX, y: event.clientY }));
+    });
+  }
+
+  /** A paste of pictures (Req 3.49): placed where the pointer is, else in sight; false where the clipboard holds none, or what la-gram copied. */
+  private pastePictures(event: ClipboardEvent): boolean {
+    const data = event.clipboardData;
+    if (fromTextField(event) || !this.takesPictures() || !data || data.getData(CLIPBOARD_MIME)) return false;
+    const files = pictureFilesOf(data);
+    if (files.length === 0) return false;
+    event.preventDefault();
+    void this.placePictureFiles(files, this.pointerClient ? this.diagramPointAt(this.pointerClient) : undefined);
+    return true;
   }
 
   /**
@@ -3629,6 +3709,57 @@ export class DiagramCanvas {
     if (into) shape.businessObject!.overlay = into;
     const carried: CarriedDrag = { kind: 'figure', figure: kind, ...(figure.shapeType ? { shapeType: figure.shapeType } : {}), ...(preset ? { preset } : {}) };
     this.startCarried(carried, () => services.create.start(event, shape));
+  }
+
+  /** Whether pictures can be put on what is shown: a diagram, open for editing. */
+  takesPictures(): boolean {
+    return Boolean(this.viewIri && this.changeStore && this.viewManager?.addFigure && this.services());
+  }
+
+  /**
+   * Picture files dropped, pasted or chosen (Req 3.49): each read as a picture to keep in the model — one over
+   * 200 KB made smaller first (`readPicture`) — then all placed in one undoable step ({@link placePictures}). What
+   * was made smaller, and what was not a picture, is told. The IRIs of the figures made; none where another view was
+   * opened meanwhile.
+   */
+  async placePictureFiles(files: readonly File[], at?: { x: number; y: number }): Promise<string[]> {
+    if (files.length === 0 || !this.takesPictures()) return [];
+    const viewIri = this.viewIri;
+    const reads = await Promise.all(files.map((file) => readPicture(file)));
+    const notice = picturesNotice(reads);
+    if (notice) this.onNotice?.(notice.message, notice.level);
+    if (this.viewIri !== viewIri) return [];
+    return this.placePictures(reads.flatMap((read) => (read.picture ? [read.picture] : [])), at);
+  }
+
+  /**
+   * Pictures put on the open diagram (Req 3.49, decision 132): each a rectangle with no fill and no outline that its
+   * picture fills — as large as the picture, no more than 320 on its longer side (`pictureBox`) — side by side,
+   * centred on `at`, else on what is in sight; in front of what they land on, and in the overlay drawing goes to
+   * (AL-1), made in the same step where the model has none yet (AL-15). One undoable step; they are selected. The
+   * IRIs of the figures made.
+   */
+  placePictures(pictures: readonly Picture[], at?: { x: number; y: number }): string[] {
+    const store = this.changeStore;
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!store || !viewIri || !viewManager?.addFigure || pictures.length === 0) return [];
+    const sizes = pictures.map((picture) => pictureBox(picture.size));
+    const seen = this.viewport();
+    const centre = at ?? (seen ? { x: seen.x + seen.width / 2, y: seen.y + seen.height / 2 } : PICTURE_PLACE);
+    const boxes = pictureRow(sizes, centre);
+    const target = this.drawingInto;
+    const made: string[] = [];
+    this.recordChange(() => {
+      const overlay = overlayToDrawIn(store, this.modelIri, target);
+      pictures.forEach((picture, i) => {
+        const figure = { kind: 'shape' as const, shapeType: PICTURE_SHAPE, ...PICTURE_LOOK, image: picture.uri };
+        made.push(viewManager.addFigure!(viewIri, { ...figure, bounds: boxes[i]!, ...(overlay ? { overlay } : {}) }));
+      });
+      this.placeInFront(made);
+    });
+    this.selectPlacements(made);
+    return made;
   }
 
   /**

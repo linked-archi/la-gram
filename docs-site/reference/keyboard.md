@@ -50,7 +50,7 @@ The canvas takes these keys when it has the focus: click an empty part of it fir
     | ++delete++ or ++backspace++ | delete the selection from the view; the model keeps it |
     | ++ctrl+c++ | copy the selection |
     | ++ctrl+x++ | cut the selection: copy it, and delete it from the view |
-    | ++ctrl+v++ | paste: the same elements into another view of the model; copies into this view or another model |
+    | ++ctrl+v++ | paste: the same elements into another view of the model; copies into this view or another model; a picture, where the pointer is |
     | ++ctrl+shift+v++ | paste as copies |
     | ++ctrl+alt+v++ | paste as references: the same elements, placed again |
     | ++ctrl+d++ | duplicate the selection, as copies |
@@ -71,7 +71,7 @@ The canvas takes these keys when it has the focus: click an empty part of it fir
     | ++delete++ or ++backspace++ | delete the selection from the view; the model keeps it |
     | ++cmd+c++ | copy the selection |
     | ++cmd+x++ | cut the selection: copy it, and delete it from the view |
-    | ++cmd+v++ | paste: the same elements into another view of the model; copies into this view or another model |
+    | ++cmd+v++ | paste: the same elements into another view of the model; copies into this view or another model; a picture, where the pointer is |
     | ++shift+cmd+v++ | paste as copies |
     | ++alt+cmd+v++ | paste as references: the same elements, placed again |
     | ++cmd+d++ | duplicate the selection, as copies |

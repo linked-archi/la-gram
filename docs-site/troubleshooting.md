@@ -238,7 +238,8 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **The focus is in a field or a panel:** ++ctrl+v++ (++cmd+v++) pastes there, not on the diagram. Click an
   empty part of the diagram first.
 - **What is on the clipboard is not la-gram's:** ++ctrl+v++ pastes on the diagram only what la-gram
-  copied — here or in another la-gram window. Copy on a diagram or in the model tree first.
+  copied — here or in another la-gram window — and pictures ([Pictures](guide/canvas.md#pictures)). Copy on a
+  diagram or in the model tree first.
 - ***Paste as copies*, *Paste as references*, *Duplicate* and the right-click menu's *Paste*** paste what
   this window copied last, or last pasted: a page cannot read the clipboard without asking. After copying
   in another window, press ++ctrl+v++ (++cmd+v++) once here first.
