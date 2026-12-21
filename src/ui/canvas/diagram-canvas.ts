@@ -167,7 +167,9 @@ import {
   drawnLook,
   lookValues,
   sameAppearance,
+  STYLE_KEYS,
   type Appearance,
+  type AppearanceChanges,
   type AppearanceKey,
   type LabelAnchor,
   type LookSources,
@@ -240,8 +242,9 @@ import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasCl
 import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isMacPlatform, keyCombo } from '../help.js';
 import { inFront, isOrderedShape, lineIndex, overlayOfEnds, placeKey, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
-import { NEW_OVERLAY, overlayToDrawIn, overlayToName } from './annotating.js';
-import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import type { FigurePreset } from '../figure-bar.js';
+import { ANNOTATIONS_NAME, HIGHLIGHT_BOX, HIGHLIGHT_LINE_COLOUR, NEW_OVERLAY, highlightLineWidth, overlayToDrawIn, overlayToName } from './annotating.js';
+import { isOverlay, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
 import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
@@ -430,7 +433,11 @@ export type CanvasContextAction =
   // A figure — with the figures selected with it — into the annotations, or out of them (AL-10): the host shows the
   // annotations first, so that what is made one stays in sight.
   | 'make-annotation'
-  | 'make-diagram';
+  | 'make-diagram'
+  // What is selected highlighted, or its highlights taken away (AL-5): the host shows the annotations first, a
+  // highlight being drawn only while they are.
+  | 'highlight'
+  | 'remove-highlight';
 
 /** What {@link DiagramCanvasOptions.confirmRetypeElement} is asked about. */
 export interface RetypeElementRequest {
@@ -459,6 +466,12 @@ interface DrawnLook {
   concept?: string;
   /** An element drawn as its icon (Req 2.14): its name under the icon where nothing says where it goes. */
   asIcon?: boolean;
+  /** The highlights drawn over it, by overlay (AL-5): what each overlay shown lays over it. */
+  highlights?: Record<string, Appearance>;
+  /** What it is drawn with for the presentation chosen under its highlights: what a highlight's fields show where it sets nothing. */
+  underHighlight?: Appearance;
+  /** It is an annotation, of this overlay: it has no highlight, being the overlay's own. */
+  annotation?: string;
 }
 
 export interface ConceptDescription {
@@ -518,7 +531,7 @@ export interface RelationshipsNotDrawn {
  */
 export type CarriedDrag =
   | { kind: 'new'; typeIri: string }
-  | { kind: 'figure'; figure: FigureKind; shapeType?: string }
+  | { kind: 'figure'; figure: FigureKind; shapeType?: string; preset?: FigurePreset }
   /** `size`: moved from another view, the size it has there; from the model tree, the notation's. */
   | { kind: 'existing'; iri: string; keepSelection: boolean; askToDraw: boolean; size?: { width: number; height: number } }
   | { kind: 'reference'; viewIri: string; keepSelection: boolean; askToDraw: boolean; size?: { width: number; height: number } }
@@ -890,6 +903,8 @@ export class DiagramCanvas {
    * placement or a line is drawn with when it is first drawn.
    */
   private appearanceToDraw = new Map<string, Appearance>();
+  /** And each one's highlight alone, while drawn (AL-5): what *Notation only* draws over its notation. */
+  private highlightToDraw = new Map<string, Appearance>();
   /** Each node's drawing order as the store last said (core-vis 0.10), by node IRI: none for 0. */
   private zOrderToDraw = new Map<string, number>();
 
@@ -1182,6 +1197,14 @@ export class DiagramCanvas {
       if (this.onContextAction) {
         this.contextPadProvider.setDeleteViewHandler((element) => this.deleteReferencedView(element.diagramElement as DjsShape));
       }
+    }
+    // *Highlight* and *Remove highlight* (AL-5), for what is selected — the pad's element — through the host, which
+    // shows the annotations first.
+    if (this.onContextAction) {
+      this.contextPadProvider.setHighlightSupport({
+        choices: (element) => (this.isSelected(element.diagramElement) ? this.highlightChoices() : {}),
+        run: (element, remove) => this.onContextAction?.(remove ? 'remove-highlight' : 'highlight', element.iri),
+      });
     }
     // A view reference's *Open view* (Req 3.23).
     this.contextPadProvider.setOpenViewHandler((element) => {
@@ -1873,6 +1896,11 @@ export class DiagramCanvas {
     return shape.businessObject?.nodeIri ?? shape.businessObject?.iri;
   }
 
+  /** What an end of a line from a figure is in the view: a placement's node, or — a relationship's line — its link (AL-14). */
+  private endKeyOf(end: DjsShape): string | undefined {
+    return end.waypoints ? this.linkKeyOf(end) : this.nodeKeyOf(end);
+  }
+
   /**
    * Containers that got or lost something inside them while the store was
    * drawn, to redraw once it is: a container is drawn before what is inside it
@@ -1912,11 +1940,15 @@ export class DiagramCanvas {
     const nodes = this.drawable(this.viewManager.getNodes(viewIri));
     const links = this.drawable(this.viewManager.getLinks(viewIri));
     this.appearanceToDraw = new Map();
+    this.highlightToDraw = new Map();
     this.zOrderToDraw = new Map(nodes.flatMap((n) => (n.zOrder ? [[n.nodeIri, n.zOrder] as const] : [])));
     for (const drawn of [...nodes, ...links]) {
       // A placement's or a line's look for the presentation chosen: its style for every context, its style for that one over it.
       const look = this.lookFor(drawn);
-      if (look) this.appearanceToDraw.set('nodeIri' in drawn ? drawn.nodeIri : drawn.linkIri, look);
+      const key = 'nodeIri' in drawn ? drawn.nodeIri : drawn.linkIri;
+      if (look) this.appearanceToDraw.set(key, look);
+      const highlight = this.highlightFor(drawn);
+      if (highlight) this.highlightToDraw.set(key, highlight);
     }
     const wantedShapes = new Set(nodes.map((n) => n.nodeIri));
     const wantedLinks = new Set(links.map((l) => l.linkIri));
@@ -1966,7 +1998,7 @@ export class DiagramCanvas {
           });
         }
         // Its look changed — in the panel, by a collaborator, or undone.
-        this.restyle(existing, this.lookFor(node));
+        this.restyleFrom(existing, node);
       } else {
         this.addElement(
           node.elementIri,
@@ -2048,7 +2080,7 @@ export class DiagramCanvas {
           Object.assign(drawn, derived);
           services.eventBus.fire('elements.changed', { elements: [existing] });
         }
-        this.restyle(existing, this.lookFor(link));
+        this.restyleFrom(existing, link);
         continue;
       }
       this.addRelationship(
@@ -2223,6 +2255,21 @@ export class DiagramCanvas {
     return drawnLook(node, this.notationStyles.activePresentationContext, this.overlaysOver(node));
   }
 
+  /**
+   * The highlights drawn over a placement or a line alone — the overlays' styles and what they are based on, without
+   * its own look: what *Notation only* draws over its notation (AL-5). `undefined` with none drawn.
+   */
+  private highlightFor(node: LookSources): Appearance | undefined {
+    const overlays = this.overlaysOver(node);
+    if (overlays.length === 0) return undefined;
+    const { overlayAppearances, basedOnLooks, basedOnContextLooks } = node;
+    return drawnLook(
+      { ...(overlayAppearances ? { overlayAppearances } : {}), ...(basedOnLooks ? { basedOnLooks } : {}), ...(basedOnContextLooks ? { basedOnContextLooks } : {}) },
+      this.notationStyles.activePresentationContext,
+      overlays,
+    );
+  }
+
   /** Where label expressions read what they show: the model, its prefixes, names. Set by the workbench. */
   private labelSourceOf: LabelSource | undefined;
 
@@ -2271,7 +2318,7 @@ export class DiagramCanvas {
       if (!node) continue;
       businessObject.nodeIri ??= node.nodeIri;
       // Its look for the presentation chosen (core-vis 0.7: a style per context).
-      this.restyle(shape, this.lookFor(node));
+      this.restyleFrom(shape, node);
       const said = this.labelExpressionOf(node, businessObject.typeIri);
       const source = this.labelSourceOf;
       const text = !source
@@ -2304,7 +2351,7 @@ export class DiagramCanvas {
     for (const line of services.elementRegistry.getAll().filter((e) => (e.businessObject?.kind === 'relationship' || e.businessObject?.kind === 'connector') && e.waypoints)) {
       const businessObject = line.businessObject!;
       const link = links.get(this.linkKeyOf(line) ?? '');
-      if (link) this.restyle(line, this.lookFor(link));
+      if (link) this.restyleFrom(line, link);
       if (businessObject.kind !== 'relationship') continue;
       const text = source?.nameForContext?.(businessObject.iri);
       if (businessObject.labelText === text) continue;
@@ -2411,6 +2458,23 @@ export class DiagramCanvas {
     const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
     if (!selected.includes(element)) return [];
     return selected.filter((s) => s.businessObject?.iri && s.businessObject.kind === kind);
+  }
+
+  /**
+   * The pad open on what is selected, opened on it again: its entries asked for again after a change the store led,
+   * which diagram-js does not tell it of — *Highlight* become *Remove highlight*, undone or not (AL-5).
+   */
+  private reopenContextPad(): void {
+    const pad = this.service<{ isOpen(target?: unknown): boolean; open(target: unknown, force?: boolean): void }>('contextPad');
+    const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
+    if (!pad || selected.length === 0) return;
+    const target = selected.length === 1 ? selected[0] : selected;
+    if (pad.isOpen(target)) pad.open(target, true);
+  }
+
+  /** Whether `element` is one of what is selected on the canvas. */
+  private isSelected(element: unknown): boolean {
+    return (this.service<{ get(): DjsShape[] }>('selection')?.get() ?? []).includes(element as DjsShape);
   }
 
   /** The concepts selected on the canvas. */
@@ -2631,6 +2695,7 @@ export class DiagramCanvas {
       iconUrl,
       ...(node ? { nodeIri: node } : {}),
       ...(node && this.appearanceToDraw.get(node) ? { appearance: this.appearanceToDraw.get(node)! } : {}),
+      ...(node && this.highlightToDraw.get(node) ? { highlight: this.highlightToDraw.get(node)! } : {}),
       ...(node && this.zOrderToDraw.get(node) ? { zOrder: this.zOrderToDraw.get(node)! } : {}),
     };
 
@@ -2786,17 +2851,25 @@ export class DiagramCanvas {
 
   /** The size a line's multiplicity is drawn at, as the renderer takes it: its own font size, else its notation's. */
   private multiplicityFontOf(line: DjsShape): { fontSize?: number } {
-    const own = this.renderOptions.notationOnly ? undefined : line.businessObject?.appearance?.fontSize;
+    const own = (this.renderOptions.notationOnly ? line.businessObject?.highlight : line.businessObject?.appearance)?.fontSize;
     const size = own ?? this.nameNotationOf(line)?.fontSize;
     return size ? { fontSize: size } : {};
   }
 
-  /** Draw a placement or a line with its look as the store now says, when that changed. */
-  private restyle(drawn: DjsShape, appearance: Appearance | undefined): void {
+  /** Draw a placement or a line with its look, and its highlight, as the store now says, when that changed. */
+  private restyleFrom(drawn: DjsShape, sources: LookSources): void {
+    this.restyle(drawn, this.lookFor(sources), this.highlightFor(sources));
+  }
+
+  /** Draw a placement or a line with `appearance` — and `highlight` alone for *Notation only* (AL-5) — when that changed. */
+  private restyle(drawn: DjsShape, appearance: Appearance | undefined, highlight?: Appearance): void {
     const businessObject = drawn.businessObject;
-    if (!businessObject || sameAppearance(businessObject.appearance, appearance)) return;
+    if (!businessObject) return;
+    if (sameAppearance(businessObject.appearance, appearance) && sameAppearance(businessObject.highlight, highlight)) return;
     if (appearance) businessObject.appearance = appearance;
     else delete businessObject.appearance;
+    if (highlight) businessObject.highlight = highlight;
+    else delete businessObject.highlight;
     this.services()?.eventBus.fire('element.changed', { element: drawn });
   }
 
@@ -2806,7 +2879,7 @@ export class DiagramCanvas {
    * with where it sets nothing, and the fields every one of them has.
    * `undefined` with nothing drawn selected, or no view open.
    */
-  selectedAppearance(scope?: 'context' | 'every'): AppearanceSelection | undefined {
+  selectedAppearance(scope?: 'context' | 'every' | 'overlay'): AppearanceSelection | undefined {
     const viewIri = this.viewIri;
     if (!viewIri || !this.viewManager) return undefined;
     const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
@@ -2815,21 +2888,41 @@ export class DiagramCanvas {
       .filter((d): d is DrawnLook => d !== undefined);
     const first = described[0];
     if (!first) return undefined;
+    // The annotations, a scope beside the presentations (AL-5), for what is the diagram's: its highlight in the overlay
+    // that highlights the first one, else the one drawing goes to — the model's first, or the one a first annotation
+    // makes. An annotation has no highlight: its own look is the overlay's.
+    const store = this.changeStore;
+    const highlightOverlay =
+      store && this.viewManager.setOverlayAppearance && described.every((d) => !d.annotation)
+        ? (Object.keys(first.highlights ?? {})[0] ?? overlayToName(store, this.drawingInto ?? NEW_OVERLAY))
+        : undefined;
     // With a presentation chosen, the look edited is its own — or the look for every presentation: by default its own
     // when the first one has one, or has no look at all for every presentation (core-vis 0.7: a style per context).
+    // Highlighted by an overlay shown, by default its highlight: the look it is drawn with.
     const context = this.notationStyles.activePresentationContext;
     const hasContextLook = !!first.contextOwn && Object.keys(first.contextOwn).length > 0;
     const hasEveryLook = Object.keys(first.own).length > 0;
-    const inScope: 'context' | 'every' = !context ? 'every' : (scope ?? (hasContextLook || !hasEveryLook ? 'context' : 'every'));
-    // In the scope of one presentation: its own values; what it is drawn with otherwise, its look for every one.
-    const ownOf = (d: DrawnLook): Appearance => (inScope === 'context' ? (d.contextOwn ?? {}) : d.own);
+    const highlighted = !!highlightOverlay && !!first.highlights?.[highlightOverlay];
+    const presentation = scope === 'overlay' ? undefined : scope;
+    const inScope: 'context' | 'every' | 'overlay' =
+      highlightOverlay && (scope === 'overlay' || (scope === undefined && highlighted))
+        ? 'overlay'
+        : !context
+          ? 'every'
+          : (presentation ?? (hasContextLook || !hasEveryLook ? 'context' : 'every'));
+    // In the scope of one presentation: its own values; what it is drawn with otherwise, its look for every one. In
+    // the annotations': its highlight, over what it is drawn with for the presentation chosen.
+    const ownOf = (d: DrawnLook): Appearance =>
+      inScope === 'overlay' ? (d.highlights?.[highlightOverlay!] ?? {}) : inScope === 'context' ? (d.contextOwn ?? {}) : d.own;
     // What it is drawn with where its style in the scope sets nothing (core-vis 0.11's order): for every presentation,
     // the style it is based on over its notation's; for the one chosen, the style that one is based on — its look there
     // first — its look for every presentation, then the style that is based on, the same way — over its notation's.
     const defaultsOf = (d: DrawnLook): Appearance =>
-      inScope === 'context'
-        ? { ...d.defaults, ...lookValues(d.baseInContext), ...lookValues(d.own), ...lookValues(d.contextBase) }
-        : { ...d.defaults, ...lookValues(d.base) };
+      inScope === 'overlay'
+        ? { ...d.defaults, ...lookValues(d.underHighlight) }
+        : inScope === 'context'
+          ? { ...d.defaults, ...lookValues(d.baseInContext), ...lookValues(d.own), ...lookValues(d.contextBase) }
+          : { ...d.defaults, ...lookValues(d.base) };
     const firstNode = first.target.kind === 'element' ? this.viewManager.getNode(viewIri, first.target.iri) : undefined;
     // Its previews in the colours it is drawn with: its own, else what its styles are based on, else its notation's.
     const drawnDefaults = { ...first.defaults, ...lookValues(first.baseInContext), ...lookValues(first.contextBase) };
@@ -2891,13 +2984,19 @@ export class DiagramCanvas {
       ...(concepts.size === 1 && first.concept ? { concept: first.concept } : {}),
       look: Object.fromEntries(fields.filter((key) => inScopeLook[key] !== undefined).map((key) => [key, inScopeLook[key]])) as Appearance,
     };
+    const overlayName =
+      highlightOverlay && store
+        ? (overlaysOf(store).find((overlay) => overlay.iri === highlightOverlay)?.name ?? ANNOTATIONS_NAME)
+        : undefined;
     return {
       targets: described.map((d) => d.target),
       own: ownOf(first),
       defaults: defaultsOf(first),
       fields,
       scope: inScope,
-      style,
+      // A highlight is no style of a style set's (AL-5): no Style row.
+      ...(inScope === 'overlay' ? {} : { style }),
+      ...(highlightOverlay && overlayName ? { overlay: { iri: highlightOverlay, name: overlayName } } : {}),
       ...(context && this.notationStyles.activePresentationContextLabel ? { contextLabel: this.notationStyles.activePresentationContextLabel } : {}),
       ...(mixed.length > 0 ? { mixed } : {}),
       ...(icons ? { icons } : {}),
@@ -3037,6 +3136,7 @@ export class DiagramCanvas {
           defaults: figureDefaults(node.figure.kind),
           ...(contextOwn ? { contextOwn } : {}),
           ...this.inheritedOf(node, own, contextOwn, node.figure.kind === 'reference' ? node.figure.view : undefined),
+          ...this.highlightPartOf({ ...node, appearance: node.figure }, node.overlay),
         };
       }
       const own = node.appearance ?? {};
@@ -3049,6 +3149,7 @@ export class DiagramCanvas {
         ...(contextOwn ? { contextOwn } : {}),
         ...this.inheritedOf(node, own, contextOwn, node.elementIri),
         ...(asIcon ? { asIcon } : {}),
+        ...this.highlightPartOf(node, node.overlay),
       };
     }
     if (businessObject.kind === 'relationship' || businessObject.kind === 'connector') {
@@ -3064,6 +3165,7 @@ export class DiagramCanvas {
         own,
         ...(contextOwn ? { contextOwn } : {}),
         ...this.inheritedOf(link, own, contextOwn, connector ? undefined : link.relationshipIri),
+        ...this.highlightPartOf(link, link.overlay),
         defaults: lineDefaults(
           connector
             ? { lineColor: CONNECTOR_STYLE.lineColor, lineStyle: 'DashedLine', sourceDecor: 'NoDecoration', targetDecor: 'NoDecoration' }
@@ -3072,6 +3174,18 @@ export class DiagramCanvas {
       };
     }
     return undefined;
+  }
+
+  /**
+   * One thing drawn, for the Appearance tab's highlight (AL-5): what each overlay shown lays over it, and what it is
+   * drawn with under them for the presentation chosen — or, an annotation, its overlay.
+   */
+  private highlightPartOf(sources: LookSources, annotation: string | undefined): Pick<DrawnLook, 'highlights' | 'underHighlight' | 'annotation'> {
+    if (annotation) return { annotation };
+    const over = this.overlaysOver(sources).filter((overlay) => sources.overlayAppearances?.[overlay]);
+    const highlights = Object.fromEntries(over.map((overlay) => [overlay, sources.overlayAppearances![overlay]!]));
+    const underHighlight = drawnLook(sources, this.notationStyles.activePresentationContext, []);
+    return { ...(over.length > 0 ? { highlights } : {}), ...(underHighlight ? { underHighlight } : {}) };
   }
 
   /**
@@ -3233,6 +3347,132 @@ export class DiagramCanvas {
     });
   }
 
+  /**
+   * What *Highlight* and *Remove highlight* act on (AL-5): of what is selected, the diagram's element placements,
+   * relationship lines, figures and lines from figures — not an annotation, which is the overlay's own and is given a
+   * look of its own — each with the node or link a highlight is laid over.
+   */
+  private highlightable(): Array<{ shape: DjsShape; key: string }> {
+    const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
+    return selected.flatMap((shape) => {
+      const businessObject = shape.businessObject;
+      if (!businessObject || businessObject.overlay) return [];
+      const line = businessObject.kind === 'relationship' || businessObject.kind === 'connector';
+      if (!line && businessObject.kind !== 'element' && businessObject.kind !== 'figure') return [];
+      const key = line ? businessObject.linkIri : this.nodeKeyOf(shape);
+      return key && Boolean(shape.waypoints) === line ? [{ shape, key }] : [];
+    });
+  }
+
+  /** The node or the link `key` of the open view: what a highlight is laid over. */
+  private lookSourcesOf(key: string, line: boolean): (LookSources & { overlayAppearances?: Record<string, Appearance> }) | undefined {
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!viewIri || !viewManager) return undefined;
+    return line ? viewManager.getLinks(viewIri).find((link) => link.linkIri === key) : viewManager.getNode(viewIri, key);
+  }
+
+  /** The overlays drawn that highlight what `key` is — a node, or a link (`line`) — by IRI. */
+  private highlightsOver(key: string, line: boolean): string[] {
+    const sources = this.lookSourcesOf(key, line);
+    return sources ? this.overlaysOver(sources) : [];
+  }
+
+  /**
+   * The right-click menu's and the pad's *Highlight* and *Remove highlight*, for what is selected (AL-5): *Highlight*
+   * where one of them is not highlighted by an overlay drawn — naming the overlay where the model has several —
+   * *Remove highlight* where one is.
+   */
+  highlightChoices(): { highlight?: string; remove?: boolean } {
+    const store = this.changeStore;
+    const viewManager = this.viewManager;
+    if (!store || !viewManager?.setOverlayAppearance) return {};
+    const targets = this.highlightable();
+    const highlighted = targets.filter(({ shape, key }) => this.highlightsOver(key, Boolean(shape.waypoints)).length > 0).length;
+    const choices: { highlight?: string; remove?: boolean } = {};
+    if (highlighted < targets.length) {
+      const overlays = overlaysOf(store);
+      const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY);
+      const named = overlays.length > 1 ? overlays.find((overlay) => overlay.iri === target)?.name : undefined;
+      choices.highlight = named ? `Highlight in ${named}` : 'Highlight';
+    }
+    if (highlighted > 0) choices.remove = true;
+    return choices;
+  }
+
+  /**
+   * *Highlight* (AL-5): what is selected of the diagram and not yet highlighted given a highlight in the overlay
+   * drawing goes to — else the model's first, else one made in the same step (AL-15) — as one undoable step. A box —
+   * an element's placement, a figure — takes a pale red fill and a red outline; a line, red and heavier. The host
+   * shows the annotations first: a highlight is drawn only while they are.
+   */
+  highlightSelected(): void {
+    const store = this.changeStore;
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!store || !viewIri || !viewManager?.setOverlayAppearance) return;
+    const looks = this.highlightable()
+      .filter(({ shape, key }) => this.highlightsOver(key, Boolean(shape.waypoints)).length === 0)
+      .map(({ shape, key }) => {
+        if (!shape.waypoints) return { key, look: HIGHLIGHT_BOX };
+        // A line heavier than it is drawn now: its own width for the presentation chosen, else its default.
+        const drawn = shape.businessObject?.appearance?.lineWidth ?? this.appearanceOfDrawn(viewIri, shape)?.defaults.lineWidth;
+        return { key, look: { lineColor: HIGHLIGHT_LINE_COLOUR, lineWidth: highlightLineWidth(drawn) } };
+      });
+    if (looks.length === 0) return;
+    this.recordChange(() => {
+      const overlay = overlayToDrawIn(store, this.modelIri, this.drawingInto ?? NEW_OVERLAY);
+      if (!overlay) return;
+      for (const { key, look } of looks) viewManager.setOverlayAppearance!(viewIri, key, overlay, look);
+    });
+  }
+
+  /**
+   * *Remove highlight* (AL-5): what each overlay drawn lays over what is selected taken away, as one undoable step —
+   * an overlay hidden keeps its own.
+   */
+  removeSelectedHighlights(): void {
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!viewIri || !viewManager?.setOverlayAppearance) return;
+    const cleared = Object.fromEntries(STYLE_KEYS.map((key) => [key, null])) as AppearanceChanges;
+    const removing = this.highlightable().flatMap(({ shape, key }) =>
+      this.highlightsOver(key, Boolean(shape.waypoints)).map((overlay) => ({ key, overlay })),
+    );
+    if (removing.length === 0) return;
+    this.recordChange(() => {
+      for (const { key, overlay } of removing) viewManager.setOverlayAppearance!(viewIri, key, overlay, cleared);
+    });
+  }
+
+  /**
+   * The Appearance tab's highlight (AL-5): `changes` to what `overlay` lays over each of `iris` — nodes and links of
+   * the open view — as one undoable step; the overlay made in it where it is the one a first annotation makes. A
+   * change that sets nothing makes no overlay.
+   */
+  writeHighlight(iris: readonly string[], overlay: string, changes: AppearanceChanges): void {
+    const store = this.changeStore;
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!store || !viewIri || !viewManager?.setOverlayAppearance || iris.length === 0) return;
+    if (!isOverlay(store, overlay) && !Object.values(changes).some((value) => value !== null && value !== undefined)) return;
+    this.recordChange(() => {
+      const into = overlayToDrawIn(store, this.modelIri, overlay);
+      if (!into) return;
+      for (const iri of iris) viewManager.setOverlayAppearance!(viewIri, iri, into, changes);
+    });
+  }
+
+  /** The right-click menu's *Highlight* and *Remove highlight* for what is selected (AL-5); the host acts on them. */
+  private highlightMenuActions(iri: string): ContextMenuAction[] {
+    if (!this.onContextAction) return [];
+    const { highlight, remove } = this.highlightChoices();
+    return [
+      ...(highlight ? [{ id: 'highlight', label: highlight, section: 'edit' as const, run: () => this.onContextAction?.('highlight', iri) }] : []),
+      ...(remove ? [{ id: 'remove-highlight', label: 'Remove highlight', section: 'edit' as const, run: () => this.onContextAction?.('remove-highlight', iri) }] : []),
+    ];
+  }
+
   /** The figures drawn for `iris` — groups, shapes, notes; never a reference to a view, which is the diagram's. */
   private figuresAmong(iris: readonly string[]): DjsShape[] {
     return iris
@@ -3312,20 +3552,22 @@ export class DiagramCanvas {
 
   /**
    * Start a drag that draws a new figure where it is dropped — a group, a shape
-   * of a core-vis shape type, a note — as the toolbar's figures do. The node is
+   * of a core-vis shape type, a note, a preset such as the highlighter (AL-6),
+   * with its look and size — as the toolbar's figures do. The node is
    * written inside the resulting `shape.create` command, so one undo takes it
    * back. A drop into an element or a figure draws it inside.
    */
-  startCreateFigure(kind: FigureKind, shapeType: string | undefined, event: unknown): void {
+  startCreateFigure(kind: FigureKind, shapeType: string | undefined, event: unknown, preset?: FigurePreset): void {
     const services = this.services();
     if (!services || !event || !this.viewIri) return;
-    const figure: FigureInfo = { kind, ...(kind === 'shape' && shapeType ? { shapeType } : {}) };
-    const shape = services.elementFactory.createShape({ ...FIGURE_SIZES[kind], businessObject: this.figureObject('', figure) });
+    // A preset — the highlighter (AL-6) — is made with its look, written with its node, and its size.
+    const figure: FigureInfo = { kind, ...(kind === 'shape' && shapeType ? { shapeType } : {}), ...(preset?.look ?? {}) };
+    const shape = services.elementFactory.createShape({ ...(preset?.size ?? FIGURE_SIZES[kind]), businessObject: this.figureObject('', figure) });
     // Into the overlay chosen (AL-1), which the drop's rules and the drawing order read from the start: an annotation
     // goes into a group of its overlay only, and is drawn above the diagram as it is dragged (AL-2).
     const into = this.changeStore ? overlayToName(this.changeStore, this.drawingInto) : undefined;
     if (into) shape.businessObject!.overlay = into;
-    const carried: CarriedDrag = { kind: 'figure', figure: kind, ...(figure.shapeType ? { shapeType: figure.shapeType } : {}) };
+    const carried: CarriedDrag = { kind: 'figure', figure: kind, ...(figure.shapeType ? { shapeType: figure.shapeType } : {}), ...(preset ? { preset } : {}) };
     this.startCarried(carried, () => services.create.start(event, shape));
   }
 
@@ -3455,7 +3697,7 @@ export class DiagramCanvas {
     try {
       const what = carried.kind === 'moved' ? carried.elsewhere : carried;
       if (what.kind === 'new') this.startCreate(what.typeIri, event);
-      else if (what.kind === 'figure') this.startCreateFigure(what.figure, what.shapeType, event);
+      else if (what.kind === 'figure') this.startCreateFigure(what.figure, what.shapeType, event, what.preset);
       else if (what.kind === 'existing') this.startPlaceExisting(what.iri, event, what);
       else if (what.kind === 'reference') this.startCreateReference(what.viewIri, event, what);
       else if (what.kind === 'placements') this.startPlacements(what, event);
@@ -3768,6 +4010,7 @@ export class DiagramCanvas {
         : {}),
       ...(linkIri ? { linkIri } : {}),
       ...(linkIri && this.appearanceToDraw.get(linkIri) ? { appearance: this.appearanceToDraw.get(linkIri)! } : {}),
+      ...(linkIri && this.highlightToDraw.get(linkIri) ? { highlight: this.highlightToDraw.get(linkIri)! } : {}),
     };
 
     // Store-led, so added directly rather than through `modeling` (see
@@ -3843,7 +4086,7 @@ export class DiagramCanvas {
           services.eventBus.fire('element.changed', { element: existing });
         }
       }
-      this.restyle(existing, this.lookFor(link));
+      this.restyleFrom(existing, link);
       return;
     }
     const businessObject: RdfBusinessObject = {
@@ -4522,6 +4765,8 @@ export class DiagramCanvas {
         ...(this.relatesInView(element) ? this.drawRelationshipsMenuActions(this.selectedToRelate(), iri) : []),
         // Every selected figure into the annotations, or out of them (AL-10).
         ...(shown.kind === 'figure' ? this.annotationMenuActions(alike, iri) : []),
+        // Every selected thing of the diagram highlighted, or its highlight taken away (AL-5).
+        ...this.highlightMenuActions(iri),
         // Every selected element or figure fitted to its text.
         ...(lines ? [] : this.fitMenuActions(element, iri)),
         // Every selected element or figure brought forward or sent back.
@@ -4548,6 +4793,8 @@ export class DiagramCanvas {
       }
       // Cut, copy and duplicate it — with the others selected — and paste.
       actions.push(...this.clipboardMenuActions(true));
+      // Highlighted over its look while the annotations are shown, or not (AL-5).
+      actions.push(...this.highlightMenuActions(iri));
       if (this.canAppend(pad)) {
         actions.push({ id: 'append', label: 'Append…', section: 'relate', run: then(() => this.openAppendMenu(pad, { clientX: at.x, clientY: at.y })) });
       }
@@ -4584,9 +4831,11 @@ export class DiagramCanvas {
       }
       // A line is copied with its ends: only pasting here.
       actions.push(...this.clipboardMenuActions(false));
+      actions.push(...this.highlightMenuActions(iri));
       actions.push(...this.lineShapeMenuActions(element, iri));
     } else if (shown.kind === 'connector') {
-      // A line from a note or a figure: shaped as a relationship's line is.
+      // A line from a note or a figure — of the diagram, highlighted (AL-5): shaped as a relationship's line is.
+      actions.push(...this.highlightMenuActions(iri));
       actions.push(...this.lineShapeMenuActions(element, iri));
     } else if (shown.kind === 'figure') {
       // A reference to another view opens it, first, as its double-click does (Req 3.23) — and, its view's
@@ -4606,8 +4855,9 @@ export class DiagramCanvas {
       }
       // A group, a note, a shape or a reference: cut, copied and duplicated as an element is.
       actions.push(...this.clipboardMenuActions(true));
-      // Into the annotations, or out of them (AL-10).
+      // Into the annotations, or out of them (AL-10); of the diagram, highlighted (AL-5).
       actions.push(...this.annotationMenuActions([element], iri));
+      actions.push(...this.highlightMenuActions(iri));
       // A reference: its view's relationships with what the view shows (Req 10.29, VC-4).
       if (isViewReference(element)) actions.push(...this.drawRelationshipsMenuActions([element], iri));
       actions.push(...this.fitMenuActions(element, iri));
@@ -5589,7 +5839,7 @@ export class DiagramCanvas {
         // Drawn with the look just written, as it will be once the step settles: the figure it is drawn as now.
         for (const shape of shapes) {
           const node = viewManager.getNode(viewIri, this.nodeKeyOf(shape) ?? '');
-          if (node) this.restyle(shape, this.lookFor(node));
+          if (node) this.restyleFrom(shape, node);
         }
         const refigured = shapes.filter((shape) => asIcon(shape) !== before.get(shape));
         if (refigured.length === 0) return;
@@ -6408,8 +6658,9 @@ export class DiagramCanvas {
         // A connector's ends are nodes of the view: re-pointed there, nothing in the model.
         if (connection?.businessObject?.kind === 'connector') {
           const link = this.linkKeyOf(connection);
-          const sourceNodeIri = connection.source ? this.nodeKeyOf(connection.source as DjsShape) : undefined;
-          const targetNodeIri = connection.target ? this.nodeKeyOf(connection.target as DjsShape) : undefined;
+          // A node, or a relationship's line (AL-14).
+          const sourceNodeIri = connection.source ? this.endKeyOf(connection.source as DjsShape) : undefined;
+          const targetNodeIri = connection.target ? this.endKeyOf(connection.target as DjsShape) : undefined;
           const viewIri = this.viewIri;
           const viewManager = this.viewManager;
           if (!link || !sourceNodeIri || !targetNodeIri || !viewIri || !viewManager?.reconnectConnector) return;
@@ -6529,6 +6780,7 @@ export class DiagramCanvas {
         storeEdited = false;
         orderTouched = false;
         this.syncFromStore();
+        this.reopenContextPad();
       } else if (orderTouched && this.viewIri && this.viewManager) {
         orderTouched = false;
         this.applyDrawingOrder(this.viewManager.getNodes(this.viewIri));
@@ -6586,8 +6838,9 @@ export class DiagramCanvas {
         const viewIri = this.viewIri;
         const viewManager = this.viewManager;
         if (!connection || businessObject?.kind !== 'connector' || businessObject.iri || !source || !target) return;
-        const sourceNodeIri = this.nodeKeyOf(source);
-        const targetNodeIri = this.nodeKeyOf(target);
+        // A node, or a relationship's line: a note points at a connector (AL-14).
+        const sourceNodeIri = this.endKeyOf(source);
+        const targetNodeIri = this.endKeyOf(target);
         if (!viewIri || !viewManager?.addConnector || !sourceNodeIri || !targetNodeIri) return;
         const store = this.changeStore;
         this.change(() => {

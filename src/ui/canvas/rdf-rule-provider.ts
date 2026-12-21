@@ -318,15 +318,20 @@ export class RdfRules extends RuleProvider {
 
   /**
    * A line from or to a figure stands for no relationship: allowed between two
-   * different shapes — an element's or a figure's — unless a relationship type
-   * was picked to draw. Undecided while the other end is unknown.
+   * different shapes — an element's or a figure's — or from a figure to a
+   * relationship's line (AL-14), unless a relationship type was picked to draw.
+   * Undecided while the other end is unknown.
    */
   private checkConnector(context: ConnectContext): RdfConnectionAttrs | false | undefined {
     if (this.rdfRules.getPreferredType()) return false;
     const { source, target } = context;
     if (!source || !target) return undefined;
     const isShape = (end: RuleTarget) => !end.waypoints && Boolean(end.parent) && (isFigure(end) || isElementShape(end));
-    if (source === target || !isShape(source) || !isShape(target)) return false;
+    // A relationship's line is an end as an element's box is: a note points at a connector (AL-14, decision 11). Not a
+    // line from a note: what it points at is the note.
+    const isRelationshipLine = (end: RuleTarget) => Boolean(end.waypoints) && end.businessObject?.kind === 'relationship' && Boolean(end.businessObject.iri);
+    const isEnd = (end: RuleTarget) => isShape(end) || isRelationshipLine(end);
+    if (source === target || !isEnd(source) || !isEnd(target)) return false;
     // A line is in one overlay at most (core-vis-shapes 0.9.0): the kernel makes none between annotations of two, and
     // the canvas offers none, drawn or re-pointed (AL-10).
     const ends = [source, target].map((end) => end.businessObject?.overlay).filter(Boolean);

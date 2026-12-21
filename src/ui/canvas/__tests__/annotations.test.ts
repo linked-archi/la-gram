@@ -26,6 +26,7 @@ import { labelOf, modelNameOf, modelQuads } from '@linked.archi/kernel/model-man
 import { newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import type { ContextMenuAction } from '../rdf-context-menu-provider.js';
 import { NEW_OVERLAY } from '../annotating.js';
+import { HIGHLIGHTER } from '../../figure-bar.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas } from '../diagram-canvas.js';
@@ -60,7 +61,15 @@ afterEach(() => {
 
 interface Drawn {
   id: string;
-  businessObject?: { iri?: string; nodeIri?: string; linkIri?: string; kind?: string; overlay?: string; appearance?: Record<string, unknown> };
+  businessObject?: {
+    iri?: string;
+    nodeIri?: string;
+    linkIri?: string;
+    kind?: string;
+    overlay?: string;
+    appearance?: Record<string, unknown>;
+    highlight?: Record<string, unknown>;
+  };
   children?: Drawn[];
   waypoints?: unknown;
   source?: Drawn;
@@ -525,5 +534,253 @@ describe('making annotations', () => {
     f.canvas.makeAnnotations([f.diagramNote]);
     expect(f.views.getNodes(f.viewIri).find((n) => n.nodeIri === f.diagramNote)?.overlay).toBe(workshop!.iri);
     expect(board).toBeTruthy();
+  });
+});
+
+describe('making highlights', () => {
+  /** What is selected on the canvas: these, by node or link. */
+  const select = (f: ReturnType<typeof mountPlain>, ...iris: string[]) =>
+    f.service<{ select(elements: unknown, add?: boolean): void }>('selection').select(iris.map((iri) => f.drawnOf(iri)));
+  const highlightOf = (f: ReturnType<typeof mountPlain>, iri: string) => {
+    const info = f.views.getNodes(f.viewIri).find((n) => n.nodeIri === iri) ?? f.views.getLinks(f.viewIri).find((l) => l.linkIri === iri);
+    return info?.overlayAppearances;
+  };
+  const look = (f: ReturnType<typeof mountPlain>, iri: string) => f.drawnOf(iri)?.businessObject?.appearance ?? {};
+
+  it('highlights what is selected from the right-click menu, the overlay made with the first: one undoable step (AL-5, AL-15)', () => {
+    const f = mountPlain();
+    select(f, f.paymentsNode);
+    const menu = () => f.menuOn(f.paymentsNode).filter((a) => a.id === 'highlight' || a.id === 'remove-highlight');
+    expect(menu().map((a) => [a.id, a.label])).toEqual([['highlight', 'Highlight']]);
+    menu()[0]!.run();
+    expect(f.actions.at(-1)?.[0]).toBe('highlight');
+    f.canvas.highlightSelected();
+    const [overlay] = overlaysOf(f.store);
+    expect(overlay?.name).toBe('Annotations');
+    expect(highlightOf(f, f.paymentsNode)).toEqual({ [overlay!.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } });
+    // Drawn over its look while the annotations are shown.
+    expect(look(f, f.paymentsNode)).toMatchObject({ fillColor: '#fce8e6', lineColor: '#d93025' });
+    expect(menu().map((a) => a.id)).toEqual(['remove-highlight']);
+    // Hidden, not drawn, and not offered to take away.
+    f.canvas.setAnnotationsShown(false);
+    expect(look(f, f.paymentsNode).fillColor).toBeUndefined();
+    select(f, f.paymentsNode);
+    expect(menu().map((a) => a.id)).toEqual(['highlight']);
+    f.canvas.setAnnotationsShown(true);
+    // One step: the overlay goes with it.
+    f.commandStack.undo();
+    expect([overlaysOf(f.store), highlightOf(f, f.paymentsNode), look(f, f.paymentsNode).fillColor]).toEqual([[], undefined, undefined]);
+    f.commandStack.redo();
+    expect(look(f, f.paymentsNode)).toMatchObject({ fillColor: '#fce8e6' });
+  });
+
+  it('gives a line a red heavier than it is drawn, a figure the box’s highlight, several in one step — an annotation none (AL-5)', () => {
+    const f = mountPlain();
+    f.views.setAppearance(f.viewIri, f.servingLine, { lineWidth: 3 });
+    f.canvas.syncFromStore();
+    select(f, f.servingLine, f.diagramNoteLine, f.diagramNote);
+    expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight' });
+    f.canvas.highlightSelected();
+    const [overlay] = overlaysOf(f.store);
+    expect(highlightOf(f, f.servingLine)).toEqual({ [overlay!.iri]: { lineColor: '#d93025', lineWidth: 4 } });
+    expect(highlightOf(f, f.diagramNoteLine)).toEqual({ [overlay!.iri]: { lineColor: '#d93025', lineWidth: 3 } });
+    expect(highlightOf(f, f.diagramNote)).toEqual({ [overlay!.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } });
+    expect(look(f, f.servingLine)).toMatchObject({ lineColor: '#d93025', lineWidth: 4 });
+    f.commandStack.undo();
+    expect([f.servingLine, f.diagramNoteLine, f.diagramNote].map((iri) => highlightOf(f, iri))).toEqual([undefined, undefined, undefined]);
+    f.commandStack.redo();
+
+    // What is highlighted already keeps its highlight; the rest is given one.
+    select(f, f.servingLine, f.shopNode);
+    expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight', remove: true });
+    f.canvas.highlightSelected();
+    expect(highlightOf(f, f.servingLine)).toEqual({ [overlay!.iri]: { lineColor: '#d93025', lineWidth: 4 } });
+    expect(highlightOf(f, f.shopNode)).toEqual({ [overlay!.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } });
+
+    // An annotation is the overlay's own: no highlight, by the menu or the pad.
+    f.canvas.makeAnnotations([f.ideas]);
+    select(f, f.ideas);
+    expect(f.canvas.highlightChoices()).toEqual({});
+    expect(f.menuOn(f.ideas).map((a) => a.id)).not.toContain('highlight');
+    expect(Object.keys(f.canvas.contextPadProvider.getContextPadEntries(f.drawnOf(f.ideas) as never))).not.toContain('highlight');
+  });
+
+  it('offers Highlight, then Remove highlight, on the pad of what is selected, through the host (AL-5)', () => {
+    const f = mountPlain();
+    const pad = (iri: string) => f.canvas.contextPadProvider.getContextPadEntries(f.drawnOf(iri) as never);
+    // Not selected: nothing to offer for it.
+    expect(pad(f.paymentsNode)['highlight']).toBeUndefined();
+    select(f, f.paymentsNode);
+    expect(pad(f.paymentsNode)['highlight']?.title).toBe('Highlight');
+    (pad(f.paymentsNode)['highlight']!.action as () => void)();
+    expect(f.actions.at(-1)?.[0]).toBe('highlight');
+    // The pad open on it, its entries asked for again after the change the store led; undone, again.
+    const shown = () => Object.keys(f.service<{ _current?: { entries: Record<string, unknown> } }>('contextPad')._current?.entries ?? {});
+    expect(shown()).toContain('highlight');
+    f.canvas.highlightSelected();
+    expect([shown().includes('highlight'), shown().includes('remove-highlight')]).toEqual([false, true]);
+    f.commandStack.undo();
+    expect([shown().includes('highlight'), shown().includes('remove-highlight')]).toEqual([true, false]);
+    f.commandStack.redo();
+    expect(pad(f.paymentsNode)['highlight']).toBeUndefined();
+    expect(pad(f.paymentsNode)['remove-highlight']?.title).toBe('Remove highlight');
+    (pad(f.paymentsNode)['remove-highlight']!.action as () => void)();
+    expect(f.actions.at(-1)?.[0]).toBe('remove-highlight');
+    // A relationship's line, and a line from a note, have it too.
+    select(f, f.servingLine);
+    expect(pad(f.servingLine)['highlight']?.title).toBe('Highlight');
+    select(f, f.diagramNoteLine);
+    expect(pad(f.diagramNoteLine)['highlight']?.title).toBe('Highlight');
+  });
+
+  it('takes away the highlights of the overlays drawn, as one step — a hidden overlay keeps its own; with several, names the overlay (AL-5)', () => {
+    const f = mountPlain();
+    for (const name of ['Board', 'Workshop']) f.store.addQuads(newOverlayChange(f.store, f.modelIri, name).add);
+    const [board, workshop] = overlaysOf(f.store);
+    select(f, f.paymentsNode);
+    expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight in Board' });
+    f.canvas.setDrawingInto(workshop!.iri);
+    expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight in Workshop' });
+    f.canvas.highlightSelected();
+    expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {})).toEqual([workshop!.iri]);
+    f.views.setOverlayAppearance(f.viewIri, f.paymentsNode, board!.iri, { fillColor: '#e6f4ea' });
+    f.canvas.syncFromStore();
+
+    f.canvas.setOverlaysShown([board!.iri]);
+    select(f, f.paymentsNode);
+    f.canvas.removeSelectedHighlights();
+    expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {})).toEqual([workshop!.iri]);
+    f.commandStack.undo();
+    f.canvas.setOverlaysShown('all');
+    select(f, f.paymentsNode);
+    f.canvas.removeSelectedHighlights();
+    expect(highlightOf(f, f.paymentsNode)).toBeUndefined();
+    expect(look(f, f.paymentsNode).fillColor).toBeUndefined();
+    f.commandStack.undo();
+    expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {}).sort()).toEqual([board!.iri, workshop!.iri].sort());
+  });
+
+  it('draws the highlight over the notation with Notation only on, the look set on the diagram left out (AL-5)', () => {
+    const f = mountPlain();
+    f.views.setAppearance(f.viewIri, f.paymentsNode, { fillColor: '#b5c9ff' });
+    f.views.setAppearance(f.viewIri, f.shopNode, { fillColor: '#b5c9ff' });
+    f.canvas.syncFromStore();
+    select(f, f.paymentsNode, f.servingLine);
+    f.canvas.highlightSelected();
+    const body = (iri: string) => f.registry().getGraphics(f.drawnOf(iri)).querySelector('.la-shape-body')?.getAttribute('fill');
+    const stroke = (iri: string) => f.registry().getGraphics(f.drawnOf(iri)).querySelector('polyline.la-connection')?.getAttribute('stroke');
+    expect(body(f.paymentsNode)).toBe('#fce8e6');
+    f.canvas.setNotationOnly(true);
+    // Highlighted: the highlight over the notation; not: the notation alone.
+    expect(body(f.paymentsNode)).toBe('#fce8e6');
+    expect(f.drawnOf(f.paymentsNode)?.businessObject?.highlight).toEqual({ fillColor: '#fce8e6', lineColor: '#d93025' });
+    const notationFill = body(f.shopNode);
+    expect(notationFill).not.toBe('#b5c9ff');
+    expect(stroke(f.servingLine)).toBe('#d93025');
+    expect(f.registry().getGraphics(f.drawnOf(f.servingLine)).querySelector('polyline.la-connection')?.getAttribute('stroke-width')).toBe('3');
+    // Hidden, the notation alone.
+    f.canvas.setAnnotationsShown(false);
+    expect(body(f.paymentsNode)).toBe(notationFill);
+    expect(f.drawnOf(f.paymentsNode)?.businessObject?.highlight).toBeUndefined();
+  });
+
+  it('edits a highlight in the Appearance tab’s third scope, the default for what is highlighted (AL-5)', () => {
+    const f = mountPlain();
+    // Nothing highlighted: the look for every presentation, the annotations offered — the overlay to be made.
+    select(f, f.paymentsNode);
+    const plain = f.canvas.selectedAppearance()!;
+    expect(plain.scope).toBe('every');
+    expect(plain.overlay).toEqual({ iri: NEW_OVERLAY, name: 'Annotations' });
+    expect(plain.style).toBeDefined();
+    // A change that sets nothing makes no overlay.
+    f.canvas.writeHighlight([f.paymentsNode], NEW_OVERLAY, { fillColor: null });
+    expect(overlaysOf(f.store)).toEqual([]);
+    const inScope = f.canvas.selectedAppearance('overlay')!;
+    expect([inScope.scope, inScope.own, inScope.style]).toEqual(['overlay', {}, undefined]);
+    // What it is drawn with under it, for its fields: the notation's fill.
+    expect(inScope.defaults.fillColor).toBe(plain.defaults.fillColor);
+    f.canvas.writeHighlight([f.paymentsNode], NEW_OVERLAY, { fillColor: '#ffd6e0' });
+    const [overlay] = overlaysOf(f.store);
+    expect(highlightOf(f, f.paymentsNode)).toEqual({ [overlay!.iri]: { fillColor: '#ffd6e0' } });
+    expect(look(f, f.paymentsNode).fillColor).toBe('#ffd6e0');
+    // Highlighted: its highlight by default; its own look in the scope of every presentation.
+    const highlighted = f.canvas.selectedAppearance()!;
+    expect([highlighted.scope, highlighted.own, highlighted.overlay]).toEqual(['overlay', { fillColor: '#ffd6e0' }, { iri: overlay!.iri, name: 'Annotations' }]);
+    expect(f.canvas.selectedAppearance('every')!.own).toEqual({});
+    f.commandStack.undo();
+    expect(overlaysOf(f.store)).toEqual([]);
+    f.commandStack.redo();
+    // Every value taken back: no highlight, nothing left of its style.
+    f.canvas.writeHighlight([f.paymentsNode], overlay!.iri, { fillColor: null });
+    expect(highlightOf(f, f.paymentsNode)).toBeUndefined();
+    // An annotation has no third scope.
+    f.canvas.makeAnnotations([f.ideas]);
+    select(f, f.ideas);
+    expect(f.canvas.selectedAppearance()!.overlay).toBeUndefined();
+    expect(f.canvas.selectedAppearance('overlay')!.scope).toBe('every');
+  });
+
+  it('paints a look and leaves the highlights where they are (AL-5)', () => {
+    const f = mountPlain();
+    f.views.setAppearance(f.viewIri, f.shopNode, { fillColor: '#b5c9ff' });
+    f.canvas.syncFromStore();
+    select(f, f.paymentsNode);
+    f.canvas.highlightSelected();
+    const [overlay] = overlaysOf(f.store);
+    const paint = (iri: string) => (f.canvas as unknown as { paint(element: unknown): void }).paint(f.drawnOf(iri));
+    const own = (iri: string) => f.views.getNodes(f.viewIri).find((n) => n.nodeIri === iri)?.appearance;
+    // Web shop's look onto Payments: its own look given, its highlight kept.
+    f.canvas.toggleFormatPainter();
+    paint(f.shopNode);
+    paint(f.paymentsNode);
+    expect(own(f.paymentsNode)).toMatchObject({ fillColor: '#b5c9ff' });
+    expect(highlightOf(f, f.paymentsNode)).toEqual({ [overlay!.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } });
+    f.canvas.stopFormatPainter();
+    // Payments' look onto Ledger: its own look, not its highlight.
+    f.views.setAppearance(f.viewIri, f.paymentsNode, { fillColor: '#ffd6e0' });
+    f.canvas.syncFromStore();
+    f.canvas.toggleFormatPainter();
+    paint(f.paymentsNode);
+    paint(f.shopNode);
+    expect(own(f.shopNode)).toMatchObject({ fillColor: '#ffd6e0' });
+    expect(highlightOf(f, f.shopNode)).toBeUndefined();
+  });
+
+  it('draws a note’s line to a relationship’s line, and moves one’s end onto it — not onto a line from a note (AL-14)', () => {
+    const f = mountPlain();
+    const rules = f.service<{ allowed(action: string, context: unknown): unknown }>('rules');
+    const serving = f.drawnOf(f.servingLine)!;
+    expect(rules.allowed('connection.create', { source: f.drawnOf(f.ideas), target: serving })).toMatchObject({ connector: true });
+    expect(rules.allowed('connection.create', { source: f.drawnOf(f.ideas), target: f.drawnOf(f.diagramNoteLine) })).toBe(false);
+    const line = f.connect(f.drawnOf(f.ideas)!, serving);
+    const link = () => f.views.getLinks(f.viewIri).find((l) => l.linkIri === line.id);
+    expect([link()?.sourceNodeIri, link()?.targetNodeIri]).toEqual([f.ideas, f.servingLine]);
+    expect(f.drawnOf(line.id)?.target).toBe(serving);
+    f.commandStack.undo();
+    expect(link()).toBeUndefined();
+    f.commandStack.redo();
+    expect(link()?.targetNodeIri).toBe(f.servingLine);
+
+    // A line from the group to Web shop, its end moved onto the line.
+    const toShop = f.connect(f.drawnOf(f.ideas)!, f.drawnOf(f.shopNode)!);
+    expect(rules.allowed('connection.reconnect', { connection: toShop, source: f.drawnOf(f.ideas), target: serving })).toMatchObject({ connector: true });
+    f.service<{ reconnectEnd(connection: unknown, target: unknown, point: unknown): void }>('modeling').reconnectEnd(toShop, serving, { x: 260, y: 27 });
+    expect(f.views.getLinks(f.viewIri).find((l) => l.linkIri === toShop.id)?.targetNodeIri).toBe(f.servingLine);
+    f.commandStack.undo();
+    expect(f.views.getLinks(f.viewIri).find((l) => l.linkIri === toShop.id)?.targetNodeIri).toBe(f.shopNode);
+  });
+
+  it('makes a highlighter from the Shapes row: a translucent rectangle with no outline, wide and low, where Draw in says (AL-6)', () => {
+    const f = mountPlain();
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+    const before = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('shape', `${NAMESPACES['arch-vis']}Rectangle`, event, HIGHLIGHTER), { x: 700, y: 100 });
+    const [made] = f.newNodes(before);
+    const [overlay] = overlaysOf(f.store);
+    expect(made?.overlay).toBe(overlay!.iri);
+    expect(made?.figure).toMatchObject({ kind: 'shape', shapeType: `${NAMESPACES['arch-vis']}Rectangle`, fillColor: '#ffeb3b66', lineColor: '#ffeb3b00' });
+    expect([made?.bounds.width, made?.bounds.height]).toEqual([160, 28]);
+    f.commandStack.undo();
+    expect([f.newNodes(before), overlaysOf(f.store)]).toEqual([[], []]);
   });
 });

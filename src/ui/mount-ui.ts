@@ -209,6 +209,7 @@ import type {
   PropertyAnalysis,
   PropertyHeading,
   AppearanceChangeDetail,
+  LookScopeChangeDetail,
   ConceptLookChangeDetail,
   ContextNameChangeDetail,
   ContextPictureChangeDetail,
@@ -1408,7 +1409,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * the canvas works out. Chosen with the panel's scope bar; forgotten when the
    * selection or the presentation changes.
    */
-  let lookScope: 'context' | 'every' | undefined;
+  let lookScope: 'context' | 'every' | 'overlay' | undefined;
   /**
    * The look of what is selected on the canvas, in that scope — with what the model has for the Style row (core-vis
    * 0.11): its style sets, and, where the selected draw one element or relationship, its name and its own look.
@@ -1737,6 +1738,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         diagramCanvas.makeAnnotations(iris);
         return;
       }
+      // What is selected highlighted (AL-5): drawn only while the annotations are, so they are shown first — and its
+      // highlights taken away, those of the overlays drawn.
+      case 'highlight':
+        if (!canvasToolbar.annotations) {
+          rememberAnnotationsShown(true);
+          showAnnotations(true);
+        }
+        diagramCanvas.highlightSelected();
+        return;
+      case 'remove-highlight':
+        diagramCanvas.removeSelectedHighlights();
+        return;
       case 'properties':
         selectConcept(iri, { fromCanvas: true });
         workbench.show('properties');
@@ -2857,7 +2870,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const onFigureDragStart = (event: Event): void => {
     const detail = (event as CustomEvent<ToolbarFigureDetail>).detail;
     if (!detail) return;
-    diagramCanvas.startCreateFigure(detail.kind, detail.shapeType, detail.sourceEvent);
+    diagramCanvas.startCreateFigure(detail.kind, detail.shapeType, detail.sourceEvent, detail.preset);
   };
   canvasToolbar.addEventListener('figure-drag-start', onFigureDragStart);
 
@@ -2867,7 +2880,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const changes = detail?.changes;
     const viewIri = session.activeViewIri;
     const targets = propertyPanel.appearance?.targets ?? [];
-    if (!changes || !viewIri || targets.length === 0 || !viewManager.setAppearance) return;
+    if (!changes || !viewIri || targets.length === 0) return;
+    // A highlight (AL-5): the overlay's style laid over each, as one undoable step; the scope stays the annotations'.
+    if (detail.overlay) {
+      diagramCanvas.writeHighlight(
+        targets.map((target) => target.iri),
+        detail.overlay,
+        changes,
+      );
+      lookScope = 'overlay';
+      propertyPanel.appearance = selectedLook();
+      return;
+    }
+    if (!viewManager.setAppearance) return;
     // For one presentation context — its style for it (core-vis 0.7) — or for every one; and, written for every one,
     // what the context's own says of the same taken away, so that it shows there too.
     const cleared = detail.clearContext
@@ -2890,9 +2915,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   propertyPanel.addEventListener('appearance-change', onAppearanceChange);
 
-  // The scope bar: the look for the presentation chosen, or for every one.
+  // The scope bar: the look for the presentation chosen, or for every one — or the highlight in the annotations
+  // (AL-5), which are shown for it, a highlight being drawn only while they are.
   const onLookScopeChange = (event: Event): void => {
-    lookScope = (event as CustomEvent<{ everyContext: boolean }>).detail?.everyContext ? 'every' : 'context';
+    const detail = (event as CustomEvent<LookScopeChangeDetail>).detail;
+    lookScope = detail?.overlay ? 'overlay' : detail?.everyContext ? 'every' : 'context';
+    if (lookScope === 'overlay' && !canvasToolbar.annotations) {
+      rememberAnnotationsShown(true);
+      showAnnotations(true);
+    }
     propertyPanel.appearance = selectedLook();
   };
   propertyPanel.addEventListener('look-scope-change', onLookScopeChange);

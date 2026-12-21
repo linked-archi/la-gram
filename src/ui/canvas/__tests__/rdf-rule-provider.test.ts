@@ -181,6 +181,21 @@ describe('a reference to another view: its view’s placement, holding nothing (
     provider.setPreferredType('urn:t#Serving');
     expect(allowed('connection.create', { source: note, target: reference })).toBe(false);
   });
+
+  it('ends a line from a note on a relationship’s line, drawn or re-pointed — not on a line from a note (AL-14)', () => {
+    const { allowed, provider } = rules();
+    const connectorLine = { waypoints: [], parent: root, businessObject: { iri: 'https://example.org/view/1#link-n', typeIri: '', kind: 'connector' } };
+    expect(allowed('connection.create', { source: note, target: line })).toEqual({ typeIri: '', connector: true, candidates: [] });
+    expect(allowed('connection.create', { source: group, target: line })).toEqual({ typeIri: '', connector: true, candidates: [] });
+    expect(allowed('connection.create', { source: note, target: connectorLine })).toBe(false);
+    // Either end moved onto it.
+    const connector = { waypoints: [], parent: root, businessObject: { iri: 'https://example.org/view/1#link-c', typeIri: '', kind: 'connector' } };
+    expect(allowed('connection.reconnect', { connection: connector, source: note, target: line })).toEqual({ typeIri: '', connector: true, candidates: [] });
+    expect(allowed('connection.reconnect', { connection: connector, source: line, target: note })).toEqual({ typeIri: '', connector: true, candidates: [] });
+    // Not with a relationship type picked to draw.
+    provider.setPreferredType('urn:t#Serving');
+    expect(allowed('connection.create', { source: note, target: line })).toBe(false);
+  });
 });
 
 describe('annotations: nested only in an annotation of their overlay (AL-2)', () => {

@@ -314,7 +314,9 @@ same element have no *Connect these two…*.
 ## Lines from figures {#lines-from-figures}
 
 A group, a note or a shape (see [Shapes](#shapes)) has *Draw a line to…* in its pad. The line it draws,
-dashed, stands for no relationship: a note's to what it is about, an element or a view reference. Its Appearance tab makes it solid or
+dashed, stands for no relationship: a note's to what it is about, an element, a view reference or a
+relationship's line. Click the line, or drag either end of a line from a note onto one, and it ends there, where
+it meets it, and follows it as it moves; it never ends on another note's line. Its Appearance tab makes it solid or
 dotted and puts an arrowhead, a diamond or a dot at either end
 ([Line ends](appearance.md#line-ends)). Double-click it to write on it: the text sits at its middle, and
 can be dragged elsewhere.
@@ -322,6 +324,7 @@ can be dragged elsewhere.
 1. Open *Shapes*, and click and place a **Note** beside "Gift wrapping". Double-click it and type
    "Realized by nothing on purpose".
 2. Choose *Draw a line to…* in the note's pad, and click "Gift wrapping".
+3. Choose *Draw a line to…* again, and click the middle of a relationship's line: the second line ends on it.
 
 ## Nesting {#nesting}
 
@@ -436,6 +439,7 @@ element behind them. It is
 |---|---|
 | Group | a box with its name in a tab, holding what is put in it |
 | Note | a sticky note |
+| Highlighter | a rectangle 160 × 28, translucent yellow, with no outline: what is under it shows through, marked ([Highlights](#highlights)) |
 | Rectangle, Rounded rectangle, Ellipse, Circle, Diamond, Hexagon, Octagon, Parallelogram | that shape |
 
 Drag one onto the diagram, or click it and place it. Figures are renamed, moved, resized and deleted as
@@ -457,8 +461,9 @@ relationships with them or without them. A model has none unless someone annotat
 
 la-gram draws them above everything of the diagram, wherever they are put — a note over an element, a shape over
 a line — and their lines above them. A highlight is drawn over the element's or the line's own look
-([Appearance](appearance.md)), in every presentation. A note's line may end on a relationship's line, or on
-another note's line.
+([Appearance](appearance.md)), in every presentation ([Highlights](#highlights)). A note's line may end on a
+relationship's line ([Lines from figures](#lines-from-figures)), or, in a model another tool wrote, on another
+note's line.
 
 While the model has annotations, the canvas toolbar has the *Annotations* switch. It is **on** by default,
 remembered in this browser, and shows or hides every annotation and highlight in every open view. Hidden, an
@@ -515,6 +520,35 @@ diagram.
 2. Click *Shapes*, and drag **Note** onto an element of the diagram. Double-click it and type "Ask about cost".
 3. The *Annotations* switch is on the toolbar now. Click it: the note is hidden, and *Draw in* is back on
    *Diagram*.
+
+### Highlights {#highlights}
+
+A **highlight** marks an element's box, a relationship's line, a group, a note, a shape or a line from one of
+them, while the annotations are shown: a look laid over its own, value by value, the same in every presentation.
+Select one or several, and choose *Highlight* in the right-click menu or on the pad (a red box): a box gets a
+pale red fill and a red outline, a line turns red and heavier — 3, or one more than it is drawn with. Once it is
+highlighted, the same place has *Remove highlight*.
+
+- **Where it goes.** Into the overlay *Draw in* names, else the model's first — or *Annotations*, made with it in
+  the same step: undo takes both away. With several overlays, the entry says which: *Highlight in Board*.
+- **Shown first.** If the annotations are hidden, highlighting shows them: a highlight is drawn only while they
+  are.
+- **Its look**, in the Properties tab's *Appearance*: with *Highlight in Annotations* ticked, every colour, line
+  and font there is the highlight's ([A highlight](appearance.md#highlight)). Untick it for its own look.
+- **What has none.** An annotation: its own look is the overlay's already. With several selected, those
+  highlighted already keep theirs.
+- **Remove highlight** takes away what the overlays shown lay over it; an overlay hidden keeps its own.
+- **Notation only** draws the notation with the highlights over it; the format painter gives a look and never a
+  highlight, and what it paints keeps its own ([Format painter](appearance.md#format-painter)).
+
+The **highlighter**, in the [Shapes](#shapes) row after the note, marks text: a rectangle with a translucent
+yellow fill and no outline. Let go over a name, a line of a note or a part of the diagram, it marks what is under
+it without changing it; resize it to fit. It goes where *Draw in* says, as every figure does.
+
+1. Right-click an element of the diagram and choose *Highlight*: it turns pale red with a red outline.
+2. In *Properties › Appearance*, *Highlight in Annotations* is ticked: set *Fill colour* to yellow.
+3. Click *Annotations* above the canvas: the element is drawn in its own colours again. Click it again: the
+   highlight is back.
 
 ## View references {#view-references}
 
@@ -1042,13 +1076,13 @@ Right-click on the canvas for what applies to what is under the pointer.
 
 | On | Entries |
 |---|---|
-| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Draw relationships…* (while the view does not draw some of its relationships with what it shows: [Draw them later](#draw-relationships-later)), *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show history*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
-| a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show history* (not for a derived relationship the model does not state), *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
-| a [line from a figure](#lines-from-figures) | *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
-| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Make an annotation* or *Make part of the diagram* ([Making annotations](#making-annotations)), the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
+| an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Highlight* or *Remove highlight* ([Highlights](#highlights)), *Append…*, *Draw relationships…* (while the view does not draw some of its relationships with what it shows: [Draw them later](#draw-relationships-later)), *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show history*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
+| a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Highlight* or *Remove highlight*, *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show history* (not for a derived relationship the model does not state), *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
+| a [line from a figure](#lines-from-figures) | *Highlight* or *Remove highlight* (one of the diagram's), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
+| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Make an annotation* or *Make part of the diagram* ([Making annotations](#making-annotations)), *Highlight* or *Remove highlight* (one of the diagram's), the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
 | a view reference | *Open view*, *Open beside* ([Several views at once](models-and-views.md#split-view)), *Open in a new tab* ([Open a view](models-and-views.md#open-a-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree*, *Show history* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
 | the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Draw relationships…* ([Draw them later](#draw-relationships-later)), *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Show history*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
-| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder, and *Make annotations* or *Make part of the diagram*; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
+| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder, and *Make annotations* or *Make part of the diagram*; and, whatever is selected, *Highlight* or *Remove highlight* for all of it; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 
 What the entries do beyond the canvas:
 

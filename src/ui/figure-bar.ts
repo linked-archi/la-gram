@@ -7,6 +7,16 @@
 
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import type { FigureColours, FigureKind } from '@linked.archi/kernel/model-manager/interfaces.js';
+import type { Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
+import { HIGHLIGHTER_LOOK } from './canvas/annotating.js';
+
+/** A figure made with a look of its own — and a size — from the start: the highlighter (AL-6). */
+export interface FigurePreset {
+  /** Its name, for its button. */
+  name: string;
+  look: Readonly<Appearance>;
+  size?: { width: number; height: number };
+}
 
 /** A figure the toolbar offers. */
 export interface FigureChoice {
@@ -14,14 +24,23 @@ export interface FigureChoice {
   /** A shape's core-vis shape type (`arch-vis:Ellipse`). */
   shapeType?: string;
   label: string;
+  /** Made with this look and size: a preset of the shape (AL-6). */
+  preset?: FigurePreset;
 }
+
+/**
+ * The highlighter (AL-6): a rectangle with a translucent fill and no outline, wide and low as a line of text, so that
+ * part of a diagram, or a line of a note, is marked without changing what is under it. It needs no term of its own.
+ */
+export const HIGHLIGHTER: FigurePreset = { name: 'Highlighter', look: HIGHLIGHTER_LOOK, size: { width: 160, height: 28 } };
 
 const VIS = NAMESPACES['arch-vis'];
 
-/** The toolbar's figures, in order: a group, a note, then the shapes every renderer draws natively. */
+/** The toolbar's figures, in order: a group, a note, the highlighter, then the shapes every renderer draws natively. */
 export const FIGURE_CHOICES: readonly FigureChoice[] = [
   { kind: 'group', label: 'Group' },
   { kind: 'note', label: 'Note' },
+  { kind: 'shape', shapeType: VIS + 'Rectangle', label: 'Highlighter', preset: HIGHLIGHTER },
   { kind: 'shape', shapeType: VIS + 'Rectangle', label: 'Rectangle' },
   { kind: 'shape', shapeType: VIS + 'RoundedRectangle', label: 'Rounded rectangle' },
   { kind: 'shape', shapeType: VIS + 'Ellipse', label: 'Ellipse' },

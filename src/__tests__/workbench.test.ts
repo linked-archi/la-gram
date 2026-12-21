@@ -3407,6 +3407,8 @@ describe('the workbench', () => {
       ['copy', 'Copy'],
       ['duplicate', 'Duplicate'],
       ['move-to-folder', 'Move 2 elements to folder…'],
+      // A highlight, for both (AL-5).
+      ['highlight', 'Highlight'],
       // Fit to text, for both (Req 22.13).
       ['fit-text', 'Fit to text'],
       ['fit-text-width', 'Fit width to text'],
@@ -4054,5 +4056,101 @@ describe('annotations over a diagram (AL-3)', () => {
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     await toolbar.updateComplete;
     expect([overlaysOf(store), toolbar.hasAnnotations]).toEqual([[], false]);
+  });
+
+  it('highlights from the right-click menu, the annotations shown first; the Appearance tab’s Highlight box edits it (AL-5)', async () => {
+    const store = app.components.store;
+    const views = app.components.viewManager;
+    const view = app.session.activeViewIri!;
+    const toolbar = ui.canvasToolbar;
+    const canvas = ui.diagramCanvas;
+    const panel = ui.propertyPanel;
+    const root = panel.shadowRoot!;
+    const registry = () => (canvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry');
+    const menuOn = (iri: string) => canvas.contextMenuProvider.getPopupMenuEntries(registry().get(iri)) as Record<string, { action: () => void }>;
+    const element = app.components.elementManager.createElement(`${AM4}ApplicationComponent`, app.session.modelIri!, { label: 'Marked' }).value;
+    const node = views.addElementToView(view, element, { x: 100, y: 4400, width: 160, height: 80 });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    const fill = () => document.querySelector(`[data-element-iri="${element}"] .la-shape-body`)?.getAttribute('fill');
+    const highlight = () => views.getNode(view, node)?.overlayAppearances;
+    const appearanceTab = async () => {
+      canvas.selectIris([element]);
+      await panel.updateComplete;
+      root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+      await panel.updateComplete;
+    };
+    const box = () => root.querySelector<HTMLInputElement>('.look-highlight input')!;
+    const tick = async (on: boolean) => {
+      box().checked = on;
+      box().dispatchEvent(new Event('change'));
+      await panel.updateComplete;
+    };
+    const colour = async (value: string) => {
+      const input = root.querySelector<HTMLInputElement>('.appearance-field[data-field="fillColor"] input')!;
+      input.value = value;
+      input.dispatchEvent(new Event('change'));
+      await panel.updateComplete;
+    };
+    const notationFill = fill();
+
+    // Hidden, then highlighted: shown, since a highlight is drawn only while they are; the overlay made with it.
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: false }, bubbles: true, composed: true }));
+    canvas.selectIris([element]);
+    expect(Object.keys(menuOn(element))).toContain('highlight');
+    menuOn(element)['highlight']!.action();
+    await toolbar.updateComplete;
+    const [overlay] = overlaysOf(store);
+    expect([toolbar.annotations, canvas.annotationsShown(), overlay?.name]).toEqual([true, true, 'Annotations']);
+    expect(highlight()).toEqual({ [overlay!.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } });
+    expect(fill()).toBe('#fce8e6');
+
+    // The Appearance tab shows the highlight — what it is drawn with — and changes it, not its own look.
+    await appearanceTab();
+    expect(panel.appearance?.scope).toBe('overlay');
+    expect(root.querySelector('.look-scope')!.textContent).toContain('highlight');
+    expect(root.querySelector('.look-scope')!.textContent).toContain('Annotations');
+    expect([box().checked, root.querySelector('.look-every')]).toEqual([true, null]);
+    await colour('#ffd6e0');
+    expect(highlight()).toEqual({ [overlay!.iri]: { fillColor: '#ffd6e0', lineColor: '#d93025' } });
+    expect(views.getNode(view, node)?.appearance).toBeUndefined();
+    expect(fill()).toBe('#ffd6e0');
+    // The Image tab: a highlight sets no picture.
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="image"]')!.click();
+    await panel.updateComplete;
+    expect(root.querySelector('.not-in-highlight')?.textContent).toContain('Highlight in Annotations');
+    expect(root.querySelector('.image-tab')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+    await panel.updateComplete;
+
+    // Cleared: its own look, for every presentation — drawn under the highlight.
+    await tick(false);
+    expect(panel.appearance?.scope).toBe('every');
+    expect(root.querySelector('.look-scope')!.textContent).toContain('every presentation');
+    await colour('#b5c9ff');
+    expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#b5c9ff' });
+    expect(fill()).toBe('#ffd6e0');
+
+    // Hidden: its own look in the tab, and the box shows them again.
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: false }, bubbles: true, composed: true }));
+    await appearanceTab();
+    expect([panel.appearance?.scope, box().checked, fill()]).toEqual(['every', false, '#b5c9ff']);
+    await tick(true);
+    expect([toolbar.annotations, panel.appearance?.scope, fill()]).toEqual([true, 'overlay', '#ffd6e0']);
+
+    // Taken away from the menu: its own look again.
+    canvas.selectIris([element]);
+    menuOn(element)['remove-highlight']!.action();
+    expect(highlight()).toBeUndefined();
+    expect(fill()).toBe('#b5c9ff');
+    expect(notationFill).not.toBe('#b5c9ff');
+
+    // As it was.
+    canvas.selectIris([]);
+    ui.selectConcept(undefined);
+    app.components.elementManager.deleteElement(element);
+    store.removeQuads(deleteOverlayChange(store, views, overlay!.iri).remove);
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    await toolbar.updateComplete;
+    expect(overlaysOf(store)).toEqual([]);
   });
 });

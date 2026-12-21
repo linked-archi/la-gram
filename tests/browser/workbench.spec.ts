@@ -3081,6 +3081,8 @@ describe('changing an element’s type', () => {
     expect((await contextMenu.locator('.entry').allInnerTexts()).map((t) => t.trim())).toEqual([
       'Rename',
       'Change type…',
+      // A highlight (AL-5).
+      'Highlight',
       'Cut',
       'Copy',
       'Duplicate',
@@ -3296,7 +3298,7 @@ describe('changing an element’s type', () => {
     await page.mouse.click(mid.x, mid.y, { button: 'right' });
     await menu.waitFor({ state: 'visible' });
     expect(await entries()).toEqual([
-      'Rename', 'Change relationship type…', 'Straight', 'Right angles', 'Horizontal first', 'Vertical first',
+      'Rename', 'Change relationship type…', 'Highlight', 'Straight', 'Right angles', 'Horizontal first', 'Vertical first',
       'Properties', 'Show in model tree', 'Show history', 'Show source', 'Show target', 'Copy IRI',
       'Delete from view', 'Delete from model…',
     ]);
@@ -5174,7 +5176,7 @@ describe('figures from the toolbar: groups, notes, shapes', () => {
     expect(await page.locator('canvas-toolbar .figures').count()).toBe(0);
     await page.locator('canvas-toolbar button[data-switch="figures"]').click();
     const buttons = await page.locator('canvas-toolbar .figures button').evaluateAll((all) => all.map((b) => b.getAttribute('data-figure')));
-    expect(buttons).toEqual(['group', 'note', 'Rectangle', 'RoundedRectangle', 'Ellipse', 'Circle', 'Diamond', 'Hexagon', 'Octagon', 'Parallelogram']);
+    expect(buttons).toEqual(['group', 'note', 'Highlighter', 'Rectangle', 'RoundedRectangle', 'Ellipse', 'Circle', 'Diamond', 'Hexagon', 'Octagon', 'Parallelogram']);
     expect(await page.evaluate(() => localStorage.getItem('la-gram:canvas-figures'))).toBe('true');
 
     await dropFigure('note', 600, 120);
@@ -8094,5 +8096,113 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     await session.screenshot('workbench-annotations-narrow');
     await resizeWindow(page, size.width, size.height);
     findings.push('annotations: a note drawn into Annotations over a group, the overlay made with it, above the group; a box under it into the group: ok');
+  }, 60_000);
+
+  it('highlights from the right-click menu and the pad, edited in the Appearance tab; a highlighter from the Shapes row; a note’s line drawn to a relationship’s line (AL-5, AL-6, AL-14)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ids = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const [m, v] = [app.session.modelIri, app.session.activeViewIri];
+      const views = app.components.viewManager;
+      const make = (label: string, x: number) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', m, { label }).value;
+        return { iri, node: views.addElementToView(v, iri, { x, y: 100, width: 120, height: 55 }) };
+      };
+      const [portal, ledger] = [make('Portal', 100), make('Ledger', 500)];
+      const r = app.components.relationshipManager.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: portal.iri, targetIri: ledger.iri, modelIri: m }).iri;
+      const line = views.addRelationshipToView(v, r);
+      const note = views.addFigure(v, { kind: 'note', text: 'Why nightly?', bounds: { x: 260, y: 260, width: 140, height: 50 } });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { portal: portal.iri, portalNode: portal.node, line, r, note };
+    });
+    const store = () =>
+      page.evaluate(({ portalNode, line }) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const v = app.session.activeViewIri;
+        const views = app.components.viewManager;
+        return {
+          portal: views.getNode(v, portalNode)?.overlayAppearances,
+          line: views.getLinks(v).find((l: any) => l.linkIri === line)?.overlayAppearances,
+          links: views.getLinks(v).map((l: any) => ({ link: l.linkIri, source: l.sourceNodeIri, target: l.targetNodeIri, overlay: l.overlay })),
+          nodes: views.getNodes(v).map((n: any) => ({ node: n.nodeIri, figure: n.figure, overlay: n.overlay, bounds: n.bounds })),
+        };
+      }, ids) as Promise<{
+        portal?: Record<string, Record<string, unknown>>;
+        line?: Record<string, Record<string, unknown>>;
+        links: Array<{ link: string; source: string; target: string; overlay?: string }>;
+        nodes: Array<{ node: string; figure?: Record<string, unknown>; overlay?: string; bounds: { width: number; height: number } }>;
+      }>;
+    const fill = () => page.locator(`[data-element-iri="${ids.portal}"] .la-shape-body`).getAttribute('fill');
+    const lineDrawn = page.locator(`.djs-connection[data-element-id="${ids.r}"] polyline.la-connection`);
+
+    // Portal from its right-click menu: highlighted, the overlay made with it.
+    const portalBox = (await page.locator(`.djs-shape[data-element-id="${ids.portal}"]`).boundingBox())!;
+    await page.mouse.click(portalBox.x + portalBox.width / 2, portalBox.y + portalBox.height / 2, { button: 'right' });
+    const menu = page.locator('.djs-popup.la-context-menu');
+    await menu.waitFor({ state: 'visible' });
+    await menu.locator('.entry[data-id="highlight"]').click();
+    await until(async () => (await fill()) === '#fce8e6', 'Portal highlighted');
+    expect(Object.values((await store()).portal ?? {})).toEqual([{ fillColor: '#fce8e6', lineColor: '#d93025' }]);
+    await page.locator('canvas-toolbar button[data-switch="annotations"]').waitFor({ state: 'visible' });
+
+    // The line from its pad: red and heavier; the pad then offers to take it away.
+    const lineBox = (await page.locator(`.djs-connection[data-element-id="${ids.r}"]`).boundingBox())!;
+    await page.mouse.click(lineBox.x + lineBox.width / 2, lineBox.y + lineBox.height / 2);
+    const padHighlight = page.locator('.djs-context-pad .context-pad-highlight');
+    await padHighlight.waitFor({ state: 'visible' });
+    await padHighlight.click();
+    await until(async () => (await lineDrawn.getAttribute('stroke')) === '#d93025', 'the line highlighted');
+    expect(await lineDrawn.getAttribute('stroke-width')).toBe('3');
+    await page.locator('.djs-context-pad .context-pad-remove-highlight').waitFor({ state: 'visible' });
+    await session.screenshot('workbench-highlights');
+
+    // Portal's highlight in the Appearance tab: the third scope, by default.
+    await page.locator(`.djs-shape[data-element-id="${ids.portal}"]`).click();
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    await until(async () => (await panel.locator('.look-scope').textContent())?.includes('highlight') ?? false, 'the highlight’s scope');
+    expect(await panel.locator('.look-highlight input').isChecked()).toBe(true);
+    await panel.locator('.appearance-field[data-field="fillColor"] input[type="color"]').evaluate((input: HTMLInputElement) => {
+      input.value = '#ffd6e0';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await until(async () => (await fill()) === '#ffd6e0', 'the highlight’s fill changed');
+    expect(Object.values((await store()).portal ?? {})).toEqual([{ fillColor: '#ffd6e0', lineColor: '#d93025' }]);
+    await session.screenshot('workbench-highlight-appearance');
+
+    // The diagram's note, its pad's line taken to the relationship's line: a line that ends on it (AL-14), Diagram chosen.
+    await page.locator(`.djs-shape[data-element-id="${ids.note}"]`).click();
+    const connect = page.locator('.djs-context-pad .context-pad-connect');
+    await connect.waitFor({ state: 'visible' });
+    await connect.click();
+    const onLine = (await page.locator(`.djs-connection[data-element-id="${ids.r}"]`).boundingBox())!;
+    await page.mouse.move(onLine.x + onLine.width / 2, onLine.y + onLine.height / 2, { steps: 12 });
+    await page.mouse.down();
+    await page.mouse.up();
+    await until(async () => (await store()).links.some((l) => l.source === ids.note && l.target === ids.line), 'the note’s line on the line');
+    expect((await store()).links.find((l) => l.source === ids.note)?.overlay).toBeUndefined();
+    await session.screenshot('workbench-note-to-line');
+
+    // A highlighter from the Shapes row, Annotations chosen: translucent, no outline, wide and low, an annotation.
+    await page.locator('canvas-toolbar select[data-action="draw-in"]').selectOption({ label: 'Annotations' });
+    if ((await page.locator('canvas-toolbar .figures').count()) === 0) await page.locator('canvas-toolbar button[data-switch="figures"]').click();
+    const highlighter = (await page.locator('canvas-toolbar .figures button[data-figure="Highlighter"]').boundingBox())!;
+    const ledgerBox = (await page.locator('.djs-shape .la-shape-label', { hasText: 'Ledger' }).first().boundingBox())!;
+    await page.mouse.move(highlighter.x + highlighter.width / 2, highlighter.y + highlighter.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(ledgerBox.x, ledgerBox.y + 160, { steps: 8 });
+    await page.mouse.move(ledgerBox.x + ledgerBox.width / 2, ledgerBox.y + 160, { steps: 8 });
+    await page.mouse.up();
+    await until(async () => (await store()).nodes.some((n) => n.figure?.fillColor === '#ffeb3b66'), 'the highlighter made');
+    const made = (await store()).nodes.find((n) => n.figure?.fillColor === '#ffeb3b66')!;
+    expect(made.overlay).toBeTruthy();
+    expect(made.figure).toMatchObject({ kind: 'shape', lineColor: '#ffeb3b00' });
+    expect([made.bounds.width, made.bounds.height]).toEqual([160, 28]);
+    const body = page.locator(`.djs-shape[data-element-id="${made.node}"] .la-shape-body`);
+    expect([await body.getAttribute('fill'), await body.getAttribute('stroke')]).toEqual(['#ffeb3b66', '#ffeb3b00']);
+    await session.screenshot('workbench-highlighter');
+    findings.push('highlights: from the menu and the pad, edited as the third scope; the highlighter; a note’s line to a relationship’s line: ok');
   }, 60_000);
 });

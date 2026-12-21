@@ -46,7 +46,8 @@
  * and icon colour as well as its colours — over la-gram's: fill and
  * its gradient, line colour and width, outline style, the glyph's colour, font,
  * and where its name sits — unless
- * {@link RenderOptions.notationOnly} says to draw the notation alone. The text
+ * {@link RenderOptions.notationOnly} says to draw the notation alone — and over it, while its overlay is shown, a
+ * highlight, which is an annotation, not a look set on the diagram (AL-5). The text
  * keeps the notation's colour when only the line colour is set. A figure, or a line from a note, has no notation: its own look is always
  * drawn.
  *
@@ -182,7 +183,7 @@ export interface RenderOptions {
   /**
    * Draw each element and relationship as its notation does, leaving out the
    * look set on it in the view (the canvas toolbar's "Notation only" switch,
-   * off by default). Figures, which have no notation, keep theirs.
+   * off by default) — not its highlight, while drawn (AL-5). Figures, which have no notation, keep theirs.
    */
   notationOnly?: boolean;
 }
@@ -298,7 +299,7 @@ export function drawnConnectionLabel(
   // A relationship's name for the presentation context shown, else its own.
   const text = businessObject?.labelText ?? businessObject?.label;
   if (!businessObject || !named || !text) return undefined;
-  const own = options.notationOnly && !connector ? undefined : businessObject.appearance;
+  const own = options.notationOnly && !connector ? businessObject.highlight : businessObject.appearance;
   const fontSize = own?.fontSize ?? notation?.fontSize;
   const anchor = own?.labelAnchor ?? notation?.labelAnchor;
   const layout = connectionLabelLayout(connection.waypoints ?? [], text, {
@@ -442,8 +443,16 @@ export interface RdfBusinessObject {
    * those with a lower one; absent, 0 — the same, by its node's IRI (`rdf-ordering.ts`).
    */
   zOrder?: number;
-  /** How this placement or line looks in the view, from its own style; a figure's is in its {@link figure}. */
+  /**
+   * How this placement or line looks in the view, from its own style — with, while its overlay is shown, the highlight
+   * laid over it (AL-5); a figure's is in its {@link figure}.
+   */
   appearance?: Appearance;
+  /**
+   * The highlight alone, while it is drawn: what {@link RenderOptions.notationOnly} draws over the notation — the
+   * look set on the placement or the line is left out, the annotations are not (AL-5).
+   */
+  highlight?: Appearance;
   /**
    * The view's node this shape draws (`arch-vis:ArchNode`): which placement of
    * its element, when the view places it more than once.
@@ -1228,9 +1237,9 @@ export class RdfRenderer extends BaseRenderer {
     return iri && businessObject?.kind === 'element' ? this.notationStyles.shapeFor(businessObject.typeIri, iri) : undefined;
   }
 
-  /** A thing's own look, drawn — unless the canvas draws the notation alone. */
+  /** A thing's own look, drawn — unless the canvas draws the notation alone, with its highlight alone over it (AL-5). */
   private ownAppearance(businessObject: RdfBusinessObject | undefined): Appearance | undefined {
-    return this.renderOptions.notationOnly ? undefined : businessObject?.appearance;
+    return this.renderOptions.notationOnly ? businessObject?.highlight : businessObject?.appearance;
   }
 
   /**
