@@ -834,3 +834,60 @@ describe('making highlights', () => {
     expect([f.newNodes(before), overlaysOf(f.store)]).toEqual([[], []]);
   });
 });
+
+describe('drawing’s look by presentation (Req 3.21)', () => {
+  const EXECUTIVE = 'https://example.org/presentations#Executive';
+  const DEVELOPER = 'https://example.org/presentations#Developer';
+  const select = (f: ReturnType<typeof mountPlain>, ...iris: string[]) =>
+    f.service<{ select(elements: unknown, add?: boolean): void }>('selection').select(iris.map((iri) => f.drawnOf(iri)));
+  const choose = (f: ReturnType<typeof mountPlain>, context: string | undefined) => {
+    f.canvas.notationStyles.activePresentationContext = context;
+    f.canvas.notationStyles.activePresentationContextLabel = context ? 'Executive' : undefined;
+  };
+
+  it('edits a figure’s and a note’s line’s look for every presentation, its looks for each given beside; says where one is drawn in its place', () => {
+    const f = mountPlain();
+    f.views.setAppearance!(f.viewIri, f.diagramNote, { fillColor: '#fff59d' });
+    f.views.setAppearance!(f.viewIri, f.diagramNote, { fillColor: '#b5c9ff', lineColor: '#1a73e8' }, EXECUTIVE);
+    choose(f, EXECUTIVE);
+    select(f, f.diagramNote);
+    const note = f.canvas.selectedAppearance()!;
+    // Its look for every presentation, though one is chosen and has a look of its own: said, not edited.
+    expect([note.scope, note.own.fillColor, note.contextLook]).toEqual(['every', '#fff59d', true]);
+    expect(note.byPresentation!.looks).toEqual({ [EXECUTIVE]: { fillColor: '#b5c9ff', lineColor: '#1a73e8' } });
+    // What it is drawn with for executives where theirs sets nothing: its look for every presentation, over its defaults.
+    expect(note.byPresentation!.under[EXECUTIVE]).toMatchObject({ fillColor: '#fff59d', fontSize: note.defaults.fontSize });
+    expect(note.byPresentation!.every.fillColor).toBe('#fff59d');
+    // Asked for the presentation's scope, still every presentation's: drawing has none other.
+    expect(f.canvas.selectedAppearance('context')!.scope).toBe('every');
+    // For developers, nothing of its own there: nothing to say.
+    choose(f, DEVELOPER);
+    expect(f.canvas.selectedAppearance()!.contextLook).toBeUndefined();
+
+    // A note's line, the same; a relationship's line keeps the presentation's scope, and none by presentation.
+    f.views.setAppearance!(f.viewIri, f.diagramNoteLine, { lineColor: '#7a0019' }, EXECUTIVE);
+    f.views.setAppearance!(f.viewIri, f.servingLine, { lineColor: '#7a0019' }, EXECUTIVE);
+    choose(f, EXECUTIVE);
+    select(f, f.diagramNoteLine);
+    const line = f.canvas.selectedAppearance()!;
+    expect([line.scope, line.contextLook, line.byPresentation?.looks]).toEqual(['every', true, { [EXECUTIVE]: { lineColor: '#7a0019' } }]);
+    select(f, f.servingLine);
+    const relationship = f.canvas.selectedAppearance()!;
+    expect([relationship.scope, relationship.contextLook, relationship.byPresentation]).toEqual(['context', undefined, undefined]);
+    // In the scope of every presentation, its look for executives drawn in place of the fields': said.
+    expect(f.canvas.selectedAppearance('every')!.contextLook).toBe(true);
+    // A figure and an element's placement together: the scopes of an element's, none by presentation.
+    select(f, f.diagramNote, f.paymentsNode);
+    expect(f.canvas.selectedAppearance()!.byPresentation).toBeUndefined();
+  });
+
+  it('takes a shape’s shape for what it is, not a look of its own for every presentation', () => {
+    const f = mountPlain();
+    const shape = f.views.addFigure(f.viewIri, { kind: 'shape', shapeType: `${NAMESPACES['arch-vis']}Ellipse`, text: 'Zone', bounds: { x: 600, y: 700, width: 120, height: 80 } });
+    f.canvas.syncFromStore();
+    choose(f, EXECUTIVE);
+    // With an element's placement after it — the scopes an element's has — the presentation's, as nothing else is set.
+    select(f, shape, f.paymentsNode);
+    expect(f.canvas.selectedAppearance()!.scope).toBe('context');
+  });
+});

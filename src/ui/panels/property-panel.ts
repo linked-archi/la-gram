@@ -35,8 +35,9 @@ import {
   type FigureMode,
   type ImagePosition,
   imageUri,
+  lookValues,
 } from '@linked.archi/kernel/model-manager/appearance.js';
-import { APPEARANCE_FIELDS, type AppearanceSelection, type FigureChoices, type ImageChoices, type ImageScope, type LabelChoices } from '../appearance-selection.js';
+import { APPEARANCE_FIELDS, isDrawing, type AppearanceSelection, type FigureChoices, type ImageChoices, type ImageScope, type LabelChoices } from '../appearance-selection.js';
 import type { PairValue } from '../custom-property-values.js';
 import { isOwnClass, typesAbove } from '../own-definitions.js';
 import { HIDDEN_FIELDS } from '../concept-properties.js';
@@ -867,9 +868,9 @@ export type PanelSection = 'info' | 'properties' | 'analysis' | 'views' | 'appea
 
 /**
  * A section folded away until opened: *Names by presentation*, *Pictures by presentation*, an element's own look (*‹name›’s look*),
- * *Suggested for ‹type›*.
+ * *Suggested for ‹type›*, and drawing's look and picture by presentation.
  */
-type PanelFold = 'names' | 'pictures' | 'looks' | 'suggested';
+type PanelFold = 'names' | 'pictures' | 'looks' | 'suggested' | 'drawing-looks' | 'drawing-pictures';
 
 /** A bin: what removes a value in the Properties tab's list. */
 const BIN_GLYPH = html`<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor"
@@ -2599,6 +2600,10 @@ export class PropertyPanel extends LitElement {
       if (before !== `${this.appearance?.targets.map((t) => t.iri).join(' ')}|${this.appearance?.context ?? ''}`) {
         this._labelEveryContext = undefined;
       }
+      // Other drawing selected: none of its looks by presentation open.
+      if (previous?.targets.map((t) => t.iri).join(' ') !== this.appearance?.targets.map((t) => t.iri).join(' ')) {
+        this._drawingLookOpen = undefined;
+      }
     }
     if (
       changedProperties.has('selectedIri') ||
@@ -4034,7 +4039,7 @@ export class PropertyPanel extends LitElement {
     const notationOnly =
       this.notationOnly && selection.scope !== 'overlay' && selection.targets.some((t) => t.kind === 'element' || t.kind === 'relationship');
     return html`
-      ${this._renderLookScope()}
+      ${this._renderLookScope()} ${this._renderContextLookNotice(selection)}
       ${notationOnly
         ? html`<div class="appearance-notice" role="status">
             <span
@@ -4603,6 +4608,8 @@ export class PropertyPanel extends LitElement {
     const highlight = selection.scope === 'overlay' && selection.overlay !== undefined;
     const every = !chosen || selection.scope !== 'context';
     const name = selection.contextLabel ?? 'the presentation chosen';
+    // Drawing — a figure, a line from a note: its look for every presentation here, for each at the tab's foot (Req 3.21).
+    const drawing = selection.targets.every((target) => isDrawing(target.kind));
     const scopeChange = (detail: LookScopeChangeDetail) =>
       this.dispatchEvent(new CustomEvent<LookScopeChangeDetail>('look-scope-change', { detail, bubbles: true, composed: true }));
     return html`<div class="look-scope-bar">
@@ -4610,13 +4617,17 @@ export class PropertyPanel extends LitElement {
         ${highlight
           ? html`A <strong>highlight</strong> in <strong>${selection.overlay!.name}</strong>: drawn over the look while the
               annotations are shown, the same in every presentation.`
-          : !chosen
-            ? html`For <strong>every presentation</strong>. Choose a presentation above the canvas to set a look for it alone.`
-            : every
-              ? html`For <strong>every presentation</strong>.`
-              : html`For <strong>${name}</strong> — the presentation chosen now.`}
+          : drawing
+            ? (this.presentationContexts ?? []).length > 0
+              ? html`For <strong>every presentation</strong>. For one alone, at the foot of this tab.`
+              : html`For <strong>every presentation</strong>.`
+            : !chosen
+              ? html`For <strong>every presentation</strong>. Choose a presentation above the canvas to set a look for it alone.`
+              : every
+                ? html`For <strong>every presentation</strong>.`
+                : html`For <strong>${name}</strong> — the presentation chosen now.`}
       </p>
-      ${chosen && !highlight
+      ${chosen && !highlight && !drawing
         ? html`<label class="look-every">
             <input
               type="checkbox"
@@ -4658,6 +4669,184 @@ export class PropertyPanel extends LitElement {
                 </button>`
               : nothing}`
         : nothing}
+    </div>`;
+  }
+
+  /**
+   * The fields set the look for every presentation, and the presentation chosen has a look of its own for the first
+   * one (`contextLook`): what that sets is drawn there in place of theirs — said, with a way to it: for drawing, its
+   * look for that presentation opened at the tab's foot; for an element's placement or a relationship's line, the
+   * scope bar's (Req 3.21).
+   */
+  private _renderContextLookNotice(selection: AppearanceSelection) {
+    if (!selection.contextLook || selection.scope !== 'every' || !selection.context) return nothing;
+    const name = selection.contextLabel ?? 'the presentation chosen';
+    const whose = selection.targets.length > 1 ? 'the first one selected has' : 'it has';
+    return html`<div class="appearance-notice context-look" role="status">
+      <span>For <strong>${name}</strong>, the presentation chosen, ${whose} a look of its own: what that sets is drawn there in place of these.</span>
+      <button type="button" class="edit-context-look" @click=${() => this._editContextLook(selection, 'drawing-looks')}>Edit it</button>
+    </div>`;
+  }
+
+  /**
+   * Its look, or its picture, for the presentation chosen, opened: drawing's at the tab's foot, the fold opened and
+   * scrolled to; else the scope bar's scope for that presentation (`look-scope-change`).
+   */
+  private _editContextLook(selection: AppearanceSelection, fold: 'drawing-looks' | 'drawing-pictures'): void {
+    if (!selection.byPresentation) {
+      this.dispatchEvent(new CustomEvent<LookScopeChangeDetail>('look-scope-change', { detail: { everyContext: false }, bubbles: true, composed: true }));
+      return;
+    }
+    this._openFolds = new Set([...this._openFolds, fold]);
+    if (fold === 'drawing-looks') this._drawingLookOpen = selection.context;
+    void this.updateComplete.then(() => {
+      const target =
+        fold === 'drawing-looks'
+          ? this.renderRoot.querySelector<HTMLElement>('.drawing-look-editor')
+          : [...this.renderRoot.querySelectorAll<HTMLElement>('.drawing-picture')]
+              .find((row) => row.dataset.context === selection.context)
+              ?.querySelector<HTMLElement>('input.property-value');
+      target?.scrollIntoView?.({ block: 'nearest' });
+      if (fold === 'drawing-pictures') target?.focus();
+    });
+  }
+
+  /** Which of drawing's looks by presentation is open to edit: a presentation's IRI, `''` for every presentation; none, `undefined`. */
+  @state() private _drawingLookOpen: string | undefined;
+
+  /**
+   * Drawing's look by presentation (Req 3.21), at the foot of the Appearance tab — a figure's, a line from a note's —
+   * as an element's own look is (*‹name›’s look*): a preview for every presentation and for each, the chosen one
+   * marked, one not given faded; clicked, its look opens under them, with the tab's fields; for a presentation, *Same
+   * as every presentation* takes away what its look there sets of them. Folded, closed at first ({@link _renderFold}).
+   * A change is an `appearance-change` for that presentation, or for every one, for every one selected.
+   */
+  private _renderDrawingLooks() {
+    const selection = this.appearance;
+    const by = selection?.byPresentation;
+    const contexts = this.presentationContexts ?? [];
+    if (!selection || !by || selection.scope === 'overlay' || contexts.length === 0) return nothing;
+    const fields = selection.fields;
+    // What a look sets of the tab's fields, and the style it is based on: its picture is the Image tab's.
+    const setIn = (look: Appearance | undefined): AppearanceKey[] => [
+      ...fields.filter((key) => look?.[key] !== undefined),
+      ...(look?.basedOn ? ['basedOn' as AppearanceKey] : []),
+    ];
+    const lookIn = (context: string | null) => (context ? by.looks[context] : selection.own);
+    const underIn = (context: string | null) => (context ? (by.under[context] ?? by.every) : selection.defaults);
+    const given = (context: string | null) => setIn(lookIn(context)).length > 0;
+    const open = this._drawingLookOpen;
+    const openContext = open === undefined ? undefined : open || null;
+    const labelOf = (context: string | null) => (context ? (contexts.find((c) => c.iri === context)?.label ?? context) : 'Every presentation');
+    const send = (context: string | null, changes: AppearanceChanges) => this._appearanceChange(changes, context ? { context } : {});
+    const cell = (context: string | null) => {
+      const key = context ?? '';
+      const chosen = !!context && context === this.activeContextIri;
+      return html`<button
+        type="button"
+        class="concept-look drawing-look"
+        data-context=${context ?? 'every'}
+        data-active=${chosen ? 'true' : nothing}
+        aria-pressed=${open === key ? 'true' : 'false'}
+        title=${given(context) ? `Its look ${context ? `for ${labelOf(context)}` : 'for every presentation'}` : context ? 'As for every presentation' : 'Not given'}
+        @click=${() => (this._drawingLookOpen = open === key ? undefined : key)}
+      >
+        <span class="context-label">${labelOf(context)}${chosen ? html` <span class="muted">(chosen)</span>` : nothing}</span>
+        ${renderLookPreview(lookValues(lookIn(context)), underIn(context), !given(context))}
+      </button>`;
+    };
+    const editor =
+      openContext === undefined
+        ? nothing
+        : html`<div class="concept-look-editor drawing-look-editor" data-context=${openContext ?? 'every'}>
+            <div class="concept-look-editor-head">
+              <strong>Its look, ${openContext ? `for ${labelOf(openContext)}` : 'for every presentation'}</strong>
+              ${openContext && given(openContext)
+                ? html`<button
+                    type="button"
+                    class="concept-look-same drawing-look-same"
+                    title="Its look for this presentation taken away: drawn as for every presentation"
+                    @click=${() => send(openContext, Object.fromEntries(setIn(by.looks[openContext]).map((k) => [k, null])) as AppearanceChanges)}
+                  >
+                    Same as every presentation
+                  </button>`
+                : nothing}
+            </div>
+            <div class="appearance">
+              ${renderLookFields({ own: lookIn(openContext) ?? {}, defaults: underIn(openContext), fields, change: (changes) => send(openContext, changes) })}
+            </div>
+          </div>`;
+    const count = [null, ...contexts.map((context) => context.iri)].filter((context) => given(context)).length;
+    const several = selection.targets.length;
+    return html`<div class="concept-looks drawing-looks">
+      ${this._renderFold(
+        'drawing-looks',
+        'Its look by presentation',
+        'Its look for every presentation, and for one alone: drawn there in place of it',
+        `${count} of ${contexts.length + 1} set`,
+        html`<div class="concept-look-cells">${cell(null)} ${contexts.map((context) => cell(context.iri))}</div>
+          ${editor}
+          ${several > 1 ? html`<p class="muted">The first one's; changes apply to the ${several} selected.</p>` : nothing}`,
+      )}
+    </div>`;
+  }
+
+  /**
+   * Drawing's picture by presentation (Req 3.21), at the foot of the Image tab — a figure's — as an element's own
+   * pictures are (*Pictures by presentation*): for each presentation, an address typed or a picture file kept in the
+   * model — empty, its picture for every presentation, the tab's own, above. Folded, closed at first. A change is an
+   * `appearance-change` for that presentation, for every one selected.
+   */
+  private _renderDrawingPictures() {
+    const selection = this.appearance;
+    const by = selection?.byPresentation;
+    const contexts = this.presentationContexts ?? [];
+    if (!selection?.image || !by || selection.scope === 'overlay' || contexts.length === 0) return nothing;
+    const send = (context: string, url: string | null) => this._appearanceChange({ image: url }, { context });
+    const row = (context: { iri: string; label: string }) => {
+      const current = by.looks[context.iri]?.image;
+      const chosen = context.iri === this.activeContextIri;
+      return html`<li class="context-picture drawing-picture" data-context=${context.iri} data-active=${chosen ? 'true' : nothing}>
+        <span class="context-label">${context.label}${chosen ? html` <span class="muted">(chosen)</span>` : nothing}</span>
+        <span class="context-picture-controls">
+          ${current ? html`<img class="context-picture-thumb" src=${current} alt="" />` : nothing}
+          <input
+            class="property-value"
+            type="url"
+            aria-label=${`Picture for ${context.label}`}
+            placeholder="Its picture for every presentation"
+            .value=${live(current ?? '')}
+            @change=${(e: Event) => {
+              const typed = (e.target as HTMLInputElement).value.trim();
+              if (typed && !imageUri(typed)) {
+                this._pictureError = 'An https:// address, or a data:image/… URI.';
+                return;
+              }
+              this._pictureError = '';
+              if ((typed || undefined) !== current) send(context.iri, typed ? imageUri(typed)! : null);
+            }}
+          />
+          <button type="button" class="choose-picture" title="Keep a picture file in the model, up to ${KEPT_PICTURE_LIMIT / 1024} KB"
+            @click=${(e: Event) => (e.target as HTMLElement).parentElement?.querySelector<HTMLInputElement>('.context-picture-file')?.click()}>
+            Choose file…
+          </button>
+          <input class="context-picture-file" type="file" accept="image/*" hidden
+            @change=${(e: Event) => this._keepPictureFile(e.target as HTMLInputElement, current, (uri) => send(context.iri, uri), 'pictures')} />
+        </span>
+      </li>`;
+    };
+    const given = contexts.filter((context) => by.looks[context.iri]?.image).length;
+    return html`<div class="context-pictures drawing-pictures">
+      ${this._renderFold(
+        'drawing-pictures',
+        'Its picture by presentation',
+        'Its picture for one audience alone, in place of the one above',
+        `${given} of ${contexts.length} set`,
+        html`<ul class="context-name-list">
+            ${contexts.map(row)}
+          </ul>
+          ${this._pictureError ? html`<div class="image-error" role="alert">${this._pictureError}</div>` : nothing}`,
+      )}
     </div>`;
   }
 
@@ -4732,10 +4921,13 @@ export class PropertyPanel extends LitElement {
     // The scope the Appearance, Figure and Image tabs share (the scope bar above them).
     const everyContext = !chosen || this.appearance?.scope !== 'context';
     const scope: ImageScope = everyContext ? choices : (choices.forContext ?? { position: 'TopLeft' });
+    // Drawing's picture for every presentation, its own for one at the foot (Req 3.21): the one for every presentation
+    // takes nothing away there — said where that one has its own.
+    const drawing = !!this.appearance?.byPresentation;
     const change = (changes: AppearanceChanges) =>
       this._appearanceChange(
         changes,
-        !chosen
+        !chosen || drawing
           ? {}
           : everyContext
             ? // So that it shows in the presentation chosen too.
@@ -4803,8 +4995,15 @@ export class PropertyPanel extends LitElement {
       if (uri !== current) give(uri);
     };
     const shown = current ?? elementPicture;
+    const ownThere = drawing && chosen && !!choices.forContext?.image;
     return html`
       ${this._renderLookScope()}
+      ${ownThere
+        ? html`<div class="appearance-notice context-picture-notice" role="status">
+            <span>For <strong>${choices.contextLabel ?? 'the presentation chosen'}</strong>, the presentation chosen, it has a picture of its own, drawn there in place of this one.</span>
+            <button type="button" class="edit-context-picture" @click=${() => this._editContextLook(this.appearance!, 'drawing-pictures')}>Edit it</button>
+          </div>`
+        : nothing}
       <div class="image-tab">
         <div class="image-preview" data-empty=${shown ? nothing : 'true'} data-element-picture=${!current && shown ? 'true' : nothing}>
           ${shown ? html`<img src=${shown} alt="The picture drawn" />` : html`<span>No image</span>`}
@@ -5883,12 +6082,12 @@ export class PropertyPanel extends LitElement {
         </nav>
         <div class="pane" role="tabpanel" data-tab=${active}>
           ${active === 'appearance'
-            ? html`${appearance ? this._renderAppearance(appearance) : nothing} ${this._renderConceptLooks()}`
+            ? html`${appearance ? this._renderAppearance(appearance) : nothing} ${this._renderDrawingLooks()} ${this._renderConceptLooks()}`
             : active === 'figure' && appearance?.figure
               ? this._renderFigureChoices(appearance.figure, appearance.targets.length)
             : active === 'image'
               ? html`${appearance?.image ? this._renderImage(appearance.image, appearance.targets.length) : nothing}
-                  ${this._renderContextPictures()}`
+                  ${this._renderDrawingPictures()} ${this._renderContextPictures()}`
             : active === 'label' && appearance?.label
               ? this._renderLabelTab(appearance.label, appearance.targets.length)
             : active === 'info' && drawing === 'figure'

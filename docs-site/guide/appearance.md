@@ -360,6 +360,7 @@ Card payment"; the third, "{Web shop}" and "Online ordering".
 | *Pictures in this model* | every picture an element or a figure of the model already has, as thumbnails: click one to give it to what is selected | |
 | *Remove image* | takes the picture away | |
 | *Pictures by presentation* | at the foot of the tab, **folded**: the element's own picture for every presentation and for each — model data, not the placement's ([below](#element-picture)). For an element only | |
+| *Its picture by presentation* | at the foot of the tab, **folded**: a figure's picture for one presentation alone ([below](#figure-look)). For a figure only | |
 
 At a corner, a side or the centre, the picture is drawn at its own size, made smaller to fit; *Fill*
 fills the box. Inside the figure, it is drawn over its fill and under its text and glyph. A picture given
@@ -410,9 +411,15 @@ one. A picture of the placement's own comes first, inside the box or as its icon
 ## Per presentation {#per-presentation}
 
 With a presentation chosen in the toolbar's *Presentation*, the Appearance, Figure and Image tabs set the
-look for that presentation alone. A bar over them says which: *For Executive / C-Level — the presentation
-chosen now*, with **The same in every presentation** to tick, which the three tabs share. With none
-chosen, they say *For every presentation*, and set the look for every one.
+look of an element's placement or a relationship's line for that presentation alone. A bar over them says
+which: *For Executive / C-Level — the presentation chosen now*, with **The same in every presentation** to
+tick, which the three tabs share. With none chosen, they say *For every presentation*, and set the look for
+every one. A figure and a line from a note have [their look by presentation](#figure-look) at the foot of
+the tab instead.
+
+Set for every presentation while the one chosen has a look of its own, the Appearance tab says so: *For
+Executive / C-Level, the presentation chosen, it has a look of its own*. What that look sets is drawn there
+in place of the values in the tab; **Edit it** goes to it.
 
 A look for one presentation is a style of the placement's for that presentation, drawn over its style for
 every one. The format painter copies and gives the look for the presentation chosen, and the model tree
@@ -431,6 +438,25 @@ What a placement is drawn with, value by value, in the presentation chosen — t
 2. Select "Web shop", and in *Image* give it a picture, *as the figure, its name under it*.
 3. Choose **Developer / Engineering**: "Web shop" is drawn as before. Choose **Executive / C-Level**
    again: the picture is its figure.
+
+### A figure's look by presentation {#figure-look}
+
+A group, a note, a shape, a reference to a view and a line from a note are drawing, not the model's. Their
+Appearance tab sets their look for every presentation, whichever is chosen, with no box to tick. Their look
+for one presentation is at the foot of the tab, in **Its look by presentation**, folded as an element's
+[own look](#element-look) is: a preview for every presentation and for each, the one chosen marked
+*(chosen)*, one not given faded. Click one to set it underneath; **Same as every presentation** takes that
+presentation's look away. Where the presentation chosen has a look of its own, the tab says so, and **Edit
+it** opens it.
+
+A figure's picture is the same: the Image tab gives its picture for every presentation, and **Its picture by
+presentation**, at the foot of the tab, one for a presentation alone, drawn there in its place.
+
+1. Choose **Executive / C-Level**, select a note, and set its *Fill colour* to yellow: it is yellow in every
+   presentation.
+2. Open *Its look by presentation*, click *Executive / C-Level*, and set its *Fill colour* to blue: the note
+   is blue, and the tab says that executives have a look of their own.
+3. Choose **Developer / Engineering**: the note is yellow.
 
 ## A highlight {#highlight}
 

@@ -1397,20 +1397,112 @@ describe('the workbench', () => {
     await ui.runCommand({ command: 'undo' });
     expect(fill(a!)).toBe('#ffd6e0');
 
-    // A note and a line, for executives.
+    // A note, executives chosen: its fields are its look for every presentation, with no scope to choose; its look for
+    // executives alone at the tab's foot, as an element's own look (Req 3.21).
     await select(note, 'appearance');
-    expect(root.querySelector('.look-scope')!.textContent).toContain('Executive / C-Level');
-    await colour('fillColor', '#b5c9ff');
+    expect(root.querySelector('.look-scope')!.textContent).toContain('every presentation');
+    expect(root.querySelector('.look-every')).toBeNull();
+    expect(root.querySelector('.context-look')).toBeNull();
+    const openFold = async (fold: string) => {
+      const details = root.querySelector<HTMLDetailsElement>(`details[data-fold="${fold}"]`)!;
+      details.open = true;
+      details.dispatchEvent(new Event('toggle'));
+      await panel.updateComplete;
+    };
+    const closeFold = async (fold: string) => {
+      const details = root.querySelector<HTMLDetailsElement>(`details[data-fold="${fold}"]`)!;
+      details.open = false;
+      details.dispatchEvent(new Event('toggle'));
+      await panel.updateComplete;
+    };
+    await openFold('drawing-looks');
+    expect([...root.querySelectorAll('.drawing-look')].map((cell) => cell.getAttribute('data-context'))).toContain(EXECUTIVE);
+    expect(root.querySelector(`.drawing-look[data-context="${EXECUTIVE}"]`)!.getAttribute('data-active')).toBe('true');
+    root.querySelector<HTMLButtonElement>(`.drawing-look[data-context="${EXECUTIVE}"]`)!.click();
+    await panel.updateComplete;
+    const footColour = async (value: string) => {
+      const input = root.querySelector<HTMLInputElement>('.drawing-look-editor .appearance-field[data-field="fillColor"] input')!;
+      input.value = value;
+      input.dispatchEvent(new Event('change'));
+      await panel.updateComplete;
+    };
+    await footColour('#b5c9ff');
     expect(views.getNode(view, note)?.contextAppearances).toEqual({ [EXECUTIVE]: { fillColor: '#b5c9ff' } });
+    expect(views.getNode(view, note)?.figure?.fillColor).toBeUndefined();
     expect(fill(note)).toBe('#b5c9ff');
+    // Set for every presentation now — what was the bug: written there, unseen for executives, and nothing said — it
+    // says that executives have a look of their own, drawn in its place.
+    expect(root.querySelector('.context-look')?.textContent).toContain('Executive / C-Level');
+    await colour('fillColor', '#fff59d');
+    expect(views.getNode(view, note)?.figure?.fillColor).toBe('#fff59d');
+    expect(fill(note)).toBe('#b5c9ff');
+    // Same as every presentation: theirs taken away, the look for every presentation drawn for them.
+    root.querySelector<HTMLButtonElement>('.drawing-look-same')!.click();
+    await panel.updateComplete;
+    expect(views.getNode(view, note)?.contextAppearances?.[EXECUTIVE]).toBeUndefined();
+    expect(fill(note)).toBe('#fff59d');
+    expect(root.querySelector('.context-look')).toBeNull();
+    // Given again; theirs and the fold closed, *Edit it* opens both.
+    await footColour('#b5c9ff');
+    root.querySelector<HTMLButtonElement>(`.drawing-look[data-context="${EXECUTIVE}"]`)!.click();
+    await panel.updateComplete;
+    expect(root.querySelector('.drawing-look-editor')).toBeNull();
+    await closeFold('drawing-looks');
+    expect(root.querySelector<HTMLDetailsElement>('details[data-fold="drawing-looks"]')!.open).toBe(false);
+    root.querySelector<HTMLButtonElement>('.context-look .edit-context-look')!.click();
+    await panel.updateComplete;
+    expect(root.querySelector<HTMLDetailsElement>('details[data-fold="drawing-looks"]')!.open).toBe(true);
+    expect(root.querySelector('.drawing-look-editor')!.getAttribute('data-context')).toBe(EXECUTIVE);
+    await ui.runCommand({ command: 'undo' });
+    expect(fill(note)).toBe('#fff59d');
+    await ui.runCommand({ command: 'redo' });
+    expect(fill(note)).toBe('#b5c9ff');
+
+    // Its picture: for every presentation in the Image tab, for executives alone at its foot.
+    const FOR_ALL = 'https://example.org/pictures/note-for-all.png';
+    const FOR_THEM = 'https://example.org/pictures/note-for-executives.png';
+    for (const url of [FOR_ALL, FOR_THEM]) rememberImageSize(url, { width: 20, height: 20 });
+    const noteImage = () => document.querySelector(`[data-element-iri="${note}"] .la-shape-image`)?.getAttribute('href') ?? null;
+    await select(note, 'image');
+    expect(root.querySelector('.look-scope')!.textContent).toContain('every presentation');
+    const address = root.querySelector<HTMLInputElement>('.image-address')!;
+    address.value = FOR_ALL;
+    address.dispatchEvent(new Event('change'));
+    await panel.updateComplete;
+    expect(views.getNode(view, note)?.figure?.image).toBe(FOR_ALL);
+    expect(noteImage()).toBe(FOR_ALL);
+    expect(root.querySelector('.context-picture-notice')).toBeNull();
+    await openFold('drawing-pictures');
+    const theirs = root.querySelector<HTMLInputElement>(`.drawing-picture[data-context="${EXECUTIVE}"] input.property-value`)!;
+    expect(theirs.placeholder).toBe('Its picture for every presentation');
+    theirs.value = FOR_THEM;
+    theirs.dispatchEvent(new Event('change'));
+    await panel.updateComplete;
+    expect(views.getNode(view, note)?.contextAppearances?.[EXECUTIVE]).toEqual({ fillColor: '#b5c9ff', image: FOR_THEM });
+    expect(noteImage()).toBe(FOR_THEM);
+    expect(root.querySelector('.context-picture-notice')?.textContent).toContain('Executive / C-Level');
+    app.setPresentationContext(DEVELOPER);
+    expect(noteImage()).toBe(FOR_ALL);
+    app.setPresentationContext(EXECUTIVE);
+
+    // A relationship's line keeps the scope bar: for executives, as nothing is set for every presentation.
     await select(serving, 'appearance');
+    expect(root.querySelector('.look-every')).not.toBeNull();
     await colour('lineColor', '#7a0019');
     const link = views.getLinks(view).find((l) => l.relationshipIri === serving)!;
     expect(link.contextAppearances).toEqual({ [EXECUTIVE]: { lineColor: '#7a0019' } });
     const stroke = () => document.querySelector(`.djs-connection[data-element-id="${serving}"] .la-connection`)?.getAttribute('stroke');
     expect(stroke()).toBe('#7a0019');
+    // For every presentation, it says that executives have a look of their own; *Edit it* is their scope.
+    await every(true);
+    expect(root.querySelector('.context-look')?.textContent).toContain('Executive / C-Level');
+    root.querySelector<HTMLButtonElement>('.context-look .edit-context-look')!.click();
+    await panel.updateComplete;
+    expect(panel.appearance?.scope).toBe('context');
+    expect(root.querySelector('.look-scope')!.textContent).toContain('Executive / C-Level');
+    expect(root.querySelector('.context-look')).toBeNull();
     app.setPresentationContext(DEVELOPER);
-    expect(fill(note)).not.toBe('#b5c9ff');
+    expect(fill(note)).toBe('#fff59d');
     expect(stroke()).not.toBe('#7a0019');
 
     // The format painter, for executives: what the first looks like for them, given to the next for them.
