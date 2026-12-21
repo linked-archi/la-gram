@@ -13,6 +13,7 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { CLIPBOARD_MIME, copyFromView, writeFragment, type PasteResult } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { T, langLiteral, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { CanvasClipboard, PASTE_STEP, pasteMessage, type CanvasClipboardHost } from '../canvas-clipboard.js';
 
 const MODEL = 'https://model.example.com/m/model';
@@ -315,5 +316,64 @@ describe('from the model tree (Req 10.17)', () => {
     expect(event.preventDefault).toHaveBeenCalled();
     expect(JSON.parse((event.clipboardData as unknown as FakeData).getData(CLIPBOARD_MIME)).concepts).toEqual([a]);
     expect(tree.copyingConcepts()).toBe(false);
+  });
+});
+
+describe('annotations (AL-9)', () => {
+  /** A note of the overlay *Board* in the first view, its line to A; both selected with A. */
+  const annotate = () => {
+    const overlay = newOverlayChange(store, MODEL, 'Board');
+    store.addQuads(overlay.add);
+    const note = views.addFigure(v1, { kind: 'note', text: 'Ask about cost', bounds: box(100, 300), overlay: overlay.iri });
+    views.addConnector(v1, { sourceNodeIri: note, targetNodeIri: nodeOf(v1, a) });
+    selected = [note, nodeOf(v1, a)];
+    return overlay.iri;
+  };
+
+  it('pasted into another view of the model, an annotation is one there too, with its line', async () => {
+    const overlay = annotate();
+    expect(clipboard.copyFromMenu()).toBe(true);
+    open = v2;
+    await clipboard.paste('auto');
+    const note = views.getNodes(v2).find((n) => n.figure?.kind === 'note');
+    expect(note).toMatchObject({ overlay, figure: { text: 'Ask about cost' } });
+    expect(views.getLinks(v2).filter((l) => l.connector).map((l) => l.overlay)).toEqual([overlay]);
+    // The first view's as it was.
+    expect(views.getNodes(v1).filter((n) => n.overlay)).toHaveLength(1);
+  });
+
+  it('duplicated in its own view, an annotation is copied into its overlay, with its line', async () => {
+    const overlay = annotate();
+    await clipboard.duplicate();
+    const notes = views.getNodes(v1).filter((n) => n.figure?.kind === 'note');
+    expect(notes.map((n) => n.overlay)).toEqual([overlay, overlay]);
+    expect(views.getLinks(v1).filter((l) => l.connector).map((l) => l.overlay)).toEqual([overlay, overlay]);
+  });
+
+  it('pasted into a model that has not the overlay, it is part of that diagram, and no overlay is made there', async () => {
+    annotate();
+    expect(clipboard.copyFromMenu()).toBe(true);
+    const otherStore = new ObservableRdfStore(new OxigraphRdfStore());
+    const other = 'https://model.example.com/n/model';
+    const otherDeps = {
+      store: otherStore,
+      elements: new OxigraphElementManager(otherStore),
+      relationships: new OxigraphRelationshipManager(otherStore),
+      views: new OxigraphViewManager(otherStore),
+    };
+    const otherView = otherDeps.views.createView('Diagram', undefined, { modelIri: other }).value;
+    const into = new CanvasClipboard(
+      { ...host, target: () => ({ viewIri: otherView, modelIri: other, deps: otherDeps }) },
+      { source: () => ({ metamodelIris: [] }), prefixes: () => ({}), chooseUnknownTypes: async (types) => Object.fromEntries(types.map((t) => [t, t])) },
+    );
+    // The copy as the browser carries it from one window to the other.
+    const data = new FakeData();
+    clipboard.onCopyEvent(clipboardEvent(data));
+    into.onPasteEvent(clipboardEvent(data));
+    await vi.waitFor(() => expect(otherDeps.views.getNodes(otherView).some((n) => n.figure?.kind === 'note')).toBe(true));
+    const note = otherDeps.views.getNodes(otherView).find((n) => n.figure?.kind === 'note');
+    expect(note?.overlay).toBeUndefined();
+    expect(otherDeps.views.getLinks(otherView).filter((l) => l.connector).map((l) => l.overlay)).toEqual([undefined]);
+    expect(overlaysOf(otherStore)).toEqual([]);
   });
 });

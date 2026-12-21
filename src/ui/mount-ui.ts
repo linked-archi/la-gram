@@ -66,6 +66,7 @@ import { relationshipNamesShown, rememberRelationshipNamesShown } from './relati
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
 import { annotationsShown, rememberAnnotationsShown } from './annotations-shown.js';
 import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import { NEW_OVERLAY, drawingTargetsOf } from './canvas/annotating.js';
 import { figureBarOpen, rememberFigureBarOpen } from './figure-bar.js';
 import {
   KIND_FOLDER_NAMES,
@@ -1261,6 +1262,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return { relationships, views };
   };
 
+  /** What an annotation's heading says beside its kind (AL-1): the name of its overlay; nothing for the diagram's. */
+  const annotationOf = (overlay: string | undefined): Pick<PropertyHeading, 'annotation'> => {
+    if (!overlay) return {};
+    return { annotation: overlaysOf(store).find((o) => o.iri === overlay)?.name ?? localNameOf(overlay) };
+  };
   const headingFor = (iri: string): PropertyHeading => {
     // A line drawn from a figure: what it joins.
     const connector = connectorOf(iri);
@@ -1275,6 +1281,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       };
       return {
         kind: 'Line',
+        ...annotationOf(connector.overlay),
         line: { from: endName(connector.sourceNodeIri, connector.sourceElementIri), to: endName(connector.targetNodeIri, connector.targetElementIri) },
       };
     }
@@ -1283,8 +1290,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (figure) {
       const kind = ({ group: 'Group', note: 'Note', reference: 'View reference', shape: 'Shape' } as const)[figure.kind];
       const { kind: figureKind, fillColor, lineColor, fontColor } = figure;
+      const viewIri = session.activeViewIri;
       return {
         kind,
+        ...annotationOf(viewIri ? viewManager.getNode?.(viewIri, iri)?.overlay : undefined),
         ...(figure.kind === 'shape' && figure.shapeType ? { typeLabel: humanize(localNameOf(figure.shapeType)) } : {}),
         // A reference says which view it opens — one the model does not have: one selected otherwise is its view's.
         ...(figure.kind === 'reference' && figure.view ? { typeLabel: labelOf(store, figure.view) || localNameOf(figure.view) } : {}),
@@ -1690,6 +1699,23 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       case 'copy-png':
         copyView(action === 'copy-svg' ? 'svg' : 'png');
         return;
+      // A figure, with the figures selected with it, into the annotations or out of them (AL-10). Made an annotation
+      // while they are hidden, it would vanish: they are shown first, as choosing an overlay shows them.
+      case 'make-annotation':
+      case 'make-diagram': {
+        const selected = diagramCanvas.selectedIris();
+        const iris = selected.includes(iri) ? selected : [iri];
+        if (action === 'make-diagram') {
+          diagramCanvas.makePartOfDiagram(iris);
+          return;
+        }
+        if (!canvasToolbar.annotations) {
+          rememberAnnotationsShown(true);
+          showAnnotations(true);
+        }
+        diagramCanvas.makeAnnotations(iris);
+        return;
+      }
       case 'properties':
         selectConcept(iri, { fromCanvas: true });
         workbench.show('properties');
@@ -2683,13 +2709,41 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const shown = (event as CustomEvent<{ shown: boolean }>).detail?.shown === true;
     rememberAnnotationsShown(shown);
     showAnnotations(shown);
+    // Nobody draws into what is hidden: back to the diagram (AL-1).
+    if (!shown) drawInto(undefined);
   };
   canvasToolbar.addEventListener('annotations', onAnnotations);
-  // The switch only while the model has an overlay: a model nobody annotates has nothing to show or hide (AL-3).
-  const showAnnotationsSwitch = (): void => {
-    canvasToolbar.hasAnnotations = overlaysOf(store).length > 0;
+
+  // Where drawing goes (decision 13; AL-1): the diagram, or an overlay — the model's, or, where it has none, the one
+  // its first annotation makes. Told to every pane; not kept, so that every model opens on the diagram.
+  let drawIn: string | undefined;
+  const drawInto = (target: string | undefined): void => {
+    drawIn = target;
+    canvasToolbar.drawingInto = target ?? '';
+    for (const p of panes) p.canvas.setDrawingInto(target);
+    // Choosing an overlay shows the annotations, since nobody draws on what is hidden.
+    if (target && !canvasToolbar.annotations) {
+      rememberAnnotationsShown(true);
+      showAnnotations(true);
+    }
   };
-  showAnnotationsSwitch();
+  const onDrawIn = (event: Event): void => drawInto((event as CustomEvent<{ target: string }>).detail?.target || undefined);
+  canvasToolbar.addEventListener('draw-in', onDrawIn);
+
+  // The switch only while the model has an overlay: a model nobody annotates has nothing to show or hide (AL-3). The
+  // chooser lists the model's overlays, and keeps to what the model has: the overlay just made by the first
+  // annotation — or put back by a redo, or by a collaborator — chosen in place of the one to make; the one chosen
+  // undone, or deleted, the one to make again where none is left, else the diagram.
+  const showAnnotationControls = (): void => {
+    const overlays = overlaysOf(store);
+    canvasToolbar.hasAnnotations = overlays.length > 0;
+    canvasToolbar.drawingTargets = drawingTargetsOf(store);
+    if (drawIn === NEW_OVERLAY && overlays.length > 0) drawInto(overlays[0]!.iri);
+    else if (drawIn && drawIn !== NEW_OVERLAY && !overlays.some((overlay) => overlay.iri === drawIn)) {
+      drawInto(overlays.length === 0 ? NEW_OVERLAY : undefined);
+    }
+  };
+  showAnnotationControls();
 
   // The format painter, from the toolbar's button; its state shown on the button.
   const onFormatPainter = (): void => diagramCanvas.toggleFormatPainter();
@@ -3506,6 +3560,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     next.canvas.setRelationshipNamesShown(canvasToolbar.relationshipNames);
     next.canvas.setNotationOnly(canvasToolbar.notationOnly);
     next.canvas.setAnnotationsShown(canvasToolbar.annotations, false);
+    next.canvas.setDrawingInto(drawIn);
     next.canvas.setLockedIris(lockedByOthers);
     if (heldByOthers.marker) next.canvas.setMarkers(heldByOthers.marker, heldByOthers.iris);
     panes.push(next);
@@ -5907,6 +5962,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     void refreshHistory();
     guides.clear();
     diagramCanvas.setModelIri(session.modelIri ?? DEFAULT_MODEL_IRI);
+    // Every model opens on the diagram: drawing never lands in an overlay by a choice made in another (AL-1).
+    drawInto(undefined);
     refreshGraphs();
     showActiveView();
     // Nothing selected in another model: its open view is.
@@ -6041,7 +6098,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // The other panes, from the store (SV-7), and every tab's name.
     syncPanes();
     // An overlay made, or the last one deleted — here, by a collaborator, or undone; another model opened.
-    showAnnotationsSwitch();
+    showAnnotationControls();
   };
   const RDF_REFRESH_EVENTS = [
     'model-changed',
@@ -6175,6 +6232,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('concept-look-change', onConceptLookChange);
     canvasToolbar.removeEventListener('notation-only', onNotationOnly);
     canvasToolbar.removeEventListener('annotations', onAnnotations);
+    canvasToolbar.removeEventListener('draw-in', onDrawIn);
     canvasToolbar.removeEventListener('format-painter', onFormatPainter);
     canvasToolbar.removeEventListener('arrange-view', onArrangeView);
     canvasToolbar.removeEventListener('arrange-dialog', onArrangeDialog);

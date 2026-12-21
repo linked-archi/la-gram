@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 
 /**
- * Annotations on the canvas (core-vis 0.13's overlays; AL-2, AL-3, AL-5, AL-14), against the real managers and the
- * bundled ArchiMate 4.0 metamodel: what is in an overlay drawn above the diagram's shapes and lines; a line on a
- * line drawn, in the overlay and out of it; the overlay's highlights laid over the diagram; all of it left out, and
- * drawn again, by the *Annotations* switch; a collaborator's figure taken into the overlay drawn above.
+ * Annotations on the canvas (core-vis 0.13's overlays; AL-1 to AL-3, AL-5, AL-10, AL-14, AL-15), against the real
+ * managers and the bundled ArchiMate 4.0 metamodel: what is in an overlay drawn above the diagram's shapes and lines; a
+ * line on a line drawn, in the overlay and out of it; the overlay's highlights laid over the diagram; all of it left
+ * out, and drawn again, by the *Annotations* switch; a collaborator's figure taken into the overlay drawn above. Then
+ * the making of them: a note and a line drawn where *Draw in* says, the model's overlay made with the first; a drag
+ * dropped into its own layer only; a figure moved into the annotations and out by the right-click menu.
  */
 
 import { describe, it, expect, beforeAll, afterEach, afterAll } from 'vitest';
@@ -21,7 +23,9 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
 import { labelOf, modelNameOf, modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
+import { newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import type { ContextMenuAction } from '../rdf-context-menu-provider.js';
+import { NEW_OVERLAY } from '../annotating.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas } from '../diagram-canvas.js';
@@ -225,5 +229,275 @@ describe('annotations on the canvas', () => {
     expect(f.drawnOf(f.diagramNote)?.businessObject?.overlay).toBeUndefined();
     expect(inOrder(f.runs())).toBe(true);
     expect(f.named(0)).toEqual(['diagram note', 'payments', 'shop']);
+  });
+});
+
+/**
+ * A model nobody has annotated: Web shop serving Payments, the diagram's note on that line, a group *Back office*
+ * holding Ledger, and an empty group *Ideas* to drop into. The right-click menu's actions and the notices are
+ * recorded.
+ */
+function mountPlain() {
+  const store = new ObservableRdfStore(base);
+  const elements = new OxigraphElementManager(store);
+  const relationships = new OxigraphRelationshipManager(store);
+  const views = new OxigraphViewManager(store);
+  const session = new ModelSession(store, elements, views);
+  const { modelIri, viewIri } = session.newModel({ label: 'Plain' });
+  const shop = elements.createElement(COMPONENT, modelIri, { label: 'Web shop' }).value;
+  const payments = elements.createElement(COMPONENT, modelIri, { label: 'Payments' }).value;
+  const ledger = elements.createElement(COMPONENT, modelIri, { label: 'Ledger' }).value;
+  const shopNode = views.addElementToView(viewIri, shop, { x: 0, y: 0, width: 120, height: 55 });
+  const paymentsNode = views.addElementToView(viewIri, payments, { x: 400, y: 0, width: 120, height: 55 });
+  const serving = relationships.createQualifiedRelationship!({ typeIri: `${AM4}Serving`, sourceIri: shop, targetIri: payments }).iri;
+  const servingLine = views.addRelationshipToView(viewIri, serving)!;
+  const diagramNote = views.addFigure(viewIri, { kind: 'note', text: 'Settled in 2026', bounds: { x: 200, y: 200, width: 120, height: 40 } });
+  const diagramNoteLine = views.addConnector(viewIri, { sourceNodeIri: diagramNote, targetNodeIri: servingLine })!;
+  const backOffice = views.addFigure(viewIri, { kind: 'group', text: 'Back office', bounds: { x: 0, y: 400, width: 300, height: 200 } });
+  views.addElementToView(viewIri, ledger, { x: 40, y: 460, width: 120, height: 55 });
+  views.setNodeParent(viewIri, ledger, backOffice);
+  const ideas = views.addFigure(viewIri, { kind: 'group', text: 'Ideas', bounds: { x: 600, y: 300, width: 400, height: 300 } });
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const actions: Array<[string, string]> = [];
+  const notices: string[] = [];
+  const canvas = new DiagramCanvas({
+    container,
+    eventBus: new EventBus(),
+    elementManager: elements,
+    relationshipManager: relationships,
+    paletteDefinition: palette,
+    modelIri,
+    classClosure: buildClassClosure(base),
+    rdfStore: store,
+    viewManager: views,
+    changeStore: store,
+    onContextAction: (action, iri) => actions.push([action, iri]),
+    onNotice: (message) => notices.push(message),
+    describeElement: (iri) => {
+      const types = store.getQuads(nn(iri), nn(NAMESPACES.rdf + 'type')).map((q) => q.object.value);
+      const typeIri = types.find((t) => t !== NAMESPACES.arch + 'QualifiedRelationship') ?? types[0];
+      return { typeIri, label: labelOf(store, iri), modelName: modelNameOf(store, iri) };
+    },
+  });
+  mounted = canvas;
+  canvas.showView(viewIri);
+  const service = <T,>(name: string): T => (canvas.getDiagram() as unknown as { get(n: string): T }).get(name);
+  const registry = () => service<{ get(id: string): Drawn | undefined; getGraphics(element: unknown): SVGElement; getAll(): Drawn[] }>('elementRegistry');
+  const root = () => service<{ getRootElement(): Drawn }>('canvas').getRootElement();
+  const keyOf = (d: Drawn) => d.businessObject?.linkIri ?? d.businessObject?.nodeIri ?? d.businessObject?.iri ?? d.id;
+  const drawnOf = (iri: string) => registry().getAll().find((d) => keyOf(d) === iri || d.id === iri);
+  const commandStack = service<{ undo(): void; redo(): void }>('commandStack');
+  /** A pointer event at a point of the canvas. */
+  const pointer = (x: number, y: number, type = 'mousemove') =>
+    service<{ createEvent(data: Record<string, unknown>): unknown }>('eventBus').createEvent({
+      type,
+      target: service<{ getContainer(): HTMLElement }>('canvas').getContainer(),
+      clientX: x,
+      clientY: y,
+      offsetX: x,
+      offsetY: y,
+      button: 0,
+    });
+  const dragging = () => service<{ move(e: unknown): void; hover(e: { element: unknown; gfx: unknown }): void; end(): void }>('dragging');
+  /**
+   * A drag begun by `start`, let go at `at` over `over` — the root unless said; `during` sees the canvas before the
+   * drop.
+   */
+  const drop = (start: (event: unknown) => void, at: { x: number; y: number }, over?: Drawn, during?: () => void) => {
+    start(pointer(10, 10, 'dragstart'));
+    dragging().move(pointer(at.x, at.y));
+    const target = over ?? root();
+    dragging().hover({ element: target, gfx: registry().getGraphics(target) });
+    dragging().move(pointer(at.x + 5, at.y + 5));
+    during?.();
+    dragging().end();
+  };
+  /** A line drawn as the connect gesture draws it: the rules' answer handed to `modeling.connect`. */
+  const connect = (source: Drawn, target: Drawn) =>
+    service<{ connect(s: unknown, t: unknown, attrs: unknown): Drawn }>('modeling').connect(
+      source,
+      target,
+      service<{ allowed(action: string, context: unknown): unknown }>('rules').allowed('connection.create', { source, target }),
+    );
+  const menuOn = (iri: string) =>
+    (canvas as unknown as { contextMenuActions(target: unknown): ContextMenuAction[] }).contextMenuActions(drawnOf(iri));
+  const newNodes = (before: readonly string[]) => views.getNodes(viewIri).filter((n) => !before.includes(n.nodeIri));
+  return {
+    canvas, container, store, views, modelIri, viewIri, shopNode, paymentsNode, servingLine, diagramNote, diagramNoteLine, backOffice, ideas,
+    actions, notices, service, registry, root, drawnOf, commandStack, drop, connect, menuOn, newNodes,
+  };
+}
+
+const COMPONENT_TYPE = COMPONENT;
+
+describe('making annotations', () => {
+  it('draws a note from the Shapes row into the overlay chosen, made with it where the model has none: one undoable step (AL-1, AL-15)', () => {
+    const f = mountPlain();
+    expect(overlaysOf(f.store)).toEqual([]);
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+    const before = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('note', undefined, event), { x: 700, y: 100 });
+
+    const [overlay] = overlaysOf(f.store);
+    expect(overlay).toMatchObject({ name: 'Annotations', members: 1 });
+    const [made] = f.newNodes(before);
+    expect(made).toMatchObject({ overlay: overlay!.iri, figure: { kind: 'note' } });
+    // Drawn as an annotation: above the diagram, in its run.
+    expect(f.drawnOf(made!.nodeIri)?.businessObject?.overlay).toBe(overlay!.iri);
+    expect(f.root().children?.at(-1)?.businessObject?.iri).toBe(made!.nodeIri);
+
+    // One step: undone, neither the note nor the overlay; redone, both, as they were.
+    f.commandStack.undo();
+    expect([overlaysOf(f.store), f.newNodes(before)]).toEqual([[], []]);
+    f.commandStack.redo();
+    expect(overlaysOf(f.store).map((o) => o.iri)).toEqual([overlay!.iri]);
+    expect(f.newNodes(before).map((n) => n.overlay)).toEqual([overlay!.iri]);
+  });
+
+  it('draws into the diagram with Diagram chosen, and makes no overlay; an element added with an overlay chosen is the diagram’s (AL-1, AL-15)', () => {
+    const f = mountPlain();
+    const before = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('note', undefined, event), { x: 700, y: 100 });
+    const [note] = f.newNodes(before);
+    expect(note?.overlay).toBeUndefined();
+    f.connect(f.drawnOf(note!.nodeIri)!, f.drawnOf(f.paymentsNode)!);
+    expect(f.views.getLinks(f.viewIri).filter((l) => l.overlay)).toEqual([]);
+    expect(overlaysOf(f.store)).toEqual([]);
+
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+    const now = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreate(COMPONENT_TYPE, event), { x: 700, y: 500 });
+    const [element] = f.newNodes(now);
+    expect(element?.elementIri).toBeTruthy();
+    expect(element?.overlay).toBeUndefined();
+    expect(overlaysOf(f.store)).toEqual([]);
+  });
+
+  it('draws a line from a figure into the overlay chosen, or into its end’s overlay whatever is chosen (AL-1)', () => {
+    const f = mountPlain();
+    // A line between the diagram's note and Payments, Annotations chosen: the overlay made with it, the line in it.
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+    const line = f.connect(f.drawnOf(f.diagramNote)!, f.drawnOf(f.paymentsNode)!);
+    const [overlay] = overlaysOf(f.store);
+    expect(overlay?.name).toBe('Annotations');
+    expect(f.views.getLinks(f.viewIri).find((l) => l.linkIri === line.id)?.overlay).toBe(overlay!.iri);
+    expect(line.businessObject?.overlay).toBe(overlay!.iri);
+    // Above the diagram's lines: the last of the root's children.
+    expect(f.root().children?.at(-1)).toBe(line);
+    f.commandStack.undo();
+    expect(overlaysOf(f.store)).toEqual([]);
+    f.commandStack.redo();
+
+    // From an annotation, Diagram chosen: in the annotation's overlay all the same, as the kernel writes it.
+    f.canvas.setDrawingInto(undefined);
+    f.canvas.makeAnnotations([f.diagramNote]);
+    const fromAnnotation = f.connect(f.drawnOf(f.diagramNote)!, f.drawnOf(f.shopNode)!);
+    expect(f.views.getLinks(f.viewIri).find((l) => l.linkIri === fromAnnotation.id)?.overlay).toBe(overlay!.iri);
+    expect(fromAnnotation.businessObject?.overlay).toBe(overlay!.iri);
+  });
+
+  it('drops what is dragged into its own layer only: the other layer marked, and the canvas told, until the drop (AL-2)', () => {
+    const f = mountPlain();
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+    const rules = f.service<{ allowed(action: string, context: unknown): unknown }>('rules');
+    let during: { classes: string[]; marked: number; intoGroup: unknown } | undefined;
+    const before = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('note', undefined, event), { x: 700, y: 400 }, undefined, () => {
+      const shape = f.service<{ context(): { data?: { shape?: Drawn } } }>('dragging').context().data?.shape;
+      during = {
+        classes: [...f.container.classList].filter((c) => c.startsWith('la-dragging')),
+        marked: f.container.querySelectorAll('.djs-element.la-annotation').length,
+        // An annotation is not put inside a group of the diagram (AL-2), as the kernel would not write it so.
+        intoGroup: rules.allowed('shape.create', { shape, target: f.drawnOf(f.ideas) }),
+      };
+    });
+    expect(during).toEqual({ classes: ['la-dragging-annotations'], marked: 0, intoGroup: false });
+    expect(f.container.className).not.toContain('la-dragging');
+    const [note] = f.newNodes(before);
+    expect(note?.overlay).toBeTruthy();
+
+    // The diagram's group dragged: the annotation marked, so that it takes no drop meanwhile; unmarked after.
+    let marked: string[] = [];
+    f.drop(
+      (event) => f.service<{ start(e: unknown, shape: unknown): void }>('move').start(event, f.drawnOf(f.ideas)),
+      { x: 750, y: 450 },
+      undefined,
+      () => {
+        marked = [...f.container.querySelectorAll('.djs-element.la-annotation')].map((g) => g.getAttribute('data-element-id')!);
+        expect([...f.container.classList]).toContain('la-dragging-diagram');
+      },
+    );
+    expect(marked).toEqual([note!.nodeIri]);
+    expect(f.container.querySelectorAll('.la-annotation')).toHaveLength(0);
+    expect(f.container.className).not.toContain('la-dragging');
+  });
+
+  it('moves a figure into the annotations and out by the right-click menu, with what is inside it and its lines: one undoable step each (AL-10)', () => {
+    const f = mountPlain();
+    // Diagram chosen: into the model's overlay, made in the same step.
+    expect(f.menuOn(f.diagramNote).map((a) => a.id)).toContain('make-annotation');
+    expect(f.menuOn(f.diagramNote).map((a) => a.id)).not.toContain('make-diagram');
+    f.menuOn(f.diagramNote).find((a) => a.id === 'make-annotation')!.run();
+    expect(f.actions).toEqual([['make-annotation', f.diagramNote]]);
+    f.canvas.makeAnnotations([f.diagramNote]);
+    const [overlay] = overlaysOf(f.store);
+    const nodeOf = (iri: string) => f.views.getNodes(f.viewIri).find((n) => n.nodeIri === iri);
+    const linkOf = (iri: string) => f.views.getLinks(f.viewIri).find((l) => l.linkIri === iri);
+    expect([nodeOf(f.diagramNote)?.overlay, linkOf(f.diagramNoteLine)?.overlay]).toEqual([overlay!.iri, overlay!.iri]);
+    // Drawn as one: its shape and its line in the annotations' runs.
+    expect([f.drawnOf(f.diagramNote)?.businessObject?.overlay, f.drawnOf(f.diagramNoteLine)?.businessObject?.overlay]).toEqual([overlay!.iri, overlay!.iri]);
+    expect(f.menuOn(f.diagramNote).map((a) => a.id)).toEqual(expect.arrayContaining(['make-diagram']));
+    expect(f.menuOn(f.diagramNote).map((a) => a.id)).not.toContain('make-annotation');
+    f.commandStack.undo();
+    expect([overlaysOf(f.store), nodeOf(f.diagramNote)?.overlay, f.drawnOf(f.diagramNote)?.businessObject?.overlay]).toEqual([[], undefined, undefined]);
+    f.commandStack.redo();
+
+    // Out again, with its line; the overlay stays, empty.
+    f.canvas.makePartOfDiagram([f.diagramNote]);
+    expect([nodeOf(f.diagramNote)?.overlay, linkOf(f.diagramNoteLine)?.overlay]).toEqual([undefined, undefined]);
+    expect(f.drawnOf(f.diagramNote)?.businessObject?.overlay).toBeUndefined();
+    expect(overlaysOf(f.store)).toHaveLength(1);
+    f.commandStack.undo();
+    expect(nodeOf(f.diagramNote)?.overlay).toBe(overlay!.iri);
+
+    // A group with a note inside: both go; a figure taken out of the diagram's group is drawn inside nothing.
+    const inside = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Inside', bounds: { x: 650, y: 350, width: 120, height: 40 }, parentIri: f.ideas });
+    f.canvas.syncFromStore();
+    f.canvas.makeAnnotations([f.ideas]);
+    expect([nodeOf(f.ideas)?.overlay, nodeOf(inside)?.overlay]).toEqual([overlay!.iri, overlay!.iri]);
+    expect((f.drawnOf(inside) as { parent?: Drawn }).parent).toBe(f.drawnOf(f.ideas));
+    f.canvas.makePartOfDiagram([inside]);
+    expect(nodeOf(inside)?.overlay).toBeUndefined();
+    expect(nodeOf(inside)?.parentNodeIri).toBeUndefined();
+    expect((f.drawnOf(inside) as { parent?: Drawn }).parent).toBe(f.root());
+  });
+
+  it('keeps a group that holds an element in the diagram, says why, and makes no overlay for it (AL-10, AL-15)', () => {
+    const f = mountPlain();
+    expect(f.menuOn(f.backOffice).map((a) => a.id)).toContain('make-annotation');
+    f.canvas.makeAnnotations([f.backOffice]);
+    expect(f.notices).toEqual(['It stays part of the diagram: it holds an element or a view reference, which are the diagram’s.']);
+    expect(overlaysOf(f.store)).toEqual([]);
+    // With others: those that can go, go, in one step; the notice counts the rest.
+    f.canvas.makeAnnotations([f.backOffice, f.diagramNote]);
+    expect(f.notices.at(-1)).toBe('1 of them stay part of the diagram: each holds an element or a view reference, which are the diagram’s.');
+    expect(f.views.getNodes(f.viewIri).filter((n) => n.overlay).map((n) => n.nodeIri)).toEqual([f.diagramNote]);
+    // Asked of the kernel once the overlay is there.
+    f.canvas.makeAnnotations([f.backOffice]);
+    expect(f.notices.at(-1)).toBe('It stays part of the diagram: it holds an element or a view reference, which are the diagram’s.');
+  });
+
+  it('names the overlay a figure goes into where the model has several (AL-10)', () => {
+    const f = mountPlain();
+    for (const name of ['Board', 'Workshop']) f.store.addQuads(newOverlayChange(f.store, f.modelIri, name).add);
+    const [board, workshop] = overlaysOf(f.store);
+    expect(f.menuOn(f.diagramNote).find((a) => a.id === 'make-annotation')?.label).toBe('Make an annotation in Board');
+    f.canvas.setDrawingInto(workshop!.iri);
+    expect(f.menuOn(f.diagramNote).find((a) => a.id === 'make-annotation')?.label).toBe('Make an annotation in Workshop');
+    f.canvas.makeAnnotations([f.diagramNote]);
+    expect(f.views.getNodes(f.viewIri).find((n) => n.nodeIri === f.diagramNote)?.overlay).toBe(workshop!.iri);
+    expect(board).toBeTruthy();
   });
 });

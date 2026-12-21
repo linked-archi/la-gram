@@ -327,6 +327,10 @@ export class RdfRules extends RuleProvider {
     if (!source || !target) return undefined;
     const isShape = (end: RuleTarget) => !end.waypoints && Boolean(end.parent) && (isFigure(end) || isElementShape(end));
     if (source === target || !isShape(source) || !isShape(target)) return false;
+    // A line is in one overlay at most (core-vis-shapes 0.9.0): the kernel makes none between annotations of two, and
+    // the canvas offers none, drawn or re-pointed (AL-10).
+    const ends = [source, target].map((end) => end.businessObject?.overlay).filter(Boolean);
+    if (ends.length === 2 && ends[0] !== ends[1]) return false;
     return CONNECTOR_ATTRS;
   }
 

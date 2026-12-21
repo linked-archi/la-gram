@@ -328,6 +328,11 @@ export interface PropertyHeading {
   kind: string;
   /** A figure — drawing, no model element: its text and its colours are all there is to it. */
   figure?: FigureColours & { kind: FigureKind };
+  /**
+   * A figure or a line drawn over the diagram, not part of it (AL-1): the name of the overlay it is in. The heading
+   * says *Note · annotation*.
+   */
+  annotation?: string;
   /** A line drawn from a figure — a note's to what it is about: no relationship, nothing to edit. */
   line?: { from: string; to: string };
   /**
@@ -1111,6 +1116,12 @@ export class PropertyPanel extends LitElement {
       align-items: center;
       gap: 8px;
       min-width: 0;
+    }
+
+    /* An annotation's heading: *Note · annotation* (AL-1). */
+    .panel-header .annotation {
+      font-weight: 400;
+      color: #5f6368;
     }
 
     .type-chip {
@@ -2960,7 +2971,11 @@ export class PropertyPanel extends LitElement {
     const h = this.heading;
     return html`
       <div class="panel-header">
-        <span>${h?.kind ?? 'Properties'}</span>
+        <span
+          >${h?.kind ?? 'Properties'}${h?.annotation
+            ? html`<span class="annotation" title=${`Drawn over the diagram to present it, not part of it: in ${h.annotation}`}> · annotation</span>`
+            : nothing}</span
+        >
         ${h?.typeLabel ? html`<span class="type-chip" title=${h.typeIri ?? ''}>${h.typeLabel}</span>` : nothing}
       </div>
     `;
