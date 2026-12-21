@@ -363,7 +363,8 @@ Card payment"; the third, "{Web shop}" and "Online ordering".
 | *Its picture by presentation* | at the foot of the tab, **folded**: a figure's picture for one presentation alone ([below](#figure-look)). For a figure only | |
 
 At a corner, a side or the centre, the picture is drawn at its own size, made smaller to fit; *Fill*
-fills the box. Inside the figure, it is drawn over its fill and under its text and glyph. A picture given
+fills the box. A [picture put on the diagram](canvas.md#pictures) is a shape with no fill and no outline that
+its picture fills. Inside the figure, it is drawn over its fill and under its text and glyph. A picture given
 by its address is linked, not copied into the model, and fetched where the view is drawn; the desktop app
 draws `https:` and `data:` pictures only.
 

@@ -33,7 +33,7 @@ picture named in its tooltip. A switch that is on is shown pressed, in blue.
 | *Relationship names* | "Tx" over a line between two ends | shows relationships' names on their lines ([Relationship names](#relationship-names)) |
 | *Annotations* | a sticky note with a turned corner over a box; only while the model has annotations | shows or hides the notes, shapes, lines and highlights drawn over the diagram ([Annotations](#annotations)) |
 | *Notation only* | a box and a paint drop, struck through while it is on | draws the notation without the look set in the view ([Notation only](appearance.md#notation-only)) |
-| *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes and shapes, and shows ▾ while it is open ([Shapes](#shapes)) |
+| *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes, shapes and *Picture…*, and shows ▾ while it is open ([Shapes](#shapes)) |
 
 ### When it is narrow {#toolbar-narrow}
 
@@ -440,6 +440,7 @@ element behind them. It is
 | Group | a box with its name in a tab, holding what is put in it |
 | Note | a sticky note |
 | Highlighter | a rectangle 160 × 28, translucent yellow, with no outline: what is under it shows through, marked ([Highlights](#highlights)) |
+| Picture… | not dragged: it opens a file chooser, and the pictures chosen are put in sight ([Pictures](#pictures)) |
 | Rectangle, Rounded rectangle, Ellipse, Circle, Diamond, Hexagon, Octagon, Parallelogram | that shape |
 
 Drag one onto the diagram, or click it and place it. Figures are renamed, moved, resized and deleted as
@@ -451,6 +452,37 @@ yellow**. An ArchiMate Exchange file's groups, notes and the lines from them imp
 
 1. Click *Shapes* above the canvas.
 2. Drag **Rounded rectangle** onto the diagram, double-click it and type "Checkout".
+
+## Pictures {#pictures}
+
+A logo, a screenshot or a photograph goes onto a diagram as it is, in one of three ways:
+
+| Way | Where it goes |
+|---|---|
+| **Drop** picture files on the diagram | where you let go; the diagram is outlined in blue while it takes them |
+| **Paste** a picture: ++ctrl+v++ / ++cmd+v++ | where the pointer is, else in sight |
+| ***Picture…*** in the [Shapes](#shapes) row, after the highlighter: choose one file or several | in sight |
+
+Each is a rectangle with no fill and no outline, its picture filling it: a shape like any other, its picture
+in the [Image tab](appearance.md#image-tab) with *Position* **Fill**. It is placed at the picture's own size,
+**no more than 320 on its longer side**, its proportions kept. Several go side by side. They are put in front of
+what they land on, and selected, and one undo takes them all back. While *Draw in* names an overlay, they are
+annotations ([Making annotations](#making-annotations)).
+
+- **Kept in the model.** The picture is saved in the model, as *Choose file…* in the Image tab keeps one. A file
+  over **200 KB** is first made smaller, a step at a time, until it fits, and la-gram says so: as a PNG where
+  that fits, else as a JPEG, where what was transparent turns white. A JPEG stays a JPEG.
+- **Left out.** A file that is not a picture, one the browser cannot show, or one too large to make small
+  enough is left out, and la-gram says which and why.
+- **Any other drop** is uploaded, as before: a folder, or files that are not all pictures
+  ([Upload](metamodels.md#upload)). So are pictures dropped anywhere but an open diagram. What you copied in
+  la-gram pastes as before.
+- **Resized**, a picture is stretched to fill its new box.
+
+1. Take a screenshot of part of your screen, to the clipboard.
+2. Point at an empty place on the diagram, and press ++ctrl+v++ / ++cmd+v++: the screenshot is drawn there,
+   selected.
+3. Press ++ctrl+z++ / ++cmd+z++: it is gone again.
 
 ## Annotations {#annotations}
 
@@ -971,6 +1003,8 @@ its two ends: a relationship with only one end selected is not copied.
 | ++ctrl+shift+v++ / ++shift+cmd+v++ | *Paste as copies* | always makes new elements and relationships |
 | ++ctrl+alt+v++ / ++alt+cmd+v++ | *Paste as references* | always places the same elements again |
 | ++ctrl+d++ / ++cmd+d++ | *Duplicate* | pastes the selection as copies into this view, 20 px right and down; the clipboard keeps what it held |
+
+A picture on the clipboard, a screenshot say, is [put on the diagram](#pictures) where the pointer is.
 
 *Paste* decides by where it goes:
 

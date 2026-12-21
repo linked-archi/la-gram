@@ -59,11 +59,11 @@ beforeAll(async () => {
 
 afterAll(() => ui.dispose());
 
-/** A drop of these files on the window, as a browser without the entries API hands it. */
+/** A drop of these files on the window, as a browser without the entries API hands it: out of a shadow root too. */
 function dropFiles(target: HTMLElement, files: File[]): void {
   const transfer = { types: ['Files'], items: [], files };
   for (const type of ['dragover', 'drop']) {
-    const event = new Event(type, { bubbles: true, cancelable: true });
+    const event = new Event(type, { bubbles: true, cancelable: true, composed: true });
     Object.defineProperty(event, 'dataTransfer', { value: transfer });
     target.dispatchEvent(event);
   }
@@ -117,5 +117,63 @@ describe('uploading several files or a folder', () => {
     expect(ui.appToolbar.uploadedMetamodels).toEqual([]);
     expect(ui.appToolbar.hasUploads).toBe(false);
     expect(ui.appToolbar.loadedMetamodels.map((m) => m.label)).toContain('Acme Metamodel');
+  });
+});
+
+describe('pictures on the diagram (Req 3.49)', () => {
+  /** A 1×1 PNG. */
+  const png = (name: string) =>
+    new File(
+      [Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0))],
+      name,
+      { type: 'image/png' },
+    );
+  const figures = () => app.components.viewManager.getNodes(app.session.activeViewIri!).filter((node) => node.figure);
+
+  it('places pictures dropped on the diagram on it, and uploads none of them; a model’s file dropped there is uploaded', async () => {
+    const before = figures().length;
+    const uploaded = app.uploads.files().length;
+    const toasted = toasts.length;
+    const transfer = { types: ['Files'], items: [{ kind: 'file', type: 'image/png' }], files: [png('logo.png')] };
+    // Over the window first, which shows it takes files; then over the diagram, which shows it takes these.
+    const over = new Event('dragover', { bubbles: true, cancelable: true, composed: true });
+    Object.defineProperty(over, 'dataTransfer', { value: transfer });
+    ui.appToolbar.dispatchEvent(over);
+    expect(root.classList.contains('la-drop-target')).toBe(true);
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true, composed: true });
+      Object.defineProperty(event, 'dataTransfer', { value: transfer });
+      ui.canvasHost.dispatchEvent(event);
+      expect(root.classList.contains('la-drop-target')).toBe(false);
+      expect(ui.canvasHost.classList.contains('la-picture-drop')).toBe(type === 'dragover');
+    }
+    await vi.waitFor(() => expect(figures()).toHaveLength(before + 1));
+    expect(figures().some((node) => node.figure?.image?.startsWith('data:image/png;base64,'))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(app.uploads.files()).toHaveLength(uploaded);
+    expect(toasts.length).toBe(toasted);
+
+    const shapes = new File(
+      [`${PREFIXES} @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <https://acme.example/more-shapes#> a owl:Ontology . <https://acme.example/more-shapes#S> a sh:NodeShape .`],
+      'more-shapes.ttl',
+    );
+    dropFiles(ui.canvasHost, [shapes]);
+    await vi.waitFor(() => expect(toasts.length).toBeGreaterThan(toasted), { timeout: 10_000 });
+    expect(app.uploads.files().map((f) => f.path)).toContain('more-shapes.ttl');
+  });
+
+  it('places the pictures chosen with the Shapes row’s Picture…, after the highlighter', async () => {
+    ui.canvasToolbar.figuresOpen = true;
+    await ui.canvasToolbar.updateComplete;
+    const row = [...ui.canvasToolbar.shadowRoot!.querySelectorAll<HTMLElement>('.figures button')].map((button) => button.dataset.figure);
+    expect(row.slice(row.indexOf('Highlighter'), row.indexOf('Highlighter') + 2)).toEqual(['Highlighter', 'Picture']);
+    const input = ui.canvasToolbar.shadowRoot!.querySelector<HTMLInputElement>('input.picture-files')!;
+    expect([input.accept, input.multiple]).toEqual(['image/*', true]);
+    const before = figures().length;
+    Object.defineProperty(input, 'files', { value: [png('a.png'), png('b.png')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(figures()).toHaveLength(before + 2));
+    expect(ui.diagramCanvas.selectedIris()).toHaveLength(2);
   });
 });

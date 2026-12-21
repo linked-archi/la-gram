@@ -197,7 +197,7 @@ import type {
   PaletteHoverDetail,
   PaletteAxisChangeDetail,
 } from './panels/palette-panel.js';
-import type { CanvasToolbar, ToolbarFigureDetail, ToolbarToolDetail } from './panels/canvas-toolbar.js';
+import type { CanvasToolbar, ToolbarFigureDetail, ToolbarPicturesDetail, ToolbarToolDetail } from './panels/canvas-toolbar.js';
 import type {
   PropertyPanel,
   PropertyEditDetail,
@@ -264,6 +264,7 @@ import {
   type DeleteFromModelRequest,
   type DrawRelationshipsQuestion,
   type RetypeElementRequest,
+  takenByDiagram,
 } from './canvas/diagram-canvas.js';
 import { canvasLabelSource, describeCanvasConcept } from './canvas/canvas-model-readers.js';
 import { buildClassClosure, type ClassClosure } from './canvas/relationship-resolution.js';
@@ -2874,6 +2875,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     diagramCanvas.startCreateFigure(detail.kind, detail.shapeType, detail.sourceEvent, detail.preset);
   };
   canvasToolbar.addEventListener('figure-drag-start', onFigureDragStart);
+  // *Picture…* (Req 3.49): the files chosen put on the diagram in use, in sight.
+  const onPicturesChosen = (event: Event): void => {
+    const files = (event as CustomEvent<ToolbarPicturesDetail>).detail?.files ?? [];
+    if (files.length === 0) return;
+    if (!diagramCanvas.takesPictures()) {
+      dialogs.toast('Open a diagram to put pictures on it.', 'warning');
+      return;
+    }
+    void diagramCanvas.placePictureFiles(files);
+  };
+  canvasToolbar.addEventListener('pictures-chosen', onPicturesChosen);
 
   // The look of what is selected on the canvas, from the Appearance tab: one undoable step for every one of them.
   const onAppearanceChange = (event: Event): void => {
@@ -5377,9 +5389,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   // Files or a folder dropped on the window are uploaded as the menu's dialog takes them (Req 1.15). Only a drag that
-  // carries files: the palette's drag onto the canvas carries none.
+  // carries files: the palette's drag onto the canvas carries none. Pictures over a diagram are not: its canvas has
+  // taken them, to place them on it (Req 3.49). Asked of the canvas, not of the drag's default, which the dock's
+  // panels prevent for every drop over them.
   const onFilesOver = (e: DragEvent): void => {
     if (!carriesFiles(e)) return;
+    if (takenByDiagram(e)) {
+      root.classList.remove('la-drop-target');
+      return;
+    }
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
     root.classList.add('la-drop-target');
@@ -5389,7 +5407,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onFilesDrop = (e: DragEvent): void => {
     root.classList.remove('la-drop-target');
-    if (!carriesFiles(e) || !e.dataTransfer) return;
+    if (takenByDiagram(e) || !carriesFiles(e) || !e.dataTransfer) return;
     e.preventDefault();
     // Taken from the drop now: the browser empties it once this handler returns.
     void uploadEntries(entriesFromDrop(e.dataTransfer));
@@ -6324,6 +6342,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     canvasToolbar.removeEventListener('relationship-names', onRelationshipNames);
     canvasToolbar.removeEventListener('figures-open', onFiguresOpen);
     canvasToolbar.removeEventListener('figure-drag-start', onFigureDragStart);
+    canvasToolbar.removeEventListener('pictures-chosen', onPicturesChosen);
     propertyPanel.removeEventListener('appearance-change', onAppearanceChange);
     propertyPanel.removeEventListener('look-scope-change', onLookScopeChange);
     propertyPanel.removeEventListener('highlight-toggle', onHighlightToggle);

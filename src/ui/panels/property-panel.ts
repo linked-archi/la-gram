@@ -37,6 +37,7 @@ import {
   imageUri,
   lookValues,
 } from '@linked.archi/kernel/model-manager/appearance.js';
+import { KEPT_PICTURE_LIMIT } from '../pictures.js';
 import { APPEARANCE_FIELDS, isDrawing, type AppearanceSelection, type FigureChoices, type ImageChoices, type ImageScope, type LabelChoices } from '../appearance-selection.js';
 import type { PairValue } from '../custom-property-values.js';
 import { isOwnClass, typesAbove } from '../own-definitions.js';
@@ -463,7 +464,7 @@ export interface LabelExpressionChangeDetail {
 }
 
 /** The largest file "Choose file…" keeps in the model as a `data:` URI; a larger picture is linked by its address. */
-export const KEPT_PICTURE_LIMIT = 200 * 1024;
+export { KEPT_PICTURE_LIMIT };
 
 /** Where a picture may be drawn in a node. */
 const IMAGE_POSITIONS: ReadonlyArray<[ImagePosition, string]> = [

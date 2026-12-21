@@ -5176,7 +5176,7 @@ describe('figures from the toolbar: groups, notes, shapes', () => {
     expect(await page.locator('canvas-toolbar .figures').count()).toBe(0);
     await page.locator('canvas-toolbar button[data-switch="figures"]').click();
     const buttons = await page.locator('canvas-toolbar .figures button').evaluateAll((all) => all.map((b) => b.getAttribute('data-figure')));
-    expect(buttons).toEqual(['group', 'note', 'Highlighter', 'Rectangle', 'RoundedRectangle', 'Ellipse', 'Circle', 'Diamond', 'Hexagon', 'Octagon', 'Parallelogram']);
+    expect(buttons).toEqual(['group', 'note', 'Highlighter', 'Picture', 'Rectangle', 'RoundedRectangle', 'Ellipse', 'Circle', 'Diamond', 'Hexagon', 'Octagon', 'Parallelogram']);
     expect(await page.evaluate(() => localStorage.getItem('la-gram:canvas-figures'))).toBe('true');
 
     await dropFigure('note', 600, 120);
@@ -8280,4 +8280,122 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     await session.screenshot('workbench-highlighter');
     findings.push('highlights: from the menu and the pad, edited as the third scope; the highlighter; a note’s line to a relationship’s line: ok');
   }, 60_000);
+});
+
+describe('pictures on a diagram (Req 3.49)', () => {
+  it('places pictures dropped, pasted and chosen with Picture…: their size, no more than 320; a large one made smaller to keep, and said; undone in one step', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const pictures = () =>
+      page.evaluate(() => {
+        const app = (window as any).__LA_GRAM_APP__;
+        return app.components.viewManager
+          .getNodes(app.session.activeViewIri)
+          .filter((n: any) => n.figure?.image)
+          .map((n: any) => ({ node: n.nodeIri as string, figure: n.figure, bounds: n.bounds, overlay: n.overlay as string | undefined }));
+      }) as Promise<Array<{ node: string; figure: Record<string, string>; bounds: { x: number; y: number; width: number; height: number }; overlay?: string }>>;
+    const host = (await page.locator('.la-diagram-host').boundingBox())!;
+    const at = { x: Math.round(host.x + host.width / 2), y: Math.round(host.y + host.height / 2) };
+
+    // Two pictures made in the page: a red banner, 400 × 200; and noise, 1200 × 900, far over 200 KB as a PNG. Dragged
+    // over the diagram, which shows it takes them; dropped where the pointer is.
+    const cue = await page.evaluate(async ({ x, y }) => {
+      const png = (width: number, height: number, noise: boolean) => {
+        const canvas = document.createElement('canvas');
+        Object.assign(canvas, { width, height });
+        const context = canvas.getContext('2d')!;
+        if (noise) {
+          const pixels = context.createImageData(width, height);
+          for (let i = 0; i < pixels.data.length; i++) pixels.data[i] = i % 4 === 3 ? 255 : Math.floor(Math.random() * 256);
+          context.putImageData(pixels, 0, 0);
+        } else {
+          context.fillStyle = '#d93025';
+          context.fillRect(0, 0, width, height);
+        }
+        return new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!), 'image/png'));
+      };
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([await png(400, 200, false)], 'banner.png', { type: 'image/png' }));
+      transfer.items.add(new File([await png(1200, 900, true)], 'noise.png', { type: 'image/png' }));
+      const target = document.elementFromPoint(x, y)!;
+      const fire = (type: string) =>
+        target.dispatchEvent(new DragEvent(type, { dataTransfer: transfer, clientX: x, clientY: y, bubbles: true, cancelable: true, composed: true }));
+      fire('dragenter');
+      fire('dragover');
+      const shown = document.querySelector('.la-diagram-host')!.classList.contains('la-picture-drop');
+      fire('drop');
+      return { shown, after: document.querySelector('.la-diagram-host')!.classList.contains('la-picture-drop'), window: document.querySelector('.la-drop-target') !== null };
+    }, at);
+    expect(cue).toEqual({ shown: true, after: false, window: false });
+    await until(async () => (await pictures()).length === 2, 'the two pictures placed', 30_000);
+    const [banner, noise] = (await pictures()).sort((a, b) => a.bounds.x - b.bounds.x);
+    expect(banner!.figure).toMatchObject({ kind: 'shape', fillColor: '#ffffff00', lineColor: '#ffffff00', imagePosition: 'Fill' });
+    expect(banner!.figure.image).toMatch(/^data:image\/png;base64,/);
+    // 320 on its longer side, with the room round a picture; the picture inside at the banner's proportions.
+    expect([banner!.bounds.width, banner!.bounds.height]).toEqual([320, 163]);
+    // The noise made smaller until it fits: kept in the model, under 200 KB, its proportions kept.
+    const kept = noise!.figure.image!;
+    expect(Math.floor((kept.length - kept.indexOf(',') - 1) * 0.75)).toBeLessThanOrEqual(200 * 1024);
+    expect(noise!.bounds.width).toBe(320);
+    expect((noise!.bounds.width - 6) / (noise!.bounds.height - 6)).toBeCloseTo(4 / 3, 1);
+    await page.locator('.la-toast', { hasText: 'noise.png was over 200 KB, so it was made smaller to keep it in the model.' }).waitFor({ state: 'visible' });
+    // Side by side, the row centred where they were dropped; drawn, filling their boxes.
+    const left = (await page.locator(`.djs-shape[data-element-id="${banner!.node}"]`).boundingBox())!;
+    const right = (await page.locator(`.djs-shape[data-element-id="${noise!.node}"]`).boundingBox())!;
+    expect(Math.abs((left.x + right.x + right.width) / 2 - at.x)).toBeLessThan(3);
+    const drawn = page.locator(`.djs-shape[data-element-id="${banner!.node}"] image.la-shape-image`);
+    expect([await drawn.getAttribute('width'), await drawn.getAttribute('height'), await drawn.getAttribute('preserveAspectRatio')]).toEqual(['314', '157', 'none']);
+    await session.screenshot('workbench-pictures');
+
+    // Pasted, a screenshot say, where the pointer is.
+    const pointer = { x: at.x, y: Math.round(host.y + 60) };
+    await page.mouse.move(pointer.x, pointer.y);
+    await page.evaluate(async () => {
+      const canvas = document.createElement('canvas');
+      Object.assign(canvas, { width: 120, height: 80 });
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/png'));
+      const data = new DataTransfer();
+      data.items.add(new File([blob], 'image.png', { type: 'image/png' }));
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await until(async () => (await pictures()).length === 3, 'the pasted picture placed');
+    const pasted = (await pictures()).find((p) => p.node !== banner!.node && p.node !== noise!.node)!;
+    expect([pasted.bounds.width, pasted.bounds.height]).toEqual([126, 86]);
+    const pastedBox = (await page.locator(`.djs-shape[data-element-id="${pasted.node}"]`).boundingBox())!;
+    expect(Math.abs(pastedBox.x + pastedBox.width / 2 - pointer.x)).toBeLessThan(3);
+    expect(Math.abs(pastedBox.y + pastedBox.height / 2 - pointer.y)).toBeLessThan(3);
+
+    // Picture… in the Shapes row, after the highlighter, with Annotations chosen: into the overlay, made with it.
+    if ((await page.locator('canvas-toolbar .figures').count()) === 0) await page.locator('canvas-toolbar button[data-switch="figures"]').click();
+    await page.locator('canvas-toolbar select[data-action="draw-in"]').selectOption({ label: 'Annotations' });
+    const icon = Buffer.from(
+      await page.evaluate(async () => {
+        const canvas = document.createElement('canvas');
+        Object.assign(canvas, { width: 64, height: 64 });
+        const context = canvas.getContext('2d')!;
+        context.fillStyle = '#1a73e8';
+        context.beginPath();
+        context.arc(32, 32, 30, 0, Math.PI * 2);
+        context.fill();
+        return canvas.toDataURL('image/png').split(',')[1]!;
+      }),
+      'base64',
+    );
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('canvas-toolbar .figures button[data-figure="Picture"]').click()]);
+    expect(chooser.isMultiple()).toBe(true);
+    await chooser.setFiles({ name: 'logo.png', mimeType: 'image/png', buffer: icon });
+    await until(async () => (await pictures()).length === 4, 'the chosen picture placed');
+    const chosen = (await pictures()).find((p) => p.overlay)!;
+    expect([chosen.bounds.width, chosen.bounds.height]).toEqual([70, 70]);
+    await page.locator('canvas-toolbar button[data-switch="annotations"]').waitFor({ state: 'visible' });
+
+    // Undone, the chosen one goes, and the overlay made with it; the two dropped together, in one step.
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await pictures()).length === 3, 'the chosen picture undone');
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await pictures()).length === 2, 'the pasted picture undone');
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await pictures()).length === 0, 'the dropped pictures undone together');
+    findings.push('pictures: dropped, pasted and chosen; a large one made smaller to fit; undone a step each: ok');
+  }, 90_000);
 });

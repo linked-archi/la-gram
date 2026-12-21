@@ -122,6 +122,7 @@ import {
   type TextPosition,
 } from '@linked.archi/kernel/model-manager/appearance.js';
 import { figureColours } from '../figure-bar.js';
+import { IMAGE_INSET } from '../pictures.js';
 import { glyphAt, type ReadGlyph } from './glyph-insides.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import {
@@ -538,9 +539,6 @@ export const RENDER_CLASSES = {
   /** A picture drawn in a node (`arch-vis:image`). */
   image: 'la-shape-image',
 } as const;
-
-/** Room between a node's outline and a picture drawn in it. */
-const IMAGE_INSET = 3;
 
 /** Pictures' own sizes, by address: known, not loaded (`null`), or loading. */
 const imageSizes = new Map<string, { width: number; height: number } | null | 'loading'>();

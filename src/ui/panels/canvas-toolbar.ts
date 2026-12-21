@@ -23,6 +23,11 @@ export interface ToolbarFigureDetail {
   sourceEvent: MouseEvent;
 }
 
+/** Emitted when picture files are chosen with the Shapes row's *Picture…* (Req 3.49): to place on the diagram. */
+export interface ToolbarPicturesDetail {
+  files: File[];
+}
+
 /**
  * Emitted when the user picks a tool.
  *
@@ -485,6 +490,14 @@ export class CanvasToolbar extends LitElement {
       cursor: grab;
     }
 
+    .figures button.picture {
+      cursor: pointer;
+    }
+
+    .figures input[type='file'] {
+      display: none;
+    }
+
     .figures svg {
       width: 20px;
       height: 16px;
@@ -835,6 +848,46 @@ export class CanvasToolbar extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  /** *Picture…* (Req 3.49): the file chooser, for pictures to put on the diagram. */
+  private _onPictureClick(): void {
+    this.renderRoot.querySelector<HTMLInputElement>('input.picture-files')?.click();
+  }
+
+  /** Picture files chosen: `pictures-chosen` with `{ files }`, the chooser cleared so the same files can be chosen again. */
+  private _onPicturesChosen(input: HTMLInputElement): void {
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (files.length === 0) return;
+    this.dispatchEvent(new CustomEvent<ToolbarPicturesDetail>('pictures-chosen', { detail: { files }, bubbles: true, composed: true }));
+  }
+
+  /** *Picture…*, after the highlighter: not dragged as the figures are, but a file chosen and placed in sight (Req 3.49). */
+  private _pictureButton() {
+    return html`
+      <button
+        type="button"
+        class="picture"
+        title="Picture… — choose picture files to put on the diagram; or drop them on it, or paste one"
+        aria-label="Picture…"
+        data-figure="Picture"
+        @click=${() => this._onPictureClick()}
+      >
+        <svg viewBox="0 0 20 16" aria-hidden="true">
+          <rect x="1" y="1" width="18" height="14" fill="none" stroke="currentColor" />
+          <path d="M2,14 L8,7 L12,11 L14,9 L18,14 Z" fill="currentColor" fill-opacity="0.45" stroke="none" />
+          <circle cx="14.5" cy="4.5" r="1.8" fill="currentColor" />
+        </svg>
+      </button>
+      <input
+        type="file"
+        class="picture-files"
+        accept="image/*"
+        multiple
+        @change=${(e: Event) => this._onPicturesChosen(e.target as HTMLInputElement)}
+      />
+    `;
   }
 
   /** The "Notation only" switch flipped: `notation-only` with `{ on }`. */
@@ -1208,6 +1261,7 @@ export class CanvasToolbar extends LitElement {
                 >
                   ${figureGlyph(choice)}
                 </button>
+                ${choice.preset === HIGHLIGHTER ? this._pictureButton() : nothing}
               `,
             )}
           </div>`
