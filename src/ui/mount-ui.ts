@@ -1644,6 +1644,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return;
     }
     const name = (viewManager.getView?.(session.activeViewIri ?? '')?.label || 'view').replace(/[^\w.-]+/g, '-');
+    const annotations = annotationsDrawnNote();
     const { svg, missing } = await inlineImages(exportSvg(diagramCanvas.toSvg()), { dropMissing: format === 'png' });
     if (format === 'svg') {
       await saveFile(svg, `${name}.svg`, 'image/svg+xml');
@@ -1651,11 +1652,30 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       // Twice its size: sharp on a high-density screen, in a document or a slide.
       await saveFile(await exportPng(svg, undefined, undefined, 2), `${name}.png`, 'image/png');
     }
+    const exported = `Exported the view as ${format.toUpperCase()}${annotations}`;
     if (missing.length > 0) {
       const [what, it] = missing.length === 1 ? ['a picture', 'it'] : [`${missing.length} pictures`, 'them'];
       const instead = format === 'svg' ? `the SVG links to ${it} instead` : `the PNG leaves ${it} out`;
-      dialogs.toast(`Could not read ${what} to put in the file, so ${instead}: ${missing.join(', ')}`, 'warning');
+      const why = `read ${what} to put in the file, so ${instead}: ${missing.join(', ')}`;
+      dialogs.toast(annotations ? `${exported}, but could not ${why}` : `Could not ${why}`, 'warning');
+    } else if (annotations) {
+      // Saying nothing would leave which picture it is to be found out (AL-7); a view with no annotations has one.
+      dialogs.toast(`${exported}.`, 'info');
     }
+  };
+
+  /**
+   * What an export or a copy of the open view says of its annotations (AL-7, decision 7): it draws them as the canvas
+   * does — with them while they are shown, without them while hidden. Nothing for a view that has none, annotation or
+   * highlight, whose picture is the same either way.
+   */
+  const annotationsDrawnNote = (): string => {
+    const viewIri = session.activeViewIri;
+    if (!viewIri) return '';
+    const annotated = (drawn: { overlay?: string; overlayAppearances?: Record<string, unknown> }) =>
+      Boolean(drawn.overlay) || Object.keys(drawn.overlayAppearances ?? {}).length > 0;
+    if (!viewManager.getNodes(viewIri).some(annotated) && !viewManager.getLinks(viewIri).some(annotated)) return '';
+    return diagramCanvas.annotationsShown() ? ', with its annotations' : ', without its annotations, which are hidden';
   };
 
   /**
@@ -1668,6 +1688,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       dialogs.toast('Open a diagram view to copy it.', 'warning');
       return;
     }
+    const annotations = annotationsDrawnNote();
     const drawn = inlineImages(exportSvg(diagramCanvas.toSvg()), { dropMissing: format === 'png' });
     const picture = drawn.then<string | Blob>(({ svg }) => (format === 'svg' ? svg : exportPng(svg, undefined, undefined, 2)));
     void copyPicture(format, picture).then(
@@ -1675,12 +1696,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         const { missing } = await drawn;
         const name = format === 'svg' ? 'SVG' : 'PNG';
         if (missing.length === 0) {
-          dialogs.toast(`Copied the view as ${name}: paste it where you want it.`, 'info');
+          dialogs.toast(`Copied the view as ${name}${annotations}: paste it where you want it.`, 'info');
           return;
         }
         const [what, it] = missing.length === 1 ? ['a picture', 'it'] : [`${missing.length} pictures`, 'them'];
         const instead = format === 'svg' ? `the SVG links to ${it} instead` : `the PNG leaves ${it} out`;
-        dialogs.toast(`Copied the view as ${name}, but could not read ${what}, so ${instead}: ${missing.join(', ')}`, 'warning');
+        dialogs.toast(`Copied the view as ${name}${annotations}, but could not read ${what}, so ${instead}: ${missing.join(', ')}`, 'warning');
       },
       (error: unknown) => dialogs.toast(`Copy failed: ${error instanceof Error ? error.message : String(error)}`, 'error'),
     );

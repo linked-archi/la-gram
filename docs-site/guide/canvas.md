@@ -465,7 +465,10 @@ remembered in this browser, and shows or hides every annotation and highlight in
 annotation is not on the canvas: it is not selected, not found by [Search](#search) and not counted by *Zoom to
 fit*. The model keeps it, and hiding it changes nothing of the diagram. *Export view as SVG*, *Export view as PNG*
 and the copies to the clipboard draw what the canvas shows: with the annotations while they are shown, without
-them while they are hidden.
+them while they are hidden, and say which ([Export view as SVG or PNG](files.md#export-svg-png),
+[A view in Confluence](files.md#confluence)). *Export ArchiMate exchange…* writes them as part of the diagram, the
+format having nothing to draw over one, and leaves the highlights out
+([Export ArchiMate exchange](files.md#export-archimate-exchange)).
 
 - **Nesting.** An annotation goes into a group of its own overlay, or onto the diagram. Nothing of the diagram
   goes into an annotation, and no annotation into an element or a group of the diagram. Dragged, each takes no

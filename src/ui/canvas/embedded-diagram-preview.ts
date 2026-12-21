@@ -57,6 +57,8 @@ class LaGramDiagramPreview extends HTMLElement {
         store, describe, () => (prefixes ??= io.collectPrefixes(options.modelIri)),
         () => options.palette.presentationContextIri, options.language,
       );
+      // The diagram alone unless the host names overlays to draw over it (AL-8, decision 8).
+      canvas.setOverlaysShown(options.overlays ?? [], false);
       canvas.showView(options.viewIri);
       svg = canvas.toSvgElement();
     } finally {

@@ -855,11 +855,12 @@ export class DiagramCanvas {
   private readonly renderOptions: RenderOptions = { relationshipNames: false, notationOnly: false };
 
   /**
-   * Whether what is in an overlay is drawn — annotations and highlights (core-vis 0.13; AL-3): the canvas toolbar's
-   * *Annotations* switch, on by default. Hidden, an annotation is not on the canvas at all, so nothing that acts on
-   * what is drawn — selection, search, *Fit*, an export — meets it; a highlight is not laid over its diagram element.
+   * Which overlays' annotations and highlights are drawn (core-vis 0.13): every one — the canvas toolbar's
+   * *Annotations* switch on, as it is by default (AL-3) — none, with it off, or those a host names (the embedded
+   * preview's `overlays`, AL-8). One not drawn is not on the canvas at all, so nothing that acts on what is drawn —
+   * selection, search, *Fit*, an export — meets it; its highlights are not laid over their diagram elements.
    */
-  private annotationsDrawn = true;
+  private overlaysDrawn: 'all' | ReadonlySet<string> = 'all';
 
   /**
    * Where a note, a shape, a group, or a line from one, drawn now goes (decision 13; AL-1): the canvas toolbar's
@@ -868,17 +869,20 @@ export class DiagramCanvas {
    */
   private drawingInto: string | undefined;
 
-  /** What of a view's nodes and lines is drawn: all of them, or, with annotations hidden, none in an overlay. */
+  /** What of a view's nodes and lines is drawn: the diagram's, and what is in an overlay drawn. */
   private drawable<T extends { overlay?: string }>(all: readonly T[]): T[] {
-    return this.annotationsDrawn ? [...all] : all.filter((drawn) => !drawn.overlay);
+    const drawn = this.overlaysDrawn;
+    return drawn === 'all' ? [...all] : all.filter((one) => !one.overlay || drawn.has(one.overlay));
   }
 
   /**
-   * The overlays drawn over a diagram element: those that lay a style over it while annotations are shown, in the order
-   * of their IRIs — none otherwise. The first build has one overlay a model; the order among several is AL-11's.
+   * The overlays drawn over a diagram element: those drawn that lay a style over it, in the order of their IRIs. The
+   * first build has one overlay a model; the order among several is AL-11's.
    */
   private overlaysOver(sources: Pick<LookSources, 'overlayAppearances'>): string[] {
-    return this.annotationsDrawn && sources.overlayAppearances ? Object.keys(sources.overlayAppearances).sort() : [];
+    const drawn = this.overlaysDrawn;
+    const over = Object.keys(sources.overlayAppearances ?? {});
+    return (drawn === 'all' ? over : over.filter((overlay) => drawn.has(overlay))).sort();
   }
 
   /**
@@ -3127,14 +3131,25 @@ export class DiagramCanvas {
    * next synced.
    */
   setAnnotationsShown(shown: boolean, redraw = true): void {
-    if (this.annotationsDrawn === shown) return;
-    this.annotationsDrawn = shown;
+    this.setOverlaysShown(shown ? 'all' : [], redraw);
+  }
+
+  /**
+   * Draw the annotations and highlights of these overlays alone, by IRI, or of every one (`'all'`): what a host that
+   * embeds the canvas names (AL-8). As {@link setAnnotationsShown}, only the drawing changes.
+   */
+  setOverlaysShown(overlays: 'all' | readonly string[], redraw = true): void {
+    const next = overlays === 'all' ? 'all' : new Set(overlays);
+    const now = this.overlaysDrawn;
+    const same = next === 'all' || now === 'all' ? next === now : next.size === now.size && [...next].every((overlay) => now.has(overlay));
+    if (same) return;
+    this.overlaysDrawn = next;
     if (redraw) this.syncFromStore();
   }
 
-  /** Whether annotations and highlights are drawn. */
+  /** Whether every overlay's annotations and highlights are drawn: the *Annotations* switch on. */
   annotationsShown(): boolean {
-    return this.annotationsDrawn;
+    return this.overlaysDrawn === 'all';
   }
 
   /**
