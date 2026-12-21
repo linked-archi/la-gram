@@ -2996,7 +2996,9 @@ export class DiagramCanvas {
       scope: inScope,
       // A highlight is no style of a style set's (AL-5): no Style row.
       ...(inScope === 'overlay' ? {} : { style }),
-      ...(highlightOverlay && overlayName ? { overlay: { iri: highlightOverlay, name: overlayName } } : {}),
+      ...(highlightOverlay && overlayName
+        ? { overlay: { iri: highlightOverlay, name: overlayName, ...(highlighted ? { highlighted: true } : {}) } }
+        : {}),
       ...(context && this.notationStyles.activePresentationContextLabel ? { contextLabel: this.notationStyles.activePresentationContextLabel } : {}),
       ...(mixed.length > 0 ? { mixed } : {}),
       ...(icons ? { icons } : {}),
@@ -3404,9 +3406,10 @@ export class DiagramCanvas {
    * *Highlight* (AL-5): what is selected of the diagram and not yet highlighted given a highlight in the overlay
    * drawing goes to — else the model's first, else one made in the same step (AL-15) — as one undoable step. A box —
    * an element's placement, a figure — takes a pale red fill and a red outline; a line, red and heavier. The host
-   * shows the annotations first: a highlight is drawn only while they are.
+   * shows the annotations first: a highlight is drawn only while they are. `overlay`, the Appearance tab's *Highlight
+   * in ‹name›*: the one it names.
    */
-  highlightSelected(): void {
+  highlightSelected(overlay?: string): void {
     const store = this.changeStore;
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
@@ -3421,27 +3424,29 @@ export class DiagramCanvas {
       });
     if (looks.length === 0) return;
     this.recordChange(() => {
-      const overlay = overlayToDrawIn(store, this.modelIri, this.drawingInto ?? NEW_OVERLAY);
-      if (!overlay) return;
-      for (const { key, look } of looks) viewManager.setOverlayAppearance!(viewIri, key, overlay, look);
+      const into = overlayToDrawIn(store, this.modelIri, overlay ?? this.drawingInto ?? NEW_OVERLAY);
+      if (!into) return;
+      for (const { key, look } of looks) viewManager.setOverlayAppearance!(viewIri, key, into, look);
     });
   }
 
   /**
    * *Remove highlight* (AL-5): what each overlay drawn lays over what is selected taken away, as one undoable step —
-   * an overlay hidden keeps its own.
+   * an overlay hidden keeps its own. `overlay`, the Appearance tab's *Highlight in ‹name›* cleared: that one's alone.
    */
-  removeSelectedHighlights(): void {
+  removeSelectedHighlights(overlay?: string): void {
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
     if (!viewIri || !viewManager?.setOverlayAppearance) return;
     const cleared = Object.fromEntries(STYLE_KEYS.map((key) => [key, null])) as AppearanceChanges;
     const removing = this.highlightable().flatMap(({ shape, key }) =>
-      this.highlightsOver(key, Boolean(shape.waypoints)).map((overlay) => ({ key, overlay })),
+      this.highlightsOver(key, Boolean(shape.waypoints))
+        .filter((over) => !overlay || over === overlay)
+        .map((over) => ({ key, over })),
     );
     if (removing.length === 0) return;
     this.recordChange(() => {
-      for (const { key, overlay } of removing) viewManager.setOverlayAppearance!(viewIri, key, overlay, cleared);
+      for (const { key, over } of removing) viewManager.setOverlayAppearance!(viewIri, key, over, cleared);
     });
   }
 

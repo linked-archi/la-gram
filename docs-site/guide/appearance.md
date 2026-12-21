@@ -437,18 +437,19 @@ What a placement is drawn with, value by value, in the presentation chosen — t
 A highlight is a look an [annotation overlay](canvas.md#highlights) lays over an element's box, a relationship's
 line, a figure or a line from one, drawn only while the annotations are shown, the same in every presentation.
 With one of the diagram's selected, the bar over the Appearance, Figure and Image tabs has **Highlight in
-Annotations** — the overlay's name — to tick: the Appearance tab then sets the highlight, and says *A highlight
-in Annotations*. Each field starts empty, meaning what it is drawn with under the highlight; a value set is the
-highlight's, and *Reset all* takes the highlight away. A highlight has no *Style* row, and sets no figure and no
-picture: with the box ticked, the Figure and Image tabs say so.
+Annotations** — the overlay's name — ticked while it is highlighted. Tick it to highlight what is selected, as
+*Highlight* in the right-click menu does; untick it to take the highlight away.
 
-Selected, what is highlighted shows its highlight, the box ticked; untick it for its own look. An annotation has
-no such box: its own look is the overlay's.
+While it is highlighted, the Appearance tab sets the highlight, and says *A highlight in Annotations*: each value
+set is the highlight's, a field left empty is what it is drawn with under the highlight, and *Reset all* takes the
+highlight away. A highlight has no *Style* row, and sets no figure and no picture: the Figure and Image tabs say
+so. **Edit its own look**, beside the box, sets the look under the highlight instead; **Edit the highlight** goes
+back. An annotation has no such box: its own look is the overlay's.
 
-1. Select "Web shop", and in *Appearance* tick *Highlight in Annotations*.
-2. Set *Line colour* to red and *Line width* to **Heavy**: "Web shop" is drawn so while the annotations are
-   shown.
-3. Untick it, and set *Fill colour*: that is "Web shop"'s own, drawn under the highlight.
+1. Select "Web shop", and in *Appearance* tick *Highlight in Annotations*: it turns pale red with a red outline.
+2. Set *Line width* to **Heavy**: "Web shop" is drawn so while the annotations are shown.
+3. Click *Edit its own look*, and set *Fill colour*: that is "Web shop"'s own, drawn under the highlight.
+4. Untick *Highlight in Annotations*: "Web shop" is drawn in its own look.
 
 ## Several at once {#several-at-once}
 

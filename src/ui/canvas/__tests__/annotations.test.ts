@@ -639,6 +639,11 @@ describe('making highlights', () => {
     const [board, workshop] = overlaysOf(f.store);
     select(f, f.paymentsNode);
     expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight in Board' });
+    // The Appearance tab's box ticked: in the overlay it names, whatever drawing goes to.
+    f.canvas.highlightSelected(board!.iri);
+    expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {})).toEqual([board!.iri]);
+    f.commandStack.undo();
+    select(f, f.paymentsNode);
     f.canvas.setDrawingInto(workshop!.iri);
     expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight in Workshop' });
     f.canvas.highlightSelected();
@@ -652,6 +657,11 @@ describe('making highlights', () => {
     expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {})).toEqual([workshop!.iri]);
     f.commandStack.undo();
     f.canvas.setOverlaysShown('all');
+    select(f, f.paymentsNode);
+    // The Appearance tab's box cleared: the overlay it names alone.
+    f.canvas.removeSelectedHighlights(workshop!.iri);
+    expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {})).toEqual([board!.iri]);
+    f.commandStack.undo();
     select(f, f.paymentsNode);
     f.canvas.removeSelectedHighlights();
     expect(highlightOf(f, f.paymentsNode)).toBeUndefined();
@@ -705,8 +715,14 @@ describe('making highlights', () => {
     expect(look(f, f.paymentsNode).fillColor).toBe('#ffd6e0');
     // Highlighted: its highlight by default; its own look in the scope of every presentation.
     const highlighted = f.canvas.selectedAppearance()!;
-    expect([highlighted.scope, highlighted.own, highlighted.overlay]).toEqual(['overlay', { fillColor: '#ffd6e0' }, { iri: overlay!.iri, name: 'Annotations' }]);
+    expect([highlighted.scope, highlighted.own, highlighted.overlay]).toEqual(['overlay', { fillColor: '#ffd6e0' }, { iri: overlay!.iri, name: 'Annotations', highlighted: true }]);
+    // Its own look edited: the box still says it is highlighted.
     expect(f.canvas.selectedAppearance('every')!.own).toEqual({});
+    expect(f.canvas.selectedAppearance('every')!.overlay?.highlighted).toBe(true);
+    // Hidden, not drawn: not highlighted, for the box.
+    f.canvas.setAnnotationsShown(false);
+    expect(f.canvas.selectedAppearance()!.overlay?.highlighted).toBeUndefined();
+    f.canvas.setAnnotationsShown(true);
     f.commandStack.undo();
     expect(overlaysOf(f.store)).toEqual([]);
     f.commandStack.redo();

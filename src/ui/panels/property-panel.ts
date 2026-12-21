@@ -390,6 +390,15 @@ export interface LookScopeChangeDetail {
   overlay?: boolean;
 }
 
+/**
+ * The scope bar's *Highlight in ‹name›* (`highlight-toggle`, AL-5): ticked, what is selected given a highlight in
+ * `overlay`, as the right-click menu's *Highlight* gives it; cleared, that overlay's highlight taken away.
+ */
+export interface HighlightToggleDetail {
+  on: boolean;
+  overlay: string;
+}
+
 /** The Image tab's keys: what a picture, where it is and how it is drawn are in a style. */
 const IMAGE_SCOPE_KEYS: AppearanceKey[] = ['image', 'imagePosition', 'iconSymbol', 'useElementPicture', 'renderingMode', 'shapeType'];
 
@@ -2104,6 +2113,20 @@ export class PropertyPanel extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 6px;
+    }
+
+    .look-edit {
+      border: 0;
+      padding: 1px 0;
+      background: none;
+      color: #1a73e8;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .look-edit:hover,
+    .look-edit:focus-visible {
+      text-decoration: underline;
     }
 
     .not-in-highlight {
@@ -4601,20 +4624,36 @@ export class PropertyPanel extends LitElement {
           </label>`
         : nothing}
       ${selection.overlay
-        ? html`<label class="look-highlight" title="Set a look drawn over this one only while the annotations are shown">
-            <input
-              type="checkbox"
-              .checked=${live(highlight)}
-              @change=${(e: Event) =>
-                scopeChange(
-                  (e.target as HTMLInputElement).checked
-                    ? { everyContext: true, overlay: true }
-                    : // Back to the presentation chosen, as a selection's look begins there.
-                      { everyContext: !chosen },
-                )}
-            />
-            Highlight in ${selection.overlay.name}
-          </label>`
+        ? html`<label class="look-highlight" title="A look drawn over this one only while the annotations are shown">
+              <input
+                type="checkbox"
+                .checked=${live(!!selection.overlay.highlighted)}
+                @change=${(e: Event) =>
+                  this.dispatchEvent(
+                    new CustomEvent<HighlightToggleDetail>('highlight-toggle', {
+                      detail: { on: (e.target as HTMLInputElement).checked, overlay: selection.overlay!.iri },
+                      bubbles: true,
+                      composed: true,
+                    }),
+                  )}
+              />
+              Highlight in ${selection.overlay.name}
+            </label>
+            ${selection.overlay.highlighted
+              ? html`<button
+                  type="button"
+                  class="look-edit"
+                  @click=${() =>
+                    scopeChange(
+                      highlight
+                        ? // Back to the presentation chosen, as a selection's look begins there.
+                          { everyContext: !chosen }
+                        : { everyContext: true, overlay: true },
+                    )}
+                >
+                  ${highlight ? 'Edit its own look' : 'Edit the highlight'}
+                </button>`
+              : nothing}`
         : nothing}
     </div>`;
   }
@@ -4626,8 +4665,8 @@ export class PropertyPanel extends LitElement {
   private _renderNotInHighlight(what: 'figure' | 'picture') {
     return html`${this._renderLookScope()}
       <p class="muted not-in-highlight">
-        A highlight sets colours, lines and text, in the Appearance tab. The ${what} is the diagram's: clear
-        <em>Highlight in ${this.appearance?.overlay?.name ?? 'the annotations'}</em> to change it.
+        A highlight sets colours, lines and text, in the Appearance tab. The ${what} is the diagram's:
+        <em>Edit its own look</em> to change it.
       </p>`;
   }
 
