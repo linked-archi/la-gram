@@ -210,6 +210,7 @@ import type {
   PropertyHeading,
   AppearanceChangeDetail,
   LookScopeChangeDetail,
+  HighlightToggleDetail,
   ConceptLookChangeDetail,
   ContextNameChangeDetail,
   ContextPictureChangeDetail,
@@ -2927,6 +2928,27 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.appearance = selectedLook();
   };
   propertyPanel.addEventListener('look-scope-change', onLookScopeChange);
+
+  // The scope bar's *Highlight in ‹name›* (AL-5): ticked, what is selected highlighted in that overlay, as from the
+  // right-click menu — the annotations shown first — and the tab on its highlight; cleared, that overlay's highlight
+  // taken away and the tab on its own look.
+  const onHighlightToggle = (event: Event): void => {
+    const detail = (event as CustomEvent<HighlightToggleDetail>).detail;
+    if (!detail?.overlay) return;
+    if (detail.on) {
+      if (!canvasToolbar.annotations) {
+        rememberAnnotationsShown(true);
+        showAnnotations(true);
+      }
+      diagramCanvas.highlightSelected(detail.overlay);
+      lookScope = 'overlay';
+    } else {
+      diagramCanvas.removeSelectedHighlights(detail.overlay);
+      lookScope = undefined;
+    }
+    propertyPanel.appearance = selectedLook();
+  };
+  propertyPanel.addEventListener('highlight-toggle', onHighlightToggle);
 
   // The Label tab: what the selected elements' labels say, in the presentation context chosen or in every one.
   const onLabelExpressionChange = (event: Event): void => {
@@ -6277,6 +6299,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     canvasToolbar.removeEventListener('figure-drag-start', onFigureDragStart);
     propertyPanel.removeEventListener('appearance-change', onAppearanceChange);
     propertyPanel.removeEventListener('look-scope-change', onLookScopeChange);
+    propertyPanel.removeEventListener('highlight-toggle', onHighlightToggle);
     propertyPanel.removeEventListener('label-expression-change', onLabelExpressionChange);
     propertyPanel.removeEventListener('context-name-change', onContextNameChange);
     propertyPanel.removeEventListener('context-picture-change', onContextPictureChange);

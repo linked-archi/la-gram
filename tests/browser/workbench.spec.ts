@@ -8172,6 +8172,16 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     expect(Object.values((await store()).portal ?? {})).toEqual([{ fillColor: '#ffd6e0', lineColor: '#d93025' }]);
     await session.screenshot('workbench-highlight-appearance');
 
+    // The box cleared: the highlight taken away; ticked again: Portal highlighted as from the menu, the tab on it.
+    const box = panel.locator('.look-highlight input');
+    await box.uncheck();
+    await until(async () => (await store()).portal === undefined, 'Portal’s highlight taken away');
+    expect(await fill()).not.toBe('#ffd6e0');
+    await box.check();
+    await until(async () => (await fill()) === '#fce8e6', 'Portal highlighted from the box');
+    expect(Object.values((await store()).portal ?? {})).toEqual([{ fillColor: '#fce8e6', lineColor: '#d93025' }]);
+    expect((await panel.locator('.look-edit').textContent())?.trim()).toBe('Edit its own look');
+
     // The diagram's note, its pad's line taken to the relationship's line: a line that ends on it (AL-14), Diagram chosen.
     await page.locator(`.djs-shape[data-element-id="${ids.note}"]`).click();
     const connect = page.locator('.djs-context-pad .context-pad-connect');

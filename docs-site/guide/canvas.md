@@ -533,8 +533,9 @@ highlighted, the same place has *Remove highlight*.
   the same step: undo takes both away. With several overlays, the entry says which: *Highlight in Board*.
 - **Shown first.** If the annotations are hidden, highlighting shows them: a highlight is drawn only while they
   are.
-- **Its look**, in the Properties tab's *Appearance*: with *Highlight in Annotations* ticked, every colour, line
-  and font there is the highlight's ([A highlight](appearance.md#highlight)). Untick it for its own look.
+- **Its look**, in the Properties tab's *Appearance*: *Highlight in Annotations* is ticked while it is
+  highlighted, and every colour, line and font there is the highlight's ([A highlight](appearance.md#highlight)).
+  Tick the box to highlight, untick it to take the highlight away; *Edit its own look* for the look under it.
 - **What has none.** An annotation: its own look is the overlay's already. With several selected, those
   highlighted already keep theirs.
 - **Remove highlight** takes away what the overlays shown lay over it; an overlay hidden keeps its own.

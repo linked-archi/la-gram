@@ -4058,7 +4058,7 @@ describe('annotations over a diagram (AL-3)', () => {
     expect([overlaysOf(store), toolbar.hasAnnotations]).toEqual([[], false]);
   });
 
-  it('highlights from the right-click menu, the annotations shown first; the Appearance tab’s Highlight box edits it (AL-5)', async () => {
+  it('highlights from the right-click menu and the Appearance tab’s Highlight box, the annotations shown first; the tab edits the highlight or the look under it (AL-5)', async () => {
     const store = app.components.store;
     const views = app.components.viewManager;
     const view = app.session.activeViewIri!;
@@ -4080,6 +4080,7 @@ describe('annotations over a diagram (AL-3)', () => {
       await panel.updateComplete;
     };
     const box = () => root.querySelector<HTMLInputElement>('.look-highlight input')!;
+    const editButton = () => root.querySelector<HTMLButtonElement>('.look-edit');
     const tick = async (on: boolean) => {
       box().checked = on;
       box().dispatchEvent(new Event('change'));
@@ -4109,7 +4110,7 @@ describe('annotations over a diagram (AL-3)', () => {
     expect(panel.appearance?.scope).toBe('overlay');
     expect(root.querySelector('.look-scope')!.textContent).toContain('highlight');
     expect(root.querySelector('.look-scope')!.textContent).toContain('Annotations');
-    expect([box().checked, root.querySelector('.look-every')]).toEqual([true, null]);
+    expect([box().checked, root.querySelector('.look-every'), editButton()?.textContent?.trim()]).toEqual([true, null, 'Edit its own look']);
     await colour('#ffd6e0');
     expect(highlight()).toEqual({ [overlay!.iri]: { fillColor: '#ffd6e0', lineColor: '#d93025' } });
     expect(views.getNode(view, node)?.appearance).toBeUndefined();
@@ -4117,14 +4118,15 @@ describe('annotations over a diagram (AL-3)', () => {
     // The Image tab: a highlight sets no picture.
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="image"]')!.click();
     await panel.updateComplete;
-    expect(root.querySelector('.not-in-highlight')?.textContent).toContain('Highlight in Annotations');
+    expect(root.querySelector('.not-in-highlight')?.textContent).toContain('Edit its own look');
     expect(root.querySelector('.image-tab')).toBeNull();
     root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
     await panel.updateComplete;
 
-    // Cleared: its own look, for every presentation — drawn under the highlight.
-    await tick(false);
-    expect(panel.appearance?.scope).toBe('every');
+    // Its own look, for every presentation — drawn under the highlight, which stays.
+    editButton()!.click();
+    await panel.updateComplete;
+    expect([panel.appearance?.scope, box().checked, editButton()?.textContent?.trim()]).toEqual(['every', true, 'Edit the highlight']);
     expect(root.querySelector('.look-scope')!.textContent).toContain('every presentation');
     await colour('#b5c9ff');
     expect(views.getNode(view, node)?.appearance).toEqual({ fillColor: '#b5c9ff' });
@@ -4143,6 +4145,16 @@ describe('annotations over a diagram (AL-3)', () => {
     expect(highlight()).toBeUndefined();
     expect(fill()).toBe('#b5c9ff');
     expect(notationFill).not.toBe('#b5c9ff');
+
+    // The box ticked: highlighted as from the menu, the tab on the highlight; cleared: taken away, the tab on its look.
+    await appearanceTab();
+    expect([box().checked, editButton()]).toEqual([false, null]);
+    await tick(true);
+    expect(highlight()).toEqual({ [overlay!.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } });
+    expect([panel.appearance?.scope, box().checked, fill()]).toEqual(['overlay', true, '#fce8e6']);
+    await tick(false);
+    expect(highlight()).toBeUndefined();
+    expect([panel.appearance?.scope, box().checked, fill()]).toEqual(['every', false, '#b5c9ff']);
 
     // As it was.
     canvas.selectIris([]);
