@@ -5893,6 +5893,51 @@ describe('the Appearance tab', () => {
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 
+  it('a note’s look for every presentation in the Appearance tab, for executives at its foot: said where theirs is drawn (Req 3.21)', async () => {
+    const PC = 'https://meta.linked.archi/archimate4/presentation-contexts#';
+    const EXECUTIVE = `${PC}ExecutiveContext`;
+    const note = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const made = app.components.viewManager.addFigure(app.session.activeViewIri, {
+        kind: 'note',
+        text: 'Ask about cost',
+        bounds: { x: 1500, y: 840, width: 160, height: 80 },
+      }) as string;
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return made;
+    });
+    const body = page.locator(`[data-element-iri="${note}"] .la-shape-body`);
+    await page.evaluate((context) => (window as any).__LA_GRAM_APP__.setPresentationContext(context), EXECUTIVE);
+    const panel = page.locator('property-panel');
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), note);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    // Executives chosen, the fields are its look for every presentation: no scope to choose.
+    expect(await panel.locator('.look-scope').textContent()).toContain('every presentation');
+    expect(await panel.locator('.look-every').count()).toBe(0);
+    const colour = (where: string, value: string) =>
+      panel.locator(`${where} .appearance-field[data-field="fillColor"] input[type="color"]`).first().evaluate((input: HTMLInputElement, v) => {
+        input.value = v;
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }, value);
+    await colour('.pane > .appearance', '#fff59d');
+    await until(async () => (await body.getAttribute('fill')) === '#fff59d', 'yellow for everyone');
+    // Its look for executives, at the foot.
+    const fold = panel.locator('.drawing-looks .presentation-fold[data-fold="drawing-looks"]');
+    await fold.locator('summary').click();
+    await panel.locator(`.drawing-look[data-context="${EXECUTIVE}"]`).click();
+    await colour('.drawing-look-editor', '#b5c9ff');
+    await until(async () => (await body.getAttribute('fill')) === '#b5c9ff', 'blue for executives');
+    // Said in the fields: theirs is drawn in place of the look for every presentation.
+    await panel.locator('.context-look').waitFor({ state: 'visible' });
+    expect(await panel.locator('.context-look').textContent()).toContain('Executive / C-Level');
+    await session.screenshot('appearance-figure-look');
+    await page.evaluate((context) => (window as any).__LA_GRAM_APP__.setPresentationContext(context), `${PC}DeveloperContext`);
+    await until(async () => (await body.getAttribute('fill')) === '#fff59d', 'yellow for developers');
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setPresentationContext(undefined));
+    await page.locator('.la-diagram-host').click({ position: { x: 700, y: 450 } });
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
   it('an element’s own picture for executives, drawn as its figure when they are the presentation chosen', async () => {
     const PC = 'https://meta.linked.archi/archimate4/presentation-contexts#';
     const iri = await page.evaluate(() => {

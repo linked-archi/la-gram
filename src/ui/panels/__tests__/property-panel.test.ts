@@ -397,6 +397,8 @@ describe('PropertyPanel', () => {
         '_hasContextPictures',
         '_renderConceptLooks',
         '_hasConceptLooks',
+        '_renderDrawingLooks',
+        '_renderDrawingPictures',
         '_renderFold',
         '_valueKind',
         '_renderValue',

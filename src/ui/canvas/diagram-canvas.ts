@@ -187,6 +187,7 @@ import {
   fieldsFor,
   figureDefaults,
   IMAGE_KINDS,
+  isDrawing,
   lineDefaults,
   type AppearanceSelection,
   type AppearanceTarget,
@@ -195,6 +196,7 @@ import {
   type ImageChoices,
   type ImageScope,
   type LabelChoices,
+  type LooksByPresentation,
   type StyleChoices,
 } from '../appearance-selection.js';
 import { isRenamable, rdfLabelEditingModule, type LabelWriter } from './rdf-label-editing.js';
@@ -472,6 +474,8 @@ interface DrawnLook {
   underHighlight?: Appearance;
   /** It is an annotation, of this overlay: it has no highlight, being the overlay's own. */
   annotation?: string;
+  /** Drawing — a figure, a line from a note: its looks by presentation, for the Appearance tab's foot. */
+  byPresentation?: LooksByPresentation;
 }
 
 export interface ConceptDescription {
@@ -2898,16 +2902,21 @@ export class DiagramCanvas {
         : undefined;
     // With a presentation chosen, the look edited is its own — or the look for every presentation: by default its own
     // when the first one has one, or has no look at all for every presentation (core-vis 0.7: a style per context).
-    // Highlighted by an overlay shown, by default its highlight: the look it is drawn with.
+    // Highlighted by an overlay shown, by default its highlight: the look it is drawn with. Drawing — a figure, a line
+    // from a note — its look for every presentation always, its look for each at the tab's foot (Req 3.21): a change
+    // made for the presentation chosen when it was meant for every one, and the reverse, unseen, were its bug.
     const context = this.notationStyles.activePresentationContext;
+    const drawing = described.every((d) => isDrawing(d.target.kind));
     const hasContextLook = !!first.contextOwn && Object.keys(first.contextOwn).length > 0;
-    const hasEveryLook = Object.keys(first.own).length > 0;
+    // A figure's shape is what it is, not a look: with a placement of an element selected after it, it does not make
+    // the tab open on every presentation.
+    const hasEveryLook = Object.keys(first.own).some((key) => key !== 'shapeType' || !isDrawing(first.target.kind));
     const highlighted = !!highlightOverlay && !!first.highlights?.[highlightOverlay];
     const presentation = scope === 'overlay' ? undefined : scope;
     const inScope: 'context' | 'every' | 'overlay' =
       highlightOverlay && (scope === 'overlay' || (scope === undefined && highlighted))
         ? 'overlay'
-        : !context
+        : !context || drawing
           ? 'every'
           : (presentation ?? (hasContextLook || !hasEveryLook ? 'context' : 'every'));
     // In the scope of one presentation: its own values; what it is drawn with otherwise, its look for every one. In
@@ -2966,6 +2975,10 @@ export class DiagramCanvas {
       : undefined;
     const label = described.every((d) => d.target.kind === 'element') ? this.labelChoices(viewIri, selected[0]!, first.target.iri) : undefined;
     const fields = fieldsFor(described.map((d) => d.target.kind));
+    // The fields for every presentation, one chosen, and the first one's own look for it setting one of them: drawn
+    // there in place of theirs — said, so that a change unseen there is not taken for one not made.
+    const contextLook =
+      inScope === 'every' && !!context && (!!first.contextOwn?.basedOn || fields.some((key) => first.contextOwn?.[key] !== undefined));
     // Drawn as their icons (Req 2.14): their names under them where no text position is said — as nothing in scope
     // says one for any of them, *Under the icon* is one to pick.
     const icons = described.every((d) => d.asIcon);
@@ -3000,6 +3013,8 @@ export class DiagramCanvas {
         ? { overlay: { iri: highlightOverlay, name: overlayName, ...(highlighted ? { highlighted: true } : {}) } }
         : {}),
       ...(context && this.notationStyles.activePresentationContextLabel ? { contextLabel: this.notationStyles.activePresentationContextLabel } : {}),
+      ...(drawing && first.byPresentation ? { byPresentation: first.byPresentation } : {}),
+      ...(contextLook ? { contextLook: true as const } : {}),
       ...(mixed.length > 0 ? { mixed } : {}),
       ...(icons ? { icons } : {}),
       ...(underIcon ? { underIcon } : {}),
@@ -3132,10 +3147,12 @@ export class DiagramCanvas {
       const contextOwn = this.contextLookOf(node);
       if (node.figure) {
         const own = appearanceOfFigure(node.figure);
+        const defaults = figureDefaults(node.figure.kind);
         return {
           target: { iri: node.nodeIri, kind: node.figure.kind },
           own,
-          defaults: figureDefaults(node.figure.kind),
+          defaults,
+          byPresentation: this.lookByPresentation(node, own, defaults),
           ...(contextOwn ? { contextOwn } : {}),
           ...this.inheritedOf(node, own, contextOwn, node.figure.kind === 'reference' ? node.figure.view : undefined),
           ...this.highlightPartOf({ ...node, appearance: node.figure }, node.overlay),
@@ -3162,20 +3179,45 @@ export class DiagramCanvas {
       const connector = businessObject.kind === 'connector';
       const contextOwn = this.contextLookOf(link);
       const own = link.appearance ?? {};
+      const defaults = lineDefaults(
+        connector
+          ? { lineColor: CONNECTOR_STYLE.lineColor, lineStyle: 'DashedLine', sourceDecor: 'NoDecoration', targetDecor: 'NoDecoration' }
+          : this.notationStyles.relationshipStyleFor(businessObject.typeIri),
+      );
       return {
         target: { iri: link.linkIri, kind: connector ? 'connector' : 'relationship' },
         own,
         ...(contextOwn ? { contextOwn } : {}),
         ...this.inheritedOf(link, own, contextOwn, connector ? undefined : link.relationshipIri),
         ...this.highlightPartOf(link, link.overlay),
-        defaults: lineDefaults(
-          connector
-            ? { lineColor: CONNECTOR_STYLE.lineColor, lineStyle: 'DashedLine', sourceDecor: 'NoDecoration', targetDecor: 'NoDecoration' }
-            : this.notationStyles.relationshipStyleFor(businessObject.typeIri),
-        ),
+        defaults,
+        ...(connector ? { byPresentation: this.lookByPresentation(link, own, defaults) } : {}),
       };
     }
     return undefined;
+  }
+
+  /**
+   * Drawing's looks by presentation (Req 3.21), for the Appearance tab's foot: its own look for each presentation it
+   * has one for, and what it is drawn with there where that sets nothing — its notation's, under the style its look
+   * for every presentation is based on, as drawn there, its look for every presentation, then the style its look there
+   * is based on (core-vis 0.11's order, as `drawnLook` has it). Listed for a presentation it has a look for, or that
+   * style looks otherwise in; for any other, `every`.
+   */
+  private lookByPresentation(sources: LookSources, own: Appearance, defaults: Appearance): LooksByPresentation {
+    const looks = sources.contextAppearances ?? {};
+    const contexts = new Set([...Object.keys(looks), ...Object.keys((own.basedOn && sources.basedOnContextLooks?.[own.basedOn]) || {})]);
+    const underIn = (context: string): Appearance => ({
+      ...defaults,
+      ...baseLook(sources, own.basedOn, context),
+      ...lookValues(own),
+      ...baseLook(sources, looks[context]?.basedOn, context),
+    });
+    return {
+      looks: { ...looks },
+      under: Object.fromEntries([...contexts].map((context) => [context, underIn(context)])),
+      every: { ...defaults, ...baseLook(sources, own.basedOn), ...lookValues(own) },
+    };
   }
 
   /**

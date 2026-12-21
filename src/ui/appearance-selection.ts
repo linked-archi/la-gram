@@ -68,6 +68,26 @@ export interface LabelChoices {
   errors: string[];
 }
 
+/**
+ * Drawing — a figure, a line from a note — not the model's (Req 3.21): its look for every presentation is the
+ * Appearance tab's fields, and its look for each one the tab's foot (*Its look by presentation*), as an element has
+ * its own look — not the scope bar's choice, which is for an element's placement and a relationship's line.
+ */
+export function isDrawing(kind: AppearanceKind): boolean {
+  return kind !== 'element' && kind !== 'relationship';
+}
+
+/**
+ * Drawing's looks by presentation ({@link isDrawing}), the first one's: its own look for each presentation it has one
+ * for, and what it is drawn with for a presentation where its look there sets nothing (core-vis 0.11's order) — for one
+ * not in `under`, `every`: its look for every presentation over its defaults.
+ */
+export interface LooksByPresentation {
+  looks: Record<string, Appearance>;
+  under: Record<string, Appearance>;
+  every: Appearance;
+}
+
 /** What may have a picture drawn in it: an element's placement and the figures — not a line. */
 export const IMAGE_KINDS: readonly AppearanceKind[] = ['element', 'shape', 'note', 'group', 'reference'];
 
@@ -213,6 +233,13 @@ export interface AppearanceSelection {
    * one, drawn: the state of the scope bar's *Highlight in ‹name›*.
    */
   overlay?: { iri: string; name: string; highlighted?: boolean };
+  /** Every one selected is drawing ({@link isDrawing}): the first one's looks by presentation, for the tab's foot. */
+  byPresentation?: LooksByPresentation;
+  /**
+   * The fields edit the look for every presentation, one is chosen, and the first one has a look of its own for it
+   * that sets one of them: what that sets is drawn there in place of theirs — the tab says so, and opens it.
+   */
+  contextLook?: true;
   /** What the first one sets on its own style — in the scope `overlay`, its highlight. */
   own: Appearance;
   /** What the first one is drawn with where it sets nothing: its notation's, or la-gram's. */
