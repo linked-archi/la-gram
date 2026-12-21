@@ -1,5 +1,5 @@
 /**
- * Collaboration: join a room, keep the model in sync, show who is here.
+ * Collaboration in la-gram's window: join a room, keep the model in sync, show who is here.
  *
  * ```
  * ?room=shop            join room "shop" on ws://localhost:1234
@@ -13,37 +13,29 @@
  *
  * The pieces:
  *
- * - {@link RdfYjsBinding} keeps the store's default graph and the room's Y.Doc
- *   equal (see its header for the document shape and conflict rule);
- * - Yjs *awareness* carries each client's name, colour, open view and
- *   selection. What others have selected is highlighted and locked on this
- *   canvas, so two people do not drag the same box;
- * - Hocuspocus is the transport (`server/collab-server.mjs` is the server).
+ * - `room-connection.ts` joins the room and uses no part of this window (key design decision 117). It keeps the
+ *   store's default graph and the room's Y.Doc equal through `RdfYjsBinding`, whose header describes the document
+ *   shape and the conflict rule. It publishes each client's name, colour, open view and selection through Yjs
+ *   *awareness*. Hocuspocus is the transport, and `server/collab-server.mjs` is the server.
+ * - This module is the window's part. It reads the room from the address bar, handles the toolbar's "Share" and
+ *   its indicator, and highlights and locks on this canvas what the others have selected, so that two people do
+ *   not drag the same box.
  */
 
-import * as Y from 'yjs';
-import { HocuspocusProvider } from '@hocuspocus/provider';
 import type { App } from '../app.js';
 import type { MountedUi } from '../ui/mount-ui.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
-import { RdfYjsBinding, type SeedPolicy } from './rdf-yjs-binding.js';
+import type { SeedPolicy } from './rdf-yjs-binding.js';
+import { joinRoom, type PresenceState, type RoomConnection } from './room-connection.js';
 import { domDialogs } from '../ui/dialogs.js';
+
+export type { PresenceState } from './room-connection.js';
 
 /** Default collaboration server. */
 export const DEFAULT_COLLAB_SERVER = 'ws://localhost:1234';
 
 /** CSS marker for concepts another collaborator has selected. */
 export const REMOTE_SELECTION_MARKER = 'la-remote-selected';
-
-/** Colours handed to collaborators, by a hash of their client id. */
-const PEER_COLORS = ['#e8710a', '#9334e6', '#12b5cb', '#d93025', '#188038', '#1a73e8', '#f538a0', '#795548'];
-
-/** What a client publishes about itself. */
-export interface PresenceState {
-  user: { name: string; color: string };
-  viewIri?: string;
-  selection: string[];
-}
 
 /** Options for {@link startCollaboration}. */
 export interface CollaborationOptions {
@@ -70,9 +62,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   const serverUrl = options.serverUrl ?? DEFAULT_COLLAB_SERVER;
   const userName = options.userName ?? `Guest ${Math.floor(Math.random() * 900 + 100)}`;
 
-  let provider: HocuspocusProvider | null = null;
-  let binding: RdfYjsBinding | null = null;
-  let doc: Y.Doc | null = null;
+  let connection: RoomConnection | null = null;
   let currentRoom: string | undefined;
   let status: 'off' | 'connecting' | 'connected' | 'disconnected' = 'off';
   let selection: string[] = [];
@@ -84,13 +74,13 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
 
   /** Re-read the others' presence: highlight and lock what they hold. */
   const onAwareness = () => {
-    const awareness = provider?.awareness;
-    if (!awareness) return;
+    if (!connection) return;
     const peers: Array<{ name: string; color: string }> = [];
     const held = new Set<string>();
-    for (const [clientId, state] of awareness.getStates()) {
-      if (clientId === awareness.clientID) continue;
-      const s = state as Partial<PresenceState>;
+    for (const peer of connection.presence()) {
+      if (peer.self) continue;
+      // A client that is not la-gram may publish no name or no selection, so both are treated as optional.
+      const s: Partial<PresenceState> = peer;
       if (!s.user) continue;
       peers.push(s.user);
       for (const iri of s.selection ?? []) held.add(iri);
@@ -103,8 +93,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   };
 
   const publish = () => {
-    provider?.awareness?.setLocalStateField('viewIri', app.session.activeViewIri);
-    provider?.awareness?.setLocalStateField('selection', selection);
+    connection?.publish({ viewIri: app.session.activeViewIri, selection });
   };
 
   const onSelection = (event: { detail?: Record<string, unknown> }) => {
@@ -124,9 +113,12 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     app.collaborationUser = userName;
     status = 'connecting';
     setIndicator();
-    doc = new Y.Doc();
-    const color = PEER_COLORS[doc.clientID % PEER_COLORS.length];
-    binding = new RdfYjsBinding(store, doc, {
+    connection = joinRoom(store, {
+      serverUrl,
+      room,
+      userName,
+      policy,
+      presence: { viewIri: app.session.activeViewIri, selection },
       singleValued: () => app.singleValued(),
       onRemoteChange: () => {
         // A collaborator moved the model to another namespace (or replaced it):
@@ -134,40 +126,23 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         app.session.resync();
         eventBus.emit('model-changed', { origin: 'remote' });
       },
-    });
-    provider = new HocuspocusProvider({
-      url: serverUrl,
-      name: room,
-      document: doc,
-      onStatus: ({ status: s }: { status: string }) => {
-        status = s === 'connected' ? 'connected' : s === 'connecting' ? 'connecting' : 'disconnected';
+      onStatus: (s) => {
+        status = s;
         setIndicator();
       },
-      onSynced: () => {
-        if (!binding) return;
-        const hadRoomContent = (doc?.getMap('triples').size ?? 0) > 0;
-        binding.start(policy);
-        if (hadRoomContent && policy === 'prefer-room') {
-          // The room's model replaced ours: adopt it (model resource, views).
-          app.session.adopt({ emit: true });
-        }
+      onSynced: ({ adopted }) => {
+        // The room's model replaced ours: adopt it (model resource, views).
+        if (adopted) app.session.adopt({ emit: true });
         status = 'connected';
         onAwareness();
       },
-    } as ConstructorParameters<typeof HocuspocusProvider>[0]);
-    provider.awareness?.setLocalStateField('user', { name: userName, color });
-    publish();
-    provider.awareness?.on('change', onAwareness);
+      onPresence: onAwareness,
+    });
   };
 
   function leave(): void {
-    binding?.stop();
-    provider?.awareness?.off('change', onAwareness);
-    provider?.destroy();
-    doc?.destroy();
-    binding = null;
-    provider = null;
-    doc = null;
+    connection?.leave();
+    connection = null;
     currentRoom = undefined;
     app.collaborationRoom = undefined;
     app.collaborationUser = undefined;
@@ -211,14 +186,6 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     join,
     leave,
     room: () => currentRoom,
-    presence: () => {
-      const awareness = provider?.awareness;
-      if (!awareness) return [];
-      return [...awareness.getStates()].map(([clientId, state]) => ({
-        ...(state as PresenceState),
-        clientId,
-        self: clientId === awareness.clientID,
-      }));
-    },
+    presence: () => connection?.presence() ?? [],
   };
 }
