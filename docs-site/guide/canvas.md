@@ -24,11 +24,13 @@ After them come the format painter (🖌, see [Appearance](appearance.md#format-
 it for the other ways to arrange, the quick actions that align, distribute, size, fit to text and route what is
 selected (see [Tidy a diagram](#tidy-a-diagram)), *Line shape* (a bent line with ▾; see
 [Line shape](#line-shape)), *Order* (two squares with ▾; see [Order](#order)), 🔍 ([Search](#search)), and
-three switches, each a picture named in its tooltip. A switch that is on is shown pressed, in blue.
+three switches — four while the model has annotations — each a picture named in its tooltip. A switch that is on
+is shown pressed, in blue.
 
 | Switch | Picture | Does |
 |---|---|---|
 | *Relationship names* | "Tx" over a line between two ends | shows relationships' names on their lines ([Relationship names](#relationship-names)) |
+| *Annotations* | a sticky note with a turned corner over a box; only while the model has annotations | shows or hides the notes, shapes, lines and highlights drawn over the diagram ([Annotations](#annotations)) |
 | *Notation only* | a box and a paint drop, struck through while it is on | draws the notation without the look set in the view ([Notation only](appearance.md#notation-only)) |
 | *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes and shapes, and shows ▾ while it is open ([Shapes](#shapes)) |
 
@@ -444,6 +446,39 @@ yellow**. An ArchiMate Exchange file's groups, notes and the lines from them imp
 1. Click *Shapes* above the canvas.
 2. Drag **Rounded rectangle** onto the diagram, double-click it and type "Checkout".
 
+## Annotations {#annotations}
+
+Annotations are what is drawn over a diagram to present it — notes, groups, shapes, the lines from them — and
+highlights: a look laid over an element or a line of the diagram, such as a red line. They belong to one of the
+model's *overlays* (`arch-vis:Overlay`, core-vis 0.13), not to the diagram: the view shows the same elements and
+relationships with them or without them. A model has none unless someone annotates it.
+
+la-gram draws them above everything of the diagram, wherever they are put — a note over an element, a shape over
+a line — and their lines above them. A highlight is drawn over the element's or the line's own look
+([Appearance](appearance.md)), in every presentation. A note's line may end on a relationship's line, or on
+another note's line.
+
+While the model has annotations, the canvas toolbar has the *Annotations* switch. It is **on** by default,
+remembered in this browser, and shows or hides every annotation and highlight in every open view. Hidden, an
+annotation is not on the canvas: it is not selected, not found by [Search](#search) and not counted by *Zoom to
+fit*. The model keeps it, and hiding it changes nothing of the diagram. *Export view as SVG*, *Export view as PNG*
+and the copies to the clipboard draw what the canvas shows: with the annotations while they are shown, without
+them while they are hidden.
+
+- **Nesting.** An annotation goes into a group of its own overlay, or onto the diagram. Nothing of the diagram
+  goes into an annotation, and no annotation into an element or a group of the diagram.
+- **Arranging.** [*Arrange view*](#arrange-view) and [*Arrange relationships*](#arrange-relationships) move and
+  route the diagram alone, whether annotations are shown or not: an annotation stays where it is, and is in no
+  line's way. A line from one to an element that moved is drawn straight.
+
+1. Open the [core-vis overlay example](https://meta.linked.archi/examples/overlay-example.ttl) in la-gram:
+   `https://app.linked.archi/la-gram/?model=https://meta.linked.archi/examples/overlay-example.ttl`.
+2. In *Landscape*, the board's notes, the group *Options* and a yellow highlighter over Ledger are drawn above the
+   diagram; Billing has the board's *To retire* look, pink with a red outline, and the line from Ledger to Billing
+   is red and heavier.
+3. Click *Annotations* above the canvas: the diagram is left as it is without them — Billing in its own blue,
+   Ledger, the line between them, and the diagram's own note, *Nightly, by file.*, with its line to that line.
+
 ## View references {#view-references}
 
 A **view reference** is a view's placement on another diagram, as an element's box is the element's: an
@@ -541,8 +576,9 @@ nested element inside its parent; its relationships routed at right angles, as [
 relationships*](#arrange-relationships) routes them — from the middle of a side, bending clear of the
 elements — in a diagram of up to 500 elements. A relationship ending on
 another relationship keeps its line docked to that one. With elements selected, it can arrange only
-those, with what is nested in them, keeping them where their top left was. It is one step to undo and one
-change for collaborators, and it says what it did: *Arranged 8 elements and 8 relationships.*
+those, with what is nested in them, keeping them where their top left was. [Annotations](#annotations) stay where
+they are. It is one step to undo and one change for collaborators, and it says what it did: *Arranged 8 elements
+and 8 relationships.*
 
 | Field | Does | Values |
 |---|---|---|
@@ -651,6 +687,9 @@ how many lines it routed: *Arranged 2 relationships.*
 When only some lines are routed, the view's other lines stay where they are, and the routed ones go
 around them as around lines already routed: crossing as few as they can, leaving an element beside
 them rather than on top of them, and running beside them where they share a gap.
+
+[Annotations](#annotations) are not in a line's way. *Every relationship of the view* routes the diagram's lines;
+a line from an annotation is routed only when it is selected, or what it ends on is.
 
 | Field | Does | Values |
 |---|---|---|

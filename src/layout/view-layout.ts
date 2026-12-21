@@ -3,7 +3,9 @@
  *
  * Each placement is a node — an element placed twice is two — at its current size, inside the placement it
  * is nested in; figures too. Each line between two laid-out placements is an edge; a line ending on a line,
- * and a nesting relationship, are not. The result is written by placement and by line: bounds by node IRI,
+ * and a nesting relationship, are not. Annotations — what is in an overlay (core-vis 0.13) — are not laid out,
+ * shown or hidden: they were put by hand where they point, over the diagram, and stay there; a line from one to a
+ * placement that moved is made straight (AL-3). The result is written by placement and by line: bounds by node IRI,
  * a route by link IRI. A line the layout did not route whose end moved is made straight again, so no bend
  * is left where it no longer belongs.
  */
@@ -49,7 +51,8 @@ function included(nodes: NodeInfo[], only?: ReadonlySet<string>): Set<string> {
  * drawing's top-left is now, for the result to keep it there.
  */
 export function viewLayoutInput(context: ViewLayoutContext, viewIri: string, only?: ReadonlySet<string>): { input: LayoutInput; origin: Point } {
-  const all = context.views.getNodes(viewIri);
+  // The diagram's placements: an annotation stays where it is (AL-3).
+  const all = context.views.getNodes(viewIri).filter((n) => !n.overlay);
   const ids = included(all, only);
   const nodes = all.filter((n) => ids.has(n.nodeIri));
   const holding = new Set(nodes.map((n) => n.parentNodeIri).filter((p): p is string => Boolean(p && ids.has(p))));
@@ -71,7 +74,7 @@ export function viewLayoutInput(context: ViewLayoutContext, viewIri: string, onl
 
   const edges: LayoutEdge[] = context.views
     .getLinks(viewIri)
-    .filter((link) => ids.has(link.sourceNodeIri) && ids.has(link.targetNodeIri))
+    .filter((link) => !link.overlay && ids.has(link.sourceNodeIri) && ids.has(link.targetNodeIri))
     .map((link) => ({
       id: link.linkIri,
       source: link.sourceNodeIri,

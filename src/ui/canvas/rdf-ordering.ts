@@ -15,6 +15,12 @@
  * order (DO-DD-3). diagram-js's `OrderingProvider` applies this to the commands that create and move; the canvas's
  * store-led drawing, which adds without commands, asks {@link shapeIndex} itself, and puts a parent's shapes back in
  * order when their zOrders change ({@link sortShapes}).
+ *
+ * **Annotations above the diagram** (core-vis 0.13's overlays; AL-2). A figure in an overlay, and a line from one, is
+ * drawn over the diagram to present it: above every shape and every line of the diagram, wherever it is put. So a
+ * parent's children are kept in four runs, one after the other — the diagram's shapes, its lines, then the
+ * annotations' shapes and their lines — each in the order above. An annotation is nested only in an annotation's
+ * group (core-vis-shapes 0.9.0), so a container holds one run of shapes.
  */
 
 import OrderingProvider from 'diagram-js/lib/features/ordering/OrderingProvider.js';
@@ -27,7 +33,9 @@ interface Ordered {
   waypoints?: unknown;
   labelTarget?: unknown;
   children?: Ordered[];
-  businessObject?: { iri?: string; nodeIri?: string; zOrder?: number; kind?: string };
+  businessObject?: { iri?: string; nodeIri?: string; zOrder?: number; kind?: string; overlay?: string };
+  source?: Ordered;
+  target?: Ordered;
 }
 
 /**
@@ -38,6 +46,20 @@ interface Ordered {
  */
 function isLine(element: Ordered): boolean {
   return Array.isArray(element.waypoints) || 'source' in element;
+}
+
+/**
+ * Which run of its parent's children an element is drawn in, the lowest first: the diagram's shapes (0), its lines
+ * (1), the annotations' shapes (2), their lines (3).
+ */
+function runOf(element: Ordered): number {
+  return (isLine(element) ? 1 : 0) + (element.businessObject?.overlay ? 2 : 0);
+}
+
+/** Where a run ends among `children`: the index of the first child of a later run, `undefined` when none is. */
+function runEnd(children: readonly Ordered[], run: number): number | undefined {
+  const end = children.findIndex((child) => runOf(child) > run);
+  return end < 0 ? undefined : end;
 }
 
 /** A placement or a figure: what has a drawing order. */
@@ -58,47 +80,79 @@ export function compareShapes(a: Ordered, b: Ordered): number {
 }
 
 /**
- * Where a shape goes among a parent's children: among its shapes in drawing order, before the first line —
- * `undefined`, last, when it goes after everything. The shape itself, when it is there already, is not counted.
+ * Where a shape goes among a parent's children: among the shapes of its run in drawing order, before the first child
+ * of a later run — the diagram's shapes before every line, an annotation's after the diagram's lines — `undefined`,
+ * last, when it goes after everything. The shape itself, when it is there already, is not counted.
  */
 export function shapeIndex(parent: Ordered, shape?: Ordered): number | undefined {
   const others = (parent.children ?? []).filter((child) => child !== shape);
-  const first = others.findIndex(isLine);
-  const end = first < 0 ? others.length : first;
+  const run = shape ? runOf(shape) : 0;
+  const end = runEnd(others, run);
   if (shape && isOrderedShape(shape)) {
-    for (let i = 0; i < end; i++) {
-      if (isOrderedShape(others[i]) && compareShapes(shape, others[i]) < 0) return i;
+    for (let i = 0; i < (end ?? others.length); i++) {
+      if (runOf(others[i]) === run && isOrderedShape(others[i]) && compareShapes(shape, others[i]) < 0) return i;
     }
   }
-  return end === others.length ? undefined : end;
+  return end;
 }
 
 /**
- * A parent's shapes put back in drawing order, in the places shapes held among its children — lines and labels
- * where they were. Returns the shapes that moved, to re-stack; none when they were in order.
+ * Where a line goes among the root's children: after the lines of its run, before the annotations above them — a line
+ * of the diagram before the first annotation, an annotation's line last (`undefined`).
+ */
+export function lineIndex(root: Ordered, line: Ordered): number | undefined {
+  return runEnd((root.children ?? []).filter((child) => child !== line), runOf(line));
+}
+
+/**
+ * The overlay a line drawn from a figure is in: that of an end in one (core-vis-shapes 0.9.0: a line with an end in
+ * an overlay is in that overlay, as the kernel writes it). `undefined` for a relationship's line, which is the
+ * diagram's.
+ */
+export function overlayOfEnds(line: Ordered, source?: Ordered, target?: Ordered): string | undefined {
+  if (line.businessObject?.kind !== 'connector') return undefined;
+  return source?.businessObject?.overlay ?? target?.businessObject?.overlay;
+}
+
+/**
+ * A parent's children put back in their runs, and each run's shapes in drawing order, in the places shapes held in
+ * it — lines where they were in theirs. Returns what moved, to re-stack; nothing when all was in order.
  */
 export function sortShapes(parent: Ordered): Ordered[] {
   const children = parent.children ?? [];
-  const slots: number[] = [];
-  const shapes: Ordered[] = [];
-  children.forEach((child, i) => {
-    if (isOrderedShape(child)) {
-      slots.push(i);
-      shapes.push(child);
-    }
-  });
-  const sorted = [...shapes].sort(compareShapes);
-  if (sorted.every((shape, i) => shape === shapes[i])) return [];
-  slots.forEach((slot, i) => (children[slot] = sorted[i]));
-  return sorted.filter((shape, i) => shape !== shapes[i]);
+  const runs: Ordered[][] = [[], [], [], []];
+  for (const child of children) runs[runOf(child)].push(child);
+  for (const run of runs) {
+    const slots: number[] = [];
+    const shapes: Ordered[] = [];
+    run.forEach((child, i) => {
+      if (isOrderedShape(child)) {
+        slots.push(i);
+        shapes.push(child);
+      }
+    });
+    const sorted = [...shapes].sort(compareShapes);
+    slots.forEach((slot, i) => (run[slot] = sorted[i]));
+  }
+  const next = runs.flat();
+  const moved = next.filter((child, i) => child !== children[i]);
+  if (moved.length > 0) children.splice(0, children.length, ...next);
+  return moved;
 }
 
 /** A view's node as {@link inFront} reads it. */
 export interface PlacedNode {
   nodeIri: string;
   parentNodeIri?: string;
+  /** Its overlay: an annotation is ordered among annotations, a node of the diagram among the diagram's (AL-2). */
+  overlay?: string;
   zOrder?: number;
   bounds: Bounds;
+}
+
+/** The nodes drawn in the same place, one after another in drawing order: the same parent, and the same overlay. */
+export function placeKey(node: Pick<PlacedNode, 'parentNodeIri' | 'overlay'>): string {
+  return `${node.parentNodeIri ?? ''} ${node.overlay ?? ''}`;
 }
 
 const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -111,7 +165,7 @@ const overlaps = (a: Bounds, b: Bounds) => a.x < b.x + b.width && b.x < a.x + a.
 export function inFront(nodes: readonly PlacedNode[], fresh: ReadonlySet<string>): Map<string, number> {
   const groups = new Map<string, PlacedNode[]>();
   for (const node of nodes) {
-    const key = node.parentNodeIri ?? '';
+    const key = placeKey(node);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(node);
   }
@@ -126,7 +180,10 @@ export function inFront(nodes: readonly PlacedNode[], fresh: ReadonlySet<string>
   return changes;
 }
 
-/** {@link OrderingProvider} keeping lines at the root, above the shapes, and shapes in their drawing order. */
+/**
+ * {@link OrderingProvider} keeping lines at the root, above the shapes, and shapes in their drawing order; annotations
+ * above both.
+ */
 export class RdfOrdering extends OrderingProvider {
   static $inject = ['eventBus', 'canvas'];
 
@@ -135,15 +192,32 @@ export class RdfOrdering extends OrderingProvider {
   constructor(eventBus: unknown, canvas: { getRootElement(): Ordered }) {
     super(eventBus as never);
     this.canvas = canvas;
+    // A line drawn from an annotation is one: known before it is placed, which is before its ends are set on it.
+    const interceptor = this as unknown as { preExecute(event: string, priority: number, fn: (e: { context: CreateLine }) => void): void };
+    interceptor.preExecute('connection.create', 1500, ({ context }) => {
+      const object = context.connection?.businessObject;
+      const overlay = context.connection ? overlayOfEnds(context.connection, context.source, context.target) : undefined;
+      if (object && overlay) object.overlay = overlay;
+    });
   }
 
   override getOrdering(element: never, newParent: never): never {
     const ordered = element as Ordered;
-    if (isLine(ordered)) return { parent: this.canvas.getRootElement(), index: undefined } as never;
+    if (isLine(ordered)) {
+      const root = this.canvas.getRootElement();
+      return { parent: root, index: lineIndex(root, ordered) } as never;
+    }
     const parent = newParent as Ordered | undefined;
     if (!parent) return undefined as never;
     return { parent, index: shapeIndex(parent, ordered) } as never;
   }
+}
+
+/** What the command creating a line is given. */
+interface CreateLine {
+  connection?: Ordered;
+  source?: Ordered;
+  target?: Ordered;
 }
 
 /** diagram-js module: {@link RdfOrdering}. */

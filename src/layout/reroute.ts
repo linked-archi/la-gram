@@ -32,11 +32,12 @@ export function withRouterRoutes(result: LayoutResult, nodes: readonly RouterNod
 /**
  * A view's layout with the router's routes: the view's placements at their new bounds — those not laid out where
  * they are, as obstacles — and the lines between two placements that the layout routed or that touch a placement it
- * moved. A line ending on a line keeps docking to it.
+ * moved. A line ending on a line keeps docking to it. Annotations are not in the way, nor routed: they are drawn over
+ * the diagram, and a line from one that the layout moved an end of is drawn straight (AL-3).
  */
 export function withViewRouterRoutes(views: ViewManager, viewIri: string, result: LayoutResult): LayoutResult {
   if (result.engine !== 'elk') return result;
-  const placed = views.getNodes(viewIri);
+  const placed = views.getNodes(viewIri).filter((n) => !n.overlay);
   if (placed.length > ROUTE_AFTER_LAYOUT_MAX) return result;
   const nodeIris = new Set(placed.map((n) => n.nodeIri));
   const nodes: RouterNode[] = placed.map((n) => {
@@ -52,7 +53,7 @@ export function withViewRouterRoutes(views: ViewManager, viewIri: string, result
   });
   const edges: RouterEdge[] = views
     .getLinks(viewIri)
-    .filter((l) => nodeIris.has(l.sourceNodeIri) && nodeIris.has(l.targetNodeIri))
+    .filter((l) => !l.overlay && nodeIris.has(l.sourceNodeIri) && nodeIris.has(l.targetNodeIri))
     .filter((l) => result.routes.has(l.linkIri) || result.bounds.has(l.sourceNodeIri) || result.bounds.has(l.targetNodeIri))
     .map((l) => ({ id: l.linkIri, source: l.sourceNodeIri, target: l.targetNodeIri }));
   return withRouterRoutes(result, nodes, edges);

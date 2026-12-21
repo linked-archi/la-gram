@@ -9,6 +9,7 @@ import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/eleme
 import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
+import { newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import type { Bounds } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { toElkGraph, laidOutEdges, MODEL_ORDER_MAX_NODES, THOROUGH_MAX_NODES } from '../elk-graph.js';
 import { fromElkGraph } from '../elk-result.js';
@@ -244,5 +245,39 @@ describe('a view, laid out and written back', () => {
     expect(views.getLinks(view).find((l) => l.relationshipIri === onLine)!.waypoints).toEqual([]);
     store.applyDiff({ added, removed }, true);
     expect(snapshotOf(store.getQuads())).toEqual(before);
+  });
+});
+
+describe('annotations, left where they are (AL-3)', () => {
+  it('lays out the diagram alone: an annotation stays, and its line to a placement that moved is made straight', async () => {
+    const MODEL = 'https://example.org/m/model';
+    const COMPONENT = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
+    const store = new ObservableRdfStore(new OxigraphRdfStore());
+    const elements = new OxigraphElementManager(store);
+    const views = new OxigraphViewManager(store);
+    const view = views.createView('Diagram', undefined, { modelIri: MODEL }).value;
+    const place = (label: string, x: number, y: number) =>
+      views.addElementToView(view, elements.createElement(COMPONENT, MODEL, { label }).value, { x, y, width: 120, height: 55 });
+    // A far from where the layout starts, so that it moves.
+    const [a, b] = [place('A', 1000, 1000), place('B', 100, 100)];
+    const overlay = newOverlayChange(store, MODEL, 'Board');
+    store.addQuads(overlay.add);
+    const noteBounds = { x: 400, y: 0, width: 100, height: 40 };
+    const note = views.addFigure(view, { kind: 'note', text: 'Ask about cost', bounds: noteBounds, overlay: overlay.iri });
+    const toA = views.addConnector(view, { sourceNodeIri: note, targetNodeIri: a }, [{ x: 450, y: 40 }, { x: 450, y: 1000 }])!;
+    expect(views.getLinks(view).find((l) => l.linkIri === toA)?.overlay).toBe(overlay.iri);
+
+    const context: ViewLayoutContext = { views, typeOf: () => COMPONENT, labelOf: () => '', isAssociation: () => false, nameBand: 34 };
+    const { input, origin } = viewLayoutInput(context, view);
+    expect(input.nodes.map((n) => n.id).sort()).toEqual([a, b].sort());
+    expect(input.edges).toEqual([]);
+    // Arranging a selection: an annotation in it is left out too.
+    expect(viewLayoutInput(context, view, new Set([note, a])).input.nodes.map((n) => n.id)).toEqual([a]);
+
+    applyViewLayout(views, view, await layout(input, options({ origin }), bundledEngine));
+    const nodes = views.getNodes(view);
+    expect(nodes.find((n) => n.nodeIri === a)!.bounds).not.toEqual({ x: 1000, y: 1000, width: 120, height: 55 });
+    expect(nodes.find((n) => n.nodeIri === note)!.bounds).toEqual(noteBounds);
+    expect(views.getLinks(view).find((l) => l.linkIri === toA)!.waypoints).toEqual([]);
   });
 });

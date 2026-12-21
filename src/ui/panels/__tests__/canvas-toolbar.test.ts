@@ -168,6 +168,38 @@ describe('CanvasToolbar', () => {
     expect(asked).toEqual([true, false]);
   });
 
+  it('has an Annotations switch only while the model has an overlay: on by default, asking for the other state (AL-3)', async () => {
+    await mount();
+    const annotations = () => root().querySelector<HTMLButtonElement>('button[data-switch="annotations"]');
+    // A model nobody annotates: the toolbar as it was.
+    expect(annotations()).toBeNull();
+    toolbar.hasAnnotations = true;
+    await toolbar.updateComplete;
+    const switches = Array.from(root().querySelectorAll<HTMLButtonElement>('button.switch'));
+    expect(switches.map((b) => b.dataset['switch'])).toEqual(['relationship-names', 'annotations', 'notation-only', 'figures']);
+    expect(annotations()!.getAttribute('aria-label')).toBe('Annotations');
+    expect(annotations()!.title.startsWith('Annotations — ')).toBe(true);
+    expect(annotations()!.querySelector('svg')).not.toBeNull();
+    expect(annotations()!.getAttribute('aria-pressed')).toBe('true');
+
+    const asked: boolean[] = [];
+    document.body.addEventListener('annotations', (e) => asked.push((e as CustomEvent<{ shown: boolean }>).detail.shown));
+    annotations()!.click();
+    expect(asked).toEqual([false]);
+    // Not flipped by the click itself: the host decides, and tells it.
+    expect(annotations()!.getAttribute('aria-pressed')).toBe('true');
+    toolbar.annotations = false;
+    await toolbar.updateComplete;
+    expect(annotations()!.getAttribute('aria-pressed')).toBe('false');
+    annotations()!.click();
+    expect(asked).toEqual([false, true]);
+
+    // The last overlay deleted: the switch gone.
+    toolbar.hasAnnotations = false;
+    await toolbar.updateComplete;
+    expect(annotations()).toBeNull();
+  });
+
   it('offers Arrange view… as an icon beside the format painter, a button the size of the tools', async () => {
     await mount();
     const arrange = root().querySelector<HTMLButtonElement>('button[data-action="arrange-view"]')!;

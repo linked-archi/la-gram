@@ -92,6 +92,7 @@ from them, then removes them.
 |---|---|
 | `la-gram:canvas-relationship-names` | *Relationship names*, on the canvas toolbar |
 | `la-gram:canvas-notation-only` | *Notation only*, on the canvas toolbar |
+| `la-gram:canvas-annotations` | *Annotations*, on the canvas toolbar |
 | `la-gram:canvas-figures` | whether the *Shapes* row is open |
 | `la-gram:picker-show-iris` | *Show IRIs*, in the type pickers |
 
