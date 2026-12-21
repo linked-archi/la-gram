@@ -7976,4 +7976,100 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     expect(await page.evaluate(() => localStorage.getItem('la-gram:canvas-annotations'))).toBe('true');
     findings.push('annotations: drawn above the diagram, highlight laid over, switch hides both, remembered: ok');
   }, 60_000);
+
+  it('draws a note into Annotations over a group of the diagram, above it and not inside; a box let go under the note goes into the group (AL-1, AL-2, AL-15)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ids = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const [m, v] = [app.session.modelIri, app.session.activeViewIri];
+      const views = app.components.viewManager;
+      const make = (label: string, x: number, y: number) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', m, { label }).value;
+        views.addElementToView(v, iri, { x, y, width: 120, height: 55 });
+        return iri;
+      };
+      const portal = make('Portal', 60, 120);
+      const group = views.addFigure(v, { kind: 'group', text: 'Back office', bounds: { x: 360, y: 60, width: 420, height: 300 } });
+      const ledger = make('Ledger', 400, 120);
+      views.setNodeParent(v, ledger, group);
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { portal, group, ledger };
+    });
+    const nodes = () =>
+      page.evaluate(() => {
+        const app = (window as any).__LA_GRAM_APP__;
+        return app.components.viewManager
+          .getNodes(app.session.activeViewIri)
+          .map((n: any) => ({ node: n.nodeIri, element: n.elementIri, kind: n.figure?.kind, overlay: n.overlay, parent: n.parentNodeIri }));
+      }) as Promise<Array<{ node: string; element?: string; kind?: string; overlay?: string; parent?: string }>>;
+    const box = async (id: string) => (await page.locator(`.djs-shape[data-element-id="${id}"]`).boundingBox())!;
+    const drawIn = page.locator('canvas-toolbar select[data-action="draw-in"]');
+    // A model nobody annotates: Draw in offers the diagram, and the overlay its first annotation makes; no switch.
+    expect(await drawIn.evaluate((s: HTMLSelectElement) => [...s.options].map((o) => o.textContent?.trim()))).toEqual(['Diagram', 'Annotations']);
+    expect(await page.locator('canvas-toolbar button[data-switch="annotations"]').count()).toBe(0);
+    await drawIn.selectOption({ label: 'Annotations' });
+    expect(await drawIn.evaluate((s: HTMLSelectElement) => s.classList.contains('annotating'))).toBe(true);
+
+    // A note from the Shapes row let go over the group's empty corner: made in the overlay, which is made with it.
+    if ((await page.locator('canvas-toolbar .figures').count()) === 0) await page.locator('canvas-toolbar button[data-switch="figures"]').click();
+    const button = (await page.locator('canvas-toolbar .figures button[data-figure="note"]').boundingBox())!;
+    const group = await box(ids.group);
+    const at = { x: group.x + group.width - 110, y: group.y + group.height - 60 };
+    await page.mouse.move(button.x + button.width / 2, button.y + button.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x - 40, at.y, { steps: 8 });
+    await page.mouse.move(at.x, at.y, { steps: 8 });
+    await page.mouse.up();
+    await until(async () => (await nodes()).some((n) => n.kind === 'note'), 'the note made');
+    const note = (await nodes()).find((n) => n.kind === 'note')!;
+    expect(note.overlay).toBeTruthy();
+    // Above the group, not inside it: an annotation is in no node of the diagram.
+    expect(note.parent).toBeUndefined();
+    const overlays = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const term = (value: string) => ({ termType: 'NamedNode', value });
+      return app.components.store
+        .getQuads(null, term('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), term('https://meta.linked.archi/core-vis#Overlay'), { termType: 'DefaultGraph', value: '' })
+        .map((q: any) => q.subject.value);
+    });
+    expect(overlays).toEqual([note.overlay]);
+    // The switch there now, on; Draw in on the overlay made.
+    await page.locator('canvas-toolbar button[data-switch="annotations"]').waitFor({ state: 'visible' });
+    expect(await drawIn.inputValue()).toBe(note.overlay);
+    expect(await page.locator('.la-diagram-host').evaluate((host) => [...host.classList].filter((c) => c.startsWith('la-dragging')))).toEqual([]);
+    await session.screenshot('workbench-annotations-drawn');
+
+    // The diagram chosen, Portal dragged to the note's middle, over the group: into the group under the note, the
+    // note taking no drop.
+    await drawIn.selectOption({ label: 'Diagram' });
+    const portal = await box(ids.portal);
+    const target = await box(note.node);
+    await page.mouse.move(portal.x + portal.width / 2, portal.y + portal.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + target.width / 2 - 30, target.y + target.height / 2, { steps: 8 });
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await until(async () => (await nodes()).find((n) => n.element === ids.portal)?.parent === ids.group, 'Portal in the group');
+    expect((await nodes()).find((n) => n.kind === 'note')).toMatchObject({ overlay: note.overlay, parent: undefined });
+
+    // Narrow, with the Annotations switch there too: Draw in is its pencil, and the canvas toolbar keeps to one row
+    // (Req 15.15).
+    const size = page.viewportSize()!;
+    await drawIn.selectOption({ index: 1 });
+    await resizeWindow(page, 390, 900);
+    await until(
+      () =>
+        page.evaluate(() => {
+          const items = [...document.querySelector('canvas-toolbar')!.shadowRoot!.querySelector('.toolbar')!.children];
+          return items.at(-1)!.getBoundingClientRect().top < items[0]!.getBoundingClientRect().bottom;
+        }),
+      'the canvas toolbar on one row at 390 px',
+    );
+    expect(await page.locator('canvas-toolbar label.draw-in').getAttribute('class')).toBe('draw-in narrow');
+    await session.screenshot('workbench-annotations-narrow');
+    await resizeWindow(page, size.width, size.height);
+    findings.push('annotations: a note drawn into Annotations over a group, the overlay made with it, above the group; a box under it into the group: ok');
+  }, 60_000);
 });

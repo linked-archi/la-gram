@@ -9,6 +9,7 @@ import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
 import { DRAWING_ORDER_ACTIONS } from '../canvas/drawing-order-actions.js';
 import { FIT_TO_TEXT_ACTIONS } from '../canvas/fit-to-text-actions.js';
 import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
+import { ANNOTATIONS_NAME, NEW_OVERLAY, type DrawingTarget } from '../canvas/annotating.js';
 
 /**
  * Emitted when a figure's button is pressed or clicked: the start of a gesture
@@ -106,12 +107,15 @@ interface QuickButton {
 
 /**
  * What the toolbar folds into the ▾ beside *Arrange view* as it narrows, in order (Req 15.15): at fold n, the first n
- * — each kept by the folds after it. The quick actions' groups by their index in `quickButtons`.
+ * — each kept by the folds after it. The quick actions' groups by their index in `quickButtons`. Last, *Draw in* is
+ * narrowed to its pencil, its list naming its choices when opened (AL-1): it stays in the row, since it says where
+ * drawing goes.
  */
 export const FOLDS = [
   { id: 'align', sections: [{ label: 'Align', group: 0 }, { label: 'Distribute', group: 1 }] },
   { id: 'sizes', sections: [{ label: 'Size', group: 2 }, { label: 'Grid and relationships', group: 3 }] },
   { id: 'lines', sections: [] },
+  { id: 'draw-in', sections: [] },
 ] as const;
 
 /** What each reference is called in the match buttons' tooltips, and in what la-gram says of them. */
@@ -167,6 +171,9 @@ const SWITCH_GLYPHS = {
   ),
   shapes: glyph(svg`<rect x="1.5" y="8.5" width="6" height="6"/><circle cx="11.5" cy="11.5" r="3"/><path d="M8 1.5l3.5 5.5h-7z"/>`),
 } as const;
+
+/** *Draw in*'s picture: a pencil. */
+const DRAW_IN_GLYPH = glyph(svg`<path d="M2.5 13.5l1-3.5 7.5-7.5 2.5 2.5-7.5 7.5z"/><path d="M9.5 4l2.5 2.5"/>`);
 
 /**
  * *Notation only*'s picture: a box and a paint drop — the look set in the view — struck through while it is on, the
@@ -237,9 +244,12 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * search of the diagram (Req 23.2). Then the switches, each a picture named in its tooltip, so the toolbar takes
  * little room: *Relationship names*, which shows relationships' names on their lines, and *Notation only*, which
  * draws the notation without the look set in the view (each off by default; the host remembers them). Pressed is on.
- * Between them, while the model has an overlay (`hasAnnotations`), *Annotations*, which shows or hides what is drawn
- * over the diagram to present it — notes, shapes, the lines from them and highlights (AL-3; on by default, the host
- * remembers it). A model nobody annotates has no such switch.
+ * Between them, *Draw in*, a list of where a note, a shape, a group or a line from one goes once drawn (decision 13
+ * of the annotation layer; AL-1): *Diagram*, or one of the model's overlays — *Annotations* where it has none, made
+ * with the first annotation. Not kept: the host starts every model on *Diagram*. Tinted as a sticky note while an
+ * overlay is chosen. Beside it, while the model has an overlay (`hasAnnotations`), *Annotations*, which shows or
+ * hides what is drawn over the diagram to present it — notes, shapes, the lines from them and highlights (AL-3; on by
+ * default, the host remembers it). A model nobody annotates has no such switch.
  *
  * Then *Shapes*, which opens a second row: figures drawn with no model element
  * behind them — a group, a sticky note, the core-vis shapes. A figure is pressed
@@ -400,6 +410,59 @@ export class CanvasToolbar extends LitElement {
       background: #dadce0;
     }
 
+    /* Draw in: a small list with a pencil before it; tinted as a sticky note while drawing goes to an overlay. */
+    .draw-in {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      color: #5f6368;
+    }
+
+    .draw-in select {
+      height: 26px;
+      max-width: 120px;
+      padding: 0 2px;
+      font: inherit;
+      font-size: 12px;
+      color: #202124;
+      background: #fff;
+      border: 1px solid #dadce0;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+
+    .draw-in select.annotating {
+      background: #fff7b3;
+      border-color: #c9a800;
+    }
+
+    .draw-in select:focus-visible {
+      outline: 2px solid #1a73e8;
+      outline-offset: 1px;
+    }
+
+    /* Narrowest, the last fold: the pencil alone, a button's size, the choices named when the list is opened. */
+    .draw-in.narrow {
+      position: relative;
+    }
+
+    .draw-in.narrow svg {
+      position: absolute;
+      left: 5px;
+      pointer-events: none;
+    }
+
+    .draw-in.narrow select {
+      width: 26px;
+      padding: 0;
+      appearance: none;
+      color: transparent;
+    }
+
+    .draw-in.narrow option {
+      color: #202124;
+    }
+
     /* A switch, not a tool: a picture, named in its tooltip; pressed is on. The Shapes row open shows as pressed too. */
     button.switch[aria-expanded='true'] {
       background: #1a73e8;
@@ -457,6 +520,14 @@ export class CanvasToolbar extends LitElement {
   /** Whether the model has an overlay: the *Annotations* switch is shown only then (AL-3). */
   @property({ type: Boolean, attribute: false })
   hasAnnotations = false;
+
+  /** Where what is drawn goes (*Draw in*; AL-1): `''` for the diagram, else one of {@link drawingTargets}. */
+  @property({ attribute: false })
+  drawingInto = '';
+
+  /** The overlays drawing can go into, besides the diagram: the model's — or the one its first annotation makes. */
+  @property({ attribute: false })
+  drawingTargets: DrawingTarget[] = [{ value: NEW_OVERLAY, label: ANNOTATIONS_NAME }];
 
   /** Whether the row of figures is open. */
   @property({ type: Boolean, attribute: false })
@@ -781,6 +852,11 @@ export class CanvasToolbar extends LitElement {
     );
   }
 
+  /** Another place chosen in *Draw in*: `draw-in` with `{ target }`, `''` for the diagram. */
+  private _onDrawIn(target: string): void {
+    this.dispatchEvent(new CustomEvent<{ target: string }>('draw-in', { detail: { target }, bubbles: true, composed: true }));
+  }
+
   /** The "Relationship names" switch flipped: `relationship-names` with `{ shown }`. */
   private _onNamesClick(): void {
     this.dispatchEvent(
@@ -1061,6 +1137,20 @@ export class CanvasToolbar extends LitElement {
         >
           ${SWITCH_GLYPHS.relationshipNames}
         </button>
+        <label class=${this._fold >= 4 ? 'draw-in narrow' : 'draw-in'} title="Draw in — where the notes, shapes, groups and lines you draw go: the diagram, or the annotations drawn over it to present it">
+          ${DRAW_IN_GLYPH}
+          <select
+            data-action="draw-in"
+            aria-label="Draw in"
+            class=${this.drawingInto ? 'annotating' : ''}
+            @change=${(event: Event) => this._onDrawIn((event.target as HTMLSelectElement).value)}
+          >
+            <option value="" .selected=${!this.drawingInto}>Diagram</option>
+            ${this.drawingTargets.map(
+              (target) => html`<option value=${target.value} .selected=${target.value === this.drawingInto}>${target.label}</option>`,
+            )}
+          </select>
+        </label>
         ${this.hasAnnotations
           ? html`<button
               type="button"

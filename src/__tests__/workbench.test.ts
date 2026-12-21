@@ -28,7 +28,8 @@ import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
 import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
-import { deleteOverlayChange, newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
+import { deleteOverlayChange, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import { NEW_OVERLAY } from '../ui/canvas/annotating.js';
 
 installJsdomSvgSupport();
 
@@ -3974,5 +3975,84 @@ describe('annotations over a diagram (AL-3)', () => {
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     await toolbar.updateComplete;
     expect([toolbar.hasAnnotations, button(), registry().get(note)]).toEqual([false, null, undefined]);
+  });
+
+  it('draws where Draw in says: choosing shows the annotations, hiding them goes back to Diagram, the first makes the overlay, a model opens on Diagram (AL-1, AL-10, AL-15)', async () => {
+    const store = app.components.store;
+    const views = app.components.viewManager;
+    const view = app.session.activeViewIri!;
+    const toolbar = ui.canvasToolbar;
+    const canvas = ui.diagramCanvas;
+    const diagram = () => canvas.getDiagram() as unknown as { get(n: string): unknown };
+    const registry = () => diagram().get('elementRegistry') as { get(id: string): unknown };
+    const commandStack = () => diagram().get('commandStack') as { undo(): void; redo(): void };
+    const select = () => toolbar.shadowRoot!.querySelector<HTMLSelectElement>('select[data-action="draw-in"]')!;
+    const choose = async (value: string) => {
+      select().value = value;
+      select().dispatchEvent(new Event('change'));
+      await toolbar.updateComplete;
+    };
+    const switchButton = () => toolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-switch="annotations"]');
+    const menuOn = (iri: string) => canvas.contextMenuProvider.getPopupMenuEntries(registry().get(iri)) as Record<string, { action: () => void }>;
+    await toolbar.updateComplete;
+    // A model nobody annotates: the diagram chosen, the overlay to make offered.
+    expect(overlaysOf(store)).toEqual([]);
+    expect([toolbar.drawingInto, toolbar.drawingTargets, select().value]).toEqual(['', [{ value: NEW_OVERLAY, label: 'Annotations' }], '']);
+
+    // Hidden, then the overlay chosen: shown, since nobody draws on what is hidden; every canvas told.
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: false }, bubbles: true, composed: true }));
+    expect(toolbar.annotations).toBe(false);
+    await choose(NEW_OVERLAY);
+    expect([toolbar.drawingInto, canvas.drawingTarget(), toolbar.annotations, canvas.annotationsShown()]).toEqual([NEW_OVERLAY, NEW_OVERLAY, true, true]);
+
+    // A note of the diagram made an annotation from its menu: the overlay made with it, and chosen; the switch there.
+    const note = views.addFigure!(view, { kind: 'note', text: 'Make me one', bounds: { x: 100, y: 4200, width: 185, height: 80 } });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    expect(Object.keys(menuOn(note))).toContain('make-annotation');
+    menuOn(note)['make-annotation']!.action();
+    await toolbar.updateComplete;
+    const [overlay] = overlaysOf(store);
+    expect(overlay?.name).toBe('Annotations');
+    expect(views.getNodes(view).find((n) => n.nodeIri === note)?.overlay).toBe(overlay!.iri);
+    expect([toolbar.hasAnnotations, toolbar.drawingInto, toolbar.drawingTargets]).toEqual([true, overlay!.iri, [{ value: overlay!.iri, label: 'Annotations' }]]);
+    // Its heading says what it is.
+    menuOn(note)['properties']!.action();
+    await ui.propertyPanel.updateComplete;
+    expect([ui.propertyPanel.heading?.kind, ui.propertyPanel.heading?.annotation]).toEqual(['Note', 'Annotations']);
+    expect(ui.propertyPanel.shadowRoot!.querySelector('.panel-header')?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Note · annotation');
+
+    // Undone: no overlay, the one to make chosen again, no switch; redone: the same overlay, chosen.
+    commandStack().undo();
+    await toolbar.updateComplete;
+    expect([overlaysOf(store), toolbar.drawingInto, toolbar.hasAnnotations]).toEqual([[], NEW_OVERLAY, false]);
+    commandStack().redo();
+    await toolbar.updateComplete;
+    expect([toolbar.drawingInto, toolbar.hasAnnotations]).toEqual([overlay!.iri, true]);
+
+    // Hidden by the switch: back to the diagram.
+    switchButton()!.click();
+    await toolbar.updateComplete;
+    expect([toolbar.annotations, toolbar.drawingInto, canvas.drawingTarget()]).toEqual([false, '', undefined]);
+
+    // Out of the annotations from its menu, and in again while they are hidden: shown, so that it does not vanish.
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: true }, bubbles: true, composed: true }));
+    menuOn(note)['make-diagram']!.action();
+    expect(views.getNodes(view).find((n) => n.nodeIri === note)?.overlay).toBeUndefined();
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: false }, bubbles: true, composed: true }));
+    menuOn(note)['make-annotation']!.action();
+    expect([toolbar.annotations, views.getNodes(view).find((n) => n.nodeIri === note)?.overlay, Boolean(registry().get(note))]).toEqual([true, overlay!.iri, true]);
+
+    // Another model opened: on the diagram.
+    await choose(overlay!.iri);
+    expect(toolbar.drawingInto).toBe(overlay!.iri);
+    app.components.eventBus.emit('model-loaded', { modelIri: app.session.modelIri });
+    await toolbar.updateComplete;
+    expect([toolbar.drawingInto, canvas.drawingTarget(), select().value]).toEqual(['', undefined, '']);
+
+    // As it was: no overlay, no note.
+    store.removeQuads(deleteOverlayChange(store, views, overlay!.iri).remove);
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    await toolbar.updateComplete;
+    expect([overlaysOf(store), toolbar.hasAnnotations]).toEqual([[], false]);
   });
 });

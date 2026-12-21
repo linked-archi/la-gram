@@ -221,4 +221,15 @@ describe('annotations: nested only in an annotation of their overlay (AL-2)', ()
     expect(allowed('shape.create', { target: group, shape })).toBe(true);
     expect(allowed('elements.move', { target: group, shapes: [shape] })).toBe(true);
   });
+
+  it('a line joins annotations of one overlay, or one to the diagram — never two overlays’ (AL-10)', () => {
+    const line = { typeIri: '', connector: true, candidates: [] };
+    expect(allowed('connection.create', { source: annotation, target: annotationGroup })).toEqual(line);
+    expect(allowed('connection.create', { source: annotation, target: element })).toEqual(line);
+    expect(allowed('connection.create', { source: shape, target: otherOverlay })).toEqual(line);
+    expect(allowed('connection.create', { source: annotation, target: otherOverlay })).toBe(false);
+    // Nor re-pointed there.
+    const connector = { waypoints: [], parent: root, businessObject: { iri: 'https://example.org/view/1#link-c', typeIri: '', kind: 'connector', overlay: OVERLAY } };
+    expect(allowed('connection.reconnect', { connection: connector, source: annotation, target: otherOverlay })).toBe(false);
+  });
 });

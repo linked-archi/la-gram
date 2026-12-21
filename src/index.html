@@ -223,6 +223,14 @@
       cursor: copy;
     }
 
+    /* Annotations (AL-2): what is dragged is dropped into its own layer only. While annotations are dragged, the
+       diagram's shapes and lines take no pointer; while the diagram's are, the annotations take none — marked
+       la-annotation for as long as the drag lasts. */
+    .la-diagram-host.la-dragging-annotations .djs-element:not(.la-annotation) > .djs-hit,
+    .la-diagram-host.la-dragging-diagram .djs-element.la-annotation > .djs-hit {
+      pointer-events: none !important;
+    }
+
     .la-diagram-host .djs-context-pad .entry {
       background: #fff;
       border: 1px solid #dadce0;

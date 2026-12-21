@@ -239,7 +239,9 @@ import { rdfAutoResizeModule } from './rdf-auto-resize.js';
 import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasClipboardOptions } from './canvas-clipboard.js';
 import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isMacPlatform, keyCombo } from '../help.js';
-import { inFront, isOrderedShape, lineIndex, placeKey, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
+import { inFront, isOrderedShape, lineIndex, overlayOfEnds, placeKey, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
+import { NEW_OVERLAY, overlayToDrawIn, overlayToName } from './annotating.js';
+import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
 import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 
@@ -424,7 +426,11 @@ export type CanvasContextAction =
   | 'draw-relationships'
   | 'draw-view-relationships'
   // Fit to text (Req 22.13), from an element's or a figure's right-click menu (`fit-to-text-actions.ts`).
-  | FitToTextAction;
+  | FitToTextAction
+  // A figure — with the figures selected with it — into the annotations, or out of them (AL-10): the host shows the
+  // annotations first, so that what is made one stays in sight.
+  | 'make-annotation'
+  | 'make-diagram';
 
 /** What {@link DiagramCanvasOptions.confirmRetypeElement} is asked about. */
 export interface RetypeElementRequest {
@@ -854,6 +860,13 @@ export class DiagramCanvas {
    * what is drawn — selection, search, *Fit*, an export — meets it; a highlight is not laid over its diagram element.
    */
   private annotationsDrawn = true;
+
+  /**
+   * Where a note, a shape, a group, or a line from one, drawn now goes (decision 13; AL-1): the canvas toolbar's
+   * chooser — `undefined` for the diagram, one of the model's overlays, or {@link NEW_OVERLAY}, the one the first
+   * annotation makes. An element or a relationship is the diagram's whatever is chosen.
+   */
+  private drawingInto: string | undefined;
 
   /** What of a view's nodes and lines is drawn: all of them, or, with annotations hidden, none in an overlay. */
   private drawable<T extends { overlay?: string }>(all: readonly T[]): T[] {
@@ -3125,6 +3138,122 @@ export class DiagramCanvas {
   }
 
   /**
+   * Where a note, a shape, a group or a line from one goes once drawn (decision 13; AL-1): `undefined` for the
+   * diagram, an overlay's IRI, or {@link NEW_OVERLAY} for the overlay the first annotation makes. The window's
+   * choice, told to every pane.
+   */
+  setDrawingInto(target: string | undefined): void {
+    this.drawingInto = target;
+  }
+
+  /** Where what is drawn now goes: see {@link setDrawingInto}. */
+  drawingTarget(): string | undefined {
+    return this.drawingInto;
+  }
+
+  /**
+   * *Make an annotation* (AL-10): the figures among `iris` that are the diagram's put in the overlay drawing goes
+   * to — else the model's first, else one made in the same step (AL-15) — with what is drawn inside them and the
+   * lines that end on them, as one undoable step. One that holds an element's placement or a view's reference, which
+   * are the diagram's, or that a line joins to another overlay's annotation, stays, and the notice says why. A
+   * reference is the diagram's and is left as it is.
+   */
+  makeAnnotations(iris: readonly string[]): void {
+    const store = this.changeStore;
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!store || !viewIri || !viewManager?.setOverlay || !viewManager.setOverlayQuads) return;
+    const figures = this.figuresAmong(iris).filter((shape) => !shape.businessObject?.overlay);
+    if (figures.length === 0) return;
+    const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY);
+    // Asked of the kernel where the overlay is there to ask about; of what the canvas holds where it is still to make.
+    const holdsDiagram = (shape: DjsShape): boolean =>
+      (shape.children ?? []).some((child) => {
+        const inside = child as DjsShape;
+        if (inside.waypoints) return false;
+        return inside.businessObject?.kind !== 'figure' || isViewReference(inside) || holdsDiagram(inside);
+      });
+    const can = (shape: DjsShape): boolean => {
+      if (!target || target === NEW_OVERLAY) return !holdsDiagram(shape);
+      const moved = viewManager.setOverlayQuads!(viewIri, this.nodeKeyOf(shape) ?? '', target);
+      return moved.added.length > 0 || moved.removed.length > 0;
+    };
+    const moving = figures.filter(can);
+    const refused = figures.filter((shape) => !moving.includes(shape));
+    if (moving.length > 0) {
+      const nodes = moving.map((shape) => this.nodeKeyOf(shape)).filter((node): node is string => Boolean(node));
+      this.recordChange(() => {
+        const into = overlayToDrawIn(store, this.modelIri, target);
+        if (!into) return;
+        for (const node of nodes) viewManager.setOverlay!(viewIri, node, into);
+      });
+    }
+    if (refused.length === 0) return;
+    const why = refused.some(holdsDiagram)
+      ? 'holds an element or a view reference, which are the diagram’s'
+      : 'a line joins it to an annotation of another overlay';
+    this.onNotice?.(
+      refused.length === 1 && figures.length === 1
+        ? `It stays part of the diagram: it ${why}.`
+        : `${refused.length} of them stay part of the diagram: each ${why}.`,
+      'warning',
+    );
+  }
+
+  /**
+   * *Make part of the diagram* (AL-10): the annotations among `iris` taken out of their overlay, with what is drawn
+   * inside them and their lines, as one undoable step — a line that ends on an annotation still stays in its overlay.
+   */
+  makePartOfDiagram(iris: readonly string[]): void {
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!viewIri || !viewManager?.setOverlay) return;
+    const nodes = this.figuresAmong(iris)
+      .filter((shape) => shape.businessObject?.overlay)
+      .map((shape) => this.nodeKeyOf(shape))
+      .filter((node): node is string => Boolean(node));
+    if (nodes.length === 0) return;
+    this.recordChange(() => {
+      for (const node of nodes) viewManager.setOverlay!(viewIri, node, undefined);
+    });
+  }
+
+  /** The figures drawn for `iris` — groups, shapes, notes; never a reference to a view, which is the diagram's. */
+  private figuresAmong(iris: readonly string[]): DjsShape[] {
+    return iris
+      .map((iri) => this.shapeOfNode(iri))
+      .filter((shape): shape is DjsShape => Boolean(shape && !shape.waypoints && shape.businessObject?.kind === 'figure' && !isViewReference(shape)));
+  }
+
+  /**
+   * The right-click menu's *Make an annotation* and *Make part of the diagram* for `figures`, the one right-clicked
+   * with those selected with it (AL-10): each offered where one of them can be moved that way. Where the model has
+   * several overlays, the entry names the one it puts them in.
+   */
+  private annotationMenuActions(figures: readonly DjsShape[], iri: string): ContextMenuAction[] {
+    const store = this.changeStore;
+    if (!store || !this.onContextAction || !this.viewManager?.setOverlay) return [];
+    const movable = figures.filter((shape) => shape.businessObject?.kind === 'figure' && !isViewReference(shape));
+    const actions: ContextMenuAction[] = [];
+    const ofDiagram = movable.filter((shape) => !shape.businessObject?.overlay).length;
+    if (ofDiagram > 0) {
+      const overlays = overlaysOf(store);
+      const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY);
+      const named = overlays.length > 1 ? overlays.find((overlay) => overlay.iri === target)?.name : undefined;
+      actions.push({
+        id: 'make-annotation',
+        label: `${ofDiagram > 1 ? 'Make annotations' : 'Make an annotation'}${named ? ` in ${named}` : ''}`,
+        section: 'edit',
+        run: () => this.onContextAction?.('make-annotation', iri),
+      });
+    }
+    if (movable.length > ofDiagram) {
+      actions.push({ id: 'make-diagram', label: 'Make part of the diagram', section: 'edit', run: () => this.onContextAction?.('make-diagram', iri) });
+    }
+    return actions;
+  }
+
+  /**
    * What a figure's shape carries: its node as its IRI, its text as its name. A reference to another view is its
    * view's placement (VC-DD-1): its node is its placement's too, and its type the view's class (VC-DD-2).
    */
@@ -3177,6 +3306,10 @@ export class DiagramCanvas {
     if (!services || !event || !this.viewIri) return;
     const figure: FigureInfo = { kind, ...(kind === 'shape' && shapeType ? { shapeType } : {}) };
     const shape = services.elementFactory.createShape({ ...FIGURE_SIZES[kind], businessObject: this.figureObject('', figure) });
+    // Into the overlay chosen (AL-1), which the drop's rules and the drawing order read from the start: an annotation
+    // goes into a group of its overlay only, and is drawn above the diagram as it is dragged (AL-2).
+    const into = this.changeStore ? overlayToName(this.changeStore, this.drawingInto) : undefined;
+    if (into) shape.businessObject!.overlay = into;
     const carried: CarriedDrag = { kind: 'figure', figure: kind, ...(figure.shapeType ? { shapeType: figure.shapeType } : {}) };
     this.startCarried(carried, () => services.create.start(event, shape));
   }
@@ -4372,6 +4505,8 @@ export class DiagramCanvas {
         ...(lines ? this.lineShapeMenuActions(element, iri) : []),
         // What the view does not draw of the selected elements' relationships (Req 10.29).
         ...(this.relatesInView(element) ? this.drawRelationshipsMenuActions(this.selectedToRelate(), iri) : []),
+        // Every selected figure into the annotations, or out of them (AL-10).
+        ...(shown.kind === 'figure' ? this.annotationMenuActions(alike, iri) : []),
         // Every selected element or figure fitted to its text.
         ...(lines ? [] : this.fitMenuActions(element, iri)),
         // Every selected element or figure brought forward or sent back.
@@ -4456,6 +4591,8 @@ export class DiagramCanvas {
       }
       // A group, a note, a shape or a reference: cut, copied and duplicated as an element is.
       actions.push(...this.clipboardMenuActions(true));
+      // Into the annotations, or out of them (AL-10).
+      actions.push(...this.annotationMenuActions([element], iri));
       // A reference: its view's relationships with what the view shows (Req 10.29, VC-4).
       if (isViewReference(element)) actions.push(...this.drawRelationshipsMenuActions([element], iri));
       actions.push(...this.fitMenuActions(element, iri));
@@ -6399,13 +6536,28 @@ export class DiagramCanvas {
       const parentKind = context?.parent?.businessObject?.kind;
       const parentIri = parentKind === 'element' || parentKind === 'figure' ? context?.parent?.businessObject?.iri : undefined;
       const figure = businessObject.figure;
+      const store = this.changeStore;
       this.change(() => {
-        const iri = viewManager.addFigure!(viewIri, { ...figure, bounds, ...(parentIri ? { parentIri } : {}) });
+        // In the overlay chosen as the drag began — made now, in this step, where the model has none yet (AL-15).
+        const overlay = businessObject.overlay && store ? overlayToDrawIn(store, this.modelIri, businessObject.overlay) : undefined;
+        const iri = viewManager.addFigure!(viewIri, { ...figure, bounds, ...(parentIri ? { parentIri } : {}), ...(overlay ? { overlay } : {}) });
+        if (overlay) businessObject.overlay = overlay;
+        else delete businessObject.overlay;
         shape.id = iri;
         businessObject.iri = iri;
         // A reference is its view's placement, this node: a line drawn from it is drawn from it (VC-DD-1).
         if (figure.kind === 'reference') businessObject.nodeIri = iri;
       });
+    });
+
+    // A line from a figure drawn while an overlay is chosen is in it (AL-1) — unless an end is in one, whose it is
+    // (core-vis-shapes 0.9.0): told to the line before the drawing order places it (`RdfOrdering`, at 1500), which
+    // gives it an end's overlay first.
+    djs.on('commandStack.connection.create.preExecute', 1600, (event: { context?: { connection?: DjsShape } }) => {
+      const businessObject = event.context?.connection?.businessObject;
+      if (businessObject?.kind !== 'connector' || businessObject.iri || !this.changeStore) return;
+      const into = overlayToName(this.changeStore, this.drawingInto);
+      if (into) businessObject.overlay = into;
     });
 
     // A line drawn from a note or another figure, or to one: a link standing for
@@ -6422,15 +6574,53 @@ export class DiagramCanvas {
         const sourceNodeIri = this.nodeKeyOf(source);
         const targetNodeIri = this.nodeKeyOf(target);
         if (!viewIri || !viewManager?.addConnector || !sourceNodeIri || !targetNodeIri) return;
+        const store = this.changeStore;
         this.change(() => {
-          const link = viewManager.addConnector!(viewIri, { sourceNodeIri, targetNodeIri });
+          // In an end's overlay, else the one chosen — made now where the model has none (AL-15).
+          const into = businessObject.overlay && store ? overlayToDrawIn(store, this.modelIri, businessObject.overlay) : undefined;
+          const link = viewManager.addConnector!(viewIri, { sourceNodeIri, targetNodeIri }, undefined, undefined, into);
           if (!link) return;
+          const overlay = overlayOfEnds(connection, source, target) ?? into;
+          if (overlay) businessObject.overlay = overlay;
+          else delete businessObject.overlay;
           connection.id = link;
           businessObject.iri = link;
           businessObject.linkIri = link;
         });
       },
     );
+
+    // What is moved or made takes a drop from its own layer only (AL-2): while annotations are dragged, the diagram's
+    // shapes take no pointer, and while the diagram's are, the annotations take none — so that what is let go over the
+    // other goes where the pointer is in its own, a post-it over a group of the diagram onto the diagram above it,
+    // not refused there, and a box under a post-it into the group under both. The annotations are marked for it while
+    // the drag lasts (`la-annotation`); a drag of both, or of neither layer's, is left as it is.
+    let draggedLayer: string | undefined;
+    const marked: DjsShape[] = [];
+    djs.on(['shape.move.start', 'create.start'], 250, (event: { context?: { shapes?: DjsShape[] }; elements?: DjsShape[]; shape?: DjsShape }) => {
+      const dragged = (event.context?.shapes ?? event.elements ?? (event.shape ? [event.shape] : [])).filter((shape) => !shape.waypoints);
+      if (dragged.length === 0) return;
+      const annotations = dragged.filter((shape) => shape.businessObject?.overlay).length;
+      const layer = annotations === dragged.length ? 'la-dragging-annotations' : annotations === 0 ? 'la-dragging-diagram' : undefined;
+      const registry = this.service<{ filter(fn: (element: DjsShape) => boolean): DjsShape[] }>('elementRegistry');
+      const canvas = this.service<{ addMarker(element: DjsShape, marker: string): void }>('canvas');
+      if (!layer || !registry || !canvas) return;
+      const others = registry.filter((element) => Boolean(element.businessObject?.overlay) && !dragged.includes(element));
+      // Nothing of the other layer to pass over: nothing to do.
+      if (others.length === 0 && layer === 'la-dragging-diagram') return;
+      for (const element of others) {
+        canvas.addMarker(element, 'la-annotation');
+        marked.push(element);
+      }
+      draggedLayer = layer;
+      this.container.classList.add(layer);
+    });
+    djs.on(['shape.move.cleanup', 'create.cleanup'], () => {
+      const canvas = this.service<{ removeMarker(element: DjsShape, marker: string): void }>('canvas');
+      for (const element of marked.splice(0)) canvas?.removeMarker(element, 'la-annotation');
+      if (draggedLayer) this.container.classList.remove(draggedLayer);
+      draggedLayer = undefined;
+    });
 
     // Nesting. The container an element is created in is written with it — after
     // the element's own node (`rdf.element.create`, at the default priority); a

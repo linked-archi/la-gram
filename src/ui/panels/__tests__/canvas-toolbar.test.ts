@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { CanvasToolbar, type ToolbarToolDetail } from '../canvas-toolbar.js';
 import { CANVAS_TOOLS, toolFromManagerName } from '../../canvas/canvas-tools.js';
+import { NEW_OVERLAY } from '../../canvas/annotating.js';
 
 let toolbar: CanvasToolbar;
 
@@ -198,6 +199,47 @@ describe('CanvasToolbar', () => {
     toolbar.hasAnnotations = false;
     await toolbar.updateComplete;
     expect(annotations()).toBeNull();
+  });
+
+  it('has Draw in before the Annotations switch, always: Diagram, or the overlays, the one chosen tinted (AL-1)', async () => {
+    await mount();
+    const select = () => root().querySelector<HTMLSelectElement>('select[data-action="draw-in"]')!;
+    const options = () => Array.from(select().options).map((o) => [o.value, o.textContent?.trim(), o.selected]);
+    // A model nobody annotates: the diagram, and the overlay its first annotation makes.
+    expect(select().getAttribute('aria-label')).toBe('Draw in');
+    expect((select().closest('label') as HTMLElement).title.startsWith('Draw in — ')).toBe(true);
+    expect(options()).toEqual([
+      ['', 'Diagram', true],
+      [NEW_OVERLAY, 'Annotations', false],
+    ]);
+    expect(select().classList.contains('annotating')).toBe(false);
+    toolbar.hasAnnotations = true;
+    await toolbar.updateComplete;
+    // Just before the switch it chooses for.
+    expect(select().closest('label')!.nextElementSibling?.getAttribute('data-switch')).toBe('annotations');
+
+    const asked: string[] = [];
+    document.body.addEventListener('draw-in', (e) => asked.push((e as CustomEvent<{ target: string }>).detail.target));
+    select().value = NEW_OVERLAY;
+    select().dispatchEvent(new Event('change'));
+    expect(asked).toEqual([NEW_OVERLAY]);
+
+    // The host decides, and tells it: the model's overlays, one of them chosen.
+    toolbar.drawingTargets = [
+      { value: 'https://example.org/m/overlay/1', label: 'Board' },
+      { value: 'https://example.org/m/overlay/2', label: 'Workshop' },
+    ];
+    toolbar.drawingInto = 'https://example.org/m/overlay/2';
+    await toolbar.updateComplete;
+    expect(options()).toEqual([
+      ['', 'Diagram', false],
+      ['https://example.org/m/overlay/1', 'Board', false],
+      ['https://example.org/m/overlay/2', 'Workshop', true],
+    ]);
+    expect(select().classList.contains('annotating')).toBe(true);
+    toolbar.drawingInto = '';
+    await toolbar.updateComplete;
+    expect([select().value, select().classList.contains('annotating')]).toEqual(['', false]);
   });
 
   it('offers Arrange view… as an icon beside the format painter, a button the size of the tools', async () => {
@@ -505,7 +547,7 @@ describe('CanvasToolbar', () => {
       expect(toolbar.folds).toEqual(['align', 'sizes']);
     });
 
-    it('folds Line shape and Order last, as sections enabled by what is selected', async () => {
+    it('folds Line shape and Order third, as sections enabled by what is selected', async () => {
       await foldedTo(3);
       expect(toolbar.folds).toEqual(['align', 'sizes', 'lines']);
       expect(root().querySelector('button[data-action="line-shape-menu"]')).toBeNull();
@@ -523,6 +565,16 @@ describe('CanvasToolbar', () => {
       // Search and the switches stay.
       expect(root().querySelector('button[data-action="search"]')).not.toBeNull();
       expect(root().querySelector('button[data-switch="figures"]')).not.toBeNull();
+      expect(root().querySelector('.draw-in')!.classList.contains('narrow')).toBe(false);
+    });
+
+    it('narrows Draw in to its pencil last, its list still there with its choices (AL-1)', async () => {
+      await foldedTo(4);
+      expect(toolbar.folds).toEqual(['align', 'sizes', 'lines', 'draw-in']);
+      const label = root().querySelector('.draw-in')!;
+      expect(label.classList.contains('narrow')).toBe(true);
+      expect([...label.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['Diagram', 'Annotations']);
+      expect(inRow('.draw-in')).toBe(true);
     });
   });
 });

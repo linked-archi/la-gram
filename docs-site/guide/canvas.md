@@ -23,9 +23,10 @@ After them come the format painter (🖌, see [Appearance](appearance.md#format-
 (three boxes in two rows joined by right-angled lines; see [Arrange view](#arrange-view)) with ▾ beside
 it for the other ways to arrange, the quick actions that align, distribute, size, fit to text and route what is
 selected (see [Tidy a diagram](#tidy-a-diagram)), *Line shape* (a bent line with ▾; see
-[Line shape](#line-shape)), *Order* (two squares with ▾; see [Order](#order)), 🔍 ([Search](#search)), and
-three switches — four while the model has annotations — each a picture named in its tooltip. A switch that is on
-is shown pressed, in blue.
+[Line shape](#line-shape)), *Order* (two squares with ▾; see [Order](#order)), 🔍 ([Search](#search)), *Draw in*
+(a pencil and a list: where what is drawn goes, the diagram or the annotations; see
+[Making annotations](#making-annotations)), and three switches — four while the model has annotations — each a
+picture named in its tooltip. A switch that is on is shown pressed, in blue.
 
 | Switch | Picture | Does |
 |---|---|---|
@@ -43,10 +44,11 @@ side by side — it moves them into ▾ beside *Arrange view…*, under a headin
 |---|---|
 | first | *Align* and *Distribute*: the six align buttons and the two distribute buttons |
 | then | *Size* — the match buttons, *Match size*'s *To the largest*, *To the smallest* and *To the median*, *Default size*, and *Fit to text* by its three ways — and *Grid and relationships*: *Align to grid* and *Arrange relationships* |
-| last | *Line shape* and *Order*, each with its choices |
+| then | *Line shape* and *Order*, each with its choices |
 
 An entry in ▾ does what its button does, and is greyed out as the button is until enough is selected. The tools,
-the format painter, *Arrange view…*, 🔍 and the switches stay in the row; narrower still, the row wraps. Widening
+the format painter, *Arrange view…*, 🔍, *Draw in* and the switches stay in the row. Last, *Draw in* shows its
+pencil alone, yellow while an overlay is chosen; click it for its list. Narrower still, the row wraps. Widening
 puts the buttons back.
 
 1. Make the window 1024 px wide, or open the RDF panel beside the model tree and the palette.
@@ -466,7 +468,9 @@ and the copies to the clipboard draw what the canvas shows: with the annotations
 them while they are hidden.
 
 - **Nesting.** An annotation goes into a group of its own overlay, or onto the diagram. Nothing of the diagram
-  goes into an annotation, and no annotation into an element or a group of the diagram.
+  goes into an annotation, and no annotation into an element or a group of the diagram. Dragged, each takes no
+  notice of the other: an annotation let go over a group of the diagram is drawn above the group, not put in it,
+  and an element let go under a note goes into the group under both.
 - **Arranging.** [*Arrange view*](#arrange-view) and [*Arrange relationships*](#arrange-relationships) move and
   route the diagram alone, whether annotations are shown or not: an annotation stays where it is, and is in no
   line's way. A line from one to an element that moved is drawn straight.
@@ -478,6 +482,36 @@ them while they are hidden.
    is red and heavier.
 3. Click *Annotations* above the canvas: the diagram is left as it is without them — Billing in its own blue,
    Ledger, the line between them, and the diagram's own note, *Nightly, by file.*, with its line to that line.
+
+### Making annotations {#making-annotations}
+
+*Draw in*, a pencil and a list on the canvas toolbar, says where what is drawn goes: **Diagram**, or one of the
+model's overlays — *Annotations* in a model that has none yet. Every model opens on *Diagram*; the choice is not
+remembered. While an overlay is chosen, the list is yellow, and a group, a note or a shape from the
+[Shapes](#shapes) row, and a [line from one of them](#lines-from-figures), are annotations, drawn above the
+diagram.
+
+- **The first annotation makes the overlay**, named *Annotations*, in the same step: undo takes both away. A model
+  nobody annotates has none.
+- **An element or a relationship** added while an overlay is chosen is part of the diagram, as ever.
+- **A line from an annotation** is an annotation whatever is chosen, as is a line to one. No line joins
+  annotations of two overlays.
+- **Choosing an overlay shows the annotations**, if they were hidden; hiding them with the *Annotations* switch
+  goes back to *Diagram*.
+- **Into the annotations and out.** A group's, a note's or a shape's right-click menu has *Make an annotation*,
+  or, for an annotation, *Make part of the diagram*: it goes with what is inside it and the lines from it, in one
+  step. A group holding an element or a view reference stays part of the diagram, and la-gram says why. If the
+  annotations are hidden, making one shows them. With several overlays, the entry says which: *Make an annotation
+  in Board*.
+- **Properties** says what it is: *Note · annotation*.
+- **Copy and paste.** An annotation pasted into the model it was copied from is an annotation of the same
+  overlay, in any view. Pasted into another model, it is part of that model's diagram
+  ([Copy and paste](#copy-and-paste)).
+
+1. In a model with no annotations, choose *Annotations* in *Draw in* above the canvas.
+2. Click *Shapes*, and drag **Note** onto an element of the diagram. Double-click it and type "Ask about cost".
+3. The *Annotations* switch is on the toolbar now. Click it: the note is hidden, and *Draw in* is back on
+   *Diagram*.
 
 ## View references {#view-references}
 
@@ -918,6 +952,9 @@ its two ends: a relationship with only one end selected is not copied.
 - **Where:** at the pointer when it is over the diagram; otherwise where it was copied from, 20 px right
   and down, and 20 px further for each paste of the same copy. Lines keep their bends and moved names,
   and nesting is kept.
+- **Annotations** ([Annotations](#annotations)): pasted into the model they were copied from, in any view,
+  they are annotations of the same overlay, whatever *Draw in* says. Pasted into another model, or once
+  their overlay is deleted, they are part of the diagram, and no overlay is made.
 - **Looks:** each keeps its look and the [style](appearance.md#styles) it is given. Into another model that
   does not use the style's set, or as a copy of an element whose [own look](appearance.md#element-look) it was
   given, it takes what the style gives as its own instead — for every presentation and for each — and is drawn
@@ -1005,10 +1042,10 @@ Right-click on the canvas for what applies to what is under the pointer.
 | an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Append…*, *Draw relationships…* (while the view does not draw some of its relationships with what it shows: [Draw them later](#draw-relationships-later)), *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show history*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show history* (not for a derived relationship the model does not state), *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a [line from a figure](#lines-from-figures) | *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
-| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
+| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Make an annotation* or *Make part of the diagram* ([Making annotations](#making-annotations)), the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
 | a view reference | *Open view*, *Open beside* ([Several views at once](models-and-views.md#split-view)), *Open in a new tab* ([Open a view](models-and-views.md#open-a-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree*, *Show history* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
 | the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Draw relationships…* ([Draw them later](#draw-relationships-later)), *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Show history*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
-| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
+| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder, and *Make annotations* or *Make part of the diagram*; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 
 What the entries do beyond the canvas:
 
