@@ -468,6 +468,8 @@ interface DrawnLook {
   asIcon?: boolean;
   /** The highlights drawn over it, by overlay (AL-5): what each overlay shown lays over it. */
   highlights?: Record<string, Appearance>;
+  /** What each highlight is based on, by overlay: one of the model's named styles, as drawn for the presentation chosen. */
+  highlightBases?: Record<string, Appearance>;
   /** What it is drawn with for the presentation chosen under its highlights: what a highlight's fields show where it sets nothing. */
   underHighlight?: Appearance;
   /** It is an annotation, of this overlay: it has no highlight, being the overlay's own. */
@@ -2919,7 +2921,7 @@ export class DiagramCanvas {
     // first — its look for every presentation, then the style that is based on, the same way — over its notation's.
     const defaultsOf = (d: DrawnLook): Appearance =>
       inScope === 'overlay'
-        ? { ...d.defaults, ...lookValues(d.underHighlight) }
+        ? { ...d.defaults, ...lookValues(d.underHighlight), ...lookValues(d.highlightBases?.[highlightOverlay!]) }
         : inScope === 'context'
           ? { ...d.defaults, ...lookValues(d.baseInContext), ...lookValues(d.own), ...lookValues(d.contextBase) }
           : { ...d.defaults, ...lookValues(d.base) };
@@ -2977,11 +2979,14 @@ export class DiagramCanvas {
     // the one concept they all draw, and the look shown there — of the tab's fields, its own values over its base's.
     const basedOn = (d: DrawnLook) => ownOf(d).basedOn;
     const concepts = new Set(described.map((d) => d.concept ?? ''));
-    const inScopeLook = { ...lookValues(inScope === 'context' ? first.contextBase : first.base), ...lookValues(ownOf(first)) };
+    const baseOfScope =
+      inScope === 'overlay' ? first.highlightBases?.[highlightOverlay!] : inScope === 'context' ? first.contextBase : first.base;
+    const inScopeLook = { ...lookValues(baseOfScope), ...lookValues(ownOf(first)) };
     const style: StyleChoices = {
       ...(basedOn(first) ? { basedOn: basedOn(first) } : {}),
       ...(described.some((d) => basedOn(d) !== basedOn(first)) ? { mixed: true } : {}),
-      ...(concepts.size === 1 && first.concept ? { concept: first.concept } : {}),
+      // A highlight is based on a style set's style alone, never on its concept's own look (core-vis 0.13).
+      ...(concepts.size === 1 && first.concept && inScope !== 'overlay' ? { concept: first.concept } : {}),
       look: Object.fromEntries(fields.filter((key) => inScopeLook[key] !== undefined).map((key) => [key, inScopeLook[key]])) as Appearance,
     };
     const overlayName =
@@ -2994,8 +2999,8 @@ export class DiagramCanvas {
       defaults: defaultsOf(first),
       fields,
       scope: inScope,
-      // A highlight is no style of a style set's (AL-5): no Style row.
-      ...(inScope === 'overlay' ? {} : { style }),
+      // The Style row: a highlight may be based on one of the model's styles too (AL-5, core-vis 0.13).
+      style,
       ...(highlightOverlay && overlayName
         ? { overlay: { iri: highlightOverlay, name: overlayName, ...(highlighted ? { highlighted: true } : {}) } }
         : {}),
@@ -3186,8 +3191,16 @@ export class DiagramCanvas {
     if (annotation) return { annotation };
     const over = this.overlaysOver(sources).filter((overlay) => sources.overlayAppearances?.[overlay]);
     const highlights = Object.fromEntries(over.map((overlay) => [overlay, sources.overlayAppearances![overlay]!]));
-    const underHighlight = drawnLook(sources, this.notationStyles.activePresentationContext, []);
-    return { ...(over.length > 0 ? { highlights } : {}), ...(underHighlight ? { underHighlight } : {}) };
+    const context = this.notationStyles.activePresentationContext;
+    const underHighlight = drawnLook(sources, context, []);
+    // A highlight in one of the model's styles: what it gives where the highlight sets nothing (core-vis 0.13).
+    const based = over.filter((overlay) => highlights[overlay]!.basedOn);
+    const highlightBases = Object.fromEntries(based.map((overlay) => [overlay, baseLook(sources, highlights[overlay]!.basedOn, context)]));
+    return {
+      ...(over.length > 0 ? { highlights } : {}),
+      ...(based.length > 0 ? { highlightBases } : {}),
+      ...(underHighlight ? { underHighlight } : {}),
+    };
   }
 
   /**

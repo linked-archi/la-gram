@@ -442,14 +442,21 @@ Annotations** — the overlay's name — ticked while it is highlighted. Tick it
 
 While it is highlighted, the Appearance tab sets the highlight, and says *A highlight in Annotations*: each value
 set is the highlight's, a field left empty is what it is drawn with under the highlight, and *Reset all* takes the
-highlight away. A highlight has no *Style* row, and sets no figure and no picture: the Figure and Image tabs say
-so. **Edit its own look**, beside the box, sets the look under the highlight instead; **Edit the highlight** goes
-back. An annotation has no such box: its own look is the overlay's.
+highlight away. A highlight sets no figure and no picture: the Figure and Image tabs say so. **Edit its own
+look**, beside the box, sets the look under the highlight instead; **Edit the highlight** goes back. An annotation
+has no such box: its own look is the overlay's.
+
+A highlight may take one of the model's [styles](#styles), in its *Style* row: picked, the highlight is drawn in that style,
+and follows it as it changes; a value set in the tab is drawn over it. *Save as style…* makes the highlight's look
+a style of the model's, a yellow *Marker* say, for other highlights to take; *Detach* keeps the look and lets the
+style go. A highlight takes a style of a style set, not an element's own look.
 
 1. Select "Web shop", and in *Appearance* tick *Highlight in Annotations*: it turns pale red with a red outline.
 2. Set *Line width* to **Heavy**: "Web shop" is drawn so while the annotations are shown.
 3. Click *Edit its own look*, and set *Fill colour*: that is "Web shop"'s own, drawn under the highlight.
-4. Untick *Highlight in Annotations*: "Web shop" is drawn in its own look.
+4. Click *Edit the highlight*, set *Fill colour* to yellow, and *Save as style…* as *Marker*. Select "Customer",
+   tick *Highlight in Annotations*, and pick *Marker* in *Style*: both are marked alike.
+5. Untick *Highlight in Annotations*: "Customer" is drawn in its own look.
 
 ## Several at once {#several-at-once}
 

@@ -24,6 +24,7 @@ import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-man
 import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
 import { labelOf, modelNameOf, modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import { newNamedStyleChange, newStyleSetChange } from '@linked.archi/kernel/model-manager/style-sets.js';
 import type { ContextMenuAction } from '../rdf-context-menu-provider.js';
 import { NEW_OVERLAY } from '../annotating.js';
 import { HIGHLIGHTER } from '../../figure-bar.js';
@@ -706,7 +707,8 @@ describe('making highlights', () => {
     f.canvas.writeHighlight([f.paymentsNode], NEW_OVERLAY, { fillColor: null });
     expect(overlaysOf(f.store)).toEqual([]);
     const inScope = f.canvas.selectedAppearance('overlay')!;
-    expect([inScope.scope, inScope.own, inScope.style]).toEqual(['overlay', {}, undefined]);
+    // The Style row, a highlight in a style being one (AL-5): on none.
+    expect([inScope.scope, inScope.own, inScope.style]).toEqual(['overlay', {}, { look: {} }]);
     // What it is drawn with under it, for its fields: the notation's fill.
     expect(inScope.defaults.fillColor).toBe(plain.defaults.fillColor);
     f.canvas.writeHighlight([f.paymentsNode], NEW_OVERLAY, { fillColor: '#ffd6e0' });
@@ -734,6 +736,38 @@ describe('making highlights', () => {
     select(f, f.ideas);
     expect(f.canvas.selectedAppearance()!.overlay).toBeUndefined();
     expect(f.canvas.selectedAppearance('overlay')!.scope).toBe('every');
+  });
+
+  it('draws a highlight in one of the model’s styles, its own values over it, and shows the style in its scope (AL-5)', () => {
+    const f = mountPlain();
+    const apply = (change: { remove: unknown[]; add: unknown[] }) => {
+      if (change.remove.length > 0) f.store.removeQuads(change.remove as never);
+      if (change.add.length > 0) f.store.addQuads(change.add as never);
+    };
+    const set = newStyleSetChange(f.store, f.modelIri, 'Standard styles');
+    apply(set);
+    const marker = newNamedStyleChange(set.iri, 'Marker', { fillColor: '#fff59d', lineColor: '#f9a825' });
+    apply(marker);
+    select(f, f.paymentsNode);
+    // Based on the style, the overlay made with it: drawn with the style's look.
+    f.canvas.writeHighlight([f.paymentsNode], NEW_OVERLAY, { basedOn: marker.iri });
+    const [overlay] = overlaysOf(f.store);
+    expect(highlightOf(f, f.paymentsNode)).toEqual({ [overlay!.iri]: { basedOn: marker.iri } });
+    expect(look(f, f.paymentsNode)).toMatchObject({ fillColor: '#fff59d', lineColor: '#f9a825' });
+    // Its scope: the Style row on the style, what the style gives as its defaults; no look of its concept's to save.
+    select(f, f.paymentsNode);
+    const inScope = f.canvas.selectedAppearance()!;
+    expect([inScope.scope, inScope.style?.basedOn, inScope.style?.concept, inScope.defaults.fillColor]).toEqual(['overlay', marker.iri, undefined, '#fff59d']);
+    expect(inScope.style?.look).toEqual({ fillColor: '#fff59d', lineColor: '#f9a825' });
+    // A value of its own over the style's.
+    f.canvas.writeHighlight([f.paymentsNode], overlay!.iri, { lineColor: '#d93025' });
+    expect(look(f, f.paymentsNode)).toMatchObject({ fillColor: '#fff59d', lineColor: '#d93025' });
+    // Notation only: the highlight in its style over the notation.
+    f.canvas.setNotationOnly(true);
+    expect(f.drawnOf(f.paymentsNode)?.businessObject?.highlight).toEqual({ fillColor: '#fff59d', lineColor: '#d93025' });
+    f.canvas.setNotationOnly(false);
+    // Its own look's scope keeps its own Style row: the concept's look offered there.
+    expect(f.canvas.selectedAppearance('every')!.style?.concept).toBeDefined();
   });
 
   it('paints a look and leaves the highlights where they are (AL-5)', () => {
