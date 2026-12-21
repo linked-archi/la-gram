@@ -535,7 +535,8 @@ highlighted, the same place has *Remove highlight*.
   are.
 - **Its look**, in the Properties tab's *Appearance*: *Highlight in Annotations* is ticked while it is
   highlighted, and every colour, line and font there is the highlight's ([A highlight](appearance.md#highlight)).
-  Tick the box to highlight, untick it to take the highlight away; *Edit its own look* for the look under it.
+  Tick the box to highlight, untick it to take the highlight away; *Edit its own look* for the look under it. A
+  highlight may take one of the model's styles, in *Style*: highlights of different kinds, one style each.
 - **What has none.** An annotation: its own look is the overlay's already. With several selected, those
   highlighted already keep theirs.
 - **Remove highlight** takes away what the overlays shown lay over it; an overlay hidden keeps its own.

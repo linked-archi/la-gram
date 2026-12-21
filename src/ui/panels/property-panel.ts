@@ -418,6 +418,8 @@ export interface StyleActionDetail {
   concept?: string;
   look?: Appearance;
   context?: string;
+  /** In the highlight's scope (AL-5): the overlay whose highlight is based on the style, or detached from it. */
+  overlay?: string;
 }
 
 /**
@@ -4081,10 +4083,11 @@ export class PropertyPanel extends LitElement {
     const style = selection.style;
     if (!style) return nothing;
     const context = selection.scope === 'context' ? selection.context : undefined;
+    const overlay = selection.scope === 'overlay' ? selection.overlay?.iri : undefined;
     const act = (action: StyleActionDetail['action'], extra: Partial<StyleActionDetail> = {}) =>
       this.dispatchEvent(
         new CustomEvent<StyleActionDetail>('style-action', {
-          detail: { action, look: style.look, ...(context ? { context } : {}), ...extra },
+          detail: { action, look: style.look, ...(context ? { context } : {}), ...(overlay ? { overlay } : {}), ...extra },
           bubbles: true,
           composed: true,
         }),

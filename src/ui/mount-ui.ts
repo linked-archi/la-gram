@@ -39,7 +39,7 @@ import type { HistoryCommitDetail, HistoryGitSource, HistoryPanel, HistoryRestor
 import { ModelContentsIndex, hasLabel, labelOf, modelQuads, statementsOf, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { contextNameChange } from '@linked.archi/kernel/model-manager/context-names.js';
 import { pictureChange, pictureOf } from '@linked.archi/kernel/model-manager/element-pictures.js';
-import { STYLE_KEYS, detachedLooks, lookValues, type Appearance, type AppearanceChanges } from '@linked.archi/kernel/model-manager/appearance.js';
+import { STYLE_KEYS, detachedLooks, lookValues, type Appearance, type AppearanceChanges, type AppearanceKey } from '@linked.archi/kernel/model-manager/appearance.js';
 import {
   conceptStyleChange,
   contextLooksOf,
@@ -66,7 +66,7 @@ import { relationshipNamesShown, rememberRelationshipNamesShown } from './relati
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
 import { annotationsShown, rememberAnnotationsShown } from './annotations-shown.js';
 import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
-import { NEW_OVERLAY, drawingTargetsOf } from './canvas/annotating.js';
+import { NEW_OVERLAY, drawingTargetsOf, overlayToDrawIn } from './canvas/annotating.js';
 import { figureBarOpen, rememberFigureBarOpen } from './figure-bar.js';
 import {
   KIND_FOLDER_NAMES,
@@ -3040,6 +3040,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     /** Every one selected based on `iri`, its own values for what that style sets taken away so the style shows. */
     const baseOn = (iri: string, given: Appearance): void => {
       const cleared = Object.fromEntries(Object.keys(lookValues(given)).map((key) => [key, null])) as AppearanceChanges;
+      if (detail.overlay) {
+        // Its highlight in that style (AL-5): the overlay's style based on it, the overlay made with it where it is the
+        // one a first annotation makes.
+        const into = overlayToDrawIn(store, modelIri, detail.overlay);
+        if (!into || !viewManager.setOverlayAppearance) return;
+        for (const target of targets) viewManager.setOverlayAppearance(viewIri, target.iri, into, { ...cleared, basedOn: iri });
+        return;
+      }
       for (const target of targets) setAppearance(viewIri, target.iri, { ...cleared, basedOn: iri }, detail.context);
     };
     /** The named style's look made `look` for the tab's fields: what it set that the look does not, taken away. */
@@ -3098,6 +3106,25 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         break;
       }
       case 'detach': {
+        const overlay = detail.overlay;
+        if (overlay) {
+          // A highlight keeps the look it had (AL-5): what the style gives, for every presentation, written in where the
+          // highlight sets none — a highlight being the same in every presentation.
+          changeProperties(modelIri, () => {
+            for (const target of targets) {
+              const info = drawnInfo(viewIri, target.iri);
+              const highlight = info?.overlayAppearances?.[overlay];
+              if (!info || !highlight?.basedOn || !viewManager.setOverlayAppearance) continue;
+              const base = lookValues(info.basedOnLooks?.[highlight.basedOn]);
+              const given = (Object.keys(base) as AppearanceKey[]).filter((key) => highlight[key] === undefined);
+              viewManager.setOverlayAppearance(viewIri, target.iri, overlay, {
+                ...(Object.fromEntries(given.map((key) => [key, base[key]])) as AppearanceChanges),
+                basedOn: null,
+              });
+            }
+          });
+          break;
+        }
         // Each keeps the look it had, in every presentation: what it was based on written in where its own style sets
         // none — for its style for every presentation, that style's looks for each on its style for it (core-vis 0.11).
         changeProperties(modelIri, () => {

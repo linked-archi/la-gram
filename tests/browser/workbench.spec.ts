@@ -8182,6 +8182,26 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     expect(Object.values((await store()).portal ?? {})).toEqual([{ fillColor: '#fce8e6', lineColor: '#d93025' }]);
     expect((await panel.locator('.look-edit').textContent())?.trim()).toBe('Edit its own look');
 
+    // Its highlight made yellow and saved as a style from the Style row: named in the dialog, Portal's highlight based
+    // on it, drawn so.
+    await panel.locator('.appearance-field[data-field="fillColor"] input[type="color"]').evaluate((input: HTMLInputElement) => {
+      input.value = '#fff59d';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await until(async () => (await fill()) === '#fff59d', 'the highlight made yellow');
+    expect(await panel.locator('.style-actions .style-save-own').count()).toBe(0);
+    await panel.locator('.style-actions .style-save').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.locator('#la-form-name').fill('Marker');
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => Object.values((await store()).portal ?? {})[0]?.basedOn !== undefined, 'the highlight based on the style');
+    expect(Object.keys(Object.values((await store()).portal ?? {})[0] ?? {})).toEqual(['basedOn']);
+    expect(await fill()).toBe('#fff59d');
+    expect(await panel.locator('.style-choice option:checked').textContent()).toBe('Marker');
+    await session.screenshot('workbench-highlight-style');
+
     // The diagram's note, its pad's line taken to the relationship's line: a line that ends on it (AL-14), Diagram chosen.
     await page.locator(`.djs-shape[data-element-id="${ids.note}"]`).click();
     const connect = page.locator('.djs-context-pad .context-pad-connect');

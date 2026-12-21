@@ -18,7 +18,7 @@ import { modelTitle, mountUi, VIOLATION_MARKER, type MountedUi } from '../ui/mou
 import type { DetailBlock, DetailsOptions, Dialogs, FormField, FormOptions, FormValues } from '../ui/dialogs.js';
 import type { NamedPicker } from '../ui/panels/named-picker.js';
 import { labelOf, modelQuads, readModelContents } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { namedStyleOf, styleSetsOf, type StyleSetEdit } from '@linked.archi/kernel/model-manager/style-sets.js';
+import { deleteNamedStyleChange, deleteStyleSetChange, namedStyleOf, styleSetsOf, type StyleSetEdit } from '@linked.archi/kernel/model-manager/style-sets.js';
 import { savedLookOf } from '@linked.archi/kernel/model-manager/concept-styles.js';
 import { addCustomProperty, addCustomPropertyValues, customPropertiesOf } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
@@ -4156,7 +4156,39 @@ describe('annotations over a diagram (AL-3)', () => {
     expect(highlight()).toBeUndefined();
     expect([panel.appearance?.scope, box().checked, fill()]).toEqual(['every', false, '#b5c9ff']);
 
+    // In one of the model's styles: its look saved as a style from the Style row — no look of the element's to save
+    // there — the highlight based on it; detached, keeping its look; picked again, drawn so.
+    const model = app.session.modelIri!;
+    const setsBefore = styleSetsOf(store, model).map((set) => set.iri);
+    await tick(true);
+    await colour('#fff59d');
+    expect(root.querySelector('.style-choice')).not.toBeNull();
+    expect(root.querySelector('.style-actions .style-save-own')).toBeNull();
+    script.forms.push({ name: 'Marker' });
+    root.querySelector<HTMLButtonElement>('.style-actions .style-save')!.click();
+    const marker = () => styleSetsOf(store, model).flatMap((set) => set.styles).find((style) => style.name === 'Marker');
+    await vi.waitFor(() => expect(marker()).toBeDefined());
+    expect(marker()!.look).toEqual({ fillColor: '#fff59d', lineColor: '#d93025' });
+    expect(highlight()).toEqual({ [overlay!.iri]: { basedOn: marker()!.iri } });
+    expect([fill(), views.getNode(view, node)?.appearance]).toEqual(['#fff59d', { fillColor: '#b5c9ff' }]);
+    await panel.updateComplete;
+    root.querySelector<HTMLButtonElement>('.style-actions .style-detach')!.click();
+    await panel.updateComplete;
+    expect(highlight()).toEqual({ [overlay!.iri]: { fillColor: '#fff59d', lineColor: '#d93025' } });
+    const choice = root.querySelector<HTMLSelectElement>('.style-choice')!;
+    choice.value = marker()!.iri;
+    choice.dispatchEvent(new Event('change'));
+    await panel.updateComplete;
+    expect(highlight()).toEqual({ [overlay!.iri]: { basedOn: marker()!.iri } });
+    expect(fill()).toBe('#fff59d');
+    await tick(false);
+    expect(highlight()).toBeUndefined();
+
     // As it was.
+    const markerSet = styleSetsOf(store, model).find((set) => set.styles.some((style) => style.name === 'Marker'))!;
+    const change = setsBefore.includes(markerSet.iri) ? deleteNamedStyleChange(store, marker()!.iri) : deleteStyleSetChange(store, markerSet.iri);
+    store.removeQuads(change.remove);
+    store.addQuads(change.add);
     canvas.selectIris([]);
     ui.selectConcept(undefined);
     app.components.elementManager.deleteElement(element);
