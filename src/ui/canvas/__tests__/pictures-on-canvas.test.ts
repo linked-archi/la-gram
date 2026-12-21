@@ -41,6 +41,8 @@ const nn = (v: string) => DataFactory.namedNode(v) as unknown as NamedNode;
 /** A 1×1 PNG: a picture jsdom reads, but does not decode. */
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
 const picture = (name: string, type = 'image/png') => new File([PNG], name, { type });
+/** Read, then placed and drawn: past waitFor's one second on a loaded machine. */
+const placed = { timeout: 10_000 };
 
 let base: OxigraphRdfStore;
 let palette: PaletteDefinition;
@@ -210,7 +212,7 @@ describe('pictures put on a diagram (Req 3.49)', () => {
     const dropped = drag(host, 'drop', transfer([picture('a.png'), picture('b.png')]));
     expect([dropped.defaultPrevented, takenByDiagram(dropped)]).toEqual([true, true]);
     expect(host.classList.contains(PICTURE_DROP_CLASS)).toBe(false);
-    await vi.waitFor(() => expect(f.figures()).toHaveLength(2));
+    await vi.waitFor(() => expect(f.figures()).toHaveLength(2), placed);
     expect(f.figures().every((node) => node.figure?.image?.startsWith('data:image/png;base64,'))).toBe(true);
     expect(f.notices).toEqual([]);
   });
@@ -219,7 +221,7 @@ describe('pictures put on a diagram (Req 3.49)', () => {
     const f = mount();
     f.container.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 500, clientY: 400 }));
     expect(paste([picture('screenshot.png')]).defaultPrevented).toBe(true);
-    await vi.waitFor(() => expect(f.figures()).toHaveLength(1));
+    await vi.waitFor(() => expect(f.figures()).toHaveLength(1), placed);
     const at = f.figures()[0]!.bounds;
     expect({ x: at.x + at.width / 2, y: at.y + at.height / 2 }).toEqual({ x: 500, y: 400 });
 

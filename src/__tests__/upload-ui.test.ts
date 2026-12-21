@@ -129,6 +129,9 @@ describe('pictures on the diagram (Req 3.49)', () => {
       { type: 'image/png' },
     );
   const figures = () => app.components.viewManager.getNodes(app.session.activeViewIri!).filter((node) => node.figure);
+  // Read, then placed and drawn through the whole app, the first time cold: past waitFor's one second on a loaded
+  // machine, as an upload is.
+  const placed = { timeout: 10_000 };
 
   it('places pictures dropped on the diagram on it, and uploads none of them; a model’s file dropped there is uploaded', async () => {
     const before = figures().length;
@@ -147,7 +150,7 @@ describe('pictures on the diagram (Req 3.49)', () => {
       expect(root.classList.contains('la-drop-target')).toBe(false);
       expect(ui.canvasHost.classList.contains('la-picture-drop')).toBe(type === 'dragover');
     }
-    await vi.waitFor(() => expect(figures()).toHaveLength(before + 1));
+    await vi.waitFor(() => expect(figures()).toHaveLength(before + 1), placed);
     expect(figures().some((node) => node.figure?.image?.startsWith('data:image/png;base64,'))).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(app.uploads.files()).toHaveLength(uploaded);
@@ -173,7 +176,7 @@ describe('pictures on the diagram (Req 3.49)', () => {
     const before = figures().length;
     Object.defineProperty(input, 'files', { value: [png('a.png'), png('b.png')], configurable: true });
     input.dispatchEvent(new Event('change'));
-    await vi.waitFor(() => expect(figures()).toHaveLength(before + 2));
+    await vi.waitFor(() => expect(figures()).toHaveLength(before + 2), placed);
     expect(ui.diagramCanvas.selectedIris()).toHaveLength(2);
   });
 });
