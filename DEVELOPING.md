@@ -569,13 +569,19 @@ $ env -u ELECTRON_RUN_AS_NODE npm run electron
 |---|---|---|
 | [`npm run typecheck`](#npm-run-typecheck) | the TypeScript compiler, with no output | yes |
 | [`npm test`](#npm-test) | the unit and integration tests, in Vitest with jsdom | yes, without the benchmarks |
-| [`npm run test:browser`](#npm-run-testbrowser) | the browser suite, in Chrome against `dist/web`, and the desktop app's | **no** |
+| [`npm run test:browser`](#npm-run-testbrowser) | the browser suite, in Chrome against `dist/web`, and the desktop app's | the tests of rooms only |
 | [`npm run bench`](#npm-run-bench) | the benchmark, in Chrome | no |
 
 Before a pull request, run what CI runs:
 
 ```sh
 npm run typecheck && npx vitest run --exclude '**/{*-bench,bench-*}.test.ts'
+```
+
+and, after a change to rooms, the tests of rooms as CI's `rooms` job runs them:
+
+```sh
+npm run build:web && npm run test:browser -- tests/browser/rooms.spec.ts
 ```
 
 ### `npm run typecheck`
@@ -692,9 +698,11 @@ Git merges in the page, and the desktop app's isolation.
   `Expect test to fail`: remove `.fails` in the change that repairs the fault.
   `src/collab/__tests__/rdf-yjs-binding.test.ts` has two more such tests, which `npm test` runs.
 - **Screenshots** go to `test-results/browser/`, git-ignored.
-- **CI does not run it.** The workflow's `test` job runs the type check and Vitest only: the browser suite
-  and the Electron test run only where you run them. Run it before a release, and after any change to the
-  canvas, the panels or the desktop app.
+- **CI runs the tests of rooms only.** The workflow's `rooms` job builds the web app and runs
+  `tests/browser/rooms.spec.ts` in the runner's Google Chrome, as
+  `npm run test:browser -- tests/browser/rooms.spec.ts` runs it here. The rest of the browser suite and the
+  Electron test run only where you run them. Run the whole suite before a release, and after any change to
+  the canvas, the panels or the desktop app.
 
 With `dist/web` and `dist/electron` built:
 
@@ -1273,7 +1281,7 @@ fails the build), may not lead out of it, and may not be a URL. `docs:serve` rel
 with the example model open: `/la-gram/?model=docs/examples/shop.ttl&assets=offline`, at 1600 × 1000 and a
 scale of 2, each in a fresh browser context, every wait for a state. It writes
 `docs-site/assets/screenshots/guide/<page>/*.png`, and only once all of them succeeded, so a failed run
-leaves the committed ones as they were. The PNGs are committed: CI has no Chrome.
+leaves the committed ones as they were. The PNGs are committed, because CI does not make them.
 
 One of them, `models-and-views/definitions.png`, opens the example with definitions of its own added: four
 profiles, six property definitions and a list of values, which the script keeps (`SHOP_DEFINITIONS`) and
