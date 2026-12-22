@@ -17,7 +17,7 @@ import { LaViews, SESSION_VIEWS_KEY } from '../ui/dock/views.js';
 import { MemoryStorage } from '../git/__tests__/memory-storage.js';
 import { IRI, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import * as Y from 'yjs';
-import { RdfYjsBinding } from '../collab/rdf-yjs-binding.js';
+import { RdfYjsBinding } from '../rooms/client/rdf-yjs-binding.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { ModelIO } from '@linked.archi/kernel/import-export/model-io.js';

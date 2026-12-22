@@ -311,9 +311,10 @@ the headers and compression of both `.wasm` and `.ttl`.
 ## Collaboration server
 
 la-gram's collaboration rooms need a server that holds each room's model and passes every change to the
-others in the room ([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/)). It is `server/collab-server.mjs` in
-la-gram's repository, a [Hocuspocus](https://tiptap.dev/docs/hocuspocus/introduction) WebSocket server
-whose documents are RDF models. No release builds or deploys it: whoever wants rooms runs it.
+others in the room ([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/)). It is a
+[Hocuspocus](https://tiptap.dev/docs/hocuspocus/introduction) WebSocket server whose documents are RDF
+models. Its source is `src/rooms/server/` in la-gram's repository, and `server/collab-server.mjs` starts it.
+No release builds or deploys it: whoever wants rooms runs it.
 
 > [!WARNING]
 > **No authentication: run it only where you trust everyone who can reach it**

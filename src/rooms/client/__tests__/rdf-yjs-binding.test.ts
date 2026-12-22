@@ -8,7 +8,8 @@ import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/eleme
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
-import { RdfYjsBinding, keysToQuads, TRIPLES_MAP } from '../rdf-yjs-binding.js';
+import { RdfYjsBinding, keysToQuads } from '../rdf-yjs-binding.js';
+import { TRIPLES_MAP } from '../../protocol.js';
 import { SingleValued, type QuadSource } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { Parser, Store } from 'n3';
 

@@ -50,12 +50,10 @@ import { quadKey, type ObservableRdfStore, type StoreChange } from '@linked.arch
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { SingleValued, languageOf } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { TRIPLES_MAP } from '../protocol.js';
 
 /** Transaction origin of changes this client made. */
 export const LOCAL_ORIGIN = 'la-gram:local';
-
-/** Name of the shared map. */
-export const TRIPLES_MAP = 'triples';
 
 const RDF_TYPE = DataFactory.namedNode(NAMESPACES.rdf + 'type') as unknown as NamedNode;
 
