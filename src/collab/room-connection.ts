@@ -13,7 +13,7 @@
  * same room in the same way.
  *
  * For that reason this module and the binding import only the kernel, Yjs, n3 and the Hocuspocus provider, and
- * nothing from the app (key design decision 117). `__tests__/room-boundary.test.ts` checks the imports, and
+ * nothing from the app (key design decision 134). `__tests__/room-boundary.test.ts` checks the imports, and
  * `__tests__/room-connection.test.ts` joins a room from Node, where there is no DOM.
  */
 

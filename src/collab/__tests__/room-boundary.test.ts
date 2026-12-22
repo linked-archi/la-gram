@@ -1,5 +1,5 @@
 /**
- * Checks what each module in `src/collab` is allowed to import (key design decision 117).
+ * Checks what each module in `src/collab` is allowed to import (key design decision 134).
  *
  * - The room client is the binding and the connection. Another editor joins a room with these two modules, so they
  *   may import only the kernel, Yjs, n3 and the Hocuspocus provider. A type imported from the app counts as an
