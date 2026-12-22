@@ -686,6 +686,11 @@ Git merges in the page, and the desktop app's isolation.
   open a tab, fold it, maximize it, dock it elsewhere or float it, lay a panel over the workspace, read a
   panel's box, resize a panel, narrow the window. The documentation's screenshots, the video and the benchmark use it too. Where the panels are,
   and the handles they are dragged by, are the shell's own, so a change to them is made there once.
+- **Known faults of rooms:** `tests/browser/rooms.spec.ts` has a test for each known fault of rooms, written
+  as the behaviour that a repair must give and marked `it.fails`. Vitest counts such a test as
+  `expected fail` while the fault is there. Once the fault is gone, the test fails with
+  `Expect test to fail`: remove `.fails` in the change that repairs the fault.
+  `src/collab/__tests__/rdf-yjs-binding.test.ts` has two more such tests, which `npm test` runs.
 - **Screenshots** go to `test-results/browser/`, git-ignored.
 - **CI does not run it.** The workflow's `test` job runs the type check and Vitest only: the browser suite
   and the Electron test run only where you run them. Run it before a release, and after any change to the

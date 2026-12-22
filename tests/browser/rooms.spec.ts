@@ -1,0 +1,659 @@
+/**
+ * Known faults of rooms, each written as a test of the behaviour that a repair must give.
+ *
+ * Every fault here is present in the current build, so its test is marked `it.fails`. Vitest counts such a test
+ * as an expected failure while its assertion fails, and fails the run once the assertion holds. Remove `.fails`
+ * from a test in the change that repairs the fault.
+ *
+ * Each case does its steps in `beforeAll` and only compares in its tests. A step that goes wrong, for example a
+ * server that does not start or a shape that is not found, therefore fails the run and cannot be mistaken for the
+ * known fault. Where a case has an ordinary test beside the marked one, the ordinary test proves that the steps
+ * reached the state the fault starts from.
+ *
+ * The pages talk to the real room server, which each case starts on a free port with a folder of its own.
+ *
+ * Run with `npm run test:browser:build` (builds `dist/web` first).
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { Locator, Page } from 'playwright';
+import * as Y from 'yjs';
+import { HocuspocusProvider } from '@hocuspocus/provider';
+import { spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer, type AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { startStaticServer, type StaticServer } from './static-server.js';
+import { openSession, waitForAppReady, WEB_DIST, PROJECT_ROOT, type BrowserSession } from './harness.js';
+
+const BUSINESS_ACTOR = 'https://meta.linked.archi/archimate4/onto#BusinessActor';
+const ARCHIMATE_3 = 'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2';
+const PREF_LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const MODEL = 'https://meta.linked.archi/core#Model';
+const PALETTE_ACTOR = `palette-panel .palette-item[data-iri="${BUSINESS_ACTOR}"]`;
+const SHAPE = '.djs-container .djs-shape';
+const SHARE = 'app-toolbar button[data-command="share"]';
+const UNDO = 'app-toolbar button[data-command="undo"]';
+
+/** Selector of the shape that draws the element `iri` on the canvas. */
+const shapeOf = (iri: string) => `${SHAPE}[data-element-id="${iri}"]`;
+
+let web: StaticServer;
+let sessions: BrowserSession[] = [];
+
+/** Polls until `check` returns true, and throws after `timeoutMs` milliseconds. */
+async function until(check: () => Promise<boolean>, what: string, timeoutMs = 15_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+/** Waits up to `timeoutMs` milliseconds for `locator` to be visible, and returns whether it became visible. */
+async function appears(locator: Locator, timeoutMs = 3_000): Promise<boolean> {
+  try {
+    await locator.first().waitFor({ state: 'visible', timeout: timeoutMs });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A running room server. */
+interface RoomServer {
+  readonly port: number;
+  /** Folder in which the server keeps each room's files. */
+  readonly dataDir: string;
+  /** Stops the server and waits until its process has ended, so that its port is free again. */
+  stop(): Promise<void>;
+}
+
+/** Returns a TCP port that no program is listening on. */
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/** Starts the room server on `port` with its rooms in `dataDir`, and waits until it accepts connections. */
+async function startRoomServer(dataDir: string, port: number): Promise<RoomServer> {
+  const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'server/collab-server.mjs')], {
+    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  let errors = '';
+  child.stderr!.on('data', (chunk: Buffer) => (errors += chunk.toString()));
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the room server did not start: ${errors}`)), 30_000);
+    child.stdout!.on('data', (chunk: Buffer) => {
+      if (!chunk.toString().includes('ws://')) return;
+      clearTimeout(timer);
+      resolve();
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`the room server exited with code ${code}: ${errors}`));
+    });
+  });
+  return {
+    port,
+    dataDir,
+    stop: async () => {
+      child.kill();
+      await exited;
+    },
+  };
+}
+
+/** Starts a room server on a free port with a new, empty folder for its rooms. */
+async function newRoomServer(): Promise<RoomServer> {
+  return startRoomServer(await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')), await freePort());
+}
+
+/** Stops a room server and deletes the folder with its rooms. */
+async function discard(server: RoomServer | undefined): Promise<void> {
+  if (!server) return;
+  await server.stop();
+  await rm(server.dataDir, { recursive: true, force: true });
+}
+
+/**
+ * Opens la-gram in a browser of its own. `query` is the address's parameters without the leading `?`. Every page
+ * loads its metamodels from the build alone (`assets=offline`), so the tests need no network.
+ */
+async function openPage(query: string): Promise<{ session: BrowserSession; page: Page }> {
+  const session = await openSession();
+  sessions.push(session);
+  await session.page.goto(`${web.baseUrl}/index.html?assets=offline&${query}`, { waitUntil: 'load' });
+  await waitForAppReady(session.page);
+  return { session, page: session.page };
+}
+
+/** Closes every browser that the tests have opened so far. */
+async function closePages(): Promise<void> {
+  const open = sessions;
+  sessions = [];
+  for (const session of open) await session.close();
+}
+
+/**
+ * Opens a page in `room` under the name `user`, and waits until the page and the room have exchanged their models.
+ * `more` is further address parameters, each with its leading `&`.
+ */
+async function join(server: RoomServer, room: string, user: string, more = ''): Promise<Page> {
+  const { page } = await openPage(`room=${encodeURIComponent(room)}&ws=ws://127.0.0.1:${server.port}&user=${user}${more}`);
+  await until(() => exchanged(page, server, room), `${user} to be in the room ${room}`, 30_000);
+  return page;
+}
+
+/** Tells whether the page is connected to its room. */
+async function connected(page: Page): Promise<boolean> {
+  return page.evaluate(() => (window as any).__LA_GRAM_COLLAB__.isConnected() as boolean);
+}
+
+/**
+ * Tells whether the page and its room have exchanged their models. A page starts with a new model of its own,
+ * which no room holds. After the exchange the room holds the model that the page shows: either the page has
+ * taken the room's model, or the room was empty and has taken the page's. A page reports that it is connected
+ * before this exchange, so a test that reads a model waits for the exchange.
+ */
+async function exchanged(page: Page, server: RoomServer, room: string): Promise<boolean> {
+  if (!(await connected(page))) return false;
+  return holds(await roomTriples(server, room), (await model(page)).iri, MODEL);
+}
+
+/** Tells whether `triples`, as N-Triples, say that `iri` is of the class `type`. */
+function holds(triples: string, iri: string, type: string): boolean {
+  return triples.includes(`<${iri}> <${RDF_TYPE}> <${type}>`);
+}
+
+/** Reads facts about the page's model through the app's own API. */
+async function model(page: Page) {
+  return page.evaluate(([rdfType, actorType]) => {
+    const app = (window as any).__LA_GRAM_APP__;
+    const store = app.components.store;
+    const named = (value: string) => ({ termType: 'NamedNode', value });
+    const actors = store
+      .getQuads(null, named(rdfType!), named(actorType!))
+      .filter((q: any) => q.graph.termType === 'DefaultGraph')
+      .map((q: any) => q.subject.value);
+    const views = app.components.viewManager.getViews();
+    return {
+      iri: app.session.modelIri as string,
+      actors: actors as string[],
+      /** Elements placed in any view, once for each placement. */
+      placed: views.flatMap((v: any) => app.components.viewManager.getNodes(v.iri).map((n: any) => n.elementIri)) as string[],
+      declared: app.session.metamodelIris() as string[],
+      loaded: app.loadedMetamodels().map((m: any) => m.metamodelIri) as string[],
+    };
+  }, [RDF_TYPE, BUSINESS_ACTOR]);
+}
+
+/** Returns the names (`skos:prefLabel`) that the page's model holds for `iri`, sorted. */
+async function names(page: Page, iri: string): Promise<string[]> {
+  return page.evaluate(
+    ([subject, predicate]) => {
+      const store = (window as any).__LA_GRAM_APP__.components.store;
+      const named = (value: string) => ({ termType: 'NamedNode', value });
+      return store
+        .getQuads(named(subject!), named(predicate!))
+        .filter((q: any) => q.graph.termType === 'DefaultGraph')
+        .map((q: any) => q.object.value as string)
+        .sort();
+    },
+    [iri, PREF_LABEL],
+  );
+}
+
+/** Returns the room's model as the server holds it now: sorted N-Triples, one triple on a line. */
+async function roomTriples(server: RoomServer, room: string): Promise<string> {
+  const response = await fetch(`http://127.0.0.1:${server.port}/rooms/${encodeURIComponent(room)}.nt`);
+  if (!response.ok) throw new Error(`the server answered ${response.status} for the room ${room}`);
+  return response.text();
+}
+
+/** Returns the names that the server holds for `iri` in `room`, sorted. The names in these tests need no escaping. */
+async function namesOnServer(server: RoomServer, room: string, iri: string): Promise<string[]> {
+  const start = `<${iri}> <${PREF_LABEL}> "`;
+  return (await roomTriples(server, room))
+    .split('\n')
+    .filter((line) => line.startsWith(start))
+    .map((line) => line.slice(start.length, line.indexOf('"', start.length)))
+    .sort();
+}
+
+/** Drags the Business Actor entry from the palette onto the canvas, and returns the new element's IRI. */
+async function dropActor(page: Page, dx: number, dy: number): Promise<string> {
+  const before = (await model(page)).actors;
+  const entry = await page.locator(PALETTE_ACTOR).boundingBox();
+  const host = await page.locator('.la-diagram-host').boundingBox();
+  await page.mouse.move(entry!.x + entry!.width / 2, entry!.y + entry!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(host!.x + dx - 40, host!.y + dy, { steps: 8 });
+  await page.mouse.move(host!.x + dx, host!.y + dy, { steps: 8 });
+  await page.mouse.up();
+  // diagram-js ignores a click that follows the end of a drag by less than 400 ms, so wait before the next one.
+  await page.waitForTimeout(450);
+  let made: string | undefined;
+  await until(async () => {
+    made = (await model(page)).actors.find((actor) => !before.includes(actor));
+    return made !== undefined;
+  }, 'the new actor');
+  return made!;
+}
+
+/** Clicks an empty corner of the canvas. This clears the selection, which is what locks an element for the others. */
+async function selectNothing(page: Page): Promise<void> {
+  const host = await page.locator('.la-diagram-host').boundingBox();
+  await page.mouse.click(host!.x + 20, host!.y + host!.height - 20);
+}
+
+/** Renames an element by typing over its name on the canvas, then clears the selection. */
+async function rename(page: Page, iri: string, name: string): Promise<void> {
+  const editor = page.locator('.djs-direct-editing-content');
+  await page.locator(shapeOf(iri)).dblclick();
+  await editor.waitFor({ state: 'visible' });
+  await page.keyboard.type(name);
+  await page.keyboard.press('Enter');
+  await editor.waitFor({ state: 'hidden' });
+  await until(async () => (await names(page, iri)).includes(name), `the name ${name}`);
+  await selectNothing(page);
+}
+
+let deliveries = 0;
+
+/**
+ * Waits until `to` has received everything that `from` has changed so far. `from` gives the element `marker` a
+ * new name through the model, without the canvas. A room delivers one editor's changes in the order in which
+ * they were made, so when the name has arrived, the earlier changes have arrived too.
+ */
+async function delivered(from: Page, to: Page, marker: string): Promise<void> {
+  const name = `delivered ${++deliveries}`;
+  await from.evaluate(
+    ([elementIri, property, value]) => {
+      (window as any).__LA_GRAM_APP__.components.eventBus.emit('property-edited', { elementIri, property, value });
+    },
+    [marker, PREF_LABEL, name],
+  );
+  await until(async () => (await names(to, marker)).includes(name), 'one editor’s changes to reach the other');
+}
+
+/**
+ * Gives the element `iri` the name `name` in `room`, as an editor that is not a page and whose Yjs client id is
+ * `clientId`. This editor changes the room's document itself. In that document each triple of the model is one
+ * key of the map `triples`: the triple as a line of N-Triples, without the full stop. Returns when the server
+ * has the change.
+ */
+async function renameFromOutside(server: RoomServer, room: string, clientId: number, iri: string, name: string): Promise<void> {
+  const document = new Y.Doc();
+  document.clientID = clientId;
+  const provider = new HocuspocusProvider({ url: `ws://127.0.0.1:${server.port}`, name: room, document });
+  try {
+    await until(async () => provider.isSynced, 'the outside editor to receive the room');
+    const triples = document.getMap<true>('triples');
+    const nameOf = `<${iri}> <${PREF_LABEL}> `;
+    document.transact(() => {
+      for (const key of [...triples.keys()]) if (key.startsWith(nameOf)) triples.delete(key);
+      triples.set(`${nameOf}"${name}"@en`, true);
+    });
+    await until(async () => !provider.hasUnsyncedChanges, 'the server to receive the outside editor’s change');
+  } finally {
+    provider.destroy();
+    document.destroy();
+  }
+}
+
+/** Types `text` into the open prompt, confirms it and waits until the prompt has closed. */
+async function answerPrompt(page: Page, text: string): Promise<void> {
+  const input = page.locator('.la-dialog input.la-input');
+  await input.waitFor({ state: 'visible' });
+  await input.fill(text);
+  await page.locator('.la-dialog .la-button.primary').click();
+  await input.waitFor({ state: 'detached' });
+}
+
+beforeAll(async () => {
+  web = await startStaticServer(WEB_DIST);
+}, 60_000);
+
+afterAll(async () => {
+  await closePages();
+  if (web) await web.close();
+}, 60_000);
+
+describe('a rename made while the page had no connection, after the server restarts', () => {
+  const ROOM = 'offline-rename';
+  let server: RoomServer | undefined;
+  /** The actor's names after the restart: in the page that renamed it, on the server, and in a page that joins later. */
+  const after = { page: [] as string[], server: [] as string[], laterPage: [] as string[] };
+  /** The actor's names in the page while it had no connection. */
+  let whileDisconnected: string[] = [];
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const page = await join(server, ROOM, 'Ana');
+    const actor = await dropActor(page, 300, 200);
+    // Whether the old name comes back depends on two Yjs client ids: the id of the editor that wrote the old name,
+    // and the id that the restarted server gives its copy of the room. The old name comes back when the server's id
+    // is the greater one, which with two random ids is about every second time. The old name is therefore written
+    // by an editor with the id 1, so that it comes back every time for as long as the fault is there.
+    await renameFromOutside(server, ROOM, 1, actor, 'Zulu');
+    await until(async () => (await names(page, actor)).join() === 'Zulu', 'the page to show the name Zulu');
+    // The server writes a room to its folder a moment after the last change. Wait for that, because the restarted
+    // server reads the room from this file.
+    const saved = path.join(server.dataDir, `${ROOM}.nt`);
+    await until(async () => (await readFile(saved, 'utf8').catch(() => '')).includes('"Zulu"'), 'the server to save the room');
+
+    await server.stop();
+    await until(async () => !(await connected(page)), 'the page to notice that the server is gone');
+    await rename(page, actor, 'Alpha');
+    whileDisconnected = await names(page, actor);
+
+    // The page connects again by itself once the server is back, on the same port and with the same folder.
+    server = await startRoomServer(server.dataDir, server.port);
+    await until(() => connected(page), 'the page to connect again', 60_000);
+    // The page and the server exchange what each has, and may then settle on one name. Wait until they agree.
+    await until(
+      async () => JSON.stringify(await names(page, actor)) === JSON.stringify(await namesOnServer(server!, ROOM, actor)),
+      'the page and the server to agree on the name',
+      30_000,
+    );
+    after.page = await names(page, actor);
+    after.server = await namesOnServer(server, ROOM, actor);
+    after.laterPage = await names(await join(server, ROOM, 'Ben'), actor);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('is in the page’s model before the server is back', () => {
+    expect(whileDisconnected).toEqual(['Alpha']);
+  });
+
+  it.fails('is kept by the page, by the server and by a page that joins later', () => {
+    expect(after).toEqual({ page: ['Alpha'], server: ['Alpha'], laterPage: ['Alpha'] });
+  });
+});
+
+describe('Share', () => {
+  const ROOM = 'taken';
+  let server: RoomServer | undefined;
+  /** The draft of the editor who uses Share: its model and actors before, and after naming a room that has a model. */
+  let before: { iri: string; actors: string[] };
+  let after: { iri: string; actors: string[] };
+  /** The address that the room's dialog offers for passing on to others. */
+  let invitation = '';
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    // Ana's room holds her model, which has no actor.
+    const ana = await join(server, ROOM, 'Ana');
+
+    // Ben works on a draft outside any room, then uses Share and types the name of Ana's room.
+    const { page: ben } = await openPage(`ws=ws://127.0.0.1:${server.port}&user=Ben`);
+    await dropActor(ben, 300, 200);
+    const draft = await model(ben);
+    before = { iri: draft.iri, actors: draft.actors };
+    await ben.locator(SHARE).click();
+    await answerPrompt(ben, ROOM);
+    // Either la-gram asks Ben what to do with his draft, or it joins the room at once.
+    await until(async () => (await ben.locator('.la-dialog').isVisible()) || (await exchanged(ben, server!, ROOM)), 'a question or the room', 30_000);
+    const now = await model(ben);
+    after = { iri: now.iri, actors: now.actors };
+
+    // Ana opens the room's dialog, which shows the address to pass on.
+    await ana.locator(SHARE).click();
+    const dialog = ana.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    invitation = (await dialog.innerText()).split('\n').find((line) => line.trim().startsWith('http'))?.trim() ?? '';
+    await dialog.locator('.la-button.primary').click();
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('shows the room’s address for passing on', () => {
+    expect(invitation).toContain(`room=${ROOM}`);
+  });
+
+  it.fails('keeps a draft until its editor has chosen what happens to it, when the room named already has a model', () => {
+    expect(after).toEqual(before);
+  });
+
+  it.fails('offers an address without the name of the editor who passes it on', () => {
+    expect(invitation).not.toContain('user=');
+  });
+});
+
+describe('Undo of a rename, after another editor has renamed the same element', () => {
+  const ROOM = 'undo';
+  let server: RoomServer | undefined;
+  /** The element's names before Ana's Undo and after it: in each page and on the server. */
+  const before = { ana: [] as string[], ben: [] as string[] };
+  const after = { ana: [] as string[], ben: [] as string[], server: [] as string[] };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const ana = await join(server, ROOM, 'Ana');
+    const ben = await join(server, ROOM, 'Ben');
+    // The marker is a second element. Its renames only show when one page's changes have reached the other.
+    const marker = await dropActor(ana, 600, 400);
+    const actor = await dropActor(ana, 300, 200);
+    await rename(ana, actor, 'Delta');
+    await delivered(ana, ben, marker);
+    // Ana's selection locks an element for Ben. Wait until Ben sees that she has let go.
+    await until(async () => (await ben.locator('.djs-element.la-locked').count()) === 0, 'Ben to see nothing locked');
+    await rename(ben, actor, 'Alpha');
+    await delivered(ben, ana, marker);
+    before.ana = await names(ana, actor);
+    before.ben = await names(ben, actor);
+
+    // Ana's last change on the canvas is her rename to Delta, so this is what her Undo takes back.
+    await ana.locator(UNDO).click();
+    await delivered(ana, ben, marker);
+    await delivered(ben, ana, marker);
+    await until(
+      async () => {
+        const all = [await names(ana, actor), await names(ben, actor), await namesOnServer(server!, ROOM, actor)];
+        return all.every((one) => JSON.stringify(one) === JSON.stringify(all[0]));
+      },
+      'the pages and the server to agree on the name',
+      30_000,
+    );
+    after.ana = await names(ana, actor);
+    after.ben = await names(ben, actor);
+    after.server = await namesOnServer(server, ROOM, actor);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('starts from the other editor’s name in both pages', () => {
+    expect(before).toEqual({ ana: ['Alpha'], ben: ['Alpha'] });
+  });
+
+  it.fails('keeps the other editor’s name', () => {
+    expect(after).toEqual({ ana: ['Alpha'], ben: ['Alpha'], server: ['Alpha'] });
+  });
+});
+
+describe('joining a room whose model has an element that no view shows', () => {
+  const ROOM = 'unplaced';
+  let server: RoomServer | undefined;
+  /** The room's model on the server before Ben joins and after. */
+  let before = '';
+  let after = '';
+  /** How many placements each page's model has after Ben joined. */
+  const placements = { ana: -1, ben: -1 };
+  let actorInRoom = false;
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const ana = await join(server, ROOM, 'Ana');
+    const actor = await dropActor(ana, 300, 200);
+    // Delete takes the element out of the view and keeps it in the model.
+    await selectNothing(ana);
+    await ana.locator(shapeOf(actor)).click();
+    await ana.keyboard.press('Delete');
+    await until(async () => (await model(ana)).placed.length === 0, 'the view to be empty');
+    // The server has Ana's model when it holds the element and no placement, which is a node of a view.
+    await until(async () => {
+      const triples = await roomTriples(server!, ROOM);
+      return triples.includes(`<${actor}>`) && !triples.includes('core-vis#ArchNode');
+    }, 'the server to hold the model without the placement');
+    before = await roomTriples(server, ROOM);
+    actorInRoom = holds(before, actor, BUSINESS_ACTOR);
+
+    const ben = await join(server, ROOM, 'Ben');
+    // A join that changes the model does so as it connects. Give the change three seconds to reach the server.
+    after = before;
+    await until(async () => (after = await roomTriples(server!, ROOM)) !== before, 'a change', 3_000).catch(() => undefined);
+    placements.ana = (await model(ana)).placed.length;
+    placements.ben = (await model(ben)).placed.length;
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('starts from a room that holds the element', () => {
+    expect(actorInRoom).toBe(true);
+  });
+
+  it.fails('leaves the room’s model as it was, triple for triple', () => {
+    expect(after).toBe(before);
+  });
+
+  it.fails('places the element in no view, in either page', () => {
+    expect(placements).toEqual({ ana: 0, ben: 0 });
+  });
+});
+
+describe('Delete from model on an element that another editor has selected', () => {
+  const ROOM = 'locked';
+  let server: RoomServer | undefined;
+  /** Whether Ben's page showed Ana's element as locked before he tried to delete it. */
+  let locked = false;
+  /** Whether the element is still in the model after Ben's attempt: in each page and on the server. */
+  const kept = { ana: false, ben: false, server: false };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const ana = await join(server, ROOM, 'Ana');
+    const ben = await join(server, ROOM, 'Ben');
+    const marker = await dropActor(ana, 600, 400);
+    const actor = await dropActor(ana, 300, 200);
+    await delivered(ana, ben, marker);
+    await selectNothing(ana);
+    await ana.locator(shapeOf(actor)).click();
+    await until(async () => (await ben.locator(`${shapeOf(actor)}.la-locked`).count()) === 1, 'Ben to see the element locked');
+    locked = true;
+
+    // Ben uses the element's own "Delete from model" and confirms, as far as la-gram lets him.
+    await ben.locator(shapeOf(actor)).click();
+    const entry = ben.locator('.djs-context-pad .context-pad-delete-model');
+    if (await appears(entry)) {
+      await entry.click();
+      const confirm = ben.locator('.la-dialog .la-button.primary');
+      if (await appears(confirm)) await confirm.click();
+    }
+    await delivered(ben, ana, marker);
+    kept.ana = (await model(ana)).actors.includes(actor);
+    kept.ben = (await model(ben)).actors.includes(actor);
+    kept.server = holds(await roomTriples(server, ROOM), actor, BUSINESS_ACTOR);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('starts from an element that the other page shows as locked', () => {
+    expect(locked).toBe(true);
+  });
+
+  it.fails('leaves the element in the model', () => {
+    expect(kept).toEqual({ ana: true, ben: true, server: true });
+  });
+});
+
+describe('joining a room whose model uses another metamodel than the page loaded', () => {
+  const ROOM = 'archimate-3';
+  let server: RoomServer | undefined;
+  /** The metamodels that Ana's page has loaded, and what Ben's model declares and his page has loaded after he joined. */
+  const seen = { anaLoaded: [] as string[], benDeclared: [] as string[], benLoaded: [] as string[] };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    // Ana starts the room with ArchiMate 3.2 in place of the default, ArchiMate 4.
+    const ana = await join(server, ROOM, 'Ana', `&metamodel=${encodeURIComponent(ARCHIMATE_3)}`);
+    const page = await join(server, ROOM, 'Ben');
+    // Loading a metamodel takes a moment. Give Ben's page ten seconds before reading what it has loaded.
+    await until(async () => (await model(page)).loaded.includes(ARCHIMATE_3), 'the metamodel', 10_000).catch(() => undefined);
+    const now = await model(page);
+    seen.anaLoaded = (await model(ana)).loaded;
+    seen.benDeclared = now.declared;
+    seen.benLoaded = now.loaded;
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('gives the page the room’s model, which declares the metamodel that the room was started with', () => {
+    expect(seen.anaLoaded).toEqual([ARCHIMATE_3]);
+    expect(seen.benDeclared).toEqual([ARCHIMATE_3]);
+  });
+
+  // A repair may instead explain the difference and keep the page from editing. This test then changes with it.
+  it.fails('loads the metamodel that the room’s model declares', () => {
+    expect(seen.benLoaded).toContain(ARCHIMATE_3);
+  });
+});
+
+describe('two rooms whose names differ only in a character that a file name cannot hold', () => {
+  let server: RoomServer | undefined;
+  /** The actor made in the room "Review One", and the actors that a page finds in the room "Review_One". */
+  let actor = '';
+  let found: string[] = [];
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const ana = await join(server, 'Review One', 'Ana');
+    actor = await dropActor(ana, 300, 200);
+    // The server names a room's file after the room, with "_" for each character that a file name cannot hold.
+    const saved = path.join(server.dataDir, 'Review_One.nt');
+    await until(async () => (await readFile(saved, 'utf8').catch(() => '')).includes(`<${actor}>`), 'the server to save the room');
+    await closePages();
+
+    found = (await model(await join(server, 'Review_One', 'Ben'))).actors;
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it.fails('are two rooms, each with a model of its own', () => {
+    expect(actor).not.toBe('');
+    expect(found).toEqual([]);
+  });
+});
