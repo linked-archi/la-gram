@@ -13,7 +13,7 @@
  *
  * The pieces:
  *
- * - `room-connection.ts` joins the room and uses no part of this window (key design decision 117). It keeps the
+ * - `room-connection.ts` joins the room and uses no part of this window (key design decision 134). It keeps the
  *   store's default graph and the room's Y.Doc equal through `RdfYjsBinding`, whose header describes the document
  *   shape and the conflict rule. It publishes each client's name, colour, open view and selection through Yjs
  *   *awareness*. Hocuspocus is the transport, and `server/collab-server.mjs` is the server.

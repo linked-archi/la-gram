@@ -1,5 +1,5 @@
 /**
- * Joins a room from Node with the room client alone (key design decision 117). Each client has a kernel store and
+ * Joins a room from Node with the room client alone (key design decision 134). Each client has a kernel store and
  * no window: no canvas, no toolbar and no DOM. The collaboration server is a Hocuspocus server that runs in the
  * test's own process and keeps its rooms in memory.
  *
