@@ -1,0 +1,574 @@
+/**
+ * The rooms' storage on the server's disk (key design decisions 139 and 140). Each room has a folder in the data
+ * folder, named by its id, that holds:
+ *
+ *   room.json   the room's id, name and time created; its generation, revision and time saved; the state vector of
+ *               the document as saved; the SHA-256 of model.nt and of state.yjs
+ *   model.nt    the model as sorted N-Triples lines: the model of record (Req 9.9)
+ *   model.trig  the same model as la-gram writes it, for people and Git
+ *   state.yjs   the room's Yjs document, in Yjs's first encoding, which Hocuspocus uses
+ *
+ * A save replaces each file whole. It writes a temporary file, flushes it to the disk and renames it into place. It
+ * writes state.yjs first, then model.nt, model.trig and room.json. A revision exists once its room.json does, so a
+ * save that a crash stops leaves either the last revision or files that `open` finishes as the next one. A folder
+ * without room.json is a creation that did not finish, and its id is free.
+ *
+ * The file operations are a parameter, so that a test can stop a save before any of its steps, or fail a step as a
+ * full disk does, and then open the room again (key design decision 147). Only one process at a time may use a data
+ * folder, and `data-lock.ts` keeps the others off it.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import path from 'node:path';
+import * as Y from 'yjs';
+import { GENERATION_ID, MAX_ROOM_NAME, TRIPLES_MAP, isRoomId, isRoomName, toBase32 } from '../protocol.js';
+import { nodeFiles, type RoomFiles } from './files.js';
+
+const ROOM_JSON = 'room.json';
+const MODEL_NT = 'model.nt';
+const MODEL_TRIG = 'model.trig';
+const STATE = 'state.yjs';
+/** Ending of the temporary file that each file of a room is written to before it is renamed into place. */
+const TEMPORARY = '.tmp';
+/** Version of the layout of `room.json`. A server refuses a room whose layout it does not know. */
+const RECORD_FORMAT = 1;
+/** Number of random bytes in a generation's id: 80 bits, which base32 writes in 16 characters. */
+const GENERATION_BYTES = 10;
+const SHA256 = /^[0-9a-f]{64}$/;
+
+/** A room's `room.json`: what the room is, and which revision its files are. */
+export interface RoomRecord {
+  /** Version of this layout. */
+  format: typeof RECORD_FORMAT;
+  id: string;
+  /** The name shown beside the id. */
+  name: string;
+  /** When the room was created, as an ISO 8601 time. */
+  created: string;
+  /** The room's generation: one unbroken Yjs history of it (key design decision 140). */
+  generation: string;
+  /** Number of the saves of this generation that changed something, counted from 1. */
+  revision: number;
+  /** When this revision was saved, as an ISO 8601 time. */
+  saved: string;
+  /** The state vector of the document as saved. It maps each Yjs client id to the clock that the client reached. */
+  stateVector: Record<string, number>;
+  /** SHA-256 of `model.nt` and of `state.yjs` as saved, in hexadecimal. */
+  sha256: { 'model.nt': string; 'state.yjs': string };
+}
+
+/** A room as `open` gives it. */
+export interface OpenedRoom {
+  /** The room's record once it is open. */
+  record: RoomRecord;
+  /** The room's Yjs document as an update, in Yjs's first encoding, to load into the document that clients join. */
+  state: Uint8Array;
+  /**
+   * How the room was opened:
+   * - `loaded`: its files were one revision;
+   * - `finished`: a save had stopped before writing `room.json`, and it was finished as the next revision;
+   * - `new-generation`: the Yjs state could not go on, so a new generation was started from `model.nt`.
+   */
+  how: 'loaded' | 'finished' | 'new-generation';
+  /** Why a new generation was started, as it was logged. Set only when `how` is `new-generation`. */
+  reason?: string;
+}
+
+/** A room's record, with the size of its Yjs state. */
+export interface ListedRoom extends RoomRecord {
+  /** Size of `state.yjs`, in bytes. */
+  stateBytes: number;
+}
+
+/** What a `RoomStorage` works with. */
+export interface RoomStorageOptions {
+  /** The folder that holds the rooms' folders. */
+  dataDir: string;
+  /**
+   * Returns a room's model in TriG, as la-gram writes it, from its N-Triples lines. The server uses
+   * `RoomWriter.write`.
+   */
+  trigOf: (lines: string[]) => Promise<string>;
+  /** The file operations. Node's by default. */
+  files?: RoomFiles;
+  /**
+   * Reports what the person who runs the server should know, such as a new generation or a TriG that was not
+   * written.
+   */
+  log?: (message: string) => void;
+  /** Returns the current time. */
+  now?: () => Date;
+  /** Returns random bytes, for the ids of new generations. */
+  randomBytes?: (count: number) => Uint8Array;
+}
+
+/** What a `RoomStorageError` is about. */
+export type RoomStorageErrorCode =
+  /** The id breaks the rule of `ROOM_ID`. */
+  | 'invalid-id'
+  /** The name is longer than `MAX_ROOM_NAME`. */
+  | 'invalid-name'
+  /** A room with this id has been created. */
+  | 'room-exists'
+  /** No room with this id has been created. */
+  | 'room-missing'
+  /** The document to save is not of the room's generation. */
+  | 'generation'
+  /** `room.json` cannot be read, or breaks its layout. */
+  | 'invalid-record'
+  /** `model.nt` is missing, so no new generation can be started from it. */
+  | 'model-missing';
+
+/** An error of the room storage itself, as opposed to one of the file system. */
+export class RoomStorageError extends Error {
+  constructor(
+    readonly code: RoomStorageErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RoomStorageError';
+  }
+}
+
+/** A document's state, triples and state vector, taken at one moment so that they are one revision. */
+interface Snapshot {
+  state: Uint8Array;
+  lines: string[];
+  vector: Record<string, number>;
+}
+
+/** A room's `state.yjs`, loaded, or why it could not be. */
+type LoadedState = ({ ok: true } & Snapshot) | { ok: false; exists: boolean; problem: string };
+
+/** Returns a room document's N-Triples lines, sorted, so that `model.nt` diffs cleanly. */
+export function linesOf(doc: Y.Doc): string[] {
+  return [...doc.getMap(TRIPLES_MAP).keys()].sort();
+}
+
+/** Returns a document's state vector as `room.json` keeps it. */
+function vectorOf(doc: Y.Doc): Record<string, number> {
+  const vector: Record<string, number> = {};
+  for (const [client, clock] of Y.decodeStateVector(Y.encodeStateVector(doc))) vector[client] = clock;
+  return vector;
+}
+
+function snapshotOf(doc: Y.Doc): Snapshot {
+  return { state: Y.encodeStateAsUpdate(doc), lines: linesOf(doc), vector: vectorOf(doc) };
+}
+
+/**
+ * Returns whether a state vector reaches every clock of another state vector. If it does, its state holds everything
+ * that the other state held.
+ */
+function covers(vector: Record<string, number>, other: Record<string, number>): boolean {
+  return Object.entries(other).every(([client, clock]) => (vector[client] ?? 0) >= clock);
+}
+
+/** Returns a new document whose map holds the given lines. A new generation starts from such a document. */
+function docOfLines(lines: string[]): Y.Doc {
+  const doc = new Y.Doc();
+  const map = doc.getMap(TRIPLES_MAP);
+  doc.transact(() => {
+    for (const line of lines) map.set(line, true);
+  });
+  return doc;
+}
+
+function sha256(content: Uint8Array | string): string {
+  return createHash('sha256').update(content).digest('hex');
+}
+
+/** Returns N-Triples lines as `model.nt` holds them, one triple per line, each line ending in ` .`. */
+function ntOf(lines: string[]): string {
+  return lines.map((line) => `${line} .\n`).join('');
+}
+
+/**
+ * Returns the triples of a `model.nt` as the lines that a room's document is keyed by. The lines are sorted, and
+ * each is without its final `.`. Blank lines, comments and repeated lines are left out, so that a file edited by hand
+ * is read as well.
+ */
+function linesOfNt(text: string): string[] {
+  const lines = text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#'))
+    .map((line) => line.replace(/\s*\.\s*$/, ''));
+  return [...new Set(lines)].sort();
+}
+
+function sameLines(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((line, i) => line === b[i]);
+}
+
+function codeOf(err: unknown): string | undefined {
+  return (err as NodeJS.ErrnoException | undefined)?.code;
+}
+
+function messageOf(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** Returns a record's fields other than the SHA-256 of its files, which each save computes again. */
+function fieldsOf({ sha256: _hashes, ...fields }: RoomRecord): Omit<RoomRecord, 'sha256'> {
+  return fields;
+}
+
+function isStateVector(value: unknown): value is Record<string, number> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(([client, clock]) => /^\d+$/.test(client) && Number.isInteger(clock) && clock >= 0)
+  );
+}
+
+/** Reads a `room.json`. Throws `invalid-record` if it is not JSON, breaks the layout, or names another room. */
+function parseRecord(text: string, id: string): RoomRecord {
+  const invalid = (why: string) => new RoomStorageError('invalid-record', `The room.json of room ${id} ${why}.`);
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw invalid('is not JSON');
+  }
+  if (typeof value !== 'object' || value === null) throw invalid('is not a JSON object');
+  const record = value as Record<string, unknown>;
+  const hashes = record.sha256 as Record<string, unknown> | undefined;
+  if (record.format !== RECORD_FORMAT) throw invalid(`has the layout ${JSON.stringify(record.format)}, not ${RECORD_FORMAT}`);
+  if (record.id !== id) throw invalid(`names the room ${JSON.stringify(record.id)}`);
+  if (!isRoomName(record.name)) throw invalid('has no valid name');
+  if (typeof record.created !== 'string' || typeof record.saved !== 'string') throw invalid('has no time created or saved');
+  if (typeof record.generation !== 'string' || !GENERATION_ID.test(record.generation)) throw invalid('has no valid generation');
+  if (!Number.isInteger(record.revision) || (record.revision as number) < 1) throw invalid('has no valid revision');
+  if (!isStateVector(record.stateVector)) throw invalid('has no valid state vector');
+  if (typeof hashes !== 'object' || hashes === null || !SHA256.test(String(hashes[MODEL_NT])) || !SHA256.test(String(hashes[STATE]))) {
+    throw invalid('has no valid SHA-256 of its files');
+  }
+  return value as RoomRecord;
+}
+
+/** The rooms of one data folder. */
+export class RoomStorage {
+  private readonly dataDir: string;
+  private readonly files: RoomFiles;
+  private readonly log: (message: string) => void;
+  private readonly now: () => Date;
+  private readonly randomBytes: (count: number) => Uint8Array;
+  /** The last task of each room, so that the opening and the saves of one room run one after another. */
+  private readonly tasks = new Map<string, Promise<void>>();
+
+  constructor(private readonly options: RoomStorageOptions) {
+    this.dataDir = options.dataDir;
+    this.files = options.files ?? nodeFiles;
+    this.log = options.log ?? ((message) => console.log(message));
+    this.now = options.now ?? (() => new Date());
+    this.randomBytes = options.randomBytes ?? ((count) => randomBytes(count));
+  }
+
+  /** Returns whether a room with this id has been created: whether its folder has a `room.json`. */
+  async exists(id: string): Promise<boolean> {
+    return (await this.recordText(this.folderOf(id))) !== undefined;
+  }
+
+  /**
+   * Returns the record of each room, sorted by id, with the size of its state. A folder without a `room.json`, and a
+   * name that is not a room id, are left out. A room whose `room.json` cannot be read is left out and logged.
+   */
+  async list(): Promise<ListedRoom[]> {
+    let names: string[];
+    try {
+      names = await this.files.list(this.dataDir);
+    } catch (err) {
+      if (codeOf(err) === 'ENOENT') return [];
+      throw err;
+    }
+    const rooms: ListedRoom[] = [];
+    for (const id of names.filter(isRoomId).sort()) {
+      let record: RoomRecord | undefined;
+      try {
+        record = await this.readRecord(id);
+      } catch (err) {
+        this.log(`Room ${id} is left out of the list: ${messageOf(err)}`);
+        continue;
+      }
+      if (!record) continue;
+      const stateBytes = await this.files.stat(path.join(this.folderOf(id), STATE)).then(
+        ({ size }) => size,
+        () => 0,
+      );
+      rooms.push({ ...record, stateBytes });
+    }
+    return rooms;
+  }
+
+  /**
+   * Creates a room, and saves the document as revision 1 of a new generation. The folder counts as a room once its
+   * `room.json`, the last of its files, is written.
+   *
+   * Throws a `RoomStorageError`:
+   * - `invalid-id` or `invalid-name`, before it touches the disk;
+   * - `room-exists`, if a room with this id has been created.
+   */
+  async create(id: string, name: string, doc: Y.Doc): Promise<RoomRecord> {
+    const folder = this.folderOf(id);
+    if (!isRoomName(name)) {
+      throw new RoomStorageError('invalid-name', `A room's name has at most ${MAX_ROOM_NAME} characters.`);
+    }
+    const snapshot = snapshotOf(doc);
+    return this.queued(id, async () => {
+      if ((await this.recordText(folder)) !== undefined) {
+        throw new RoomStorageError('room-exists', `Room ${id} has been created already.`);
+      }
+      await this.files.makeDir(folder);
+      // The new folder's name is in the data folder's list of files, which has to reach the disk too.
+      await this.files.syncDir(this.dataDir);
+      await this.removeTemporaryFiles(folder);
+      const time = this.now().toISOString();
+      const fields = { format: RECORD_FORMAT, id, name, created: time, generation: this.newGeneration() } as const;
+      return this.writeRevision(folder, { ...fields, revision: 1, saved: time, stateVector: snapshot.vector }, snapshot);
+    });
+  }
+
+  /**
+   * Saves the document as the room's next revision, and returns the room's record. If nothing changed since the
+   * last revision, it writes nothing and returns that revision's record.
+   *
+   * Throws a `RoomStorageError`:
+   * - `invalid-id`, before it touches the disk;
+   * - `room-missing`, if the room has not been created;
+   * - `generation`, if the room's generation is not the one given, because the document then has another Yjs history.
+   *
+   * An error of the file system, such as `ENOSPC`, leaves the last revision in place, or files that `open` finishes
+   * as the next revision.
+   */
+  async save(id: string, generation: string, doc: Y.Doc): Promise<RoomRecord> {
+    const folder = this.folderOf(id);
+    const snapshot = snapshotOf(doc);
+    return this.queued(id, async () => {
+      const record = await this.readRecord(id);
+      if (!record) throw new RoomStorageError('room-missing', `Room ${id} has not been created.`);
+      if (record.generation !== generation) {
+        throw new RoomStorageError('generation', `Room ${id} is in generation ${record.generation}, not ${generation}.`);
+      }
+      // A document encodes to the same bytes until it changes, also after it was loaded from them.
+      if (sha256(snapshot.state) === record.sha256[STATE]) return record;
+      return this.writeRevision(folder, this.nextRevision(record, snapshot.vector), snapshot);
+    });
+  }
+
+  /**
+   * Opens a room. Reads its files, and returns its record and its Yjs state. Returns `undefined` if the room has not
+   * been created. It takes the first of these that holds (key design decision 140):
+   *
+   * 1. `state.yjs` can be read, reaches every clock of the state vector in `room.json`, and holds the triples of
+   *    `model.nt`. The state is loaded. If either file is not the one that `room.json` records, a save stopped
+   *    before writing `room.json`, and it is finished as the next revision.
+   * 2. `model.nt` is the one that `room.json` records, and `state.yjs` can be read and reaches that state vector.
+   *    This happens when a save stopped after writing the state and before writing `model.nt`. The state is loaded,
+   *    and the save is finished as the next revision.
+   * 3. Otherwise a new generation is started from `model.nt`, at revision 1, and the reason is logged. Either
+   *    `model.nt` was changed outside the server, or `state.yjs` is missing, cannot be read, is incomplete or is older
+   *    than `room.json`. The state of the generation that ends is kept as `state.<generation>.yjs`.
+   *
+   * A file is the one that `room.json` records when its SHA-256 is the one there. Rule 2 tells a newer state from an
+   * older one by its state vector. A deletion advances no clock, so this relies on each change of a client setting
+   * its mark as well, as protocol 2's clients do (key design decision 141).
+   *
+   * Throws a `RoomStorageError`:
+   * - `invalid-id`, before it touches the disk;
+   * - `invalid-record`, if `room.json` cannot be read;
+   * - `model-missing`, if neither rule 1 nor rule 2 holds and there is no `model.nt` to start a generation from.
+   *
+   * Writing the finished save or the new generation can fail as `save` can.
+   */
+  async open(id: string): Promise<OpenedRoom | undefined> {
+    const folder = this.folderOf(id);
+    return this.queued(id, async () => {
+      const record = await this.readRecord(id);
+      if (!record) return undefined;
+      await this.removeTemporaryFiles(folder);
+      const model = await this.readModel(folder);
+      const loaded = await this.readState(folder);
+      const reaches = loaded.ok && covers(loaded.vector, record.stateVector);
+      if (loaded.ok && reaches && model) {
+        const sameTriples = sameLines(loaded.lines, model.lines);
+        const modelRecorded = model.sha === record.sha256[MODEL_NT];
+        if (sameTriples && modelRecorded && sha256(loaded.state) === record.sha256[STATE]) {
+          return { record, state: loaded.state, how: 'loaded' };
+        }
+        if (sameTriples || modelRecorded) {
+          const next = await this.writeRevision(folder, this.nextRevision(record, loaded.vector), loaded);
+          return { record: next, state: loaded.state, how: 'finished' };
+        }
+      }
+      if (!model) {
+        throw new RoomStorageError('model-missing', `Room ${id} cannot be opened, because its model.nt is missing.`);
+      }
+      const reason = !loaded.ok
+        ? loaded.problem
+        : !reaches
+          ? 'state.yjs is older than room.json'
+          : 'model.nt was changed outside the server';
+      return this.startGeneration(folder, record, model.lines, loaded.ok || loaded.exists, reason);
+    });
+  }
+
+  /**
+   * Starts a new generation of a room from its triples, at revision 1. Keeps the state of the generation that ends
+   * as `state.<generation>.yjs`, unless a state of that name is kept already. One is kept already when a crash
+   * stopped an earlier start, and `state.yjs` is then that start's unfinished state, which is not worth keeping.
+   */
+  private async startGeneration(
+    folder: string,
+    record: RoomRecord,
+    lines: string[],
+    hasState: boolean,
+    reason: string,
+  ): Promise<OpenedRoom> {
+    const doc = docOfLines(lines);
+    const snapshot = snapshotOf(doc);
+    doc.destroy();
+    const generation = this.newGeneration();
+    const kept = path.join(folder, `state.${record.generation}.yjs`);
+    const keep = hasState && !(await this.fileExists(kept));
+    this.log(
+      `Room ${record.id}: generation ${generation} starts from model.nt, because ${reason}.` +
+        (keep ? ` The state of generation ${record.generation} is kept as ${path.basename(kept)}.` : ''),
+    );
+    if (keep) await this.files.rename(path.join(folder, STATE), kept);
+    const fields = { ...fieldsOf(record), generation, revision: 1, saved: this.now().toISOString(), stateVector: snapshot.vector };
+    const next = await this.writeRevision(folder, fields, snapshot);
+    return { record: next, state: snapshot.state, how: 'new-generation', reason };
+  }
+
+  /**
+   * Writes a revision's files, each through a temporary file that is flushed and renamed into place: `state.yjs`,
+   * `model.nt`, `model.trig`, and `room.json` last. Then flushes the folder. Returns the record written.
+   */
+  private async writeRevision(folder: string, fields: Omit<RoomRecord, 'sha256'>, snapshot: Snapshot): Promise<RoomRecord> {
+    const nt = ntOf(snapshot.lines);
+    const trig = await Promise.resolve()
+      .then(() => this.options.trigOf(snapshot.lines))
+      .catch((err: unknown) => {
+        this.log(`Room ${fields.id}: model.trig is not written, because la-gram could not write the model as TriG: ${messageOf(err)}`);
+        return undefined;
+      });
+    const record: RoomRecord = { ...fields, sha256: { [MODEL_NT]: sha256(nt), [STATE]: sha256(snapshot.state) } };
+    await this.replace(folder, STATE, snapshot.state);
+    await this.replace(folder, MODEL_NT, nt);
+    // model.nt is the model of record, so the save goes on without the TriG. The last revision's TriG is removed,
+    // because it no longer shows the model.
+    if (trig === undefined) await this.files.remove(path.join(folder, MODEL_TRIG));
+    else await this.replace(folder, MODEL_TRIG, trig);
+    await this.replace(folder, ROOM_JSON, `${JSON.stringify(record, null, 2)}\n`);
+    await this.files.syncDir(folder);
+    return record;
+  }
+
+  /** Replaces a file whole: writes and flushes a temporary file, and renames it into place. */
+  private async replace(folder: string, name: string, content: Uint8Array | string): Promise<void> {
+    const file = path.join(folder, name);
+    await this.files.write(file + TEMPORARY, content);
+    await this.files.rename(file + TEMPORARY, file);
+  }
+
+  private nextRevision(record: RoomRecord, vector: Record<string, number>): Omit<RoomRecord, 'sha256'> {
+    return { ...fieldsOf(record), revision: record.revision + 1, saved: this.now().toISOString(), stateVector: vector };
+  }
+
+  /** Returns the text of the `room.json` in a room's folder, or `undefined` if there is none. */
+  private async recordText(folder: string): Promise<string | undefined> {
+    try {
+      return new TextDecoder().decode(await this.files.read(path.join(folder, ROOM_JSON)));
+    } catch (err) {
+      if (codeOf(err) === 'ENOENT' || codeOf(err) === 'ENOTDIR') return undefined;
+      throw err;
+    }
+  }
+
+  /** Returns a room's record, or `undefined` if the room has not been created. */
+  private async readRecord(id: string): Promise<RoomRecord | undefined> {
+    const text = await this.recordText(this.folderOf(id));
+    return text === undefined ? undefined : parseRecord(text, id);
+  }
+
+  /** Returns a room's `model.nt`: its SHA-256 and its triples. Returns `undefined` if there is none. */
+  private async readModel(folder: string): Promise<{ sha: string; lines: string[] } | undefined> {
+    let bytes: Uint8Array;
+    try {
+      bytes = await this.files.read(path.join(folder, MODEL_NT));
+    } catch (err) {
+      if (codeOf(err) === 'ENOENT') return undefined;
+      throw err;
+    }
+    return { sha: sha256(bytes), lines: linesOfNt(new TextDecoder().decode(bytes)) };
+  }
+
+  /** Reads a room's `state.yjs` and loads it into a document of its own, to see what it holds. */
+  private async readState(folder: string): Promise<LoadedState> {
+    let state: Uint8Array;
+    try {
+      state = await this.files.read(path.join(folder, STATE));
+    } catch (err) {
+      if (codeOf(err) === 'ENOENT') return { ok: false, exists: false, problem: 'state.yjs is missing' };
+      throw err;
+    }
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, state);
+      // A state that refers to changes it does not hold is missing part of itself.
+      if (doc.store.pendingStructs || doc.store.pendingDs) return { ok: false, exists: true, problem: 'state.yjs is incomplete' };
+      return { ok: true, state, lines: linesOf(doc), vector: vectorOf(doc) };
+    } catch (err) {
+      return { ok: false, exists: true, problem: `state.yjs cannot be read (${messageOf(err)})` };
+    } finally {
+      doc.destroy();
+    }
+  }
+
+  private async fileExists(file: string): Promise<boolean> {
+    try {
+      await this.files.stat(file);
+      return true;
+    } catch (err) {
+      if (codeOf(err) === 'ENOENT') return false;
+      throw err;
+    }
+  }
+
+  /** Removes the temporary files that a save stopped by a crash left in a room's folder. */
+  private async removeTemporaryFiles(folder: string): Promise<void> {
+    let names: string[];
+    try {
+      names = await this.files.list(folder);
+    } catch (err) {
+      if (codeOf(err) === 'ENOENT') return;
+      throw err;
+    }
+    for (const name of names) if (name.endsWith(TEMPORARY)) await this.files.remove(path.join(folder, name));
+  }
+
+  private newGeneration(): string {
+    return toBase32(this.randomBytes(GENERATION_BYTES));
+  }
+
+  /** Returns a room's folder. Throws `invalid-id` for an id that breaks the rule, so no other path is ever touched. */
+  private folderOf(id: string): string {
+    if (!isRoomId(id)) throw new RoomStorageError('invalid-id', `${JSON.stringify(id)} is not a room id.`);
+    return path.join(this.dataDir, id);
+  }
+
+  /** Runs a task once the room's earlier tasks have finished, so that two saves of one room never interleave. */
+  private queued<T>(id: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.tasks.get(id) ?? Promise.resolve()).then(task);
+    const done = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.tasks.set(id, done);
+    void done.then(() => {
+      if (this.tasks.get(id) === done) this.tasks.delete(id);
+    });
+    return run;
+  }
+}
