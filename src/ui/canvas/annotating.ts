@@ -5,9 +5,14 @@
  * none.
  */
 
+import { DataFactory } from 'n3';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { sortByDrawingOrder } from '@linked.archi/kernel/model-manager';
 import type { Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
+import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isOverlay, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import { IRI, T, nn, numberOf, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 
 /**
  * What *Highlight* gives an element's box or a figure (AL-5): a pale red fill and a red outline — the published
@@ -35,6 +40,13 @@ export const NEW_OVERLAY = 'urn:la-gram:new-overlay';
 
 /** The name of the overlay la-gram makes. */
 export const ANNOTATIONS_NAME = 'Annotations';
+
+/**
+ * The notice shown when the open model has annotations and the *Annotations* module is off. Without the notice, a
+ * user could take annotations that are not drawn for annotations that do not exist (Req 3.50).
+ */
+export const ANNOTATIONS_OFF =
+  'This model has annotations, but they are not drawn because the Annotations module is off. To see them, switch on Annotations in File › Settings… › Modules.';
 
 /** One of the places drawing can go, as the chooser lists it. */
 export interface DrawingTarget {
@@ -76,4 +88,59 @@ export function overlayToName(store: RdfStore, target: string | undefined): stri
   if (!target) return undefined;
   if (target !== NEW_OVERLAY && isOverlay(store, target)) return target;
   return overlaysOf(store)[0]?.iri ?? NEW_OVERLAY;
+}
+
+/**
+ * Returns a copy of `fragment` in which no node and no line is in an overlay, so that a paste adds all of them to the
+ * diagram. The canvas pastes this copy while the *Annotations* module is off (Req 3.50).
+ *
+ * The copy leaves out the statements that put a node or a line in an overlay. The canvas does not paste first and
+ * then take the pasted items out of their overlay, because an undo step keeps every statement that it adds and every
+ * statement that it removes. A statement that one step both adds and removes comes back when the step is undone.
+ *
+ * A highlight stays in its overlay. The statement that names a highlight's overlay is about the highlight's style,
+ * not about the node or the line that the highlight is laid over.
+ *
+ * The copy also keeps each annotation in front of the nodes of the diagram that are pasted with it. The canvas draws
+ * an annotation above every node of the diagram. It draws the nodes of the diagram in the order of their drawing
+ * orders (`arch-vis:zOrder`), and in the order of their IRIs where two drawing orders are equal. A paste gives every
+ * node a new IRI, so a pasted annotation whose drawing order was not higher than that of a node that it covered
+ * could be drawn below that node. If a node of the copy is an annotation, every node of the copy therefore gets a
+ * new drawing order: first the nodes of the diagram, then the annotations. Within each of these two sets, the nodes
+ * are in the order of the drawing orders and the IRIs that they were copied with (`sortByDrawingOrder`). The canvas
+ * drew nodes that were in the same place in that order. A copy in which no node is an annotation keeps its drawing
+ * orders.
+ *
+ * A node that is inside another node of the copy gets a new drawing order as well. A paste into another model can
+ * leave out the node of an element whose type that model does not define, and the nodes that were inside that node
+ * are then pasted directly in the view.
+ *
+ * `inView` holds the nodes of the view that is pasted into. The first new drawing order is one more than the highest
+ * drawing order among those nodes, or 1 if no node of the view has a drawing order above 0. No node of that view
+ * then covers a pasted node, so the canvas has no pasted node to bring to the front. If the canvas brought a pasted
+ * node to the front, the paste would write that node's drawing order and replace it in the same undo step.
+ */
+export function asPartOfDiagram(fragment: ClipboardFragment, inView: readonly { zOrder?: number }[]): ClipboardFragment {
+  type Statement = ClipboardFragment['quads'][number];
+  const nodes = new Set(fragment.nodes);
+  const placed = new Set([...fragment.nodes, ...fragment.links]);
+  const inOverlay = (quad: Statement) => quad.predicate.value === IRI.inOverlay && placed.has(quad.subject.value);
+  const annotations = new Set(fragment.quads.filter(inOverlay).map((quad) => quad.subject.value));
+  const quads = fragment.quads.filter((quad) => !inOverlay(quad));
+  if (![...nodes].some((node) => annotations.has(node))) return { ...fragment, quads };
+
+  const drawingOrder = (quad: Statement) => quad.predicate.value === IRI.zOrder && nodes.has(quad.subject.value);
+  const copied = new Map<string, number | undefined>();
+  for (const quad of fragment.quads) if (drawingOrder(quad) && !copied.has(quad.subject.value)) copied.set(quad.subject.value, numberOf(quad.object));
+  const asDrawn = (iris: string[]) => sortByDrawingOrder(iris.map((nodeIri) => ({ nodeIri, zOrder: copied.get(nodeIri) })));
+  const ordered = [...asDrawn([...nodes].filter((node) => !annotations.has(node))), ...asDrawn([...nodes].filter((node) => annotations.has(node)))];
+  const above = inView.reduce((highest, node) => Math.max(highest, node.zOrder ?? 0), 0);
+  const integer = nn(NAMESPACES.xsd + 'integer');
+  return {
+    ...fragment,
+    quads: [
+      ...quads.filter((quad) => !drawingOrder(quad)),
+      ...ordered.map((node, i) => triple(nn(node.nodeIri), T.zOrder, DataFactory.literal(String(above + 1 + i), integer))),
+    ],
+  };
 }

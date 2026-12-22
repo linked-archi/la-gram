@@ -641,7 +641,9 @@ in the empty canvas's right-click menu, save the open diagram as a picture, name
 The picture is the diagram as the canvas draws it: with its [annotations](canvas.md#annotations) while they are
 shown, without them while they are hidden. For a view that has any, la-gram says which: *Exported the view as PNG,
 with its annotations.* or *Exported the view as PNG, without its annotations, which are hidden.* To have both
-pictures, export twice, once with the *Annotations* switch off.
+pictures, export twice, once with the *Annotations* switch off. While the *Annotations* module is off
+([Switching annotations off](canvas.md#switching-annotations-off)), the picture shows the diagram alone, and
+la-gram says nothing about annotations.
 
 Only a diagram exports: with a catalog or matrix open, la-gram says *Open a diagram view to export it.*
 
@@ -655,7 +657,9 @@ Only a diagram exports: with a catalog or matrix open, la-gram says *Open a diag
 empty canvas's right-click menu, put the open diagram on the clipboard, drawn as the export draws it, to
 paste straight into a document, a slide, a chat or a drawing. la-gram says *Copied the view as PNG: paste
 it where you want it.* — for a view that has [annotations](canvas.md#annotations), which way: *Copied the view
-as PNG, with its annotations: paste it where you want it.*
+as PNG, with its annotations: paste it where you want it.* While the *Annotations* module is off
+([Switching annotations off](canvas.md#switching-annotations-off)), the copy shows the diagram alone, and la-gram
+says nothing about annotations.
 
 | | *Copy as PNG* | *Copy as SVG* |
 |---|---|---|

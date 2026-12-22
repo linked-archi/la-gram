@@ -53,7 +53,13 @@ async function bootstrap(): Promise<void> {
     recordEdits: true,
   });
   const root = document.getElementById('app') ?? document.body;
-  const ui = mountUi(app, root, { rdfOpen: params.get('rdf') === '1' });
+  const ui = mountUi(app, root, {
+    rdfOpen: params.get('rdf') === '1',
+    // Start with the *Annotations* module off if `?annotations=off` or the user's choice saved by File › Settings…
+    // says so. A model opened together with the page is then never drawn with its annotations first (Req 3.50). The
+    // deployment's configuration is applied further down, once it has been read.
+    annotations: moduleChosen('annotations', params) !== false,
+  });
 
   // The metamodels are already in the store; announcing them now — after the
   // panels have subscribed — is what fills the palette. Nothing happens if the
@@ -169,6 +175,29 @@ async function bootstrap(): Promise<void> {
       };
     },
   });
+  // The *Annotations* module, which is on by default (Req 3.50). While it is off, diagrams are drawn without the
+  // annotations and highlights of their model, and the interface offers no action on them. The module has no code of
+  // its own to load, because drawing annotations is part of the canvas and the panels. If the deployment makes the
+  // module unavailable, the module is never registered, so it stays off and la-gram shows no notice about annotations.
+  modules.register({
+    id: 'annotations',
+    label: 'Annotations',
+    detail: 'notes, shapes, lines and highlights drawn over a diagram to present it. When this module is off, diagrams are drawn without their annotations, and the model keeps them.',
+    start: async () => {
+      ui.setAnnotations(true);
+      return {
+        stop: () => ui.setAnnotations(false),
+      };
+    },
+  });
+  // Tell the interface the module's state before the modules start. Where only the deployment has the module off or
+  // unavailable, the interface was mounted with the module on. Without this call, the interface would draw
+  // annotations until every module that is on has started, which can take time. The second argument says whether
+  // the module is registered, which it is not when the deployment makes it unavailable. The interface shows no
+  // notice about a model's annotations before this call, because it does not know until then whether the module is
+  // offered.
+  const annotationsOffered = modules.list().some((m) => m.id === 'annotations');
+  ui.setAnnotations(modules.enabled('annotations'), annotationsOffered);
   ui.setModuleSwitches(
     () => modules.list(),
     (id, on) => modules.set(id, on),
@@ -179,6 +208,11 @@ async function bootstrap(): Promise<void> {
   // Off by the deployment — `off` with no choice of the user's, or `unavailable` — validation, started with the app,
   // stops.
   if (!modules.isRunning('validation')) app.setValidationOn(false);
+  // A user can switch the *Annotations* module off in File › Settings… while `startEnabled()` is still starting the
+  // modules registered before *Annotations*. The *Annotations* module has not started at that moment, so the
+  // switchboard has no `stop()` of the module to call, and the interface would go on drawing annotations. Apply the
+  // module's state again when every module that is on has started (Req 3.50).
+  if (!modules.isRunning('annotations')) ui.setAnnotations(false, annotationsOffered);
 
   // Leaving with unsaved changes asks first — unless collaborators hold a copy.
   window.addEventListener('beforeunload', (event) => {

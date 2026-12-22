@@ -16,6 +16,8 @@
  * A module's code is imported when it starts, so one that stays off is never
  * fetched. *Validation* is the app's own code, started with it unless switched
  * off here (`moduleChosen`), before the deployment's say is known (Req 6.16).
+ * The interface draws annotations itself. `index.ts` asks `moduleChosen` in
+ * the same way before it mounts the interface (Req 3.50).
  */
 
 import type { ModuleAvailability } from './config.js';
@@ -132,8 +134,10 @@ export class ModuleSwitchboard {
 
 /**
  * What this session and this machine say of a module before the deployment's configuration is read: `false` for
- * `?<id>=off`, else the user's choice kept here, else `undefined`. What starts with the app — validation (Req 6.16) —
- * asks it, so as not to start what the user has switched off; the deployment's say comes with its configuration.
+ * `?<id>=off`, else the user's choice kept here, else `undefined`. `index.ts` asks this function before it creates
+ * the app, so as not to start validation that the user has switched off (Req 6.16). `index.ts` asks it again before
+ * it mounts the interface, so as not to draw annotations while the user has the *Annotations* module off
+ * (Req 3.50). The deployment's say comes with its configuration.
  */
 export function moduleChosen(id: string, params: URLSearchParams, storage: Storage | undefined = safeLocalStorage()): boolean | undefined {
   if (params.getAll(id).includes('off')) return false;

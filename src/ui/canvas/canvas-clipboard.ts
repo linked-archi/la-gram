@@ -62,6 +62,11 @@ export interface CanvasClipboardHost {
   pointer(): Point | undefined;
   /** Run a change of the store as one undoable step; the diagram is drawn again from the store. */
   record(apply: () => void): boolean;
+  /**
+   * Returns the copy to paste in place of `fragment`. The canvas uses it to paste annotations as part of the diagram
+   * while the *Annotations* module is off (Req 3.50). Without this method, `fragment` is pasted as it is.
+   */
+  toPaste?(fragment: ClipboardFragment): ClipboardFragment;
   /** Pasted placements in front of what they overlap (drawing order, DO-4): called inside {@link record}. */
   placeInFront?(nodes: readonly string[]): void;
   /** Select these placements (nodes and links). */
@@ -280,10 +285,13 @@ export class CanvasClipboard {
     const target = this.host.target();
     if (!target || target.viewIri !== asked.viewIri) return undefined;
     let result: PasteResult | undefined;
+    // Ask the host now, and not when the copy was made, because what is pasted depends on the host's state at the
+    // time of the paste.
+    const pasting = this.host.toPaste?.(fragment) ?? fragment;
     this.host.record(() => {
       result = pasteFragment(
         target.deps,
-        fragment,
+        pasting,
         { modelIri: target.modelIri, viewIri: target.viewIri },
         { mode, unknownTypes, ...position, ...(this.host.sizeOf ? { sizeOf: (type: string) => this.host.sizeOf!(type) } : {}) },
       );

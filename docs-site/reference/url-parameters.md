@@ -227,10 +227,13 @@ https://app.linked.archi/la-gram/?git=off
 ## `<module-id>=off` {#module-off}
 
 Any parameter whose value is `off` switches the module with that id off for this session. Off, a module
-shows nothing, loads none of its code and talks to no one. There are four: Git storage, id `git`;
+shows nothing, loads none of its code and talks to no one. There are five: Git storage, id `git`;
 *Suggested properties*, id `suggestions` — off at first; once switched on, `?suggestions=off` hides *Suggested for
 ‹type›* for the session; *Validation*, id `validation`: `?validation=off` opens la-gram without validation, its
-tab saying so ([Switching validation off](../guide/validation.md#switching-validation-off)); and *ArchiMate 4
+tab saying so ([Switching validation off](../guide/validation.md#switching-validation-off)); *Annotations*, id
+`annotations`: `?annotations=off` draws every diagram without its model's annotations and offers nothing for
+making them, for the session ([Switching annotations off](../guide/canvas.md#switching-annotations-off)); and
+*ArchiMate 4
 exchange (draft)*, id `archimate4-exchange`: `?archimate4-exchange=off` neither imports nor exports the draft
 ArchiMate 4 exchange format for the session.
 
@@ -247,3 +250,10 @@ https://app.linked.archi/la-gram/?model=docs/examples/shop.ttl&git=off
 ```
 
 The *File* menu then has no *Open from Git…*, *Save to Git…* or the other Git entries.
+
+```text
+https://app.linked.archi/la-gram/?model=https://meta.linked.archi/examples/overlay-example.ttl&annotations=off
+```
+
+The core-vis overlay example then opens without the board's notes and highlights, and la-gram shows a notice that
+the model has annotations which are not drawn.

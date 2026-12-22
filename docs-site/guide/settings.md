@@ -164,10 +164,11 @@ one.* Each module has its checkbox:
 | *Suggested properties — “Suggested for ‹type›” under the Properties tab: what the type declares and what others of its type have, not filled in yet* | **off**, or what the deployment says | shows or hides [*Suggested for ‹type›*](properties.md#suggested); off, nothing is suggested when a concept is selected |
 | *Validation — the model checked against its metamodels’ shapes as it changes; off, a large model opens without the memory and the time that takes* | **on**, or what the deployment says | validates the model, or [not at all](validation.md#switching-validation-off): off, the Validation tab says so and finds nothing |
 | *ArchiMate 4 exchange (draft) — import and export ArchiMate 4 models in the draft ArchiMate 4 exchange format: a test feature, which follows the draft as it changes* | **on**, or what the deployment says | on, [*Import ArchiMate exchange…*](files.md#import-archimate-exchange) reads a file in the draft format as an ArchiMate 4 model, and [*Export ArchiMate exchange…*](files.md#export-archimate-exchange) writes an ArchiMate 4 model in it; off, both say *The ArchiMate 4 exchange format is a draft, read and written as a test feature: switch on “ArchiMate 4 exchange (draft)” in File › Settings… › Modules.* |
+| *Annotations — notes, shapes, lines and highlights drawn over a diagram to present it. When this module is off, diagrams are drawn without their annotations, and the model keeps them.* | **on**, or what the deployment says | draws a model's [annotations](canvas.md#annotations) and offers the tools for making them. While it is [off](canvas.md#switching-annotations-off), every diagram is drawn without annotations, the toolbar and the menus offer nothing for them, and the model keeps them |
 
 A deployment can set a module `on` or `off` (until you switch it here) or `unavailable` (not offered).
-`?git=off`, `?suggestions=off`, `?validation=off` or `?archimate4-exchange=off` in the address switches that module
-off for the session only, and a build can leave Git storage out.
+`?git=off`, `?suggestions=off`, `?validation=off`, `?archimate4-exchange=off` or `?annotations=off` in the address
+switches that module off for the session only, and a build can leave Git storage out.
 
 1. Choose *File › Settings…*, and *Modules*.
 2. Untick the Git storage box, and choose *Apply*. la-gram says "Git storage is off.", and the *File*
