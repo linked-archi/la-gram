@@ -5085,6 +5085,371 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     findings.push('validation: off in Settings › Modules → no worker, said in the tab; Switch on → findings again; ?validation=off: ok');
   });
 
+  /** The notice shown when the open model has annotations and the Annotations module is off (Req 3.50). */
+  const ANNOTATIONS_OFF = 'This model has annotations, but they are not drawn because the Annotations module is off. To see them, switch on Annotations in File › Settings… › Modules.';
+
+  /**
+   * Adds the elements Portal and Ledger to the open view, and an overlay that holds a note and highlights Portal.
+   * Returns the IRIs of Portal, of its node, of the note and of the overlay.
+   */
+  const annotate = (page: Page) =>
+    page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const VIS = 'https://meta.linked.archi/core-vis#';
+      const [m, v] = [app.session.modelIri, app.session.activeViewIri];
+      const views = app.components.viewManager;
+      const make = (label: string, x: number) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', m, { label }).value;
+        return { iri, node: views.addElementToView(v, iri, { x, y: 100, width: 120, height: 55 }) };
+      };
+      const [portal] = [make('Portal', 100), make('Ledger', 500)];
+      const overlay = 'https://example.org/model/overlay/board';
+      const term = (value: string) => ({ termType: 'NamedNode', value });
+      const graph = { termType: 'DefaultGraph', value: '' };
+      app.components.store.addQuads([
+        { termType: 'Quad', value: '', subject: term(overlay), predicate: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), object: term(VIS + 'Overlay'), graph },
+        {
+          termType: 'Quad', value: '',
+          subject: term(overlay),
+          predicate: term('http://www.w3.org/2004/02/skos/core#prefLabel'),
+          object: { termType: 'Literal', value: 'Board', language: 'en', datatype: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString') },
+          graph,
+        },
+      ]);
+      const note = views.addFigure(v, { kind: 'note', text: 'Ask about cost', bounds: { x: 260, y: 220, width: 140, height: 50 }, overlay });
+      views.setOverlayAppearance(v, portal.node, overlay, { fillColor: '#fce8e6' });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { portal: portal.iri as string, portalNode: portal.node as string, note: note as string, overlay };
+    });
+
+  /** Opens File › Settings… on its Modules tab, and returns the dialog. */
+  const modulesTab = async (page: Page) => {
+    await page.locator('app-toolbar button[data-menu="file"]').click();
+    await page.locator('app-toolbar button[data-command="settings"]').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.locator('.la-form-tab', { hasText: 'Modules' }).click();
+    return dialog;
+  };
+
+  it('the Annotations module is on by default; switched off in Settings › Modules, diagrams are drawn without annotations and no action on them is offered, while the model keeps them; the choice is kept after a reload; switched on, the annotations are drawn again (Req 3.50)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ids = await annotate(page);
+    const switchButton = page.locator('canvas-toolbar button[data-switch="annotations"]');
+    const drawIn = page.locator('canvas-toolbar select[data-action="draw-in"]');
+    const note = page.locator(`.djs-shape[data-element-id="${ids.note}"]`);
+    const portal = page.locator(`.djs-shape[data-element-id="${ids.portal}"]`);
+    const fill = () => page.locator(`[data-element-iri="${ids.portal}"] .la-shape-body`).getAttribute('fill');
+    const pad = page.locator('.djs-context-pad');
+    const menu = page.locator('.djs-popup.la-context-menu');
+    const panel = page.locator('property-panel');
+    const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'));
+    const said = page.locator('.la-toast-text', { hasText: ANNOTATIONS_OFF });
+    /** Returns what the model holds for the open view: the number of nodes in an overlay, and Portal's highlights. */
+    const inModel = () =>
+      page.evaluate(({ portalNode }) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const views = app.components.viewManager;
+        const v = app.session.activeViewIri;
+        return [views.getNodes(v).filter((n: any) => n.overlay).length, Object.values(views.getNode(v, portalNode)?.overlayAppearances ?? {})];
+      }, ids);
+    /** Selects Portal. Clicks Portal only if it is not selected, because a click on the only selected element deselects it. */
+    const selectPortal = async (): Promise<void> => {
+      const selected = await page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.selectedIris() as string[]);
+      if (!selected.includes(ids.portal)) await portal.click();
+    };
+    /**
+     * Opens Portal's right-click menu, reads the ids of its entries that act on annotations, and closes the menu.
+     * Portal stays selected.
+     */
+    const menuOfAnnotations = async (): Promise<string[]> => {
+      const box = (await portal.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+      await menu.locator('.entry[data-id="properties"]').waitFor({ state: 'visible' });
+      const entries = await menu.locator('.entry').evaluateAll((all) => all.map((entry) => entry.getAttribute('data-id') ?? ''));
+      // The menu starts to listen for Escape a moment after its entries appear, so press Escape until the menu has closed.
+      await until(async () => {
+        await page.keyboard.press('Escape');
+        return (await menu.count()) === 0;
+      }, 'the menu closed');
+      return entries.filter((id) => /highlight|annotation|make-diagram/.test(id));
+    };
+
+    // While the module is on, the toolbar has the Annotations switch and Draw in, and the Shapes row has the
+    // highlighter. The note is drawn and Portal is highlighted. Portal's pad and right-click menu offer Remove
+    // highlight, and the Appearance tab shows the highlight.
+    await switchButton.waitFor({ state: 'visible' });
+    if ((await page.locator('canvas-toolbar .figures').count()) === 0) await page.locator('canvas-toolbar button[data-switch="figures"]').click();
+    const highlighter = page.locator('canvas-toolbar .figures button[data-figure="Highlighter"]');
+    expect([await note.count(), await fill(), await drawIn.count(), await highlighter.count()]).toEqual([1, '#fce8e6', 1, 1]);
+    await selectPortal();
+    await pad.locator('.context-pad-remove-highlight').waitFor({ state: 'visible' });
+    expect(await menuOfAnnotations()).toEqual(['remove-highlight']);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    await panel.locator('.look-highlight input').waitFor({ state: 'visible' });
+
+    // Settings › Modules lists the module, ticked. Untick it and apply.
+    const dialog = await modulesTab(page);
+    const box = dialog.locator('input[name="modules.annotations"]');
+    expect(await box.isChecked()).toBe(true);
+    expect(await dialog.innerText()).toContain('notes, shapes, lines and highlights drawn over a diagram to present it');
+    await box.uncheck();
+    await session.screenshot('settings-modules-annotations');
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+
+    // While the module is off, the notice is shown, because this model has annotations. The diagram is drawn alone.
+    // The toolbar, the Shapes row, the pad, the right-click menu and the Appearance tab offer nothing for annotations.
+    // The model is unchanged, and the choice is saved.
+    await said.first().waitFor({ state: 'visible' });
+    await until(async () => (await note.count()) === 0, 'the note not drawn');
+    expect(await fill()).not.toBe('#fce8e6');
+    expect([await switchButton.count(), await drawIn.count(), await highlighter.count()]).toEqual([0, 0, 0]);
+    expect(await page.locator('canvas-toolbar .figures button[data-figure="note"]').count()).toBe(1);
+    await selectPortal();
+    await pad.locator('.context-pad-connect').waitFor({ state: 'visible' });
+    expect([await pad.locator('.context-pad-highlight').count(), await pad.locator('.context-pad-remove-highlight').count()]).toEqual([0, 0]);
+    expect(await menuOfAnnotations()).toEqual([]);
+    await panel.locator('.vtab[data-tab="appearance"]').click();
+    await until(async () => (await panel.locator('.look-scope').textContent())?.includes('every presentation') ?? false, 'Portal’s own look in the tab');
+    expect(await panel.locator('.look-highlight').count()).toBe(0);
+    expect(await inModel()).toEqual([1, [{ fillColor: '#fce8e6' }]]);
+    expect(await kept()).toEqual({ annotations: false });
+    await session.screenshot('workbench-annotations-module-off');
+
+    // The exported SVG shows the diagram alone, and no message mentions annotations.
+    const host = (await page.locator('.la-diagram-host').boundingBox())!;
+    await page.mouse.click(host.x + host.width - 60, host.y + host.height - 60, { button: 'right' });
+    await menu.waitFor({ state: 'visible' });
+    const [download] = await Promise.all([page.waitForEvent('download'), menu.locator('.entry[data-id="export-svg"]').click()]);
+    const svg = await readFile((await download.path())!, 'utf8');
+    expect([svg.includes('Portal'), svg.includes('Ask about cost')]).toEqual([true, false]);
+    expect(await page.locator('.la-toast-text', { hasText: 'Exported the view' }).count()).toBe(0);
+
+    // After a reload the module is still off. A model opened then is drawn without its annotations, and the notice is shown.
+    const saved = await page.evaluate(() => (window as any).__LA_GRAM_APP__.saveModel());
+    const leave = (asked: Dialog) => void asked.accept();
+    page.on('dialog', leave);
+    await page.reload();
+    await waitForAppReady(page);
+    page.off('dialog', leave);
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    expect([await drawIn.count(), await said.count()]).toEqual([0, 0]);
+    await page.evaluate((file) => (window as any).__LA_GRAM_UI__.openModelText(file.text, file.fileName), saved);
+    await said.first().waitFor({ state: 'visible' });
+    await portal.waitFor({ state: 'visible' });
+    expect([await note.count(), await switchButton.count(), await drawIn.count()]).toEqual([0, 0, 0]);
+    expect(await fill()).not.toBe('#fce8e6');
+
+    // Switch the module on again. The annotations are drawn and offered as before.
+    const again = await modulesTab(page);
+    expect(await again.locator('input[name="modules.annotations"]').isChecked()).toBe(false);
+    await again.locator('input[name="modules.annotations"]').check();
+    await again.locator('.la-button.primary').click();
+    await again.waitFor({ state: 'detached' });
+    await note.waitFor({ state: 'visible' });
+    await switchButton.waitFor({ state: 'visible' });
+    expect([await fill(), await drawIn.count()]).toEqual(['#fce8e6', 1]);
+    expect(await kept()).toEqual({ annotations: true });
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('annotations: switched off in Settings › Modules → diagrams drawn without annotations, no action offered, notice shown, choice kept after a reload; switched on → drawn again: ok');
+  }, 90_000);
+
+  it('with ?annotations=off or the saved choice off, a model opened with the page is never drawn with its annotations; a deployment can switch the Annotations module off for its users; where a deployment makes the module unavailable, no notice mentions annotations (Req 3.50)', async () => {
+    const annotating = (page: Page) => page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.annotatingOn() as boolean);
+    const drawInOf = (page: Page) => page.locator('canvas-toolbar select[data-action="draw-in"]');
+    const saidOn = (page: Page) => page.locator('.la-toast-text', { hasText: ANNOTATIONS_OFF });
+
+    // With ?annotations=off the module is off from the start of the visit, and Settings shows it unticked.
+    const { page } = await openPage('?annotations=off');
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    expect([await annotating(page), await drawInOf(page).count()]).toEqual([false, 0]);
+    const dialog = await modulesTab(page);
+    expect(await dialog.locator('input[name="modules.annotations"]').isChecked()).toBe(false);
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+
+    // A model opened together with the page (`?model=`) must never be drawn with its annotations, not even for a
+    // moment. To have such a model, annotate the model of this page, which shows the notice, and save it.
+    const kept = await annotate(page);
+    await saidOn(page).first().waitFor({ state: 'visible' });
+    // la-gram saves in TriG, so the address of the saved model ends in `.trig`.
+    const file = await page.evaluate(() => (window as any).__LA_GRAM_APP__.saveModel() as { text: string });
+    /**
+     * Opens a new page that opens the saved model together with the page (`?model=`). An observer that is installed
+     * before la-gram starts records whether the note is ever drawn on that page, and whether the notice is shown. The
+     * test reads the notice from the observer, because la-gram removes a notice after a few seconds, which can be
+     * before the test looks for it. `query` holds the parameters that come before `model` in the address, each
+     * followed by `&`, and is empty when there are none. `saved` is the choice of modules that the browser has saved,
+     * and `config` is the deployment's `la-gram.config.json`. Returns once la-gram has started and has drawn the
+     * model's element.
+     */
+    const openWithModel = async (query: string, { saved, config }: { saved?: string; config?: string } = {}) => {
+      const session = await openSession();
+      sessions.push(session);
+      const { page: opened } = session;
+      await opened.route('**/annotated.trig', (route) => route.fulfill({ status: 200, contentType: 'application/trig', body: file.text }));
+      if (config !== undefined) {
+        await opened.route('**/la-gram.config.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: config }));
+      }
+      if (saved !== undefined) await opened.addInitScript((choice) => localStorage.setItem('la-gram:modules', choice), saved);
+      await opened.addInitScript(
+        ({ note, notice }) => {
+          const drawn = `[data-element-id="${note}"]`;
+          const seen = window as unknown as { __noteDrawn: boolean; __noticeShown: boolean };
+          seen.__noteDrawn = false;
+          seen.__noticeShown = false;
+          new MutationObserver((records) => {
+            for (const record of records) {
+              if (record.type === 'attributes' && (record.target as Element).matches(drawn)) seen.__noteDrawn = true;
+              record.addedNodes.forEach((added) => {
+                if (!(added instanceof Element)) return;
+                if (added.matches(drawn) || added.querySelector(drawn)) seen.__noteDrawn = true;
+                if (added.matches('.la-toast') && added.textContent?.includes(notice)) seen.__noticeShown = true;
+              });
+            }
+          }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-element-id'] });
+        },
+        { note: kept.note, notice: ANNOTATIONS_OFF },
+      );
+      /** Returns what the observer has recorded on the page so far. */
+      const seen = () =>
+        opened.evaluate(() => {
+          const recorded = window as unknown as { __noteDrawn: boolean; __noticeShown: boolean };
+          return { noteDrawn: recorded.__noteDrawn, noticeShown: recorded.__noticeShown };
+        });
+      await opened.goto(`${server.baseUrl}/index.html?${query}model=${encodeURIComponent(`${server.baseUrl}/annotated.trig`)}`, { waitUntil: 'load' });
+      await waitForAppReady(opened);
+      await opened.locator(`.djs-shape[data-element-id="${kept.portal}"]`).waitFor({ state: 'visible' });
+      return { page: opened, seen };
+    };
+    const atOnce = await openWithModel('annotations=off&');
+    await until(async () => (await atOnce.seen()).noticeShown, 'the notice for the model opened with the page');
+    expect((await atOnce.seen()).noteDrawn).toBe(false);
+    expect(await drawInOf(atOnce.page).count()).toBe(0);
+    // Switching the module on draws the note, and the observer records it. This shows that the observer would have
+    // recorded a note that was drawn at the start.
+    await atOnce.page.evaluate(() => (window as any).__LA_GRAM_MODULES__.set('annotations', true));
+    await until(async () => (await atOnce.seen()).noteDrawn, 'the note drawn when the module is switched on');
+
+    // The same holds when the address has no `?annotations=off` and the choice that the browser has saved from an
+    // earlier visit has the module off.
+    const bySavedChoice = await openWithModel('', { saved: JSON.stringify({ annotations: false }) });
+    await until(async () => (await bySavedChoice.seen()).noticeShown, 'the notice for the model opened while the saved choice has the module off');
+    expect([(await bySavedChoice.seen()).noteDrawn, await annotating(bySavedChoice.page), await drawInOf(bySavedChoice.page).count()]).toEqual([false, false, 0]);
+
+    // A deployment that sets the module to `off`: the module is off once the configuration is read, and the notice is
+    // shown for a model with annotations. A user can switch the module on, and that choice is saved.
+    const { page: off } = await openConfigured(JSON.stringify({ modules: { annotations: 'off' } }));
+    await off.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    await until(async () => !(await annotating(off)), 'annotations off by the deployment');
+    expect(await drawInOf(off).count()).toBe(0);
+    const made = await annotate(off);
+    await saidOn(off).first().waitFor({ state: 'visible' });
+    expect(await off.locator(`.djs-shape[data-element-id="${made.note}"]`).count()).toBe(0);
+    const offDialog = await modulesTab(off);
+    const box = offDialog.locator('input[name="modules.annotations"]');
+    expect(await box.isChecked()).toBe(false);
+    await box.check();
+    await offDialog.locator('.la-button.primary').click();
+    await offDialog.waitFor({ state: 'detached' });
+    await off.locator(`.djs-shape[data-element-id="${made.note}"]`).waitFor({ state: 'visible' });
+    expect(await drawInOf(off).count()).toBe(1);
+    expect(await off.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'))).toEqual({ annotations: true });
+
+    // A deployment that makes the module `unavailable`: Settings has no switch for it, the toolbar offers nothing for
+    // annotations, and no notice mentions the model's annotations, which are not drawn.
+    const { page: none } = await openConfigured(JSON.stringify({ modules: { annotations: 'unavailable' } }));
+    await none.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    await until(async () => !(await annotating(none)), 'annotations unavailable by the deployment');
+    const unseen = await annotate(none);
+    await none.locator(`.djs-shape[data-element-id="${unseen.portal}"]`).waitFor({ state: 'visible' });
+    await none.waitForTimeout(500);
+    expect([await none.locator(`.djs-shape[data-element-id="${unseen.note}"]`).count(), await saidOn(none).count(), await drawInOf(none).count()]).toEqual([0, 0, 0]);
+    expect(await none.locator('canvas-toolbar button[data-switch="annotations"]').count()).toBe(0);
+    const noneDialog = await modulesTab(none);
+    expect(await noneDialog.locator('input[name="modules.annotations"]').count()).toBe(0);
+    expect(await noneDialog.locator('input[name="modules.validation"]').count()).toBe(1);
+    await none.keyboard.press('Escape');
+    await noneDialog.waitFor({ state: 'detached' });
+    // The same deployment shows no notice for a model with annotations that opens together with the page. la-gram
+    // reads the deployment's configuration after it has opened that model, and switches the module off then.
+    const noneWithModel = await openWithModel('', { config: JSON.stringify({ modules: { annotations: 'unavailable' } }) });
+    expect([await annotating(noneWithModel.page), await noneWithModel.page.locator(`.djs-shape[data-element-id="${kept.note}"]`).count()]).toEqual([false, 0]);
+    await noneWithModel.page.waitForTimeout(500);
+    expect((await noneWithModel.seen()).noticeShown).toBe(false);
+    findings.push('annotations: ?annotations=off or the saved choice off → never drawn at the start; deployment off → notice shown, a user can switch it on; deployment unavailable → no switch, no notice: ok');
+  }, 90_000);
+
+  it('while la-gram is still starting its modules, a deployment that has Annotations off is already obeyed; Annotations switched off in Settings meanwhile is off once la-gram has started (Req 3.50)', async () => {
+    const annotating = (page: Page) => page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.annotatingOn() as boolean);
+    /** Returns how many canvas toolbars the page has, and how many of them offer *Draw in*. */
+    const toolbarOf = async (page: Page) => ({
+      toolbars: await page.locator('canvas-toolbar .toolbar').count(),
+      drawIn: await page.locator('canvas-toolbar select[data-action="draw-in"]').count(),
+    });
+    /**
+     * Opens la-gram on a new page and holds back the code of Git storage, which la-gram loads when it starts that
+     * module. la-gram starts its modules one after another, and Annotations is the last, so la-gram has not started
+     * Annotations while it waits for that code. Returns once la-gram waits, with the function that lets it go on.
+     * `config` is the deployment's `la-gram.config.json`, if the deployment has one.
+     */
+    const openHeld = async (config?: string) => {
+      const session = await openSession();
+      sessions.push(session);
+      const { page } = session;
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let asked = false;
+      await page.route('**/git.*.js', async (route) => {
+        asked = true;
+        await held;
+        await route.continue();
+      });
+      if (config !== undefined) {
+        await page.route('**/la-gram.config.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: config }));
+      }
+      // Do not wait for the page's load event, which the code that is held back could delay.
+      await page.goto(`${server.baseUrl}/index.html`, { waitUntil: 'commit' });
+      await until(async () => asked, 'la-gram asking for the code of Git storage', 30_000);
+      expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__ === undefined)).toBe(true);
+      return { session, page, release };
+    };
+
+    // A deployment that has the module off. la-gram obeys it before it starts the modules, so the toolbar offers no
+    // *Draw in* while la-gram still waits for the code of Git storage.
+    const off = await openHeld(JSON.stringify({ modules: { annotations: 'off' } }));
+    await until(async () => (await toolbarOf(off.page)).drawIn === 0, 'Draw in not offered while the modules are starting');
+    expect(await toolbarOf(off.page)).toEqual({ toolbars: 1, drawIn: 0 });
+    off.release();
+    await waitForAppReady(off.page);
+    expect([await annotating(off.page), await toolbarOf(off.page)]).toEqual([false, { toolbars: 1, drawIn: 0 }]);
+    expect(off.session.diagnostics.pageErrors).toEqual([]);
+
+    // Without such a deployment the module is on, and the toolbar offers *Draw in* while la-gram waits. This also
+    // shows that the toolbar of the page above was drawn by then.
+    const { session, page, release } = await openHeld();
+    await until(async () => (await toolbarOf(page)).drawIn === 1, 'Draw in offered while the modules are starting');
+    // Settings lists the modules already. Untick Annotations and apply.
+    const dialog = await modulesTab(page);
+    const box = dialog.locator('input[name="modules.annotations"]');
+    expect(await box.isChecked()).toBe(true);
+    await box.uncheck();
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+
+    // Once la-gram has started, the module is off for the interface as well as in Settings.
+    release();
+    await waitForAppReady(page);
+    expect([await annotating(page), await toolbarOf(page)]).toEqual([false, { toolbars: 1, drawIn: 0 }]);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'))).toEqual({ annotations: false });
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('annotations: deployment off → obeyed while the modules are starting; switched off in Settings meanwhile → off once la-gram has started: ok');
+  }, 90_000);
+
   it('a model past the limit opens unvalidated, the tab saying why; Validate anyway; Limit… opens the setting (Req 6.17)', async () => {
     const { page, session } = await openPage();
     await openTab(page, 'validation');

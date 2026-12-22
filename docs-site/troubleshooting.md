@@ -50,6 +50,24 @@ To switch it back on:
 A deployment's `modules` takes any id without a word, so a misspelt `"gti": "off"` changes nothing: Git
 storage stays on.
 
+## A model's annotations are not drawn {#annotations-not-drawn}
+
+A diagram is drawn without the notes, shapes and highlights that its model has over it
+([Annotations](guide/canvas.md#annotations)). Check these causes in order:
+
+1. **The deployment makes *Annotations* `unavailable`.** *File › Settings…* › *Modules* then has no *Annotations*
+   box, la-gram offers nothing for annotations, and no notice says that the model has any. Ask whoever runs your
+   installation.
+2. **The *Annotations* module is off.** It can be switched off by `?annotations=off` in the address, for this
+   visit; by you, in *File › Settings…* › *Modules*; or by the deployment, until you switch it on. The canvas
+   toolbar then has no *Draw in*, and la-gram showed a notice when the model opened: *This model has annotations,
+   but they are not drawn because the Annotations module is off. To see them, switch on Annotations in File ›
+   Settings… › Modules.* Tick *Annotations* in *File › Settings…* › *Modules*, and choose *Apply*
+   ([Switching annotations off](guide/canvas.md#switching-annotations-off)).
+3. **The annotations are hidden.** The canvas toolbar has the *Annotations* switch, and the switch is not pressed.
+   Click it.
+4. **The model has no annotations.** The canvas toolbar has *Draw in* but no *Annotations* switch.
+
 ## Python for `npm run dev` {#python-for-npm-run-dev}
 
 `npm run dev`, `npm start` and `npm run serve` serve `dist/web` with `python3 -m http.server`: without

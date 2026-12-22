@@ -7,6 +7,9 @@
  * out, and drawn again, by the *Annotations* switch; a collaborator's figure taken into the overlay drawn above. Then
  * the making of them: a note and a line drawn where *Draw in* says, the model's overlay made with the first; a drag
  * dropped into its own layer only; a figure moved into the annotations and out by the right-click menu.
+ *
+ * The tests also cover the *Annotations* module switched off. The canvas then draws no annotation and no highlight,
+ * and offers no action on them (Req 3.50).
  */
 
 import { describe, it, expect, beforeAll, afterEach, afterAll } from 'vitest';
@@ -266,6 +269,52 @@ describe('annotations on the canvas', () => {
     expect(inOrder(f.runs())).toBe(true);
     expect(f.named(0)).toEqual(['diagram note', 'payments', 'shop']);
   });
+
+  it('draws no annotation and no highlight while the Annotations module is off, whatever the Annotations switch or the host asks for, and does not change the model (Req 3.50)', () => {
+    const f = mount();
+    const look = (iri: string) => f.drawnOf(iri)?.businessObject?.appearance ?? {};
+    expect([f.canvas.annotatingOn(), f.canvas.annotationsShown()]).toEqual([true, true]);
+
+    f.canvas.setAnnotating(false);
+    expect([f.canvas.annotatingOn(), f.canvas.annotationsShown()]).toEqual([false, false]);
+    // No annotation and no highlight is drawn, found by a search or exported. The diagram's own note and the line from
+    // that note are still drawn.
+    expect([f.group, f.note, f.toShop, f.toLine].map((iri) => f.drawnOf(iri))).toEqual([undefined, undefined, undefined, undefined]);
+    expect([look(f.shopNode).fillColor, look(f.servingLine).lineColor]).toEqual([undefined, undefined]);
+    expect([f.named(0), f.named(1), f.named(2), f.named(3)]).toEqual([['diagram note', 'payments', 'shop'], ['diagram note line', 'serving'], [], []]);
+    expect(f.canvas.search('Ask about cost').count).toBe(0);
+    f.canvas.endSearch();
+    expect(f.canvas.toSvg()).not.toContain('Ask about cost');
+
+    // While the module is off, the *Annotations* switch and the overlays named by a host change nothing.
+    f.canvas.setAnnotationsShown(false);
+    f.canvas.setAnnotationsShown(true);
+    f.canvas.setOverlaysShown([f.overlay]);
+    expect([f.drawnOf(f.group), look(f.shopNode).fillColor, f.canvas.annotationsShown()]).toEqual([undefined, undefined, false]);
+    // The model is unchanged, because switching the module off changes only what is drawn.
+    expect(f.views.getNodes(f.viewIri).filter((n) => n.overlay)).toHaveLength(2);
+    expect(Object.keys(f.views.getNode(f.viewIri, f.shopNode)?.overlayAppearances ?? {})).toEqual([f.overlay]);
+
+    // When the module is on again, the canvas draws the overlays named last: first the one overlay, then all of them.
+    f.canvas.setAnnotating(true);
+    expect(look(f.shopNode)).toMatchObject({ fillColor: '#fce8e6', lineColor: '#d93025' });
+    expect(f.named(3)).toEqual(['to line', 'to shop']);
+    expect(inOrder(f.runs())).toBe(true);
+    expect(f.canvas.annotationsShown()).toBe(false);
+    f.canvas.setOverlaysShown('all');
+    expect(f.canvas.annotationsShown()).toBe(true);
+    expect(f.canvas.toSvg()).toContain('Ask about cost');
+
+    // A canvas that is not visible is told with `redraw` false. It keeps its drawing until the next `syncFromStore()`.
+    f.canvas.setAnnotating(false, false);
+    expect([f.canvas.annotatingOn(), Boolean(f.drawnOf(f.note))]).toEqual([false, true]);
+    f.canvas.syncFromStore();
+    expect(f.drawnOf(f.note)).toBeUndefined();
+    f.canvas.setAnnotating(true, false);
+    expect([f.canvas.annotatingOn(), f.drawnOf(f.note)]).toEqual([true, undefined]);
+    f.canvas.syncFromStore();
+    expect(Boolean(f.drawnOf(f.note))).toBe(true);
+  });
 });
 
 /**
@@ -523,6 +572,53 @@ describe('making annotations', () => {
     // Asked of the kernel once the overlay is there.
     f.canvas.makeAnnotations([f.backOffice]);
     expect(f.notices.at(-1)).toBe('It stays part of the diagram: it holds an element or a view reference, which are the diagram’s.');
+  });
+
+  it('offers no action on annotations while the Annotations module is off, and adds new items to the diagram even if an overlay was chosen in Draw in (Req 3.50)', () => {
+    const f = mountPlain();
+    const select = (...iris: string[]) => f.service<{ select(elements: unknown): void }>('selection').select(iris.map((iri) => f.drawnOf(iri)));
+    const ofAnnotations = (iri: string) => f.menuOn(iri).map((a) => a.id).filter((id) => /highlight|annotation|make-diagram/.test(id));
+    const pad = (iri: string) => Object.keys(f.canvas.contextPadProvider.getContextPadEntries(f.drawnOf(iri) as never));
+    /** Returns the entries of the context pad that is open on the selection, as the pad shows them now. */
+    const shown = () => Object.keys(f.service<{ _current?: { entries: Record<string, unknown> } }>('contextPad')._current?.entries ?? {});
+    select(f.paymentsNode);
+    // While the module is on, the pad and the right-click menu offer *Highlight* for the selection, and the menu
+    // offers *Make an annotation* for a figure of the diagram.
+    expect([ofAnnotations(f.paymentsNode), ofAnnotations(f.ideas)]).toEqual([['highlight'], ['make-annotation', 'highlight']]);
+    expect([pad(f.paymentsNode).includes('highlight'), shown().includes('highlight')]).toEqual([true, true]);
+    expect(f.canvas.selectedAppearance()!.overlay).toEqual({ iri: NEW_OVERLAY, name: 'Annotations' });
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+
+    f.canvas.setAnnotating(false);
+    // The pad that is open on Payments no longer has *Highlight*. The right-click menus have neither *Highlight* nor
+    // *Make an annotation*.
+    expect([shown().includes('highlight'), pad(f.paymentsNode).includes('highlight')]).toEqual([false, false]);
+    select(f.paymentsNode);
+    expect(f.canvas.highlightChoices()).toEqual({});
+    expect([ofAnnotations(f.paymentsNode), ofAnnotations(f.ideas), ofAnnotations(f.servingLine)]).toEqual([[], [], []]);
+    // The Appearance tab is given no overlay, so it offers no highlight to tick or to edit.
+    expect(f.canvas.selectedAppearance()!.overlay).toBeUndefined();
+    expect(f.canvas.selectedAppearance('overlay')!.scope).toBe('every');
+    // New items go into the diagram. The overlay chosen before is dropped, and choosing one has no effect while the
+    // module is off.
+    expect(f.canvas.drawingTarget()).toBeUndefined();
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+    expect(f.canvas.drawingTarget()).toBeUndefined();
+    const before = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('note', undefined, event), { x: 700, y: 100 });
+    expect(f.newNodes(before).map((n) => n.overlay)).toEqual([undefined]);
+    // Calling the methods directly creates nothing either: no overlay, no highlight and no annotation.
+    f.canvas.highlightSelected();
+    f.canvas.makeAnnotations([f.ideas]);
+    f.canvas.writeHighlight([f.paymentsNode], NEW_OVERLAY, { fillColor: '#ffd6e0' });
+    expect(overlaysOf(f.store)).toEqual([]);
+    expect(f.views.getNode(f.viewIri, f.paymentsNode)?.overlayAppearances).toBeUndefined();
+
+    f.canvas.setAnnotating(true);
+    select(f.paymentsNode);
+    expect([ofAnnotations(f.paymentsNode), ofAnnotations(f.ideas)]).toEqual([['highlight'], ['make-annotation', 'highlight']]);
+    expect(shown()).toContain('highlight');
+    expect(f.canvas.selectedAppearance()!.overlay).toEqual({ iri: NEW_OVERLAY, name: 'Annotations' });
   });
 
   it('names the overlay a figure goes into where the model has several (AL-10)', () => {

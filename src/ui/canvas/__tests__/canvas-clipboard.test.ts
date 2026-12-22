@@ -6,15 +6,17 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DataFactory, Parser } from 'n3';
 import type { NamedNode } from '@rdfjs/types';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
-import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { ObservableRdfStore, type RdfDiff } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
-import { CLIPBOARD_MIME, copyFromView, writeFragment, type PasteResult } from '@linked.archi/kernel/model-manager/clipboard.js';
-import { T, langLiteral, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { CLIPBOARD_MIME, copyFromView, writeFragment, type ClipboardFragment, type PasteResult } from '@linked.archi/kernel/model-manager/clipboard.js';
+import { IRI, T, langLiteral, nn, numberOf, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { CanvasClipboard, PASTE_STEP, pasteMessage, type CanvasClipboardHost } from '../canvas-clipboard.js';
+import { asPartOfDiagram } from '../annotating.js';
+import { inFront } from '../rdf-ordering.js';
 
 const MODEL = 'https://model.example.com/m/model';
 const AM4 = 'https://meta.linked.archi/archimate4/onto#';
@@ -375,5 +377,251 @@ describe('annotations (AL-9)', () => {
     expect(note?.overlay).toBeUndefined();
     expect(otherDeps.views.getLinks(otherView).filter((l) => l.connector).map((l) => l.overlay)).toEqual([undefined]);
     expect(overlaysOf(otherStore)).toEqual([]);
+  });
+
+  it('pastes the copy that the host gives in place of the copied one; the copy that asPartOfDiagram gives is pasted as part of the diagram with its highlight kept, and undoing that paste leaves the store as it was before (Req 3.50)', async () => {
+    const overlay = annotate();
+    const note = selected[0]!;
+    // A has a drawing order, and the note and the groups have none. The note is still drawn above A in the first view,
+    // because the note is an annotation.
+    views.setNodeZOrder(v1, nodeOf(v1, a), 3);
+    // A highlight over A, and two groups of the overlay, one inside the other. The inner group is the one whose IRI
+    // sorts first. A copy lists its nodes by IRI, so a paste makes the inner group before the group that holds it,
+    // and the inner group has to stay inside that group.
+    const highlight = { fillColor: '#fce8e6' };
+    views.setOverlayAppearance(v1, nodeOf(v1, a), overlay, highlight);
+    const groups = [
+      views.addFigure(v1, { kind: 'group', text: 'First', bounds: box(500, 300), overlay }),
+      views.addFigure(v1, { kind: 'group', text: 'Second', bounds: box(500, 300), overlay }),
+    ];
+    const [inner, outer] = [...groups].sort() as [string, string];
+    const [innerText, outerText] = inner === groups[0] ? ['First', 'Second'] : ['Second', 'First'];
+    views.setNodeParent(v1, inner, outer);
+    selected = [note, nodeOf(v1, a), outer];
+    expect(clipboard.copyFromMenu()).toBe(true);
+    /** Returns every statement in the store as text, sorted, to compare the store before and after a step. */
+    const statements = () =>
+      store
+        .getQuads(null, null, null, null)
+        .map((q) => [q.subject.value, q.predicate.value, q.object.termType, q.object.value, q.graph.value].join(' '))
+        .sort();
+    // Keep each paste as an undo step keeps it: the statements that the step added and those that it removed.
+    const steps: RdfDiff[] = [];
+    host.record = (apply) => {
+      steps.push(store.record(apply));
+      return true;
+    };
+    /** Returns what the second view holds of the pasted copy. */
+    const pasted = () => {
+      const nodes = views.getNodes(v2);
+      const group = (text: string) => nodes.find((n) => n.figure?.kind === 'group' && n.figure.text === text);
+      return {
+        note: nodes.find((n) => n.figure?.kind === 'note')?.overlay,
+        lines: views.getLinks(v2).filter((l) => l.connector).map((l) => l.overlay),
+        groups: [group(innerText)?.overlay, group(outerText)?.overlay],
+        innerIsInOuter: Boolean(group(outerText)) && group(innerText)?.parentNodeIri === group(outerText)?.nodeIri,
+        highlights: nodes.find((n) => n.elementIri === a)?.overlayAppearances,
+        // The drawing orders of A, then of the note and the two groups in the order of their IRIs in the first view.
+        drawingOrders: [
+          nodes.find((n) => n.elementIri === a)?.zOrder,
+          ...[note, inner, outer]
+            .sort()
+            .map((iri) => (iri === note ? nodes.find((n) => n.figure?.kind === 'note') : group(iri === inner ? innerText : outerText))?.zOrder),
+        ],
+      };
+    };
+    open = v2;
+    const before = statements();
+
+    // The canvas gives this copy while the Annotations module is off. The note, its line and the two groups are pasted
+    // as part of the diagram, one group still inside the other. The highlight over A stays a highlight of the overlay.
+    // The test gives 7 as the highest drawing order in the view that is pasted into. A gets the drawing order 8. The
+    // note and the two groups get the three that follow, in the order of their IRIs in the first view, because none of
+    // them has a drawing order there. So the note and the outer group are still drawn above A.
+    host.toPaste = (fragment) => asPartOfDiagram(fragment, [{ zOrder: 7 }]);
+    await clipboard.paste('auto');
+    const asDiagram = {
+      note: undefined,
+      lines: [undefined],
+      groups: [undefined, undefined],
+      innerIsInOuter: true,
+      highlights: { [overlay]: highlight },
+      drawingOrders: [8, 9, 10, 11],
+    };
+    expect(pasted()).toEqual(asDiagram);
+    // Undo removes every statement that the paste added, and adds none. Redo pastes into the diagram again.
+    store.applyDiff(steps[0]!, true);
+    expect(statements()).toEqual(before);
+    store.applyDiff(steps[0]!);
+    expect(pasted()).toEqual(asDiagram);
+    store.applyDiff(steps[0]!, true);
+    expect(statements()).toEqual(before);
+
+    // Without the method, the same copy is pasted as it was made, into its overlay. The first paste did not change it.
+    delete host.toPaste;
+    await clipboard.paste('auto');
+    expect(pasted()).toEqual({
+      note: overlay,
+      lines: [overlay],
+      groups: [overlay, overlay],
+      innerIsInOuter: true,
+      highlights: { [overlay]: highlight },
+      drawingOrders: [3, undefined, undefined, undefined],
+    });
+    // The first view is as it was: its note and its two groups are in the overlay.
+    expect(views.getNodes(v1).filter((n) => n.overlay === overlay)).toHaveLength(3);
+  });
+
+  it('while the host gives the copy of asPartOfDiagram, a paste into another model that leaves out an element of a type that the model does not define pastes the figures that were inside that element in front of the nodes of the view and below the pasted annotation, and undoing the paste leaves the store as it was before (Req 3.50)', async () => {
+    annotate();
+    const note = selected[0]!;
+    // Two notes of the diagram are inside B. In the first view, `Low` has a lower drawing order than the note of the
+    // other view has, and `High` has a higher one.
+    const container = nodeOf(v1, b);
+    for (const [text, zOrder] of [['Low', 2], ['High', 50]] as const) {
+      const inside = views.addFigure(v1, { kind: 'note', text, bounds: box(300, 100) });
+      views.setNodeParent(v1, inside, container);
+      views.setNodeZOrder(v1, inside, zOrder);
+    }
+    selected = [note, container];
+    const data = new FakeData();
+    clipboard.onCopyEvent(clipboardEvent(data));
+
+    // The other model is in a store of its own, which has no metamodel, so that model does not define B's type. Its
+    // view has a note with the drawing order 7, which lies where the paste puts the two notes that were inside B.
+    const otherStore = new ObservableRdfStore(new OxigraphRdfStore());
+    const other = 'https://model.example.com/n/model';
+    const otherDeps = {
+      store: otherStore,
+      elements: new OxigraphElementManager(otherStore),
+      relationships: new OxigraphRelationshipManager(otherStore),
+      views: new OxigraphViewManager(otherStore),
+    };
+    const otherView = otherDeps.views.createView('Diagram', undefined, { modelIri: other }).value;
+    otherDeps.views.setNodeZOrder(otherView, otherDeps.views.addFigure(otherView, { kind: 'note', text: 'There', bounds: box(300, 100) }), 7);
+    const steps: RdfDiff[] = [];
+    const into = new CanvasClipboard(
+      {
+        ...host,
+        target: () => ({ viewIri: otherView, modelIri: other, deps: otherDeps }),
+        // Keep the paste as an undo step keeps it: the statements that the step added and those that it removed.
+        record: (apply) => {
+          steps.push(otherStore.record(apply));
+          return true;
+        },
+        toPaste: (fragment) => asPartOfDiagram(fragment, otherDeps.views.getNodes(otherView)),
+        // Bring the pasted nodes in front of the nodes that cover them, as the canvas does.
+        placeInFront: (nodes) => {
+          for (const [iri, zOrder] of inFront(otherDeps.views.getNodes(otherView), new Set(nodes))) otherDeps.views.setNodeZOrder(otherView, iri, zOrder);
+        },
+      },
+      { source: () => ({ metamodelIris: [] }), prefixes: () => ({}), chooseUnknownTypes: async () => 'skip' },
+    );
+    const statements = () =>
+      otherStore
+        .getQuads(null, null, null, null)
+        .map((q) => [q.subject.value, q.predicate.value, q.object.termType, q.object.value, q.graph.value].join(' '))
+        .sort();
+    const before = statements();
+    into.onPasteEvent(clipboardEvent(data));
+    await vi.waitFor(() => expect(otherDeps.views.getNodes(otherView)).toHaveLength(4));
+
+    // The paste leaves out B, so the two notes that were inside B are directly in the view, like the note that was
+    // an annotation. The copy gave B the drawing order 8, and the three notes the drawing orders that follow, the
+    // annotation last. No pasted note is covered by the note of the view, so nothing is brought to the front.
+    const pasted = (text: string) => otherDeps.views.getNodes(otherView).find((n) => n.figure?.text === text);
+    expect(['Low', 'High', 'Ask about cost'].map((text) => [pasted(text)?.zOrder, pasted(text)?.parentNodeIri, pasted(text)?.overlay])).toEqual([
+      [9, undefined, undefined],
+      [10, undefined, undefined],
+      [11, undefined, undefined],
+    ]);
+    expect(steps).toHaveLength(1);
+    otherStore.applyDiff(steps[0]!, true);
+    expect(statements()).toEqual(before);
+  });
+
+  it('asPartOfDiagram gives every node of a copy that holds an annotation a new drawing order above the highest one in the view that is pasted into: first to the nodes of the diagram, then to the annotations, each in the order of the drawing orders and the IRIs that the nodes were copied with; a copy in which no node is an annotation keeps its drawing orders (Req 3.50)', () => {
+    const at = (name: string) => `https://model.example.org/m/view/${name}`;
+    const board = 'https://model.example.org/m/overlay/board';
+    const integer = (value: number) => DataFactory.literal(String(value), nn(NAMESPACES.xsd + 'integer')) as unknown as NamedNode;
+    const drawingOrder = (name: string, value: number) => triple(nn(at(name)), T.zOrder, integer(value));
+    const inOverlay = (name: string) => triple(nn(at(name)), T.inOverlay, nn(board));
+    const inNode = (name: string, parent: string) => triple(nn(at(name)), T.inNode, nn(at(parent)));
+    // A highlight's style names the overlay too. This statement is not about a node or a line of the copy.
+    const highlight = inOverlay('a-highlight');
+    const copy = (nodes: string[], quads: ClipboardFragment['quads']): ClipboardFragment => ({
+      source: { modelIri: MODEL, viewIri: at(''), metamodelIris: [] },
+      concepts: [],
+      nodes: nodes.map(at),
+      links: [at('line')],
+      quads,
+    });
+    /** Returns the drawing orders that a copy holds, each as `name=value`, sorted. */
+    const drawingOrders = (fragment: ClipboardFragment) =>
+      fragment.quads
+        .filter((q) => q.predicate.value === IRI.zOrder)
+        .map((q) => `${q.subject.value.slice(at('').length)}=${numberOf(q.object)}`)
+        .sort();
+    /** Returns the statements of a copy that put something in an overlay, and the other statements that are not drawing orders. */
+    const rest = (fragment: ClipboardFragment) => ({
+      inOverlay: fragment.quads.filter((q) => q.predicate.value === IRI.inOverlay),
+      others: fragment.quads.filter((q) => q.predicate.value !== IRI.inOverlay && q.predicate.value !== IRI.zOrder),
+    });
+
+    // Nodes a, b and g are part of the diagram. Node b has no drawing order, which counts as 0, so the drawing orders
+    // put g below b, and b below a. Nodes c, d, e and f are annotations. Nodes d and e have the same drawing order, so
+    // their IRIs put d below e, although the copy lists e before d. The drawing orders put c above both, and f above
+    // c. Node f is inside e, and node g is inside a node that was not copied.
+    const nesting = [inNode('f', 'e'), inNode('g', 'not-copied')];
+    const annotated = copy(
+      ['a', 'b', 'c', 'e', 'd', 'f', 'g'],
+      [
+        drawingOrder('a', 5),
+        drawingOrder('g', -1),
+        drawingOrder('c', 4),
+        inOverlay('c'),
+        drawingOrder('d', 2),
+        inOverlay('d'),
+        drawingOrder('e', 2),
+        inOverlay('e'),
+        drawingOrder('f', 9),
+        inOverlay('f'),
+        ...nesting,
+        inOverlay('line'),
+        highlight,
+      ],
+    );
+    // The highest drawing order in the view that is pasted into is 7. A node of that view without a drawing order
+    // counts as 0. Nodes f and g get a new drawing order like the other nodes, although each is inside another node.
+    const pasting = asPartOfDiagram(annotated, [{}, { zOrder: 7 }, { zOrder: -3 }]);
+    expect(drawingOrders(pasting)).toEqual(['a=10', 'b=9', 'c=13', 'd=11', 'e=12', 'f=14', 'g=8']);
+    expect(rest(pasting)).toEqual({ inOverlay: [highlight], others: nesting });
+    // The copy that was given is unchanged.
+    expect([drawingOrders(annotated), rest(annotated).inOverlay.length]).toEqual([['a=5', 'c=4', 'd=2', 'e=2', 'f=9', 'g=-1'], 6]);
+    // The new drawing orders start at 1 if the view that is pasted into has no node, and if no node of that view has
+    // a drawing order above 0.
+    const fromOne = ['a=3', 'b=2', 'c=6', 'd=4', 'e=5', 'f=7', 'g=1'];
+    expect([drawingOrders(asPartOfDiagram(annotated, [])), drawingOrders(asPartOfDiagram(annotated, [{ zOrder: -3 }]))]).toEqual([fromOne, fromOne]);
+
+    // In this copy the only annotation, f, is inside a node of the diagram. la-gram makes no such annotation, but a
+    // model that another tool wrote can hold one. Every node gets a new drawing order, the annotation last.
+    const inside = [inNode('f', 'a')];
+    const nested = copy(['a', 'b', 'f'], [drawingOrder('a', 5), ...inside, inOverlay('f'), drawingOrder('f', 2), inOverlay('line'), highlight]);
+    expect([drawingOrders(asPartOfDiagram(nested, [{ zOrder: 7 }])), rest(asPartOfDiagram(nested, [{ zOrder: 7 }]))]).toEqual([
+      ['a=9', 'b=8', 'f=10'],
+      { inOverlay: [highlight], others: inside },
+    ]);
+
+    // In this copy every node is an annotation. Both nodes get a new drawing order.
+    const notes = copy(['c', 'd'], [drawingOrder('c', 4), inOverlay('c'), drawingOrder('d', 2), inOverlay('d')]);
+    expect([drawingOrders(asPartOfDiagram(notes, [{ zOrder: 7 }])), rest(asPartOfDiagram(notes, [{ zOrder: 7 }])).inOverlay]).toEqual([['c=9', 'd=8'], []]);
+
+    // In this copy no node is an annotation. A line is in the overlay, and a highlight names the overlay. The nodes
+    // keep their drawing orders, and the line is part of the diagram.
+    const plain = copy(['a', 'b', 'f'], [drawingOrder('a', 5), ...inside, drawingOrder('f', 9), inOverlay('line'), highlight]);
+    expect([drawingOrders(asPartOfDiagram(plain, [{ zOrder: 7 }])), rest(asPartOfDiagram(plain, [{ zOrder: 7 }]))]).toEqual([
+      ['a=5', 'f=9'],
+      { inOverlay: [highlight], others: inside },
+    ]);
   });
 });

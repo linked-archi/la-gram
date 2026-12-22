@@ -66,7 +66,7 @@ import { relationshipNamesShown, rememberRelationshipNamesShown } from './relati
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
 import { annotationsShown, rememberAnnotationsShown } from './annotations-shown.js';
 import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
-import { NEW_OVERLAY, drawingTargetsOf, overlayToDrawIn } from './canvas/annotating.js';
+import { ANNOTATIONS_OFF, NEW_OVERLAY, drawingTargetsOf, overlayToDrawIn } from './canvas/annotating.js';
 import { figureBarOpen, rememberFigureBarOpen } from './figure-bar.js';
 import {
   KIND_FOLDER_NAMES,
@@ -448,6 +448,18 @@ export interface MountedUi {
   addFileMenu(moduleId: string, items: () => ModuleMenuItem[], run: (itemId: string) => Promise<void>): () => void;
   /** The modules File › Settings… switches, and what switches one. */
   setModuleSwitches(list: () => ModuleSwitch[], toggle: (id: string, on: boolean) => Promise<void>): void;
+  /**
+   * Switches la-gram's *Annotations* module on or off (Req 3.50).
+   *
+   * While the module is off, no canvas draws annotations or highlights, and the interface offers no action on them.
+   * The model is not changed. If the open model has annotations, a notice says once that they are not drawn.
+   *
+   * @param offered Whether a user can switch the module on, which is the default. Pass `false` when the deployment
+   *   makes the module unavailable. The notice is then never shown. Until the first call the interface does not know
+   *   whether the module is offered, so it shows no notice before then, even when `MountOptions.annotations` started
+   *   it with the module off.
+   */
+  setAnnotations(on: boolean, offered?: boolean): void;
   /** What the Metamodels menu offers where a user has not chosen (Req 19.8): the deployment's, else la-gram's own. */
   setOfferedMetamodels(offered: OfferedMetamodels): void;
   /** A part's own section of File › Settings…. Returns what takes it away. */
@@ -556,6 +568,8 @@ export interface MountOptions {
   editingSession?: boolean;
   /** Preferred language for RDF labels from the host. */
   language?: string;
+  /** Whether la-gram's *Annotations* module is on when the interface starts. The default is on (Req 3.50). */
+  annotations?: boolean;
 }
 
 const sessionFileCommands = new Set<ToolbarCommand>([
@@ -1674,7 +1688,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    */
   const annotationsDrawnNote = (): string => {
     const viewIri = session.activeViewIri;
-    if (!viewIri) return '';
+    // While the *Annotations* module is off, a picture of a view never has annotations, so an export and a copy say
+    // nothing about them (Req 3.50).
+    if (!viewIri || !annotating) return '';
     const annotated = (drawn: { overlay?: string; overlayAppearances?: Record<string, unknown> }) =>
       Boolean(drawn.overlay) || Object.keys(drawn.overlayAppearances ?? {}).length > 0;
     if (!viewManager.getNodes(viewIri).some(annotated) && !viewManager.getLinks(viewIri).some(annotated)) return '';
@@ -2729,6 +2745,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   canvasToolbar.addEventListener('notation-only', onNotationOnly);
 
+  // Whether la-gram's *Annotations* module is on. It starts on unless the mount options say otherwise, and
+  // `setAnnotations`, below, changes it (Req 3.50).
+  let annotating = options.annotations !== false;
+
   // Annotations — what the model's overlays draw over a diagram to present it, and the highlights they lay over it:
   // shown unless switched off, remembered per browser (AL-3). The panes shown are drawn again now, the others when
   // next shown (VT-DD-12).
@@ -2753,7 +2773,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // Where drawing goes (decision 13; AL-1): the diagram, or an overlay — the model's, or, where it has none, the one
   // its first annotation makes. Told to every pane; not kept, so that every model opens on the diagram.
   let drawIn: string | undefined;
-  const drawInto = (target: string | undefined): void => {
+  const drawInto = (asked: string | undefined): void => {
+    // While the *Annotations* module is off, ignore the overlay asked for, so that new items go into the diagram
+    // (Req 3.50).
+    const target = annotating ? asked : undefined;
     drawIn = target;
     canvasToolbar.drawingInto = target ?? '';
     for (const p of panes) p.canvas.setDrawingInto(target);
@@ -2780,6 +2803,55 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     }
   };
   showAnnotationControls();
+
+  // Applies the state of the *Annotations* module to the toolbar and to every pane (Req 3.50). While the module is
+  // off, no pane draws annotations or highlights, even if the *Annotations* switch is remembered as on, and the
+  // toolbar, the pad, the right-click menu and the Appearance tab offer no action on them. The model is not changed.
+  // Visible panes are drawn again at once. Hidden panes are marked stale, so that they are drawn again when they are
+  // next shown (VT-DD-12).
+  const applyAnnotating = (): void => {
+    canvasToolbar.annotating = annotating;
+    for (const p of panes) {
+      const now = p.drawn && p.kind === 'diagram' && (p === pane || views.isShown(p.id));
+      p.canvas.setAnnotating(annotating, now);
+      if (p.drawn && !now) p.stale = true;
+    }
+    // While the module is off, new items go into the diagram.
+    if (!annotating) drawInto(undefined);
+    // Give the Appearance tab the look of what is selected on the canvas again, if anything is selected there. The
+    // canvas offers no highlight scope while the module is off, so a tab that showed a highlight now shows the look
+    // under the highlight.
+    if (propertyPanel.appearance) propertyPanel.appearance = selectedLook();
+  };
+  // Whether a user can switch the module on. It is `false` when the deployment makes the module unavailable, and
+  // `undefined` until `setAnnotations` is first called, which happens once the deployment's configuration is read.
+  let annotationsOffered: boolean | undefined;
+  // Whether the notice has been shown for the open model since the module was last switched.
+  let annotationsSaid = false;
+  // Shows the notice that the model's annotations are not drawn, at most once for each model while the module stays
+  // off. Without the notice, a user could conclude that a model annotated by someone else has no annotations. A model
+  // gets the notice when an overlay holds an annotation or a highlight. An overlay that holds nothing is left in the
+  // model when its last annotation is removed, and such a model has no annotations to see.
+  //
+  // This function is called when a model opens and at every call of `setAnnotations`, because a call can tell the
+  // interface that the module is offered without switching the module. It is also called when the model changes,
+  // because a collaborator may add the model's first annotation.
+  const sayAnnotationsOff = (): void => {
+    if (annotating || annotationsSaid || !annotationsOffered) return;
+    if (overlaysOf(store).every((overlay) => overlay.members + overlay.highlights === 0)) return;
+    annotationsSaid = true;
+    dialogs.toast(ANNOTATIONS_OFF, 'info');
+  };
+  const setAnnotations = (on: boolean, offered = true): void => {
+    annotationsOffered = offered;
+    if (annotating !== on) {
+      annotating = on;
+      annotationsSaid = false;
+      applyAnnotating();
+    }
+    sayAnnotationsOff();
+  };
+  if (!annotating) applyAnnotating();
 
   // The format painter, from the toolbar's button; its state shown on the button.
   const onFormatPainter = (): void => diagramCanvas.toggleFormatPainter();
@@ -3672,6 +3744,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     next.canvas.setInUse(false);
     next.canvas.setRelationshipNamesShown(canvasToolbar.relationshipNames);
     next.canvas.setNotationOnly(canvasToolbar.notationOnly);
+    next.canvas.setAnnotating(annotating, false);
     next.canvas.setAnnotationsShown(canvasToolbar.annotations, false);
     next.canvas.setDrawingInto(drawIn);
     next.canvas.setLockedIris(lockedByOthers);
@@ -6050,6 +6123,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   /** The model's namespace when it last loaded: where the other panes' views were, if the model has moved since. */
   let namespaceShown = session.namespace()?.namespace;
+  /** The IRI of the model that loaded last. A model that the session announces again has this IRI. */
+  let modelShown = session.modelIri;
   const onModelLoaded: ModelEventHandler = (event) => {
     // The other panes (SV-9): the same model moved to another namespace keeps their views, under their new IRIs (DD-41
     // keeps the local part); another model closes them, and puts back its own if it was split here (WB-23).
@@ -6087,6 +6162,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     showActiveView();
     // Nothing selected in another model: its open view is.
     selectTheView();
+    // Show the notice for a newly opened model whose annotations are not drawn (Req 3.50). The notice comes after the
+    // view is drawn, because la-gram removes a notice after a few seconds and drawing a large view takes part of that
+    // time. A model that is announced again does not get the notice a second time. The session announces the same
+    // model again after a move to another namespace, when la-gram takes a room's model, after each reconnection to a
+    // room, and when a file of the model that is shown is opened again. A new, empty model that is started in this
+    // window is another model even when it is given the IRI of the model before it. A new model that a collaborator
+    // starts under that IRI is not recognized as another model, because the session announces nothing for it. If
+    // such a model gets annotations, the notice is not shown again.
+    const announcedAgain = sameModel || (!event.detail?.fresh && session.modelIri === modelShown);
+    if (!announcedAgain) annotationsSaid = false;
+    modelShown = session.modelIri;
+    sayAnnotationsOff();
     // The findings are the last model's until this one's come — seconds on a
     // large model, where they read as this one's: none shown until then.
     if (app.validationPending?.() && app.shapesGraph().length > 0) {
@@ -6181,6 +6268,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // A view renamed — undone, redone, by a collaborator — is renamed in its tabs, one pane's too (VT-DD-9 b).
     showPanes();
     showModelName();
+    // A collaborator may have added the model's first annotation while the *Annotations* module is off here. Show the
+    // notice in that case, as for a model that is opened with annotations (Req 3.50).
+    sayAnnotationsOff();
   };
 
   const onElementDeleted: ModelEventHandler = (event) => {
@@ -6506,6 +6596,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     busy: (message, work) => busy.while(message, work),
     addFileMenu,
     setModuleSwitches,
+    setAnnotations,
     setOfferedMetamodels,
     addSettingsSection,
     addNamespaceCheck,

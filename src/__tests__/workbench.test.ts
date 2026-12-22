@@ -29,7 +29,7 @@ import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
 import { deleteOverlayChange, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
-import { NEW_OVERLAY } from '../ui/canvas/annotating.js';
+import { ANNOTATIONS_OFF, NEW_OVERLAY } from '../ui/canvas/annotating.js';
 
 installJsdomSvgSupport();
 
@@ -4288,5 +4288,325 @@ describe('annotations over a diagram (AL-3)', () => {
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     await toolbar.updateComplete;
     expect(overlaysOf(store)).toEqual([]);
+  });
+
+  it('can be switched off as a module: no tab then draws an annotation or a highlight, no action on them is offered, the model keeps them, and a notice says once that they are not drawn (Req 3.50)', async () => {
+    const store = app.components.store;
+    const views = app.components.viewManager;
+    const view = app.session.activeViewIri!;
+    const model = app.session.modelIri!;
+    const toolbar = ui.canvasToolbar;
+    const panel = ui.propertyPanel;
+    const root = panel.shadowRoot!;
+    const registry = () => (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { get(id: string): unknown } }).get('elementRegistry');
+    const drawn = (iri: string) => Boolean(registry().get(iri));
+    const menuOn = (iri: string) => ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry().get(iri)) as Record<string, { action: () => void }>;
+    /** Returns the ids of the entries in the right-click menu on `iri` that act on annotations or highlights. */
+    const ofAnnotations = (iri: string) => Object.keys(menuOn(iri)).filter((id) => /highlight|annotation|make-diagram/.test(id)).sort();
+    const drawIn = () => toolbar.shadowRoot!.querySelector<HTMLSelectElement>('select[data-action="draw-in"]');
+    const switchButton = () => toolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-switch="annotations"]');
+    const toast = vi.mocked(script.dialogs.toast);
+    const saidBefore = toast.mock.calls.length;
+    /** Returns how many times this test has shown the notice that the model's annotations are not drawn. */
+    const said = () => toast.mock.calls.slice(saidBefore).filter((call) => call[0] === ANNOTATIONS_OFF).length;
+    /** Exports the open view as SVG. Returns the file's text and the toasts shown during the export. */
+    const exported = async (): Promise<{ svg: string; said: unknown[][] }> => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => {
+        const body = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+        return { ok: true, blob: async () => ({ type: 'image/svg+xml', arrayBuffer: async () => body.buffer }) };
+      }) as unknown as typeof fetch;
+      try {
+        const [files, toasts] = [saved.length, toast.mock.calls.length];
+        await ui.runCommand({ command: 'export-svg' });
+        expect(saved.length).toBe(files + 1);
+        return { svg: saved.at(-1)!.content as string, said: toast.mock.calls.slice(toasts) };
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    };
+    await toolbar.updateComplete;
+    expect([toolbar.annotating, toolbar.annotations, ui.diagramCanvas.annotatingOn(), Boolean(drawIn())]).toEqual([true, true, true, true]);
+
+    // The model has no annotations. Switching the module off removes *Draw in*, and no notice is shown.
+    ui.setAnnotations(false);
+    await toolbar.updateComplete;
+    expect([toolbar.annotating, ui.diagramCanvas.annotatingOn(), drawIn(), said()]).toEqual([false, false, null, 0]);
+    // A `draw-in` event that asks for an overlay is ignored: new items still go into the diagram.
+    toolbar.dispatchEvent(new CustomEvent('draw-in', { detail: { target: NEW_OVERLAY }, bubbles: true, composed: true }));
+    expect([toolbar.drawingInto, ui.diagramCanvas.drawingTarget()]).toEqual(['', undefined]);
+
+    // A collaborator adds an overlay that holds nothing yet. No notice is shown, because the model has no annotation
+    // to see.
+    const overlay = newOverlayChange(store, model, 'Board');
+    store.addQuads(overlay.add);
+    app.components.eventBus.emit('model-changed', { origin: 'remote' });
+    expect([overlaysOf(store).map((o) => o.members + o.highlights), toolbar.hasAnnotations, said()]).toEqual([[0], true, 0]);
+    // The collaborator adds the model's first annotation. The annotation is not drawn, and the notice is shown once,
+    // not again at each later change.
+    const bounds = { x: 100, y: 4600, width: 185, height: 80 };
+    const note = views.addFigure!(view, { kind: 'note', text: 'Recheck', bounds, overlay: overlay.iri });
+    const plain = views.addFigure!(view, { kind: 'note', text: 'Plain', bounds: { ...bounds, x: 400 } });
+    const element = app.components.elementManager.createElement(`${AM4}ApplicationComponent`, model, { label: 'Marked' }).value;
+    const node = views.addElementToView(view, element, { x: 700, y: 4600, width: 160, height: 80 });
+    app.components.eventBus.emit('model-changed', { origin: 'remote' });
+    await toolbar.updateComplete;
+    expect([toolbar.hasAnnotations, switchButton(), drawn(note), drawn(plain), said()]).toEqual([true, null, false, true, 1]);
+    expect(toast.mock.calls.at(-1)).toEqual([ANNOTATIONS_OFF, 'info']);
+    app.components.eventBus.emit('model-changed', { origin: 'remote' });
+    expect(said()).toBe(1);
+    const fill = () => document.querySelector(`[data-element-iri="${element}"] .la-shape-body`)?.getAttribute('fill');
+    const notationFill = fill();
+
+    // When the module is switched on, the note is drawn, the *Annotations* switch and *Draw in* are back, and no
+    // further notice is shown. The element is then highlighted from its right-click menu, and the Appearance tab is
+    // opened on the highlight.
+    ui.setAnnotations(true);
+    await toolbar.updateComplete;
+    expect([toolbar.annotating, drawn(note), Boolean(switchButton()), Boolean(drawIn()), said()]).toEqual([true, true, true, true, 1]);
+    ui.diagramCanvas.selectIris([element]);
+    menuOn(element)['highlight']!.action();
+    await toolbar.updateComplete;
+    const highlight = { [overlay.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } };
+    expect(views.getNode(view, node)?.overlayAppearances).toEqual(highlight);
+    expect(fill()).toBe('#fce8e6');
+    ui.diagramCanvas.selectIris([element]);
+    await panel.updateComplete;
+    root.querySelector<HTMLButtonElement>('.vtab[data-tab="appearance"]')!.click();
+    await panel.updateComplete;
+    expect([panel.appearance?.scope, root.querySelector<HTMLInputElement>('.look-highlight input')?.checked]).toEqual(['overlay', true]);
+    expect([ofAnnotations(element), ofAnnotations(plain)]).toEqual([['remove-highlight'], ['make-annotation', 'remove-highlight']]);
+    const withThem = await exported();
+    expect([withThem.svg.includes('Recheck'), withThem.said]).toEqual([true, [['Exported the view as SVG, with its annotations.', 'info']]]);
+    // Copy the annotation while it is drawn, to paste it later while the module is off. The copy also holds the
+    // diagram's note, the element, and a line between those two that is in the overlay although neither of its ends
+    // is. It holds two groups of the overlay as well, one inside the other. The inner group is the one whose IRI sorts
+    // first. A copy lists its nodes by IRI, so a paste makes the inner group before the group that holds it, and the
+    // inner group has to stay inside that group. Then choose the overlay in *Draw in*.
+    const line = views.addConnector!(view, { sourceNodeIri: plain, targetNodeIri: node }, undefined, undefined, overlay.iri)!;
+    const groups = ['First', 'Second'].map((text) => views.addFigure!(view, { kind: 'group', text, bounds: { x: 100, y: 4800, width: 400, height: 200 }, overlay: overlay.iri }));
+    const [inner, outer] = [...groups].sort() as [string, string];
+    const [innerText, outerText] = inner === groups[0] ? ['First', 'Second'] : ['Second', 'First'];
+    views.setNodeParent!(view, inner, outer);
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    /** Returns whether the canvas of the open view draws the line with this link IRI. */
+    const drawnLine = (iri: string) =>
+      (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { getAll(): Array<{ businessObject?: { linkIri?: string } }> } })
+        .get('elementRegistry')
+        .getAll()
+        .some((d) => d.businessObject?.linkIri === iri);
+    expect([views.getLinks(view).find((l) => l.linkIri === line)?.overlay, drawnLine(line)]).toEqual([overlay.iri, true]);
+    const selection = () => (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { select(shape: unknown): void } }).get('selection');
+    selection().select([note, plain, element, outer].map((iri) => registry().get(iri)));
+    menuOn(note)['copy']!.action();
+    selection().select(registry().get(element));
+    toolbar.dispatchEvent(new CustomEvent('draw-in', { detail: { target: overlay.iri }, bubbles: true, composed: true }));
+    expect([toolbar.drawingInto, ui.diagramCanvas.drawingTarget()]).toEqual([overlay.iri, overlay.iri]);
+
+    // Switch the module off while the model has annotations. The canvas draws the diagram alone, although the
+    // *Annotations* switch is on. The model is unchanged, and the notice is shown.
+    ui.setAnnotations(false);
+    await toolbar.updateComplete;
+    await panel.updateComplete;
+    expect([toolbar.annotating, toolbar.hasAnnotations, drawIn(), switchButton()]).toEqual([false, true, null, null]);
+    expect(ui.panes().map((p) => p.canvas.annotatingOn())).toEqual([false]);
+    // *Draw in* is back on the diagram, for the toolbar and for the canvas. It stays there when the module is switched
+    // on again, which is checked further down.
+    expect([toolbar.drawingInto, ui.diagramCanvas.drawingTarget()]).toEqual(['', undefined]);
+    expect([drawn(note), drawnLine(line), drawn(plain), fill(), ui.diagramCanvas.annotationsShown()]).toEqual([false, false, true, notationFill, false]);
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: true }, bubbles: true, composed: true }));
+    expect([drawn(note), fill()]).toEqual([false, notationFill]);
+    expect(views.getNodes(view).find((n) => n.nodeIri === note)?.overlay).toBe(overlay.iri);
+    expect(views.getNode(view, node)?.overlayAppearances).toEqual(highlight);
+    expect(said()).toBe(2);
+    // The right-click menus offer no action on annotations, and the Appearance tab shows the element's own look
+    // instead of its highlight.
+    expect(ui.diagramCanvas.selectedIris()).toEqual([element]);
+    expect([ofAnnotations(element), ofAnnotations(plain)]).toEqual([[], []]);
+    expect([panel.appearance?.scope, root.querySelector('.look-highlight')]).toEqual(['every', null]);
+    // The export draws the diagram alone, and no message mentions annotations.
+    const without = await exported();
+    expect([without.svg.includes('Recheck'), without.svg.includes('Plain'), without.said]).toEqual([false, true, []]);
+    // Pasting while the module is off adds the copy to the diagram. The pasted annotation, the pasted line and the two
+    // pasted groups are part of the diagram, so they are drawn, and one group is still inside the other. The pasted
+    // element keeps its highlight in the model, but the highlight is not drawn.
+    // A note of the diagram that is not copied lies where the copy of the element is pasted, and has the highest
+    // drawing order in the view. The copies get drawing orders above that note's, so the canvas has no copy to bring
+    // to the front.
+    const front = views.addFigure!(view, { kind: 'note', text: 'Front', bounds: { ...bounds, x: 800 } });
+    views.setNodeZOrder!(view, front, 5);
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    /** Returns every statement of the model as text, sorted, to compare the model before and after a step. */
+    const statements = () =>
+      modelQuads(store)
+        .map((q) => [q.subject.value, q.predicate.value, q.object.termType, q.object.value].join(' '))
+        .sort();
+    /**
+     * The nodes and the lines of the open view, its highest drawing order, and the statements of the model, as they
+     * were before the last paste.
+     */
+    let before = { nodes: [] as string[], links: [] as string[], highest: 0, statements: [] as string[] };
+    const keep = () => {
+      const nodes = views.getNodes(view);
+      before = {
+        nodes: nodes.map((n) => n.nodeIri),
+        links: views.getLinks(view).map((l) => l.linkIri),
+        highest: Math.max(...nodes.map((n) => n.zOrder ?? 0)),
+        statements: statements(),
+      };
+    };
+    /**
+     * Returns what the open view holds of the items that the last paste created: the overlay of each item, whether the
+     * canvas draws the item, whether one group is inside the other, and the highlight and the fill of the element.
+     */
+    const pasted = () => {
+      const made = views.getNodes(view).filter((n) => !before.nodes.includes(n.nodeIri));
+      const [noteCopy, innerCopy, outerCopy] = ['Recheck', innerText, outerText].map((text) => made.find((n) => n.figure?.text === text));
+      const marked = made.find((n) => !n.figure);
+      return {
+        note: [noteCopy?.overlay, noteCopy ? drawn(noteCopy.nodeIri) : undefined],
+        lines: views.getLinks(view).filter((l) => !before.links.includes(l.linkIri)).map((l) => [l.overlay, drawnLine(l.linkIri)]),
+        groups: [innerCopy?.overlay, outerCopy?.overlay],
+        groupsDrawn: [innerCopy, outerCopy].map((group) => Boolean(group) && drawn(group!.nodeIri)),
+        innerIsInOuter: Boolean(outerCopy) && innerCopy?.parentNodeIri === outerCopy?.nodeIri,
+        highlight: marked?.overlayAppearances,
+        fill: document.querySelector(`[data-element-iri="${marked?.elementIri}"] .la-shape-body`)?.getAttribute('fill'),
+      };
+    };
+    /**
+     * Returns the order in which the items that the last paste created are drawn. `drawingOrders` holds the drawing
+     * orders of the copies, counted from the highest drawing order that the view had before the paste. The copies of
+     * the diagram's note and of the element come first, then the copies of the annotation and of the two groups. The
+     * copies of each of these two sets are in the order of the IRIs of their originals, because no original has a
+     * drawing order.
+     * `annotationsAboveElement` says whether the canvas draws the copy of the annotation and the copy of the outer
+     * group above the copy of the element.
+     */
+    const pastedOrder = () => {
+      const made = views.getNodes(view).filter((n) => !before.nodes.includes(n.nodeIri));
+      const copyOf = (text: string) => made.find((n) => n.figure?.text === text);
+      const marked = made.find((n) => !n.figure);
+      const inOrderOfOriginals = (copies: Array<[string, typeof marked]>) => [...copies].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, copy]) => copy);
+      const fromHighest = (copy: typeof marked) => (copy?.zOrder === undefined ? undefined : copy.zOrder - before.highest);
+      const shapeOf = (copy: typeof marked) => (copy ? (registry().get(copy.nodeIri) ?? registry().get(copy.elementIri)) : undefined) as { parent?: { children: unknown[] } } | undefined;
+      const drawnAt = (copy: typeof marked) => shapeOf(copy)?.parent?.children.indexOf(shapeOf(copy)) ?? -1;
+      return {
+        drawingOrders: [
+          ...inOrderOfOriginals([[plain, copyOf('Plain')], [node, marked]]),
+          ...inOrderOfOriginals([[note, copyOf('Recheck')], [inner, copyOf(innerText)], [outer, copyOf(outerText)]]),
+        ].map(fromHighest),
+        annotationsAboveElement: [copyOf('Recheck'), copyOf(outerText)].map((copy) => drawnAt(marked) >= 0 && drawnAt(copy) > drawnAt(marked)),
+      };
+    };
+    /** Pastes the copy into the open view. Returns what the view then holds of the pasted copy. */
+    const paste = async () => {
+      keep();
+      const canvasRoot = (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): { getRootElement(): unknown } }).get('canvas').getRootElement();
+      (ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(canvasRoot) as Record<string, { action: () => void }>)['paste']!.action();
+      // The copy holds five nodes: the two notes, the element and the two groups.
+      await vi.waitFor(() => expect(views.getNodes(view).length).toBe(before.nodes.length + 5));
+      return pasted();
+    };
+    /** Undoes the last paste, and checks that this one undo step leaves the model exactly as it was before the paste. */
+    const unpaste = async () => {
+      await ui.runCommand({ command: 'undo' });
+      expect(statements()).toEqual(before.statements);
+    };
+    const asDiagram = {
+      note: [undefined, true],
+      lines: [[undefined, true]],
+      groups: [undefined, undefined],
+      groupsDrawn: [true, true],
+      innerIsInOuter: true,
+      highlight,
+      fill: notationFill,
+    };
+    expect(await paste()).toEqual(asDiagram);
+    // The copies of the annotation and of the outer group are still drawn above the copy of the element, as the two
+    // originals are drawn above the element while annotations are drawn. The five copies get the five drawing orders
+    // that follow the highest one in the view.
+    const inFrontOfTheView = { drawingOrders: [1, 2, 3, 4, 5], annotationsAboveElement: [true, true] };
+    expect(pastedOrder()).toEqual(inFrontOfTheView);
+    // Undo removes every statement that the paste added, and adds none. Redo pastes into the diagram again, and not
+    // into the overlay.
+    await unpaste();
+    await ui.runCommand({ command: 'redo' });
+    expect([pasted(), pastedOrder()]).toEqual([asDiagram, inFrontOfTheView]);
+    await unpaste();
+    // A copy that is made while the module is off also holds the overlay's line between two copied items, although the
+    // canvas does not draw that line. The paste adds the line to the diagram, like every line that is pasted while the
+    // module is off, so the canvas draws the line between the two copies.
+    selection().select([plain, element].map((iri) => registry().get(iri)));
+    keep();
+    menuOn(plain)['duplicate']!.action();
+    await vi.waitFor(() => expect(views.getNodes(view).length).toBe(before.nodes.length + 2));
+    expect(pasted().lines).toEqual([[undefined, true]]);
+    await unpaste();
+    ui.diagramCanvas.selectIris([element]);
+
+    // The session announces the open model again after a move to another namespace, when la-gram takes a room's
+    // model, and after each reconnection to a room. The notice is not shown a second time for the same model.
+    app.components.eventBus.emit('model-loaded', { modelIri: model, previousModelIri: model });
+    app.components.eventBus.emit('model-loaded', { modelIri: model });
+    expect([said(), drawn(note)]).toEqual([2, false]);
+    // If the deployment makes the module unavailable, no notice is shown, neither when the module goes off nor for a
+    // model that opens. When the module is offered after all, the notice is shown for the model that is open.
+    ui.setAnnotations(true);
+    ui.setAnnotations(false, false);
+    app.components.eventBus.emit('model-loaded', { modelIri: model });
+    expect(said()).toBe(2);
+    ui.setAnnotations(false);
+    expect(said()).toBe(3);
+
+    // A view that is opened in a new tab while the module is off is also drawn without its annotations.
+    const second = app.session.createView('Diagram', { label: 'Second board', open: false });
+    const there = views.addFigure!(second, { kind: 'note', text: 'Second note', bounds, overlay: overlay.iri });
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    await ui.openInNewTab(second);
+    expect(ui.panes().map((p) => [p.viewIri, p.canvas.annotatingOn(), p.shown])).toEqual([[view, false, false], [second, false, true]]);
+    expect(drawn(there)).toBe(false);
+    // Show the first tab and leave it again, so that it is hidden but up to date, which means not stale.
+    ui.usePane(0);
+    ui.usePane(1);
+    expect(ui.panes().map((p) => [p.shown, p.stale])).toEqual([[false, false], [true, false]]);
+
+    // When the module is switched on, the visible tab is drawn again with its annotations at once. The hidden tab is
+    // marked stale, and is drawn again when it is shown. No further notice is shown.
+    ui.setAnnotations(true);
+    await toolbar.updateComplete;
+    expect(ui.panes().map((p) => [p.canvas.annotatingOn(), p.stale])).toEqual([[true, true], [true, false]]);
+    expect([toolbar.drawingInto, drawIn()?.value, ui.diagramCanvas.drawingTarget()]).toEqual(['', '', undefined]);
+    expect(drawn(there)).toBe(true);
+    ui.usePane(0);
+    expect([drawn(note), drawn(plain), fill(), ui.panes()[0]!.stale]).toEqual([true, true, '#fce8e6', false]);
+    ui.diagramCanvas.selectIris([element]);
+    expect([ofAnnotations(element), ofAnnotations(plain)]).toEqual([['remove-highlight'], ['make-annotation', 'remove-highlight']]);
+    expect(said()).toBe(3);
+    // With the module on, pasting the same copy keeps the annotation, the line and the two groups in the overlay, and
+    // the highlight of the pasted element is drawn.
+    expect(await paste()).toEqual({ ...asDiagram, note: [overlay.iri, true], lines: [[overlay.iri, true]], groups: [overlay.iri, overlay.iri], fill: '#fce8e6' });
+    await unpaste();
+    // The *Annotations* switch only hides the annotations. While the module is on and the switch is off, the same copy
+    // is still pasted into the overlay, where the canvas does not draw it.
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: false }, bubbles: true, composed: true }));
+    expect([ui.diagramCanvas.annotatingOn(), ui.diagramCanvas.annotationsShown(), drawn(note)]).toEqual([true, false, false]);
+    expect(await paste()).toEqual({ ...asDiagram, note: [overlay.iri, false], lines: [[overlay.iri, false]], groups: [overlay.iri, overlay.iri], groupsDrawn: [false, false] });
+    await unpaste();
+    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: true }, bubbles: true, composed: true }));
+    expect(drawn(note)).toBe(true);
+
+    // Restore the starting state for the tests that follow: one tab, one view and no overlay.
+    ui.closeOtherPanes();
+    views.deleteView(second);
+    app.components.eventBus.emit('views-changed', {});
+    ui.diagramCanvas.selectIris([]);
+    ui.selectConcept(undefined);
+    app.components.elementManager.deleteElement(element);
+    store.removeQuads(deleteOverlayChange(store, views, overlay.iri).remove);
+    store.removeQuads(views.collectNodeQuads!(view, plain));
+    store.removeQuads(views.collectNodeQuads!(view, front));
+    app.components.eventBus.emit('model-changed', { origin: 'test' });
+    await toolbar.updateComplete;
+    expect([overlaysOf(store), toolbar.hasAnnotations, ui.panes().length, toolbar.annotating]).toEqual([[], false, 1, true]);
   });
 });

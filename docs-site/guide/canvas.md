@@ -489,7 +489,9 @@ annotations ([Making annotations](#making-annotations)).
 Annotations are what is drawn over a diagram to present it — notes, groups, shapes, the lines from them — and
 highlights: a look laid over an element or a line of the diagram, such as a red line. They belong to one of the
 model's *overlays* (`arch-vis:Overlay`, core-vis 0.13), not to the diagram: the view shows the same elements and
-relationships with them or without them. A model has none unless someone annotates it.
+relationships with them or without them. A model has none unless someone annotates it. *Annotations* is one of
+la-gram's modules, **on** by default. While the module is [switched off](#switching-annotations-off), la-gram
+draws no annotations and offers nothing for making them.
 
 la-gram draws them above everything of the diagram, wherever they are put — a note over an element, a shape over
 a line — and their lines above them. A highlight is drawn over the element's or the line's own look
@@ -545,8 +547,8 @@ diagram.
   in Board*.
 - **Properties** says what it is: *Note · annotation*.
 - **Copy and paste.** An annotation pasted into the model it was copied from is an annotation of the same
-  overlay, in any view. Pasted into another model, it is part of that model's diagram
-  ([Copy and paste](#copy-and-paste)).
+  overlay, in any view. Pasted into another model, or while the *Annotations* module is
+  [off](#switching-annotations-off), it is part of the diagram ([Copy and paste](#copy-and-paste)).
 
 1. In a model with no annotations, choose *Annotations* in *Draw in* above the canvas.
 2. Click *Shapes*, and drag **Note** onto an element of the diagram. Double-click it and type "Ask about cost".
@@ -583,6 +585,45 @@ it without changing it; resize it to fit. It goes where *Draw in* says, as every
 2. In *Properties › Appearance*, *Highlight in Annotations* is ticked: set *Fill colour* to yellow.
 3. Click *Annotations* above the canvas: the element is drawn in its own colours again. Click it again: the
    highlight is back.
+
+### Switching annotations off {#switching-annotations-off}
+
+*Annotations* is one of la-gram's modules ([Modules tab](settings.md#modules-tab)). It is **on** by default. While
+the module is off, la-gram draws every diagram without annotations and offers nothing for making them:
+
+- **No annotation and no highlight is drawn**, in any open view, even if the *Annotations* switch was left on. The
+  model is not changed: a model saved while the module is off still has its annotations. When the module is
+  switched on again, the annotations are drawn again, shown or hidden as the *Annotations* switch was left.
+- **Nothing for annotations is offered.** The canvas toolbar has neither *Draw in* nor the *Annotations* switch.
+  The [Shapes](#shapes) row has no highlighter, so *Picture…* comes after the note. The pad and the right-click
+  menu have no *Highlight*, *Remove highlight*, *Make an annotation* or *Make part of the diagram*, and the
+  Appearance tab has no *Highlight in ‹name›*. Everything you draw becomes part of the diagram. So does every
+  note, group, shape and line you paste: one that was copied as an annotation while annotations were on is pasted
+  as part of the diagram. A note, a group or a shape that was an annotation is still drawn in front of what it
+  lay over, except lines, which la-gram draws over every shape of the diagram ([Order](#order)). A highlight over
+  what you paste into the model it was copied from stays a highlight: the model keeps it, and it is drawn when
+  the module is on again.
+- **A notice tells you that a model has annotations.** la-gram shows it once for each model: when the model opens,
+  when you switch the module off, or when a collaborator adds the model's first annotation. It reads *This model
+  has annotations, but they are not drawn because the Annotations module is off. To see them, switch on
+  Annotations in File › Settings… › Modules.*
+- **Pictures of a view show the diagram alone.** *Export view as SVG*, *Export view as PNG* and the copies to the
+  clipboard leave the annotations out and say nothing about them. *Export ArchiMate exchange…* still writes the
+  model's annotations, because it writes the model and not the drawing on the canvas.
+
+| To switch annotations off | It lasts |
+|---|---|
+| Untick *Annotations* in *File › Settings…* › *Modules* | in this browser, until you tick it again |
+| Add `?annotations=off` to the address ([`<module-id>=off`](../reference/url-parameters.md#module-off)) | for this visit |
+| Set `modules.annotations` in the deployment's configuration ([`modules`](../reference/configuration.md#modules)) | for everyone. With `off`, each user can switch annotations on again. With `unavailable`, nobody can, and la-gram shows no notice about a model's annotations |
+
+1. Open the [core-vis overlay example](https://meta.linked.archi/examples/overlay-example.ttl) in la-gram:
+   `https://app.linked.archi/la-gram/?model=https://meta.linked.archi/examples/overlay-example.ttl`.
+2. Choose *File › Settings…*, and *Modules*. Untick *Annotations*, and choose *Apply*. la-gram says "Annotations
+   is off." and shows the notice about the model's annotations. *Landscape* is now drawn as the diagram alone, and
+   the canvas toolbar has neither *Draw in* nor the *Annotations* switch.
+3. Choose *File › Settings…* and *Modules* again. Tick *Annotations*, and choose *Apply*. The board's notes and
+   highlights are drawn again.
 
 ## View references {#view-references}
 
@@ -1027,7 +1068,9 @@ A picture on the clipboard, a screenshot say, is [put on the diagram](#pictures)
   and nesting is kept.
 - **Annotations** ([Annotations](#annotations)): pasted into the model they were copied from, in any view,
   they are annotations of the same overlay, whatever *Draw in* says. Pasted into another model, or once
-  their overlay is deleted, they are part of the diagram, and no overlay is made.
+  their overlay is deleted, they are part of the diagram, and no overlay is made. While the *Annotations*
+  module is off, the notes, groups, shapes and lines among them are pasted as part of the diagram
+  ([Switching annotations off](#switching-annotations-off)).
 - **Looks:** each keeps its look and the [style](appearance.md#styles) it is given. Into another model that
   does not use the style's set, or as a copy of an element whose [own look](appearance.md#element-look) it was
   given, it takes what the style gives as its own instead — for every presentation and for each — and is drawn

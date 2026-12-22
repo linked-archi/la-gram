@@ -8,10 +8,11 @@
  * follows what `ToolManager` reports rather than what was last clicked.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CanvasToolbar, type ToolbarToolDetail } from '../canvas-toolbar.js';
 import { CANVAS_TOOLS, toolFromManagerName } from '../../canvas/canvas-tools.js';
 import { NEW_OVERLAY } from '../../canvas/annotating.js';
+import { FIGURE_CHOICES } from '../../figure-bar.js';
 
 let toolbar: CanvasToolbar;
 
@@ -201,7 +202,7 @@ describe('CanvasToolbar', () => {
     expect(annotations()).toBeNull();
   });
 
-  it('has Draw in before the Annotations switch, always: Diagram, or the overlays, the one chosen tinted (AL-1)', async () => {
+  it('has Draw in before the Annotations switch, also while the model has no overlay: Diagram, or the overlays, the one chosen tinted (AL-1)', async () => {
     await mount();
     const select = () => root().querySelector<HTMLSelectElement>('select[data-action="draw-in"]')!;
     const options = () => Array.from(select().options).map((o) => [o.value, o.textContent?.trim(), o.selected]);
@@ -240,6 +241,34 @@ describe('CanvasToolbar', () => {
     toolbar.drawingInto = '';
     await toolbar.updateComplete;
     expect([select().value, select().classList.contains('annotating')]).toEqual(['', false]);
+  });
+
+  it('shows neither Draw in nor the Annotations switch, and no highlighter in the Shapes row, while the Annotations module is off (Req 3.50)', async () => {
+    await mount();
+    toolbar.hasAnnotations = true;
+    toolbar.figuresOpen = true;
+    await toolbar.updateComplete;
+    const drawIn = () => root().querySelector('select[data-action="draw-in"]');
+    const annotations = () => root().querySelector('button[data-switch="annotations"]');
+    const switches = () => Array.from(root().querySelectorAll<HTMLButtonElement>('button.switch')).map((b) => b.dataset['switch']);
+    const figures = () => Array.from(root().querySelectorAll<HTMLButtonElement>('.figures button')).map((b) => b.dataset['figure']);
+    expect([Boolean(drawIn()), Boolean(annotations())]).toEqual([true, true]);
+    expect(figures().slice(0, 5)).toEqual(['group', 'note', 'Highlighter', 'Picture', 'Rectangle']);
+
+    toolbar.annotating = false;
+    await toolbar.updateComplete;
+    expect([drawIn(), annotations()]).toEqual([null, null]);
+    expect(switches()).toEqual(['relationship-names', 'notation-only', 'figures']);
+    // Without the highlighter, *Picture…* follows the note, and the shapes follow *Picture…*.
+    expect(figures().slice(0, 4)).toEqual(['group', 'note', 'Picture', 'Rectangle']);
+    expect(figures()).toHaveLength(FIGURE_CHOICES.length);
+    expect(root().querySelectorAll('input.picture-files')).toHaveLength(1);
+
+    toolbar.annotating = true;
+    await toolbar.updateComplete;
+    expect([Boolean(drawIn()), Boolean(annotations())]).toEqual([true, true]);
+    expect(switches()).toEqual(['relationship-names', 'annotations', 'notation-only', 'figures']);
+    expect(figures()).toHaveLength(FIGURE_CHOICES.length + 1);
   });
 
   it('offers Arrange view… as an icon beside the format painter, a button the size of the tools', async () => {
@@ -575,6 +604,42 @@ describe('CanvasToolbar', () => {
       expect(label.classList.contains('narrow')).toBe(true);
       expect([...label.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['Diagram', 'Annotations']);
       expect(inRow('.draw-in')).toBe(true);
+    });
+
+    it('fits the row again when the Annotations module is switched on or off, and when the model gets its first overlay or loses its last one (Req 3.50)', async () => {
+      await mount();
+      toolbar.annotating = false;
+      await toolbar.updateComplete;
+      const bar = root().querySelector<HTMLElement>('.toolbar')!;
+      Object.defineProperty(bar, 'clientWidth', { configurable: true, get: () => 600 });
+      const wrapsWhile = (wide: () => boolean) => {
+        (toolbar as unknown as { _wraps: () => boolean })._wraps = () => wide() && toolbar.folds.length < 1;
+      };
+      // jsdom lays nothing out, so the test says when the row wraps. The row wraps while the module is on, until one
+      // fold is taken.
+      wrapsWhile(() => toolbar.annotating);
+      await toolbar.fit();
+      expect(toolbar.folds).toEqual([]);
+      // Below, the test changes `annotating` and `hasAnnotations` and waits for the folds to change. It does not call
+      // fit() between a change and the wait, so the toolbar has to measure its row again by itself.
+      toolbar.annotating = true;
+      await vi.waitFor(() => expect(toolbar.folds).toEqual(['align']));
+      toolbar.annotating = false;
+      await vi.waitFor(() => expect(toolbar.folds).toEqual([]));
+
+      // The same for the *Annotations* switch, which joins the row when the model gets its first overlay.
+      toolbar.annotating = true;
+      await vi.waitFor(() => expect(toolbar.folds).toEqual(['align']));
+      // From here on the row wraps while the model has an overlay. Call fit() once, so that the toolbar starts with
+      // no fold. Without this call, the fold that was taken above would satisfy the assertion that follows
+      // `toolbar.hasAnnotations = true`, even if the toolbar did not measure its row again.
+      wrapsWhile(() => toolbar.hasAnnotations);
+      await toolbar.fit();
+      expect(toolbar.folds).toEqual([]);
+      toolbar.hasAnnotations = true;
+      await vi.waitFor(() => expect(toolbar.folds).toEqual(['align']));
+      toolbar.hasAnnotations = false;
+      await vi.waitFor(() => expect(toolbar.folds).toEqual([]));
     });
   });
 });

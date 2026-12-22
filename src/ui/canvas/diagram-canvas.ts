@@ -256,7 +256,16 @@ import {
   readPicture,
   type Picture,
 } from '../pictures.js';
-import { ANNOTATIONS_NAME, HIGHLIGHT_BOX, HIGHLIGHT_LINE_COLOUR, NEW_OVERLAY, highlightLineWidth, overlayToDrawIn, overlayToName } from './annotating.js';
+import {
+  ANNOTATIONS_NAME,
+  HIGHLIGHT_BOX,
+  HIGHLIGHT_LINE_COLOUR,
+  NEW_OVERLAY,
+  asPartOfDiagram,
+  highlightLineWidth,
+  overlayToDrawIn,
+  overlayToName,
+} from './annotating.js';
 import { isOverlay, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
 import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-manager';
@@ -607,6 +616,9 @@ export function takenByDiagram(event: Event): boolean {
   return takenDrags.has(event);
 }
 
+/** The empty set of overlays, which is what the canvas draws while the *Annotations* module is off (Req 3.50). */
+const NO_OVERLAYS: ReadonlySet<string> = new Set();
+
 /** Rules a collaborator's lock denies, and where each keeps its elements. */
 const LOCKED_ACTIONS = [
   'elements.move',
@@ -907,6 +919,27 @@ export class DiagramCanvas {
   private overlaysDrawn: 'all' | ReadonlySet<string> = 'all';
 
   /**
+   * Whether la-gram's *Annotations* module is on, which is the default (Req 3.50).
+   *
+   * While the module is off, the canvas:
+   * - draws no annotation and no highlight, even when the *Annotations* switch or the host asks for them;
+   * - offers no action on annotations: no *Highlight*, no *Remove highlight*, no *Make an annotation* and no
+   *   highlight scope in the Appearance tab;
+   * - adds every note, shape, group and line that is drawn or pasted to the diagram, never to an overlay.
+   *
+   * Switching the module does not change the model, so the annotations are drawn again when the module is on.
+   */
+  private annotating = true;
+
+  /**
+   * Returns the overlays to draw now. These are the overlays chosen by the *Annotations* switch or by the host, or
+   * no overlay at all while the *Annotations* module is off (Req 3.50).
+   */
+  private overlaysToDraw(): 'all' | ReadonlySet<string> {
+    return this.annotating ? this.overlaysDrawn : NO_OVERLAYS;
+  }
+
+  /**
    * Where a note, a shape, a group, or a line from one, drawn now goes (decision 13; AL-1): the canvas toolbar's
    * chooser — `undefined` for the diagram, one of the model's overlays, or {@link NEW_OVERLAY}, the one the first
    * annotation makes. An element or a relationship is the diagram's whatever is chosen.
@@ -915,7 +948,7 @@ export class DiagramCanvas {
 
   /** What of a view's nodes and lines is drawn: the diagram's, and what is in an overlay drawn. */
   private drawable<T extends { overlay?: string }>(all: readonly T[]): T[] {
-    const drawn = this.overlaysDrawn;
+    const drawn = this.overlaysToDraw();
     return drawn === 'all' ? [...all] : all.filter((one) => !one.overlay || drawn.has(one.overlay));
   }
 
@@ -924,7 +957,7 @@ export class DiagramCanvas {
    * first build has one overlay a model; the order among several is AL-11's.
    */
   private overlaysOver(sources: Pick<LookSources, 'overlayAppearances'>): string[] {
-    const drawn = this.overlaysDrawn;
+    const drawn = this.overlaysToDraw();
     const over = Object.keys(sources.overlayAppearances ?? {});
     return (drawn === 'all' ? over : over.filter((overlay) => drawn.has(overlay))).sort();
   }
@@ -1283,6 +1316,11 @@ export class DiagramCanvas {
       selectedPlacements: () => this.nodesOf(this.service<{ get(): DjsShape[] }>('selection')?.get() ?? []),
       pointer: () => (this.pointerClient ? this.diagramPointAt(this.pointerClient) : undefined),
       record: (apply) => this.recordChange(apply),
+      // While the *Annotations* module is off, la-gram offers nothing for annotations, and everything that is drawn
+      // or pasted becomes part of the diagram. A copied annotation is therefore pasted as part of the diagram, in
+      // front of every node of the open view (Req 3.50). The *Annotations* switch is different. It only hides the
+      // annotations, so a paste that is made while they are hidden still adds an annotation to its overlay.
+      toPaste: (fragment) => (this.annotating ? fragment : asPartOfDiagram(fragment, this.nodesOfOpenView())),
       placeInFront: (nodes) => this.placeInFront(nodes),
       selectPlacements: (iris) => this.selectPlacements(iris),
       removeSelectionFromView: () => this.service<{ trigger(action: string): unknown }>('editorActions')?.trigger('removeSelection'),
@@ -2258,6 +2296,11 @@ export class DiagramCanvas {
     return nodes.find((n) => n.nodeIri === key) ?? nodes.find((n) => n.elementIri === key);
   }
 
+  /** Returns the nodes of the open view. Returns no nodes if no view is open. */
+  private nodesOfOpenView(): NodeInfo[] {
+    return this.viewIri && this.viewManager ? this.viewManager.getNodes(this.viewIri) : [];
+  }
+
   /**
    * Placements just added, or taken into another container, put in front of the placements they overlap there
    * (DO-4) — written now, so call it inside a recorded change. Nothing is written where nothing they overlap is
@@ -2979,7 +3022,7 @@ export class DiagramCanvas {
     // makes. An annotation has no highlight: its own look is the overlay's.
     const store = this.changeStore;
     const highlightOverlay =
-      store && this.viewManager.setOverlayAppearance && described.every((d) => !d.annotation)
+      this.annotating && store && this.viewManager.setOverlayAppearance && described.every((d) => !d.annotation)
         ? (Object.keys(first.highlights ?? {})[0] ?? overlayToName(store, this.drawingInto ?? NEW_OVERLAY))
         : undefined;
     // With a presentation chosen, the look edited is its own — or the look for every presentation: by default its own
@@ -3398,9 +3441,37 @@ export class DiagramCanvas {
     if (redraw) this.syncFromStore();
   }
 
-  /** Whether every overlay's annotations and highlights are drawn: the *Annotations* switch on. */
+  /**
+   * Returns whether the canvas draws the annotations and highlights of every overlay. It does when both the
+   * *Annotations* switch and the *Annotations* module are on.
+   */
   annotationsShown(): boolean {
-    return this.overlaysDrawn === 'all';
+    return this.overlaysToDraw() === 'all';
+  }
+
+  /**
+   * Switches la-gram's *Annotations* module on or off for this canvas (Req 3.50).
+   *
+   * When the module is switched off, the canvas stops drawing annotations and highlights, stops offering actions on
+   * them, and adds whatever is drawn from then on to the diagram. When the module is switched on, the canvas again
+   * draws the overlays chosen by the *Annotations* switch or by the host. The model is not changed in either case.
+   *
+   * @param redraw Whether to draw the diagram again at once. Pass `false` for a canvas that is not visible. The
+   *   canvas then keeps its current drawing until the next `syncFromStore()`.
+   */
+  setAnnotating(on: boolean, redraw = true): void {
+    if (this.annotating === on) return;
+    this.annotating = on;
+    if (!on) this.drawingInto = undefined;
+    if (!redraw) return;
+    this.syncFromStore();
+    // Reopen the context pad on the selection, so that *Highlight* leaves the pad or returns to it.
+    this.reopenContextPad();
+  }
+
+  /** Returns whether the *Annotations* module is on. See {@link setAnnotating}. */
+  annotatingOn(): boolean {
+    return this.annotating;
   }
 
   /**
@@ -3409,7 +3480,8 @@ export class DiagramCanvas {
    * choice, told to every pane.
    */
   setDrawingInto(target: string | undefined): void {
-    this.drawingInto = target;
+    // While the *Annotations* module is off, ignore the target, so that new items go into the diagram (Req 3.50).
+    this.drawingInto = this.annotating ? target : undefined;
   }
 
   /** Where what is drawn now goes: see {@link setDrawingInto}. */
@@ -3428,7 +3500,7 @@ export class DiagramCanvas {
     const store = this.changeStore;
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
-    if (!store || !viewIri || !viewManager?.setOverlay || !viewManager.setOverlayQuads) return;
+    if (!this.annotating || !store || !viewIri || !viewManager?.setOverlay || !viewManager.setOverlayQuads) return;
     const figures = this.figuresAmong(iris).filter((shape) => !shape.businessObject?.overlay);
     if (figures.length === 0) return;
     const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY);
@@ -3523,7 +3595,7 @@ export class DiagramCanvas {
   highlightChoices(): { highlight?: string; remove?: boolean } {
     const store = this.changeStore;
     const viewManager = this.viewManager;
-    if (!store || !viewManager?.setOverlayAppearance) return {};
+    if (!this.annotating || !store || !viewManager?.setOverlayAppearance) return {};
     const targets = this.highlightable();
     const highlighted = targets.filter(({ shape, key }) => this.highlightsOver(key, Boolean(shape.waypoints)).length > 0).length;
     const choices: { highlight?: string; remove?: boolean } = {};
@@ -3548,7 +3620,7 @@ export class DiagramCanvas {
     const store = this.changeStore;
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
-    if (!store || !viewIri || !viewManager?.setOverlayAppearance) return;
+    if (!this.annotating || !store || !viewIri || !viewManager?.setOverlayAppearance) return;
     const looks = this.highlightable()
       .filter(({ shape, key }) => this.highlightsOver(key, Boolean(shape.waypoints)).length === 0)
       .map(({ shape, key }) => {
@@ -3594,7 +3666,7 @@ export class DiagramCanvas {
     const store = this.changeStore;
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
-    if (!store || !viewIri || !viewManager?.setOverlayAppearance || iris.length === 0) return;
+    if (!this.annotating || !store || !viewIri || !viewManager?.setOverlayAppearance || iris.length === 0) return;
     if (!isOverlay(store, overlay) && !Object.values(changes).some((value) => value !== null && value !== undefined)) return;
     this.recordChange(() => {
       const into = overlayToDrawIn(store, this.modelIri, overlay);
@@ -3627,7 +3699,7 @@ export class DiagramCanvas {
    */
   private annotationMenuActions(figures: readonly DjsShape[], iri: string): ContextMenuAction[] {
     const store = this.changeStore;
-    if (!store || !this.onContextAction || !this.viewManager?.setOverlay) return [];
+    if (!this.annotating || !store || !this.onContextAction || !this.viewManager?.setOverlay) return [];
     const movable = figures.filter((shape) => shape.businessObject?.kind === 'figure' && !isViewReference(shape));
     const actions: ContextMenuAction[] = [];
     const ofDiagram = movable.filter((shape) => !shape.businessObject?.overlay).length;

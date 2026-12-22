@@ -256,7 +256,9 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * with the first annotation. Not kept: the host starts every model on *Diagram*. Tinted as a sticky note while an
  * overlay is chosen. Beside it, while the model has an overlay (`hasAnnotations`), *Annotations*, which shows or
  * hides what is drawn over the diagram to present it — notes, shapes, the lines from them and highlights (AL-3; on by
- * default, the host remembers it). A model nobody annotates has no such switch.
+ * default, the host remembers it). A model nobody annotates has no such switch. While la-gram's *Annotations* module
+ * is off (`annotating` is `false`), the toolbar shows neither *Draw in* nor the *Annotations* switch, and the *Shapes*
+ * row has no highlighter (Req 3.50).
  *
  * Then *Shapes*, which opens a second row: figures drawn with no model element
  * behind them — a group, a sticky note, the highlighter (AL-6), the core-vis shapes. A figure is pressed
@@ -528,6 +530,13 @@ export class CanvasToolbar extends LitElement {
   @property({ type: Boolean, attribute: false })
   notationOnly = false;
 
+  /**
+   * Whether la-gram's *Annotations* module is on. The default is `true`. While it is `false`, the toolbar shows
+   * neither *Draw in* nor the *Annotations* switch, and the *Shapes* row has no highlighter (Req 3.50).
+   */
+  @property({ type: Boolean, attribute: false })
+  annotating = true;
+
   /** Whether annotations and highlights are drawn (the *Annotations* switch's state). */
   @property({ type: Boolean, attribute: false })
   annotations = true;
@@ -688,6 +697,10 @@ export class CanvasToolbar extends LitElement {
   }
 
   override updated(changed: Map<string, unknown>): void {
+    // The toolbar shows *Draw in* only while the *Annotations* module is on, and the *Annotations* switch only while
+    // the module is on and the model has an overlay. When either of the two changes, measure the row again, because
+    // a different set of buttons then fits in one row (Req 15.15, Req 3.50).
+    if (changed.has('annotating') || changed.has('hasAnnotations')) void this.fit();
     const menus = ['arrangeMenuOpen', 'lineShapeMenuOpen', 'orderMenuOpen', 'fitMenuOpen', 'matchMenuOpen'];
     if (!menus.some((menu) => changed.has(menu))) return;
     if (this.arrangeMenuOpen || this.lineShapeMenuOpen || this.orderMenuOpen || this.fitMenuOpen || this.matchMenuOpen) {
@@ -863,7 +876,27 @@ export class CanvasToolbar extends LitElement {
     this.dispatchEvent(new CustomEvent<ToolbarPicturesDetail>('pictures-chosen', { detail: { files }, bubbles: true, composed: true }));
   }
 
-  /** *Picture…*, after the highlighter: not dragged as the figures are, but a file chosen and placed in sight (Req 3.49). */
+  /**
+   * Returns the figures offered in the *Shapes* row. The highlighter is left out while the *Annotations* module is
+   * off, because the highlighter is a tool for annotating (Req 3.50).
+   */
+  private _figureChoices(): readonly FigureChoice[] {
+    return this.annotating ? FIGURE_CHOICES : FIGURE_CHOICES.filter((choice) => choice.preset !== HIGHLIGHTER);
+  }
+
+  /**
+   * Returns whether the *Picture…* button comes directly after this figure in the *Shapes* row. *Picture…* follows
+   * the highlighter, or the note while the row has no highlighter.
+   */
+  private _pictureAfter(choice: FigureChoice): boolean {
+    return this.annotating ? choice.preset === HIGHLIGHTER : choice.kind === 'note';
+  }
+
+  /**
+   * Renders the *Picture…* button, which follows the highlighter in the *Shapes* row, or the note while the row has
+   * no highlighter. Unlike the figures, *Picture…* is not dragged onto the canvas: clicking it opens a file chooser,
+   * and the chosen pictures are placed in the visible part of the diagram (Req 3.49).
+   */
   private _pictureButton() {
     return html`
       <button
@@ -1197,21 +1230,26 @@ export class CanvasToolbar extends LitElement {
         >
           ${SWITCH_GLYPHS.relationshipNames}
         </button>
-        <label class=${this._fold >= 4 ? 'draw-in narrow' : 'draw-in'} title="Draw in — where the notes, shapes, groups and lines you draw go: the diagram, or the annotations drawn over it to present it">
-          ${DRAW_IN_GLYPH}
-          <select
-            data-action="draw-in"
-            aria-label="Draw in"
-            class=${this.drawingInto ? 'annotating' : ''}
-            @change=${(event: Event) => this._onDrawIn((event.target as HTMLSelectElement).value)}
-          >
-            <option value="" .selected=${!this.drawingInto}>Diagram</option>
-            ${this.drawingTargets.map(
-              (target) => html`<option value=${target.value} .selected=${target.value === this.drawingInto}>${target.label}</option>`,
-            )}
-          </select>
-        </label>
-        ${this.hasAnnotations
+        ${this.annotating
+          ? html`<label
+              class=${this._fold >= 4 ? 'draw-in narrow' : 'draw-in'}
+              title="Draw in — where the notes, shapes, groups and lines you draw go: the diagram, or the annotations drawn over it to present it"
+            >
+              ${DRAW_IN_GLYPH}
+              <select
+                data-action="draw-in"
+                aria-label="Draw in"
+                class=${this.drawingInto ? 'annotating' : ''}
+                @change=${(event: Event) => this._onDrawIn((event.target as HTMLSelectElement).value)}
+              >
+                <option value="" .selected=${!this.drawingInto}>Diagram</option>
+                ${this.drawingTargets.map(
+                  (target) => html`<option value=${target.value} .selected=${target.value === this.drawingInto}>${target.label}</option>`,
+                )}
+              </select>
+            </label>`
+          : nothing}
+        ${this.annotating && this.hasAnnotations
           ? html`<button
               type="button"
               class="switch"
@@ -1249,7 +1287,7 @@ export class CanvasToolbar extends LitElement {
       </div>
       ${this.figuresOpen
         ? html`<div class="figures" role="toolbar" aria-label="Shapes and notes">
-            ${FIGURE_CHOICES.map(
+            ${this._figureChoices().map(
               (choice) => html`
                 <button
                   type="button"
@@ -1261,7 +1299,7 @@ export class CanvasToolbar extends LitElement {
                 >
                   ${figureGlyph(choice)}
                 </button>
-                ${choice.preset === HIGHLIGHTER ? this._pictureButton() : nothing}
+                ${this._pictureAfter(choice) ? this._pictureButton() : nothing}
               `,
             )}
           </div>`
