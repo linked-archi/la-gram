@@ -12,7 +12,7 @@ import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore, quadKey, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { TRIPLES_MAP } from '../rdf-yjs-binding.js';
+import { TRIPLES_MAP } from '../../protocol.js';
 import { joinRoom, type RoomConnection, type RoomConnectionOptions, type RoomStatus } from '../room-connection.js';
 
 const MODEL = 'urn:la-gram:model/test';

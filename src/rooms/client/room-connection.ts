@@ -12,9 +12,9 @@
  * joins a room through this module. Another editor that has only the kernel's `ObservableRdfStore` can join the
  * same room in the same way.
  *
- * For that reason this module and the binding import only the kernel, Yjs, n3 and the Hocuspocus provider, and
- * nothing from the app (key design decision 134). `__tests__/room-boundary.test.ts` checks the imports, and
- * `__tests__/room-connection.test.ts` joins a room from Node, where there is no DOM.
+ * For that reason this module and the binding import only the kernel, Yjs, n3, the Hocuspocus provider and
+ * `../protocol.ts`, and nothing from the app (key design decision 134). `src/rooms/__tests__/room-boundary.test.ts`
+ * checks the imports, and `__tests__/room-connection.test.ts` joins a room from Node, where there is no DOM.
  */
 
 import * as Y from 'yjs';

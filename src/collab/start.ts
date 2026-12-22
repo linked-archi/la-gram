@@ -13,10 +13,11 @@
  *
  * The pieces:
  *
- * - `room-connection.ts` joins the room and uses no part of this window (key design decision 134). It keeps the
- *   store's default graph and the room's Y.Doc equal through `RdfYjsBinding`, whose header describes the document
- *   shape and the conflict rule. It publishes each client's name, colour, open view and selection through Yjs
- *   *awareness*. Hocuspocus is the transport, and `server/collab-server.mjs` is the server.
+ * - `src/rooms/client/room-connection.ts` joins the room and uses no part of this window (key design decision 134).
+ *   It keeps the store's default graph and the room's Y.Doc equal through `RdfYjsBinding`, whose header describes the
+ *   document shape and the conflict rule. It publishes each client's name, colour, open view and selection through
+ *   Yjs *awareness*. Hocuspocus is the transport. The server is in `src/rooms/server/`, and
+ *   `server/collab-server.mjs` starts it.
  * - This module is the window's part. It reads the room from the address bar, handles the toolbar's "Share" and
  *   its indicator, and highlights and locks on this canvas what the others have selected, so that two people do
  *   not drag the same box.
@@ -25,11 +26,11 @@
 import type { App } from '../app.js';
 import type { MountedUi } from '../ui/mount-ui.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
-import type { SeedPolicy } from './rdf-yjs-binding.js';
-import { joinRoom, type PresenceState, type RoomConnection } from './room-connection.js';
+import type { SeedPolicy } from '../rooms/client/rdf-yjs-binding.js';
+import { joinRoom, type PresenceState, type RoomConnection } from '../rooms/client/room-connection.js';
 import { domDialogs } from '../ui/dialogs.js';
 
-export type { PresenceState } from './room-connection.js';
+export type { PresenceState } from '../rooms/client/room-connection.js';
 
 /** Default collaboration server. */
 export const DEFAULT_COLLAB_SERVER = 'ws://localhost:1234';

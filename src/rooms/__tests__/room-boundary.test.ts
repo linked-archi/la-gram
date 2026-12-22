@@ -1,0 +1,110 @@
+/**
+ * Checks what the modules of rooms are allowed to import (key design decisions 134, 138 and 144).
+ *
+ * - `src/rooms/client/` is the room client: the binding and the connection. Another editor joins a room with these
+ *   modules, so they may import only the kernel, Yjs, n3, the Hocuspocus provider and `src/rooms/protocol.ts`. A type
+ *   imported from the app counts as an import, because it ties the client to the app as much as a call does.
+ * - `src/rooms/server/` is the collaboration server. Node runs it straight from the source, so it may import only
+ *   Node's own modules, the kernel, Yjs, n3, the Hocuspocus server and `src/rooms/protocol.ts`.
+ * - `src/rooms/protocol.ts` is what the client and the server must agree on. It imports nothing, and neither side
+ *   declares its values again.
+ * - `src/collab/start.ts` connects the client to la-gram's window. It is the only module of collaboration that may
+ *   import the app.
+ *
+ * `client/__tests__/room-connection.test.ts` covers the other half of the boundary: it joins a room from Node, where
+ * there is no DOM.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { expect, it } from 'vitest';
+import * as protocol from '../protocol.js';
+
+const CLIENT = 'src/rooms/client';
+const SERVER = 'src/rooms/server';
+const PROTOCOL = 'src/rooms/protocol.ts';
+const APP = 'src/collab/start.ts';
+/** The script that starts the server. It is plain JavaScript. */
+const STARTER = 'server/collab-server.mjs';
+
+const KERNEL = /^@linked\.archi\/kernel\//;
+const CLIENT_PACKAGES = [/^yjs$/, /^n3$/, /^@rdfjs\/types$/, /^@hocuspocus\/provider$/, KERNEL];
+const SERVER_PACKAGES = [/^node:/, /^yjs$/, /^n3$/, /^@hocuspocus\/server$/, KERNEL];
+
+/** Returns the paths of the modules in a folder and its subfolders, without the tests. */
+function modulesIn(dir: string): string[] {
+  return readdirSync(dir, { encoding: 'utf8', recursive: true })
+    .filter((name) => name.endsWith('.ts') && !name.split('/').includes('__tests__'))
+    .map((name) => `${dir}/${name}`)
+    .sort();
+}
+
+/** Returns a file's code without its block comments and line comments. */
+function codeOf(file: string): string {
+  return readFileSync(file, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+}
+
+/**
+ * Returns the module names that a source file imports: static imports, re-exports and dynamic imports.
+ * Type-only imports are included.
+ */
+function importsOf(file: string): string[] {
+  const code = codeOf(file);
+  const names = [
+    ...code.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g),
+    ...code.matchAll(/\bimport\s+['"]([^'"]+)['"]/g),
+    ...code.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g),
+  ].map((m) => m[1]!);
+  return [...new Set(names)].sort();
+}
+
+/**
+ * Returns the imports of `file` that are not allowed: package imports that match none of `packages`, and relative
+ * imports of a module outside the folders in `dirs` and their subfolders, other than `protocol.ts`.
+ */
+function disallowedImports(file: string, packages: RegExp[], dirs: string[]): string[] {
+  return importsOf(file).filter((name) => {
+    if (!name.startsWith('.')) return !packages.some((allowed) => allowed.test(name));
+    const target = path.posix.join(path.posix.dirname(file), name).replace(/\.js$/, '.ts');
+    return target !== PROTOCOL && !dirs.some((dir) => target.startsWith(`${dir}/`));
+  });
+}
+
+it('has only the client, the server and protocol.ts in src/rooms, so that every module is checked', () => {
+  // The checks below look only in client/ and server/, so a module beside protocol.ts would escape them.
+  const entries = readdirSync('src/rooms').filter((name) => !name.startsWith('.'));
+  expect(entries.sort()).toEqual(['__tests__', 'client', 'protocol.ts', 'server']);
+});
+
+it.each(modulesIn(CLIENT))('%s, in the room client, imports only the kernel, Yjs, n3, the provider and the protocol', (file) => {
+  expect(importsOf(file).length).toBeGreaterThan(0);
+  expect(disallowedImports(file, CLIENT_PACKAGES, [CLIENT])).toEqual([]);
+});
+
+it.each(modulesIn(SERVER))('%s, in the room server, imports only Node, the kernel, Yjs, n3, Hocuspocus and the protocol', (file) => {
+  expect(importsOf(file).length).toBeGreaterThan(0);
+  expect(disallowedImports(file, SERVER_PACKAGES, [SERVER])).toEqual([]);
+});
+
+it('has protocol.ts import nothing, so that both sides can load it', () => {
+  expect(importsOf(PROTOCOL)).toEqual([]);
+});
+
+it('reports the app imports of start.ts, which proves that the check finds them', () => {
+  // start.ts does import the app. If this list were empty, the checks above would pass without checking anything.
+  expect(disallowedImports(APP, CLIENT_PACKAGES, ['src/collab', CLIENT])).toEqual(['../app.js', '../ui/dialogs.js', '../ui/mount-ui.js']);
+});
+
+it('declares the values of protocol.ts in no other module of the client or the server', () => {
+  // A value declared again could differ from the protocol's: with two names for the shared map, for example, the
+  // server would save every room as empty.
+  const values = Object.values(protocol).filter((value): value is string => typeof value === 'string');
+  expect(values.length).toBeGreaterThan(0);
+  for (const file of [...modulesIn(CLIENT), ...modulesIn(SERVER), STARTER]) {
+    const code = codeOf(file);
+    for (const value of values) {
+      expect(code.includes(`'${value}'`) || code.includes(`"${value}"`), `${file} declares '${value}'`).toBe(false);
+    }
+  }
+});

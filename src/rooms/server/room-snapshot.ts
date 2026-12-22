@@ -4,7 +4,7 @@
  * metamodels the model declares. That is what *File › Save* writes once the model is opened, and what `la-gram-git
  * check` asks of a model file kept in Git, so a room's snapshot committed to Git passes it.
  *
- * The collaboration server (`server/collab-server.mjs`) writes each room's snapshot with it and answers
+ * The collaboration server (`server.ts`) writes each room's snapshot with it and answers
  * `/rooms/<room>.trig` and `.ttl` with it. In Node: the metamodels come from the kernel's bundled assets, read from
  * disk, never from the network. A metamodel the bundle does not have is left out, and its terms are written in full.
  */
