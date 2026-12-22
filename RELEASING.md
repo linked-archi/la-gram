@@ -107,8 +107,9 @@ Its outputs: `kind`, la-gram's (`release`, `prerelease`, `alpha` or `none`), and
           esac
 ```
 
-**`test`**: the type check and Vitest, without the benchmarks, which time the machine they run on. The
-browser suite and the Electron test are not run in CI ([Testing](DEVELOPING.md#npm-run-testbrowser)).
+**`test`**: the type check and Vitest, without the benchmarks, which time the machine they run on. Of the
+browser suite, CI runs the tests of rooms alone (`rooms`, below); the rest of it and the Electron test are
+not run in CI ([Testing](DEVELOPING.md#npm-run-testbrowser)).
 
 ```yaml
       - run: npm ci --prefer-offline
@@ -176,6 +177,18 @@ names the commit it was built from, from GitHub's `GITHUB_SHA`, and none on a ta
           test -f dist/web/index.html && test -f dist/web/favicon.svg && ls dist/web/*.wasm
           # This version's page: the IRI the edits it records name as their agent (scripts/version-page.mjs).
           test -f "dist/web/v$VERSION/index.html"
+```
+
+**`rooms`** (never on `la-gram-git-v*`): the tests of rooms, `tests/browser/rooms.spec.ts`, in the runner's
+Google Chrome. It builds the web app itself, so it does not wait for `web`, and runs that one file of the
+browser suite: two pages edit together through the room server, which each case starts on a free port. Each
+known fault of rooms has a test there that is marked `it.fails`, so the job also fails when a change repairs a
+fault and leaves its test marked ([Testing](DEVELOPING.md#npm-run-testbrowser)). No release job waits for it.
+
+```yaml
+      - run: npm ci --prefer-offline
+      - run: npm run build:web
+      - run: npm run test:browser -- tests/browser/rooms.spec.ts
 ```
 
 **`docs`** (never on `la-gram-git-v*`): the documentation, `docs-site/` built by MkDocs and Material for MkDocs
