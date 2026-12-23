@@ -16,6 +16,7 @@ import { ObservableRdfStore, quadKey, type StoreChange } from '@linked.archi/ker
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { INTENTS, REFUSALS, ROOM_ID, type RoomIntent, type SaveFailure } from '../../protocol.js';
+import { nodeFiles, type RoomFiles } from '../../server/files.js';
 import { startRoomServer, type RoomServer } from '../../server/server.js';
 import {
   joinRoom,
@@ -34,6 +35,7 @@ const TYPE = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
 const servers: RoomServer[] = [];
 const folders: string[] = [];
 const joined: RoomConnection[] = [];
+const releases: Array<() => void> = [];
 let bare: Server | undefined;
 
 /** Waits until `check` passes, for up to 20 seconds. A change that crosses the socket arrives a little later. */
@@ -41,17 +43,48 @@ const eventually = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(ch
 
 afterEach(async () => {
   while (joined.length) joined.pop()?.leave();
+  // A server stops only once its rooms are saved, so a save that a failed test still holds back has to go on first.
+  for (const release of releases.splice(0)) release();
   for (const server of servers.splice(0)) await server.stop();
   await bare?.destroy();
   bare = undefined;
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
+/**
+ * Returns file operations for a server whose saves wait until `release` is called. `saving` resolves when the server
+ * is about to write the first file of its first save. A test can then check a client while the server is still saving
+ * the client's room, however fast the disk is.
+ */
+function heldSaves(): { files: RoomFiles; saving: Promise<void>; release: () => void } {
+  let begin: () => void = () => undefined;
+  let release: () => void = () => undefined;
+  const saving = new Promise<void>((resolve) => (begin = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  releases.push(release);
+  const files: RoomFiles = {
+    ...nodeFiles,
+    async write(file, content) {
+      begin();
+      await released;
+      return nodeFiles.write(file, content);
+    },
+  };
+  return { files, saving, release };
+}
+
 /** Starts la-gram's room server on a free port, or on `port`, and returns its addresses and data folder. */
-async function serve(more: { dataDir?: string; port?: number } = {}) {
+async function serve(more: { dataDir?: string; port?: number; files?: RoomFiles } = {}) {
   const dataDir = more.dataDir ?? (await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')));
   if (!more.dataDir) folders.push(dataDir);
-  const server = await startRoomServer({ port: more.port ?? 0, address: '127.0.0.1', dataDir, stopOnSignals: false, log: () => undefined });
+  const server = await startRoomServer({
+    port: more.port ?? 0,
+    address: '127.0.0.1',
+    dataDir,
+    stopOnSignals: false,
+    log: () => undefined,
+    ...(more.files ? { files: more.files } : {}),
+  });
   servers.push(server);
   return { server, dataDir, url: `ws://127.0.0.1:${server.port}`, http: `http://127.0.0.1:${server.port}` };
 }
@@ -232,13 +265,15 @@ describe('a room used without la-gram’s window', () => {
 
 describe('a client’s unsaved changes', () => {
   it('are unsaved until the server reports them saved, a deletion alone included', async () => {
-    const served = await serve();
+    const { files, saving, release } = heldSaves();
+    const served = await serve({ files });
     const ana = client();
     const billing = ana.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
     const anaRoom = ana.open(served.url, newRoomId(), INTENTS.create, 'Ana');
-    // A room being created holds the creator's model unsaved until its first revision.
-    await ana.whenSynced();
+    // A room being created holds the creator's model unsaved until its first revision, also while the server saves it.
+    await saving;
     expect(anaRoom.unsaved()).toBe(true);
+    release();
     await eventually(() => expect(ana.saves).toHaveLength(1));
     expect(anaRoom.unsaved()).toBe(false);
 

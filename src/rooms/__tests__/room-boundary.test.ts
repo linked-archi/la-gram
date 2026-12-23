@@ -107,7 +107,7 @@ it('declares the values of protocol.ts in no other module of the client or the s
   // A value declared again could differ from the protocol's: with two names for the shared map, for example, the
   // server would save every room as empty. The intents, refusal codes and message types are values of objects.
   const values = Object.values(protocol).flatMap(stringsIn);
-  expect(values).toEqual(expect.arrayContaining(['triples', 'marks', 'create', 'room-missing', 'save-failed']));
+  expect(values).toEqual(expect.arrayContaining(['triples', 'groups', 'marks', 'create', 'room-missing', 'save-failed']));
   for (const file of [...modulesIn(CLIENT), ...modulesIn(SERVER), STARTER]) {
     const code = codeOf(file);
     for (const value of values) {

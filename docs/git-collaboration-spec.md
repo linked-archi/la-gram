@@ -34,7 +34,7 @@ What already exists and is load-bearing:
 
 1. **Stable identity.** Every element gets a random UUID IRI at creation and keeps it for life (`src/rdf-engine/iri.ts`). This is the single most important precondition for both Git merge sanity and CRDT identity — and it is done.
 2. **Deterministic serialization.** The model is written with a fixed quad ordering (`src/import-export/model-io.ts → compareQuads`), so "the commit's diff is the change."
-3. **A working CRDT room.** Real-time collaboration already runs on Yjs modelling the graph as an **OR-Set of triples**, with deterministic resolution of single-valued properties, over Hocuspocus (`src/rooms/client/rdf-yjs-binding.ts`, `src/collab/start.ts`, `src/rooms/server/server.ts`).
+3. **A working CRDT room.** Real-time collaboration already runs on Yjs over Hocuspocus (`src/rooms/client/rdf-yjs-binding.ts`, `src/collab/start.ts`, `src/rooms/server/server.ts`). The Yjs document models the graph as an **OR-Set of triples**, except for the model's **units**, which are groups of triples that only make sense together, such as a node's bounds. Each unit is one entry in the document, so a unit that two people change at once ends as one of them made it. Single-valued properties are resolved deterministically.
 4. **Layered partitioning.** On save the model is split into DD-15 named graphs (`graph/model`, `graph/semantic`, `graph/views`) for graph-capable formats (`model-io.ts → partitionModel`).
 5. **A complete Git client** with optimistic-concurrency conflict detection (`src/git/*`), and an in-app **SHACL validator** (`src/rdf-engine/shacl-validator.ts`) plus a local checkpoint/diff history (`src/model-manager/version-history.ts`).
 
@@ -90,6 +90,7 @@ This section is the factual basis for the gap analysis. Each row cites the sourc
 | Capability | Where | Notes |
 |---|---|---|
 | **CRDT = OR-Set of triples** | `src/rooms/client/rdf-yjs-binding.ts` | `Y.Map<true>` named `triples`, keyed by canonical N-Triples line (`quadKey`). Concurrent adds merge; add/remove resolves deterministically |
+| **Units as one entry each** | `rdf-yjs-binding.ts`, the kernel's `rdf-engine/model-units.ts` | `Y.Map<string>` named `groups`: one entry per unit (a node's bounds, a line's route, a line's ends, a relationship's connection, a concept's types), keyed by the unit's kind and subject, valued with its sorted lines. A client writes a unit whole, and puts a triple of a unit in `groups` only. Concurrent changes of one unit end as one client's version. A client that writes a relationship's connection also writes the ends of every line that draws the relationship in its model, and the other way round, so the connection and the ends of those lines come from the same client. A line that another client draws at the same moment is not among them, and can keep the ends it was drawn with. The room's model is every key of `triples` together with every line of every entry of `groups`, each line counted once. After concurrent changes, a line can be in both maps or in two entries, and it stays in the model while either map holds it. The Git merge finds the same units, with the same module, and reports a conflict where the room keeps one version |
 | **Single-valued property resolution** | `rdf-yjs-binding.ts → normalize` + `SINGLE_VALUED` set | After each remote change, keeps greatest key, retracts others — deterministic across clients. This is the runtime equivalent of conflict class C1/C5 |
 | Presence + soft locks | `src/collab/start.ts` | Yjs awareness: cursors, selection; a peer's selection is **locked** on other canvases |
 | Transport | `@hocuspocus/*` | `src/rooms/server/server.ts`, started by `server/collab-server.mjs` |
@@ -149,7 +150,8 @@ Two cooperating tiers. **Tier 2 already largely exists**; the project mostly add
               \                |                /     live co-editing
         ┌──────────────────────────────────────────────┐
         │ TIER 2 — la-gram live room (EXISTS today)      │
-        │  • Yjs OR-Set of triples  (rdf-yjs-binding.ts) │
+        │  • Yjs OR-Set of triples  (rdf-yjs-binding.ts)  │
+        │    + one entry per unit (a node's bounds, …)    │
         │  • single-valued normalize = runtime C1/C5      │
         │  • presence + soft locks  (start.ts)            │
         │  • Hocuspocus server, .nt/.ttl persistence,     │
@@ -592,7 +594,7 @@ Two architects, Ana and Ben, one model on `main`.
 
 1. **Ana opens** `models/shop.ttl` from Git (`git-open.ts`) → model bound to `{main, shop.ttl, version, commit}`. She clicks **Share** → room `shop` on `session/shop` branch (C8 hydrate).
 2. **Ben joins** the same room, by the address Ana passes on (`?room=<id>`). Both see presence; Ben selects the "Billing" app → it's soft-locked for Ana (`start.ts`).
-3. They edit concurrently. Ana adds a `realizes` link; Ben renames a different element. The Yjs OR-Set unions both; no conflict (A1/A2). Single-valued races (e.g. both nudge the same node) resolve by `normalize` (runtime C1).
+3. They edit concurrently. Ana adds a `realizes` link; Ben renames a different element. The Yjs document keeps both, because they change different keys; no conflict (A1/A2). If both nudge the same node, its bounds are one entry of `groups`, and the node ends where one of them put it. Single-valued races (e.g. both rename the same element) resolve by `normalize` (runtime C1).
 4. **Checkpoint** (C8): server flattens the Y.Doc to canonical TTL, commits to `session/shop`, records a commit object (C6).
 5. Meanwhile **Carol merges an unrelated PR to `main`**. The room server detects it (C8 rebase), diffs base→main, applies the delta into the live Y.Doc — Ana and Ben see Carol's elements appear. One triple genuinely conflicts (Carol and Ana both set the model's `dcterms:title`): a C1 marker appears in the **Conflicts** panel; Ana picks the value.
 6. **Publish**: "Open PR" → MR `session/shop` → `main`. CI runs (C5): parse ✓, SHACL ✓, semantic-diff posts "🟢 2 added, 🟡 1 modified" for review, impact advisory ✓.
@@ -674,7 +676,7 @@ Each was authored to mirror la-gram's realities (DD-15 partition, geometry predi
 ## 14. Appendix — glossary
 
 - **DD-15** — the Linked.Archi design decision defining the `graph/model | semantic | views` partition; implemented in `model-io.ts`.
-- **OR-Set** — observed-remove set CRDT; la-gram's `triples` map is one (adds win, removes are observed).
+- **OR-Set** — observed-remove set CRDT; la-gram's `triples` map is one (adds win, removes are observed). A client writes the triples of a unit, such as a node's bounds, in the `groups` map instead, one entry per unit.
 - **Optimistic concurrency / `expectedVersion`** — a commit names the file version it replaces; the host rejects it if the branch moved on (GitHub blob SHA / GitLab last-commit). la-gram's conflict trigger.
 - **Canonical serialization** — a deterministic byte form for a graph so text diff ≈ semantic diff; la-gram's `compareQuads` ordering + (C1) blank-node skolemization.
 - **Functional / single-valued property** — at most one object per subject (per language for labels); `owl:FunctionalProperty` ∪ `sh:maxCount 1` ∪ la-gram's `SINGLE_VALUED`. The source of C1/C5 conflicts.

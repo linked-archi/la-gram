@@ -157,6 +157,16 @@ describe('moving the rooms of an earlier version into folders (key design decisi
     expect(linesOfRoom(files, moved[1]!.id)).toEqual([B]);
   });
 
+  it('counts the room’s triples, not the lines of the .nt file, when one triple is written twice in two ways', async () => {
+    const files = new MemoryFiles();
+    files.folders.add(DATA);
+    files.put(top('shop.nt'), `${A} .\n${A.replaceAll(' ', '  ')} .\n${B} .\n`);
+    const { moved } = await migrate(files);
+    expect(linesOfRoom(files, moved[0]!.id)).toEqual([A, B]);
+    expect(moved[0]!.triples).toBe(2);
+    expect(migratedList(files)[0]!.triples).toBe(2);
+  });
+
   it('moves nothing and makes no legacy/ in a data folder without rooms of an earlier version', async () => {
     const files = new MemoryFiles();
     files.folders.add(DATA);

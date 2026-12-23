@@ -704,6 +704,13 @@ element follows it, and where it would end up inside an element, the line is rou
 angles. A straight line *Arrange view* drew between elements one above the other stays straight while
 they stay in line, and turns a right angle when one moves aside.
 
+Select a relationship's line and drag one of its ends onto another element to reconnect the relationship,
+which then connects that element in the model. Its lines on other diagrams then end at that element too. If
+one of those diagrams is open in another tab, [close that tab](models-and-views.md#open-a-view) and open the
+diagram again to see the line at its new end. The line keeps its route, so it can bend where it ended before:
+choose a [*Line shape*](#line-shape) for it, such as *Straight*. A diagram that does not show the element
+loses its line.
+
 A line under the pointer is shown by a light band along it, and a selected line by a blue one, with its handles:
 its ends, its bendpoints and the middle of each segment. The band follows the line, diagonal or bent, and never
 boxes it in. A line marked for another reason shows the same band in that colour: another line of a relationship

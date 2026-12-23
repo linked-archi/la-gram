@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Dialog, Page } from 'playwright';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -4112,9 +4113,15 @@ describe('collaboration: two pages, one room', () => {
 
   it('the server persists the room as N-Triples and TriG, in the model\'s graphs (Req 9.9)', async () => {
     const folder = path.join(dataDir, room);
+    // The server writes room.json last, through a temporary file, so the save of the new name is whole only once
+    // room.json records the hash of the model.nt beside it. model.trig is read first, because the server writes it
+    // after model.nt (key design decision 139).
     await until(async () => {
       try {
-        return (await readFile(path.join(folder, 'model.trig'), 'utf8')).includes('Customer');
+        if (!(await readFile(path.join(folder, 'model.trig'), 'utf8')).includes('Customer')) return false;
+        const record = JSON.parse(await readFile(path.join(folder, 'room.json'), 'utf8'));
+        const nt = await readFile(path.join(folder, 'model.nt'));
+        return record.sha256?.['model.nt'] === createHash('sha256').update(nt).digest('hex');
       } catch {
         return false;
       }

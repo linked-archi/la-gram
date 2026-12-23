@@ -313,8 +313,8 @@ async function delivered(from: Page, to: Page, marker: string): Promise<void> {
 /**
  * Gives the element `iri` the name `name` in `room`, as an editor that is not a page and whose Yjs client id is
  * `clientId`. This editor joins the room as any client of the protocol does, and changes the room's document
- * itself. In that document each triple of the model is one key of the map `triples`: the triple as a line of
- * N-Triples, without the full stop. Returns when the server has the change.
+ * itself. In that document a triple that belongs to no unit of the model, such as a name, is one key of the map
+ * `triples`: the triple as a line of N-Triples, without the full stop. Returns when the server has the change.
  */
 async function renameFromOutside(server: RoomServer, room: string, clientId: number, iri: string, name: string): Promise<void> {
   const document = new Y.Doc();
@@ -412,6 +412,82 @@ describe.each([1, 4294967295])('a rename made while the page had no connection, 
 
   it('is kept by the page, by the server and by a page that joins later', () => {
     expect(after).toEqual({ page: ['Alpha'], server: ['Alpha'], laterPage: ['Alpha'] });
+  });
+});
+
+// A node's position and size are one entry of the room's document, so two moves of one node made at once end as one
+// of them. Settled one value at a time, a move to the right and a move down would put the node at the right and down,
+// where neither page put it (key design decision 142).
+describe('two moves of one element, made in two pages while the server was stopped', () => {
+  let server: RoomServer | undefined;
+  /** Where each page put the actor, and where each page has it once the server is back. */
+  const result = { moves: [] as string[], ana: '', ben: '' };
+
+  /** Returns where the page's model places the element `iri`, as x,y of its node in the first view that shows it. */
+  async function position(page: Page, iri: string): Promise<string> {
+    return page.evaluate((element) => {
+      const views = (window as any).__LA_GRAM_APP__.components.viewManager;
+      for (const view of views.getViews()) {
+        const node = views.getNode(view.iri, element);
+        if (node) return `${node.bounds.x},${node.bounds.y}`;
+      }
+      return '';
+    }, iri);
+  }
+
+  /** Drags the shape of the element `iri` by `dx` and `dy` pixels, waits until the model has the move, then clears the selection. */
+  async function drag(page: Page, iri: string, dx: number, dy: number): Promise<void> {
+    const before = await position(page, iri);
+    const box = (await page.locator(shapeOf(iri)).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 8 });
+    await page.mouse.move(x + dx, y + dy, { steps: 8 });
+    await page.mouse.up();
+    // diagram-js ignores a click that follows the end of a drag by less than 400 ms, so wait before the next one.
+    await page.waitForTimeout(450);
+    await until(async () => (await position(page, iri)) !== before, 'the move to reach the model');
+    await selectNothing(page);
+  }
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Two moves', 'Ana');
+    const ben = await join(server, room, 'Ben');
+    const marker = await dropActor(ana, 600, 400);
+    const actor = await dropActor(ana, 300, 200);
+    await selectNothing(ana);
+    await delivered(ana, ben, marker);
+    const saved = path.join(server.dataDir, room, 'model.nt');
+    await until(async () => (await readFile(saved, 'utf8').catch(() => '')).includes(`#archElement> <${actor}>`), 'the server to save the actor’s node');
+
+    await server.stop();
+    await until(async () => !(await connected(ana)) && !(await connected(ben)), 'both pages to notice that the server is gone');
+    await drag(ana, actor, 200, 0);
+    await drag(ben, actor, 0, 150);
+    result.moves = [await position(ana, actor), await position(ben, actor)];
+
+    server = await startRoomServer(server.dataDir, server.port);
+    await until(async () => (await connected(ana)) && (await connected(ben)), 'both pages to connect again', 60_000);
+    await until(async () => (await position(ana, actor)) === (await position(ben, actor)), 'the pages to agree on the actor’s place', 30_000);
+    result.ana = await position(ana, actor);
+    result.ben = await position(ben, actor);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('are two different moves', () => {
+    expect(result.moves).toHaveLength(2);
+    expect(result.moves[0]).not.toBe(result.moves[1]);
+  });
+
+  it('end with the actor where one of the two pages put it, in both pages', () => {
+    expect(result.moves).toContain(result.ana);
+    expect(result.ben).toBe(result.ana);
   });
 });
 

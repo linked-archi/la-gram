@@ -20,12 +20,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import * as Y from 'yjs';
+import { Parser } from 'n3';
+import { groupByUnit } from '@linked.archi/kernel/rdf-engine/model-units.js';
+import { quadKey } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import {
   GENERATION_ID,
+  GROUPS_MAP,
   MAX_ROOM_NAME,
   REFUSALS,
   TRIPLES_MAP,
   covers,
+  groupLines,
+  groupValue,
   isRoomId,
   isRoomName,
   isStateVector,
@@ -169,9 +175,16 @@ interface Snapshot {
 /** A room's `state.yjs`, loaded, or why it could not be. */
 type LoadedState = ({ ok: true } & Snapshot) | { ok: false; exists: boolean; problem: string };
 
-/** Returns a room document's N-Triples lines, sorted, so that `model.nt` diffs cleanly. */
+/**
+ * Returns a room document's N-Triples lines, sorted, so that `model.nt` diffs cleanly. The lines are those of both
+ * maps, `triples` and the units in `groups`, and a line that is in both counts once.
+ */
 export function linesOf(doc: Y.Doc): string[] {
-  return [...doc.getMap(TRIPLES_MAP).keys()].sort();
+  const lines = new Set<string>(doc.getMap(TRIPLES_MAP).keys());
+  doc.getMap(GROUPS_MAP).forEach((value) => {
+    for (const line of groupLines(value)) lines.add(line);
+  });
+  return [...lines].sort();
 }
 
 /** Returns a document's state vector as `room.json` keeps it. */
@@ -186,16 +199,69 @@ function snapshotOf(doc: Y.Doc): Snapshot {
 }
 
 /**
- * Returns a new document whose map holds the given lines. A new generation starts from such a document, and so does
- * a room moved out of the files of an earlier version.
+ * Returns a new document that holds the given lines. A new generation starts from such a document, and so does a room
+ * moved out of the files of an earlier version. Each unit of the model is one entry of `groups`, and every other line
+ * is a key of `triples`, as la-gram puts the model of a room that it creates (key design decision 142).
+ *
+ * Each triple is first written again as the kernel's `quadKey` writes it, which is how la-gram's clients key a
+ * triple. So a line edited by hand loses its extra spaces and its comment, and a line that holds two triples becomes
+ * two lines. An escape is written as `quadKey` writes the character it stands for, so `\u0062` becomes `b` while `\"`
+ * stays, and a language tag is written in lower case. A typed literal keeps its datatype and the lexical form it is
+ * written in, although a client's store can hold the literal in another form, such as `"1.5"` for
+ * `"1.50"^^xsd:decimal`, or with another datatype, such as `"10"^^xsd:integer` for `"010"^^xsd:int`. A line that n3
+ * cannot read as N-Triples is kept as it is, as a key of `triples`.
  */
 export function docOfLines(lines: string[]): Y.Doc {
   const doc = new Y.Doc();
-  const map = doc.getMap(TRIPLES_MAP);
+  const triples = doc.getMap(TRIPLES_MAP);
+  const groups = doc.getMap(GROUPS_MAP);
+  // The kernel finds units in lines written as `quadKey` writes them. A line that is not N-Triples belongs to no unit.
+  const { canonical, unread } = canonicalLines(lines);
+  // The kernel reads a line with its final ` .`, which the document's lines leave out.
+  const { units, others } = groupByUnit(canonical.map((line) => `${line} .`));
+  const strip = (line: string) => line.slice(0, -2);
   doc.transact(() => {
-    for (const line of lines) map.set(line, true);
+    for (const line of unread) triples.set(line, true);
+    for (const line of others) triples.set(strip(line), true);
+    for (const [key, unitLines] of units) groups.set(key, groupValue(unitLines.map(strip)));
   });
   return doc;
+}
+
+/**
+ * Returns the triples of the lines, each written as the kernel's `quadKey` writes a triple, and apart from them, the
+ * lines that n3 cannot read as N-Triples. A line of a `model.nt` edited by hand can have other spacing, have a comment
+ * after it, hold two triples or be cut short. Each line is read on its own, so a line cut short is never read together
+ * with the line after it.
+ */
+function canonicalLines(lines: string[]): { canonical: string[]; unread: string[] } {
+  // Blank-node labels are kept as they are written, as the clients keep them.
+  const parse = (text: string) => new Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(text);
+  const keyOf = (quad: ReturnType<typeof parse>[number]) => quadKey(quad as unknown as Parameters<typeof quadKey>[0]);
+  try {
+    // One parse of all the lines is much faster than a parse of each line. Each line's final dot goes on a line of its
+    // own, so that a comment at the end of a line cannot hide the dot and run the line on into the next one. A line
+    // must then hold at least one triple and end with one, or the parse fails. So the parse gives as many triples as
+    // there are lines only when each line holds exactly one.
+    const quads = parse(lines.map((line) => `${line}\n.`).join('\n'));
+    if (quads.length === lines.length) return { canonical: quads.map(keyOf), unread: [] };
+  } catch {
+    // A line is not N-Triples, or it ends with a dot of its own, as a line with a comment after it does. Each line is
+    // read on its own below.
+  }
+  const canonical: string[] = [];
+  const unread: string[] = [];
+  for (const line of lines) {
+    try {
+      const quads = parse(`${line} .`);
+      // Each triple of a line that holds two is a line of its own, as a client keys them.
+      if (quads.length > 0) canonical.push(...quads.map(keyOf));
+      else unread.push(line);
+    } catch {
+      unread.push(line);
+    }
+  }
+  return { canonical, unread };
 }
 
 function sha256(content: Uint8Array | string): string {
@@ -208,9 +274,10 @@ function ntOf(lines: string[]): string {
 }
 
 /**
- * Returns the triples of a `model.nt` as the lines that a room's document is keyed by. The lines are sorted, and
- * each is without its final `.`. Blank lines, comments and repeated lines are left out, so that a file edited by hand
- * is read as well, and so is the `.nt` file of an earlier version, which was written the same way.
+ * Returns the lines of a `model.nt`, or of the `.nt` file of an earlier version, which was written the same way. The
+ * lines are sorted, each without a `.` at its end. Blank lines, comment lines and repeated lines are left out. A line
+ * edited by hand keeps the extra spaces inside it and a comment after it, which `docOfLines` removes when it writes
+ * the line's triples again.
  */
 export function linesOfNt(text: string): string[] {
   const lines = text
@@ -529,7 +596,9 @@ export class RoomStorage {
     if (keep) await this.files.rename(path.join(folder, STATE), kept);
     const fields = { ...fieldsOf(record), generation, revision: 1, saved: this.now().toISOString(), stateVector: snapshot.vector };
     const next = await this.writeRevision(folder, fields, snapshot);
-    return { record: next, state: snapshot.state, triples: lines.length, how: 'new-generation', reason };
+    // Counts the room's lines. Their number can differ from the number of lines given, because two spellings of one
+    // triple make one line, and a line that holds two triples makes two.
+    return { record: next, state: snapshot.state, triples: snapshot.lines.length, how: 'new-generation', reason };
   }
 
   /**

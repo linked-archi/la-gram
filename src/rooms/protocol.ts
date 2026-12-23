@@ -14,8 +14,46 @@
  */
 export const PROTOCOL = 2;
 
-/** Name of the `Y.Map` that holds a room's model: one entry per triple, keyed by its N-Triples line. */
+/**
+ * Name of the `Y.Map` that holds a room's model, except the triples of its units: one entry per triple, keyed by its
+ * N-Triples line without the final ` .`. The model is read from this map and `GROUPS_MAP` together.
+ */
 export const TRIPLES_MAP = 'triples';
+
+/**
+ * Name of the `Y.Map` that holds a room's units, which are groups of triples that only make sense together, such as a
+ * node's four bounds or a line's two ends. The units, and the triples that each holds, are those that the kernel's
+ * `ModelUnits.unitOf` finds (`rdf-engine/model-units.ts`), so a change to the kernel's units is a change of this
+ * protocol. Each unit has one entry, keyed by the kernel's key for the unit: its kind and its subject, such as
+ * `bounds <node>`. The entry's value is the unit's lines, as `groupValue` writes them.
+ *
+ * A client writes a unit whole, and puts a triple that belongs to a unit in this map only. Two changes of one unit
+ * made at once are settled as one, so the unit is the version of one of the two people who changed it. A client that
+ * writes a relationship's connection also writes the ends of each line that shows the relationship in its model, and
+ * the other way round, even when they did not change. So when two clients change a relationship and its lines at
+ * once, the connection and the ends of those lines come from the same client. A line that one client draws while
+ * another changes the relationship is written by the first client alone, and can stay drawn to an element that the
+ * relationship no longer connects (key design decision 142).
+ *
+ * The room's model is every key of `TRIPLES_MAP` together with every line of every entry of this map, each line
+ * counted once. After changes made at once, a line can be in both maps or in two entries, and it stays in the model
+ * while either map holds it.
+ */
+export const GROUPS_MAP = 'groups';
+
+/**
+ * Returns the value of a `GROUPS_MAP` entry for a unit's lines: the lines sorted and separated by line feeds, each
+ * written as a key of `TRIPLES_MAP`. An N-Triples line has no line feed of its own, because a literal writes it as
+ * `\n`.
+ */
+export function groupValue(lines: readonly string[]): string {
+  return [...lines].sort().join('\n');
+}
+
+/** Returns the lines of a `GROUPS_MAP` entry's value. Returns an empty list for a value that is not a string. */
+export function groupLines(value: unknown): string[] {
+  return typeof value === 'string' && value !== '' ? value.split('\n') : [];
+}
 
 /**
  * Name of the `Y.Map` in which each client marks its changes. Every change that a client sends also sets the client's

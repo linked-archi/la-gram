@@ -181,8 +181,8 @@ names the commit it was built from, from GitHub's `GITHUB_SHA`, and none on a ta
 
 **`rooms`** (never on `la-gram-git-v*`): the tests of rooms, `tests/browser/rooms.spec.ts`, in the runner's
 Google Chrome. It builds the web app itself, so it does not wait for `web`, and runs that one file of the
-browser suite: two pages edit together through the room server, which each case starts on a free port. Each
-known fault of rooms has a test there that is marked `it.fails`, so the job also fails when a change repairs a
+browser suite: two pages edit together through the room server, which each case starts on a free port. The
+tests there of known faults of rooms are marked `it.fails`, so the job also fails when a change repairs a
 fault and leaves its test marked ([Testing](DEVELOPING.md#npm-run-testbrowser)). No release job waits for it.
 
 ```yaml

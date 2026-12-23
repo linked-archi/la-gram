@@ -179,6 +179,22 @@ describe('restore (key design decision 140)', () => {
     ]);
   });
 
+  it('counts the room’s triples, not the lines of the copy’s model.nt, when one triple is written twice in two ways', async () => {
+    const { dataDir, copy } = await roomAndCopy();
+    const source = path.join(copy, 'model.nt');
+    await writeFile(source, `${A} .\n${A.replaceAll(' ', '  ')} .\n${B} .\n`);
+
+    const restored = await run(dataDir, 'restore', ID, copy);
+    expect(restored.code).toBe(0);
+    expect(restored.out.at(-1)).toBe(`Room ${ID} ("Shop review") is restored, with the 2 triples of ${source}.`);
+
+    await rm(path.join(dataDir, ID), { recursive: true });
+    const created = await run(dataDir, 'restore', ID, copy);
+    expect(created.code).toBe(0);
+    expect(created.out.at(-1)).toMatch(new RegExp(`^Room ${ID} \\("Shop review"\\) had no folder in .+, so it is created again, with the 2 triples of `));
+    expect(await savedLines(dataDir)).toEqual([A, B]);
+  });
+
   it('refuses a copy of another room, and a folder without model.nt, and changes nothing', async () => {
     const { dataDir, copy } = await roomAndCopy();
     const record = await readFile(fileOf(dataDir, 'room.json'), 'utf8');

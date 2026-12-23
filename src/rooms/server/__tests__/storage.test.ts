@@ -6,8 +6,9 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
-import { GENERATION_ID, TRIPLES_MAP } from '../../protocol.js';
-import { RoomStorage, linesOf, type RoomRecord } from '../storage.js';
+import { BOUNDS_PREDICATES } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { GENERATION_ID, GROUPS_MAP, TRIPLES_MAP, groupValue } from '../../protocol.js';
+import { RoomStorage, docOfLines, linesOf, type RoomRecord } from '../storage.js';
 import { MemoryFiles, Stopped } from './memory-files.js';
 
 const DATA = '/data';
@@ -530,6 +531,28 @@ describe('generations (key design decision 140)', () => {
     expectOneRevision(files);
   });
 
+  it('starts a new generation from a model.nt with a comment after a line and a line cut short', async () => {
+    const { files } = await roomOfTwo();
+    const reifies =
+      '<https://example.org/serving> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> ' +
+      '<<( <https://example.org/a> <https://example.org/serves> <https://example.org/b> )>>';
+    const cut = '<https://example.org/serving> <https://example.org/note> <<( <https://example.org/a> <https://example.org/b';
+    files.put(at('model.nt'), `${A} .\n${B} .\n${reifies} . # drawn from <draft\n${cut}\n`);
+    const opened = (await storageOn(files).open(ID))!;
+    expect(opened.how).toBe('new-generation');
+    expect(linesIn(opened.state)).toEqual([A, B, cut, reifies].sort());
+    expectOneRevision(files);
+  });
+
+  it('counts the room’s triples, not the lines of model.nt, when one triple is written twice in two ways', async () => {
+    const { files } = await roomOfTwo();
+    files.put(at('model.nt'), `${A} .\n${A.replaceAll(' ', '  ')} .\n${B} .\n${C} .\n`);
+    const opened = (await storageOn(files).open(ID))!;
+    expect(opened.how).toBe('new-generation');
+    expect(linesIn(opened.state)).toEqual([A, B, C]);
+    expect(opened.triples).toBe(3);
+  });
+
   it('starts a new generation from model.nt when state.yjs is older than room.json', async () => {
     const { files, created, state } = await roomOfTwo();
     const doc = new Y.Doc();
@@ -584,5 +607,91 @@ describe('generations (key design decision 140)', () => {
       expect(files.content.get(kept[0]!), label).toEqual(state);
       expect(expectOneRevision(files, label)).toEqual(opened.record);
     }
+  });
+});
+
+describe('the units of the model in a room’s document (key design decision 142)', () => {
+  const node = '<https://example.org/node-a>';
+  const integer = (value: number) => `"${value}"^^<http://www.w3.org/2001/XMLSchema#integer>`;
+  const BOUNDS = BOUNDS_PREDICATES.map((predicate, i) => `${node} <${predicate}> ${integer(10 * (i + 1))}`);
+  const TYPED = `<https://example.org/a> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.org/Thing>`;
+
+  it('reads the lines of both maps, and a line that is in both once', () => {
+    const doc = docWith([A, B]);
+    doc.getMap<string>(GROUPS_MAP).set(`bounds ${node}`, groupValue(BOUNDS));
+    doc.getMap<string>(GROUPS_MAP).set(`types <https://example.org/a>`, groupValue([TYPED, A]));
+    expect(linesOf(doc)).toEqual([...new Set([A, B, ...BOUNDS, TYPED])].sort());
+  });
+
+  it('starts a document with each unit in one entry of groups and every other line in triples', () => {
+    const doc = docOfLines([B, ...BOUNDS, A, TYPED, A]);
+    expect([...doc.getMap(TRIPLES_MAP).keys()].sort()).toEqual([A, B]);
+    expect([...doc.getMap<string>(GROUPS_MAP).entries()].sort()).toEqual([
+      [`bounds ${node}`, groupValue(BOUNDS)],
+      [`types <https://example.org/a>`, TYPED],
+    ]);
+    expect(linesOf(doc)).toEqual([A, B, ...BOUNDS, TYPED].sort());
+  });
+
+  it('starts a document from lines edited by hand, each written as la-gram writes it, and keeps a line that is not N-Triples as it is', () => {
+    const serving = '<https://example.org/serving>';
+    const reifies = `${serving} <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <https://example.org/a> <https://example.org/serves> <https://example.org/b> )>>`;
+    // A comment after a line that holds a `<`, other spacing, and a line cut short.
+    const commented = `${reifies} . # drawn from <draft`;
+    const spaced = TYPED.replaceAll(' ', '   ');
+    const cut = `${serving} <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <https://example.org/a> <https://example.org/b`;
+    const doc = docOfLines([commented, spaced, cut, A]);
+    expect([...doc.getMap(TRIPLES_MAP).keys()].sort()).toEqual([A, cut].sort());
+    expect([...doc.getMap<string>(GROUPS_MAP).entries()].sort()).toEqual([
+      [`connection ${serving}`, reifies],
+      [`types <https://example.org/a>`, TYPED],
+    ]);
+  });
+
+  it('writes lines edited by hand as la-gram writes them when n3 reads all the lines in one parse', () => {
+    const serving = '<https://example.org/serving>';
+    const reifies = `${serving} <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <https://example.org/a> <https://example.org/serves> <https://example.org/b> )>>`;
+    // Other spacing and an escape. No line has a comment or is cut short, so n3 reads all the lines in one parse.
+    const spacedReifies = reifies.replace(' <http', '   <http');
+    const spaced = TYPED.replaceAll(' ', '   ');
+    const escaped = B.replace('"b"', '"\\u0062"');
+    const doc = docOfLines([spacedReifies, spaced, escaped, A]);
+    expect([...doc.getMap(TRIPLES_MAP).keys()].sort()).toEqual([A, B]);
+    expect([...doc.getMap<string>(GROUPS_MAP).entries()].sort()).toEqual([
+      [`connection ${serving}`, reifies],
+      [`types <https://example.org/a>`, TYPED],
+    ]);
+  });
+
+  it('never joins a line cut short before a comment to the line after it, whatever the other lines hold', () => {
+    // A comment hides the final dot of the first line, which would run it on into the second and make one triple of
+    // the two. The line of two triples would then make the number of triples equal the number of lines again.
+    const cutBeforeComment = '<https://example.org/x> <https://example.org/p> # was <https://example.org/old>';
+    const object = '<https://example.org/y>';
+    const doc = docOfLines([cutBeforeComment, object, `${A} . ${C}`]);
+    expect([...doc.getMap(TRIPLES_MAP).keys()].sort()).toEqual([A, C, cutBeforeComment, object].sort());
+    expect(doc.getMap<string>(GROUPS_MAP).size).toBe(0);
+  });
+
+  it('takes a line that holds two triples as the two, as a client keys them', () => {
+    const doc = docOfLines([`${A} . ${TYPED}`, C]);
+    expect([...doc.getMap(TRIPLES_MAP).keys()].sort()).toEqual([A, C]);
+    expect([...doc.getMap<string>(GROUPS_MAP).entries()]).toEqual([[`types <https://example.org/a>`, TYPED]]);
+  });
+
+  it('saves the lines of both maps in model.nt, and starts a new generation with the units in groups', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    const created = await storage.create(ID, 'Shop review', docOfLines([A, ...BOUNDS]));
+    expect(files.text(at('model.nt'))).toBe([A, ...BOUNDS].sort().map((line) => `${line} .\n`).join(''));
+    expectOneRevision(files);
+
+    const started = await storage.startGeneration(ID, [A, B, ...BOUNDS], 'model.nt', 'the room is compacted');
+    expect(started.record.generation).not.toBe(created.generation);
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, started.state);
+    expect(doc.getMap<string>(GROUPS_MAP).get(`bounds ${node}`)).toBe(groupValue(BOUNDS));
+    expect(linesOf(doc)).toEqual([A, B, ...BOUNDS].sort());
+    expectOneRevision(files);
   });
 });

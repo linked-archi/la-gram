@@ -469,13 +469,13 @@ A save asks first in two cases:
 ## Conflicts tab {#conflicts-tab}
 
 A merge (*Pull from Git*, *Merge with the newer version*, or *Update from main…*) combines both sides by element. What
-both changed the same thing in, a name, a node's position, a route, a relationship's ends, a concept
-deleted on one side and changed on the other, is listed in a *Conflicts* tab beside History, each with
-the two versions and a button for each:
+both changed the same thing in, a name, a node's position, a route, a relationship's ends, the two shapes a line is
+drawn between, a concept deleted on one side and changed on the other, is listed in a *Conflicts* tab beside History,
+each with the two versions and a button for each:
 
 | Conflict | Choices |
 |---|---|
-| a value, a relationship's ends, a type, a node's bounds, a line's route | *Keep mine* · *Take theirs* |
+| a value, a relationship's ends, the shapes a line is drawn between, a type, a node's bounds, a line's route | *Keep mine* · *Take theirs* |
 | placed twice on a diagram, both kept until one is chosen | *Keep only mine* · *Keep only theirs* |
 | deleted on one side, changed on the other | *Keep it* · *Delete it* |
 

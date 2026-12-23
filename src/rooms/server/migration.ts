@@ -21,7 +21,7 @@
 import path from 'node:path';
 import { newRoomId } from '../protocol.js';
 import { nodeFiles, type RoomFiles } from './files.js';
-import { docOfLines, linesOfNt, type RoomStorage } from './storage.js';
+import { docOfLines, linesOf, linesOfNt, type RoomStorage } from './storage.js';
 
 /** Folder in the data folder that holds the files of earlier versions, once their rooms have moved into folders. */
 export const LEGACY_DIR = 'legacy';
@@ -184,7 +184,8 @@ export async function migrateRooms(options: MigrationOptions): Promise<Migration
     // the data folder then still shows the room, to a person who looks and to the next migration.
     const model = path.join(atTop.includes(nt) ? dataDir : legacy, nt);
     const lines = linesOfNt(decoder.decode(await files.read(model)));
-    if (!(await storage.exists(id))) await storage.create(id, stem, docOfLines(lines));
+    const doc = docOfLines(lines);
+    if (!(await storage.exists(id))) await storage.create(id, stem, doc);
     for (const name of [...atTop.filter((other) => other !== nt), ...atTop.filter((other) => other === nt)]) {
       await files.rename(path.join(dataDir, name), path.join(legacy, name));
     }
@@ -195,7 +196,9 @@ export async function migrateRooms(options: MigrationOptions): Promise<Migration
       stem,
       id,
       migrated: now().toISOString(),
-      triples: lines.length,
+      // Counts the room's lines. Their number can differ from the number of lines in the file, because two spellings of
+      // one triple make one line, and a line that holds two triples makes two.
+      triples: linesOf(doc).length,
       files: (await files.list(legacy)).filter((name) => isFileOf(stem, name)),
       ambiguous: isAmbiguous(stem),
     };
