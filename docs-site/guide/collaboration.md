@@ -64,8 +64,8 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 
 | Dialog | Says | What to do |
 |---|---|---|
-| *Cannot join the room* | *The server at … has no room with the id …* | check the address; its `ws` must name the server that the room is on |
-| *Cannot join the room* | *"acme-review" is not a room's id. A room's id has 16 to 64 lowercase letters, digits and hyphens.* | check the address. An address that names a room by its name, as `?room=acme-review`, is from an earlier version of la-gram: ask for the room's address again |
+| *Cannot join the room* | *The server at … has no room with the id …* | check the address; its `ws` must name the server that the room is on. An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
+| *Cannot join the room* | *"acme-review" is not a room's id. A room's id has 16 to 64 lowercase letters, digits and hyphens.* | check the address. An address that names a room by its name, as `?room=acme-review`, is from an earlier version of la-gram ([below](#earlier-versions)) |
 | *Cannot join the room* | *The server at … cannot read the room's files.* | whoever runs the server finds the reason in its log |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is older than this la-gram, or is not la-gram's.* | whoever runs the server updates it |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is newer than this la-gram.* | reload the page, or update la-gram |
@@ -75,6 +75,14 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 *Left the room* comes when the server has started the room afresh from its saved model, as it does when it
 has lost the room's history, and your window had changes that the server never saved. When the server had
 saved all your changes, la-gram joins the room again by itself, and says nothing.
+
+### Rooms of an earlier version {#earlier-versions}
+
+In earlier versions of la-gram, an address named a room by its name, as `?room=acme-review`. Now each room
+has an id, and the server gave each room of an earlier version a new id when it was updated. An address
+with a room's old name opens no room. Ask whoever runs the server for the room's new address: the server
+lists every room it moved, with the room's old name and its new address
+([Rooms of earlier versions](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#rooms-of-earlier-versions)).
 
 ## Saving {#saving}
 

@@ -34,8 +34,10 @@ import {
 } from '../protocol.js';
 import { nodeFiles, type RoomFiles } from './files.js';
 
-const ROOM_JSON = 'room.json';
-const MODEL_NT = 'model.nt';
+/** Name of the file in a room's folder that says what the room is, and which revision its files are. */
+export const ROOM_JSON = 'room.json';
+/** Name of the file in a room's folder that holds the room's model as N-Triples: the model of record (Req 9.9). */
+export const MODEL_NT = 'model.nt';
 const MODEL_TRIG = 'model.trig';
 const STATE = 'state.yjs';
 /** Ending of the temporary file that each file of a room is written to before it is renamed into place. */
@@ -183,8 +185,11 @@ function snapshotOf(doc: Y.Doc): Snapshot {
   return { state: Y.encodeStateAsUpdate(doc), lines: linesOf(doc), vector: vectorOf(doc) };
 }
 
-/** Returns a new document whose map holds the given lines. A new generation starts from such a document. */
-function docOfLines(lines: string[]): Y.Doc {
+/**
+ * Returns a new document whose map holds the given lines. A new generation starts from such a document, and so does
+ * a room moved out of the files of an earlier version.
+ */
+export function docOfLines(lines: string[]): Y.Doc {
   const doc = new Y.Doc();
   const map = doc.getMap(TRIPLES_MAP);
   doc.transact(() => {
@@ -205,9 +210,9 @@ function ntOf(lines: string[]): string {
 /**
  * Returns the triples of a `model.nt` as the lines that a room's document is keyed by. The lines are sorted, and
  * each is without its final `.`. Blank lines, comments and repeated lines are left out, so that a file edited by hand
- * is read as well.
+ * is read as well, and so is the `.nt` file of an earlier version, which was written the same way.
  */
-function linesOfNt(text: string): string[] {
+export function linesOfNt(text: string): string[] {
   const lines = text
     .split('\n')
     .map((line) => line.trim())
@@ -468,7 +473,33 @@ export class RoomStorage {
         : !reaches
           ? 'state.yjs is older than room.json'
           : 'model.nt was changed outside the server';
-      return this.startGeneration(folder, record, model.lines, loaded.ok || loaded.exists, reason);
+      return this.beginGeneration(folder, record, model.lines, loaded.ok || loaded.exists, MODEL_NT, reason);
+    });
+  }
+
+  /**
+   * Starts a new generation of a room from the triples given, at revision 1, as the commands `compact` and `restore`
+   * do (key design decision 140). The new generation refuses every client of the generation that ends, so this is
+   * for a room that nobody has open. Keeps the state of the generation that ends as `state.<generation>.yjs`, and
+   * logs where the triples come from and why.
+   *
+   * Throws a `RoomStorageError`:
+   * - `invalid-id`, before it touches the disk;
+   * - `room-missing`, if the room has not been created;
+   * - `invalid-record`, if `room.json` cannot be read.
+   *
+   * @param lines The triples, as N-Triples lines without their final `.`.
+   * @param source Where the triples come from, as the log names it, such as `model.nt`.
+   * @param reason Why the generation starts, as the log gives it after "because".
+   */
+  async startGeneration(id: string, lines: string[], source: string, reason: string): Promise<OpenedRoom> {
+    const folder = this.folderOf(id);
+    return this.queued(id, async () => {
+      const record = await this.readRecord(id);
+      if (!record) throw new RoomStorageError(REFUSALS.roomMissing, `Room ${id} has not been created.`);
+      await this.removeTemporaryFiles(folder);
+      const hasState = await this.fileExists(path.join(folder, STATE));
+      return this.beginGeneration(folder, record, [...new Set(lines)].sort(), hasState, source, reason);
     });
   }
 
@@ -477,11 +508,12 @@ export class RoomStorage {
    * as `state.<generation>.yjs`, unless a state of that name is kept already. One is kept already when a crash
    * stopped an earlier start, and `state.yjs` is then that start's unfinished state, which is not worth keeping.
    */
-  private async startGeneration(
+  private async beginGeneration(
     folder: string,
     record: RoomRecord,
     lines: string[],
     hasState: boolean,
+    source: string,
     reason: string,
   ): Promise<OpenedRoom> {
     const doc = docOfLines(lines);
@@ -491,7 +523,7 @@ export class RoomStorage {
     const kept = path.join(folder, `state.${record.generation}.yjs`);
     const keep = hasState && !(await this.fileExists(kept));
     this.log(
-      `Room ${record.id}: generation ${generation} starts from model.nt, because ${reason}.` +
+      `Room ${record.id}: generation ${generation} starts from ${source}, because ${reason}.` +
         (keep ? ` The state of generation ${record.generation} is kept as ${path.basename(kept)}.` : ''),
     );
     if (keep) await this.files.rename(path.join(folder, STATE), kept);

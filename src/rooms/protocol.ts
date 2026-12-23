@@ -80,6 +80,16 @@ export function toBase32(bytes: Uint8Array): string {
 }
 
 /**
+ * Returns a new room id: 128 random bits written as 26 characters of lowercase base32. Nobody can guess it, which is
+ * what keeps a room private while the server does not check who connects (key design decision 135). The client makes
+ * the id of each room it creates. The server makes the ids of the rooms that it moves out of the files of an earlier
+ * version (key design decision 143).
+ */
+export function newRoomId(): string {
+  return toBase32(crypto.getRandomValues(new Uint8Array(16)));
+}
+
+/**
  * A state vector as `room.json` and the messages hold it. It maps each Yjs client id, written in decimal, to the
  * clock that the client reached.
  */

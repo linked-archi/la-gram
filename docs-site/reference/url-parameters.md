@@ -126,7 +126,8 @@ toolbar, creates a room with a new id, and puts the parameter into the address f
 - **A room that the server does not have**, or a value that is not a room's id, is reported in a dialog,
   and nothing connects ([When a room cannot be joined](../guide/collaboration.md#cannot-join)). An
   address from an earlier version of la-gram, which named a room by its name, as `?room=acme-review`, is
-  one of these.
+  one of these. The room has a new id, which whoever runs the server can give you
+  ([Rooms of an earlier version](../guide/collaboration.md#earlier-versions)).
 - **The server** is the one [`ws`](#ws) names, `ws://localhost:1234` by default. Your name is
   [`user`](#user)'s.
 - What collaboration does is in [Collaboration](../guide/collaboration.md). How to run a server is in
