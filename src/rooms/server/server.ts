@@ -11,6 +11,10 @@
  * its edits settle, and tells every client of the room which revision it saved, or that the save failed (key design
  * decision 141). A room whose save failed stays in memory, and the save is tried again until it succeeds.
  *
+ * When the server starts, `migration.ts` moves the rooms of earlier versions, which were files named after the room,
+ * into folders (key design decision 143). `commands.ts` holds the commands that work on the data folder while no
+ * server uses it: `migrate`, `compact` and `restore`.
+ *
  * The server also answers plain HTTP, from the rooms' saved files:
  *
  *   GET /rooms             every room, as JSON
@@ -49,6 +53,7 @@ import {
 } from '../protocol.js';
 import { DataFolderLock, LOCK_REFRESH_MS } from './data-lock.js';
 import { nodeFiles, type RoomFiles } from './files.js';
+import { migrateRooms } from './migration.js';
 import { RoomWriter } from './room-snapshot.js';
 import {
   RoomStorage,
@@ -218,7 +223,13 @@ function decoded(segment: string): string | undefined {
   }
 }
 
-/** Starts a room server, and returns it once it listens. Throws `DataFolderLockedError` if another process uses the data folder. */
+/**
+ * Starts a room server, and returns it once it listens. Before it listens, it moves the rooms of earlier versions of
+ * the server into folders (key design decision 143).
+ *
+ * Throws `DataFolderLockedError` if another process uses the data folder, and an error that says why if the rooms of
+ * an earlier version cannot be moved.
+ */
 export async function startRoomServer(options: RoomServerOptions): Promise<RoomServer> {
   const { dataDir } = options;
   const files = options.files ?? nodeFiles;
@@ -227,6 +238,29 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
   /** Writes each room's model as la-gram writes it. */
   const writer = new RoomWriter();
   const storage = new RoomStorage({ dataDir, files, log, trigOf: (lines) => writer.write(lines) });
+
+  // Another process that took the lock over found this server's lock not refreshed, so it uses the rooms now. This
+  // server must not write to them any more (key design decision 139). The refresh starts before the rooms of an
+  // earlier version move, because moving many of them takes longer than the time after which a lock counts as left.
+  const refresh = setInterval(() => {
+    lock.refresh().catch((err: unknown) => {
+      console.error(`${LOG} ${err instanceof Error ? err.message : String(err)} This server stops without saving.`);
+      process.exit(1);
+    });
+  }, LOCK_REFRESH_MS);
+  refresh.unref();
+
+  try {
+    await migrateRooms({ dataDir, storage, files, log });
+  } catch (err) {
+    clearInterval(refresh);
+    await lock.release();
+    writer.dispose();
+    throw new Error(
+      'The rooms of an earlier version of the server could not be moved into folders, so the server does not start. ' +
+        sentence(err instanceof Error ? err.message : String(err)),
+    );
+  }
   /** The rooms that clients are in or are creating, by id. */
   const rooms = new Map<string, LiveRoom>();
   /** The document of each room that is being unloaded, by id, from `beforeUnloadDocument` to `afterUnloadDocument`. */
@@ -540,16 +574,6 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     sockets.add(socket);
     socket.once('close', () => sockets.delete(socket));
   });
-
-  // Another process that took the lock over found this server's lock not refreshed, so it uses the rooms now. This
-  // server must not write to them any more (key design decision 139).
-  const refresh = setInterval(() => {
-    lock.refresh().catch((err: unknown) => {
-      console.error(`${LOG} ${err instanceof Error ? err.message : String(err)} This server stops without saving.`);
-      process.exit(1);
-    });
-  }, LOCK_REFRESH_MS);
-  refresh.unref();
 
   try {
     await server.listen();

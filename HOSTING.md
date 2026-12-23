@@ -23,6 +23,8 @@ la-gram is released, and how app.linked.archi installs each release, is in [RELE
   - [Data directory](#data-directory)
   - [Room files](#room-files)
   - [When a save fails](#when-a-save-fails)
+  - [Rooms of earlier versions](#rooms-of-earlier-versions)
+  - [Commands](#commands)
   - [HTTP API](#http-api)
   - [Security](#security)
   - [TLS in front of it](#tls-in-front-of-it)
@@ -393,8 +395,10 @@ $ HOCUSPOCUS_PORT=41236 DATA_DIR=/tmp/la-gram-docs-rooms npm run collab
 |---|---|---|
 | `DATA_DIR` | a folder; made if missing | **`data/rooms/`** in the checkout, beside `server/` |
 
-The folder holds a folder for each room ([below](#room-files)), and `.lock`. Back it up to keep the rooms:
-the server holds nothing else. After a restart, a room is loaded from its folder the first time someone
+The folder holds a folder for each room ([below](#room-files)), and `.lock`. Once the server has moved the
+rooms of an earlier version, it holds their old files in `legacy/` too
+([Rooms of earlier versions](#rooms-of-earlier-versions)). Back it up to keep the rooms: the server holds
+nothing else. After a restart, a room is loaded from its folder the first time someone
 opens it, and that person gets the room's model.
 
 Only one server at a time may use the folder. `.lock` names the process and the machine of the server that
@@ -452,10 +456,11 @@ Each room is a folder in the data directory, named by the room's id:
   the server was stopped, the server starts a new generation from `model.nt` when it opens the room, and
   logs why. It keeps the state of the generation that ends, when there is one, as `state.<generation>.yjs`.
   A window that was in the room before is told that the room was replaced. It joins the room again when the
-  server had saved all its edits, and otherwise leaves the room with its edits.
-- **Files of earlier versions:** `<room>.nt`, `<room>.trig` and `<room>.ttl` beside the folders were written by
-  earlier versions of the server, which named a room's files after the room. This version does not read them:
-  such a room is not listed and cannot be joined.
+  server had saved all its edits, and otherwise leaves the room with its edits. The commands `compact` and
+  `restore` start a new generation too ([Commands](#commands)).
+- **Files of earlier versions:** earlier versions of the server named a room's files after the room, beside
+  the folders. The server moves such a room into a folder when it starts
+  ([Rooms of earlier versions](#rooms-of-earlier-versions)).
 
 ```console
 $ ls -A /tmp/la-gram-docs-rooms
@@ -569,6 +574,232 @@ The server's log meanwhile:
 [la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy could not be saved: EACCES: permission denied, open '/tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy/state.yjs.tmp'. It is tried again in 1 s, and stays in memory until it is saved.
 [la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy could not be saved: EACCES: permission denied, open '/tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy/state.yjs.tmp'. It is tried again in 2 s, and stays in memory until it is saved.
 [la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy is saved again, as revision 2.
+```
+
+### Rooms of earlier versions
+
+Earlier versions of the server kept each room as files in the data directory, named after the room:
+`<name>.nt`, its model, and `<name>.trig`, or `<name>.ttl` up to la-gram 0.4. In those file names, each run
+of characters other than the letters a to z in either case, digits, `.`, `_` and `-` became `_`, and a name
+was cut at 120 characters. An address named the room by its name, as `?room=acme-review`.
+
+When the server starts on such a folder, it moves each of these rooms into a folder of its own before it
+lets anyone in:
+
+- The room gets a new random id, as every room has now, and is named after its files. Its model becomes
+  revision 1 of a new generation.
+- The room's old files go into `legacy/`, in the data directory, and `legacy/migrated.json` lists each room
+  with its id.
+- The server logs each room's new address. An address with a room's old name opens no room, so give each
+  room's new address to the people who used it.
+
+Here the server started on a folder in the earlier versions' layout, with the rooms *Acme online shop* and
+*acme-review*:
+
+```console
+$ ls -A /tmp/la-gram-docs-old-rooms
+Acme_online_shop.nt
+Acme_online_shop.trig
+acme-review.nt
+acme-review.trig
+$ PORT=41234 DATA_DIR=/tmp/la-gram-docs-old-rooms npm run collab
+…
+[la-gram collab] Moved 2 rooms that an earlier version of the server kept in /tmp/la-gram-docs-old-rooms into folders, each with a new id. Their old files are in legacy/, and legacy/migrated.json lists them. An address with a room's old name opens no room, so give each room's new address to the people who used it:
+[la-gram collab]   Acme_online_shop: ?room=6sfxb6klvu4lmbwipvz2iwxdva  (several room names may have been saved as Acme_online_shop)
+[la-gram collab]   acme-review: ?room=fub363hiqggfkwdhcohbvunifu
+[la-gram collab] The earlier version saved names that differ only in characters a file name cannot hold, or after their 120th character, into one file. So a room marked so may hold the work of several rooms. Check it with the people who used it.
+[la-gram collab] ws://localhost:41234  ·  rooms in /tmp/la-gram-docs-old-rooms
+```
+
+So *acme-review* is now `?room=fub363hiqggfkwdhcohbvunifu`, on the same server. The folder afterwards:
+
+```console
+$ ls -A /tmp/la-gram-docs-old-rooms
+6sfxb6klvu4lmbwipvz2iwxdva
+fub363hiqggfkwdhcohbvunifu
+legacy
+$ ls /tmp/la-gram-docs-old-rooms/legacy
+Acme_online_shop.nt
+Acme_online_shop.trig
+acme-review.nt
+acme-review.trig
+migrated.json
+$ cat /tmp/la-gram-docs-old-rooms/legacy/migrated.json
+{
+  "format": 1,
+  "rooms": [
+    {
+      "stem": "Acme_online_shop",
+      "id": "6sfxb6klvu4lmbwipvz2iwxdva",
+      "migrated": "2026-12-23T01:41:44.302Z",
+      "triples": 249,
+      "files": [
+        "Acme_online_shop.nt",
+        "Acme_online_shop.trig"
+      ],
+      "ambiguous": true
+    },
+    {
+      "stem": "acme-review",
+      "id": "fub363hiqggfkwdhcohbvunifu",
+      "migrated": "2026-12-23T01:41:44.354Z",
+      "triples": 249,
+      "files": [
+        "acme-review.nt",
+        "acme-review.trig"
+      ],
+      "ambiguous": false
+    }
+  ]
+}
+```
+
+| Field | Holds |
+|---|---|
+| `stem` | the name of the room's files in the earlier version, without their ending, which is the room's name now |
+| `id` | the room's new id |
+| `migrated` | when the room was moved |
+| `triples` | the number of triples in the room's model |
+| `files` | the room's old files, in `legacy/` |
+| `ambiguous` | whether the files may hold the work of several rooms (below) |
+
+- **Ambiguous:** the earlier version saved names that differ only in the characters it replaced, such as
+  *Review One* and *Review_One*, into the same files, and names that differ only after their 120th
+  character too. Each save replaced the files, so they hold the room that was saved last. A name with `_`,
+  or of 120 characters, may be such a name, so the list marks it as `ambiguous`, and the log says so. Check
+  such a room with the people who used it.
+- **What stays:** a file that is not a room's, such as a `.trig` file without its `.nt`, stays where it is.
+- **A file in the way:** if `legacy/` has a file of the same name already, from an earlier move, the room's
+  files stay where they are, and the log says why. The server starts all the same, without that room. This
+  happens when an earlier version of the server used the folder again after the move. Move one of the two
+  files away, then start the server again or run `migrate` ([Commands](#commands)).
+- **A move that stopped:** if a crash or a full disk stops the move of a room, the server finishes it the
+  next time it starts, under the same id. Until the room's old files are all in `legacy/`,
+  `legacy/migrating.json` holds the room's name and its id.
+
+If a room cannot be moved, the server does not start, and says why. Here `legacy/` was read-only:
+
+```console
+$ PORT=41234 DATA_DIR=/tmp/la-gram-docs-stuck-rooms npm run collab
+…
+[la-gram collab] The rooms of an earlier version of the server could not be moved into folders, so the server does not start. EACCES: permission denied, open '/tmp/la-gram-docs-stuck-rooms/legacy/migrating.json.tmp'.
+$ echo $?
+1
+```
+
+With `legacy/` writable again, `migrate` moved the room without starting the server:
+
+```console
+$ DATA_DIR=/tmp/la-gram-docs-stuck-rooms npm run collab -- migrate
+…
+Moved a room that an earlier version of the server kept in /tmp/la-gram-docs-stuck-rooms into a folder, with a new id. Its old files are in legacy/, and legacy/migrated.json lists it. An address with the room's old name opens no room, so give the room's new address to the people who used it:
+  acme-review: ?room=ky4jry3tsj2lht26asxkhtrfxi
+```
+
+### Commands
+
+Given a command, `server/collab-server.mjs` runs it on the data directory instead of starting the server.
+`DATA_DIR` names the directory, as it does for the server:
+
+```console
+$ node server/collab-server.mjs help
+Usage: node server/collab-server.mjs [command]
+       npm run collab -- [command]
+
+With no command, it starts the collaboration server on the port PORT names, 1234 by default, with its rooms in
+the folder DATA_DIR names, data/rooms in the checkout by default. A command works on DATA_DIR while no server
+uses it:
+
+  migrate                 move the rooms of earlier versions of the server into folders, as the server does
+                          when it starts
+  compact <id>            start a new generation of a room from its model, which makes its state.yjs small again
+  restore <id> <folder>   put a room back from a copy of its folder, as a new generation
+
+compact and restore are for a room that nobody has open.
+```
+
+- **Stop the server first.** A command takes the directory's `.lock`, as a server does. While a server uses
+  the directory, the command changes nothing, and says why:
+
+  ```console
+  $ DATA_DIR=/tmp/la-gram-docs-old-rooms npm run collab -- compact 6sfxb6klvu4lmbwipvz2iwxdva
+  …
+  The data folder /tmp/la-gram-docs-old-rooms is in use by process 2039 on <host>. compact runs only while no server uses the folder.
+  $ echo $?
+  1
+  ```
+
+- **Exit codes:** 0 when the command did its work, 1 when it could not, with the reason, and 2 when the
+  command or its arguments are wrong, with the usage. A command prints the same `ExperimentalWarning` on
+  Node 26 as the server ([Run it](#run-it)).
+- **A room that nobody has open:** `compact` and `restore` start a new generation of the room, as the server
+  does when it has lost a room's history ([Room files](#room-files)). A window that was in the room joins
+  the new generation by itself, unless it has edits that the server never saved. Then it leaves the room
+  with them.
+
+`compact` makes a room's `state.yjs` small again. The file holds the Yjs history of every edit of the
+room's generation, so it grows as people edit, while `model.nt` stays the size of the model. `compact`
+starts a new generation from `model.nt`: the same model, without the history. Here the web shop in the
+room *Acme_online_shop* had been renamed 500 times, and then given its name *Web shop* back:
+
+```console
+$ wc -c < /tmp/la-gram-docs-old-rooms/6sfxb6klvu4lmbwipvz2iwxdva/model.nt
+   39188
+$ wc -c < /tmp/la-gram-docs-old-rooms/6sfxb6klvu4lmbwipvz2iwxdva/state.yjs
+  109297
+$ DATA_DIR=/tmp/la-gram-docs-old-rooms npm run collab -- compact 6sfxb6klvu4lmbwipvz2iwxdva
+
+> la-gram@0.7.0-alpha collab
+> node server/collab-server.mjs compact 6sfxb6klvu4lmbwipvz2iwxdva
+
+Room 6sfxb6klvu4lmbwipvz2iwxdva: generation 5uezlun5f43ubz4d starts from model.nt, because the room is compacted. The state of generation 3abyqj4xjyuwgw3p is kept as state.3abyqj4xjyuwgw3p.yjs.
+Room 6sfxb6klvu4lmbwipvz2iwxdva ("Acme_online_shop") is compacted. Its state.yjs has 41913 bytes, 109297 before.
+$ ls /tmp/la-gram-docs-old-rooms/6sfxb6klvu4lmbwipvz2iwxdva
+model.nt
+model.trig
+room.json
+state.3abyqj4xjyuwgw3p.yjs
+state.yjs
+```
+
+As with every new generation, the state before is kept, as `state.<generation>.yjs`. Delete it when you no
+longer need it.
+
+`restore` puts a room back from a copy of its folder, as a new generation. A copy of the folder, such as a
+backup of the data directory holds, is enough, because `restore` reads only the copy's `model.nt`, and its
+`room.json` to check that the copy is of the same room. Here the same room's folder was copied, then its
+model was emptied, as anyone in the room can do, and then restored from the copy:
+
+```console
+$ mkdir -p /tmp/la-gram-docs-backup && cp -R /tmp/la-gram-docs-old-rooms/6sfxb6klvu4lmbwipvz2iwxdva /tmp/la-gram-docs-backup/
+$ wc -l < /tmp/la-gram-docs-old-rooms/6sfxb6klvu4lmbwipvz2iwxdva/model.nt
+       0
+$ DATA_DIR=/tmp/la-gram-docs-old-rooms npm run collab -- restore 6sfxb6klvu4lmbwipvz2iwxdva /tmp/la-gram-docs-backup/6sfxb6klvu4lmbwipvz2iwxdva
+
+> la-gram@0.7.0-alpha collab
+> node server/collab-server.mjs restore 6sfxb6klvu4lmbwipvz2iwxdva /tmp/la-gram-docs-backup/6sfxb6klvu4lmbwipvz2iwxdva
+
+Room 6sfxb6klvu4lmbwipvz2iwxdva: generation wouwj4deqrzgzq2p starts from /tmp/la-gram-docs-backup/6sfxb6klvu4lmbwipvz2iwxdva/model.nt, because the room is restored from a copy. The state of generation 5uezlun5f43ubz4d is kept as state.5uezlun5f43ubz4d.yjs.
+Room 6sfxb6klvu4lmbwipvz2iwxdva ("Acme_online_shop") is restored, with the 249 triples of /tmp/la-gram-docs-backup/6sfxb6klvu4lmbwipvz2iwxdva/model.nt.
+$ wc -l < /tmp/la-gram-docs-old-rooms/6sfxb6klvu4lmbwipvz2iwxdva/model.nt
+     249
+```
+
+- **The same room only:** `restore` refuses a copy whose `room.json` names another room.
+- **The room keeps** its name and the time it was created.
+- **A room whose folder is gone** is created again, under the name in the copy's `room.json`.
+- **A copy put back by hand**, the whole folder in place of the room's, keeps the room's generation
+  instead. A window that was in the room then puts back, when it joins again, the edits that it holds and
+  the copy does not. That is how a room recovers from a lost disk. `restore` takes everyone back to the
+  copy's model.
+
+A command refuses an id that breaks the rule, such as a room's old name, before it reads anything:
+
+```console
+$ DATA_DIR=/tmp/la-gram-docs-old-rooms node server/collab-server.mjs compact acme-review
+"acme-review" is not a room id. A room's id has 16 to 64 lowercase letters, digits and hyphens.
+$ echo $?
+2
 ```
 
 ### HTTP API

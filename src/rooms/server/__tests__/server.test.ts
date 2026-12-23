@@ -449,6 +449,58 @@ describe('the room server’s data folder', () => {
     expect(await messageOf(again, MESSAGES.room)).toMatchObject({ generation, revision: 1 });
     expect(second.logs.some((line) => line.includes(`Room ${room} ("Review One") loaded: revision 1 of generation ${generation}, 2 triples.`))).toBe(true);
   });
+
+  it('moves a room of an earlier version into a folder when it starts, under a new id that a client joins it by', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
+    folders.push(dataDir);
+    // The stem is a valid room id, and is still not taken as the room's id, because a name can be guessed.
+    const stem = 'shop-review-2026-q4';
+    await writeFile(path.join(dataDir, `${stem}.nt`), `${A} .\n${B} .\n`);
+    await writeFile(path.join(dataDir, `${stem}.trig`), '# The room as TriG\n');
+    const { url, http, logs } = await serve({ dataDir });
+
+    const [listed] = (await (await fetch(`${http}/rooms`)).json()).rooms;
+    expect(listed).toMatchObject({ name: stem, revision: 1 });
+    expect(listed.id).not.toBe(stem);
+    expect(logs).toContain(`  ${stem}: ?room=${listed.id}`);
+    const client = join(url, listed.id, listed.generation);
+    await client.synced;
+    expect([...client.doc.getMap(TRIPLES_MAP).keys()].sort()).toEqual([A, B]);
+    expect(await refusalOf(join(url, stem))).toMatchObject({ code: REFUSALS.roomMissing });
+    expect(await readFile(path.join(dataDir, 'legacy', `${stem}.nt`), 'utf8')).toBe(`${A} .\n${B} .\n`);
+  });
+
+  it('does not start when a room of an earlier version cannot be moved, says why, and finishes the move at the next start', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
+    folders.push(dataDir);
+    await writeFile(path.join(dataDir, 'shop.nt'), `${A} .\n`);
+    await writeFile(path.join(dataDir, 'shop.trig'), '# The room as TriG\n');
+    const legacy = path.join(dataDir, 'legacy');
+    // The files cannot be moved into legacy/, as when it belongs to another user.
+    const refusing: RoomFiles = {
+      ...nodeFiles,
+      async rename(from, to) {
+        if (path.dirname(to) === legacy && !to.endsWith('.json')) {
+          throw Object.assign(new Error(`EACCES: permission denied, rename '${from}' -> '${to}'`), { code: 'EACCES' });
+        }
+        return nodeFiles.rename(from, to);
+      },
+    };
+    await expect(serve({ dataDir, files: refusing })).rejects.toThrow(
+      'The rooms of an earlier version of the server could not be moved into folders, so the server does not start. ' +
+        `EACCES: permission denied, rename '${path.join(dataDir, 'shop.trig')}' -> '${path.join(legacy, 'shop.trig')}'.`,
+    );
+    await expect(stat(path.join(dataDir, '.lock'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const { id } = JSON.parse(await readFile(path.join(legacy, 'migrating.json'), 'utf8')) as { id: string };
+    expect(await readFile(path.join(dataDir, 'shop.nt'), 'utf8')).toBe(`${A} .\n`);
+
+    const { http } = await serve({ dataDir });
+    expect((await (await fetch(`${http}/rooms`)).json()).rooms).toEqual([expect.objectContaining({ id, name: 'shop', revision: 1 })]);
+    const listed = JSON.parse(await readFile(path.join(legacy, 'migrated.json'), 'utf8'));
+    expect(listed.rooms).toEqual([expect.objectContaining({ stem: 'shop', id, files: ['shop.nt', 'shop.trig'] })]);
+    await expect(stat(path.join(legacy, 'migrating.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(path.join(dataDir, 'shop.nt'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
 });
 
 /** Runs `server/collab-server.mjs` in a process of its own. With port 0, the system chooses a free port. */

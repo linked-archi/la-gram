@@ -31,7 +31,6 @@ import {
   isRoomId,
   isStateVector,
   readMessage,
-  toBase32,
   type CreatedMessage,
   type Refusal,
   type RefusalCode,
@@ -51,13 +50,8 @@ const PEER_COLORS = ['#e8710a', '#9334e6', '#12b5cb', '#d93025', '#188038', '#1a
  */
 export const ROOM_MESSAGE_TIMEOUT_MS = 10_000;
 
-/**
- * Returns a new room id: 128 random bits written as 26 characters of lowercase base32. Nobody can guess it, which is
- * what keeps a room private while the server does not check who connects (key design decision 135).
- */
-export function newRoomId(): string {
-  return toBase32(crypto.getRandomValues(new Uint8Array(16)));
-}
+// A client that creates a room makes its id with this. It is part of the room client's API.
+export { newRoomId } from '../protocol.js';
 
 /** The presence information that a client publishes about itself to the others in the room. */
 export interface PresenceState {
