@@ -275,6 +275,36 @@ describe('a room on disk (key design decision 139)', () => {
     expect(await storageOn(new MemoryFiles()).list()).toEqual([]);
   });
 
+  it('gives one room’s record with the size of its state, and undefined for a room that was not created', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    const record = await storage.create(ID, 'Shop review', docWith([A]));
+    expect(await storage.room(ID)).toEqual({ ...record, stateBytes: files.content.get(at('state.yjs'))!.length });
+    expect(await storage.room('shop-review-0002')).toBeUndefined();
+    await expect(storage.room('Shop Review')).rejects.toMatchObject({ code: 'invalid-id' });
+  });
+
+  it('reads the files of the last revision, and leaves out a TriG that belongs to another revision', async () => {
+    const files = new MemoryFiles();
+    const storage = storageOn(files);
+    const record = await storage.create(ID, 'Shop review', docWith([A]));
+    const revision = await storage.readRevision(ID);
+    expect(revision?.record).toEqual(record);
+    expect(revision?.nt).toEqual(files.content.get(at('model.nt')));
+    expect(revision?.trig).toEqual(files.content.get(at('model.trig')));
+
+    // A model.nt that room.json does not record, as a save that stopped after writing it leaves, is the model of
+    // record. The TriG beside it is the revision's before, so it is left out.
+    files.put(at('model.nt'), `${A} .\n${B} .\n`);
+    const newer = await storage.readRevision(ID);
+    expect(new TextDecoder().decode(newer!.nt)).toBe(`${A} .\n${B} .\n`);
+    expect(newer?.trig).toBeUndefined();
+
+    expect(await storage.readRevision('shop-review-0002')).toBeUndefined();
+    files.content.delete(at('model.nt'));
+    await expect(storage.readRevision(ID)).rejects.toMatchObject({ code: 'model-missing' });
+  });
+
   it('leaves out of the list, and logs, a room whose room.json cannot be read', async () => {
     const files = new MemoryFiles();
     const log: string[] = [];

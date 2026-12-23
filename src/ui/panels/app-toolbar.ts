@@ -147,6 +147,11 @@ export interface CollabIndicator {
   status: 'off' | 'connecting' | 'connected' | 'disconnected';
   room?: string;
   peers: Array<{ name: string; color: string }>;
+  /**
+   * Set while the server cannot save the room: when the first failed save happened, as an ISO 8601 time, and the
+   * last error's code (key design decision 141).
+   */
+  saveFailed?: { since: string; code: string };
 }
 
 /**
@@ -582,8 +587,12 @@ export class AppToolbar extends LitElement {
     .dot.connecting {
       background: #f9ab00;
     }
-    .dot.disconnected {
+    .dot.disconnected,
+    .dot.save-failed {
       background: #d93025;
+    }
+    .collab-warning {
+      color: #d93025;
     }
     .peer {
       width: 20px;
@@ -1208,13 +1217,15 @@ export class AppToolbar extends LitElement {
   /** *Share*, or the room and who is in it: a button, never given up; at the first step, its dot and initials alone. */
   private _collab() {
     const c = this.collab;
+    const failed = c.status !== 'off' && c.saveFailed;
     const title =
       c.status === 'off'
         ? 'Not shared — click to collaborate'
-        : `Room "${c.room}" — ${c.status}, ${c.peers.length} other(s)`;
+        : `Room "${c.room}" — ${c.status}, ${c.peers.length} other(s)` +
+          (failed ? `. The server has not saved the room since ${new Date(failed.since).toLocaleTimeString()} (${failed.code}), and keeps trying` : '');
     return html`<button type="button" class="collab ${this._took('compact') ? 'compact' : ''}" data-command="share" title=${title} aria-label=${title} @click=${() => this._cmd('share')}>
-      <span class="dot ${c.status}"></span>
-      <span class="collab-name">${c.status === 'off' ? 'Share' : c.room}</span>
+      <span class="dot ${failed ? 'save-failed' : c.status}"></span>
+      <span class="collab-name">${c.status === 'off' ? 'Share' : c.room}${failed ? html` <span class="collab-warning">not saved</span>` : nothing}</span>
       ${c.peers.map(
         (p) => html`<span class="peer" style="background:${p.color}" title=${p.name}
           >${p.name.slice(0, 1).toUpperCase()}</span

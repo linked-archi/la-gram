@@ -4014,6 +4014,8 @@ describe('collaboration: two pages, one room', () => {
   let collab: ChildProcess;
   let dataDir: string;
   const port = 14000 + Math.floor(Math.random() * 1000);
+  /** The id of the room that A creates. */
+  let room = '';
   let a: Page;
   let b: Page;
 
@@ -4033,10 +4035,17 @@ describe('collaboration: two pages, one room', () => {
       });
       collab.on('exit', (code) => reject(new Error(`collab server exited ${code}`)));
     });
-    const query = `?room=e2e&ws=ws://localhost:${port}`;
-    ({ page: a } = await openPage(`${query}&user=Ana`));
+    const ws = `ws=ws://localhost:${port}`;
+    ({ page: a } = await openPage(`?${ws}&user=Ana`));
+    // A shares its model. Share creates a room, whose id the address gets once the server has saved the room.
+    await a.locator('app-toolbar button[data-command="share"]').click();
+    await answerPrompt(a, 'E2E review');
+    await until(
+      async () => (room = await a.evaluate(() => new URL(window.location.href).searchParams.get('room') ?? '')) !== '',
+      'the room in A’s address',
+    );
     await until(() => a.evaluate(() => (window as any).__LA_GRAM_COLLAB__.isConnected()), 'A connected');
-    ({ page: b } = await openPage(`${query}&user=Ben`));
+    ({ page: b } = await openPage(`?room=${room}&${ws}&user=Ben`));
     await until(() => b.evaluate(() => (window as any).__LA_GRAM_COLLAB__.isConnected()), 'B connected');
   }, 120_000);
 
@@ -4102,27 +4111,29 @@ describe('collaboration: two pages, one room', () => {
   });
 
   it('the server persists the room as N-Triples and TriG, in the model\'s graphs (Req 9.9)', async () => {
+    const folder = path.join(dataDir, room);
     await until(async () => {
       try {
-        return (await readFile(path.join(dataDir, 'e2e.trig'), 'utf8')).includes('Customer');
+        return (await readFile(path.join(folder, 'model.trig'), 'utf8')).includes('Customer');
       } catch {
         return false;
       }
     }, 'the persisted room', 20_000);
-    const nt = await readFile(path.join(dataDir, 'e2e.nt'), 'utf8');
+    const nt = await readFile(path.join(folder, 'model.nt'), 'utf8');
     expect(nt).toContain('<https://meta.linked.archi/core#inModel>');
-    const trig = await readFile(path.join(dataDir, 'e2e.trig'), 'utf8');
+    const trig = await readFile(path.join(folder, 'model.trig'), 'utf8');
     expect(trig).toMatch(/^\S*:semantic \{$/m);
-    expect((await readdir(dataDir)).sort()).toEqual(['e2e.nt', 'e2e.trig']);
-    const response = await fetch(`http://localhost:${port}/rooms/e2e.trig`);
+    expect((await readdir(dataDir)).sort()).toEqual(['.lock', room]);
+    expect((await readdir(folder)).sort()).toEqual(['model.nt', 'model.trig', 'room.json', 'state.yjs']);
+    const response = await fetch(`http://localhost:${port}/rooms/${room}.trig`);
     expect(response.headers.get('content-type')).toContain('application/trig');
     expect(await response.text()).toContain('Customer');
     // Turtle still, on request.
-    const turtle = await fetch(`http://localhost:${port}/rooms/e2e.ttl`);
+    const turtle = await fetch(`http://localhost:${port}/rooms/${room}.ttl`);
     expect(turtle.headers.get('content-type')).toContain('text/turtle');
     expect(await turtle.text()).toContain('Customer');
     await sessions.at(-1)!.screenshot('workbench-collab-B');
-    findings.push('collab server persistence + HTTP /rooms/e2e.trig: ok');
+    findings.push('collab server persistence + HTTP /rooms/<id>.trig: ok');
   });
 });
 

@@ -1,16 +1,17 @@
 /**
- * Known faults of rooms, each written as a test of the behaviour that a repair must give.
+ * Faults of rooms, each written as a test of the behaviour that a repair must give.
  *
- * Every fault here is present in the current build, so its test is marked `it.fails`. Vitest counts such a test
- * as an expected failure while its assertion fails, and fails the run once the assertion holds. Remove `.fails`
- * from a test in the change that repairs the fault.
+ * A test of a fault that the build still has is marked `it.fails`. Vitest counts such a test as an expected failure
+ * while its assertion fails, and fails the run once the assertion holds. Remove `.fails` from a test in the change
+ * that repairs the fault. A test without it is of a fault that is repaired, and keeps it repaired.
  *
  * Each case does its steps in `beforeAll` and only compares in its tests. A step that goes wrong, for example a
  * server that does not start or a shape that is not found, therefore fails the run and cannot be mistaken for the
  * known fault. Where a case has an ordinary test beside the marked one, the ordinary test proves that the steps
  * reached the state the fault starts from.
  *
- * The pages talk to the real room server, which each case starts on a free port with a folder of its own.
+ * The pages talk to the real room server, which each case starts on a free port with a folder of its own. The first
+ * page of a room creates it through *Share*, and the others join it by its id.
  *
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
@@ -26,6 +27,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startStaticServer, type StaticServer } from './static-server.js';
 import { openSession, waitForAppReady, WEB_DIST, PROJECT_ROOT, type BrowserSession } from './harness.js';
+import { INTENTS, MARKS_MAP, PROTOCOL, TRIPLES_MAP } from '../../src/rooms/protocol.js';
 
 const BUSINESS_ACTOR = 'https://meta.linked.archi/archimate4/onto#BusinessActor';
 const ARCHIMATE_3 = 'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2';
@@ -146,12 +148,32 @@ async function closePages(): Promise<void> {
   for (const session of open) await session.close();
 }
 
+/** Returns the id of the room in the page's address, or `undefined` if the address names no room. */
+async function roomOf(page: Page): Promise<string | undefined> {
+  return page.evaluate(() => new URL(window.location.href).searchParams.get('room') ?? undefined);
+}
+
 /**
- * Opens a page in `room` under the name `user`, and waits until the page and the room have exchanged their models.
- * `more` is further address parameters, each with its leading `&`.
+ * Opens a page under the name `user`, and creates a room named `name` with the page's model through *Share*. The id
+ * of the room appears in the page's address once the server has saved the room. Waits for that, and until the page
+ * and the room have exchanged their models. `more` is further address parameters, each with its leading `&`.
+ */
+async function create(server: RoomServer, name: string, user: string, more = ''): Promise<{ page: Page; room: string }> {
+  const { page } = await openPage(`ws=ws://127.0.0.1:${server.port}&user=${user}${more}`);
+  await page.locator(SHARE).click();
+  await answerPrompt(page, name);
+  let room: string | undefined;
+  await until(async () => (room = await roomOf(page)) !== undefined, `the room ${name} to be created`, 30_000);
+  await until(() => exchanged(page, server, room!), `${user} to be in the room ${name}`, 30_000);
+  return { page, room: room! };
+}
+
+/**
+ * Opens a page in the room with the id `room` under the name `user`, and waits until the page and the room have
+ * exchanged their models. `more` is further address parameters, each with its leading `&`.
  */
 async function join(server: RoomServer, room: string, user: string, more = ''): Promise<Page> {
-  const { page } = await openPage(`room=${encodeURIComponent(room)}&ws=ws://127.0.0.1:${server.port}&user=${user}${more}`);
+  const { page } = await openPage(`room=${room}&ws=ws://127.0.0.1:${server.port}&user=${user}${more}`);
   await until(() => exchanged(page, server, room), `${user} to be in the room ${room}`, 30_000);
   return page;
 }
@@ -163,13 +185,13 @@ async function connected(page: Page): Promise<boolean> {
 
 /**
  * Tells whether the page and its room have exchanged their models. A page starts with a new model of its own,
- * which no room holds. After the exchange the room holds the model that the page shows: either the page has
- * taken the room's model, or the room was empty and has taken the page's. A page reports that it is connected
- * before this exchange, so a test that reads a model waits for the exchange.
+ * which no room holds. After the exchange the room's saved revision holds the model that the page shows: either the
+ * page has taken the room's model, or the page created the room with its own. A page reports that it is connected
+ * before the room is saved, so a test that reads a model waits for the exchange.
  */
 async function exchanged(page: Page, server: RoomServer, room: string): Promise<boolean> {
   if (!(await connected(page))) return false;
-  return holds(await roomTriples(server, room), (await model(page)).iri, MODEL);
+  return holds(await roomTriples(server, room).catch(() => ''), (await model(page)).iri, MODEL);
 }
 
 /** Tells whether `triples`, as N-Triples, say that `iri` is of the class `type`. */
@@ -215,9 +237,9 @@ async function names(page: Page, iri: string): Promise<string[]> {
   );
 }
 
-/** Returns the room's model as the server holds it now: sorted N-Triples, one triple on a line. */
+/** Returns the room's last saved revision as the server serves it: sorted N-Triples, one triple on a line. */
 async function roomTriples(server: RoomServer, room: string): Promise<string> {
-  const response = await fetch(`http://127.0.0.1:${server.port}/rooms/${encodeURIComponent(room)}.nt`);
+  const response = await fetch(`http://127.0.0.1:${server.port}/rooms/${room}.nt`);
   if (!response.ok) throw new Error(`the server answered ${response.status} for the room ${room}`);
   return response.text();
 }
@@ -290,21 +312,28 @@ async function delivered(from: Page, to: Page, marker: string): Promise<void> {
 
 /**
  * Gives the element `iri` the name `name` in `room`, as an editor that is not a page and whose Yjs client id is
- * `clientId`. This editor changes the room's document itself. In that document each triple of the model is one
- * key of the map `triples`: the triple as a line of N-Triples, without the full stop. Returns when the server
- * has the change.
+ * `clientId`. This editor joins the room as any client of the protocol does, and changes the room's document
+ * itself. In that document each triple of the model is one key of the map `triples`: the triple as a line of
+ * N-Triples, without the full stop. Returns when the server has the change.
  */
 async function renameFromOutside(server: RoomServer, room: string, clientId: number, iri: string, name: string): Promise<void> {
   const document = new Y.Doc();
   document.clientID = clientId;
-  const provider = new HocuspocusProvider({ url: `ws://127.0.0.1:${server.port}`, name: room, document });
+  const provider = new HocuspocusProvider({
+    url: `ws://127.0.0.1:${server.port}`,
+    name: room,
+    document,
+    token: JSON.stringify({ protocol: PROTOCOL, intent: INTENTS.join }),
+  });
   try {
     await until(async () => provider.isSynced, 'the outside editor to receive the room');
-    const triples = document.getMap<true>('triples');
+    const triples = document.getMap<true>(TRIPLES_MAP);
     const nameOf = `<${iri}> <${PREF_LABEL}> `;
     document.transact(() => {
       for (const key of [...triples.keys()]) if (key.startsWith(nameOf)) triples.delete(key);
       triples.set(`${nameOf}"${name}"@en`, true);
+      // Every client marks its changes, so that the server's acknowledgements cover them.
+      document.getMap<true>(MARKS_MAP).set(String(document.clientID), true);
     });
     await until(async () => !provider.hasUnsyncedChanges, 'the server to receive the outside editor’s change');
   } finally {
@@ -331,8 +360,11 @@ afterAll(async () => {
   if (web) await web.close();
 }, 60_000);
 
-describe('a rename made while the page had no connection, after the server restarts', () => {
-  const ROOM = 'offline-rename';
+// Before rooms kept their Yjs state, whether the old name came back after a restart depended on two Yjs client ids:
+// the id of the editor that wrote the old name, and the id that the restarted server gave its copy of the room. The
+// case therefore runs twice, with the old name written by the smallest client id and by the greatest, so that both
+// orders are tested (key design decision 147).
+describe.each([1, 4294967295])('a rename made while the page had no connection, after the server restarts, over a name that client %i wrote', (outsideId) => {
   let server: RoomServer | undefined;
   /** The actor's names after the restart: in the page that renamed it, on the server, and in a page that joins later. */
   const after = { page: [] as string[], server: [] as string[], laterPage: [] as string[] };
@@ -341,17 +373,13 @@ describe('a rename made while the page had no connection, after the server resta
 
   beforeAll(async () => {
     server = await newRoomServer();
-    const page = await join(server, ROOM, 'Ana');
+    const { page, room } = await create(server, 'Offline rename', 'Ana');
     const actor = await dropActor(page, 300, 200);
-    // Whether the old name comes back depends on two Yjs client ids: the id of the editor that wrote the old name,
-    // and the id that the restarted server gives its copy of the room. The old name comes back when the server's id
-    // is the greater one, which with two random ids is about every second time. The old name is therefore written
-    // by an editor with the id 1, so that it comes back every time for as long as the fault is there.
-    await renameFromOutside(server, ROOM, 1, actor, 'Zulu');
+    await renameFromOutside(server, room, outsideId, actor, 'Zulu');
     await until(async () => (await names(page, actor)).join() === 'Zulu', 'the page to show the name Zulu');
     // The server writes a room to its folder a moment after the last change. Wait for that, because the restarted
-    // server reads the room from this file.
-    const saved = path.join(server.dataDir, `${ROOM}.nt`);
+    // server reads the room from its files.
+    const saved = path.join(server.dataDir, room, 'model.nt');
     await until(async () => (await readFile(saved, 'utf8').catch(() => '')).includes('"Zulu"'), 'the server to save the room');
 
     await server.stop();
@@ -364,13 +392,13 @@ describe('a rename made while the page had no connection, after the server resta
     await until(() => connected(page), 'the page to connect again', 60_000);
     // The page and the server exchange what each has, and may then settle on one name. Wait until they agree.
     await until(
-      async () => JSON.stringify(await names(page, actor)) === JSON.stringify(await namesOnServer(server!, ROOM, actor)),
+      async () => JSON.stringify(await names(page, actor)) === JSON.stringify(await namesOnServer(server!, room, actor)),
       'the page and the server to agree on the name',
       30_000,
     );
     after.page = await names(page, actor);
-    after.server = await namesOnServer(server, ROOM, actor);
-    after.laterPage = await names(await join(server, ROOM, 'Ben'), actor);
+    after.server = await namesOnServer(server, room, actor);
+    after.laterPage = await names(await join(server, room, 'Ben'), actor);
   }, 180_000);
 
   afterAll(async () => {
@@ -382,24 +410,26 @@ describe('a rename made while the page had no connection, after the server resta
     expect(whileDisconnected).toEqual(['Alpha']);
   });
 
-  it.fails('is kept by the page, by the server and by a page that joins later', () => {
+  it('is kept by the page, by the server and by a page that joins later', () => {
     expect(after).toEqual({ page: ['Alpha'], server: ['Alpha'], laterPage: ['Alpha'] });
   });
 });
 
 describe('Share', () => {
-  const ROOM = 'taken';
   let server: RoomServer | undefined;
   /** The draft of the editor who uses Share: its model and actors before, and after naming a room that has a model. */
   let before: { iri: string; actors: string[] };
   let after: { iri: string; actors: string[] };
   /** The address that the room's dialog offers for passing on to others. */
   let invitation = '';
+  /** The ids of Ana's room and of the room that Ben's Share made. */
+  const rooms = { ana: '', ben: '' };
 
   beforeAll(async () => {
     server = await newRoomServer();
     // Ana's room holds her model, which has no actor.
-    const ana = await join(server, ROOM, 'Ana');
+    const { page: ana, room } = await create(server, 'Taken', 'Ana');
+    rooms.ana = room;
 
     // Ben works on a draft outside any room, then uses Share and types the name of Ana's room.
     const { page: ben } = await openPage(`ws=ws://127.0.0.1:${server.port}&user=Ben`);
@@ -407,9 +437,10 @@ describe('Share', () => {
     const draft = await model(ben);
     before = { iri: draft.iri, actors: draft.actors };
     await ben.locator(SHARE).click();
-    await answerPrompt(ben, ROOM);
-    // Either la-gram asks Ben what to do with his draft, or it joins the room at once.
-    await until(async () => (await ben.locator('.la-dialog').isVisible()) || (await exchanged(ben, server!, ROOM)), 'a question or the room', 30_000);
+    await answerPrompt(ben, 'Taken');
+    // Share creates a room, so Ben's room has an id of its own.
+    await until(async () => (rooms.ben = (await roomOf(ben)) ?? '') !== '', 'Ben’s room', 30_000);
+    await until(() => exchanged(ben, server!, rooms.ben), 'Ben to be in his room', 30_000);
     const now = await model(ben);
     after = { iri: now.iri, actors: now.actors };
 
@@ -427,20 +458,27 @@ describe('Share', () => {
   }, 60_000);
 
   it('shows the room’s address for passing on', () => {
-    expect(invitation).toContain(`room=${ROOM}`);
+    expect(invitation).toContain(`room=${rooms.ana}`);
   });
 
-  it.fails('keeps a draft until its editor has chosen what happens to it, when the room named already has a model', () => {
+  it('creates a room of its own under a name that another room has', () => {
+    expect(rooms.ben).not.toBe(rooms.ana);
+  });
+
+  it('keeps the draft of an editor who shares it under the name of a room that has a model', () => {
     expect(after).toEqual(before);
   });
 
-  it.fails('offers an address without the name of the editor who passes it on', () => {
+  it('offers an address without the name of the editor who passes it on', () => {
     expect(invitation).not.toContain('user=');
+  });
+
+  it('offers an address that names the server as it was typed', () => {
+    expect(invitation).toContain(`&ws=ws://127.0.0.1:${server!.port}`);
   });
 });
 
 describe('Undo of a rename, after another editor has renamed the same element', () => {
-  const ROOM = 'undo';
   let server: RoomServer | undefined;
   /** The element's names before Ana's Undo and after it: in each page and on the server. */
   const before = { ana: [] as string[], ben: [] as string[] };
@@ -448,8 +486,8 @@ describe('Undo of a rename, after another editor has renamed the same element', 
 
   beforeAll(async () => {
     server = await newRoomServer();
-    const ana = await join(server, ROOM, 'Ana');
-    const ben = await join(server, ROOM, 'Ben');
+    const { page: ana, room } = await create(server, 'Undo', 'Ana');
+    const ben = await join(server, room, 'Ben');
     // The marker is a second element. Its renames only show when one page's changes have reached the other.
     const marker = await dropActor(ana, 600, 400);
     const actor = await dropActor(ana, 300, 200);
@@ -468,7 +506,7 @@ describe('Undo of a rename, after another editor has renamed the same element', 
     await delivered(ben, ana, marker);
     await until(
       async () => {
-        const all = [await names(ana, actor), await names(ben, actor), await namesOnServer(server!, ROOM, actor)];
+        const all = [await names(ana, actor), await names(ben, actor), await namesOnServer(server!, room, actor)];
         return all.every((one) => JSON.stringify(one) === JSON.stringify(all[0]));
       },
       'the pages and the server to agree on the name',
@@ -476,7 +514,7 @@ describe('Undo of a rename, after another editor has renamed the same element', 
     );
     after.ana = await names(ana, actor);
     after.ben = await names(ben, actor);
-    after.server = await namesOnServer(server, ROOM, actor);
+    after.server = await namesOnServer(server, room, actor);
   }, 180_000);
 
   afterAll(async () => {
@@ -494,7 +532,6 @@ describe('Undo of a rename, after another editor has renamed the same element', 
 });
 
 describe('joining a room whose model has an element that no view shows', () => {
-  const ROOM = 'unplaced';
   let server: RoomServer | undefined;
   /** The room's model on the server before Ben joins and after. */
   let before = '';
@@ -505,7 +542,7 @@ describe('joining a room whose model has an element that no view shows', () => {
 
   beforeAll(async () => {
     server = await newRoomServer();
-    const ana = await join(server, ROOM, 'Ana');
+    const { page: ana, room } = await create(server, 'Unplaced', 'Ana');
     const actor = await dropActor(ana, 300, 200);
     // Delete takes the element out of the view and keeps it in the model.
     await selectNothing(ana);
@@ -514,16 +551,17 @@ describe('joining a room whose model has an element that no view shows', () => {
     await until(async () => (await model(ana)).placed.length === 0, 'the view to be empty');
     // The server has Ana's model when it holds the element and no placement, which is a node of a view.
     await until(async () => {
-      const triples = await roomTriples(server!, ROOM);
+      const triples = await roomTriples(server!, room);
       return triples.includes(`<${actor}>`) && !triples.includes('core-vis#ArchNode');
     }, 'the server to hold the model without the placement');
-    before = await roomTriples(server, ROOM);
+    before = await roomTriples(server, room);
     actorInRoom = holds(before, actor, BUSINESS_ACTOR);
 
-    const ben = await join(server, ROOM, 'Ben');
-    // A join that changes the model does so as it connects. Give the change three seconds to reach the server.
+    const ben = await join(server, room, 'Ben');
+    // A join that changes the model does so as it connects. The server saves a change about 1.5 seconds after the
+    // last edit, and serves only what it saved, so give the change ten seconds to show.
     after = before;
-    await until(async () => (after = await roomTriples(server!, ROOM)) !== before, 'a change', 3_000).catch(() => undefined);
+    await until(async () => (after = await roomTriples(server!, room)) !== before, 'a change', 10_000).catch(() => undefined);
     placements.ana = (await model(ana)).placed.length;
     placements.ben = (await model(ben)).placed.length;
   }, 180_000);
@@ -547,7 +585,6 @@ describe('joining a room whose model has an element that no view shows', () => {
 });
 
 describe('Delete from model on an element that another editor has selected', () => {
-  const ROOM = 'locked';
   let server: RoomServer | undefined;
   /** Whether Ben's page showed Ana's element as locked before he tried to delete it. */
   let locked = false;
@@ -556,8 +593,8 @@ describe('Delete from model on an element that another editor has selected', () 
 
   beforeAll(async () => {
     server = await newRoomServer();
-    const ana = await join(server, ROOM, 'Ana');
-    const ben = await join(server, ROOM, 'Ben');
+    const { page: ana, room } = await create(server, 'Locked', 'Ana');
+    const ben = await join(server, room, 'Ben');
     const marker = await dropActor(ana, 600, 400);
     const actor = await dropActor(ana, 300, 200);
     await delivered(ana, ben, marker);
@@ -577,7 +614,7 @@ describe('Delete from model on an element that another editor has selected', () 
     await delivered(ben, ana, marker);
     kept.ana = (await model(ana)).actors.includes(actor);
     kept.ben = (await model(ben)).actors.includes(actor);
-    kept.server = holds(await roomTriples(server, ROOM), actor, BUSINESS_ACTOR);
+    kept.server = holds(await roomTriples(server, room), actor, BUSINESS_ACTOR);
   }, 180_000);
 
   afterAll(async () => {
@@ -595,7 +632,6 @@ describe('Delete from model on an element that another editor has selected', () 
 });
 
 describe('joining a room whose model uses another metamodel than the page loaded', () => {
-  const ROOM = 'archimate-3';
   let server: RoomServer | undefined;
   /** The metamodels that Ana's page has loaded, and what Ben's model declares and his page has loaded after he joined. */
   const seen = { anaLoaded: [] as string[], benDeclared: [] as string[], benLoaded: [] as string[] };
@@ -603,8 +639,8 @@ describe('joining a room whose model uses another metamodel than the page loaded
   beforeAll(async () => {
     server = await newRoomServer();
     // Ana starts the room with ArchiMate 3.2 in place of the default, ArchiMate 4.
-    const ana = await join(server, ROOM, 'Ana', `&metamodel=${encodeURIComponent(ARCHIMATE_3)}`);
-    const page = await join(server, ROOM, 'Ben');
+    const { page: ana, room } = await create(server, 'ArchiMate 3', 'Ana', `&metamodel=${encodeURIComponent(ARCHIMATE_3)}`);
+    const page = await join(server, room, 'Ben');
     // Loading a metamodel takes a moment. Give Ben's page ten seconds before reading what it has loaded.
     await until(async () => (await model(page)).loaded.includes(ARCHIMATE_3), 'the metamodel', 10_000).catch(() => undefined);
     const now = await model(page);
@@ -634,17 +670,24 @@ describe('two rooms whose names differ only in a character that a file name cann
   /** The actor made in the room "Review One", and the actors that a page finds in the room "Review_One". */
   let actor = '';
   let found: string[] = [];
+  /** The names of the rooms that the server lists, and whether the second room's saved model holds the actor. */
+  let listed: string[] = [];
+  let actorInSecond = true;
 
   beforeAll(async () => {
     server = await newRoomServer();
-    const ana = await join(server, 'Review One', 'Ana');
+    const { page: ana, room } = await create(server, 'Review One', 'Ana');
     actor = await dropActor(ana, 300, 200);
-    // The server names a room's file after the room, with "_" for each character that a file name cannot hold.
-    const saved = path.join(server.dataDir, 'Review_One.nt');
+    // A room's files are in a folder named after the room's id, so the name cannot make two rooms share them.
+    const saved = path.join(server.dataDir, room, 'model.nt');
     await until(async () => (await readFile(saved, 'utf8').catch(() => '')).includes(`<${actor}>`), 'the server to save the room');
     await closePages();
 
-    found = (await model(await join(server, 'Review_One', 'Ben'))).actors;
+    const second = await create(server, 'Review_One', 'Ben');
+    found = (await model(second.page)).actors;
+    actorInSecond = holds(await roomTriples(server, second.room), actor, BUSINESS_ACTOR);
+    const response = await fetch(`http://127.0.0.1:${server.port}/rooms`);
+    listed = ((await response.json()).rooms as Array<{ name: string }>).map((r) => r.name).sort();
   }, 180_000);
 
   afterAll(async () => {
@@ -652,8 +695,10 @@ describe('two rooms whose names differ only in a character that a file name cann
     await discard(server);
   }, 60_000);
 
-  it.fails('are two rooms, each with a model of its own', () => {
+  it('are two rooms, each with a model of its own', () => {
     expect(actor).not.toBe('');
     expect(found).toEqual([]);
+    expect(actorInSecond).toBe(false);
+    expect(listed).toEqual(['Review One', 'Review_One']);
   });
 });

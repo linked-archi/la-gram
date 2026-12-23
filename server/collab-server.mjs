@@ -23,7 +23,14 @@ else module.register('./typescript-hooks.mjs', import.meta.url);
 const { startRoomServer } = await import('../src/rooms/server/server.ts');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-await startRoomServer({
-  port: Number(process.env.PORT ?? process.env.HOCUSPOCUS_PORT ?? 1234),
-  dataDir: path.resolve(process.env.DATA_DIR ?? path.join(here, '..', 'data', 'rooms')),
-});
+try {
+  await startRoomServer({
+    port: Number(process.env.PORT ?? process.env.HOCUSPOCUS_PORT ?? 1234),
+    dataDir: path.resolve(process.env.DATA_DIR ?? path.join(here, '..', 'data', 'rooms')),
+  });
+} catch (err) {
+  // The data folder is in use by another server, the port is taken, or the folder cannot be written. The message
+  // says which, without a stack trace.
+  console.error(`[la-gram collab] ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+}

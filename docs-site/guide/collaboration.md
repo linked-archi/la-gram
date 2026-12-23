@@ -6,16 +6,32 @@ description: How several people edit one la-gram model at the same time in a roo
 
 Several people can edit one model at the same time, in a room: every change to the model's triples
 reaches everyone in it at once (Yjs, over a Hocuspocus server). Each sees the others, what they have
-open, and what they have selected. A room needs a collaboration server, `ws://localhost:1234` unless
-`?ws=` says otherwise; [Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) says how to run one.
+open, and what they have selected. A room has a name, which people see, and an id, which its address
+carries. A room needs a collaboration server, `ws://localhost:1234` unless `?ws=` says otherwise;
+[Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) says how to run one.
 
 !!! warning "Rooms have no authentication"
 
-    Anyone who can reach the collaboration server and knows a room's name can join it, read the model and
-    change it, and its HTTP interface lists the rooms and serves their models to anyone. Run it on a
-    network you trust, behind TLS (`wss://`), and do not share models there that others may not read.
+    Anyone who can reach the collaboration server can join any room on it, read the model and change it.
+    A room's id is hard to guess, but the server's HTTP interface lists every room, with its id, and serves
+    their models to anyone. Run it on a network you trust, behind TLS (`wss://`), and do not share models
+    there that others may not read.
 
 ## Share {#share}
+
+*Share*, at the right of the toolbar, puts the model you have open into a new room. It asks for the room's
+name, in *Share this model*, with the model's name in *Room name* to start with. Any name of up to 200
+characters will do, and two rooms may have the same name: each new room gets an id of its own, 26 random
+letters and digits.
+
+1. Open the model to share, and click *Share* in the toolbar.
+2. Keep the name that *Room name* offers, or type another, such as "Acme shop review", and choose *OK*.
+3. Once the server has saved the room, its id is in the page's address, as `room=f6r2regwm7tmvgseslxbcqkivy`.
+   Click the indicator: *Collaborating* shows the address to pass on to the others.
+
+*Collaborating* lists the room's name, the server, the status, and the address, which names the room and the
+server: `https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org`. Until
+the server has saved the room, it says that the room is being created instead.
 
 The indicator at the right of the toolbar says where the model stands:
 
@@ -25,35 +41,51 @@ The indicator at the right of the toolbar says where the model stands:
 | yellow dot, the room's name | connecting |
 | green dot, the room's name, the others' initials | connected: each circle is someone in the room, in their colour |
 | red dot, the room's name | disconnected from the server |
-
-*Share* asks for a room, in *Share this model*, with a *Room name* (by default **`model-`** and six
-random letters and digits, `model-4s3k3t` say). It puts `?room=` with it into the page's address, joins
-the room, and puts the model there ([Joining a room](#joining-a-room)). Clicking the indicator in a room
-shows *Collaborating*: the room, the server, the status, and the address to share with your
-collaborators.
-
-1. Click *Share* in the toolbar.
-2. Type "acme-shop" in *Room name*, and choose *OK*.
-3. Click the indicator, and copy the address it shows to your collaborators.
+| red dot, the room's name, *not saved* | the server cannot save the room, and keeps trying ([Saving](#saving)) |
 
 ## Joining a room {#joining-a-room}
 
-The link someone shares opens la-gram in the room. In the address, `room` names it, `ws` the server and
-`user` the name the others see (**Guest** and three digits, without it):
+The address someone passes on opens la-gram in the room. In it, `room` is the room's id and `ws` the server.
+Add `user` for the name the others see (**Guest** and three digits, without it):
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-shop&user=Jane&ws=wss://collab.example.org
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org&user=Jane
 ```
 
-What the model becomes on joining depends on the room (**prefer-room**):
+Joining gives you the room's model, in place of the model you had open. The model you had is not put into the
+room, so save it first (*File › Save*) if you want to keep it. Only *Share* puts a model into a room.
 
-| The room | Then |
-|---|---|
-| has a model | the room's model wins: it replaces yours, which is not uploaded |
-| is empty | it gets your model, as the first to arrive |
-
-1. Open the shared link.
+1. Open the address you were given.
 2. The indicator turns green, and the room's model replaces the one you had.
+
+## When a room cannot be joined {#cannot-join}
+
+la-gram says why in a dialog, and the indicator goes back to *Share*:
+
+| Dialog | Says | What to do |
+|---|---|---|
+| *Cannot join the room* | *The server at … has no room with the id …* | check the address; its `ws` must name the server that the room is on |
+| *Cannot join the room* | *"acme-review" is not a room's id. A room's id has 16 to 64 lowercase letters, digits and hyphens.* | check the address. An address that names a room by its name, as `?room=acme-review`, is from an earlier version of la-gram: ask for the room's address again |
+| *Cannot join the room* | *The server at … cannot read the room's files.* | whoever runs the server finds the reason in its log |
+| *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is older than this la-gram, or is not la-gram's.* | whoever runs the server updates it |
+| *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is newer than this la-gram.* | reload the page, or update la-gram |
+| *Cannot share the model* | *A room with the id … exists already.* | choose *Share* again, which creates a room with another id |
+| *Left the room* | *The room was replaced on the server, and your latest changes could not go into it.* | save the model (*File › Save*), which still has your changes, then join the room again |
+
+*Left the room* comes when the server has started the room afresh from its saved model, as it does when it
+has lost the room's history, and your window had changes that the server never saved. When the server had
+saved all your changes, la-gram joins the room again by itself, and says nothing.
+
+## Saving {#saving}
+
+The server saves the room shortly after its edits settle. If it cannot, on a full disk say, the indicator
+turns red and says *not saved*. Its tooltip says since when and why: *Room "Acme online shop" — connected,
+1 other(s). The server has not saved the room since 9:46:34 PM (EACCES), and keeps trying*. *Collaborating*
+says the same in *Status*. The server keeps the room in memory and tries again until it can, and the
+indicator turns green again then.
+
+1. While the indicator says *not saved*, you can go on editing: your changes still reach the others.
+2. When *not saved* goes, the server has saved the room again, with every change made until then.
 
 ## Presence and locks {#presence-and-locks}
 
@@ -95,7 +127,7 @@ afterwards, and one English name.
 ## Replacing a shared model {#replacing-a-shared-model}
 
 In a room, *File › New model*, *Open…* and *Import ArchiMate exchange…* replace the model for everyone, and
-ask first, *Shared model*: *This model is shared in room "acme-shop". Start a new model replaces it for
+ask first, *Shared model*: *This model is shared in room "Acme shop review". Start a new model replaces it for
 everyone in the room.* So do moving the model to another namespace in *Model settings*, and restoring a
 checkpoint.
 

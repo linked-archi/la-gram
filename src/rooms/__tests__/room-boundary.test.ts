@@ -96,11 +96,18 @@ it('reports the app imports of start.ts, which proves that the check finds them'
   expect(disallowedImports(APP, CLIENT_PACKAGES, ['src/collab', CLIENT])).toEqual(['../app.js', '../ui/dialogs.js', '../ui/mount-ui.js']);
 });
 
+/** Returns the strings in a value: the value itself, or the strings in an object's values, at any depth. */
+function stringsIn(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (typeof value === 'object' && value !== null && !(value instanceof RegExp)) return Object.values(value).flatMap(stringsIn);
+  return [];
+}
+
 it('declares the values of protocol.ts in no other module of the client or the server', () => {
   // A value declared again could differ from the protocol's: with two names for the shared map, for example, the
-  // server would save every room as empty.
-  const values = Object.values(protocol).filter((value): value is string => typeof value === 'string');
-  expect(values.length).toBeGreaterThan(0);
+  // server would save every room as empty. The intents, refusal codes and message types are values of objects.
+  const values = Object.values(protocol).flatMap(stringsIn);
+  expect(values).toEqual(expect.arrayContaining(['triples', 'marks', 'create', 'room-missing', 'save-failed']));
   for (const file of [...modulesIn(CLIENT), ...modulesIn(SERVER), STARTER]) {
     const code = codeOf(file);
     for (const value of values) {

@@ -123,6 +123,26 @@ describe('the toolbar cuts nothing off (Req 15.7)', () => {
     share.click();
     expect(seen).toEqual([{ command: 'share' }]);
   });
+
+  it('shows the room, and says so in red while the server cannot save it (key design decision 141)', async () => {
+    const { bar } = await mount(2000);
+    const since = '2026-12-22T12:00:00.000Z';
+    bar.collab = { status: 'connected', room: 'Review One', peers: [] };
+    await bar.updateComplete;
+    const share = $<HTMLButtonElement>(bar, 'button.collab')!;
+    expect(share.textContent).toContain('Review One');
+    expect(share.querySelector('.dot')!.classList.contains('connected')).toBe(true);
+    expect(share.querySelector('.collab-warning')).toBeNull();
+    expect(share.title).toBe('Room "Review One" — connected, 0 other(s)');
+
+    bar.collab = { status: 'connected', room: 'Review One', peers: [], saveFailed: { since, code: 'ENOSPC' } };
+    await bar.updateComplete;
+    expect(share.querySelector('.collab-warning')!.textContent).toBe('not saved');
+    expect(share.querySelector('.dot')!.classList.contains('save-failed')).toBe(true);
+    expect(share.title).toBe(
+      `Room "Review One" — connected, 0 other(s). The server has not saved the room since ${new Date(since).toLocaleTimeString()} (ENOSPC), and keeps trying`,
+    );
+  });
 });
 
 describe('More (⋯) (Req 15.7)', () => {

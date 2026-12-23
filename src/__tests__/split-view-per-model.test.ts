@@ -18,6 +18,7 @@ import { MemoryStorage } from '../git/__tests__/memory-storage.js';
 import { IRI, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import * as Y from 'yjs';
 import { RdfYjsBinding } from '../rooms/client/rdf-yjs-binding.js';
+import { INTENTS } from '../rooms/protocol.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { ModelIO } from '@linked.archi/kernel/import-export/model-io.js';
@@ -233,10 +234,10 @@ describe('a collaborator in the room opening another model (Req 24.9)', () => {
         own.components.eventBus.emit('model-changed', { origin: 'remote' });
       },
     });
-    peer.start('push-local');
+    peer.start(INTENTS.create);
     const otherStore = new ObservableRdfStore(new OxigraphRdfStore());
     const other = new RdfYjsBinding(otherStore, otherDoc, {});
-    other.start('prefer-room');
+    other.start(INTENTS.join);
     try {
       const left = own.session.modelIri!;
       const first = own.session.activeViewIri!;

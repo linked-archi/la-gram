@@ -1,5 +1,5 @@
 /**
- * Joins a collaboration room without using any part of la-gram's window.
+ * Creates or joins a collaboration room without using any part of la-gram's window.
  *
  * This module is the part of collaboration that every client of a room needs:
  *
@@ -7,24 +7,57 @@
  *   shape of the document and the rule for conflicting edits.
  * - Hocuspocus carries the changes to and from the collaboration server.
  * - Yjs awareness tells each client who else is in the room: their name, colour, open view and selection.
+ * - `../protocol.ts` describes what the client and the server say to each other besides Yjs's messages: the token
+ *   that the client sends at every connection, the server's refusals, and the messages about saved revisions.
  *
  * la-gram's own window (the canvas, the toolbar, the dialogs and the address bar) is handled in `start.ts`, which
- * joins a room through this module. Another editor that has only the kernel's `ObservableRdfStore` can join the
- * same room in the same way.
+ * creates and joins rooms through this module. Another editor that has only the kernel's `ObservableRdfStore` can
+ * use rooms in the same way.
  *
  * For that reason this module and the binding import only the kernel, Yjs, n3, the Hocuspocus provider and
  * `../protocol.ts`, and nothing from the app (key design decision 134). `src/rooms/__tests__/room-boundary.test.ts`
- * checks the imports, and `__tests__/room-connection.test.ts` joins a room from Node, where there is no DOM.
+ * checks the imports, and `__tests__/room-connection.test.ts` uses a room from Node, where there is no DOM.
  */
 
 import * as Y from 'yjs';
-import { HocuspocusProvider } from '@hocuspocus/provider';
+import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
 import type { ObservableRdfStore, StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import type { SingleValued } from '@linked.archi/kernel/rdf-engine/single-valued.js';
-import { RdfYjsBinding, type SeedPolicy } from './rdf-yjs-binding.js';
+import {
+  INTENTS,
+  MESSAGES,
+  PROTOCOL,
+  REFUSALS,
+  isRoomId,
+  isStateVector,
+  readMessage,
+  toBase32,
+  type CreatedMessage,
+  type Refusal,
+  type RefusalCode,
+  type RoomIntent,
+  type RoomToken,
+  type SaveFailure,
+  type StateVector,
+} from '../protocol.js';
+import { RdfYjsBinding } from './rdf-yjs-binding.js';
 
 /** Colours for collaborators. A client's colour is chosen by its Yjs client id. */
 const PEER_COLORS = ['#e8710a', '#9334e6', '#12b5cb', '#d93025', '#188038', '#1a73e8', '#f538a0', '#795548'];
+
+/**
+ * Longest wait for the server's `room` message after the first sync, in milliseconds. A server that does not speak
+ * protocol 2 accepts any token and never sends the message (key design decision 137).
+ */
+export const ROOM_MESSAGE_TIMEOUT_MS = 10_000;
+
+/**
+ * Returns a new room id: 128 random bits written as 26 characters of lowercase base32. Nobody can guess it, which is
+ * what keeps a room private while the server does not check who connects (key design decision 135).
+ */
+export function newRoomId(): string {
+  return toBase32(crypto.getRandomValues(new Uint8Array(16)));
+}
 
 /** The presence information that a client publishes about itself to the others in the room. */
 export interface PresenceState {
@@ -44,19 +77,55 @@ export interface OwnPresence {
 /** One client in the room, as returned by {@link RoomConnection.presence}. `self` is true for this client. */
 export type RoomPeer = PresenceState & { clientId: number; self: boolean };
 
-/** State of the connection to the collaboration server. */
+/**
+ * State of the connection to the collaboration server. `connected` means that the server has accepted the client and
+ * that the store follows the room.
+ */
 export type RoomStatus = 'connecting' | 'connected' | 'disconnected';
+
+/** A room as the server describes it when it accepts the client. */
+export interface RoomInfo {
+  id: string;
+  /** The room's name, shown beside its id. */
+  name: string;
+  /** The room's generation. Left out while the room is being created. */
+  generation?: string;
+  /** Number of the last saved revision. It is 0 while the room is being created. */
+  revision: number;
+  /** Set when the room's last save failed. */
+  saveFailed?: SaveFailure;
+}
+
+/** A revision of the room that the server has saved. */
+export interface RoomRevision {
+  generation: string;
+  revision: number;
+}
+
+/** Why a client left a room that it did not ask to leave. */
+export interface RoomRefusal extends Refusal {
+  /**
+   * True if the server refused the client as `generation` while the client held changes that the server had not
+   * saved. Those changes are still in the store, and nowhere else.
+   */
+  unsaved?: boolean;
+}
 
 /** Options for {@link joinRoom}. */
 export interface RoomConnectionOptions {
   /** Address of the collaboration server, starting with `ws://` or `wss://`. */
   serverUrl: string;
-  /** Name of the room to join. */
+  /** Id of the room. {@link newRoomId} makes one for a room to create. */
   room: string;
+  /**
+   * `create` makes a new room with the id and puts the store's model in it. `join` joins a room that has been
+   * created, and the store takes the room's model (key design decision 136).
+   */
+  intent: RoomIntent;
+  /** Name of the room to create, shown beside its id. Used with `create` only. Empty if left out. */
+  name?: string;
   /** Name shown to the other clients in the room. */
   userName: string;
-  /** Decides which model is kept at the first sync, the store's or the room's. The default is `'prefer-room'`. */
-  policy?: SeedPolicy;
   /**
    * Open view and selection to publish as soon as the client joins. If left out, the client publishes only its
    * name and colour until {@link RoomConnection.publish} is called.
@@ -69,81 +138,312 @@ export interface RoomConnectionOptions {
   singleValued?: () => SingleValued;
   /** Called when the connection to the server changes state. */
   onStatus?: (status: RoomStatus) => void;
+  /** Called each time the server accepts the client, with what the room is. */
+  onRoom?: (room: RoomInfo) => void;
   /**
-   * Called when the client has received the room's content and the store has started to follow the room. It is
-   * called again after each reconnect.
+   * Called when the server has accepted the client and the store has started to follow the room. It is called again
+   * after each reconnect.
    *
-   * `adopted` is true if the room already held a model and the policy is `'prefer-room'`. The room's model then
-   * replaced the model in the store, so the caller has to read the model again.
+   * `adopted` is true if the store's model changed to the room's, which happens only when the client joins a room
+   * whose model differs from the store's. The caller then has to read the model again.
    */
   onSynced?: (synced: { adopted: boolean }) => void;
+  /** Called when the server has saved a revision of the room. */
+  onSaved?: (saved: RoomRevision) => void;
+  /** Called when the server could not save the room. The server tries again, and `onSaved` is called once it can. */
+  onSaveFailed?: (failure: SaveFailure) => void;
+  /**
+   * Called once if the client leaves the room without {@link RoomConnection.leave}: the server refused the client,
+   * or did not send the `room` message within `roomMessageTimeout`. The store keeps the model it has.
+   */
+  onRefused?: (refusal: RoomRefusal) => void;
   /** Called after a change made by another client has been applied to the store. */
   onRemoteChange?: (change: StoreChange) => void;
   /** Called when the presence of any client in the room changes, including this client's own. */
   onPresence?: () => void;
+  /** Longest wait for the server's `room` message after a sync, in milliseconds. `ROOM_MESSAGE_TIMEOUT_MS` by default. */
+  roomMessageTimeout?: number;
 }
 
-/** A joined room. */
+/** A room that the client is in. */
 export interface RoomConnection {
-  /** Name of the joined room. */
+  /** Id of the room. */
   readonly room: string;
+  /**
+   * Name of the room as the server gives it. Until the server has accepted the client, the name given to create the
+   * room, or `undefined` for a join.
+   */
+  readonly name: string | undefined;
   /** Publishes this client's open view and selection to the others. Does nothing after {@link leave}. */
   publish(presence: OwnPresence): void;
   /** Returns the presence of every client in the room, including this one. Returns an empty list after {@link leave}. */
   presence(): RoomPeer[];
+  /**
+   * Returns whether the store holds changes made in this client that the server has not reported saved. A room that
+   * the client creates has unsaved changes until its first revision is saved.
+   */
+  unsaved(): boolean;
   /** Stops following the room and closes the connection. The store keeps the model it has. Calling it again does nothing. */
   leave(): void;
 }
 
+/** One Yjs document and its connection. A client that has to start over in a room starts a new session. */
+interface Session {
+  readonly doc: Y.Doc;
+  readonly binding: RdfYjsBinding;
+  provider: HocuspocusProvider;
+  /** The client ids that the document has used for this client's own changes. Yjs may change a document's id. */
+  readonly local: Set<number>;
+  /** Set when the current connection has synced. */
+  synced: boolean;
+  /** Set when the server has accepted the current connection and sent the `room` message. */
+  accepted: boolean;
+  /** Timer of the wait for the `room` message. */
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/** Returns a document's state vector as the messages carry it. */
+function vectorOf(doc: Y.Doc): StateVector {
+  return Object.fromEntries([...Y.decodeStateVector(Y.encodeStateVector(doc))].map(([client, clock]) => [String(client), clock]));
+}
+
+const CODES: readonly string[] = Object.values(REFUSALS);
+
+/** Reads the reason that the server gave for refusing the client. */
+function readRefusal(reason: string): Refusal {
+  const message = readJson(reason);
+  if (message && CODES.includes(message.code as string) && typeof message.message === 'string') {
+    return {
+      code: message.code as RefusalCode,
+      message: message.message,
+      ...(Array.isArray(message.protocols) ? { protocols: message.protocols.filter(Number.isInteger) as number[] } : {}),
+      ...(typeof message.generation === 'string' ? { generation: message.generation } : {}),
+    };
+  }
+  // A server that does not speak protocol 2 may refuse a token with a reason of its own.
+  return { code: REFUSALS.protocol, message: `The server refused the connection: ${reason}` };
+}
+
+function readJson(text: string): Record<string, unknown> | undefined {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Joins the room `options.room` on the server `options.serverUrl`. After the first sync, every change to the model
- * in `store` is sent to the room, and every change from the room is applied to `store`.
+ * Creates or joins the room `options.room` on the server `options.serverUrl`. Once the server has accepted the client
+ * and the first sync is done, every change to the model in `store` is sent to the room, and every change from the
+ * room is applied to `store`.
  *
  * A store can follow only one room at a time, so the caller must leave the previous room first.
  */
 export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptions): RoomConnection {
-  const policy = options.policy ?? 'prefer-room';
-  const doc = new Y.Doc();
-  const color = PEER_COLORS[doc.clientID % PEER_COLORS.length];
-  const binding = new RdfYjsBinding(store, doc, {
-    ...(options.singleValued ? { singleValued: options.singleValued } : {}),
-    ...(options.onRemoteChange ? { onRemoteChange: options.onRemoteChange } : {}),
-  });
+  const timeout = options.roomMessageTimeout ?? ROOM_MESSAGE_TIMEOUT_MS;
+  /** What the client asks for at its next connection. A client that created the room joins it once it is saved. */
+  let intent: RoomIntent = options.intent;
+  /** The room's generation, once the server has said it. */
+  let generation: string | undefined;
+  /** The state vector of the room's last saved revision. */
+  let savedVector: StateVector = {};
+  let name = intent === INTENTS.create ? (options.name ?? '') : undefined;
+  let own = options.presence;
+  let status: RoomStatus | undefined;
   let left = false;
+  let color: string | undefined;
+  let session: Session;
 
-  const provider = new HocuspocusProvider({
-    url: options.serverUrl,
-    name: options.room,
-    document: doc,
-    onStatus: ({ status }: { status: string }) => {
-      options.onStatus?.(status === 'connected' ? 'connected' : status === 'connecting' ? 'connecting' : 'disconnected');
-    },
-    onSynced: () => {
-      if (left) return;
-      const hadRoomContent = binding.triples.size > 0;
-      binding.start(policy);
-      options.onSynced?.({ adopted: hadRoomContent && policy === 'prefer-room' });
-    },
-  } as ConstructorParameters<typeof HocuspocusProvider>[0]);
-
-  const publish = (presence: OwnPresence) => {
-    if (left) return;
-    provider.awareness?.setLocalStateField('viewIri', presence.viewIri);
-    provider.awareness?.setLocalStateField('selection', presence.selection);
+  const report = (next: RoomStatus): void => {
+    if (left || next === status) return;
+    status = next;
+    options.onStatus?.(next);
   };
+
+  /** The token, read again at each connection, so that it says what the client knows then (key design decision 137). */
+  const token = (): string => {
+    const value: RoomToken = {
+      protocol: PROTOCOL,
+      intent,
+      ...(intent === INTENTS.create ? { name: options.name ?? '' } : {}),
+      ...(generation !== undefined ? { generation } : {}),
+    };
+    return JSON.stringify(value);
+  };
+
   const onChange = () => options.onPresence?.();
 
-  // Publish this client's name, colour, view and selection before listening for presence changes.
-  // Otherwise `onPresence` would be called for the client's own first values.
-  provider.awareness?.setLocalStateField('user', { name: options.userName, color });
-  if (options.presence) publish(options.presence);
-  provider.awareness?.on('change', onChange);
+  const publishTo = (s: Session, presence: OwnPresence): void => {
+    s.provider.awareness?.setLocalStateField('viewIri', presence.viewIri);
+    s.provider.awareness?.setLocalStateField('selection', presence.selection);
+  };
+
+  const unsaved = (): boolean => {
+    const vector = Y.decodeStateVector(Y.encodeStateVector(session.doc));
+    return [...session.local].some((client) => (vector.get(client) ?? 0) > (savedVector[String(client)] ?? 0));
+  };
+
+  const close = (s: Session): void => {
+    clearTimeout(s.timer);
+    s.binding.stop();
+    s.provider.awareness?.off('change', onChange);
+    s.provider.destroy();
+    s.doc.destroy();
+  };
+
+  const leave = (): void => {
+    if (left) return;
+    left = true;
+    close(session);
+  };
+
+  const leaveWith = (refusal: RoomRefusal): void => {
+    if (left) return;
+    leave();
+    options.onRefused?.(refusal);
+  };
+
+  /** Starts the binding once the current connection has synced and the server has sent the `room` message. */
+  const ready = (s: Session): void => {
+    if (!s.synced) return;
+    if (!s.accepted) {
+      s.timer ??= setTimeout(() => {
+        if (s !== session) return;
+        leaveWith({
+          code: REFUSALS.protocol,
+          message: `The server did not say which room this is within ${timeout / 1000} s, so it does not speak protocol ${PROTOCOL}.`,
+        });
+      }, timeout);
+      return;
+    }
+    clearTimeout(s.timer);
+    s.timer = undefined;
+    const adopted = s.binding.start(intent);
+    // A client that creates the room says so at each connection until the room is saved. The server forgets a room
+    // that is being created when its creator's connection ends (key design decision 136).
+    if (intent === INTENTS.create) {
+      const created: CreatedMessage = { type: MESSAGES.created, stateVector: vectorOf(s.doc) };
+      s.provider.sendStateless(JSON.stringify(created));
+    }
+    report('connected');
+    options.onSynced?.({ adopted });
+  };
+
+  /** Handles a message of the protocol (key design decisions 137 and 141). */
+  const received = (s: Session, payload: string): void => {
+    const message = readMessage(payload);
+    if (message?.type === MESSAGES.room) {
+      const { id, revision, stateVector, saveFailed } = message;
+      if (typeof id !== 'string' || typeof message.name !== 'string' || typeof revision !== 'number' || !isStateVector(stateVector)) return;
+      const room: RoomInfo = {
+        id,
+        name: message.name,
+        ...(typeof message.generation === 'string' ? { generation: message.generation } : {}),
+        revision,
+        ...(isSaveFailure(saveFailed) ? { saveFailed } : {}),
+      };
+      name = room.name;
+      if (room.generation !== undefined) generation = room.generation;
+      savedVector = stateVector;
+      s.accepted = true;
+      options.onRoom?.(room);
+      ready(s);
+    } else if (message?.type === MESSAGES.saved) {
+      const { revision, stateVector } = message;
+      if (typeof message.generation !== 'string' || typeof revision !== 'number' || !isStateVector(stateVector)) return;
+      generation = message.generation;
+      savedVector = stateVector;
+      // The room exists once its first revision is saved, so a client that created it joins it from then on.
+      intent = INTENTS.join;
+      options.onSaved?.({ generation: message.generation, revision });
+    } else if (message?.type === MESSAGES.saveFailed) {
+      const failure = { since: message.since, code: message.code };
+      if (isSaveFailure(failure)) options.onSaveFailed?.(failure);
+    }
+  };
+
+  const refused = (reason: string): void => {
+    const refusal = readRefusal(reason);
+    if (refusal.code !== REFUSALS.generation) return leaveWith(refusal);
+    // The room has a new generation since this client was last in it (key design decision 140).
+    if (unsaved()) return leaveWith({ ...refusal, unsaved: true });
+    // The server saved everything that this client changed, so the client joins again with a new document, and
+    // takes the room's model as any join does.
+    close(session);
+    generation = undefined;
+    savedVector = {};
+    open();
+  };
+
+  const open = (): void => {
+    const doc = new Y.Doc();
+    color ??= PEER_COLORS[doc.clientID % PEER_COLORS.length];
+    const binding = new RdfYjsBinding(store, doc, {
+      ...(options.singleValued ? { singleValued: options.singleValued } : {}),
+      ...(options.onRemoteChange ? { onRemoteChange: options.onRemoteChange } : {}),
+    });
+    const s: Session = { doc, binding, local: new Set(), synced: false, accepted: false } as Session;
+    session = s;
+    doc.on('afterTransaction', (tr: Y.Transaction) => {
+      if (tr.local) s.local.add(doc.clientID);
+    });
+    s.provider = new HocuspocusProvider({
+      url: options.serverUrl,
+      name: options.room,
+      document: doc,
+      token,
+      onStatus: ({ status: next }) => {
+        if (s !== session) return;
+        if (next !== WebSocketStatus.Connected) {
+          s.synced = false;
+          s.accepted = false;
+          clearTimeout(s.timer);
+          s.timer = undefined;
+        }
+        report(next === WebSocketStatus.Disconnected ? 'disconnected' : 'connecting');
+      },
+      onSynced: () => {
+        if (s !== session) return;
+        s.synced = true;
+        ready(s);
+      },
+      onStateless: ({ payload }) => {
+        if (s === session) received(s, payload);
+      },
+      onAuthenticationFailed: ({ reason }) => {
+        // The provider keeps its socket open after a refusal. It is closed after the provider has handled the
+        // message, outside the provider's own call.
+        setTimeout(() => {
+          if (s === session && !left) refused(reason);
+        }, 0);
+      },
+    });
+    // Publish this client's name, colour, view and selection before listening for presence changes.
+    // Otherwise `onPresence` would be called for the client's own first values.
+    s.provider.awareness?.setLocalStateField('user', { name: options.userName, color });
+    if (own) publishTo(s, own);
+    s.provider.awareness?.on('change', onChange);
+  };
+
+  if (!isRoomId(options.room)) {
+    // The server refuses such an id too. Refusing it here keeps the client from connecting at all.
+    throw new Error(`"${options.room}" is not a room id.`);
+  }
+  open();
 
   return {
     room: options.room,
-    publish,
+    get name() {
+      return name;
+    },
+    publish: (presence) => {
+      if (left) return;
+      own = presence;
+      publishTo(session, presence);
+    },
     presence: () => {
-      const awareness = provider.awareness;
+      const awareness = session.provider.awareness;
       // After leaving, the old awareness object still lists the other clients, so return an empty list explicitly.
       if (left || !awareness) return [];
       return [...awareness.getStates()].map(([clientId, state]) => ({
@@ -152,13 +452,12 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
         self: clientId === awareness.clientID,
       }));
     },
-    leave: () => {
-      if (left) return;
-      left = true;
-      binding.stop();
-      provider.awareness?.off('change', onChange);
-      provider.destroy();
-      doc.destroy();
-    },
+    unsaved,
+    leave,
   };
+}
+
+function isSaveFailure(value: unknown): value is SaveFailure {
+  const failure = value as Partial<SaveFailure> | undefined;
+  return typeof failure?.since === 'string' && typeof failure.code === 'string';
 }
