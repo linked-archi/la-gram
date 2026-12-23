@@ -20,7 +20,18 @@
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import * as Y from 'yjs';
-import { GENERATION_ID, MAX_ROOM_NAME, TRIPLES_MAP, isRoomId, isRoomName, toBase32 } from '../protocol.js';
+import {
+  GENERATION_ID,
+  MAX_ROOM_NAME,
+  REFUSALS,
+  TRIPLES_MAP,
+  covers,
+  isRoomId,
+  isRoomName,
+  isStateVector,
+  toBase32,
+  type StateVector,
+} from '../protocol.js';
 import { nodeFiles, type RoomFiles } from './files.js';
 
 const ROOM_JSON = 'room.json';
@@ -51,7 +62,7 @@ export interface RoomRecord {
   /** When this revision was saved, as an ISO 8601 time. */
   saved: string;
   /** The state vector of the document as saved. It maps each Yjs client id to the clock that the client reached. */
-  stateVector: Record<string, number>;
+  stateVector: StateVector;
   /** SHA-256 of `model.nt` and of `state.yjs` as saved, in hexadecimal. */
   sha256: { 'model.nt': string; 'state.yjs': string };
 }
@@ -62,6 +73,8 @@ export interface OpenedRoom {
   record: RoomRecord;
   /** The room's Yjs document as an update, in Yjs's first encoding, to load into the document that clients join. */
   state: Uint8Array;
+  /** Number of triples in the room's model. */
+  triples: number;
   /**
    * How the room was opened:
    * - `loaded`: its files were one revision;
@@ -77,6 +90,18 @@ export interface OpenedRoom {
 export interface ListedRoom extends RoomRecord {
   /** Size of `state.yjs`, in bytes. */
   stateBytes: number;
+}
+
+/** The files of a room's last revision, as `readRevision` gives them. */
+export interface SavedRevision {
+  record: RoomRecord;
+  /** The content of `model.nt`. */
+  nt: Uint8Array;
+  /**
+   * The content of `model.trig`. Left out when the file is missing, or when it may belong to another revision than
+   * `model.nt`, which is the case when `model.nt` is not the one that `room.json` records.
+   */
+  trig?: Uint8Array;
 }
 
 /** What a `RoomStorage` works with. */
@@ -101,18 +126,21 @@ export interface RoomStorageOptions {
   randomBytes?: (count: number) => Uint8Array;
 }
 
-/** What a `RoomStorageError` is about. */
+/**
+ * What a `RoomStorageError` is about. Three of the codes are the protocol's refusal codes for the same cases, so the
+ * server can pass them on to a client as they are.
+ */
 export type RoomStorageErrorCode =
   /** The id breaks the rule of `ROOM_ID`. */
   | 'invalid-id'
   /** The name is longer than `MAX_ROOM_NAME`. */
   | 'invalid-name'
   /** A room with this id has been created. */
-  | 'room-exists'
+  | typeof REFUSALS.roomExists
   /** No room with this id has been created. */
-  | 'room-missing'
+  | typeof REFUSALS.roomMissing
   /** The document to save is not of the room's generation. */
-  | 'generation'
+  | typeof REFUSALS.generation
   /** `room.json` cannot be read, or breaks its layout. */
   | 'invalid-record'
   /** `model.nt` is missing, so no new generation can be started from it. */
@@ -133,7 +161,7 @@ export class RoomStorageError extends Error {
 interface Snapshot {
   state: Uint8Array;
   lines: string[];
-  vector: Record<string, number>;
+  vector: StateVector;
 }
 
 /** A room's `state.yjs`, loaded, or why it could not be. */
@@ -145,22 +173,14 @@ export function linesOf(doc: Y.Doc): string[] {
 }
 
 /** Returns a document's state vector as `room.json` keeps it. */
-function vectorOf(doc: Y.Doc): Record<string, number> {
-  const vector: Record<string, number> = {};
+export function vectorOf(doc: Y.Doc): StateVector {
+  const vector: StateVector = {};
   for (const [client, clock] of Y.decodeStateVector(Y.encodeStateVector(doc))) vector[client] = clock;
   return vector;
 }
 
 function snapshotOf(doc: Y.Doc): Snapshot {
   return { state: Y.encodeStateAsUpdate(doc), lines: linesOf(doc), vector: vectorOf(doc) };
-}
-
-/**
- * Returns whether a state vector reaches every clock of another state vector. If it does, its state holds everything
- * that the other state held.
- */
-function covers(vector: Record<string, number>, other: Record<string, number>): boolean {
-  return Object.entries(other).every(([client, clock]) => (vector[client] ?? 0) >= clock);
 }
 
 /** Returns a new document whose map holds the given lines. A new generation starts from such a document. */
@@ -211,15 +231,6 @@ function messageOf(err: unknown): string {
 /** Returns a record's fields other than the SHA-256 of its files, which each save computes again. */
 function fieldsOf({ sha256: _hashes, ...fields }: RoomRecord): Omit<RoomRecord, 'sha256'> {
   return fields;
-}
-
-function isStateVector(value: unknown): value is Record<string, number> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    Object.entries(value).every(([client, clock]) => /^\d+$/.test(client) && Number.isInteger(clock) && clock >= 0)
-  );
 }
 
 /** Reads a `room.json`. Throws `invalid-record` if it is not JSON, breaks the layout, or names another room. */
@@ -292,13 +303,60 @@ export class RoomStorage {
         continue;
       }
       if (!record) continue;
-      const stateBytes = await this.files.stat(path.join(this.folderOf(id), STATE)).then(
-        ({ size }) => size,
-        () => 0,
-      );
-      rooms.push({ ...record, stateBytes });
+      rooms.push({ ...record, stateBytes: await this.stateBytes(this.folderOf(id)) });
     }
     return rooms;
+  }
+
+  /**
+   * Returns a room's record with the size of its state. Returns `undefined` if the room has not been created.
+   *
+   * Throws a `RoomStorageError`:
+   * - `invalid-id`, before it touches the disk;
+   * - `invalid-record`, if `room.json` cannot be read.
+   */
+  async room(id: string): Promise<ListedRoom | undefined> {
+    const folder = this.folderOf(id);
+    const record = await this.readRecord(id);
+    return record && { ...record, stateBytes: await this.stateBytes(folder) };
+  }
+
+  /**
+   * Returns the files of a room's last revision, so that they can be served as they are. Returns `undefined` if the
+   * room has not been created. It waits until a save of the room that is under way has finished, so that the files
+   * belong to one revision.
+   *
+   * After a crash during a save, `model.nt` can be newer than `room.json`. It is returned all the same, because it is
+   * the model of record, and the next opening of the room finishes that save.
+   *
+   * Throws a `RoomStorageError`:
+   * - `invalid-id`, before it touches the disk;
+   * - `invalid-record`, if `room.json` cannot be read;
+   * - `model-missing`, if the room has no `model.nt`.
+   */
+  async readRevision(id: string): Promise<SavedRevision | undefined> {
+    const folder = this.folderOf(id);
+    return this.queued(id, async () => {
+      const record = await this.readRecord(id);
+      if (!record) return undefined;
+      let nt: Uint8Array;
+      try {
+        nt = await this.files.read(path.join(folder, MODEL_NT));
+      } catch (err) {
+        if (codeOf(err) !== 'ENOENT') throw err;
+        throw new RoomStorageError('model-missing', `Room ${id} has no model.nt.`);
+      }
+      // model.trig can be of another revision than model.nt only when model.nt is not the one that room.json records.
+      if (sha256(nt) !== record.sha256[MODEL_NT]) return { record, nt };
+      let trig: Uint8Array;
+      try {
+        trig = await this.files.read(path.join(folder, MODEL_TRIG));
+      } catch (err) {
+        if (codeOf(err) === 'ENOENT') return { record, nt };
+        throw err;
+      }
+      return { record, nt, trig };
+    });
   }
 
   /**
@@ -317,7 +375,7 @@ export class RoomStorage {
     const snapshot = snapshotOf(doc);
     return this.queued(id, async () => {
       if ((await this.recordText(folder)) !== undefined) {
-        throw new RoomStorageError('room-exists', `Room ${id} has been created already.`);
+        throw new RoomStorageError(REFUSALS.roomExists, `Room ${id} has been created already.`);
       }
       await this.files.makeDir(folder);
       // The new folder's name is in the data folder's list of files, which has to reach the disk too.
@@ -346,9 +404,9 @@ export class RoomStorage {
     const snapshot = snapshotOf(doc);
     return this.queued(id, async () => {
       const record = await this.readRecord(id);
-      if (!record) throw new RoomStorageError('room-missing', `Room ${id} has not been created.`);
+      if (!record) throw new RoomStorageError(REFUSALS.roomMissing, `Room ${id} has not been created.`);
       if (record.generation !== generation) {
-        throw new RoomStorageError('generation', `Room ${id} is in generation ${record.generation}, not ${generation}.`);
+        throw new RoomStorageError(REFUSALS.generation, `Room ${id} is in generation ${record.generation}, not ${generation}.`);
       }
       // A document encodes to the same bytes until it changes, also after it was loaded from them.
       if (sha256(snapshot.state) === record.sha256[STATE]) return record;
@@ -393,12 +451,13 @@ export class RoomStorage {
       if (loaded.ok && reaches && model) {
         const sameTriples = sameLines(loaded.lines, model.lines);
         const modelRecorded = model.sha === record.sha256[MODEL_NT];
+        const triples = loaded.lines.length;
         if (sameTriples && modelRecorded && sha256(loaded.state) === record.sha256[STATE]) {
-          return { record, state: loaded.state, how: 'loaded' };
+          return { record, state: loaded.state, triples, how: 'loaded' };
         }
         if (sameTriples || modelRecorded) {
           const next = await this.writeRevision(folder, this.nextRevision(record, loaded.vector), loaded);
-          return { record: next, state: loaded.state, how: 'finished' };
+          return { record: next, state: loaded.state, triples, how: 'finished' };
         }
       }
       if (!model) {
@@ -438,7 +497,7 @@ export class RoomStorage {
     if (keep) await this.files.rename(path.join(folder, STATE), kept);
     const fields = { ...fieldsOf(record), generation, revision: 1, saved: this.now().toISOString(), stateVector: snapshot.vector };
     const next = await this.writeRevision(folder, fields, snapshot);
-    return { record: next, state: snapshot.state, how: 'new-generation', reason };
+    return { record: next, state: snapshot.state, triples: lines.length, how: 'new-generation', reason };
   }
 
   /**
@@ -472,7 +531,7 @@ export class RoomStorage {
     await this.files.rename(file + TEMPORARY, file);
   }
 
-  private nextRevision(record: RoomRecord, vector: Record<string, number>): Omit<RoomRecord, 'sha256'> {
+  private nextRevision(record: RoomRecord, vector: StateVector): Omit<RoomRecord, 'sha256'> {
     return { ...fieldsOf(record), revision: record.revision + 1, saved: this.now().toISOString(), stateVector: vector };
   }
 
@@ -524,6 +583,14 @@ export class RoomStorage {
     } finally {
       doc.destroy();
     }
+  }
+
+  /** Returns the size of a room's `state.yjs` in bytes, or 0 if there is none. */
+  private async stateBytes(folder: string): Promise<number> {
+    return this.files.stat(path.join(folder, STATE)).then(
+      ({ size }) => size,
+      () => 0,
+    );
   }
 
   private async fileExists(file: string): Promise<boolean> {

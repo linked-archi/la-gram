@@ -4314,7 +4314,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       'Restore this checkpoint',
       `The model becomes the checkpoint of ${new Date(commit.timestamp).toLocaleString()}${commit.message ? ` ("${commit.message}")` : ''}. ` +
         `Changes since the last checkpoint are replaced — save a checkpoint first to keep them. ${undo}`,
-      { confirmLabel: 'Restore', ...(app.collaborationRoom ? { details: [`It is restored for everyone in room "${app.collaborationRoom}".`] } : {}) },
+      { confirmLabel: 'Restore', ...(app.collaborationRoom ? { details: [`It is restored for everyone in room "${app.collaborationRoomName}".`] } : {}) },
     );
     if (!go) return;
     // A version restored is that version, its stamps with it: no edit to record.
@@ -5399,7 +5399,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (app.collaborationRoom) {
       return dialogs.confirm(
         'Shared model',
-        `This model is shared in room "${app.collaborationRoom}". ${what} replaces it for everyone in the room.`,
+        `This model is shared in room "${app.collaborationRoomName}". ${what} replaces it for everyone in the room.`,
         { confirmLabel: what, danger: true },
       );
     }
@@ -5588,7 +5588,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         app.collaborationRoom &&
         !(await dialogs.confirm(
           'Shared model',
-          `This model is shared in room "${app.collaborationRoom}". Moving it to ${namespace} renames its IRIs for everyone in the room.`,
+          `This model is shared in room "${app.collaborationRoomName}". Moving it to ${namespace} renames its IRIs for everyone in the room.`,
           { confirmLabel: 'Move' },
         ))
       ) {

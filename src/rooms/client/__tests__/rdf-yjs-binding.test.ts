@@ -9,7 +9,7 @@ import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-man
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { RdfYjsBinding, keysToQuads } from '../rdf-yjs-binding.js';
-import { TRIPLES_MAP } from '../../protocol.js';
+import { INTENTS, MARKS_MAP, TRIPLES_MAP } from '../../protocol.js';
 import { SingleValued, type QuadSource } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { Parser, Store } from 'n3';
 
@@ -97,8 +97,8 @@ describe('keysToQuads', () => {
 describe('RdfYjsBinding', () => {
   it('an edit on one client appears on the other, and nothing echoes back', () => {
     const { a, b } = pair();
-    a.binding.start();
-    b.binding.start();
+    a.binding.start(INTENTS.create);
+    b.binding.start(INTENTS.join);
 
     const el = a.elements.createElement(TYPE, MODEL, { label: 'Order Service' }).value;
 
@@ -112,27 +112,66 @@ describe('RdfYjsBinding', () => {
     expect(a.store.getQuads(nn(el))).toHaveLength(0);
   });
 
-  it('a new room receives the local model; a joining client takes the room model', () => {
+  it('puts the model of the client that creates a room into it, and gives it to a client that joins', () => {
     const { a, b } = pair();
     a.elements.createElement(TYPE, MODEL, { label: 'Local on A' });
     b.elements.createElement(TYPE, MODEL, { label: 'Local on B (discarded)' });
 
-    a.binding.start('prefer-room'); // room empty → A's model goes in
-    b.binding.start('prefer-room'); // room has A's model → B takes it
+    expect(a.binding.start(INTENTS.create)).toBe(false);
+    expect(b.binding.start(INTENTS.join)).toBe(true);
 
     expect(b.keys()).toEqual(a.keys());
     expect(b.keys().join('\n')).toContain('Local on A');
     expect(b.keys().join('\n')).not.toContain('Local on B');
+    expect(a.remoteEvents).toEqual([]);
   });
 
-  it('push-local replaces what the room holds', () => {
+  it('changes nothing in the store of a client that joins with the room’s triples already', () => {
     const { a, b } = pair();
-    a.elements.createElement(TYPE, MODEL, { label: 'Old room content' });
-    a.binding.start();
-    b.elements.createElement(TYPE, MODEL, { label: 'Shared by B' });
-    b.binding.start('push-local');
-    expect(a.keys().join('\n')).toContain('Shared by B');
-    expect(a.keys().join('\n')).not.toContain('Old room content');
+    a.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    a.binding.start(INTENTS.create);
+    b.store.addQuads(modelQuads(a.store));
+    const changes: number[] = [];
+    b.store.subscribe((change) => changes.push(change.added.length + change.removed.length));
+
+    expect(b.binding.start(INTENTS.join)).toBe(false);
+    expect(changes).toEqual([]);
+    expect(b.remoteEvents).toEqual([]);
+    expect(b.keys()).toEqual(a.keys());
+  });
+
+  it('changes only the triples that differ in the store of a client that joins', () => {
+    const { a, b } = pair();
+    const kept = a.elements.createElement(TYPE, MODEL, { label: 'Kept' }).value;
+    a.binding.start(INTENTS.create);
+    b.store.addQuads(modelQuads(a.store).filter((q) => q.subject.value === kept));
+    b.elements.createElement(TYPE, MODEL, { label: 'Only on B' });
+    const room = a.keys();
+    const differing = b.keys().filter((key) => !room.includes(key)).length + room.filter((key) => !b.keys().includes(key)).length;
+    expect(differing).toBeGreaterThan(0);
+
+    expect(b.binding.start(INTENTS.join)).toBe(true);
+    expect(b.keys()).toEqual(room);
+    expect(b.remoteEvents).toEqual([differing]);
+  });
+
+  it('marks each change of a client in the document, so that a deletion alone advances the client’s clock', () => {
+    const [doc] = linkedDocs();
+    const a = client(doc);
+    cleanups.push(() => {
+      a.binding.stop();
+      a.base.dispose();
+    });
+    a.binding.start(INTENTS.create);
+    const el = a.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
+    const clock = () => Y.decodeStateVector(Y.encodeStateVector(doc)).get(doc.clientID) ?? 0;
+    const before = clock();
+
+    a.elements.deleteElement(el);
+
+    expect(doc.getMap(TRIPLES_MAP).size).toBe(a.keys().length);
+    expect(clock()).toBeGreaterThan(before);
+    expect([...doc.getMap(MARKS_MAP).keys()]).toEqual([String(doc.clientID)]);
   });
 
   it('concurrent moves of the same node converge to one set of bounds on both clients', () => {
@@ -146,12 +185,12 @@ describe('RdfYjsBinding', () => {
       b.base.dispose();
     });
     // Same starting state on both, then offline.
-    a.binding.start();
+    a.binding.start(INTENTS.create);
     const el = a.elements.createElement(TYPE, MODEL).value;
     const view = a.views.createView('Diagram', undefined, { modelIri: MODEL }).value;
     a.views.addElementToView(view, el, { x: 0, y: 0, width: 120, height: 55 });
     Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
-    b.binding.start();
+    b.binding.start(INTENTS.join);
 
     // Both move the node while disconnected.
     a.views.updateNodeBounds(view, el, { x: 100, y: 0, width: 120, height: 55 });
@@ -172,10 +211,10 @@ describe('RdfYjsBinding', () => {
     expect(da.getMap(TRIPLES_MAP).size).toBe(a.keys().length);
   });
 
-  // Two known faults, each written as a test of the behaviour that a repair must give. A test marked `it.fails`
-  // passes while its assertion fails and fails once the assertion holds, so remove `.fails` in the change that
-  // repairs the fault. The steps run in `beforeEach` and the tests only compare, so a step that throws is not
-  // mistaken for the known fault. The ordinary test of each pair proves that the steps ran.
+  // A known fault, written as a test of the behaviour that a repair must give, and a fault that is repaired. A test
+  // marked `it.fails` passes while its assertion fails and fails once the assertion holds, so remove `.fails` in the
+  // change that repairs the fault. The steps run in `beforeEach` and the tests only compare, so a step that throws is
+  // not mistaken for the known fault. The ordinary test of each pair proves that the steps ran.
   describe('two moves of one node that both clients made while disconnected', () => {
     let positions: { a: string; b: string };
 
@@ -190,12 +229,12 @@ describe('RdfYjsBinding', () => {
         b.base.dispose();
       });
       // Both clients start from the same model, then lose the connection.
-      a.binding.start();
+      a.binding.start(INTENTS.create);
       const el = a.elements.createElement(TYPE, MODEL).value;
       const view = a.views.createView('Diagram', undefined, { modelIri: MODEL }).value;
       a.views.addElementToView(view, el, { x: 0, y: 0, width: 120, height: 55 });
       Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
-      b.binding.start();
+      b.binding.start(INTENTS.join);
 
       a.views.updateNodeBounds(view, el, { x: 100, y: 300, width: 120, height: 55 });
       b.views.updateNodeBounds(view, el, { x: 300, y: 100, width: 120, height: 55 });
@@ -223,7 +262,7 @@ describe('RdfYjsBinding', () => {
     });
   });
 
-  describe('two clients that each fill an empty room with a model of their own at the same moment', () => {
+  describe('a client that creates a room and a client that joins it at the same moment, each with a model of its own', () => {
     const MODEL_CLASS = NAMESPACES.arch + 'Model';
     let models: { a: string[]; b: string[] };
 
@@ -242,9 +281,10 @@ describe('RdfYjsBinding', () => {
       a.store.addQuads([aModel('urn:la-gram:model/of-a')]);
       b.store.addQuads([aModel('urn:la-gram:model/of-b')]);
 
-      // Each client finds the room empty and puts its own model into it, before it has heard of the other.
-      a.binding.start('prefer-room');
-      b.binding.start('prefer-room');
+      // Each client finds the room empty, before it has heard of the other. Only the client that creates the room puts
+      // its model into it (key design decision 136).
+      a.binding.start(INTENTS.create);
+      b.binding.start(INTENTS.join);
       Y.applyUpdate(db, Y.encodeStateAsUpdate(da, Y.encodeStateVector(db)));
       Y.applyUpdate(da, Y.encodeStateAsUpdate(db, Y.encodeStateVector(da)));
 
@@ -262,7 +302,7 @@ describe('RdfYjsBinding', () => {
       expect(models.a).toEqual(models.b);
     });
 
-    it.fails('end with one model in the room', () => {
+    it('end with one model in the room', () => {
       expect(models.a).toHaveLength(1);
     });
   });
@@ -290,10 +330,10 @@ describe('RdfYjsBinding', () => {
         b.base.dispose();
       });
       const { quad, namedNode, literal } = DataFactory;
-      a.binding.start();
+      a.binding.start(INTENTS.create);
       a.store.addQuads([quad(namedNode(subject), namedNode(NAMESPACES.rdf + 'type'), namedNode(typeIri)) as never]);
       Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
-      b.binding.start();
+      b.binding.start(INTENTS.join);
       a.store.addQuads([quad(namedNode(subject), namedNode(predicate), literal(values[0])) as never]);
       b.store.addQuads([quad(namedNode(subject), namedNode(predicate), literal(values[1])) as never]);
       for (let i = 0; i < 2; i++) {

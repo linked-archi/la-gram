@@ -6,8 +6,24 @@
  * `__tests__/room-boundary.test.ts` checks that no module of the client or the server declares these values again.
  */
 
+/**
+ * Version of the rooms' protocol that this module describes. It goes up with any change that a client or a server of
+ * another version would misread, such as a change to the document's maps, to the token or to what a message means. A
+ * new message that an older peer ignores does not change it. The protocol before the token was introduced counts as 1
+ * (key design decision 138).
+ */
+export const PROTOCOL = 2;
+
 /** Name of the `Y.Map` that holds a room's model: one entry per triple, keyed by its N-Triples line. */
 export const TRIPLES_MAP = 'triples';
+
+/**
+ * Name of the `Y.Map` in which each client marks its changes. Every change that a client sends also sets the client's
+ * own entry in this map, keyed by its Yjs client id. A deletion alone does not advance the client's clock in the
+ * document's state vector, but setting the mark does. A state vector therefore shows every change, deletions included
+ * (key design decision 141).
+ */
+export const MARKS_MAP = 'marks';
 
 /**
  * The rule for a room's id: 16 to 64 characters of lowercase letters, digits and hyphens, starting with a letter or
@@ -61,4 +77,155 @@ export function toBase32(bytes: Uint8Array): string {
   }
   if (bits > 0) out += BASE32[(buffer << (5 - bits)) & 31];
   return out;
+}
+
+/**
+ * A state vector as `room.json` and the messages hold it. It maps each Yjs client id, written in decimal, to the
+ * clock that the client reached.
+ */
+export type StateVector = Record<string, number>;
+
+/**
+ * Returns whether a state vector reaches every clock of another state vector. If it does, its document holds every
+ * change that the other document held.
+ */
+export function covers(vector: StateVector, other: StateVector): boolean {
+  return Object.entries(other).every(([client, clock]) => (vector[client] ?? 0) >= clock);
+}
+
+/** What a client asks for when it connects to a room (key design decision 136). */
+export const INTENTS = {
+  /** Create a room whose id is not in use, and put the client's model in it. */
+  create: 'create',
+  /** Join a room that has been created. The client takes the room's model. */
+  join: 'join',
+} as const;
+
+/** One of `INTENTS`. */
+export type RoomIntent = (typeof INTENTS)[keyof typeof INTENTS];
+
+/**
+ * The token that a client sends at every connection, written as JSON. The server reads it before it loads the room
+ * and before it applies anything that the client sent (key design decision 137).
+ */
+export interface RoomToken {
+  /** The protocol that the client speaks, `PROTOCOL`. */
+  protocol: number;
+  intent: RoomIntent;
+  /** The name of the room to create. Sent with the intent `create` only. */
+  name?: string;
+  /** The generation that the client's document belongs to. Left out when the client has not been in the room yet. */
+  generation?: string;
+}
+
+/** Codes of the reasons for which a server refuses a client (key design decision 137). */
+export const REFUSALS = {
+  /** The server does not speak the client's protocol. The refusal lists the protocols that the server speaks. */
+  protocol: 'protocol',
+  /** The room's id breaks the rule of `ROOM_ID`, or its name is longer than `MAX_ROOM_NAME`. */
+  invalidRoom: 'invalid-room',
+  /** No room with this id has been created. */
+  roomMissing: 'room-missing',
+  /** A room with this id has been created, or is being created. */
+  roomExists: 'room-exists',
+  /** The client's document belongs to another generation than the room's. The refusal names the room's generation. */
+  generation: 'generation',
+  /** The server cannot read the room's files. Whoever runs the server has to look at them. */
+  roomUnavailable: 'room-unavailable',
+} as const;
+
+/** One of `REFUSALS`. */
+export type RefusalCode = (typeof REFUSALS)[keyof typeof REFUSALS];
+
+/** A refusal, which the server sends as JSON as the reason for refusing the client's token. */
+export interface Refusal {
+  code: RefusalCode;
+  /** What happened, in English, for whoever reads a log. */
+  message: string;
+  /** With `protocol`: the protocols that the server speaks. */
+  protocols?: number[];
+  /** With `generation`: the room's generation. */
+  generation?: string;
+}
+
+/**
+ * Types of the messages that the server and a client exchange besides Yjs's. Each is a JSON object, with its type in
+ * `type`, sent as one of Hocuspocus's stateless messages (key design decisions 136, 137 and 141).
+ */
+export const MESSAGES = {
+  /** Sent by the server to a client that it has accepted: the room as it stands. */
+  room: 'room',
+  /** Sent by the server to every client of a room after a save that wrote a revision. */
+  saved: 'saved',
+  /** Sent by the server to every client of a room after a save that failed. The server tries the save again. */
+  saveFailed: 'save-failed',
+  /** Sent by a client that creates a room once it has put its model into the room's document. */
+  created: 'created',
+} as const;
+
+/** A failed save: when the first of the failures in a row happened, and the code of the last error. */
+export interface SaveFailure {
+  /** When the first failure happened, as an ISO 8601 time. */
+  since: string;
+  /** The error's code, such as `ENOSPC`, or `error` for an error without a code. */
+  code: string;
+}
+
+/** The `room` message. */
+export interface RoomMessage {
+  type: typeof MESSAGES.room;
+  id: string;
+  name: string;
+  /** The room's generation. Left out while the room is being created. */
+  generation?: string;
+  /** Number of the last saved revision. It is 0 while the room is being created. */
+  revision: number;
+  /** The state vector of the document as last saved. */
+  stateVector: StateVector;
+  /** Set when the last save failed. */
+  saveFailed?: SaveFailure;
+}
+
+/** The `saved` message. */
+export interface SavedMessage {
+  type: typeof MESSAGES.saved;
+  generation: string;
+  revision: number;
+  /** The state vector of the document as saved. */
+  stateVector: StateVector;
+}
+
+/** The `save-failed` message. */
+export interface SaveFailedMessage extends SaveFailure {
+  type: typeof MESSAGES.saveFailed;
+}
+
+/** The `created` message. */
+export interface CreatedMessage {
+  type: typeof MESSAGES.created;
+  /** The state vector of the creating client's document once its model was in it. */
+  stateVector: StateVector;
+}
+
+/** Returns whether a value is a state vector: an object of decimal client ids and clocks that are whole numbers. */
+export function isStateVector(value: unknown): value is StateVector {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.entries(value).every(([client, clock]) => /^\d+$/.test(client) && Number.isInteger(clock) && clock >= 0)
+  );
+}
+
+/** Returns the JSON object in a message, or `undefined` if the message is not a JSON object with a string `type`. */
+export function readMessage(payload: string): ({ type: string } & Record<string, unknown>) | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(payload);
+  } catch {
+    return undefined;
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const message = value as Record<string, unknown>;
+  return typeof message.type === 'string' ? (message as { type: string } & Record<string, unknown>) : undefined;
 }

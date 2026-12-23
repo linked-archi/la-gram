@@ -1,46 +1,76 @@
 /**
- * Joins a room from Node with the room client alone (key design decision 134). Each client has a kernel store and
- * no window: no canvas, no toolbar and no DOM. The collaboration server is a Hocuspocus server that runs in the
- * test's own process and keeps its rooms in memory.
+ * Creates and joins rooms from Node with the room client alone (key design decision 134). Each client has a kernel
+ * store and no window: no canvas, no toolbar and no DOM. The collaboration server is la-gram's, run in the test's own
+ * process with a temporary data folder.
  *
  * The behaviour that la-gram's window adds is tested in `tests/browser/workbench.spec.ts`, under
- * "collaboration: two pages, one room".
+ * "collaboration: two pages, one room", and in `tests/browser/rooms.spec.ts`.
  */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Server } from '@hocuspocus/server';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore, quadKey, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { TRIPLES_MAP } from '../../protocol.js';
-import { joinRoom, type RoomConnection, type RoomConnectionOptions, type RoomStatus } from '../room-connection.js';
+import { INTENTS, REFUSALS, ROOM_ID, type RoomIntent, type SaveFailure } from '../../protocol.js';
+import { startRoomServer, type RoomServer } from '../../server/server.js';
+import {
+  joinRoom,
+  newRoomId,
+  type RoomConnection,
+  type RoomConnectionOptions,
+  type RoomInfo,
+  type RoomRefusal,
+  type RoomRevision,
+  type RoomStatus,
+} from '../room-connection.js';
 
 const MODEL = 'urn:la-gram:model/test';
 const TYPE = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
 
-let server: Server | undefined;
+const servers: RoomServer[] = [];
+const folders: string[] = [];
 const joined: RoomConnection[] = [];
+let bare: Server | undefined;
 
-/** Waits until `check` passes, for up to 10 seconds. A change that crosses the socket arrives a little later. */
-const eventually = <T>(check: () => T): Promise<T> => vi.waitFor(check, { timeout: 10_000, interval: 20 });
+/** Waits until `check` passes, for up to 20 seconds. A change that crosses the socket arrives a little later. */
+const eventually = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, { timeout: 20_000, interval: 25 });
 
 afterEach(async () => {
   while (joined.length) joined.pop()?.leave();
-  await server?.destroy();
-  server = undefined;
+  for (const server of servers.splice(0)) await server.stop();
+  await bare?.destroy();
+  bare = undefined;
+  for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
-/** Starts a collaboration server on a free port and returns its WebSocket address. */
-async function serve(): Promise<string> {
-  server = new Server({ port: 0, address: '127.0.0.1', quiet: true, stopOnSignals: false });
-  await server.listen();
-  return `ws://127.0.0.1:${server.address.port}`;
+/** Starts la-gram's room server on a free port, or on `port`, and returns its addresses and data folder. */
+async function serve(more: { dataDir?: string; port?: number } = {}) {
+  const dataDir = more.dataDir ?? (await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')));
+  if (!more.dataDir) folders.push(dataDir);
+  const server = await startRoomServer({ port: more.port ?? 0, address: '127.0.0.1', dataDir, stopOnSignals: false, log: () => undefined });
+  servers.push(server);
+  return { server, dataDir, url: `ws://127.0.0.1:${server.port}`, http: `http://127.0.0.1:${server.port}` };
 }
 
-/** Returns the triples that the server holds for a room, sorted. Returns an empty list if the room is not loaded. */
-function onServer(room: string): string[] {
-  const document = server?.hocuspocus.documents.get(room);
-  return document ? [...document.getMap(TRIPLES_MAP).keys()].sort() : [];
+/** Stops a server that `serve` started. */
+async function stop(server: RoomServer): Promise<void> {
+  servers.splice(servers.indexOf(server), 1);
+  await server.stop();
+}
+
+/** Returns the triples of a room's last saved revision, sorted, as the server serves them. */
+async function savedTriples(http: string, room: string): Promise<string[]> {
+  const response = await fetch(`${http}/rooms/${room}.nt`);
+  if (!response.ok) return [];
+  return (await response.text())
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => line.replace(/ \.$/, ''))
+    .sort();
 }
 
 /** Creates a client without a window: a store, an element manager and a record of what the room reported to it. */
@@ -48,24 +78,39 @@ function client() {
   const store = new ObservableRdfStore(new OxigraphRdfStore());
   const statuses: RoomStatus[] = [];
   const remote: StoreChange[] = [];
-  let synced: (adopted: boolean) => void = () => undefined;
+  const rooms: RoomInfo[] = [];
+  const saves: RoomRevision[] = [];
+  const failures: SaveFailure[] = [];
+  const refusals: RoomRefusal[] = [];
+  const synced: boolean[] = [];
   let presenceChanges = 0;
-  const whenSynced = new Promise<boolean>((resolve) => (synced = resolve));
   return {
     store,
     elements: new OxigraphElementManager(store),
     keys: () => modelQuads(store).map(quadKey).sort(),
     statuses,
     remote,
-    whenSynced,
+    rooms,
+    saves,
+    failures,
+    refusals,
+    synced,
+    /** Resolves with `adopted` once the store follows the room. */
+    whenSynced: () => eventually(() => synced[0] ?? Promise.reject(new Error('not synced yet'))),
     presenceChanges: () => presenceChanges,
-    join(serverUrl: string, room: string, userName: string, more: Partial<RoomConnectionOptions> = {}): RoomConnection {
+    open(serverUrl: string, room: string, intent: RoomIntent, userName: string, more: Partial<RoomConnectionOptions> = {}): RoomConnection {
       const connection = joinRoom(store, {
         serverUrl,
         room,
+        intent,
+        ...(intent === INTENTS.create ? { name: 'Shop' } : {}),
         userName,
         onStatus: (status) => statuses.push(status),
-        onSynced: ({ adopted }) => synced(adopted),
+        onRoom: (room) => rooms.push(room),
+        onSynced: ({ adopted }) => synced.push(adopted),
+        onSaved: (saved) => saves.push(saved),
+        onSaveFailed: (failure) => failures.push(failure),
+        onRefused: (refusal) => refusals.push(refusal),
         onRemoteChange: (change) => remote.push(change),
         onPresence: () => presenceChanges++,
         ...more,
@@ -76,39 +121,58 @@ function client() {
   };
 }
 
-describe('a room joined without la-gram’s window', () => {
-  it('sends the first client’s model to an empty room, and gives the room’s model to the next client', async () => {
-    const url = await serve();
-    const ana = client();
-    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+/** Creates a room with Ana's model on a new server, and waits for its first revision. */
+async function sharedByAna() {
+  const served = await serve();
+  const ana = client();
+  ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+  const room = newRoomId();
+  const anaRoom = ana.open(served.url, room, INTENTS.create, 'Ana');
+  await eventually(() => expect(ana.saves).toHaveLength(1));
+  return { ...served, ana, anaRoom, room };
+}
+
+describe('newRoomId', () => {
+  it('makes 26 characters of lowercase base32, a valid room id, different each time', () => {
+    const ids = new Set(Array.from({ length: 100 }, () => newRoomId()));
+    expect(ids.size).toBe(100);
+    for (const id of ids) expect(id).toMatch(/^[a-z2-7]{26}$/);
+    for (const id of ids) expect(id).toMatch(ROOM_ID);
+  });
+});
+
+describe('a room used without la-gram’s window', () => {
+  it('creates a room with the first client’s model, and gives the room’s model to a client that joins', async () => {
+    const { url, http, ana, anaRoom, room } = await sharedByAna();
     const model = ana.keys();
     expect(model.length).toBeGreaterThan(0);
-
-    ana.join(url, 'shop', 'Ana');
-    expect(await ana.whenSynced).toBe(false);
+    expect(await ana.whenSynced()).toBe(false);
     expect(ana.statuses).toContain('connected');
-    await eventually(() => expect(onServer('shop')).toEqual(model));
+    expect(ana.rooms[0]).toEqual({ id: room, name: 'Shop', revision: 0 });
+    expect(ana.saves[0]).toMatchObject({ revision: 1 });
+    expect(anaRoom.name).toBe('Shop');
+    expect(await savedTriples(http, room)).toEqual(model);
 
     const ben = client();
     ben.elements.createElement(TYPE, MODEL, { label: 'Replaced by the model of the room' });
-    ben.join(url, 'shop', 'Ben');
-    expect(await ben.whenSynced).toBe(true);
+    const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    expect(benRoom.name).toBeUndefined();
+    expect(await ben.whenSynced()).toBe(true);
     expect(ben.keys()).toEqual(model);
+    expect(ben.rooms[0]).toMatchObject({ id: room, name: 'Shop', generation: ana.saves[0]!.generation, revision: 1 });
+    expect(benRoom.name).toBe('Shop');
     // Ben joining does not change the room, so Ana's model is unchanged and she receives no remote change.
     expect(ana.keys()).toEqual(model);
     expect(ana.remote).toEqual([]);
   });
 
   it('applies each client’s changes to the other client’s store and reports them', async () => {
-    const url = await serve();
-    const ana = client();
-    const ben = client();
+    const { url, ana, room } = await sharedByAna();
     const billing = ana.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
-    ana.join(url, 'shop', 'Ana');
-    await ana.whenSynced;
-    await eventually(() => expect(onServer('shop')).toEqual(ana.keys()));
-    ben.join(url, 'shop', 'Ben');
-    await ben.whenSynced;
+    const ben = client();
+    ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
     const told = ben.remote.length;
 
     ana.elements.createElement(TYPE, MODEL, { label: 'Shipping' });
@@ -123,13 +187,14 @@ describe('a room joined without la-gram’s window', () => {
   });
 
   it('lists the clients in the room with their name, open view and selection', async () => {
-    const url = await serve();
+    const { url } = await serve();
     const ana = client();
+    const room = newRoomId();
+    const anaRoom = ana.open(url, room, INTENTS.create, 'Ana', { presence: { viewIri: 'urn:view/overview', selection: [] } });
+    await eventually(() => expect(ana.saves).toHaveLength(1));
     const ben = client();
-    const anaRoom = ana.join(url, 'shop', 'Ana', { presence: { viewIri: 'urn:view/overview', selection: [] } });
-    await ana.whenSynced;
-    const benRoom = ben.join(url, 'shop', 'Ben');
-    await ben.whenSynced;
+    const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
 
     benRoom.publish({ viewIri: undefined, selection: ['urn:element/billing'] });
     await eventually(() => expect(anaRoom.presence().find((peer) => !peer.self)?.selection).toEqual(['urn:element/billing']));
@@ -146,15 +211,10 @@ describe('a room joined without la-gram’s window', () => {
   });
 
   it('stops exchanging changes after leaving, and keeps the model in the store', async () => {
-    const url = await serve();
-    const ana = client();
+    const { url, http, ana, room } = await sharedByAna();
     const ben = client();
-    ana.elements.createElement(TYPE, MODEL, { label: 'Billing' });
-    ana.join(url, 'shop', 'Ana');
-    await ana.whenSynced;
-    await eventually(() => expect(onServer('shop')).toEqual(ana.keys()));
-    const benRoom = ben.join(url, 'shop', 'Ben');
-    await ben.whenSynced;
+    const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
     expect(ben.keys()).toEqual(ana.keys());
 
     // The second call to leave() does nothing.
@@ -163,9 +223,126 @@ describe('a room joined without la-gram’s window', () => {
     ben.elements.createElement(TYPE, MODEL, { label: 'Kept by Ben' });
     const kept = ben.keys();
     ana.elements.createElement(TYPE, MODEL, { label: 'Shipping' });
-    await eventually(() => expect(onServer('shop')).toEqual(ana.keys()));
-    expect(onServer('shop').some((key) => key.includes('Kept by Ben'))).toBe(false);
+    await eventually(async () => expect(await savedTriples(http, room)).toEqual(ana.keys()));
+    expect((await savedTriples(http, room)).some((key) => key.includes('Kept by Ben'))).toBe(false);
     expect(ben.keys()).toEqual(kept);
     expect(benRoom.presence()).toEqual([]);
+  });
+});
+
+describe('a client’s unsaved changes', () => {
+  it('are unsaved until the server reports them saved, a deletion alone included', async () => {
+    const served = await serve();
+    const ana = client();
+    const billing = ana.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
+    const anaRoom = ana.open(served.url, newRoomId(), INTENTS.create, 'Ana');
+    // A room being created holds the creator's model unsaved until its first revision.
+    await ana.whenSynced();
+    expect(anaRoom.unsaved()).toBe(true);
+    await eventually(() => expect(ana.saves).toHaveLength(1));
+    expect(anaRoom.unsaved()).toBe(false);
+
+    ana.elements.createElement(TYPE, MODEL, { label: 'Shipping' });
+    expect(anaRoom.unsaved()).toBe(true);
+    await eventually(() => expect(anaRoom.unsaved()).toBe(false));
+    expect(ana.saves).toHaveLength(2);
+
+    ana.elements.deleteElement(billing);
+    expect(anaRoom.unsaved()).toBe(true);
+    await eventually(() => expect(anaRoom.unsaved()).toBe(false));
+    expect(ana.saves).toHaveLength(3);
+  });
+
+  it('are none for a client that joins and changes nothing', async () => {
+    const { url, room } = await sharedByAna();
+    const ben = client();
+    const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    expect(benRoom.unsaved()).toBe(false);
+  });
+});
+
+describe('a client that the server refuses', () => {
+  it('leaves a room that does not exist, says why once, and keeps its model', async () => {
+    const { url } = await serve();
+    const ben = client();
+    ben.elements.createElement(TYPE, MODEL, { label: 'Kept' });
+    const kept = ben.keys();
+    const room = newRoomId();
+    ben.open(url, room, INTENTS.join, 'Ben');
+    await eventually(() => expect(ben.refusals).toHaveLength(1));
+    expect(ben.refusals[0]).toMatchObject({ code: REFUSALS.roomMissing });
+    expect(ben.statuses).not.toContain('connected');
+    expect(ben.synced).toEqual([]);
+    expect(ben.keys()).toEqual(kept);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(ben.refusals).toHaveLength(1);
+  });
+
+  it('cannot create a room whose id is in use', async () => {
+    const { url, room } = await sharedByAna();
+    const ben = client();
+    ben.open(url, room, INTENTS.create, 'Ben');
+    await eventually(() => expect(ben.refusals).toEqual([expect.objectContaining({ code: REFUSALS.roomExists })]));
+  });
+
+  it('is not started for a room that is not a room id', () => {
+    expect(() => client().open('ws://127.0.0.1:1', 'Review One', INTENTS.join, 'Ben')).toThrow('"Review One" is not a room id.');
+  });
+
+  it('leaves a server that does not send the room message, as one of protocol 1 does, and changes nothing', async () => {
+    bare = new Server({ port: 0, address: '127.0.0.1', quiet: true, stopOnSignals: false });
+    await bare.listen();
+    const ben = client();
+    ben.elements.createElement(TYPE, MODEL, { label: 'Kept' });
+    const kept = ben.keys();
+    ben.open(`ws://127.0.0.1:${bare.address.port}`, newRoomId(), INTENTS.join, 'Ben', { roomMessageTimeout: 300 });
+    await eventually(() => expect(ben.refusals).toEqual([expect.objectContaining({ code: REFUSALS.protocol })]));
+    expect(ben.refusals[0]!.protocols).toBeUndefined();
+    expect(ben.synced).toEqual([]);
+    expect(ben.keys()).toEqual(kept);
+  });
+});
+
+describe('a client of a room that was given a new generation while the client was away', () => {
+  /** Stops the server, removes the room's Yjs state so that it starts a new generation, and starts it again. */
+  async function newGeneration(served: Awaited<ReturnType<typeof serve>>, room: string) {
+    await stop(served.server);
+    await rm(path.join(served.dataDir, room, 'state.yjs'));
+    return serve({ dataDir: served.dataDir, port: served.server.port });
+  }
+
+  it('joins again with a new document when the server saved all its changes, and takes the room’s model', async () => {
+    const served = await sharedByAna();
+    const { ana, anaRoom, room } = served;
+    const first = ana.saves[0]!.generation;
+    await newGeneration(served, room);
+
+    await eventually(() => expect(ana.rooms.at(-1)?.generation).toBeDefined());
+    await eventually(() => expect(ana.rooms.at(-1)?.generation).not.toBe(first));
+    await eventually(() => expect(ana.statuses.at(-1)).toBe('connected'));
+    expect(ana.refusals).toEqual([]);
+    expect(anaRoom.unsaved()).toBe(false);
+    // The new generation was started from model.nt, which held Ana's model, so her store did not change.
+    expect(ana.synced.at(-1)).toBe(false);
+
+    ana.elements.createElement(TYPE, MODEL, { label: 'After the new generation' });
+    await eventually(async () => expect(await savedTriples(served.http, room)).toEqual(ana.keys()));
+  });
+
+  it('leaves the room and keeps its changes in the store when the server did not save them', async () => {
+    const served = await sharedByAna();
+    const { ana, anaRoom, room } = served;
+    await stop(served.server);
+    // The change is made while the server is stopped, so it is never saved.
+    ana.elements.createElement(TYPE, MODEL, { label: 'Made while the server was stopped' });
+    const kept = ana.keys();
+    await rm(path.join(served.dataDir, room, 'state.yjs'));
+    const again = await serve({ dataDir: served.dataDir, port: served.server.port });
+
+    await eventually(() => expect(ana.refusals).toEqual([expect.objectContaining({ code: REFUSALS.generation, unsaved: true })]));
+    expect(anaRoom.unsaved()).toBe(true);
+    expect(ana.keys()).toEqual(kept);
+    expect((await savedTriples(again.http, room)).some((key) => key.includes('Made while the server was stopped'))).toBe(false);
   });
 });

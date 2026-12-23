@@ -22,6 +22,7 @@ la-gram is released, and how app.linked.archi installs each release, is in [RELE
   - [Port](#port)
   - [Data directory](#data-directory)
   - [Room files](#room-files)
+  - [When a save fails](#when-a-save-fails)
   - [HTTP API](#http-api)
   - [Security](#security)
   - [TLS in front of it](#tls-in-front-of-it)
@@ -48,8 +49,8 @@ Try the pieces locally, from a la-gram checkout:
 
 1. `npm ci`, then `npm run build:web && npm run docs:build`: the app and its documentation in `dist/web/`.
 2. `python3 -m http.server 41238 --directory dist/web`, and open `http://127.0.0.1:41238/`.
-3. In another terminal, `npm run collab`, and open the app with `?room=acme-review`: it joins the room on
-   `ws://localhost:1234`.
+3. In another terminal, `npm run collab`, then choose *Share* in the app: it creates a room on
+   `ws://localhost:1234`, and puts the room's id in the page's address once the server has saved it.
 4. `npm run build:cli`, then `node packages/la-gram-git/dist/la-gram-git.js check docs-site/examples`:
    *1 model file checked: all well.*
 
@@ -296,7 +297,7 @@ The collaboration server speaks plain `ws:`, so run it behind a proxy that termi
 address with [`?ws=`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#ws):
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-review&ws=wss://collab.example.org
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org
 ```
 
 The proxy's part is in [Collaboration server](#tls-in-front-of-it).
@@ -321,9 +322,10 @@ No release builds or deploys it: whoever wants rooms runs it.
 >
 > The server checks no one. Anyone who can reach its port can join any room, read its model, change it
 > or empty it, and its HTTP API lists every room and serves each model to any web page
-> (`Access-Control-Allow-Origin: *`). It listens on every network interface of its machine. Run it on a
-> machine and a network where everyone who can reach it may see and change every model, or put a proxy
-> in front of it that admits only them.
+> (`Access-Control-Allow-Origin: *`). A room's id is random, but it keeps no one out, because the list
+> gives every id. The server listens on every network interface of its machine. Run it on a machine and a
+> network where everyone who can reach it may see and change every model, or put a proxy in front of it
+> that admits only them.
 
 ### Run it
 
@@ -332,7 +334,7 @@ From a checkout of la-gram, after `npm ci`, with **Node 22** or later (Hocuspocu
 ```console
 $ PORT=41234 DATA_DIR=/tmp/la-gram-docs-rooms npm run collab
 
-> la-gram@0.1.0 collab
+> la-gram@0.7.0-alpha collab
 > node server/collab-server.mjs
 
 [la-gram collab] ws://localhost:41234  ·  rooms in /tmp/la-gram-docs-rooms
@@ -341,17 +343,34 @@ $ PORT=41234 DATA_DIR=/tmp/la-gram-docs-rooms npm run collab
 `npm run collab` is `node server/collab-server.mjs`; either runs it in the foreground until stopped
 (Ctrl+C). There is nothing to build first: the server runs la-gram's own TypeScript, with the TypeScript
 `npm ci` installs. Without the variables it listens on port **1234** and keeps rooms in `data/rooms/` of the
-checkout, which is what the app's default `ws://localhost:1234` expects.
+checkout, which is what the app's default `ws://localhost:1234` expects. On Node 26, the server also prints
+an `ExperimentalWarning` that `localStorage` is not available. It comes from lib0, a library that Yjs uses,
+which looks for the browser's storage as it loads, and it does not affect the server.
 
-Then join a room from the app, with the server's address in [`ws`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#ws):
+Then share a model from the app, with the server's address in [`ws`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#ws):
 
 ```text
-https://app.linked.archi/la-gram/?model=docs/examples/shop.ttl&room=acme-online-shop&ws=wss://collab.example.org&user=Jane%20Doe
+https://app.linked.archi/la-gram/?model=docs/examples/shop.ttl&ws=wss://collab.example.org&user=Jane%20Doe
 ```
 
-The room was new, so the example model went into it, and the server wrote it to disk about a second and
-a half later. Run as above, on this machine's own app build with `ws=ws://127.0.0.1:41234`, the room
-`acme-online-shop` then held the model's 208 triples, and Jane Doe was the one person in it.
+Choose *Share*, and keep the name that *Share this model* offers, which is the model's: *Acme online shop*.
+The app creates a room with that name and a new random id, and puts the model in it. The server saves the
+room, and says so:
+
+```console
+[la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy ("Acme online shop") created: generation asyxquvycdhrj6lr, 249 triples.
+```
+
+The app then adds `room=f6r2regwm7tmvgseslxbcqkivy` to its own address. A click on the toolbar's indicator
+opens *Collaborating*, which gives the address that others open to join the room:
+
+```text
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org
+```
+
+Run as above, on this machine's own app build with `ws=ws://127.0.0.1:41234`, the room held the model's 249
+triples. Marcus Reid opened that address, with `&user=Marcus%20Reid`, and the two of them were in the room
+with the same model.
 
 ### Port
 
@@ -374,51 +393,101 @@ $ HOCUSPOCUS_PORT=41236 DATA_DIR=/tmp/la-gram-docs-rooms npm run collab
 |---|---|---|
 | `DATA_DIR` | a folder; made if missing | **`data/rooms/`** in the checkout, beside `server/` |
 
-The folder holds every room's files ([below](#room-files)). Back it up to keep the rooms: the server
-holds nothing else. A room whose files are there is loaded from them the first time someone opens it
-after a restart, and that person gets the room's model.
+The folder holds a folder for each room ([below](#room-files)), and `.lock`. Back it up to keep the rooms:
+the server holds nothing else. After a restart, a room is loaded from its folder the first time someone
+opens it, and that person gets the room's model.
 
-The server restarted on the same folder, and the room opened again by another user,
-`?room=acme-online-shop&user=Marcus%20Reid`, with no model of their own:
+Only one server at a time may use the folder. `.lock` names the process and the machine of the server that
+uses it, and that server refreshes it every 10 seconds. A second server on the same folder stops at once,
+and says why. Here `<host>` stands for the machine's name:
+
+```console
+$ PORT=41235 DATA_DIR=/tmp/la-gram-docs-rooms node server/collab-server.mjs
+[la-gram collab] The data folder /tmp/la-gram-docs-rooms is in use by process 37122 on <host>.
+$ echo $?
+1
+```
+
+A server that crashed does not keep the folder. Its lock is taken over once it has not been refreshed for
+30 seconds, and at once when the process it names is no longer running on this machine.
+
+Jane then renamed an element, and the server saved that as the room's revision 2. The model grew to 266
+triples, because la-gram records in the model who made an edit and when. The server was stopped with
+Ctrl+C and started again on the same folder, and Marcus Reid opened the room again,
+`?room=f6r2regwm7tmvgseslxbcqkivy&user=Marcus%20Reid`, with no model of their own:
 
 ```console
 $ PORT=41234 DATA_DIR=/tmp/la-gram-docs-rooms npm run collab
 …
 [la-gram collab] ws://localhost:41234  ·  rooms in /tmp/la-gram-docs-rooms
-[la-gram collab] loaded "acme-online-shop" (208 triples)
+[la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy ("Acme online shop") loaded: revision 2 of generation asyxquvycdhrj6lr, 266 triples.
 ```
 
 ### Room files
 
-Each room is two files in the data directory, named after the room:
+Each room is a folder in the data directory, named by the room's id:
 
 | File | Holds |
 |---|---|
-| `<room>.nt` | the room's model as N-Triples, one triple per line, sorted: **authoritative**, what the server loads |
-| `<room>.trig` | the same model as *File › Save* writes it: TriG, in the model's [graphs](https://app.linked.archi/la-gram/docs/reference/file-formats/#graphs), for people and for Git |
+| `room.json` | what the room is: its id, its name, when it was created, its generation and revision, when that revision was saved, and the Yjs state vector and the SHA-256 of `model.nt` and `state.yjs` as saved |
+| `model.nt` | the room's model as N-Triples, one triple per line, sorted: **authoritative**, the model of record |
+| `model.trig` | the same model as *File › Save* writes it: TriG, in the model's [graphs](https://app.linked.archi/la-gram/docs/reference/file-formats/#graphs), for people and for Git |
+| `state.yjs` | the room's Yjs document. With it, a window that was in the room before a restart merges the edits it made meanwhile |
 
-- **Names:** every run of characters other than letters, digits, `.`, `_` and `-` becomes `_`, a leading
-  `.` becomes `_`, and a name is cut at 120 characters.
-- **When:** the server writes **1500 ms** after the edits settle, and at least every **10 000 ms** during a
-  long burst of edits.
-- **How:** each file is written to a temporary file and renamed into place, so a crash never leaves a
-  half-written model.
+- **When:** the server saves a room **1500 ms** after its edits settle, and at least every **10 000 ms**
+  during a long burst of edits. A save that would change nothing writes nothing. Each save that writes is
+  the room's next *revision*, numbered from 1, and the server tells everyone in the room which revision it
+  saved.
+- **How:** each file is written to a temporary file, flushed to the disk and renamed into place, in this
+  order: `state.yjs`, `model.nt`, `model.trig`, then `room.json`. A revision exists once its `room.json` is
+  written. A crash or a full disk therefore leaves the last revision whole, or files that the server
+  finishes as the next revision when it opens the room. A folder without `room.json` is a room whose
+  creation did not finish. It is not listed, and its id can be created again.
 - **As la-gram writes it:** the TriG is written by la-gram's own code, with the prefixes of the metamodels
   the model declares, which the server loads from those bundled with la-gram, never from the network; a
   metamodel la-gram does not bundle is left out, and its terms are written in full. Kept in Git, the file is
   as [`la-gram-git check`](https://app.linked.archi/la-gram/docs/reference/la-gram-git/#check) asks.
-- **A `<room>.ttl` beside them** was written by an earlier version of the server, as a Turtle copy. The server
-  no longer writes it, and it can be deleted.
+- **Generations:** `state.yjs` holds the Yjs history of the room's current *generation*. If `state.yjs` is
+  missing, cannot be read, is incomplete or is older than `room.json`, or if `model.nt` was changed while
+  the server was stopped, the server starts a new generation from `model.nt` when it opens the room, and
+  logs why. It keeps the state of the generation that ends, when there is one, as `state.<generation>.yjs`.
+  A window that was in the room before is told that the room was replaced. It joins the room again when the
+  server had saved all its edits, and otherwise leaves the room with its edits.
+- **Files of earlier versions:** `<room>.nt`, `<room>.trig` and `<room>.ttl` beside the folders were written by
+  earlier versions of the server, which named a room's files after the room. This version does not read them:
+  such a room is not listed and cannot be joined.
 
 ```console
-$ ls /tmp/la-gram-docs-rooms
-acme-online-shop.nt
-acme-online-shop.trig
-$ wc -l < /tmp/la-gram-docs-rooms/acme-online-shop.nt
-     208
+$ ls -A /tmp/la-gram-docs-rooms
+.lock
+f6r2regwm7tmvgseslxbcqkivy
+$ ls /tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy
+model.nt
+model.trig
+room.json
+state.yjs
+$ cat /tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy/room.json
+{
+  "format": 1,
+  "id": "f6r2regwm7tmvgseslxbcqkivy",
+  "name": "Acme online shop",
+  "created": "2026-12-22T20:46:28.113Z",
+  "generation": "asyxquvycdhrj6lr",
+  "revision": 1,
+  "saved": "2026-12-22T20:46:28.113Z",
+  "stateVector": {
+    "3195909143": 250
+  },
+  "sha256": {
+    "model.nt": "b321f1c1cd56e755ee78219071770871b413322895c3509a959f9949547bd0c0",
+    "state.yjs": "0e826d6e623c9900dbb11185d3c47ad237b333bd62eeb561ccab26d66a582b9c"
+  }
+}
+$ wc -l < /tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy/model.nt
+     249
 ```
 
-The start of `acme-online-shop.trig`: its prefixes, its model graph, and one resource of its semantic graph:
+The start of `model.trig`: its prefixes, its model graph, and one resource of its semantic graph:
 
 ```trig
 @prefix arch: <https://meta.linked.archi/core#>.
@@ -439,43 +508,111 @@ m:model a arch:Model;
     arch:modelConformsToMetamodel am4mm:ArchiMate4
 }
 mg:semantic {
-m:gift-wrapping a am4:Service;
-    skos:prefLabel "Gift wrapping"@en;
-    am4:serves m:customer;
+m:card-payment a am4:Service;
+    skos:prefLabel "Card payment"@en;
+    am4:qualifiedServing m:card-payment-serves-web-shop;
+    am4:serves m:web-shop;
     arch:inModel m:model;
     arch:inView m:view-service-realization.
 ```
 
 The TriG file opens in la-gram with *File › Open…*, as any model file does.
 
+With the server stopped, `state.yjs` deleted, and the server started again, the next person to open the room
+got it in a new generation:
+
+```console
+[la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy: generation 5gfz62h3m3bw33v2 starts from model.nt, because state.yjs is missing.
+[la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy ("Acme online shop") loaded: revision 1 of generation 5gfz62h3m3bw33v2, 266 triples, in a new generation.
+```
+
+Marcus's window had been in the room, with an edit the server never saw. It left the room with its model, and
+said so: *Left the room — The room was replaced on the server, and your latest changes could not go into it.*
+
+### When a save fails
+
+When a save fails, on a full disk say, the server logs why, tells everyone in the room, and tries again 1
+second later. It then waits twice as long after each failure, up to a minute, until the save succeeds. The
+room stays in memory meanwhile, even when everyone has left it, so no edit is lost while the server runs.
+The app's indicator says *not saved*
+([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/#saving)), and
+[`GET /rooms/<id>`](#http-api) says since when and why.
+
+Stopping the server, with Ctrl+C or SIGTERM, saves every room first. While a room's save fails, the server
+therefore does not stop until the save succeeds. Make room for it on the disk, or end the server with
+SIGKILL, which loses the edits it has not saved.
+
+Here the room's folder was made read-only while Jane renamed an element, then writable again:
+
+```console
+$ chmod a-w /tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy
+$ curl -s http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy | python3 -m json.tool
+{
+    "id": "f6r2regwm7tmvgseslxbcqkivy",
+    "name": "Acme online shop",
+    "created": "2026-12-22T20:46:28.113Z",
+    "generation": "asyxquvycdhrj6lr",
+    "revision": 1,
+    "saved": "2026-12-22T20:46:28.113Z",
+    "stateBytes": 41934,
+    "saveFailed": {
+        "since": "2026-12-22T20:46:34.272Z",
+        "code": "EACCES"
+    }
+}
+$ chmod u+w /tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy
+```
+
+The server's log meanwhile:
+
+```console
+[la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy could not be saved: EACCES: permission denied, open '/tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy/state.yjs.tmp'. It is tried again in 1 s, and stays in memory until it is saved.
+[la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy could not be saved: EACCES: permission denied, open '/tmp/la-gram-docs-rooms/f6r2regwm7tmvgseslxbcqkivy/state.yjs.tmp'. It is tried again in 2 s, and stays in memory until it is saved.
+[la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy is saved again, as revision 2.
+```
+
 ### HTTP API
 
-The same port answers plain HTTP, for tools that do not speak the collaboration protocol:
+The same port answers plain HTTP, for tools that do not speak the collaboration protocol. It answers from
+the rooms' saved revisions. An edit therefore shows there once the room's next revision is saved, about 1.5
+seconds after the edits settle:
 
 | Request | Answers |
 |---|---|
-| `GET /rooms` | the rooms, on disk and open now, as JSON: `{"rooms": […]}` |
-| `GET /rooms/<room>.trig` | the room's model as TriG (`application/trig`), as its `.trig` file has it — live if the room is open, else from its files |
-| `GET /rooms/<room>.ttl` | the same as Turtle (`text/turtle`), as la-gram writes Turtle |
-| `GET /rooms/<room>.nt` | the same as N-Triples (`application/n-triples`) |
+| `GET /rooms` | every room, as JSON: `{"rooms": […]}`, each with its `id`, `name`, `generation`, `revision`, `saved`, and `stateBytes`, the size of its `state.yjs` |
+| `GET /rooms/<id>` | one room, as JSON: the same, with `created`, and `saveFailed`, which is `null` or says since when and why the room's saves fail |
+| `GET /rooms/<id>.trig` | the room's last saved revision as TriG (`application/trig`), as its `model.trig` has it |
+| `GET /rooms/<id>.ttl` | the same as Turtle (`text/turtle`), as la-gram writes Turtle |
+| `GET /rooms/<id>.nt` | the same as N-Triples (`application/n-triples`), as its `model.nt` has it |
 
-Every answer carries `Access-Control-Allow-Origin: *`. A room that does not exist answers 200 with an
-empty model, an empty text.
+- **ETag:** each answer with a model carries the SHA-256 of `model.nt` as its `ETag`, the same for the three
+  formats. Asked again with that tag in `If-None-Match`, the server answers `304 Not Modified`, without the
+  model, until the room's next revision.
+- **404:** an id that no room has, or a value that is not a room's id, answers 404 with `{"error": …}`.
+- Every answer carries `Access-Control-Allow-Origin: *`.
 
 ```console
 $ curl -s http://localhost:41234/rooms
-{"rooms":["acme-online-shop"]}
-$ curl -sI http://localhost:41234/rooms
+{"rooms":[{"id":"f6r2regwm7tmvgseslxbcqkivy","name":"Acme online shop","generation":"asyxquvycdhrj6lr","revision":1,"saved":"2026-12-22T20:46:28.113Z","stateBytes":41934}]}
+$ curl -s http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy
+{"id":"f6r2regwm7tmvgseslxbcqkivy","name":"Acme online shop","created":"2026-12-22T20:46:28.113Z","generation":"asyxquvycdhrj6lr","revision":1,"saved":"2026-12-22T20:46:28.113Z","stateBytes":41934,"saveFailed":null}
+$ curl -s -D - -o /dev/null http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy.nt
 HTTP/1.1 200 OK
-Content-Type: application/json
 Access-Control-Allow-Origin: *
+Content-Type: application/n-triples; charset=utf-8
+ETag: "b321f1c1cd56e755ee78219071770871b413322895c3509a959f9949547bd0c0"
 …
-$ curl -s http://localhost:41234/rooms/acme-online-shop.trig -o acme-online-shop.trig -w '%{http_code} %{content_type}\n'
+$ curl -s -o /dev/null -w '%{http_code}\n' -H 'If-None-Match: "b321f1c1cd56e755ee78219071770871b413322895c3509a959f9949547bd0c0"' http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy.trig
+304
+$ curl -s http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy.trig -o shop.trig -w '%{http_code} %{content_type}\n'
 200 application/trig; charset=utf-8
-$ curl -s http://localhost:41234/rooms/acme-online-shop.ttl -o acme-online-shop.ttl -w '%{http_code} %{content_type}\n'
+$ curl -s http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy.ttl -o shop.ttl -w '%{http_code} %{content_type}\n'
 200 text/turtle; charset=utf-8
-$ curl -s http://localhost:41234/rooms/acme-online-shop.nt -o acme-online-shop.nt -w '%{http_code} %{content_type}\n'
+$ curl -s http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy.nt -o shop.nt -w '%{http_code} %{content_type}\n'
 200 application/n-triples; charset=utf-8
+$ curl -s -w '\n%{http_code}\n' http://localhost:41234/rooms/acme-review.nt
+{"error":"No room with the id acme-review has been created."}
+404
 ```
 
 ### Security
@@ -485,6 +622,7 @@ What the server does not do, and what follows:
 | It has | So |
 |---|---|
 | no authentication and no authorization | anyone who reaches the port can join, read, change or empty any room |
+| room ids that are random, and listed by `GET /rooms` | an id cannot be guessed, but anyone who reaches the port can read every id, so an id keeps no one out |
 | `Access-Control-Allow-Origin: *` on its HTTP API | any web page a user opens can read every room's model through that user's browser |
 | no TLS of its own | its traffic is readable on the network, and an HTTPS page cannot connect to it ([below](#tls-in-front-of-it)) |
 | a listener on every interface | it is reachable from the network, not only from its machine |
@@ -493,14 +631,14 @@ Keep it on a machine and network where that is acceptable, such as a workshop's 
 private network. To restrict who reaches it, put it behind a proxy that authenticates, or a firewall
 that admits only your network. The app connects with a WebSocket and sends no credentials of its own.
 
-Any site may read a room, here asked as a page on `https://example.com` would ask; the answer is the
-room's whole model, its 208 triples as N-Triples (the last without a line end, so `wc -l` counts 207):
+Any site may read a room, here asked as a page on `https://example.com` would ask. The answer is the
+room's whole model, its 249 triples as N-Triples, one to a line:
 
 ```console
-$ curl -s -D - -o /dev/null -H 'Origin: https://example.com' http://localhost:41234/rooms/acme-online-shop.nt | grep -i access-control
+$ curl -s -D - -o /dev/null -H 'Origin: https://example.com' http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy.nt | grep -i access-control
 Access-Control-Allow-Origin: *
-$ curl -s http://localhost:41234/rooms/acme-online-shop.nt | wc -l
-     207
+$ curl -s http://localhost:41234/rooms/f6r2regwm7tmvgseslxbcqkivy.nt | wc -l
+     249
 ```
 
 ### TLS in front of it

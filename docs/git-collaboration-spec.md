@@ -93,9 +93,9 @@ This section is the factual basis for the gap analysis. Each row cites the sourc
 | **Single-valued property resolution** | `rdf-yjs-binding.ts → normalize` + `SINGLE_VALUED` set | After each remote change, keeps greatest key, retracts others — deterministic across clients. This is the runtime equivalent of conflict class C1/C5 |
 | Presence + soft locks | `src/collab/start.ts` | Yjs awareness: cursors, selection; a peer's selection is **locked** on other canvases |
 | Transport | `@hocuspocus/*` | `src/rooms/server/server.ts`, started by `server/collab-server.mjs` |
-| **Room persistence** | `server.ts → onStoreDocument` | Writes `data/rooms/<room>.nt` (authoritative, sorted) + `<room>.trig` (as la-gram's Save writes the model: TriG in its graphs, by the kernel's `ModelIO` — `src/rooms/server/room-snapshot.ts`). Atomic write. Debounced 1.5s / max 10s |
-| **HTTP serving of the live model** | `server.ts → onRequest` | `GET /rooms`, `GET /rooms/<room>.trig`, `GET /rooms/<room>.ttl`, `GET /rooms/<room>.nt` — for tools that don't speak Yjs |
-| Seed policies | `rdf-yjs-binding.ts → SeedPolicy` | `prefer-room` / `push-local` |
+| **Room persistence** | `server.ts → onStoreDocument`, `src/rooms/server/storage.ts` | One folder per room id: `room.json` (name, generation, revision, state vector, hashes), `model.nt` (authoritative, sorted), `model.trig` (as la-gram's Save writes the model: TriG in its graphs, by the kernel's `ModelIO` — `src/rooms/server/room-snapshot.ts`) and `state.yjs`. Each file written to a temporary file, flushed and renamed; `room.json` last. Debounced 1.5s / max 10s; a failed save is retried, and the room stays in memory until it succeeds |
+| **HTTP serving of the saved model** | `server.ts → onRequest` | `GET /rooms`, `GET /rooms/<id>`, `GET /rooms/<id>.trig`, `GET /rooms/<id>.ttl`, `GET /rooms/<id>.nt` — the last saved revision, with the SHA-256 of `model.nt` as ETag, for tools that don't speak Yjs |
+| Intents | `rdf-yjs-binding.ts → start(intent)`, `src/rooms/protocol.ts → INTENTS` | `create`: the client's model goes into a new room; `join`: the client takes the room's model |
 
 ### 3.4 Git client
 
@@ -548,7 +548,7 @@ Full added/removed triple sets go in a per-commit named graph `history/<sha>.tri
 - `materialize <sha>` reconstructs an old commit by replaying `history/` deltas along first-parent ancestry and serves it as its own named graph (opaque IRI, like Flexo).
 - Query scoped by `--commit` injects a `FROM <commit:sha>` clause.
 
-**Note.** la-gram already embeds oxigraph and runs SPARQL in-browser (SPARQL tab). For *current-branch* queries you may not need a server at all — point the SPARQL tab at the room server's `GET /rooms/<room>.trig`. The serving layer is specifically for **historical** commits and for external tools.
+**Note.** la-gram already embeds oxigraph and runs SPARQL in-browser (SPARQL tab). For *current-branch* queries you may not need a server at all — point the SPARQL tab at the room server's `GET /rooms/<id>.trig`. The serving layer is specifically for **historical** commits and for external tools.
 
 **Reference impl.** `docs/git-collaboration/reference/sparql_serving.py`.
 
@@ -591,7 +591,7 @@ Full added/removed triple sets go in a per-commit named graph `history/<sha>.tri
 Two architects, Ana and Ben, one model on `main`.
 
 1. **Ana opens** `models/shop.ttl` from Git (`git-open.ts`) → model bound to `{main, shop.ttl, version, commit}`. She clicks **Share** → room `shop` on `session/shop` branch (C8 hydrate).
-2. **Ben joins** the same room (`?room=shop`). Both see presence; Ben selects the "Billing" app → it's soft-locked for Ana (`start.ts`).
+2. **Ben joins** the same room, by the address Ana passes on (`?room=<id>`). Both see presence; Ben selects the "Billing" app → it's soft-locked for Ana (`start.ts`).
 3. They edit concurrently. Ana adds a `realizes` link; Ben renames a different element. The Yjs OR-Set unions both; no conflict (A1/A2). Single-valued races (e.g. both nudge the same node) resolve by `normalize` (runtime C1).
 4. **Checkpoint** (C8): server flattens the Y.Doc to canonical TTL, commits to `session/shop`, records a commit object (C6).
 5. Meanwhile **Carol merges an unrelated PR to `main`**. The room server detects it (C8 rebase), diffs base→main, applies the delta into the live Y.Doc — Ana and Ben see Carol's elements appear. One triple genuinely conflicts (Carol and Ana both set the model's `dcterms:title`): a C1 marker appears in the **Conflicts** panel; Ana picks the value.

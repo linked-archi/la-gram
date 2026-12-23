@@ -41,6 +41,13 @@
  * Local changes are pushed in a transaction with {@link LOCAL_ORIGIN}; remote
  * ones are applied to the store under origin `remote`, which the store listener
  * ignores. Neither side ever re-sends what it just received.
+ *
+ * ## Marks
+ *
+ * Each local transaction also sets this client's entry in the `marks` map. A
+ * deletion alone does not advance the client's clock in the document's state
+ * vector, and setting the mark does, so the server's `saved` message can show
+ * that a deletion was saved (key design decision 141).
  */
 
 import * as Y from 'yjs';
@@ -50,7 +57,7 @@ import { quadKey, type ObservableRdfStore, type StoreChange } from '@linked.arch
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { SingleValued, languageOf } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { TRIPLES_MAP } from '../protocol.js';
+import { INTENTS, MARKS_MAP, TRIPLES_MAP, type RoomIntent } from '../protocol.js';
 
 /** Transaction origin of changes this client made. */
 export const LOCAL_ORIGIN = 'la-gram:local';
@@ -65,13 +72,6 @@ export function keysToQuads(keys: Iterable<string>): Quad[] {
   // label names the same node on every client.
   return new N3Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(text) as unknown as Quad[];
 }
-
-/** How the first sync resolves a local model against the room's. */
-export type SeedPolicy =
-  /** The room wins when it has content; an empty room receives the local model. */
-  | 'prefer-room'
-  /** The local model replaces whatever the room holds (e.g. "share this model"). */
-  | 'push-local';
 
 /** Options for {@link RdfYjsBinding}. */
 export interface RdfYjsBindingOptions {
@@ -88,9 +88,11 @@ export interface RdfYjsBindingOptions {
 
 export class RdfYjsBinding {
   readonly triples: Y.Map<true>;
+  /** This client's marks, one entry for each client id, which every local transaction sets. */
+  private readonly marks: Y.Map<true>;
   private unsubscribe: (() => void) | null = null;
   private readonly observer: (event: Y.YMapEvent<true>, tx: Y.Transaction) => void;
-  private started = false;
+  private running = false;
 
   constructor(
     private readonly store: ObservableRdfStore,
@@ -98,58 +100,90 @@ export class RdfYjsBinding {
     private readonly options: RdfYjsBindingOptions = {},
   ) {
     this.triples = doc.getMap<true>(TRIPLES_MAP);
+    this.marks = doc.getMap<true>(MARKS_MAP);
     this.observer = (event, tx) => this.onRemote(event, tx);
   }
 
+  /** Whether the binding has been started and not stopped. */
+  get started(): boolean {
+    return this.running;
+  }
+
   /**
-   * Start syncing. Call once the provider has synced with the server, so the
-   * room's current content is known.
+   * Starts syncing the store and the document. Call it once the provider has synced with the server and the server
+   * has accepted the client, so that the room's content is known (key design decision 137).
+   *
+   * - With `create`, the document receives the store's model, and the store does not change.
+   * - With `join`, the store takes the room's model, and the document does not change. A join never fills the room
+   *   (key design decision 136).
+   *
+   * Returns true if the store's model changed, which happens only with `join` when the store held other triples
+   * than the room. Calling it again while the binding runs does nothing, and returns false.
    */
-  start(policy: SeedPolicy = 'prefer-room'): void {
-    if (this.started) return;
-    this.started = true;
-    this.seed(policy);
+  start(intent: RoomIntent): boolean {
+    if (this.running) return false;
+    this.running = true;
+    const adopted = intent === INTENTS.create ? (this.fill(), false) : this.adopt();
     this.triples.observe(this.observer);
     this.unsubscribe = this.store.subscribe((change) => this.onLocal(change));
+    return adopted;
   }
 
   /** Stop syncing; the store keeps what it has. */
   stop(): void {
-    if (!this.started) return;
-    this.started = false;
+    if (!this.running) return;
+    this.running = false;
     this.triples.unobserve(this.observer);
     this.unsubscribe?.();
     this.unsubscribe = null;
   }
 
-  /** Reconcile the store and the room once, at start. */
-  private seed(policy: SeedPolicy): void {
+  /** Makes the document's triples those of the store, for a room that this client creates. */
+  private fill(): void {
+    const local = new Map(modelQuads(this.store).map((q) => [quadKey(q), q]));
+    this.transactLocal(() => {
+      for (const key of [...this.triples.keys()]) if (!local.has(key)) this.triples.delete(key);
+      for (const key of local.keys()) if (!this.triples.has(key)) this.triples.set(key, true);
+    });
+  }
+
+  /**
+   * Makes the store's model the room's, for a room that this client joins. Changes only the triples that differ,
+   * and returns whether any did.
+   */
+  private adopt(): boolean {
     const local = modelQuads(this.store);
-    if (policy === 'prefer-room' && this.triples.size > 0) {
-      const remote = keysToQuads(this.triples.keys());
-      this.store.withOrigin('remote', () =>
-        this.store.batch(() => {
-          if (local.length > 0) this.store.removeQuads(local);
-          this.store.addQuads(remote);
-        }),
-      );
-      this.options.onRemoteChange?.({ added: remote, removed: local, origin: 'remote' });
-      return;
-    }
-    // The room is empty (or is to be overwritten): it gets the local model.
+    const localKeys = new Set(local.map((q) => quadKey(q)));
+    const removed = local.filter((q) => !this.triples.has(quadKey(q)));
+    const added = keysToQuads([...this.triples.keys()].filter((key) => !localKeys.has(key)));
+    if (removed.length === 0 && added.length === 0) return false;
+    this.store.withOrigin('remote', () =>
+      this.store.batch(() => {
+        if (removed.length > 0) this.store.removeQuads(removed);
+        if (added.length > 0) this.store.addQuads(added);
+      }),
+    );
+    this.options.onRemoteChange?.({ added, removed, origin: 'remote' });
+    return true;
+  }
+
+  /** Changes the document as this client, and sets this client's mark in the same transaction. */
+  private transactLocal(change: () => void): void {
     this.doc.transact(() => {
-      if (policy === 'push-local') this.triples.clear();
-      for (const q of local) this.triples.set(quadKey(q), true);
+      change();
+      this.marks.set(String(this.doc.clientID), true);
     }, LOCAL_ORIGIN);
   }
 
   /** A change made here: forward it to the room. */
   private onLocal(change: StoreChange): void {
     if (change.origin === 'remote') return;
-    this.doc.transact(() => {
+    // An empty change would set the mark alone, and make the client wait for a save of nothing.
+    if (change.added.length === 0 && change.removed.length === 0) return;
+    this.transactLocal(() => {
       for (const q of change.removed) this.triples.delete(quadKey(q));
       for (const q of change.added) this.triples.set(quadKey(q), true);
-    }, LOCAL_ORIGIN);
+    });
   }
 
   /** A change made elsewhere: apply it here, then settle single-valued properties. */

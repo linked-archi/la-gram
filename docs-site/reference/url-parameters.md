@@ -14,7 +14,7 @@ The desktop app always loads its own page with no address of yours, so none of t
 | [`metamodel`](#metamodel) | metamodel IRIs, repeated or comma-separated | **ArchiMate 4.0** |
 | [`assets`](#assets) | `bundled-first`, `remote-first`, `offline` | **`bundled-first`** |
 | [`model`](#model) | the address of a model file | **none**: an empty model |
-| [`room`](#room) | a room name | **none**: no collaboration |
+| [`room`](#room) | a room's id | **none**: no collaboration |
 | [`ws`](#ws) | a WebSocket address | **`ws://localhost:1234`** |
 | [`user`](#user) | a display name | **`Guest NNN`** |
 | [`rdf`](#rdf) | `1` | **closed** |
@@ -98,8 +98,8 @@ the address, `shop.ttl` here.
 - **A file that cannot be fetched or opened** is reported in the browser's console only. The app starts
   with an empty model and no message. See
   [A model link does not open](../troubleshooting.md#model-link-does-not-open).
-- **With [`room`](#room)**, the model opens first. If the room is new, this model goes into it. If the
-  room already holds a model, the room's model replaces it.
+- **With [`room`](#room)**, the model opens first, and the room's model replaces it once the room is joined.
+  To put a model into a room, open it and choose *Share*.
 
 The example model, by a relative and by an absolute address:
 
@@ -117,25 +117,26 @@ What the console says when a model on another site cannot be fetched, and when a
 
 ## `room` {#room}
 
-The collaboration room to join as la-gram starts. Everyone in the same room on the same server edits the
-same model. *Share*, in the toolbar, puts the parameter into the address for you.
+The id of the collaboration room to join as la-gram starts. Everyone in the same room on the same server
+edits the same model. A room's id has 16 to 64 lowercase letters, digits and hyphens. *Share*, in the
+toolbar, creates a room with a new id, and puts the parameter into the address for you.
 
 - **Default:** none. Nothing connects until you choose *Share*.
-- **A new room** receives the model la-gram has open. A room that already holds a model replaces the
-  open one with its own.
+- **The room's model** replaces the model la-gram has open.
+- **A room that the server does not have**, or a value that is not a room's id, is reported in a dialog,
+  and nothing connects ([When a room cannot be joined](../guide/collaboration.md#cannot-join)). An
+  address from an earlier version of la-gram, which named a room by its name, as `?room=acme-review`, is
+  one of these.
 - **The server** is the one [`ws`](#ws) names, `ws://localhost:1234` by default. Your name is
   [`user`](#user)'s.
 - What collaboration does is in [Collaboration](../guide/collaboration.md). How to run a server is in
   [Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server).
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-review
-https://app.linked.archi/la-gram/?model=docs/examples/shop.ttl&room=acme-shop-draft
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy
 ```
 
-The second link puts the example model into the room `acme-shop-draft` when it is new. Opened again by
-someone else, once the room has the model, the same link gives them the room's model, with what was
-changed there since.
+The link opens the room `f6r2regwm7tmvgseslxbcqkivy` on `ws://localhost:1234`, with the model that is in it.
 
 ## `ws` {#ws}
 
@@ -150,7 +151,7 @@ The collaboration server's WebSocket address, used when a room is joined, by [`r
   uses the default.
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-review&ws=wss://collab.example.org
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org
 ```
 
 ## `user` {#user}
@@ -163,7 +164,7 @@ checkpoints you save while in the room, and the name recorded with your edits, w
 - Write a space as `%20`.
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-review&ws=wss://collab.example.org&user=Jane%20Doe
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org&user=Jane%20Doe
 ```
 
 ## `rdf` {#rdf}

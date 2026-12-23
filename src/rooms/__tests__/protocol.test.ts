@@ -3,7 +3,7 @@
  * decisions 135 and 140).
  */
 import { expect, it } from 'vitest';
-import { GENERATION_ID, isRoomId, isRoomName, toBase32 } from '../protocol.js';
+import { GENERATION_ID, covers, isRoomId, isRoomName, isStateVector, readMessage, toBase32 } from '../protocol.js';
 
 it.each(['shop-review-0001', '0123456789abcdef', 'x'.repeat(64), '9c3f6f2e-61a4-4f3e-9b1e-2f6a8e1d4c7b'])(
   'takes %j as a room id',
@@ -45,4 +45,32 @@ it('writes 10 bytes as a generation id and 16 bytes as a room id', () => {
   expect(toBase32(ones(10))).toMatch(GENERATION_ID);
   expect(toBase32(ones(16))).toHaveLength(26);
   expect(isRoomId(toBase32(new Uint8Array(16)))).toBe(true);
+});
+
+it('says that a state vector covers another when it reaches each of the other’s clocks', () => {
+  expect(covers({ '1': 4, '2': 7 }, { '1': 4 })).toBe(true);
+  expect(covers({ '1': 4, '2': 7 }, { '1': 4, '2': 7 })).toBe(true);
+  expect(covers({ '1': 4 }, { '1': 5 })).toBe(false);
+  expect(covers({ '1': 4 }, { '2': 1 })).toBe(false);
+  expect(covers({}, {})).toBe(true);
+  expect(covers({ '1': 4 }, { '2': 0 })).toBe(true);
+});
+
+it('takes as a state vector only an object of decimal client ids and whole clocks', () => {
+  expect(isStateVector({})).toBe(true);
+  expect(isStateVector({ '1': 0, '4294967295': 12 })).toBe(true);
+  expect(isStateVector({ a: 1 })).toBe(false);
+  expect(isStateVector({ '1': 1.5 })).toBe(false);
+  expect(isStateVector({ '1': -1 })).toBe(false);
+  expect(isStateVector([1, 2])).toBe(false);
+  expect(isStateVector(null)).toBe(false);
+});
+
+it('reads a message as a JSON object with a string type, and nothing else', () => {
+  expect(readMessage('{"type":"saved","revision":2}')).toEqual({ type: 'saved', revision: 2 });
+  expect(readMessage('{"revision":2}')).toBeUndefined();
+  expect(readMessage('{"type":2}')).toBeUndefined();
+  expect(readMessage('["saved"]')).toBeUndefined();
+  expect(readMessage('"saved"')).toBeUndefined();
+  expect(readMessage('not JSON')).toBeUndefined();
 });

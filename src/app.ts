@@ -218,10 +218,12 @@ export class App {
   /** Uploads of several files or a folder: their index, icons and the browser's copy (Req 1.15–1.18). */
   readonly uploads: Uploads;
   /**
-   * The collaboration room the model is shared in, if any. Replacing the model
+   * The id of the collaboration room the model is shared in, if any. Replacing the model
    * (New, Open, Import) then replaces it for everyone, so the UI asks first.
    */
   collaborationRoom: string | undefined;
+  /** The name of that room, which messages show. It is the room's id until the server has given the name. */
+  collaborationRoomName: string | undefined;
   /** The name this user goes by in the room — the author of the commits they make. */
   collaborationUser: string | undefined;
   /** Who is editing, as File › Settings… › You says ({@link currentEditor} is who is recorded). */
