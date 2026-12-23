@@ -41,7 +41,35 @@ const CONFLICTS: MergeConflict[] = [
   { kind: 'deleted', subjects: [`${M}crm`], deletedBy: 'theirs', held: ['x'], options: { ours: ['x'], theirs: [] } },
 ];
 
-const NAMES: Record<string, string> = { billing: 'Billing', serving: 'Serves', crm: 'CRM', erp: 'ERP', 'node-billing': 'Billing' };
+const NAMES: Record<string, string> = {
+  billing: 'Billing',
+  serving: 'Serves',
+  crm: 'CRM',
+  erp: 'ERP',
+  'node-billing': 'Billing',
+  'node-billing-2': 'Billing (second)',
+  'node-portal': 'Portal',
+  'node-portal-2': 'Portal (second)',
+};
+
+/**
+ * Returns a conflict over the ends of the line drawn from Billing's node to Portal's, as a merge reports it. The
+ * conflict is named by `predicate`, one of the line's two ends. `ours` and `theirs` give each side's source node and
+ * target node.
+ */
+const lineEnds = (predicate: string, ours: [string, string], theirs: [string, string]): MergeConflict => {
+  const ends = ([source, target]: [string, string]) => [
+    `<${M}link-serving> <${VIS}source> <${M}${source}> .`,
+    `<${M}link-serving> <${VIS}target> <${M}${target}> .`,
+  ];
+  return {
+    kind: 'value',
+    subjects: [`${M}link-serving`],
+    predicate,
+    held: ends(['node-billing', 'node-portal']),
+    options: { ours: ends(ours), theirs: ends(theirs) },
+  };
+};
 
 async function panel(): Promise<{ panel: ConflictsPanel; root: ShadowRoot }> {
   const element = document.createElement('git-conflicts');
@@ -78,6 +106,25 @@ describe('the Conflicts tab', () => {
     const { root } = await panel();
     expect([...rows(root)[1].querySelectorAll('.value')].map(text)).toEqual(['Billing → CRM', 'Billing → ERP']);
     expect([...rows(root)[2].querySelectorAll('.value')].map(text)).toEqual(['at 40, 0 · 120 × 55', 'at 80, 0 · 120 × 55']);
+  });
+
+  it('a line’s ends: the shapes it is drawn between, each side’s as source → target, whichever end the conflict is named by', async () => {
+    const { panel: element, root } = await panel();
+    element.entries = [
+      // Ours reconnected the source and theirs the target, so the conflict is named by the source.
+      { conflict: lineEnds(`${VIS}source`, ['node-billing-2', 'node-portal'], ['node-billing', 'node-portal-2']) },
+      // Both moved the source to the same node, and theirs moved the target as well, so it is named by the target.
+      { conflict: lineEnds(`${VIS}target`, ['node-billing-2', 'node-portal'], ['node-billing-2', 'node-portal-2']) },
+    ];
+    await element.updateComplete;
+    expect(rows(root).map((row) => text(row.querySelector('.aspect')))).toEqual([
+      'the shapes the line is drawn between',
+      'the shapes the line is drawn between',
+    ]);
+    expect(rows(root).map((row) => [...row.querySelectorAll('.value')].map(text))).toEqual([
+      ['Billing (second) → Portal', 'Billing → Portal (second)'],
+      ['Billing (second) → Portal', 'Billing (second) → Portal (second)'],
+    ]);
   });
 
   it('a deletion: Keep it for the side that kept it, Delete it for the side that deleted it', async () => {

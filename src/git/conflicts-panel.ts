@@ -6,7 +6,7 @@
  *
  * | Kind | Choices |
  * |---|---|
- * | a value, a relationship's ends, a type | *Keep mine* · *Take theirs* |
+ * | a value, a relationship's ends, the shapes a line is drawn between, a type | *Keep mine* · *Take theirs* |
  * | a node's bounds, a line's route | *Keep mine* · *Take theirs* |
  * | placed twice on a diagram (both kept until one is chosen) | *Keep only mine* · *Keep only theirs* |
  * | a count limit broken | *Keep mine* · *Take theirs* (each side's values) |
@@ -21,6 +21,7 @@ import { LitElement, css, html, nothing } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 import type { Quad } from '@rdfjs/types';
 import { quadsOfSnapshot, type MergeConflict, type MergeSide } from '@linked.archi/kernel/model-manager/model-merge.js';
+import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import type { FocusDescription } from '../ui/panels/validation-panel.js';
 
 /** A conflict, and which side was chosen. */
@@ -36,8 +37,16 @@ export interface ConflictPickDetail {
 }
 
 const VIS = 'https://meta.linked.archi/core-vis#';
-const ARCH = 'https://meta.linked.archi/core#';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+/**
+ * The predicates of a relationship's two ends, and of the two ends of a line on a diagram, each pair as source and
+ * target. A merge keeps each pair whole, and names a conflict over a pair by the first end that differs (key design
+ * decision 142).
+ */
+const END_PAIRS: ReadonlyArray<readonly [source: string, target: string]> = [
+  [IRI.source, IRI.target],
+  [IRI.visSource, IRI.visTarget],
+];
 
 @customElement('git-conflicts')
 export class ConflictsPanel extends LitElement {
@@ -245,6 +254,9 @@ export class ConflictsPanel extends LitElement {
         return c.message ?? 'a count limit';
       case 'value': {
         if (c.predicate === RDF_TYPE) return 'type';
+        // The predicate of a conflict over a line's ends is only the first end that differs. Each side's version
+        // holds both ends, so the row names both.
+        if (c.predicate === IRI.visSource || c.predicate === IRI.visTarget) return 'the shapes the line is drawn between';
         const name = c.predicate ? this.propertyName(c.predicate) : 'value';
         return c.language ? `${name} (${c.language})` : name;
       }
@@ -268,12 +280,12 @@ export class ConflictsPanel extends LitElement {
       }
       case 'count':
       case 'value': {
-        // A relationship's connection: its ends.
-        const source = of(ARCH + 'source')[0];
-        const target = of(ARCH + 'target')[0];
-        if (c.kind === 'value' && (c.predicate === ARCH + 'source' || c.predicate === ARCH + 'target') && source && target) {
-          return `${this.termText(source.object)} → ${this.termText(target.object)}`;
-        }
+        // A conflict over a relationship's ends or a line's ends is named by one end, but choosing a side applies both
+        // of that side's ends, so both are shown (Req 18.19, key design decision 142).
+        const ends = c.kind === 'value' ? END_PAIRS.find((pair) => pair.some((p) => p === c.predicate)) : undefined;
+        const source = ends && of(ends[0])[0];
+        const target = ends && of(ends[1])[0];
+        if (source && target) return `${this.termText(source.object)} → ${this.termText(target.object)}`;
         const values = (c.predicate ? of(c.predicate) : quads).map((q) => this.termText(q.object));
         return values.length === 0 ? 'none' : values.join(', ');
       }

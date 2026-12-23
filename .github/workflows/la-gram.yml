@@ -247,7 +247,7 @@ jobs:
           if-no-files-found: error
 
   # The tests of rooms, tests/browser/rooms.spec.ts: two pages of the web app in the runner's Google Chrome,
-  # editing together through the room server. Each known fault of rooms has a test there that is marked
+  # editing together through the room server. The tests there of known faults of rooms are marked
   # it.fails, so this job also fails when a change repairs a fault and leaves its test marked. The rest of the
   # browser suite runs only where someone runs it (DEVELOPING.md, "npm run test:browser"). Not on
   # la-gram-git's tag.

@@ -259,6 +259,66 @@ describe('la-gram-git merge', () => {
     expect(outcome.text).not.toMatch(/<<<<<<<|>>>>>>>/);
   }, 60_000);
 
+  /** A new model in which Billing serves Portal, made as la-gram makes it. */
+  async function servingModel() {
+    const app = await createApp({ assetMode: 'offline', validationDelayMs: 1e9, validation: 'inline' });
+    const { modelIri } = app.newModel('Shop');
+    const element = (label: string) => app.components.elementManager.createElement(AM4 + 'ApplicationComponent', modelIri, { label }).value;
+    const billing = element('Billing');
+    const portal = element('Portal');
+    const serving = app.components.relationshipManager.createQualifiedRelationship!({ typeIri: AM4 + 'Serving', sourceIri: billing, targetIri: portal }).iri;
+    return { app, modelIri, element, billing, portal, serving };
+  }
+
+  it('a line reconnected at its source on one side and at its target on the other: one conflict, naming both ends of each side’s line', async () => {
+    const { app, modelIri, billing, portal, serving } = await servingModel();
+    const { viewManager: views, store } = app.components;
+    const view = views.createView('Diagram', undefined, { label: 'Main', modelIri }).value;
+    // Billing and Portal are each placed twice, and the line is drawn between their first placements.
+    const place = (element: string, x: number, y: number, another: boolean) =>
+      views.addElementToView(view, element, { x, y, width: 120, height: 55 }, { another });
+    const billing1 = place(billing, 0, 0, false);
+    const billing2 = place(billing, 0, 200, true);
+    const portal1 = place(portal, 300, 0, false);
+    const portal2 = place(portal, 300, 200, true);
+    const line = views.addRelationshipToView(view, serving, undefined, { sourceNodeIri: billing1, targetNodeIri: portal1 })!;
+    const end = (predicate: string, node: string) =>
+      DataFactory.quad(DataFactory.namedNode(line), DataFactory.namedNode(predicate), DataFactory.namedNode(node)) as never;
+    const moveEnd = (predicate: string, from: string, to: string) => {
+      store.removeQuads([end(predicate, from)]);
+      store.addQuads([end(predicate, to)]);
+    };
+    const base = app.saveModel('turtle').text;
+    moveEnd(IRI.visSource, billing1, billing2);
+    const ours = app.saveModel('turtle').text;
+    moveEnd(IRI.visSource, billing2, billing1);
+    moveEnd(IRI.visTarget, portal1, portal2);
+    const theirs = app.saveModel('turtle').text;
+
+    const outcome = await mergeFiles(base, ours, theirs, 'models/shop.ttl');
+    // la-gram-git names a diagram's nodes and lines by their IRIs and classes.
+    const node = (iri: string) => `${iri} (ArchNode)`;
+    expect(outcome.conflicts).toEqual([
+      `${line} (Link) · the shapes the line is drawn between — changed differently on each side: ours ${node(billing2)} → ${node(portal1)}, theirs ${node(billing1)} → ${node(portal2)}`,
+    ]);
+  }, 60_000);
+
+  it('a relationship given another source on one side and another target on the other: a conflict naming both ends of each side’s version', async () => {
+    const { app, element, billing, portal, serving } = await servingModel();
+    const relationships = app.components.relationshipManager;
+    const crm = element('CRM');
+    const base = app.saveModel('turtle').text;
+    relationships.reconnectRelationship!(serving, crm, portal);
+    const ours = app.saveModel('turtle').text;
+    relationships.reconnectRelationship!(serving, billing, crm);
+    const theirs = app.saveModel('turtle').text;
+
+    const outcome = await mergeFiles(base, ours, theirs, 'models/shop.ttl');
+    expect(outcome.conflicts).toEqual([
+      `${serving} (Serving) · Source — changed differently on each side: ours CRM (Application Component) → Portal (Application Component), theirs Billing (Application Component) → CRM (Application Component)`,
+    ]);
+  }, 60_000);
+
   it('a model moved to another namespace on one side: the other side’s change is moved after it (DD-41, S7); moved apart, not merged', async () => {
     const movedTo = async (namespace: string) => {
       const app = await createApp({ assetMode: 'offline', validationDelayMs: 1e9, validation: 'inline' });

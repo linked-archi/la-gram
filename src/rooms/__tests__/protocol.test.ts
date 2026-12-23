@@ -1,9 +1,9 @@
 /**
  * Tests the rules for room ids, room names and generation ids that the client and the server share (key design
- * decisions 135 and 140).
+ * decisions 135 and 140), and the values of the document's units (key design decision 142).
  */
 import { expect, it } from 'vitest';
-import { GENERATION_ID, covers, isRoomId, isRoomName, isStateVector, readMessage, toBase32 } from '../protocol.js';
+import { GENERATION_ID, covers, groupLines, groupValue, isRoomId, isRoomName, isStateVector, readMessage, toBase32 } from '../protocol.js';
 
 it.each(['shop-review-0001', '0123456789abcdef', 'x'.repeat(64), '9c3f6f2e-61a4-4f3e-9b1e-2f6a8e1d4c7b'])(
   'takes %j as a room id',
@@ -73,4 +73,12 @@ it('reads a message as a JSON object with a string type, and nothing else', () =
   expect(readMessage('["saved"]')).toBeUndefined();
   expect(readMessage('"saved"')).toBeUndefined();
   expect(readMessage('not JSON')).toBeUndefined();
+});
+
+it('writes the lines of a unit as one value, sorted, and reads the same lines back from it (key design decision 142)', () => {
+  // The line about urn:b has a literal with an escaped line feed, which N-Triples writes as a backslash and an n.
+  const lines = ['<urn:b> <urn:p> "two\\nlines"@en', '<urn:a> <urn:p> <urn:o>'];
+  expect(groupValue(lines)).toBe('<urn:a> <urn:p> <urn:o>\n<urn:b> <urn:p> "two\\nlines"@en');
+  expect(groupLines(groupValue(lines))).toEqual([...lines].sort());
+  for (const value of ['', undefined, true, 42]) expect(groupLines(value)).toEqual([]);
 });

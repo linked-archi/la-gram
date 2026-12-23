@@ -5,6 +5,8 @@
 > **Updated 2026-10-10:** drawing from the notation data — core shapes natively, a notation's own shapes from their path templates, relationship ends from the published marker symbols (§5.2 notes); allowed values as a choice in property editing (§5.4); the implementation status (Appendix D).
 >
 > **Updated 2026-11-19:** the IRI layout every Linked.Archi tool mints, Linked.Archi DD-41 (§8.1, Appendix D).
+>
+> **Updated 2026-12-23:** a triple-set Y.Doc settles each unit of triples that only make sense together, such as a node's bounds, as one (§8.3, Appendix D).
 
 # Linked.Archi Modeling Tool — Specification
 
@@ -639,7 +641,9 @@ yDoc
 
 The Y.Doc is projected to RDF on every commit; projection rules are deterministic so the same Y.Doc state always produces the same triples.
 
-**Alternative: a triple set.** The Y.Doc **MAY** instead hold the RDF graph itself — one `Y.Map` keyed by each triple's canonical N-Triples form (a graph is a set of triples, and a map-as-set is its CRDT). The RDF store then stays the model of record at runtime too, and no projection is needed; a single-valued property edited concurrently needs a deterministic convergence rule (la-gram: the greatest key wins), and blank nodes are avoided because they have no identity across replicas. This is la-gram's shape; §8.4 then does not apply.
+**Alternative: a triple set.** The Y.Doc **MAY** instead hold the RDF graph itself, with each triple written in its canonical N-Triples form. A graph is a set of triples, and a `Y.Map` keyed by those forms is the CRDT for a set. The RDF store then stays the model of record at runtime too, and no projection is needed. Blank nodes are avoided, because they have no identity across replicas. A set merges concurrent edits one triple at a time, so two cases need a deterministic rule of their own. Triples that only make sense together, such as a node's four bounds or a line's two ends, form a *unit*. A unit needs to be settled as one, because two people's edits merged one triple at a time can leave a box or a line that neither of them made. A set also keeps both values of a single-valued property that two people set at once, so one of the two has to be chosen.
+
+This is la-gram's shape, and §8.4 then does not apply. la-gram's Y.Doc holds the model in two maps. `triples` has one key for each triple that belongs to no unit. `groups` has one entry for each unit, and the entry's value is all of the unit's triples. A unit is a node's bounds, a line's route, a line's ends, a relationship's connection or a concept's types. When two clients set one entry at once, Yjs keeps one client's value, so the unit ends as one person made it. A client that writes a relationship's connection also writes the ends of every line that draws the relationship in its model, and the other way round, so that the connection and the ends of those lines come from the same person. A line that another client draws at the same moment is not among them, and can keep the ends it was drawn with. The model is every triple that either map holds, each counted once. When two people set any other single-valued property at once, every client keeps the triple with the greatest key. A third map, `marks`, holds no part of the model: each client sets its own entry in it with every change, so that the document's state vector shows a deletion too.
 
 ### 8.4 Projection rules (Y.Doc → RDF)
 
@@ -842,7 +846,7 @@ What la-gram (`tools/modellers/la-gram`) implements of this specification.
 | (beyond this spec) Canvas editing | ✓ | Rename in place (double-click or F2), change an element's type (property panel or right-click), a right-click menu on elements and relationships |
 | §8.1 IRI conventions | ✓ | Per-model namespace, the DD-41 layout (names minted before it kept), `vann:` on the model, Model settings to move it |
 | §8.2 Named graph layout | ✓ at rest | DD-15 partition in graph formats; at runtime model = default graph, metamodels = named graphs |
-| §8.3 / §8.4 Y.Doc | differs | Triple-set Y.Doc; labels are `skos:prefLabel`@lang (not `rdfs:label`), geometry is `arch-vis:ArchNode`/`Link` (not `:renderedAt`) |
+| §8.3 / §8.4 Y.Doc | differs | Triple-set Y.Doc, with each unit of the model, such as a node's bounds, as one entry (§8.3 alternative); labels are `skos:prefLabel`@lang (not `rdfs:label`), geometry is `arch-vis:ArchNode`/`Link` (not `:renderedAt`) |
 
 ---
 

@@ -185,13 +185,17 @@ export async function runCommand(args: string[], options: CommandOptions): Promi
     }
     if (await storage.exists(id)) {
       const restored = await storage.startGeneration(id, lines, source, 'the room is restored from a copy');
-      print(`Room ${id} ("${restored.record.name}") is restored, with the ${lines.length} triples of ${source}.`);
+      print(`Room ${id} ("${restored.record.name}") is restored, with the ${restored.triples} triples of ${source}.`);
       return 0;
     }
     const roomName = isRoomName(copied?.name) && copied.name !== '' ? copied.name : id;
-    const record = await storage.create(id, roomName, docOfLines(lines));
+    const doc = docOfLines(lines);
+    const record = await storage.create(id, roomName, doc);
+    // Counts the room's lines. Their number can differ from the number of lines in the file, because two spellings of
+    // one triple make one line, and a line that holds two triples makes two.
+    const triples = linesOf(doc).length;
     print(
-      `Room ${id} ("${roomName}") had no folder in ${dataDir}, so it is created again, with the ${lines.length} ` +
+      `Room ${id} ("${roomName}") had no folder in ${dataDir}, so it is created again, with the ${triples} ` +
         `triples of ${source}, in generation ${record.generation}.`,
     );
     return 0;

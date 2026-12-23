@@ -107,11 +107,50 @@ let go of it. The locks are soft: they last only while it is selected.
 
 ## Simultaneous edits {#simultaneous-edits}
 
+Some changes make sense only whole, and la-gram settles each of them as one: a node's position and size, a
+line's bend points, the two shapes a line is drawn between, the two elements a relationship connects, and a
+concept's types. When two people make such a change to the same thing at the same moment, for example while
+one of them has no connection, everyone ends with what one of them did, never a mix of the two.
+
+1. With two people in the room, the server stops, and each of them moves "Web shop": one to the right, the
+   other down.
+2. Once the server is back, "Web shop" is where one of them put it, on both screens.
+
+A relationship that one person reconnects at its source while another reconnects it at its target ends
+between the two elements that one of them chose, and its line is drawn between those two. The same holds
+when one person changes a relationship's type while another reconnects one end of its line. Everyone ends
+with the type and the ends that one of them chose, and the line is drawn between the elements that the
+relationship connects. A rename or a change of style made at the same moment is kept as well.
+
+!!! note "Some cases are not settled yet"
+
+    Before you correct one of them, reload the page, or
+    [close the diagram's tab](models-and-views.md#open-a-view) and open the diagram again. Until then, a line
+    on your screen can still end at an element that its relationship no longer connects, and a change that
+    you make to such a line can give everyone a wrong route.
+
+    - **A relationship drawn while another person reconnects it.** Either the reconnection is lost, or the
+      new line stays drawn to the element that the relationship connected before. Once both changes have
+      reached everyone, both people look at the relationship's *Source* and *Target* in the
+      [*Properties* tab](properties.md#properties-tab). The person who reconnected the relationship
+      [reconnects it](canvas.md#move-resize-bend) again if it no longer connects the element they chose.
+      The person who drew the line checks that the line ends at those two elements. If it does not, they
+      drag the line's end onto the right element, or use [*Delete from view*](canvas.md#delete) when the
+      diagram does not show that element.
+    - **A reconnection that is lost.** Its line can keep the bend points that the reconnection gave it, and
+      so bend at the element that it was reconnected to. Choose a [*Line shape*](canvas.md#line-shape) for
+      it, such as *Straight*. A diagram that does not show that element has lost the line. Draw it again
+      with [*Draw relationships…*](canvas.md#draw-relationships-later) in the right-click menu.
+    - **A reconnection made by someone else.** On your screen, the line can still end at the element that the
+      relationship connected before, and bend at the one that it connects now. The model already has the
+      change, so reloading the page is enough.
+    - **A deletion.** A relationship that one person deletes from the model while another draws it,
+      reconnects it or changes its type comes back, without its name. Delete it from the model again.
+
 When two people set a property that takes one value at the same moment, every client keeps the same one,
-so the copies cannot drift apart. A property takes one value when it is a node's position, a name in one
-language, or anything the loaded metamodels declare functional (`owl:FunctionalProperty`) or limit to
-one value (`sh:maxCount 1`, `sh:uniqueLang`). The model's `dcterms:modified` keeps the later of two
-stamps.
+so the copies cannot drift apart. A property takes one value when it is a name in one language, or anything
+the loaded metamodels declare functional (`owl:FunctionalProperty`) or limit to one value (`sh:maxCount 1`,
+`sh:uniqueLang`). The model's `dcterms:modified` keeps the later of two stamps.
 
 ```turtle
 @prefix sh: <http://www.w3.org/ns/shacl#> .
