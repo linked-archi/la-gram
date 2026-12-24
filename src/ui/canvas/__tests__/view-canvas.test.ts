@@ -35,6 +35,7 @@ import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER, SAME_CONCEPT_MARKER } from '../diagram-canvas.js';
 import { MOVE_LINK_LABEL_COMMAND } from '../rdf-link-label.js';
+import { drawnRoute } from '../reconnected-lines.js';
 import { linePath } from '../line-outline.js';
 import { relationshipEntryId } from '../rdf-replace-menu-provider.js';
 import { reuseTypeEntryId } from '../reuse-relationship.js';
@@ -42,6 +43,7 @@ import { PAIR_CONNECT_MENU_ID } from '../rdf-pair-connect-menu-provider.js';
 import { buildClassClosure } from '../relationship-resolution.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { T, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 
 installJsdomSvgSupport();
 
@@ -140,11 +142,98 @@ function mount(extra: Partial<ConstructorParameters<typeof DiagramCanvas>[0]> = 
     modelIri,
     viewIri,
     confirm,
+    eventBus,
     service,
     createOnCanvas,
-    commandStack: service<{ undo(): void; redo(): void; canUndo(): boolean }>('commandStack'),
+    commandStack: service<{ undo(): void; redo(): void; canUndo(): boolean; canRedo(): boolean }>('commandStack'),
   };
 }
+
+type Route = Array<{ x: number; y: number }>;
+type Drawn = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  source?: Drawn;
+  target?: Drawn;
+  waypoints?: Route;
+  businessObject?: { iri: string; linkIri?: string; nodeIri?: string };
+};
+type Fixture = ReturnType<typeof mount>;
+const all = (f: Fixture) => f.service<{ getAll(): Drawn[] }>('elementRegistry').getAll();
+const lineOf = (f: Fixture, linkIri: string) => all(f).find((e) => e.waypoints && e.businessObject?.linkIri === linkIri)!;
+const shapeAt = (f: Fixture, at: string) => all(f).find((e) => !e.waypoints && e.businessObject && `${e.x},${e.y}` === at)!;
+const text = (route: Route) => route.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(' ');
+const route = (points: string): Route => points.split(' ').map((p) => ({ x: Number(p.split(',')[0]), y: Number(p.split(',')[1]) }));
+/** The positions of the shapes a line is drawn between, and its route. */
+const drawn = (f: Fixture, linkIri: string) => {
+  const { source, target, waypoints } = lineOf(f, linkIri);
+  return [`${source!.x},${source!.y}`, `${target!.x},${target!.y}`, text(waypoints!)];
+};
+/** The same, as the store has it. */
+const stored = (f: Fixture, linkIri: string, viewIri = f.viewIri) => {
+  const link = f.views.getLinks(viewIri).find((l) => l.linkIri === linkIri)!;
+  const at = (nodeIri: string) => {
+    const { x, y } = f.views.getNodes(viewIri).find((n) => n.nodeIri === nodeIri)!.bounds;
+    return `${x},${y}`;
+  };
+  return [at(link.sourceNodeIri), at(link.targetNodeIri), text(link.waypoints)];
+};
+const statements = (f: Fixture) => modelQuads(f.store).map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`).sort();
+const place = (f: Fixture, elementIri: string, at: string, viewIri = f.viewIri, another = false) => {
+  const [{ x, y }] = route(at);
+  f.views.addElementToView(viewIri, elementIri, { x, y, width: 120, height: 55 }, another ? { another } : undefined);
+};
+/** The IRI of the node placed at a position. */
+const nodeAt = (f: Fixture, at: string, viewIri = f.viewIri) =>
+  f.views.getNodes(viewIri).find((n) => `${n.bounds.x},${n.bounds.y}` === at)!.nodeIri;
+/** The stored route of a line. */
+const storedRoute = (f: Fixture, linkIri: string, viewIri = f.viewIri) =>
+  text(f.views.getLinks(viewIri).find((l) => l.linkIri === linkIri)!.waypoints);
+/** Drops an end of a line on the middle of a shape, as dragging its handle there does. */
+const moveEnd = (f: Fixture, linkIri: string, end: 'reconnectStart' | 'reconnectEnd', shape: Drawn) =>
+  f
+    .service<Record<typeof end, (line: unknown, shape: unknown, point: unknown) => void>>('modeling')
+    [end](lineOf(f, linkIri), shape, { x: shape.x + shape.width / 2, y: shape.y + shape.height / 2 });
+
+/** Draws a line between a note and another line, starting at either of them. The points are given from the note. */
+const joinNote = (f: Fixture, from: 'note' | 'line', note: string, linkIri: string, points: string, viewIri = f.viewIri, iri?: string) => {
+  const waypoints = points ? route(points) : undefined;
+  return from === 'note'
+    ? f.views.addConnector(viewIri, { sourceNodeIri: note, targetNodeIri: linkIri }, waypoints, iri)!
+    : f.views.addConnector(viewIri, { sourceNodeIri: linkIri, targetNodeIri: note }, waypoints?.reverse(), iri)!;
+};
+/** The points of such a line, in the order from the note to the other line. */
+const fromNote = (points: string, from: 'note' | 'line') => (from === 'note' ? points : points.split(' ').reverse().join(' '));
+
+/** A and B, joined by a relationship drawn in the open diagram. C is placed too. */
+const scene = () => {
+  const f = mount();
+  const [a, b, c] = ['A', 'B', 'C'].map((label) => f.elements.createElement(COMPONENT, f.modelIri, { label }).value);
+  place(f, a, '100,100');
+  place(f, b, '400,100');
+  place(f, c, '400,400');
+  f.canvas.syncFromStore();
+  const line = f.service<{ connect(source: unknown, target: unknown): Drawn }>('modeling').connect(shapeAt(f, '100,100'), shapeAt(f, '400,100'));
+  return { f, a, b, c, relationship: line.businessObject!.iri, link: line.businessObject!.linkIri! };
+};
+/** Another diagram with the three elements and the relationship, drawn along `points`. */
+const secondDiagram = ({ f, a, b, c, relationship }: ReturnType<typeof scene>, points: string, cAt = '0,300') => {
+  const view = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+  place(f, a, '0,0', view);
+  place(f, b, '300,0', view);
+  place(f, c, cAt, view);
+  f.views.addRelationshipToView(view, relationship, route(points));
+  return { view, link: f.views.getLinks(view)[0].linkIri };
+};
+/** Draws the relationship a second time in the open diagram, between second placements of A and B. Its line has no route. */
+const drawAgain = ({ f, a, b, relationship }: ReturnType<typeof scene>, iri?: string) => {
+  place(f, a, '100,600', f.viewIri, true);
+  place(f, b, '400,600', f.viewIri, true);
+  const ends = { sourceNodeIri: nodeAt(f, '100,600'), targetNodeIri: nodeAt(f, '400,600') };
+  return f.views.addRelationshipToView(f.viewIri, relationship, undefined, ends, { another: true, ...(iri ? { iri } : {}) })!;
+};
 
 describe('the canvas in view mode', () => {
   it('draws a view from the store, route included', () => {
@@ -203,6 +292,57 @@ describe('the canvas in view mode', () => {
 
     f.commandStack.undo();
     expect(f.views.getNode(f.viewIri, iri)!.bounds).toEqual(before);
+  });
+
+  it.each([
+    ['moved', { x: 400, y: 300 }, { x: 400, y: 300, width: 120, height: 55 }],
+    ['moved up or down', { y: 300 }, { x: 100, y: 300, width: 120, height: 55 }],
+    ['resized', { width: 200 }, { x: 100, y: 100, width: 200, height: 55 }],
+  ])('undo keeps what another tab or another person has done to the shape since, and draws it: %s', (_, since, after) => {
+    const f = mount();
+    const iri = f.elements.createElement(COMPONENT, f.modelIri, { label: 'X' }).value;
+    f.views.addElementToView(f.viewIri, iri, { x: 100, y: 100, width: 120, height: 55 });
+    f.canvas.syncFromStore();
+    const shape = f.service<{ get(id: string): unknown }>('elementRegistry').get(iri);
+    // The step moves the shape, and makes it higher.
+    f.service<{ resizeShape(e: unknown, b: unknown): void }>('modeling').resizeShape(shape, { x: 150, y: 100, width: 120, height: 90 });
+    const node = f.views.getNode(f.viewIri, iri)!;
+    f.views.updateNodeBounds(f.viewIri, iri, { ...node.bounds, ...since });
+    f.canvas.syncFromStore();
+    const statements = () => modelQuads(f.store).map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`).sort();
+    const found = statements();
+
+    f.commandStack.undo();
+    expect(f.views.getNode(f.viewIri, iri)!.bounds).toEqual(after);
+    expect(f.canvas.getElement(iri)?.bounds).toEqual(after);
+    f.commandStack.redo();
+    expect(statements()).toEqual(found);
+    expect(f.canvas.getElement(iri)?.bounds).toEqual({ ...node.bounds, ...since });
+  });
+
+  it('undo draws the whole diagram again only if something else has changed the model since the view was opened', () => {
+    const described = vi.fn(() => ({ typeIri: COMPONENT, label: 'X' }));
+    const f = mount({ describeElement: described });
+    const iri = f.createOnCanvas(COMPONENT, 'X', { x: 100, y: 100 });
+    /** Moves the shape, takes the move back, and returns how often the canvas asked what an element is, as it does for each one it draws. */
+    const drawnFor = () => {
+      const shape = f.service<{ get(id: string): unknown }>('elementRegistry').get(iri);
+      const asked = (act: () => void) => {
+        described.mockClear();
+        act();
+        return described.mock.calls.length;
+      };
+      return [asked(() => f.service<{ moveElements(e: unknown[], d: unknown): void }>('modeling').moveElements([shape], { x: 50, y: 25 })), asked(() => f.commandStack.undo())];
+    };
+    expect(drawnFor()).toEqual([0, 0]);
+    // The canvas draws the diagram again after an edit in a panel. That edit is a step of its own.
+    f.canvas.recordChange(() => f.elements.updateProperty(iri, NAMESPACES.skos + 'prefLabel', DataFactory.literal('Y', 'en') as never));
+    expect(drawnFor()).toEqual([0, 0]);
+    f.canvas.syncFromStore();
+    expect(drawnFor()).toEqual([0, 1]);
+    f.canvas.showView(f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value);
+    f.canvas.showView(f.viewIri);
+    expect(drawnFor()).toEqual([0, 0]);
   });
 
   it('delete removes from the view only; the element stays in the model; undo restores the node', () => {
@@ -648,6 +788,27 @@ describe('the canvas in view mode', () => {
     expect(link.waypoints.length).toBeGreaterThanOrEqual(2);
   });
 
+  it('a relationship that redo draws again has the same link, so later changes to its line are redone too', () => {
+    const f = mount();
+    const a = f.createOnCanvas(ACTOR, 'Customer', { x: 100, y: 100 });
+    const b = f.createOnCanvas(ACTOR, 'Clerk', { x: 400, y: 100 });
+    const registry = f.service<{ get(id: string): unknown }>('elementRegistry');
+    const modeling = f.service<{ connect(s: unknown, t: unknown): unknown; updateWaypoints(line: unknown, route: unknown): void }>('modeling');
+    const statements = () => modelQuads(f.store).map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`).sort();
+    const undrawn = statements();
+    const line = modeling.connect(registry.get(a), registry.get(b));
+    modeling.updateWaypoints(line, [{ x: 160, y: 100 }, { x: 250, y: 200 }, { x: 340, y: 100 }]);
+    const bent = statements();
+    expect(f.views.getLinks(f.viewIri)[0].waypoints).toContainEqual({ x: 250, y: 200 });
+
+    f.commandStack.undo();
+    f.commandStack.undo();
+    expect(statements()).toEqual(undrawn);
+    f.commandStack.redo();
+    f.commandStack.redo();
+    expect(statements()).toEqual(bent);
+  });
+
   it('reconciles with changes made elsewhere (a collaborator, the model tree)', () => {
     const f = mount();
     const a = f.elements.createElement(COMPONENT, f.modelIri, { label: 'Remote' }).value;
@@ -667,6 +828,39 @@ describe('the canvas in view mode', () => {
     expect(f.commandStack.canUndo()).toBe(false);
   });
 
+  it('lays out a line with no stored route again when the store moves an element it ends at, also on undo and redo', () => {
+    const f = mount();
+    const [a, b] = ['A', 'B'].map((label) => f.elements.createElement(COMPONENT, f.modelIri, { label }).value);
+    f.views.addElementToView(f.viewIri, a, { x: 0, y: 0, width: 120, height: 60 });
+    f.views.addElementToView(f.viewIri, b, { x: 400, y: 0, width: 120, height: 60 });
+    const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Why', bounds: { x: 300, y: 300, width: 120, height: 60 } });
+    const serving = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: a, targetIri: b }).iri;
+    const { nodeIri, bounds } = f.views.getNode(f.viewIri, b)!;
+    const line = f.views.addRelationshipToView(f.viewIri, serving)!;
+    const noteLine = f.views.addConnector(f.viewIri, { sourceNodeIri: note, targetNodeIri: nodeIri }, [{ x: 420, y: 330 }, { x: 460, y: 330 }, { x: 460, y: 60 }])!;
+    f.canvas.syncFromStore();
+    type Line = { waypoints?: Array<{ x: number; y: number }>; businessObject?: { linkIri?: string } };
+    const lines = f.service<{ getAll(): Line[] }>('elementRegistry').getAll().filter((e) => e.waypoints);
+    const routes = () =>
+      [line, noteLine].map((link) => lines.find((l) => l.businessObject?.linkIri === link)!.waypoints!.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(' '));
+    const before = ['120,30 400,30', '420,330 460,330 460,60'];
+    const after = ['60,60 60,600', '330,360 90,600'];
+    expect(routes()).toEqual(before);
+
+    // This is what *Arrange view* writes (`applyViewLayout`) when the note is an annotation: B moved, the relationship's
+    // line routed, and no route for the note's line.
+    f.canvas.recordChange(() => {
+      f.views.updateNodeBounds(f.viewIri, nodeIri, { ...bounds, x: 0, y: 600 });
+      f.views.updateLinkWaypoints(f.viewIri, line, [{ x: 60, y: 60 }, { x: 60, y: 600 }]);
+      f.views.updateLinkWaypoints(f.viewIri, noteLine, []);
+    });
+    expect(routes()).toEqual(after);
+    f.commandStack.undo();
+    expect(routes()).toEqual(before);
+    f.commandStack.redo();
+    expect(routes()).toEqual(after);
+  });
+
   it('greys out shapes whose type the view viewpoint does not include', () => {
     const f = mount();
     const a = f.createOnCanvas(COMPONENT, 'A', { x: 100, y: 100 });
@@ -676,6 +870,810 @@ describe('the canvas in view mode', () => {
     const registry = f.service<{ get(id: string): unknown }>('elementRegistry');
     expect(canvas.hasMarker(registry.get(a), OUTSIDE_VIEWPOINT_MARKER)).toBe(false);
     expect(canvas.hasMarker(registry.get(b), OUTSIDE_VIEWPOINT_MARKER)).toBe(true);
+  });
+});
+
+describe('the lines of a relationship that is reconnected', () => {
+  it('follow a reconnection made by another person: the line stays selected, and gets its new end and route', () => {
+    const { f, a, c, relationship, link } = scene();
+    const line = lineOf(f, link);
+    const selection = f.service<{ select(e: unknown): void; get(): unknown[] }>('selection');
+    selection.select(line);
+
+    f.relationships.reconnectRelationship(relationship, a, c);
+    f.views.refreshLinksOf(relationship);
+    f.views.updateLinkWaypoints(f.viewIri, link, route('187,155 433,400'));
+    f.canvas.syncFromStore();
+
+    expect(drawn(f, link)).toEqual(['100,100', '400,400', '187,155 433,400']);
+    expect(lineOf(f, link)).toBe(line);
+    expect(selection.get()).toEqual([line]);
+    expect([...f.canvas.getRelationships().values()]).toEqual([expect.objectContaining({ sourceIri: a, targetIri: c })]);
+  });
+
+  it.each(['undone', 'undone and redone'] as const)('are drawn as they are stored when a bend made before the reconnection is %s', (how) => {
+    const { f, a, c, relationship, link } = scene();
+    f.service<{ updateWaypoints(line: unknown, points: Route): void }>('modeling').updateWaypoints(lineOf(f, link), route('220,128 310,300 400,128'));
+    // In another tab, or by another person.
+    f.relationships.reconnectRelationship(relationship, a, c);
+    f.views.refreshLinksOf(relationship);
+    f.views.updateLinkWaypoints(f.viewIri, link, route('220,128 310,300 420,400'));
+    f.canvas.syncFromStore();
+    const reconnected = statements(f);
+
+    f.commandStack.undo();
+    if (how === 'undone and redone') {
+      f.commandStack.redo();
+      expect(statements(f)).toEqual(reconnected);
+    }
+    const shown = drawn(f, link);
+    f.canvas.syncFromStore();
+    expect(drawn(f, link)).toEqual(shown);
+    // The end of the route was the second point when the bend was made, and the third one when the line was reconnected.
+    const properties = modelQuads(f.store).filter((q) => q.subject.value.startsWith(`${link}-point-`)).map((q) => `${q.subject.value} ${q.predicate.value}`);
+    expect(properties).toEqual([...new Set(properties)]);
+    expect(properties).toHaveLength(how === 'undone' ? 6 : 9);
+  });
+
+  it('are drawn again when the element they ended at leaves the diagram in the same change', () => {
+    const { f, a, b, c, relationship, link } = scene();
+    f.relationships.reconnectRelationship(relationship, a, c);
+    f.views.refreshLinksOf(relationship);
+    f.views.updateLinkWaypoints(f.viewIri, link, route('187,155 433,400'));
+    f.views.removeElementFromView(f.viewIri, b);
+    f.canvas.syncFromStore();
+    expect(drawn(f, link)).toEqual(['100,100', '400,400', '187,155 433,400']);
+  });
+
+  it.each([
+    ['a straight line', 'reconnectEnd', '120,27 300,27', '0,300', ['0,0', '0,300', '60,55 60,300']],
+    ['a straight line whose start is moved', 'reconnectStart', '120,27 300,27', '0,300', ['0,300', '300,0', '88,300 333,55']],
+    ['a line with bends, which stay', 'reconnectEnd', '120,27 200,40 200,100 360,55', '0,300', ['0,0', '0,300', '120,27 200,40 200,100 77,300']],
+    ['a right-angled line, which stays right-angled', 'reconnectEnd', '60,55 60,150 360,150 360,55', '200,300', ['0,0', '200,300', '60,55 60,150 260,150 260,300']],
+    ['a line stored without its ends', 'reconnectEnd', '200,150 260,150', '0,300', ['0,0', '0,300', '91,55 200,150 260,150 91,300']],
+    ['a line stored with one bend, on the edge of its source', 'reconnectEnd', '120,40', '0,300', ['0,0', '0,300', '120,40 66,300']],
+    ['a line stored with one point, inside its source', 'reconnectEnd', '100,20', '0,300', ['0,0', '0,300', '60,55 60,300']],
+    ['a line stored with an end 3 pixels off its source, and a bend 4 pixels off its target', 'reconnectEnd', '123,27 200,100 296,40', '0,300', ['0,0', '0,300', '120,28 200,100 296,40 83,300']],
+    ['a line between elements that touch', 'reconnectEnd', '120,27 300,27', '120,0', ['0,0', '120,0', '120,28 120,28']],
+  ] as const)('no longer run to the old element in another diagram: %s', (_, end, before, cAt, after) => {
+    const s = scene();
+    const { f } = s;
+    const other = secondDiagram(s, before, cAt);
+    const was = statements(f);
+    moveEnd(f, s.link, end, shapeAt(f, '400,400'));
+    const now = statements(f);
+    expect(stored(f, other.link, other.view)).toEqual(after);
+
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(was);
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(now);
+    f.canvas.showView(other.view);
+    expect(drawn(f, other.link)).toEqual(after);
+  });
+
+  it.each([
+    ['apart', '300,0'],
+    ['overlapping', '90,30'],
+  ])('have their stored routes read as the canvas draws them, between elements that are %s', (_, bAt) => {
+    const { f, a, b, relationship } = scene();
+    const view = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+    place(f, a, '0,0', view);
+    place(f, b, bAt, view);
+    const link = f.views.addRelationshipToView(view, relationship)!;
+    f.canvas.showView(view);
+    const [source, target] = [a, b].map((element) => f.views.getNode(view, element)!.bounds);
+    const routes = [
+      [],
+      // From one edge to the other: up to 3 pixels off, with bends, and across the elements.
+      ...['120,27 300,27', '117,27 303,27', '123,27 200,90 297,27', '60,55 60,150 360,150 360,55', '0,27 420,27', '120,40 90,40'].map(route),
+      // Ends 4 and 20 pixels off, which are bends, and ends inside an element.
+      ...['124,27 200,90 296,27', '140,27 280,27', '116,27 200,90 304,27', '60,27 360,27', '60,27 200,90 300,27', '100,40 200,90'].map(route),
+      // One point: in one element, in the other, in neither, on an edge, and between the two.
+      ...['30,20', '320,20', '200,40', '120,40', '300,40', '100,40', '200,200'].map(route),
+    ];
+    const drawnByCanvas = routes.map((points) => {
+      f.views.updateLinkWaypoints(view, link, points);
+      f.canvas.syncFromStore();
+      return `${text(points)}: ${text(lineOf(f, link).waypoints!)}`;
+    });
+    expect(routes.map((points) => `${text(points)}: ${text(drawnRoute(points, source, target))}`)).toEqual(drawnByCanvas);
+  });
+
+  it('take a name moved off the middle, and a note’s line, with them in another diagram', () => {
+    const s = scene();
+    const { f } = s;
+    const { view, link } = secondDiagram(s, '120,27 300,27');
+    f.views.setLinkLabel(view, link, { x: 180, y: 60, width: 60, height: 14 });
+    const note = f.views.addFigure(view, { kind: 'note', text: 'Why', bounds: { x: 400, y: 300, width: 100, height: 60 } });
+    const noteLine = f.views.addConnector(view, { sourceNodeIri: note, targetNodeIri: link }, route('420,300 165,27'))!;
+
+    moveEnd(f, s.link, 'reconnectEnd', shapeAt(f, '400,400'));
+
+    // The name was 40 below the middle of the line, and still is. The note's line still ends a quarter of the way along it.
+    expect(f.views.getLinks(view).find((l) => l.linkIri === link)!.label).toMatchObject({ x: 30, y: 211 });
+    expect(storedRoute(f, noteLine, view)).toBe('400,303 60,116');
+  });
+
+  it('take a name with them in another diagram where they have no stored route', () => {
+    const { f, a, b, c, relationship, link } = scene();
+    const view = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+    place(f, a, '0,0', view);
+    f.views.addElementToView(view, b, { x: 600, y: 0, width: 600, height: 400 });
+    place(f, c, '0,600', view);
+    const other = f.views.addRelationshipToView(view, relationship)!;
+    f.views.setLinkLabel(view, other, { x: 346, y: 123, width: 28, height: 14 });
+    moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'));
+    // The line ran from 120,40 to 600,139, and the name was 40 below its middle. The line runs from 60,55 to 60,600 now.
+    expect(f.views.getLinks(view)[0].label).toMatchObject({ x: 46, y: 361 });
+  });
+
+  it('keep the text and the style that another program gave their name in another diagram', () => {
+    const s = scene();
+    const { f } = s;
+    const { view, link } = secondDiagram(s, '120,27 300,27');
+    f.views.setLinkLabel(view, link, { x: 180, y: 60, width: 60, height: 14 });
+    const label = f.store.getQuads(nn(link), T.visLabel)[0].object as NamedNode;
+    f.store.addQuads([triple(label, T.prefLabel, DataFactory.literal('supplies', 'en') as never), triple(label, T.visStyle, nn('https://example.org/style'))]);
+
+    moveEnd(f, s.link, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect(f.views.getLinks(view)[0].label).toMatchObject({ x: 30, y: 211 });
+    expect([T.prefLabel, T.visStyle].map((p) => f.store.getQuads(label, p)[0]?.object.value)).toEqual(['supplies', 'https://example.org/style']);
+  });
+
+  it('keep a note’s line at their middle in another diagram, where its stored route has no point for its end on them', () => {
+    const s = scene();
+    const { f } = s;
+    const { view, link } = secondDiagram(s, '120,27 300,27');
+    const note = f.views.addFigure(view, { kind: 'note', text: 'Why', bounds: { x: 400, y: 300, width: 100, height: 60 } });
+    const noteLine = f.views.addConnector(view, { sourceNodeIri: note, targetNodeIri: link }, route('420,300 420,100'))!;
+    moveEnd(f, s.link, 'reconnectEnd', shapeAt(f, '400,400'));
+    // The last point stored is a bend, so it stays. A converted ArchiMate exchange file stores a note's line like this.
+    expect(storedRoute(f, noteLine, view)).toBe('420,300 420,100 60,178');
+  });
+
+  it.each([
+    ['from the far edge of its element, so that it crosses the element', '300,0', '0,27 300,27', '0,27 300,27', '75,27', '400,303 60,116'],
+    ['from the middle of one element to the middle of the other', '300,0', '60,27 360,27', '120,27 300,27', '165,27', '400,303 60,116'],
+    ['as one point inside both elements, which overlap', '90,30', '100,40', '120,47 150,58', '135,52', '400,310 60,177'],
+  ] as const)('take a note’s line with them in another diagram where their route is stored %s', (_, bAt, points, drawnBefore, noteEnd, noteLineAfter) => {
+    const s = scene();
+    const { f } = s;
+    const { view, link } = secondDiagram(s, points);
+    f.views.updateNodeBounds(view, nodeAt(f, '300,0', view), { ...route(bAt)[0], width: 120, height: 55 });
+    const note = f.views.addFigure(view, { kind: 'note', text: 'Why', bounds: { x: 400, y: 300, width: 100, height: 60 } });
+    const noteLine = f.views.addConnector(view, { sourceNodeIri: note, targetNodeIri: link }, route(`420,300 ${noteEnd}`))!;
+    f.canvas.showView(view);
+    expect([link, noteLine].map((linkIri) => text(lineOf(f, linkIri).waypoints!))).toEqual([drawnBefore, `420,300 ${noteEnd}`]);
+    f.canvas.showView(f.viewIri);
+
+    // The note's line ends as far along the line as before: a quarter of the way, or about halfway in the last case.
+    moveEnd(f, s.link, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect([link, noteLine].map((linkIri) => storedRoute(f, linkIri, view))).toEqual(['60,55 60,300', noteLineAfter]);
+  });
+
+  it.each(['note', 'line'] as const)('keep a right-angled line right-angled where its bend would fall on them, in both diagrams: drawn from the %s', (from) => {
+    const s = scene();
+    const { f } = s;
+    const { view, link } = secondDiagram(s, '120,27 300,27');
+    const noteLine = (viewIri: string, y: number, lineIri: string, points: string) => {
+      const note = f.views.addFigure(viewIri, { kind: 'note', text: 'Why', bounds: { x: 600, y, width: 100, height: 60 } });
+      return joinNote(f, from, note, lineIri, points, viewIri);
+    };
+    // Each bend is level with the point halfway along the line after the reconnection.
+    const here = noteLine(f.viewIri, 248, s.link, '600,278 310,278 310,128');
+    const there = noteLine(view, 148, link, '600,178 210,178 210,27');
+    f.canvas.syncFromStore();
+    moveEnd(f, s.link, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect(fromNote(storedRoute(f, here), from)).toBe('600,278 310,278');
+    expect(fromNote(storedRoute(f, there, view), from)).toBe('600,178 60,178');
+  });
+
+  it.each(['note', 'line'] as const)('turn a straight line at right angles when its end on them is no longer level or in line with the note: drawn from the %s', (from) => {
+    const { f, link } = scene();
+    const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Why', bounds: { x: 215, y: 500, width: 100, height: 60 } });
+    const noteLine = joinNote(f, from, note, link, '265,500 265,128');
+    f.canvas.syncFromStore();
+    moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect(fromNote(storedRoute(f, noteLine), from)).toBe('265,500 265,358 248,358 248,216');
+  });
+
+  it('take a note’s line that has no stored route with them', () => {
+    const { f, a, c, relationship, link } = scene();
+    const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Why', bounds: { x: 100, y: 300, width: 100, height: 60 } });
+    const noteLine = f.views.addConnector(f.viewIri, { sourceNodeIri: note, targetNodeIri: link })!;
+    f.canvas.syncFromStore();
+    f.relationships.reconnectRelationship(relationship, a, c);
+    f.views.refreshLinksOf(relationship);
+    f.views.updateLinkWaypoints(f.viewIri, link, route('187,155 433,400'));
+    f.canvas.syncFromStore();
+    expect(text(lineOf(f, noteLine).waypoints!)).toBe('200,314 310,278');
+  });
+
+  it.each(['note', 'line'] as const)('can have no length: a line between a note and one of them is still drawn, from the %s', (from) => {
+    const s = scene();
+    const { f } = s;
+    const { view, link } = secondDiagram(s, '120,27 300,27', '120,0');
+    const note = f.views.addFigure(view, { kind: 'note', text: 'Why', bounds: { x: 60, y: 300, width: 100, height: 60 } });
+    const noteLine = joinNote(f, from, note, link, '', view);
+    // In this diagram C touches A, so the line between them starts and ends at one point.
+    moveEnd(f, s.link, 'reconnectEnd', shapeAt(f, '400,400'));
+    f.canvas.showView(view);
+    expect(fromNote(text(lineOf(f, noteLine).waypoints!), from)).toBe('111,300 120,28');
+  });
+
+  it.each(['note', 'line'] as const)('take a line to a note with them, in whatever order the lines are read: drawn from the %s', (from) => {
+    const s = scene();
+    const { f, link } = s;
+    // The kernel reads lines in the order of their IRIs: the note's line first, the relationship's second line last.
+    const second = drawAgain(s, `${f.viewIri}#link-z`);
+    const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Why', bounds: { x: 250, y: 300, width: 100, height: 60 } });
+    const noteLine = joinNote(f, from, note, link, '300,300 310,127', f.viewIri, `${f.viewIri}#link-0`);
+    const noteRoute = () => fromNote(text(lineOf(f, noteLine).waypoints!), from);
+    f.canvas.showView(undefined);
+    f.canvas.showView(f.viewIri);
+    expect(noteRoute()).toBe('300,300 310,127');
+
+    moveEnd(f, second, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect(drawn(f, link)).toEqual(['100,100', '400,400', '187,155 432,400']);
+    expect(noteRoute()).toBe('305,300 310,278');
+    f.commandStack.undo();
+    expect(noteRoute()).toBe('300,300 310,127');
+  });
+
+  it('keep their end on another relationship’s line where it was, in a diagram that stores no route for that line', () => {
+    const s = scene();
+    const { f, b, c, relationship } = s;
+    // C is associated with the relationship, so the line of the association ends on the line of the relationship.
+    const association = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri: c, targetIri: relationship }).iri;
+    const here = f.views.addRelationshipToView(f.viewIri, association, route('430,400 310,128'))!;
+    f.canvas.syncFromStore();
+    const { view, link } = secondDiagram(s, '120,27 300,27');
+    f.views.updateLinkWaypoints(view, link, []);
+    const there = f.views.addRelationshipToView(view, association, route('60,300 165,27'))!;
+
+    // The association is reconnected, to B. Its other end stays a quarter of the way along the relationship's line.
+    moveEnd(f, here, 'reconnectStart', shapeAt(f, '400,100'));
+    expect(f.views.getLinks(view).find((l) => l.linkIri === there)!.sourceElementIri).toBe(b);
+    expect(storedRoute(f, there, view)).toBe('300,28 165,28');
+  });
+
+  it('leave a diagram that does not show the new element, with the lines that end on them, and undo brings them back', () => {
+    const { f, a, b, relationship, link } = scene();
+    const view = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+    place(f, a, '0,0', view);
+    place(f, b, '300,0', view);
+    const other = f.views.addRelationshipToView(view, relationship, route('120,27 300,27'))!;
+    const note = f.views.addFigure(view, { kind: 'note', text: 'Why', bounds: { x: 400, y: 300, width: 100, height: 60 } });
+    joinNote(f, 'note', note, other, '420,300 165,27', view);
+    const was = statements(f);
+
+    moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'));
+    const now = statements(f);
+    expect(f.views.getLinks(view)).toEqual([]);
+    expect(now.filter((statement) => statement.includes(other))).toEqual([]);
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(was);
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(now);
+  });
+
+  it('leave the canvas while the line they end on cannot be drawn, and are drawn again once it can', () => {
+    const { f, a, b, c, relationship, link } = scene();
+    const associate = (targetIri: string) => f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri: c, targetIri }).iri;
+    const attach = (iri: string, sourceIri: string, targetIri: string) => {
+      f.relationships.reconnectRelationship(iri, sourceIri, targetIri);
+      f.views.refreshLinksOf(iri);
+    };
+    // Two relationships of another program that end on each other, so neither line can be drawn.
+    const one = associate(relationship);
+    const two = associate(one);
+    for (const iri of [one, two]) f.views.addRelationshipToView(f.viewIri, iri);
+    attach(one, c, two);
+    attach(relationship, a, one);
+    f.canvas.syncFromStore();
+    expect(lineOf(f, link)).toBeUndefined();
+
+    attach(relationship, a, b);
+    f.canvas.syncFromStore();
+    expect(drawn(f, link).slice(0, 2)).toEqual(['100,100', '400,100']);
+  });
+
+  it('follow in a diagram where another program made two lines that end on each other', () => {
+    const s = scene();
+    const { f } = s;
+    const { view, link } = secondDiagram(s, '120,27 300,27');
+    const note = f.views.addFigure(view, { kind: 'note', text: 'Why', bounds: { x: 400, y: 300, width: 100, height: 60 } });
+    const one = joinNote(f, 'note', note, link, '420,300 165,27', view);
+    const two = joinNote(f, 'note', note, one, '420,300 300,150', view);
+    f.store.removeQuads(f.store.getQuads(nn(one), T.visSource));
+    f.store.addQuads([triple(nn(one), T.visSource, nn(two))]);
+    moveEnd(f, s.link, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect(storedRoute(f, link, view)).toBe('60,55 60,300');
+  });
+
+  it('all follow in the open diagram when the relationship is drawn twice, and on undo and redo', () => {
+    const s = scene();
+    const { f, link } = s;
+    const second = drawAgain(s);
+    f.canvas.syncFromStore();
+    const before = [drawn(f, link), drawn(f, second)];
+    const after = [
+      ['100,100', '400,400', '187,155 432,400'],
+      ['100,600', '400,400', '202,600 420,455'],
+    ];
+
+    moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect([drawn(f, link), drawn(f, second)]).toEqual(after);
+    // A line that had no stored route is not given one.
+    expect([stored(f, link), stored(f, second)]).toEqual([after[0], ['100,600', '400,400', '']]);
+    f.commandStack.undo();
+    expect([drawn(f, link), drawn(f, second)]).toEqual(before);
+    f.commandStack.redo();
+    expect([drawn(f, link), drawn(f, second)]).toEqual(after);
+  });
+
+  it.each([
+    ['end', 'first'],
+    ['end', 'second'],
+    ['start', 'first'],
+    ['start', 'second'],
+  ] as const)('keep their other ends at their placements when the relationship is drawn twice: the %s of the %s line moved', (end, which) => {
+    const s = scene();
+    const { f, link } = s;
+    const second = drawAgain(s);
+    f.canvas.syncFromStore();
+    const was = statements(f);
+    moveEnd(f, which === 'first' ? link : second, end === 'end' ? 'reconnectEnd' : 'reconnectStart', shapeAt(f, '400,400'));
+    const now = statements(f);
+    const joined = [link, second].map((linkIri) => stored(f, linkIri).slice(0, 2).join(' > '));
+    expect(joined).toEqual(end === 'end' ? ['100,100 > 400,400', '100,600 > 400,400'] : ['400,400 > 400,100', '400,400 > 400,600']);
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(was);
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(now);
+  });
+
+  /** D and E, each associated with the relationship, and an association `between` those two associations. */
+  const associations = ({ f, relationship }: ReturnType<typeof scene>) => {
+    const [d, e] = ['D', 'E'].map((label) => f.elements.createElement(COMPONENT, f.modelIri, { label }).value);
+    const associate = (sourceIri: string, targetIri: string) =>
+      f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri, targetIri }).iri;
+    const [fromD, fromE] = [associate(d, relationship), associate(e, relationship)];
+    return { d, e, fromD, fromE, between: associate(fromD, fromE) };
+  };
+
+  it('take with them, in another diagram, a line that joins two lines that end on them', () => {
+    const s = scene();
+    const { f, a, b, c, relationship, link } = s;
+    const { d, e, fromD, fromE, between } = associations(s);
+    const view = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+    // The relationship runs from left to right here, and will run from top to bottom.
+    for (const [element, at] of [[a, '0,0'], [b, '520,0'], [c, '0,455'], [d, '800,200'], [e, '800,600']]) place(f, element, at, view);
+    const lines = [
+      f.views.addRelationshipToView(view, relationship, route('120,27 520,27'))!,
+      f.views.addRelationshipToView(view, fromD, route('800,227 220,27'))!,
+      f.views.addRelationshipToView(view, fromE, route('800,627 420,27'))!,
+      f.views.addRelationshipToView(view, between, route('510,127 610,327'))!,
+    ];
+    moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'));
+    expect(lines.map((linkIri) => storedRoute(f, linkIri, view))).toEqual([
+      '60,55 60,455',
+      // D's line ends a quarter of the way along the relationship's line, and E's three quarters of the way.
+      '800,223 60,155',
+      '800,608 60,355',
+      // The line between them joins their middles.
+      '430,189 430,482',
+    ]);
+  });
+
+  it('take with them, in the open diagram, a line that joins two of them and a line that joins two lines that end on them', () => {
+    const s = scene();
+    const { f, link } = s;
+    const second = drawAgain(s);
+    const { d, e, fromD, fromE, between } = associations(s);
+    place(f, d, '700,-200');
+    place(f, e, '0,900');
+    const lines = [
+      f.views.addRelationshipToView(f.viewIri, fromD, route('720,-145 310,128'), { targetNodeIri: link })!,
+      f.views.addRelationshipToView(f.viewIri, fromE, route('83,900 310,628'), { targetNodeIri: second })!,
+      f.views.addRelationshipToView(f.viewIri, between, route('515,-8 197,764'))!,
+      // Only another program makes a line that joins two lines of one relationship.
+      f.views.addConnector(f.viewIri, { sourceNodeIri: link, targetNodeIri: second }, route('310,128 250,400 310,628'))!,
+    ];
+    f.canvas.syncFromStore();
+    const was = statements(f);
+    moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'));
+    // The relationship's lines run from 187,155 to 432,400 and from 202,600 to 420,455 now. The first two lines end at
+    // the middles of those, the third runs between the middles of the first two, and the fourth keeps its bend.
+    const after = ['720,-145 310,278', '78,900 311,528', '515,66 195,713', '310,278 250,400 311,528'];
+    expect(lines.map((linkIri) => storedRoute(f, linkIri))).toEqual(after);
+    expect(lines.map((linkIri) => text(lineOf(f, linkIri).waypoints!))).toEqual(after);
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(was);
+  });
+
+  it.each([
+    ['reconnectEnd', '400,400', ['100,100', '400,400']],
+    ['reconnectEnd', '700,100', ['100,100', '700,100']],
+    ['reconnectStart', '400,400', ['400,400', '400,100']],
+    ['reconnectStart', '700,100', ['700,100', '400,100']],
+  ] as const)('end at the placement they are dropped on, of an element placed twice: %s at %s', (end, at, joined) => {
+    const { f, c, link } = scene();
+    place(f, c, '700,100', f.viewIri, true);
+    f.canvas.syncFromStore();
+    moveEnd(f, link, end, shapeAt(f, at));
+    expect(stored(f, link).slice(0, 2)).toEqual(joined);
+    f.canvas.syncFromStore();
+    expect(drawn(f, link).slice(0, 2)).toEqual(joined);
+  });
+
+  it('are not written in another diagram when an end is dropped on another placement of the same element', () => {
+    const { f, a, b, relationship, link } = scene();
+    place(f, b, '700,100', f.viewIri, true);
+    f.canvas.syncFromStore();
+    const view = f.views.createView('Diagram', undefined, { modelIri: f.modelIri }).value;
+    place(f, a, '0,0', view);
+    place(f, b, '300,0', view);
+    place(f, b, '300,300', view, true);
+    // `refreshLinksOf` would attach this line to the first placement of B, so the line is given the other one.
+    const first = f.views.getNode(view, b)!.nodeIri;
+    const other = f.views.getNodes(view).find((n) => n.elementIri === b && n.nodeIri !== first)!.nodeIri;
+    const otherLine = f.views.addRelationshipToView(view, relationship, route('120,27 300,27'), { targetNodeIri: other })!;
+    // The diagram also shows another relationship, which has other ends. That is no reason to write in it.
+    const reply = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: b, targetIri: a }).iri;
+    f.views.addRelationshipToView(view, reply, route('300,40 120,40'));
+    const written = new Set<string>();
+    f.store.subscribe(({ added, removed }) => [...added, ...removed].forEach((q) => written.add(q.subject.value)));
+
+    moveEnd(f, link, 'reconnectEnd', shapeAt(f, '700,100'));
+    expect(stored(f, link).slice(0, 2)).toEqual(['100,100', '700,100']);
+    expect(written).toContain(link);
+    expect(written).not.toContain(otherLine);
+  });
+
+  it.each([
+    ['onto the first line', 'first', 'target'],
+    ['onto the second line', 'second', 'target'],
+    ['from the first line', 'first', 'source'],
+    ['from the second line', 'second', 'source'],
+  ] as const)('are told apart by a new relationship, which ends on the line that was picked: drawn %s', (_, which, end) => {
+    const s = scene();
+    const { f } = s;
+    const lines = { first: s.link, second: drawAgain(s) };
+    f.canvas.syncFromStore();
+    const [line, shape] = [lineOf(f, lines[which]), shapeAt(f, '400,400')];
+    const modeling = f.service<{ connect(source: unknown, target: unknown): Drawn }>('modeling');
+    const made = end === 'target' ? modeling.connect(shape, line) : modeling.connect(line, shape);
+    const link = f.views.getLinks(f.viewIri).find((l) => l.linkIri === made.businessObject!.linkIri)!;
+    expect(end === 'target' ? link.targetNodeIri : link.sourceNodeIri).toBe(lines[which]);
+  });
+
+  it('cannot be a new end of the relationship, nor can a line that ends on one of them', () => {
+    const s = scene();
+    const { f, a, c, relationship, link } = s;
+    const second = drawAgain(s);
+    const associate = (sourceIri: string, targetIri: string) => {
+      const iri = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Association`, sourceIri, targetIri }).iri;
+      return f.views.addRelationshipToView(f.viewIri, iri)!;
+    };
+    const [onOneOfThem, elsewhere] = [associate(c, relationship), associate(c, a)];
+    f.canvas.syncFromStore();
+    const rules = f.service<{ allowed(action: string, context: unknown): unknown }>('rules');
+    const allowed = (end: Drawn) => rules.allowed('connection.reconnect', { connection: lineOf(f, link), source: lineOf(f, link).source, target: end });
+    expect([lineOf(f, second), lineOf(f, onOneOfThem)].map(allowed)).toEqual([false, false]);
+    expect(allowed(lineOf(f, elsewhere))).toBeTruthy();
+    expect(allowed(shapeAt(f, '400,400'))).toBeTruthy();
+  });
+
+  it.each(['400,100', '700,100'])('keep the end that is not moved at its placement, of an element placed twice: %s', (at) => {
+    const { f, b, relationship } = scene();
+    place(f, b, '700,100', f.viewIri, true);
+    f.canvas.syncFromStore();
+    f.views.removeRelationshipFromView(f.viewIri, relationship);
+    f.canvas.syncFromStore();
+    f.views.addRelationshipToView(f.viewIri, relationship, undefined, { sourceNodeIri: nodeAt(f, '100,100'), targetNodeIri: nodeAt(f, at) });
+    f.canvas.syncFromStore();
+    const link = f.views.getLinks(f.viewIri)[0].linkIri;
+    moveEnd(f, link, 'reconnectStart', shapeAt(f, '400,400'));
+    expect(stored(f, link).slice(0, 2)).toEqual(['400,400', at]);
+  });
+});
+
+describe('undo, redo and drags when something else changes the model', () => {
+  type Scene = ReturnType<typeof scene>;
+  const modelingOf = (f: Fixture) =>
+    f.service<{
+      moveElements(shapes: unknown[], delta: unknown): void;
+      resizeShape(shape: unknown, bounds: unknown): void;
+      removeElements(elements: unknown[]): void;
+      updateWaypoints(line: unknown, route: Route): void;
+    }>('modeling');
+  /** Everything that the canvas draws: each shape with its box, and each line with its route. */
+  const picture = (f: Fixture) =>
+    all(f)
+      .filter((e) => e.businessObject?.iri)
+      .map((e) => (e.waypoints ? `${e.businessObject!.linkIri} ${text(e.waypoints)}` : `${e.businessObject!.nodeIri} ${e.x},${e.y} ${e.width}x${e.height}`))
+      .sort();
+  /** Opens the diagram again. That empties the list of undo steps. */
+  const openAgain = (f: Fixture) => {
+    f.canvas.showView(undefined);
+    f.canvas.showView(f.viewIri);
+  };
+  /** Checks that the diagram is drawn as it is when it is opened again. */
+  const expectDrawnAsStored = (f: Fixture) => {
+    const shown = picture(f);
+    openAgain(f);
+    expect(picture(f)).toEqual(shown);
+  };
+
+  it.each<[string, (s: Scene) => void]>([
+    ['moves an element', ({ f }) => modelingOf(f).moveElements([shapeAt(f, '400,100')], { x: 50, y: 0 })],
+    ['makes an element larger', ({ f }) => modelingOf(f).resizeShape(shapeAt(f, '400,100'), { x: 400, y: 100, width: 200, height: 90 })],
+    ['takes the element at the start of a line off the diagram', ({ f }) => modelingOf(f).removeElements([shapeAt(f, '100,100')])],
+    ['takes a line off the diagram', ({ f, link }) => modelingOf(f).removeElements([lineOf(f, link)])],
+    ['moves the end of a line', ({ f, link }) => moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'))],
+  ])('the canvas still takes edits after undo and redo of a step that %s, when another tab has deleted the element at the end of the line since', (_, act) => {
+    const s = scene();
+    const { f, b, c } = s;
+    act(s);
+    f.elements.deleteElement(b);
+    f.canvas.syncFromStore();
+
+    f.commandStack.undo();
+    // The canvas is also told of whatever else is changed in the other tab in the meantime.
+    f.canvas.syncFromStore();
+    f.commandStack.redo();
+    const told = vi.fn();
+    f.eventBus.on('model-changed', told);
+    modelingOf(f).moveElements([shapeAt(f, '400,400')], { x: 0, y: 50 });
+    expect(f.views.getNode(f.viewIri, c)!.bounds).toMatchObject({ x: 400, y: 450 });
+    expect(told).toHaveBeenCalledTimes(1);
+    f.commandStack.undo();
+    expect(f.views.getNode(f.viewIri, c)!.bounds).toMatchObject({ x: 400, y: 400 });
+    expectDrawnAsStored(f);
+  });
+
+  it('the canvas still takes edits after the redo of its only step, when another tab has deleted the element since the undo', () => {
+    const { f, b } = scene();
+    openAgain(f);
+    modelingOf(f).moveElements([shapeAt(f, '400,100')], { x: 50, y: 0 });
+    f.commandStack.undo();
+    f.elements.deleteElement(b);
+    f.canvas.syncFromStore();
+    f.commandStack.redo();
+    const told = vi.fn();
+    f.eventBus.on('model-changed', told);
+    modelingOf(f).moveElements([shapeAt(f, '400,400')], { x: 0, y: 50 });
+    expect(told).toHaveBeenCalledTimes(1);
+    expectDrawnAsStored(f);
+  });
+
+  it('the canvas still takes edits after undo, redo and undo of a relationship that was put on the diagram, when another tab has changed something since', () => {
+    const { f, b, c } = scene();
+    openAgain(f);
+    const { iri } = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: b, targetIri: c, modelIri: f.modelIri });
+    f.canvas.drawExistingRelationship(iri);
+    f.views.updateNodeBounds(f.viewIri, nodeAt(f, '100,100'), { x: 100, y: 50, width: 120, height: 55 });
+    f.canvas.syncFromStore();
+    for (const undoOrRedo of ['undo', 'redo', 'undo'] as const) f.commandStack[undoOrRedo]();
+    const told = vi.fn();
+    f.eventBus.on('model-changed', told);
+    modelingOf(f).removeElements([shapeAt(f, '400,100')]);
+    expect(told).toHaveBeenCalledTimes(1);
+    expectDrawnAsStored(f);
+  });
+
+  it('a line follows a move that is made again after its undo as it did the first time, when another tab has changed something since', () => {
+    const { f, link, c } = scene();
+    const moveDown = () => modelingOf(f).moveElements([shapeAt(f, '400,100')], { x: 0, y: 200 });
+    moveDown();
+    const first = storedRoute(f, link);
+    expect(first.split(' ')).toHaveLength(2);
+    f.elements.updateProperty(c, `${NAMESPACES.skos}prefLabel`, DataFactory.literal('Billing', 'en') as never);
+    f.canvas.syncFromStore();
+    f.commandStack.undo();
+    moveDown();
+    expect(storedRoute(f, link)).toBe(first);
+  });
+
+  it('undo takes a drawn element away with all that another tab has done with it since, and redo brings all of it back', () => {
+    const s = scene();
+    const { f, c } = s;
+    const { view } = secondDiagram(s, '120,27 300,27');
+    const before = statements(f);
+    const iri = f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 });
+    // The other tab gives the element another name, and draws a relationship from it on the second diagram.
+    f.elements.updateProperty(iri, `${NAMESPACES.skos}prefLabel`, DataFactory.literal('Billing', 'en') as never);
+    place(f, iri, '600,0', view);
+    const { iri: serving } = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: iri, targetIri: c, modelIri: f.modelIri });
+    f.views.addRelationshipToView(view, serving, route('600,27 120,327'));
+    f.canvas.syncFromStore();
+    const found = statements(f);
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(before);
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(found);
+    expect(f.canvas.getElement(iri)?.label).toBe('Billing');
+  });
+
+  it('redo brings a drawn relationship back once, with the end and the route that it got since', () => {
+    const { f, a, c, relationship, link } = scene();
+    f.relationships.reconnectRelationship(relationship, a, c);
+    f.views.refreshLinksOf(relationship);
+    f.views.updateLinkWaypoints(f.viewIri, link, route('187,155 433,400'));
+    f.canvas.syncFromStore();
+    const found = statements(f);
+    f.commandStack.undo();
+    expect(f.store.getQuads(nn(relationship))).toEqual([]);
+    expect(lineOf(f, link)).toBeUndefined();
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(found);
+    expect(drawn(f, link)).toEqual(['100,100', '400,400', '187,155 433,400']);
+    expect([...f.canvas.getRelationships().values()]).toEqual([expect.objectContaining({ relationshipIri: relationship, sourceIri: a, targetIri: c })]);
+  });
+
+  it.each(['element', 'relationship'] as const)('undo and redo of a drawn %s do not bring it back when another tab has deleted it since', (what) => {
+    const { f, relationship } = scene();
+    if (what === 'element') f.elements.deleteElement(f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 }));
+    else f.relationships.deleteRelationship(relationship);
+    f.canvas.syncFromStore();
+    const found = statements(f);
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(found);
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(found);
+    expectDrawnAsStored(f);
+  });
+
+  it('undo and redo of a new type keep the type that another tab has chosen since, in the model and on the line', () => {
+    const { f, relationship, link } = scene();
+    f.canvas.retypeRelationship(relationship, `${AM4}Flow`);
+    f.relationships.retypeRelationship(relationship, `${AM4}Triggering`);
+    f.canvas.syncFromStore();
+    const found = statements(f);
+    for (const undoOrRedo of ['undo', 'redo'] as const) {
+      f.commandStack[undoOrRedo]();
+      expect(statements(f)).toEqual(found);
+      expect(lineOf(f, link).businessObject).toMatchObject({ iri: relationship, typeIri: `${AM4}Triggering` });
+      expect([...f.canvas.getRelationships().values()].map(({ typeIri }) => typeIri)).toEqual([`${AM4}Triggering`]);
+    }
+  });
+
+  /** A relationship drawn in the open diagram, with a check that the model, its line and the canvas's list have its type. */
+  const typed = () => {
+    const { f, c, relationship, link } = scene();
+    const expectType = (typeIri: string) => {
+      expect(f.relationships.getRelationship(relationship)?.classIri).toBe(typeIri);
+      expect(lineOf(f, link).businessObject).toMatchObject({ iri: relationship, typeIri });
+      expect([...f.canvas.getRelationships().values()]).toEqual([expect.objectContaining({ relationshipIri: relationship, typeIri })]);
+    };
+    return { f, c, relationship, expectType, first: f.relationships.getRelationship(relationship)!.classIri, flow: `${AM4}Flow` };
+  };
+
+  it('a relationship has its new type again after both the drawing and the change of type are undone and redone, when another tab has changed something since', () => {
+    const { f, c, relationship, expectType, first, flow } = typed();
+    f.canvas.retypeRelationship(relationship, flow);
+    f.elements.updateProperty(c, `${NAMESPACES.skos}prefLabel`, DataFactory.literal('Billing', 'en') as never);
+    f.canvas.syncFromStore();
+    f.commandStack.undo();
+    expectType(first);
+    f.commandStack.undo();
+    f.commandStack.redo();
+    expectType(first);
+    f.commandStack.redo();
+    expectType(flow);
+  });
+
+  it('a relationship can get another type after redo has drawn it again', () => {
+    const { f, relationship, expectType, first, flow } = typed();
+    f.commandStack.undo();
+    expect(f.canvas.getRelationships().size).toBe(0);
+    f.commandStack.redo();
+    expectType(first);
+    f.canvas.retypeRelationship(relationship, flow);
+    expectType(flow);
+    f.commandStack.undo();
+    expectType(first);
+    f.commandStack.redo();
+    expectType(flow);
+  });
+
+  it('undo of a picture leaves nothing of it in the model', () => {
+    const { f } = scene();
+    const before = statements(f);
+    f.canvas.placePictures([{ uri: 'data:image/png;base64,iVBORw0KGgo=', size: { width: 100, height: 50 } } as never], { x: 700, y: 700 });
+    const placed = statements(f);
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(before);
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(placed);
+  });
+
+  it('undo leaves the box open in which a name is being typed, and can be followed by redo', () => {
+    const { f, c } = scene();
+    modelingOf(f).moveElements([shapeAt(f, '400,400')], { x: 50, y: 0 });
+    f.canvas.syncFromStore();
+    f.service<{ select(e: unknown): void }>('selection').select(shapeAt(f, '100,100'));
+    const directEditing = f.service<{ activate(e: unknown): boolean; isActive(): boolean }>('directEditing');
+    expect(directEditing.activate(shapeAt(f, '100,100'))).toBe(true);
+    (f.container.querySelector('.djs-direct-editing-content') as HTMLElement & { innerText: string }).innerText = 'Ap';
+    f.commandStack.undo();
+    expect(directEditing.isActive()).toBe(true);
+    expect(f.views.getNode(f.viewIri, c)!.bounds).toMatchObject({ x: 400, y: 400 });
+    expect(f.commandStack.canRedo()).toBe(true);
+  });
+
+  /** Starts to drag a new bend out of a line at one point, or the line's end, and takes the pointer to another point. */
+  const drag = (f: Fixture, linkIri: string, what: 'bend' | 'end', from: string, to: string) => {
+    const pointer = (at: string) => new MouseEvent('mousemove', { clientX: route(at)[0]!.x, clientY: route(at)[0]!.y });
+    const dragging = f.service<{
+      setOptions(options: unknown): void;
+      hover(event: { element: unknown }): void;
+      move(event: unknown): void;
+      end(): void;
+      cancel(): void;
+    }>('dragging');
+    dragging.setOptions({ manual: true, threshold: 0 });
+    f.service<{ start(event: unknown, line: unknown, index: number, insert: boolean): void }>('bendpointMove').start(pointer(from), lineOf(f, linkIri), 1, what === 'bend');
+    dragging.move(pointer(to));
+    return dragging;
+  };
+
+  it.each([
+    ['with a stored route', '310,128', '310,200'],
+    ['with no stored route', '310,628', '310,700'],
+  ])('a bend that is dragged out of a line %s stays while another person changes something else in the diagram', (_, from, to) => {
+    const s = scene();
+    const { f } = s;
+    const second = drawAgain(s);
+    const line = from === '310,128' ? s.link : second;
+    f.canvas.syncFromStore();
+    const dragging = drag(f, line, 'bend', from, to);
+    const preview = text(lineOf(f, line).waypoints!);
+    expect(preview.split(' ')).toHaveLength(3);
+
+    f.views.updateNodeBounds(f.viewIri, nodeAt(f, '400,400'), { x: 400, y: 450, width: 120, height: 55 });
+    f.canvas.syncFromStore();
+    expect(text(lineOf(f, line).waypoints!)).toBe(preview);
+    dragging.cancel();
+    expect(lineOf(f, line).waypoints).toHaveLength(2);
+  });
+
+  describe('a line has the route that another person gave it while it was dragged', () => {
+    const newer = '220,128 310,50 400,128';
+    /** Starts a drag in a diagram without any undo step, and gives the line another route from elsewhere. */
+    const dragAcrossAChange = (what: 'bend' | 'end', from: string, to: string) => {
+      const { f, link } = scene();
+      openAgain(f);
+      const dragging = drag(f, link, what, from, to);
+      f.views.updateLinkWaypoints(f.viewIri, link, route(newer));
+      f.canvas.syncFromStore();
+      const expectNewer = () => expect([storedRoute(f, link), text(lineOf(f, link).waypoints!)]).toEqual([newer, newer]);
+      return { f, link, dragging, expectNewer };
+    };
+
+    it('once the drag is given up', () => {
+      const { dragging, expectNewer } = dragAcrossAChange('bend', '310,128', '310,300');
+      dragging.cancel();
+      expectNewer();
+    });
+
+    it('once the bend is dropped and that is undone', () => {
+      const { f, link, dragging, expectNewer } = dragAcrossAChange('bend', '310,128', '310,300');
+      dragging.end();
+      expect(storedRoute(f, link)).toContain('310,300');
+      f.commandStack.undo();
+      expectNewer();
+    });
+
+    it('once its end is dropped where it cannot go', () => {
+      const { f, dragging, expectNewer } = dragAcrossAChange('end', '400,128', '160,128');
+      dragging.hover({ element: shapeAt(f, '100,100') });
+      dragging.end();
+      expect(f.commandStack.canUndo()).toBe(false);
+      expectNewer();
+    });
   });
 });
 
@@ -1862,6 +2860,27 @@ describe('lines from a note: drawing, no relationship', () => {
   const draw = (f: ReturnType<typeof mount>, source: El, target: El) =>
     modelingOf(f).connect(source, target, rulesOf(f).allowed('connection.create', { source, target }));
 
+  it('leaves the canvas while the line it ends on cannot be drawn, and is drawn again once its end can be drawn', () => {
+    const { f, note, api } = scene();
+    const line = f.views.addConnector(f.viewIri, { sourceNodeIri: note, targetNodeIri: api })!;
+    // Two lines of another program that end on each other, so neither can be drawn.
+    const one = f.views.addConnector(f.viewIri, { sourceNodeIri: note, targetNodeIri: api })!;
+    const two = f.views.addConnector(f.viewIri, { sourceNodeIri: note, targetNodeIri: one })!;
+    f.store.removeQuads(f.store.getQuads(nn(one), T.visTarget));
+    f.store.addQuads([triple(nn(one), T.visTarget, nn(two))]);
+    const linesDrawn = () => {
+      const before = modelQuads(f.store).length;
+      f.canvas.syncFromStore();
+      expect(modelQuads(f.store)).toHaveLength(before);
+      return [line, one, two].map((iri) => registryOf(f).get(iri) !== undefined);
+    };
+    expect(linesDrawn()).toEqual([true, false, false]);
+    f.views.reconnectConnector(f.viewIri, line, { sourceNodeIri: note, targetNodeIri: one });
+    expect(linesDrawn()).toEqual([false, false, false]);
+    f.views.reconnectConnector(f.viewIri, line, { sourceNodeIri: note, targetNodeIri: api });
+    expect(linesDrawn()).toEqual([true, false, false]);
+  });
+
   it('drawn from a note to an element, is a link of the view with no relationship: undo takes it back, redo the same one', () => {
     const { f, note, api } = scene();
     const before = f.relationships.getRelationshipsOf?.(api)?.length ?? 0;
@@ -1895,6 +2914,11 @@ describe('lines from a note: drawing, no relationship', () => {
     f.views.reconnectConnector(f.viewIri, link, { sourceNodeIri: note, targetNodeIri: web });
     f.canvas.syncFromStore();
     expect(line()?.target?.id).toBe(web);
+    // Pointed back at API, while the element it ended at leaves the diagram in the same change.
+    f.views.reconnectConnector(f.viewIri, link, { sourceNodeIri: note, targetNodeIri: api });
+    f.views.removeElementFromView(f.viewIri, web);
+    f.canvas.syncFromStore();
+    expect(line()?.target?.id).toBe(api);
     modelingOf(f).removeElements([registryOf(f).get(note)]);
     expect(f.views.getLinks(f.viewIri)).toEqual([]);
     expect(line()).toBeUndefined();

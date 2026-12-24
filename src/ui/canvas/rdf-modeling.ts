@@ -93,7 +93,9 @@ import type { RdfConnectionAttrs, RdfRuleProvider } from './rdf-rule-provider.js
 import { relationshipKey } from './relationship-resolution.js';
 import type { RdfReuseCheck } from './reuse-relationship.js';
 import { conceptIriOf } from './view-reference.js';
-import type { ObservableRdfStore, RdfDiff } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { doStep, undoStep, type RecordedStep } from './recorded-change.js';
+import { leftToStore, type DrawingHandlerClass } from './undo-steps.js';
 
 /**
  * Hint key carrying the relationship to assert alongside a `connection.create`.
@@ -166,6 +168,8 @@ export interface RdfRelationshipRequest extends RdfRelationship {
    * its identity across any number of undo/redo cycles.
    */
   iri?: string;
+  /** Set if undo or redo has already changed the model. The writer then leaves the model alone, and does the rest. */
+  written?: boolean;
 }
 
 /**
@@ -236,9 +240,15 @@ export interface RdfElementRequest {
    * leaving the relationship triple written by the sibling
    * `rdf.relationship.create` pointing at the IRI from the first execute. Redo
    * therefore restores rather than recreates; see {@link snapshot}.
+   *
+   * With a store that can record, the writer is not asked on redo: the command
+   * takes the undo back (`recorded-change.ts`).
    */
   iri?: string;
-  /** The triples the first `execute` wrote, replayed verbatim on redo. */
+  /**
+   * The triples the first `execute` wrote, replayed verbatim on redo. Used only
+   * without a store that can record.
+   */
   snapshot?: unknown[];
   /** Label to give the new element (the palette entry's, by default). */
   label?: string;
@@ -285,7 +295,7 @@ export interface RdfElementWriter {
 }
 
 /** Context of the `rdf.element.create` command. */
-interface ElementCommandContext {
+interface ElementCommandContext extends RecordedStep {
   shape: DjsShapeLike;
   request: RdfElementRequest;
   /** Filled in by `execute`, read by `revert` and by a later redo. */
@@ -308,33 +318,40 @@ interface ElementCommandContext {
  * registers it on the canvas.
  */
 export class CreateElementHandler {
-  static $inject = ['rdfElementWriter'];
+  static $inject = ['rdfElementWriter', 'rdfChangeStore'];
 
   private writer: RdfElementWriter;
 
-  constructor(rdfElementWriter: RdfElementWriter) {
+  constructor(
+    rdfElementWriter: RdfElementWriter,
+    private readonly store: ObservableRdfStore | null = null,
+  ) {
     this.writer = rdfElementWriter;
   }
 
   execute(context: ElementCommandContext): void {
     const { shape, request } = context;
 
-    const result = this.writer.create({
-      ...request,
-      iri: context.iri,
-      snapshot: context.snapshot,
-    });
-    if (!result) return;
+    doStep(this.store, context, () => {
+      const result = this.writer.create({
+        ...request,
+        iri: context.iri,
+        snapshot: context.snapshot,
+      });
+      if (!result) return;
 
-    context.iri = result.iri;
-    context.snapshot = result.snapshot;
-    context.nodeIri = result.nodeIri ?? context.nodeIri;
+      context.iri = result.iri;
+      context.snapshot = result.snapshot;
+      context.nodeIri = result.nodeIri ?? context.nodeIri;
+    });
+    if (!context.iri) return;
+
     if (context.previousShapeId === undefined) context.previousShapeId = shape.id;
     if (context.previousIri === undefined) context.previousIri = shape.businessObject?.iri ?? '';
 
-    shape.id = result.iri;
+    shape.id = context.iri;
     if (shape.businessObject) {
-      shape.businessObject.iri = result.iri;
+      shape.businessObject.iri = context.iri;
       if (context.nodeIri) shape.businessObject.nodeIri = context.nodeIri;
     }
   }
@@ -343,7 +360,7 @@ export class CreateElementHandler {
     const { shape, iri, previousShapeId, previousIri } = context;
     if (!iri) return;
 
-    this.writer.remove(iri);
+    undoStep(this.store, context, () => this.writer.remove(iri));
 
     if (previousShapeId !== undefined) shape.id = previousShapeId;
     if (previousIri !== undefined && shape.businessObject) shape.businessObject.iri = previousIri;
@@ -464,7 +481,7 @@ const inertElementWriter: RdfElementWriter = {
 };
 
 /** Context of the `rdf.relationship.create` command. */
-interface RelationshipCommandContext {
+interface RelationshipCommandContext extends RecordedStep {
   connection: DjsElement;
   relationship: RdfRelationshipRequest;
   /** Filled in by `execute`, read by `revert`. */
@@ -474,7 +491,7 @@ interface RelationshipCommandContext {
 }
 
 /** Context of the `rdf.relationship.retype` command. */
-export interface RetypeRelationshipContext {
+export interface RetypeRelationshipContext extends RecordedStep {
   connection: DjsElement;
   /** The relationship to retract. */
   from: RdfRelationshipRequest;
@@ -494,22 +511,31 @@ export interface RetypeRelationshipContext {
  * This command changes the *model*.
  */
 export class CreateRelationshipHandler {
-  static $inject = ['rdfRelationshipWriter'];
+  static $inject = ['rdfRelationshipWriter', 'rdfChangeStore'];
 
   private writer: RdfRelationshipWriter;
 
-  constructor(rdfRelationshipWriter: RdfRelationshipWriter) {
+  constructor(
+    rdfRelationshipWriter: RdfRelationshipWriter,
+    private readonly store: ObservableRdfStore | null = null,
+  ) {
     this.writer = rdfRelationshipWriter;
   }
 
   execute(context: RelationshipCommandContext): void {
     const { connection, relationship } = context;
 
-    // On redo, ask for the IRI the first execute minted.
-    const relationshipIri = this.writer.create(
-      context.relationshipIri ? { ...relationship, iri: context.relationshipIri } : relationship,
-    );
-    context.relationshipIri = relationshipIri;
+    const redone = Boolean(this.store && context.undone);
+    const create = (): void => {
+      // On redo, ask for the IRI the first execute minted.
+      context.relationshipIri = this.writer.create(
+        context.relationshipIri ? { ...relationship, iri: context.relationshipIri, written: redone } : relationship,
+      );
+    };
+    doStep(this.store, context, create);
+    // After a redo the model has the relationship again. The writer still has to note which line stands for it.
+    if (redone) create();
+    const { relationshipIri } = context;
 
     // A qualified relationship has an IRI of its own; adopt it now that it
     // exists. The business object was born with the stable triple identity, so
@@ -525,7 +551,7 @@ export class CreateRelationshipHandler {
   revert(context: RelationshipCommandContext): void {
     const { connection, relationship, relationshipIri, previousIri } = context;
 
-    this.writer.remove(relationship, relationshipIri);
+    undoStep(this.store, context, () => this.writer.remove(relationship, relationshipIri));
 
     if (previousIri !== undefined && connection.businessObject) {
       connection.businessObject.iri = previousIri;
@@ -565,11 +591,14 @@ export class CreateRelationshipHandler {
  * new notation.
  */
 export class RetypeRelationshipHandler {
-  static $inject = ['rdfRelationshipWriter'];
+  static $inject = ['rdfRelationshipWriter', 'rdfChangeStore'];
 
   private writer: RdfRelationshipWriter;
 
-  constructor(rdfRelationshipWriter: RdfRelationshipWriter) {
+  constructor(
+    rdfRelationshipWriter: RdfRelationshipWriter,
+    private readonly store: ObservableRdfStore | null = null,
+  ) {
     this.writer = rdfRelationshipWriter;
   }
 
@@ -579,7 +608,11 @@ export class RetypeRelationshipHandler {
     // In place when the writer can: the relationship keeps its IRI and whatever
     // properties the user gave it.
     if (this.writer.retype && fromRelationshipIri) {
-      this.writer.retype(fromRelationshipIri, from, to);
+      const redone = Boolean(this.store && context.undone);
+      const retype = (): void => this.writer.retype?.(fromRelationshipIri, from, redone ? { ...to, written: true } : to);
+      doStep(this.store, context, retype);
+      // After a redo the relationship has the type again. The writer still has to note it.
+      if (redone) retype();
       context.toRelationshipIri = fromRelationshipIri;
       connection.businessObject = businessObjectFor(to, fromRelationshipIri, connection.businessObject?.linkIri);
       return [connection];
@@ -596,7 +629,8 @@ export class RetypeRelationshipHandler {
     const { connection, from, to, toRelationshipIri } = context;
 
     if (this.writer.retype && toRelationshipIri && toRelationshipIri === context.fromRelationshipIri) {
-      this.writer.retype(toRelationshipIri, to, from);
+      undoStep(this.store, context);
+      this.writer.retype(toRelationshipIri, to, this.store ? { ...from, written: true } : from);
       connection.businessObject = businessObjectFor(from, toRelationshipIri, connection.businessObject?.linkIri);
       return [connection];
     }
@@ -651,9 +685,11 @@ export class RdfRelationshipBehavior {
         const context = event.context;
         const connection = context?.connection;
 
-        // Between which placements: an element placed more than once is drawn from the one picked.
-        const sourceNodeIri = context?.source?.businessObject?.nodeIri;
-        const targetNodeIri = context?.target?.businessObject?.nodeIri;
+        // The placement of an element or the line of a relationship that was picked, because the diagram can show an
+        // element, and a relationship, more than once.
+        const drawnAs = (end?: DjsElement) => end?.businessObject?.nodeIri ?? end?.businessObject?.linkIri;
+        const sourceNodeIri = drawnAs(context?.source);
+        const targetNodeIri = drawnAs(context?.target);
         const ends = { ...(sourceNodeIri ? { sourceNodeIri } : {}), ...(targetNodeIri ? { targetNodeIri } : {}) };
 
         // A relationship that already exists in the model, drawn into this view.
@@ -746,10 +782,11 @@ const ModelingBase = Modeling as unknown as {
  * diagram-js's `Modeling`, with a `connect` that knows about the metamodel.
  */
 export class RdfModeling extends ModelingBase {
-  static $inject = ['eventBus', 'elementFactory', 'commandStack', 'rdfRuleProvider', 'rdfReuseCheck'];
+  static $inject = ['eventBus', 'elementFactory', 'commandStack', 'rdfRuleProvider', 'rdfReuseCheck', 'rdfStepsDrawnFromStore'];
 
   private rdfRuleProvider: RdfRuleProvider;
   private rdfReuseCheck: RdfReuseCheck | null;
+  private stepsDrawnFromStore: () => boolean;
 
   constructor(
     eventBus: unknown,
@@ -757,10 +794,12 @@ export class RdfModeling extends ModelingBase {
     commandStack: unknown,
     rdfRuleProvider: RdfRuleProvider,
     rdfReuseCheck: RdfReuseCheck | null = null,
+    rdfStepsDrawnFromStore: () => boolean = () => false,
   ) {
     super(eventBus, elementFactory, commandStack);
     this.rdfRuleProvider = rdfRuleProvider;
     this.rdfReuseCheck = rdfReuseCheck;
+    this.stepsDrawnFromStore = rdfStepsDrawnFromStore;
   }
 
   /**
@@ -771,8 +810,9 @@ export class RdfModeling extends ModelingBase {
    * `element.updateModdleProperties`.
    */
   override getHandlers(): Record<string, unknown> {
+    const drawing = Object.entries(super.getHandlers() as Record<string, DrawingHandlerClass>);
     return {
-      ...super.getHandlers(),
+      ...Object.fromEntries(drawing.map(([command, Handler]) => [command, leftToStore(command, Handler, this.stepsDrawnFromStore)])),
       [CREATE_RELATIONSHIP_COMMAND]: CreateRelationshipHandler,
       [RETYPE_RELATIONSHIP_COMMAND]: RetypeRelationshipHandler,
       [CREATE_ELEMENT_COMMAND]: CreateElementHandler,
@@ -936,6 +976,7 @@ export function rdfModelingModule(
   rdfElementWriter: RdfElementWriter = inertElementWriter,
   rdfChangeStore: ObservableRdfStore | null = null,
   rdfReuseCheck: RdfReuseCheck | null = null,
+  rdfStepsDrawnFromStore: () => boolean = () => false,
 ): Record<string, unknown> {
   return {
     __depends__: [ModelingModule],
@@ -950,17 +991,16 @@ export function rdfModelingModule(
     rdfElementWriter: ['value', rdfElementWriter],
     rdfChangeStore: ['value', rdfChangeStore],
     rdfReuseCheck: ['value', rdfReuseCheck],
+    rdfStepsDrawnFromStore: ['value', rdfStepsDrawnFromStore],
   };
 }
 
 // ── Recorded model changes ─────────────────────────────────────────────
 
 /** Context of the generic {@link RDF_CHANGE_COMMAND}. */
-export interface RdfChangeContext {
+export interface RdfChangeContext extends RecordedStep {
   /** The model operation. Run once; afterwards its recorded diff is replayed. */
   apply: () => void;
-  /** Filled in on first execute: exactly what `apply` changed. */
-  diff?: RdfDiff;
   /** Used only without a recording store: how to take `apply` back. */
   undo?: () => void;
 }
@@ -973,7 +1013,8 @@ export interface RdfChangeContext {
  * applies the inverse of what was recorded and redo re-applies it. That is
  * exact where re-running logic is not: a redo that re-ran "create a node" would
  * mint a different node IRI, and one that re-ran "remove from view" after an
- * intervening edit could remove something else.
+ * intervening edit could remove something else. `recorded-change.ts` says what
+ * happens when something else has changed the same things since.
  *
  * Without a recording store (unit tests with mock managers) the operation runs
  * on every execute and `undo`, when given, on revert.
@@ -984,20 +1025,11 @@ export class RdfChangeHandler {
   constructor(private readonly store: ObservableRdfStore | null) {}
 
   execute(context: RdfChangeContext): void {
-    if (!this.store) {
-      context.apply();
-      return;
-    }
-    if (context.diff) {
-      this.store.applyDiff(context.diff);
-      return;
-    }
-    const { added, removed } = this.store.record(context.apply);
-    context.diff = { added, removed };
+    doStep(this.store, context, context.apply);
   }
 
   revert(context: RdfChangeContext): void {
-    if (this.store && context.diff) this.store.applyDiff(context.diff, true);
+    if (this.store && context.diff) undoStep(this.store, context);
     else context.undo?.();
   }
 }

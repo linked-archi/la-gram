@@ -253,6 +253,7 @@ import { carriesFiles, entriesFromDrop, pickUploadEntries, readUploadFiles, type
 import { describeUpload } from '../upload/describe-upload.js';
 import { NotationStyleRegistry } from './canvas/notation-styles.js';
 import { undoBringsBack } from './canvas/undo-steps.js';
+import { setValueLimits } from './canvas/recorded-change.js';
 
 // The diagram canvas is a plain class, not a custom element: it takes a host
 // DOM node in its constructor and manages that subtree itself.
@@ -671,6 +672,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // to date by the store's changes rather than read whole after each (Task 22).
   const contentsIndex = new ModelContentsIndex(store, () => closure);
   const stopIndexing = (store as Partial<ObservableRdfStore>).subscribe?.((change) => contentsIndex.note(change));
+  // The loaded metamodels say which properties can have only one value. Undo and redo give those no second one.
+  if (store instanceof ObservableRdfStore) setValueLimits(store, () => app.singleValued());
   // A folder with no name shown as *Untitled 2*, not by its IRI (AX-37).
   const modelContents = () => withUntitledFolders(store, contentsIndex.contents(viewManager.getViews()));
   let classClosure: ClassClosure = buildClassClosure(store);
@@ -2594,7 +2597,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const result = await diagramCanvas.deleteFromModel(iri);
     if (result) {
       selectTheView();
-      eventBus.emit('model-changed', { origin: 'explorer' });
+      // The canvas has drawn the deletion, and has its undo step. So this is no change from elsewhere, after which the
+      // canvas would draw the whole diagram at every undo and redo.
+      eventBus.emit('model-changed', { origin: 'canvas', viewIri: diagramCanvas.currentView() });
     }
   };
 

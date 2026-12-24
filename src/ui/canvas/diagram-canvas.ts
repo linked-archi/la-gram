@@ -93,6 +93,7 @@
 import { lineOutlineIntersections, outlineCrossings } from './straight-docking.js';
 import { lineOutlineModule } from './line-outline.js';
 import { closestPointOnPolyline, pointAlong } from './connection-docking.js';
+import { afterTheirEnds, followReconnection, linesByView } from './reconnected-lines.js';
 import Diagram from 'diagram-js';
 import { DataFactory } from 'n3';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
@@ -741,8 +742,12 @@ interface DjsDragging {
     active?: boolean;
     localStart: Point;
     displacement: Point;
-    /** A move's: the shapes it moves, those selected without what is inside them, and the one held. */
-    data?: { context?: { shapes?: DjsShape[]; shape?: DjsShape } };
+    data?: {
+      /** The line, while a bend, a segment or an end of it is dragged. */
+      connection?: DjsShape;
+      /** A move's: the shapes it moves, those selected without what is inside them, and the one held. */
+      context?: { shapes?: DjsShape[]; shape?: DjsShape };
+    };
   } | null;
   cancel(): void;
   move(event: unknown, activate?: boolean): void;
@@ -1246,7 +1251,7 @@ export class DiagramCanvas {
         // Lines at the root, above every shape, whatever is created or moved.
         rdfOrderingModule,
         // Last, so its `modeling` binding replaces the one ModelingModule made.
-        rdfModelingModule(this.relationshipWriter(), this.elementWriter(), this.changeStore ?? null, this.reuseCheck()),
+        rdfModelingModule(this.relationshipWriter(), this.elementWriter(), this.changeStore ?? null, this.reuseCheck(), () => this.changedElsewhere),
         // Renaming on the canvas: double-click or F2 (needs `rdfChangeStore` from the line above).
         rdfLabelEditingModule(this.labelWriter()),
         // Moving a relationship's name along with its line, kept in the view.
@@ -1771,14 +1776,14 @@ export class DiagramCanvas {
     if (!services) return;
     this.catalogIri = undefined;
     if (viewIri && viewIri === this.viewIri && viewIri === this.drawnThisTask) {
-      this.syncFromStore();
+      this.drawFromStore();
       return;
     }
     // Another view: the format painter put down, its look the last view's.
     if (viewIri !== this.viewIri) this.stopFormatPainter();
     this.viewIri = viewIri;
     this.clearDiagram();
-    if (viewIri && this.viewManager) this.syncFromStore();
+    if (viewIri && this.viewManager) this.drawFromStore();
     // Every shape is drawn anew, each with the markers kept for it: none is owed.
     this.owedMarkers.clear();
     services.commandStack.clear();
@@ -2055,6 +2060,29 @@ export class DiagramCanvas {
    * from the explorer, and after property edits.
    */
   syncFromStore(): void {
+    const steps = this.service<{ canUndo(): boolean; canRedo(): boolean }>('commandStack');
+    // A drag in progress becomes a step when it is dropped, and that step keeps what the drag began with.
+    const dragging = Boolean(this.service<DjsDragging>('dragging')?.context());
+    if (this.viewIri && this.viewManager && (dragging || steps?.canUndo() || steps?.canRedo())) this.changedElsewhere = true;
+    this.drawFromStore();
+  }
+
+  /**
+   * Whether {@link syncFromStore} has been called since the first of the canvas's undo steps. Something else may then have
+   * changed what the canvas shows: an edit in another tab, another person, or annotations hidden or shown. The shapes and
+   * lines that diagram-js keeps for undo and redo can be out of date. So an undo or a redo changes the model only, and the
+   * canvas draws the result from the store.
+   */
+  private changedElsewhere = false;
+
+  /**
+   * Whether the canvas was drawn from the store while a bend, a segment or an end of a line was dragged. diagram-js puts
+   * back the route that the line had when the drag began, so the canvas is drawn from the store again after the drag.
+   */
+  private drawnWhileDragged = false;
+
+  /** Draws what {@link syncFromStore} describes. The canvas calls this itself for changes that are its own. */
+  private drawFromStore(): void {
     const services = this.services();
     const viewIri = this.viewIri;
     if (!services || !viewIri || !this.viewManager) return;
@@ -2062,7 +2090,7 @@ export class DiagramCanvas {
     // What is drawn: with annotations hidden, nothing in an overlay — a line from an annotation is in its overlay too
     // (core-vis-shapes 0.9.0), so no line is left without an end (AL-3).
     const nodes = this.drawable(this.viewManager.getNodes(viewIri));
-    const links = this.drawable(this.viewManager.getLinks(viewIri));
+    const links = afterTheirEnds(this.drawable(this.viewManager.getLinks(viewIri)));
     this.appearanceToDraw = new Map();
     this.highlightToDraw = new Map();
     this.zOrderToDraw = new Map(nodes.flatMap((n) => (n.zOrder ? [[n.nodeIri, n.zOrder] as const] : [])));
@@ -2144,9 +2172,12 @@ export class DiagramCanvas {
         continue;
       }
       const unclaimed = drawnLinks.get(link.relationshipIri);
-      const existing =
+      const drawn =
         drawnLinks.get(link.linkIri) ??
         (unclaimed && !unclaimed.businessObject?.linkIri ? unclaimed : undefined);
+      // A line leaves the canvas with the shape it was attached to, although the store may have attached it to another
+      // shape in the same change. It is then drawn again below.
+      const existing = drawn?.parent ? drawn : undefined;
       if (existing?.businessObject && !existing.businessObject.linkIri) {
         existing.businessObject.linkIri = link.linkIri;
         this.lineByLink.set(link.linkIri, existing);
@@ -2154,7 +2185,13 @@ export class DiagramCanvas {
       }
       const description = this.describeElement?.(link.relationshipIri);
       const typeIri = description?.typeIri ?? '';
-      if (existing) {
+      const source = this.shapeOfNode(link.sourceNodeIri) ?? this.lineOfLink(link.sourceNodeIri) ?? this.drawnOf(link.sourceElementIri);
+      const target = this.shapeOfNode(link.targetNodeIri) ?? this.lineOfLink(link.targetNodeIri) ?? this.drawnOf(link.targetElementIri);
+      if (existing && (!source || !target)) {
+        this.takeLineOffCanvas(existing);
+        continue;
+      }
+      if (existing && source && target) {
         // Renamed — in the dialog, the property panel, by a collaborator, or undone:
         // its line shows the name in force. Redrawn alone, as a renamed shape is.
         const name = description?.modelName;
@@ -2164,14 +2201,7 @@ export class DiagramCanvas {
           existing.businessObject.named = name !== undefined;
           services.eventBus.fire('element.changed', { element: existing });
         }
-        const route =
-          link.waypoints.length > 0 && existing.source && existing.target
-            ? this.drawnRoute(link.waypoints, existing.source as DjsShape, existing.target as DjsShape)
-            : undefined;
-        if (route && !sameRoute(existing.waypoints, route.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })))) {
-          existing.waypoints = route;
-          services.eventBus.fire('elements.changed', { elements: [existing] });
-        }
+        this.drawLineBetween(existing, link, source, target);
         // Its name moved, or back at the middle — by a collaborator, or an edit undone.
         // Measured from the route as now drawn; a pixel is the bounds' rounding, not a move.
         const kept = link.label ? labelOffsetOf(existing.waypoints ?? [], link.label) : undefined;
@@ -2197,11 +2227,11 @@ export class DiagramCanvas {
         }
         // Confirmed, or the confirmation undone: drawn as what it now is.
         const derived = this.derivationOf(link.relationshipIri);
-        const drawn = existing.businessObject;
-        if (drawn && (drawn.derivation !== derived.derivation || drawn.derivationRule !== derived.derivationRule)) {
-          delete drawn.derivation;
-          delete drawn.derivationRule;
-          Object.assign(drawn, derived);
+        const drawnAs = existing.businessObject;
+        if (drawnAs && (drawnAs.derivation !== derived.derivation || drawnAs.derivationRule !== derived.derivationRule)) {
+          delete drawnAs.derivation;
+          delete drawnAs.derivationRule;
+          Object.assign(drawnAs, derived);
           services.eventBus.fire('elements.changed', { elements: [existing] });
         }
         this.restyleFrom(existing, link);
@@ -2214,10 +2244,7 @@ export class DiagramCanvas {
         link.relationshipIri,
         link.waypoints,
         link.label,
-        {
-          source: this.shapeOfNode(link.sourceNodeIri) ?? this.lineOfLink(link.sourceNodeIri) ?? this.drawnOf(link.sourceElementIri),
-          target: this.shapeOfNode(link.targetNodeIri) ?? this.lineOfLink(link.targetNodeIri) ?? this.drawnOf(link.targetElementIri),
-        },
+        { source, target },
         link.linkIri,
       );
     }
@@ -2594,6 +2621,8 @@ export class DiagramCanvas {
    * which diagram-js does not tell it of — *Highlight* become *Remove highlight*, undone or not (AL-5).
    */
   private reopenContextPad(): void {
+    // While a name is being typed, the pad stays as it is. Closing it would enter the name as far as it is typed.
+    if (this.service<{ isActive(): boolean }>('directEditing')?.isActive()) return;
     const pad = this.service<{ isOpen(target?: unknown): boolean; open(target: unknown, force?: boolean): void }>('contextPad');
     const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
     if (!pad || selected.length === 0) return;
@@ -4301,6 +4330,71 @@ export class DiagramCanvas {
   }
 
   /**
+   * Draws a line again that the canvas already has. The line runs between the shapes that the store now gives it, along
+   * its stored route. A line with no stored route is laid out as a new one is, because what it ends at can have moved, and
+   * the route it was drawn along can have been removed from the store.
+   *
+   * A line's ends change in the store when its relationship is reconnected on another diagram or by another person, and
+   * when a version of the model is restored. The line stays the same diagram element, so it stays selected, and the undo
+   * steps made on it still find it. Store-led, as {@link addRelationship}.
+   */
+  private drawLineBetween(line: DjsShape, link: LinkInfo, source: DjsShape, target: DjsShape): void {
+    const services = this.services();
+    if (!services) return;
+    const reattached = line.source !== source || line.target !== target;
+    if (reattached) {
+      line.source = source;
+      line.target = target;
+      const record = this.relationships.get(line.id);
+      if (record) {
+        record.sourceIri = link.sourceElementIri;
+        record.targetIri = link.targetElementIri;
+      }
+    }
+    const drag = this.service<DjsDragging>('dragging')?.context();
+    if (drag?.active && drag.data?.connection === line) {
+      this.drawnWhileDragged = true;
+      // Until the drag ends, the line has the route of the drag's preview.
+      if (!reattached) return;
+    }
+    const route =
+      link.waypoints.length > 0
+        ? this.aimed(link, this.drawnRoute(link.waypoints, source, target))
+        : services.layouter.layoutConnection(line, { waypoints: [] });
+    if (!reattached && sameRoute(line.waypoints, route.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })))) return;
+    line.waypoints = route;
+    services.eventBus.fire('elements.changed', { elements: [line] });
+  }
+
+  /**
+   * The points that the ends of a line are aimed at, such as the middles of its elements. The key is the line's link with
+   * the route that this canvas stored for it ({@link aimsKey}), because the store keeps only where the route meets the
+   * outlines. When an undo or a redo is drawn from the store, the line gets its aims back, so it follows the next move as
+   * it did before. Without them, a level or upright line would be taken for one that *Arrange view* drew, and bend at
+   * right angles.
+   */
+  private readonly aims = new Map<string, readonly [Point | undefined, Point | undefined]>();
+
+  /** Returns a line's route with the aims that its ends had when this canvas stored that route. */
+  private aimed({ linkIri, waypoints }: LinkInfo, route: Point[]): Point[] {
+    const [start, end] = this.aims.get(aimsKey(linkIri, waypoints)) ?? [];
+    return route.map((point, i) => {
+      const original = i === 0 ? start : i === route.length - 1 ? end : undefined;
+      return original ? { ...point, original } : point;
+    });
+  }
+
+  /** Takes a line off the canvas because one of its ends is not drawn in the view. Writes nothing to the store. */
+  private takeLineOffCanvas(line: DjsShape): void {
+    this.removingFromStore = true;
+    try {
+      this.removeConnectionDirect(line);
+    } finally {
+      this.removingFromStore = false;
+    }
+  }
+
+  /**
    * Draw a line standing for no relationship — from a note or another figure —
    * or keep the one drawn in step: its ends, its route. Store-led, as
    * {@link addRelationship}.
@@ -4309,26 +4403,16 @@ export class DiagramCanvas {
     const services = this.services();
     if (!services) return;
     // Each end a node, or a line: a relationship's line or another such line (core-vis 0.13; AL-14), drawn before it
-    // — the kernel reads a line after the lines it ends on.
+    // — `syncFromStore` draws a line after the lines it ends on.
     const source = this.shapeOfNode(link.sourceNodeIri) ?? this.lineOfLink(link.sourceNodeIri);
     const target = this.shapeOfNode(link.targetNodeIri) ?? this.lineOfLink(link.targetNodeIri);
-    // Re-pointed — by a collaborator, or an edit undone: drawn again between its ends.
-    if (existing && (existing.source !== source || existing.target !== target)) {
-      this.removingFromStore = true;
-      try {
-        this.removeConnectionDirect(existing);
-      } finally {
-        this.removingFromStore = false;
-      }
-      existing = undefined;
+    if (!source || !target) {
+      if (existing) this.takeLineOffCanvas(existing);
+      return;
     }
-    if (!source || !target) return;
-    if (existing) {
-      const route = link.waypoints.length > 0 ? this.drawnRoute(link.waypoints, source, target) : undefined;
-      if (route && !sameRoute(existing.waypoints, route.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) })))) {
-        existing.waypoints = route;
-        services.eventBus.fire('elements.changed', { elements: [existing] });
-      }
+    // A line that left the canvas with the shape it was attached to has no parent, and is drawn again below.
+    if (existing?.parent) {
+      this.drawLineBetween(existing, link, source, target);
       // What it says, and where — changed by a collaborator, or an edit undone.
       const drawn = existing.businessObject;
       if (drawn) {
@@ -6161,6 +6245,8 @@ export class DiagramCanvas {
     const label = offset ? this.labelBoundsAt(connection, offset) : undefined;
     // That line's link.
     const link = this.linkKeyOf(connection) ?? relationshipIri;
+    const drawnPoints: ReadonlyArray<Point & { original?: Point }> = connection.waypoints ?? [];
+    this.aims.set(aimsKey(link, route), [drawnPoints[0]?.original, drawnPoints[drawnPoints.length - 1]?.original]);
     this.change(() => {
       viewManager.updateLinkWaypoints(viewIri, link, route);
       if (label) viewManager.setLinkLabel?.(viewIri, link, label);
@@ -6873,7 +6959,11 @@ export class DiagramCanvas {
         const typeIri = line?.businessObject?.typeIri;
         if (!line || !iri || !typeIri) return;
         const others = this.linesOf(iri).filter((other) => other !== line && other.businessObject?.typeIri !== typeIri);
-        for (const other of others) other.businessObject!.typeIri = typeIri;
+        for (const other of others) {
+          other.businessObject!.typeIri = typeIri;
+          const record = this.relationships.get(other.id);
+          if (record) record.typeIri = typeIri;
+        }
         if (others.length > 0) djs.fire('elements.changed', { elements: others });
       },
     );
@@ -6913,9 +7003,12 @@ export class DiagramCanvas {
 
     // Reattaching a connection end moves the relationship in the model: its
     // ends, its unqualified triple, and its links in other views. Nested, so
-    // undoing the reconnect restores all of it.
+    // undoing the reconnect restores all of it. This runs on `postExecuted`,
+    // because the routes of the relationship's other lines are worked out from
+    // the store. By then the store has the new routes of the line that was
+    // moved and of the lines that end on it.
     djs.on(
-      'commandStack.connection.reconnect.postExecute',
+      'commandStack.connection.reconnect.postExecuted',
       (event: { context?: { connection?: DjsShape } }) => {
         const connection = event.context?.connection;
         // A connector's ends are nodes of the view: re-pointed there, nothing in the model.
@@ -6937,12 +7030,38 @@ export class DiagramCanvas {
         const reconnect = this.relationshipManager.reconnectRelationship;
         if (!relIri || !sourceIri || !targetIri || !reconnect || !this.viewManager) return;
         const viewManager = this.viewManager;
+        const store = this.changeStore;
+        const lines = linesByView(viewManager, relIri);
+        // An end dropped on another placement of the same element moves its own line only. The relationship's other lines
+        // end at that element already, so the other diagrams stay as they are and are not marked as changed.
+        const someEndElsewhere = [...lines.values()]
+          .flat()
+          .some((line) => line.relationshipIri === relIri && (line.sourceElementIri !== sourceIri || line.targetElementIri !== targetIri));
+        const linkIri = this.linkKeyOf(connection);
+        const sourceNodeIri = this.endKeyOf(connection.source as DjsShape);
+        const targetNodeIri = this.endKeyOf(connection.target as DjsShape);
         this.change(() => {
           this.relationshipManager.reconnectRelationship?.(relIri, sourceIri, targetIri);
-          viewManager.refreshLinksOf?.(relIri);
+          if (someEndElsewhere) viewManager.refreshLinksOf?.(relIri);
+          if (!store || !linkIri || !sourceNodeIri || !targetNodeIri) return;
+          // The line that was moved keeps the placements it was dropped on, and the relationship's other lines follow it.
+          followReconnection(viewManager, store, lines, {
+            relationshipIri: relIri,
+            sourceIri,
+            targetIri,
+            moved: { linkIri, sourceNodeIri, targetNodeIri },
+          });
         });
       },
     );
+    djs.on(['drag.ended', 'drag.canceled'], () => {
+      if (!this.drawnWhileDragged) return;
+      this.drawnWhileDragged = false;
+      this.drawFromStore();
+    });
+    // A relationship can have other lines in the open view. The store moves their ends, and no command of the canvas
+    // does, so they are drawn from the store once the reconnection, its undo or its redo is complete.
+    let otherLinesMoved = false;
     // Keep the canvas's relationship record in step, both ways.
     djs.on(
       ['commandStack.connection.reconnect.executed', 'commandStack.connection.reconnect.reverted'],
@@ -6955,6 +7074,8 @@ export class DiagramCanvas {
           record.sourceIri = sourceIri;
           record.targetIri = targetIri;
         }
+        const relIri = connection?.businessObject?.kind === 'relationship' ? connection.businessObject.iri : undefined;
+        if (relIri && this.linesOf(relIri).length > 1) otherLinesMoved = true;
       },
     );
 
@@ -7038,12 +7159,21 @@ export class DiagramCanvas {
     // Every command changes the model; tell the rest of the app once it settles.
     // Clearing the stack (a view opened) changes nothing.
     djs.on('commandStack.changed', (event: { trigger?: string }) => {
-      if (event.trigger === 'clear') return;
-      if (storeEdited) {
+      if (event.trigger === 'clear') {
+        this.changedElsewhere = false;
+        this.aims.clear();
+        return;
+      }
+      if (storeEdited || (this.changedElsewhere && event.trigger !== 'execute')) {
         storeEdited = false;
         orderTouched = false;
-        this.syncFromStore();
+        otherLinesMoved = false;
+        this.drawFromStore();
         this.reopenContextPad();
+      } else if (otherLinesMoved) {
+        otherLinesMoved = false;
+        orderTouched = false;
+        this.drawFromStore();
       } else if (orderTouched && this.viewIri && this.viewManager) {
         orderTouched = false;
         this.applyDrawingOrder(this.viewManager.getNodes(this.viewIri));
@@ -7565,7 +7695,9 @@ export class DiagramCanvas {
         // resource typed with its class plus the unqualified triple, drawn as a
         // link in the open view. A bare triple otherwise.
         let relationshipIri: string | undefined;
-        if (this.relationshipManager.createQualifiedRelationship) {
+        if (request.written) {
+          relationshipIri = request.iri;
+        } else if (this.relationshipManager.createQualifiedRelationship) {
           relationshipIri = this.relationshipManager.createQualifiedRelationship({
             typeIri: request.typeIri,
             ...(request.predicateIri && request.predicateIri !== request.typeIri
@@ -7591,13 +7723,16 @@ export class DiagramCanvas {
           )?.value;
         }
 
-        this.relationships.set(request.connectionId, {
-          sourceIri: request.sourceIri,
-          targetIri: request.targetIri,
-          typeIri: request.typeIri,
-          predicateIri: request.predicateIri,
-          relationshipIri,
-        });
+        // When a redo is drawn from the store, that draws another line for the relationship and records it here.
+        if (!request.written || !this.changedElsewhere) {
+          this.relationships.set(request.connectionId, {
+            sourceIri: request.sourceIri,
+            targetIri: request.targetIri,
+            typeIri: request.typeIri,
+            predicateIri: request.predicateIri,
+            relationshipIri,
+          });
+        }
 
         // The connection is already drawn — this notification is for the rest of
         // the app, not for the canvas's own store→canvas listener, which would
@@ -7617,7 +7752,7 @@ export class DiagramCanvas {
       ...(this.relationshipManager.retypeRelationship
         ? {
             retype: (relationshipIri: string, _from: RdfRelationshipRequest, to: RdfRelationshipRequest): void => {
-              this.relationshipManager.retypeRelationship?.(relationshipIri, to.typeIri);
+              if (!to.written) this.relationshipManager.retypeRelationship?.(relationshipIri, to.typeIri);
               const record = this.relationships.get(to.connectionId);
               if (record) {
                 record.typeIri = to.typeIri;
@@ -7681,12 +7816,13 @@ export class DiagramCanvas {
    * `ElementManager.createElement` mints its own IRI, so a redo that simply
    * called it again would create a *different* element — and the relationship
    * triple written by the sibling `rdf.relationship.create` in the same group
-   * would still name the first one. When the store can be written to, the triples
-   * of the first creation are snapshotted and replayed verbatim instead, which
-   * keeps the IRI (and therefore the shape id and the relationship) stable across
-   * any number of undo/redo cycles. Without a store, redo mints a fresh element
-   * and the relationship triple from the same group is left pointing at the
-   * previous IRI.
+   * would still name the first one. With a recording store the command does not
+   * call this writer on redo: it takes the undo back (`recorded-change.ts`). When
+   * the store can only be written to, the triples of the first creation are
+   * snapshotted and replayed verbatim instead. Both keep the IRI (and therefore
+   * the shape id and the relationship) stable across any number of undo/redo
+   * cycles. Without a store, redo mints a fresh element and the relationship
+   * triple from the same group is left pointing at the previous IRI.
    */
   /**
    * Writes a name typed on the canvas: the `skos:prefLabel` in the language
@@ -7726,29 +7862,16 @@ export class DiagramCanvas {
           return { iri: request.iri, snapshot: request.snapshot };
         }
 
-        let nodeIri: string | undefined;
-        const create = (): string | undefined => {
-          const iri = this.elementManager.createElement(request.typeIri, this.modelIri, {
-            ...(request.label ? { label: request.label } : {}),
-          })?.value;
-          if (!iri) return undefined;
-          if (this.viewManager && this.viewIri) {
-            nodeIri = this.viewManager.addElementToView(this.viewIri, iri, request.bounds);
-          } else {
-            this.elementManager.updateLayout?.(iri, request.bounds);
-          }
-          return iri;
-        };
-
-        // With a recording store the snapshot is exactly what was written — the
-        // element *and* its node — so redo restores both.
-        if (this.changeStore) {
-          const { result: iri, added } = this.changeStore.record(create);
-          return iri ? { iri, snapshot: added, ...(nodeIri ? { nodeIri } : {}) } : undefined;
-        }
-
-        const iri = create();
+        const iri = this.elementManager.createElement(request.typeIri, this.modelIri, {
+          ...(request.label ? { label: request.label } : {}),
+        })?.value;
         if (!iri) return undefined;
+        let nodeIri: string | undefined;
+        if (this.viewManager && this.viewIri) {
+          nodeIri = this.viewManager.addElementToView(this.viewIri, iri, request.bounds);
+        } else {
+          this.elementManager.updateLayout?.(iri, request.bounds);
+        }
         // Snapshot only when it can be replayed; an unusable one would be a lie.
         const snapshot =
           store?.addQuads !== undefined ? store.getQuads(namedNode(iri), null, null, null) : [];
@@ -7919,6 +8042,9 @@ function toCanvasElement(shape: DjsShape): CanvasElement | null {
 function sameMultiplicity(a: RdfBusinessObject['multiplicity'], b: RdfBusinessObject['multiplicity']): boolean {
   return a?.source === b?.source && a?.target === b?.target;
 }
+
+/** Returns a key for a line's link together with a route of whole pixels. */
+const aimsKey = (linkIri: string, route: readonly Point[]): string => `${linkIri} ${route.map(({ x, y }) => `${x},${y}`).join(' ')}`;
 
 function sameRoute(current: Array<{ x: number; y: number }> | undefined, persisted: Point[]): boolean {
   if (!current || current.length !== persisted.length) return false;
