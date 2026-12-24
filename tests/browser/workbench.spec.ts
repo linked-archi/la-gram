@@ -4077,13 +4077,17 @@ describe('collaboration: two pages, one room', () => {
 
   it('shows the other collaborator, and locks what they have selected', async () => {
     await until(async () => (await a.locator('app-toolbar .peer').count()) === 1, 'B’s avatar on A');
-    // A selects the shape; B sees it locked. Click empty canvas first: the
-    // shape is still selected from its creation, and diagram-js toggles a
-    // selected element *off* on click.
+    // The shape is still selected in A's page from its creation, so B sees it locked before A clicks anything. A click
+    // on a selected element deselects it, so A clicks the empty canvas first. Each of A's selections reaches B a moment
+    // later, so wait on B for every one of them: a single wait for a lock can end on the first one, just before B's
+    // page unlocks the shape.
+    const locks = () => b.locator('.djs-element.la-locked').count();
+    await until(async () => (await locks()) === 1, 'the lock of the creation on B');
     const host = await a.locator('.la-diagram-host').boundingBox();
     await a.mouse.click(host!.x + 20, host!.y + host!.height - 20);
+    await until(async () => (await locks()) === 0, 'that lock to go from B');
     await a.locator(SHAPE).first().click();
-    await until(async () => (await b.locator('.djs-element.la-locked').count()) === 1, 'the lock on B');
+    await until(async () => (await locks()) === 1, 'the lock of A’s click on B');
     // …and B cannot move it.
     const locked = await b.locator(SHAPE).first().boundingBox();
     await b.mouse.move(locked!.x + locked!.width / 2, locked!.y + locked!.height / 2);

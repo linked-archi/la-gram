@@ -381,7 +381,10 @@ with the same model.
 | `PORT` | the TCP port to listen on | **1234** |
 | `HOCUSPOCUS_PORT` | the same, read when `PORT` is not set | — |
 
-`PORT` wins when both are set. The WebSocket and the [HTTP API](#http-api) share the port.
+`PORT` wins when both are set. The WebSocket and the [HTTP API](#http-api) share the port. If another program
+uses the port, the server says so and does not start. On macOS, the server does start if the other program uses
+the port on one address only, such as `127.0.0.1`, or on IPv4 only. Connections to such an address then reach
+the other program, so set `PORT` to another port.
 
 ```console
 $ HOCUSPOCUS_PORT=41236 DATA_DIR=/tmp/la-gram-docs-rooms npm run collab
@@ -458,6 +461,17 @@ Each room is a folder in the data directory, named by the room's id:
   A window that was in the room before is told that the room was replaced. It joins the room again when the
   server had saved all its edits, and otherwise leaves the room with its edits. The commands `compact` and
   `restore` start a new generation too ([Commands](#commands)).
+- **Damaged lines:** when `model.nt` is edited by hand, it can get a line that la-gram cannot read, such as a line
+  cut short or one with an IRI like `https://example.org/discount-10%`, where the `%` is not part of an escape.
+  The people in the room work with the rest of the model. The server keeps the line in the room. Each time it
+  opens the room, it logs the line's text and the number that the line has in `model.nt` at that moment. The number
+  changes when people edit the room, so look for the text. If there are more than five such lines, the server logs
+  the first five and how many there are in all. While the room has such a line, its folder has no `model.trig`, and
+  `GET /rooms/<id>.trig` and `.ttl` answer 500. To correct the line, stop the server, edit `model.nt` and start
+  the server again. Some things have only one value, such as an element's name or the position of a box, and
+  somebody in the room may have given that value again since. `model.nt` then has another line with the same subject
+  and property. In that case, delete the damaged line instead of correcting it. Otherwise the model has two values,
+  and two windows can show different ones.
 - **Files of earlier versions:** earlier versions of the server named a room's files after the room, beside
   the folders. The server moves such a room into a folder when it starts
   ([Rooms of earlier versions](#rooms-of-earlier-versions)).

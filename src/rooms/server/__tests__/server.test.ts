@@ -9,6 +9,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { createServer, type AddressInfo, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,7 +32,7 @@ import {
   type StateVector,
 } from '../../protocol.js';
 import { joinRoom, type RoomConnection } from '../../client/room-connection.js';
-import { DataFolderLockedError } from '../data-lock.js';
+import { DataFolderLockedError, LOCK_FILE } from '../data-lock.js';
 import { nodeFiles, type RoomFiles } from '../files.js';
 import { startRoomServer, type RoomServer } from '../server.js';
 
@@ -80,7 +81,10 @@ const servers: RoomServer[] = [];
 const folders: string[] = [];
 const connections: RoomConnection[] = [];
 const disks: Array<{ full: boolean }> = [];
-let child: ChildProcess | undefined;
+/** The processes that `runScript` started, which end with the test. */
+const scripts: ChildProcess[] = [];
+/** The program that uses a port which a test starts the room server on. */
+let otherProgram: Server | undefined;
 
 afterEach(async () => {
   while (connections.length) connections.pop()?.leave();
@@ -88,8 +92,9 @@ afterEach(async () => {
   // A server keeps a room whose save fails until it is saved, and stops only then.
   for (const disk of disks.splice(0)) disk.full = false;
   for (const server of servers.splice(0)) await server.stop();
-  child?.kill('SIGKILL');
-  child = undefined;
+  for (const script of scripts.splice(0)) script.kill('SIGKILL');
+  otherProgram?.close();
+  otherProgram = undefined;
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
@@ -272,7 +277,8 @@ describe('the room server creates and joins rooms', () => {
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     creator.provider.destroy();
 
-    await eventually(async () => expect((await (await fetch(`${http}/rooms`)).json()).rooms).toEqual([]));
+    // The creator left before this request was sent, so the server has handled that by the time it answers.
+    expect((await (await fetch(`${http}/rooms`)).json()).rooms).toEqual([]);
     await expect(stat(path.join(dataDir, room))).rejects.toMatchObject({ code: 'ENOENT' });
     const again = await created(url, room, [B]);
     expect(again.saved).toMatchObject({ revision: 1 });
@@ -421,6 +427,27 @@ describe('the room server over HTTP', () => {
     }
   });
 
+  it('refers to its log when it cannot write a room’s model as TriG or Turtle, and still serves the N-Triples', async () => {
+    const { url, http, logs } = await serve();
+    const room = newId();
+    // The log quotes the damaged line. A terminal would take the escape character in it for the start of a command.
+    await created(url, room, [A, '<urn:b> \u001b[2J <urn:p>']);
+    for (const format of ['trig', 'ttl']) {
+      const answer = await fetch(`${http}/rooms/${room}.${format}`);
+      expect(answer.status).toBe(500);
+      expect(await answer.json()).toEqual({ error: 'The server failed, and its log says why.' });
+      expect(logs.at(-1)).toContain(`The answer to GET /rooms/${room}.${format} failed: `);
+    }
+    expect(logs.filter((message) => /\p{Cc}/u.test(message))).toEqual([]);
+    expect((await fetch(`${http}/rooms/${room}.nt`)).status).toBe(200);
+  });
+
+  it('answers 400 to a request whose target is no URL, such as `//`, and goes on running', async () => {
+    const { http } = await serve();
+    expect((await fetch(`${http}//`, { signal: AbortSignal.timeout(5_000) })).status).toBe(400);
+    expect((await fetch(`${http}/rooms`)).status).toBe(200);
+  });
+
   it('serves the saved revision, not the room’s live document', async () => {
     const { files, disk } = fillableFiles();
     disks.push(disk);
@@ -503,17 +530,30 @@ describe('the room server’s data folder', () => {
   });
 });
 
-/** Runs `server/collab-server.mjs` in a process of its own. With port 0, the system chooses a free port. */
+/** Runs `server/collab-server.mjs` in a process of its own. With port 0, the system chooses the port. */
 function runScript(port: number, dataDir: string): ChildProcess {
-  return spawn(process.execPath, ['server/collab-server.mjs'], {
+  const script = spawn(process.execPath, ['server/collab-server.mjs'], {
     env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  scripts.push(script);
+  return script;
+}
+
+/** Runs `server/collab-server.mjs` until it ends, and returns its exit code and everything that it wrote. */
+async function runToEnd(port: number, dataDir: string): Promise<{ code: number | null; output: string }> {
+  const script = runScript(port, dataDir);
+  let output = '';
+  script.stdout!.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  script.stderr!.on('data', (chunk: Buffer) => (output += chunk.toString()));
+  // At `close`, all of the output has been read. At `exit`, some of it may still be on its way.
+  const code = await new Promise<number | null>((resolve) => script.once('close', resolve));
+  return { code, output };
 }
 
 /**
  * Starts `server/collab-server.mjs` in a process of its own, and resolves once it listens, with the port that it
- * listens on. With port 0, the system chooses a free port, so that no other program can take the port first.
+ * listens on. With port 0, the system chooses the port, so that no other program can take it first.
  */
 function startProcess(port: number, dataDir: string): Promise<{ started: ChildProcess; port: number }> {
   return new Promise((resolve, reject) => {
@@ -534,19 +574,75 @@ function startProcess(port: number, dataDir: string): Promise<{ started: ChildPr
   });
 }
 
+/**
+ * Starts `server/collab-server.mjs` on a port where 127.0.0.1 reaches it. The data folder must have no rooms yet,
+ * because the function recognizes the server by its empty list of rooms. The server listens on every network interface,
+ * and macOS may give such a server a port that another program uses on 127.0.0.1 alone. A connection to 127.0.0.1 then
+ * reaches that program, so the server is stopped and started again, on another port. The fifth server is returned
+ * whatever it answers, and the test's own checks then say what is wrong.
+ */
+async function startOnFreePort(dataDir: string): Promise<{ started: ChildProcess; port: number }> {
+  for (let attempt = 1; ; attempt++) {
+    const { started, port } = await startProcess(0, dataDir);
+    const answer = await fetch(`http://127.0.0.1:${port}/rooms`, { signal: AbortSignal.timeout(5_000) })
+      .then((response) => response.text())
+      .catch(() => '');
+    if (answer === '{"rooms":[]}' || attempt === 5) return { started, port };
+    const ended = new Promise((resolve) => started.once('exit', resolve));
+    started.kill('SIGKILL');
+    await ended;
+  }
+}
+
+describe('the room server on a port that another program uses', () => {
+  /** Has another program listen on a port that the system chooses, at `host` or on every network interface. */
+  async function usedPort(host?: string): Promise<number> {
+    const program = createServer();
+    otherProgram = program;
+    await new Promise<void>((resolve) => program.listen({ port: 0, host }, resolve));
+    return (program.address() as AddressInfo).port;
+  }
+
+  const reason = (port: number) =>
+    `Port ${port} is already in use, so the server does not start. Stop the program that uses it, or set PORT to another port.`;
+
+  it('does not start, says why, and leaves its data folder to another server', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
+    folders.push(dataDir);
+    const port = await usedPort('127.0.0.1');
+    await expect(serve({ dataDir, port })).rejects.toThrow(reason(port));
+    await expect(stat(path.join(dataDir, LOCK_FILE))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('ends the script, which says why without a stack trace', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
+    folders.push(dataDir);
+    const port = await usedPort();
+    const { code, output } = await runToEnd(port, dataDir);
+    expect(code).toBe(1);
+    expect(output).toContain(`[la-gram collab] ${reason(port)}`);
+    expect(output).not.toMatch(/^\s+at /m);
+  }, 90_000);
+});
+
+describe('the room server on a port that does not exist', () => {
+  it('does not start, gives the system’s reason, and leaves its data folder to another server', async () => {
+    const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
+    folders.push(dataDir);
+    // The greatest port is 65535.
+    await expect(serve({ dataDir, port: 70_000 })).rejects.toMatchObject({ code: 'ERR_SOCKET_BAD_PORT' });
+    await expect(stat(path.join(dataDir, LOCK_FILE))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
 describe('the room server in a process of its own', () => {
   it('keeps a second server off its data folder, and the script says why without a stack trace', async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
     folders.push(dataDir);
-    const { started, port } = await startProcess(0, dataDir);
-    child = started;
+    const { started, port } = await startOnFreePort(dataDir);
 
     await expect(serve({ dataDir })).rejects.toBeInstanceOf(DataFolderLockedError);
-    const second = runScript(0, dataDir);
-    let output = '';
-    second.stdout!.on('data', (chunk: Buffer) => (output += chunk.toString()));
-    second.stderr!.on('data', (chunk: Buffer) => (output += chunk.toString()));
-    const code = await new Promise((resolve) => second.once('exit', resolve));
+    const { code, output } = await runToEnd(0, dataDir);
     expect(code).toBe(1);
     expect(output).toContain(`[la-gram collab] The data folder ${dataDir} is in use by process ${started.pid}`);
     expect(output).not.toMatch(/^\s+at /m);
@@ -556,8 +652,7 @@ describe('the room server in a process of its own', () => {
   it('gets back a client’s changes after it is killed during a burst of edits and started again', async () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
     folders.push(dataDir);
-    const { started, port } = await startProcess(0, dataDir);
-    child = started;
+    const { started, port } = await startOnFreePort(dataDir);
 
     const store = new ObservableRdfStore(new OxigraphRdfStore());
     const elements = new OxigraphElementManager(store);
@@ -580,16 +675,17 @@ describe('the room server in a process of its own', () => {
 
     for (let i = 0; i < 60; i++) {
       elements.createElement(TYPE, MODEL, { label: `Edit ${i}` });
-      if (i === 30) child.kill('SIGKILL');
+      if (i === 30) started.kill('SIGKILL');
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(connection.unsaved()).toBe(true);
 
     // The client connects again to the address it had, so the server starts again on the same port.
-    child = (await startProcess(port, dataDir)).started;
-    await eventually(() => expect(status).toBe('connected'));
+    await startProcess(port, dataDir);
+    // The client waits longer after each failed try, up to 30 s, so it can take that long to find the server again.
+    await vi.waitFor(() => expect(status).toBe('connected'), { timeout: 40_000, interval: 25 });
     await eventually(() => expect(connection.unsaved()).toBe(false));
     const saved = await (await fetch(`http://127.0.0.1:${port}/rooms/${room}.nt`)).text();
     expect(saved.trim().split('\n').map((line) => line.replace(/ \.$/, '')).sort()).toEqual(keys());
-  }, 90_000);
+  }, 120_000);
 });

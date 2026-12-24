@@ -56,6 +56,43 @@ export function groupLines(value: unknown): string[] {
 }
 
 /**
+ * Returns the triples of each line, in the order of the lines. The lines are those of a room's document or of its
+ * `model.nt`, each without its final ` .`. A line that la-gram wrote holds one triple. A line edited by hand can hold
+ * two triples, or be damaged, such as a line cut short. A damaged line has no triples here.
+ *
+ * The client and the server both read lines with this function, so the lines that the server logs as damaged are the
+ * lines that the clients leave out.
+ *
+ * @param parse Returns the triples of a text of N-Triples. Throws if the text is not N-Triples, or if a client's store
+ *   would refuse one of its triples. Each side passes its own, because this module imports nothing.
+ */
+export function readLines<T>(lines: readonly string[], parse: (text: string) => T[]): T[][] {
+  try {
+    // One parse of all the lines is much faster than a parse of each line. Each line's final dot goes on a line of its
+    // own, so that a comment at the end of a line cannot hide the dot and run the line on into the next one. A line
+    // must then hold at least one triple and end with one, or the parse fails. So the parse gives as many triples as
+    // there are lines only when each line holds exactly one.
+    const triples = parse(lines.map((line) => `${line}\n.`).join('\n'));
+    if (triples.length === lines.length) return triples.map((triple) => [triple]);
+  } catch {
+    // A line is damaged, or it ends with a dot of its own, as a line with a comment after it does. Each line is read on
+    // its own below, so a line cut short is never read together with the line after it.
+  }
+  return lines.map((line) => {
+    // The first form is that of the parse above, so that what a line holds does not depend on the other lines. The
+    // second, the line as it is, is for a line that has a final dot of its own, such as one with a comment after it.
+    for (const text of [`${line}\n.`, line]) {
+      try {
+        return parse(text);
+      } catch {
+        // The line is damaged, unless the other form can be read.
+      }
+    }
+    return [];
+  });
+}
+
+/**
  * Name of the `Y.Map` in which each client marks its changes. Every change that a client sends also sets the client's
  * own entry in this map, keyed by its Yjs client id. A deletion alone does not advance the client's clock in the
  * document's state vector, but setting the mark does. A state vector therefore shows every change, deletions included

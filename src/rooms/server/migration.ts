@@ -21,7 +21,7 @@
 import path from 'node:path';
 import { newRoomId } from '../protocol.js';
 import { nodeFiles, type RoomFiles } from './files.js';
-import { docOfLines, linesOf, linesOfNt, type RoomStorage } from './storage.js';
+import { docOfLines, linesOfNt, type RoomStorage } from './storage.js';
 
 /** Folder in the data folder that holds the files of earlier versions, once their rooms have moved into folders. */
 export const LEGACY_DIR = 'legacy';
@@ -196,9 +196,8 @@ export async function migrateRooms(options: MigrationOptions): Promise<Migration
       stem,
       id,
       migrated: now().toISOString(),
-      // Counts the room's lines. Their number can differ from the number of lines in the file, because two spellings of
-      // one triple make one line, and a line that holds two triples makes two.
-      triples: linesOf(doc).length,
+      // Opening the room logs its damaged lines and counts the triples of the others.
+      triples: (await storage.open(id))!.triples,
       files: (await files.list(legacy)).filter((name) => isFileOf(stem, name)),
       ambiguous: isAmbiguous(stem),
     };

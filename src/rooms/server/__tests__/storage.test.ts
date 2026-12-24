@@ -260,6 +260,20 @@ describe('a room on disk (key design decision 139)', () => {
     expectOneRevision(files);
   });
 
+  it('logs why it wrote no TriG with control characters as escapes, and without the middle of a long message', async () => {
+    const files = new MemoryFiles();
+    const log: string[] = [];
+    // n3 repeats the rest of a damaged line in its message, and gives the line's number at the end.
+    const trigOf = async (): Promise<string> => {
+      throw new Error(`Unexpected "\u001b[2J${'x'.repeat(1000)}" on line 7.`);
+    };
+    await new RoomStorage({ dataDir: DATA, files, log: (message) => log.push(message), trigOf }).create(ID, 'Shop review', docWith([A]));
+    expect(log).toEqual([
+      `Room ${ID}: model.trig is not written, because la-gram could not write the model as TriG: ` +
+        `Unexpected "\\u001b[2J${'x'.repeat(234)}…${'x'.repeat(238)}" on line 7.`,
+    ]);
+  });
+
   it('lists the rooms that were created, sorted by id, with the size of their state', async () => {
     const files = new MemoryFiles();
     const storage = storageOn(files);
@@ -607,6 +621,71 @@ describe('generations (key design decision 140)', () => {
       expect(files.content.get(kept[0]!), label).toEqual(state);
       expect(expectOneRevision(files, label)).toEqual(opened.record);
     }
+  });
+});
+
+describe('damaged lines in a room’s model', () => {
+  const CUT = '<https://example.org/d> <http://www.w3.org/2000/01/rdf-schema#label> "cut sh';
+  // n3 reads this triple, and a client's store refuses it, because two hexadecimal digits have to follow a `%`.
+  const REFUSED = '<https://example.org/discount-10%> <http://www.w3.org/2000/01/rdf-schema#label> "Discount"@en';
+  const logged = (number: number, line: string) =>
+    `Room ${ID}: line ${number} of model.nt is damaged, so the people in the room do not get it: ${line}`;
+  const WHEN_TO_CORRECT = `Room ${ID}: correct model.nt only while the server is stopped, because a running server replaces the file each time it saves the room.`;
+
+  it('are logged with their numbers however the room is opened, are not counted as triples, and stay in the room', async () => {
+    const files = new MemoryFiles();
+    await storageOn(files).create(ID, 'Shop review', docWith([A, B]));
+    const damaged = [logged(3, JSON.stringify(CUT)), logged(4, JSON.stringify(REFUSED)), WHEN_TO_CORRECT];
+    const open = async () => {
+      const log: string[] = [];
+      const { how, triples, state } = (await storageOn(files, log).open(ID))!;
+      expect(linesIn(state)).toEqual([A, B, CUT, REFUSED]);
+      expect(files.text(at('model.nt'))).toBe([A, B, CUT, REFUSED].map((line) => `${line} .\n`).join(''));
+      return { how, triples, log };
+    };
+
+    files.put(at('model.nt'), `${CUT}\n${B} .\n${REFUSED} .\n${A} .\n`);
+    expect(await open()).toEqual({ how: 'new-generation', triples: 2, log: [expect.stringContaining('starts from model.nt'), ...damaged] });
+    expect(await open()).toEqual({ how: 'loaded', triples: 2, log: damaged });
+    // The same lines in another order.
+    files.put(at('model.nt'), `${REFUSED} .\n${B} .\n${CUT} .\n${A} .\n`);
+    expect(await open()).toEqual({ how: 'finished', triples: 2, log: damaged });
+  });
+
+  it('are logged one by one up to five, with control characters as escapes and at most 200 characters each, and then counted', async () => {
+    const files = new MemoryFiles();
+    const long = `<https://example.org/0> "${'x'.repeat(300)}`;
+    // A terminal takes the escape character, or U+009B, and what follows it as a command, and shows neither. It shows
+    // a no-break space as an ordinary one.
+    const command = '<https://example.org/1> \u001b[2J\u009b2J\u00a0"é"';
+    const others = Array.from({ length: 5 }, (_, i) => `<https://example.org/${i + 2}>`);
+    await storageOn(files).create(ID, 'Shop review', docWith([A, long, command, ...others]));
+    const log: string[] = [];
+    await storageOn(files, log).open(ID);
+
+    expect(log).toEqual([
+      logged(1, `${JSON.stringify(long.slice(0, 200))}…`),
+      logged(2, '"<https://example.org/1> \\u001b[2J\\u009b2J\\u00a0\\"é\\""'),
+      ...others.slice(0, 3).map((line, i) => logged(i + 3, JSON.stringify(line))),
+      `Room ${ID}: model.nt has 7 damaged lines in all.`,
+      WHEN_TO_CORRECT,
+    ]);
+  });
+
+  it('are not counted in the log when there are five, because it names all of them', async () => {
+    const files = new MemoryFiles();
+    const lines = Array.from({ length: 5 }, (_, i) => `<https://example.org/${i}>`);
+    await storageOn(files).create(ID, 'Shop review', docWith([A, ...lines]));
+    const log: string[] = [];
+    await storageOn(files, log).open(ID);
+    expect(log).toEqual([...lines.map((line, i) => logged(i + 1, JSON.stringify(line))), WHEN_TO_CORRECT]);
+  });
+
+  it('are kept out of the units, so that a client that writes a unit again does not remove them', () => {
+    const type = '<https://example.org/a> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>';
+    const doc = docOfLines([`${type} <https://example.org/Thing>`, `${type} <https://example.org/discount-10%>`]);
+    expect([...doc.getMap(TRIPLES_MAP).keys()]).toEqual([`${type} <https://example.org/discount-10%>`]);
+    expect([...doc.getMap<string>(GROUPS_MAP).values()]).toEqual([`${type} <https://example.org/Thing>`]);
   });
 });
 
