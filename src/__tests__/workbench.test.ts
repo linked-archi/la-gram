@@ -3428,11 +3428,19 @@ describe('the workbench', () => {
 
   it('deletes an element from the model through the tree, after confirming', async () => {
     const el = contents().elements.find((e) => e.label === 'Web Shop')!;
+    const drawnFromStore = vi.spyOn(ui.diagramCanvas, 'syncFromStore');
+    onTestFinished(() => drawnFromStore.mockRestore());
+    const told = vi.fn();
+    app.components.eventBus.on('model-changed', told);
+    onTestFinished(() => app.components.eventBus.off('model-changed', told));
     ui.modelExplorer.dispatchEvent(
       new CustomEvent('explorer-action', { detail: { action: 'delete-from-model', iri: el.iri, kind: 'element' } }),
     );
     await vi.waitFor(() => expect(app.components.store.getQuads(nn(el.iri))).toHaveLength(0));
     expect(script.confirms).toContain('Delete element from model');
+    // The canvas draws its own step. A change from elsewhere would make it draw everything at each later undo.
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2));
+    expect(drawnFromStore).not.toHaveBeenCalled();
   });
 
   it('makes folders in a group and files concepts — several at once, from the tree, by a drop, from the canvas — undoably, saved with the model', async () => {

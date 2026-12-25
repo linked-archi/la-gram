@@ -24,8 +24,10 @@
 - **CRDT is runtime truth for a shared room; RDF is truth at rest.** The Y.Doc carries the model's
   triples, not canvas state.
 - **Undo is an inverse diff.** A canvas gesture's model change runs once inside a recorded
-  `rdf.store.change`; undo and redo replay the diff, never the logic. Every removal that can be
-  undone has a `collect…` twin returning exactly the quads it removes.
+  `rdf.store.change`; undo and redo replay the diff, never the logic. What another tab or another
+  person has changed since keeps its newer value, but what the step created goes with everything said
+  about it since (`recorded-change.ts`). Every removal that can be undone has a `collect…` twin
+  returning exactly the quads it removes.
 - **Model data** lives in the store's default graph, with no blank nodes; each metamodel document
   is in a named graph. The classes a model declares for itself, with their properties, shapes and
   notation, are model data too. Read the model with `modelQuads`, never all quads. IRIs are minted through

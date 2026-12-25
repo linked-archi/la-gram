@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { DataFactory } from 'n3';
 import { createApp, type App } from '../app.js';
 import { mountUi, type MountedUi } from '../ui/mount-ui.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
@@ -18,9 +19,11 @@ import type { DockviewApi } from 'dockview';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { startMerging } from '../git/merge-support.js';
 import { snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
+import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { AM4, SKOS_PREF_LABEL, dialogs, frame, marked, press, settled } from './split-view-support.js';
 
 installJsdomSvgSupport();
+const { namedNode } = DataFactory;
 
 let app: App;
 let ui: MountedUi;
@@ -435,6 +438,22 @@ describe('the views at once (Req 24)', () => {
     await ui.runCommand({ command: 'undo' });
     expect(inView(view, iri)).toBe(false);
     app.session.renameView(view, 'Main');
+  });
+
+  it('undo keeps the colour that was chosen elsewhere since, because the loaded metamodels give a box one colour (Req 24.7)', async () => {
+    const { view, iri } = placedAsStep('Coloured');
+    const { store, viewManager } = app.components;
+    const box = viewManager.getNodes(view).find((n) => n.elementIri === iri)!.nodeIri;
+    const colour = (fill: string | null) => () => viewManager.setAppearance!(view, box, { fillColor: fill });
+    const colours = () => {
+      const style = store.getQuads(namedNode(box) as never, namedNode(`${NAMESPACES['arch-vis']}style`) as never)[0]!.object;
+      return store.getQuads(style as never, namedNode(`${NAMESPACES['arch-vis']}fillColor`) as never).map((q) => q.object.value);
+    };
+    ui.diagramCanvas.recordChange(colour('#ff0000'));
+    ui.diagramCanvas.recordChange(colour(null));
+    changedElsewhere(colour('#0000ff'));
+    await ui.runCommand({ command: 'undo' });
+    expect(colours()).toEqual(['#0000ff']);
   });
 
   it('renames a tab as its view is renamed elsewhere, one pane’s too (VT-DD-9 b)', async () => {

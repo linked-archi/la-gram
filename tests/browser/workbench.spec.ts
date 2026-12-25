@@ -6966,6 +6966,63 @@ describe('the views at once', () => {
     findings.push('views at once: a tab not open brought up to date as it opens; brought back after a reload, drawn as it opens: ok');
   }, 120_000);
 
+  it('shows a relationship reconnected in one diagram at its new element in the other open diagram, and one undo takes both back (Req 4.6)', async () => {
+    const { session, page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const iris = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const { elementManager, relationshipManager, viewManager, eventBus } = app.components;
+      const [m, main] = [app.session.modelIri, app.session.activeViewIri];
+      app.session.renameView(main, 'Main');
+      const detail = app.session.createView('Diagram', { label: 'Detail', open: false });
+      const made = ['Web Shop', 'Orders', 'Billing'].map((label) => elementManager.createElement(AM4 + 'ApplicationComponent', m, { label }).value as string);
+      const relationship = relationshipManager.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: made[0], targetIri: made[1], modelIri: m }).iri;
+      const draw = (view: string, at: number[][], route: number[][]) => {
+        made.forEach((iri, i) => viewManager.addElementToView(view, iri, { x: at[i]![0], y: at[i]![1], width: 120, height: 55 }));
+        viewManager.addRelationshipToView(view, relationship, route.map(([x, y]) => ({ x, y })));
+      };
+      draw(main, [[60, 80], [300, 80], [300, 300]], [[180, 107], [300, 107]]);
+      draw(detail, [[40, 60], [260, 60], [40, 300]], [[160, 87], [260, 87]]);
+      eventBus.emit('model-changed', { origin: 'test' });
+      return { detail: detail as string, orders: made[1]!, billing: made[2]!, relationship: relationship as string };
+    });
+    await page.evaluate((view) => (window as any).__LA_GRAM_UI__.openBeside(view), iris.detail);
+    await until(async () => (await panes(page)).length === 2, 'Detail beside Main');
+    const [main, detail] = (await panes(page)).map((p) => p.id);
+    const pane = (id: string) => page.locator(paneSelector(id));
+    const line = (id: string) => pane(id).locator(`.djs-connection[data-element-id="${iris.relationship}"]`);
+    /** The points of the line as a diagram draws it. */
+    const route = async (id: string) =>
+      ((await line(id).locator('.djs-outline').getAttribute('d')) ?? '').replace(/^M\s*/, '').split(/\s*L\s*/).map((point) => point.trim().split(/[\s,]+/).map((n) => Math.round(Number(n))).join(','));
+    const both = async () => [await route(main!), await route(detail!)];
+    const before = [['180,107', '300,107'], ['160,87', '260,87']];
+    await until(async () => JSON.stringify(await both()) === JSON.stringify(before), 'the line drawn in both diagrams');
+
+    // The line is selected in Main, and its end is dragged from Orders to Billing.
+    const box = async (iri: string) => (await pane(main!).locator(`.djs-shape[data-element-id="${iri}"] .djs-visual`).boundingBox())!;
+    const [orders, billing] = [await box(iris.orders), await box(iris.billing)];
+    const end = { x: orders.x, y: orders.y + orders.height / 2 };
+    await page.mouse.click(end.x - 40, end.y);
+    await until(async () => ((await line(main!).getAttribute('class')) ?? '').includes('selected'), 'the line selected');
+    await page.mouse.move(end.x, end.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x + 30, end.y + 60, { steps: 6 });
+    await page.mouse.move(billing.x + billing.width / 2, billing.y + billing.height / 2, { steps: 8 });
+    await page.mouse.up();
+
+    // In Detail, Billing is below Web Shop. The line runs straight down to it, not by way of Orders.
+    await until(async () => JSON.stringify(await route(detail!)) === JSON.stringify(['100,115', '100,300']), 'the line at its new element in the other diagram');
+    expect((await route(main!)).length).toBe(2);
+    expect(await route(main!)).not.toEqual(before[0]);
+    await session.screenshot('workbench-reconnected-in-two-diagrams');
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => JSON.stringify(await both()) === JSON.stringify(before), 'the line back in both diagrams');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('views at once: a relationship reconnected in one diagram drawn at its new element in the other; one undo takes both back: ok');
+  }, 120_000);
+
   it('carries a drag into the pane it reaches: a palette entry, a tree row and what is moved placed in its view; moved back, moved (Req 24.10)', async () => {
     const { session, page } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });

@@ -180,14 +180,15 @@ $ journalctl -k | grep -i 'out of memory'
 ## Undo does not undo it {#undo}
 
 Undo (++ctrl+z++, ++cmd+z++ on a Mac) reverses what you did **in the tab in use**: placing, moving,
-connecting, renaming, deleting from the view, and property edits; in a catalog, its cells edited and the
+connecting, renaming, deleting from the view or the model, and property edits; in a catalog, its cells edited and the
 elements added to it or taken out ([Catalog](guide/catalog-and-matrix.md#catalog-undo)). It does not reverse:
 
 - **a change from elsewhere**: a collaborator's edit, an import, a model opened over the old one;
-- **a deletion from the model tree** of a concept that is not on the canvas;
 - **what you did in another tab**: each tab has its own undo history, kept while you work in other tabs, and it
   starts again when another view opens in that tab;
-- **what you did with a matrix in use**: a matrix keeps no undo history;
+- **what has been changed again since**, in another tab or by a collaborator: it keeps its newer value. A new
+  element or relationship that you drew still goes, with everything added to it since;
+- **what you did with a matrix in use**, except a deletion from the model: a matrix keeps no other undo history;
 - **what you did in a tab since closed**: its undo history went with it; what you changed stays in the model.
 
 To get back to an earlier state, use a History checkpoint ([History](guide/history.md#restore)), or Git.

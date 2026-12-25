@@ -191,6 +191,14 @@ export class CroppingLayouter extends BaseLayouterBase {
         if (isShape(source)) delete centred.connectionStart;
         if (isShape(target)) delete centred.connectionEnd;
       }
+      // An end on a line goes to the middle of that line unless a point is given for it. The middle is worked out here,
+      // because diagram-js divides by the line's length, and a line between two elements that touch has no length.
+      const middleOf = (end: unknown) => {
+        const points = (end as DjsConnection | undefined)?.waypoints;
+        return points?.length ? pointAlong(points, 0.5) : undefined;
+      };
+      centred.connectionStart ||= middleOf(source);
+      centred.connectionEnd ||= middleOf(target);
       waypoints = super.layoutConnection(connection, centred);
       // Nothing to crop against while an end is still unattached — which is the
       // state `Connect` is in until it hovers a valid target.
@@ -252,6 +260,10 @@ interface Box {
   height: number;
 }
 
+/** Returns the box that an end of a route is laid out to: the bounds of a shape, or for an end on a line, an empty box at the point `at`. */
+const boxOf = (end: unknown, at: DockingPoint): Box =>
+  (end as { waypoints?: unknown }).waypoints ? { x: at.x, y: at.y, width: 0, height: 0 } : (end as Box);
+
 const inside = (point: DockingPoint, box: Box) =>
   point.x > box.x && point.x < box.x + box.width && point.y > box.y && point.y < box.y + box.height;
 
@@ -275,7 +287,7 @@ function squaredStraight(route: readonly DockingPoint[], start: DockingPoint, en
   const along = axisOf(route[0]!, route[1]!);
   if (axisOf(start, end) === along) return [{ x: start.x, y: start.y }, { x: end.x, y: end.y }];
   return withoutRedundantPoints(
-    connectRectangles(source as Box, target as Box, start, end, { preferredLayouts: [along === 'v' ? 'v:v' : 'h:h'] }),
+    connectRectangles(boxOf(source, start), boxOf(target, end), start, end, { preferredLayouts: [along === 'v' ? 'v:v' : 'h:h'] }),
   );
 }
 
@@ -303,8 +315,8 @@ function squared(
   if (hints.connectionStart) follow(1, start, axisOf(route[0]!, route[1]!));
   if (hints.connectionEnd) follow(points.length - 2, end, axisOf(route[route.length - 1]!, route[route.length - 2]!));
 
-  const from = source as Box;
-  const to = target as Box;
+  const from = boxOf(source, start);
+  const to = boxOf(target, end);
   const sound =
     points.slice(1, -1).every((bend) => !inside(bend, from) && !inside(bend, to)) &&
     points.every((point, i) => i === 0 || Math.hypot(point.x - points[i - 1]!.x, point.y - points[i - 1]!.y) >= COLLAPSED);

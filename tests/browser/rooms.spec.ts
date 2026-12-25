@@ -662,7 +662,7 @@ describe('Undo of a rename, after another editor has renamed the same element', 
     expect(before).toEqual({ ana: ['Alpha'], ben: ['Alpha'] });
   });
 
-  it.fails('keeps the other editor’s name', () => {
+  it('keeps the other editor’s name', () => {
     expect(after).toEqual({ ana: ['Alpha'], ben: ['Alpha'], server: ['Alpha'] });
   });
 });

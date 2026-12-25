@@ -183,7 +183,8 @@ Application Component. Permitted: Aggregation, …*
 
 No line goes from an element to itself, nor to another placement of the same element: the element does not
 take it, and let go on another placement, la-gram says *A relationship cannot go from an element to itself.*
-Moving a line's end there is refused the same way.
+Moving a line's end there is refused too, without a message. So is moving it onto another line of the same
+relationship, or onto a line that ends on one.
 
 <figure markdown="span">
   ![Web shop selected on the canvas, with its context pad beside it: delete from view, delete from model, connect, and append.](../assets/screenshots/guide/canvas/context-pad.png)
@@ -704,12 +705,12 @@ element follows it, and where it would end up inside an element, the line is rou
 angles. A straight line *Arrange view* drew between elements one above the other stays straight while
 they stay in line, and turns a right angle when one moves aside.
 
-Select a relationship's line and drag one of its ends onto another element to reconnect the relationship,
-which then connects that element in the model. Its lines on other diagrams then end at that element too. If
-one of those diagrams is open in another tab, [close that tab](models-and-views.md#open-a-view) and open the
-diagram again to see the line at its new end. The line keeps its route, so it can bend where it ended before:
-choose a [*Line shape*](#line-shape) for it, such as *Straight*. A diagram that does not show the element
-loses its line.
+To reconnect a relationship, select its line and drag one of the line's ends onto another element. The
+relationship then connects that element in the model. The line you dragged is aimed at the point where you let
+go. The relationship's other lines, on this diagram and on others, follow: they end at that element too, and keep
+their bends. A line of right angles keeps its right angles, as when an element moves, and a straight line is
+aimed at the two elements' centres again. A diagram that does not show the element you dragged the end onto
+loses the relationship's line.
 
 A line under the pointer is shown by a light band along it, and a selected line by a blue one, with its handles:
 its ends, its bendpoints and the middle of each segment. The band follows the line, diagonal or bent, and never
@@ -1033,6 +1034,9 @@ selection leaves them as they are. The same goes for a relationship drawn more t
 drawn in blue — and for a view with more than one [reference](#view-references). The outline goes with the
 selection. *Select on canvas* in the model tree selects every placement.
 
+Dragging an end of a line onto another element is different: it reconnects the relationship, so the
+relationship's other lines follow ([Move, resize and bend](#move-resize-bend)).
+
 1. Drag "Customer" from the model tree onto the diagram, apart from the one there.
 2. Click either: it is selected, and the other is outlined in blue.
 3. Right-click "Customer" in the model tree and choose *Select on canvas*: both are selected.
@@ -1147,8 +1151,14 @@ What undo does not cover:
 
 - The undo history belongs to the **view's tab**: it is kept while you work in other tabs, starts again when another
   view opens in that tab, and is forgotten when the tab closes.
-- Changes that do not come from the canvas are not on it: a collaborator's edit, an opened or imported
-  file, and a model-level delete from the model tree of a concept the open view does not show.
+- Changes that you did not make in that tab are not on it: a collaborator's edit, and an opened or imported file.
+- What has been changed again since, in another tab or by a collaborator, keeps its newer value. For example, if you
+  rename an element here and then again in another tab, undo here leaves the second name. If you delete the element
+  in the other tab instead, undo here does not bring it back.
+
+Undoing a new element or a new relationship that you drew takes it out of the model with everything that has been
+added to it since, in another tab or by a collaborator, such as a definition. Redo brings all of it back. One that
+the model had already only leaves the diagram.
 
 To try it:
 
