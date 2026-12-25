@@ -69,12 +69,17 @@ beforeAll(async () => {
 afterAll(() => base.dispose());
 
 let mounted: DiagramCanvas | undefined;
-afterEach(() => {
+afterEach(async () => {
   mounted?.destroy();
   mounted = undefined;
   document.body.innerHTML = '';
   const data = modelQuads(base);
   if (data.length > 0) base.removeQuads(data);
+  // Let the event loop turn, so that Node can free memory. Oxigraph registers a clean-up for every quad and every term
+  // that it returns, more than 100,000 in most tests here, and Node runs the clean-ups only when the event loop turns.
+  // Most of these tests are synchronous and follow each other without a turn, so millions of clean-ups would wait. On
+  // Node 22, which CI uses, each garbage collection would then take longer, and the file more than ten times as long.
+  await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
 function mount(extra: Partial<ConstructorParameters<typeof DiagramCanvas>[0]> = {}) {
