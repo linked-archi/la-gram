@@ -77,4 +77,5 @@ reason is in the browser's console only. Every parameter, the collaboration and 
 
 The model is kept in the page, not on a server, and la-gram does not save it on its own. With changes not
 saved, closing the tab or reloading asks first. Save with *File › Save*, or
-[in Git](../guide/git.md). In a collaboration room, the room keeps the model and nothing is asked.
+[in Git](../guide/git.md). In a collaboration room, the room keeps the model, and closing asks only while the
+room may lose changes of yours ([Collaboration](../guide/collaboration.md#closing)).

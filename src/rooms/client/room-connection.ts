@@ -83,6 +83,28 @@ export type RoomPeer = PresenceState & { clientId: number; self: boolean };
  */
 export type RoomStatus = 'connecting' | 'connected' | 'disconnected';
 
+/**
+ * The values of {@link RoomChanges}. The module writes them in this statement alone, and uses them from here.
+ * `saved` is also the type of a message of the protocol, and the client may write a value of the protocol nowhere
+ * else, so that it cannot declare one again by mistake (`room-boundary.test.ts`).
+ */
+const CHANGES = { saved: 'saved', sent: 'sent', waiting: 'waiting' } as const;
+
+/**
+ * How far this client's own changes to the room's model have got (key design decision 156):
+ *
+ * - `saved`: the server has saved every one of them.
+ * - `sent`: the server has acknowledged every one of them, and has not said yet that it has saved them all. The server
+ *   saves a room shortly after its last change.
+ * - `waiting`: the server has not acknowledged every one of them. The store holds them, and the client sends them again
+ *   at its next connection.
+ *
+ * The model of a room that the client creates counts as a change of the client until the server has saved the room.
+ * A change that the client makes while it has no connection stays `waiting` until the server has saved it, because
+ * the client cannot tell when the server acknowledges a change that it sends over a later connection.
+ */
+export type RoomChanges = (typeof CHANGES)[keyof typeof CHANGES];
+
 /** A room as the server describes it when it accepts the client. */
 export interface RoomInfo {
   id: string;
@@ -156,6 +178,8 @@ export interface RoomConnectionOptions {
   onSaved?: (saved: RoomRevision) => void;
   /** Called when the server could not save the room. The server tries again, and `onSaved` is called once it can. */
   onSaveFailed?: (failure: SaveFailure) => void;
+  /** Called with the new value of {@link RoomConnection.changes} each time the value has changed. */
+  onChanges?: (changes: RoomChanges) => void;
   /**
    * Called once if the client leaves the room without {@link RoomConnection.leave}: the server refused the client,
    * or did not send the `room` message within `roomMessageTimeout`. The store keeps the model it has.
@@ -192,6 +216,8 @@ export interface RoomConnection {
    * the client creates has unsaved changes until its first revision is saved.
    */
   unsaved(): boolean;
+  /** How far this client's own changes have got. After {@link leave}, how far they had got by then. */
+  readonly changes: RoomChanges;
   /** Stops following the room and closes the connection. The store keeps the model it has. Calling it again does nothing. */
   leave(): void;
 }
@@ -207,6 +233,24 @@ interface Session {
   synced: boolean;
   /** Set when the server has accepted the current connection and sent the `room` message. */
   accepted: boolean;
+  /**
+   * Whether the provider says that it is connected. It says so from the server's first message on a socket until that
+   * socket closes, and sends a change at once only in that time.
+   */
+  online: boolean;
+  /** Number of this client's messages with changes that the server has not acknowledged, as the provider counts them. */
+  unacknowledged: number;
+  /**
+   * Set when a change of this client has to reach the server over a later connection: the change was made while the
+   * socket was not open, or the socket closed before the server had acknowledged the change. Cleared once the server
+   * has saved every change of this client.
+   *
+   * While it is set, `unacknowledged` cannot say that the server has every change. At a new connection the provider
+   * sets its count to one, for the message in which the client sends everything that the server lacks. The provider
+   * also sends the messages that it could not send before, and the server acknowledges each of them. So the count can
+   * reach zero before the server has acknowledged the last message.
+   */
+  late: boolean;
   /** Timer of the wait for the `room` message. */
   timer?: ReturnType<typeof setTimeout>;
   /** Timer of the wait before the client asks the server again. */
@@ -271,6 +315,13 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
    * before the failure, so the next call of `onSynced` says that the model changed.
    */
   let unreported = false;
+  /** Whether the binding has started, so that the room's document holds this client's model, or the store the room's. */
+  let started = false;
+  /**
+   * The value of `changes` that the caller knows. A client that creates the room starts with its whole model to send,
+   * and a client that joins starts with no change of its own.
+   */
+  let told: RoomChanges = options.intent === INTENTS.create ? CHANGES.waiting : CHANGES.saved;
   let color: string | undefined;
   let session: Session;
 
@@ -301,6 +352,24 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   const unsaved = (): boolean => {
     const vector = Y.decodeStateVector(Y.encodeStateVector(session.doc));
     return [...session.local].some((client) => (vector.get(client) ?? 0) > (savedVector[String(client)] ?? 0));
+  };
+
+  const changes = (): RoomChanges => {
+    // The room has nothing of the model of a client that creates it until the binding has put the model in the room's
+    // document. From then on the document holds a change of this client, whatever the model holds, because the
+    // binding sets the client's mark with it.
+    if (options.intent === INTENTS.create && !started) return CHANGES.waiting;
+    if (!unsaved()) return CHANGES.saved;
+    return session.late || session.unacknowledged > 0 ? CHANGES.waiting : CHANGES.sent;
+  };
+
+  /** Calls `onChanges` if `changes` has another value than the caller knows. */
+  const tell = (): void => {
+    if (left) return;
+    const next = changes();
+    if (next === told) return;
+    told = next;
+    options.onChanges?.(next);
   };
 
   const close = (s: Session): void => {
@@ -347,6 +416,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       unreported = intent === INTENTS.join;
       throw err;
     }
+    started = true;
+    tell();
     // A client that creates the room says so at each connection until the room is saved. The server forgets a room
     // that is being created when its creator's connection ends (key design decision 136).
     if (intent === INTENTS.create) {
@@ -373,19 +444,23 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       name = room.name;
       if (room.generation !== undefined) generation = room.generation;
       savedVector = stateVector;
+      if (!unsaved()) s.late = false;
       s.accepted = true;
       creating = intent === INTENTS.create;
       options.onRoom?.(room);
+      tell();
       ready(s);
     } else if (message?.type === MESSAGES.saved) {
       const { revision, stateVector } = message;
       if (typeof message.generation !== 'string' || typeof revision !== 'number' || !isStateVector(stateVector)) return;
       generation = message.generation;
       savedVector = stateVector;
+      if (!unsaved()) s.late = false;
       // The room exists once its first revision is saved, so a client that created it joins it from then on.
       intent = INTENTS.join;
       creating = false;
       options.onSaved?.({ generation: message.generation, revision });
+      tell();
     } else if (message?.type === MESSAGES.saveFailed) {
       const failure = { since: message.since, code: message.code };
       if (isSaveFailure(failure)) options.onSaveFailed?.(failure);
@@ -437,6 +512,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     generation = undefined;
     savedVector = {};
     open();
+    tell();
   };
 
   const open = (): void => {
@@ -446,10 +522,24 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       ...(options.singleValued ? { singleValued: options.singleValued } : {}),
       ...(options.onRemoteChange ? { onRemoteChange: options.onRemoteChange } : {}),
     });
-    const s: Session = { doc, binding, local: new Set(), synced: false, accepted: false } as Session;
+    const s: Session = {
+      doc,
+      binding,
+      local: new Set(),
+      synced: false,
+      accepted: false,
+      online: false,
+      unacknowledged: 0,
+      late: false,
+    } as Session;
     session = s;
     doc.on('afterTransaction', (tr: Y.Transaction) => {
       if (tr.local) s.local.add(doc.clientID);
+    });
+    // The provider can only keep a change that is made without an open socket for its next connection. This handler is
+    // registered before the provider's own, so `late` is set when the provider reports that it counts the change.
+    doc.on('update', (_update: Uint8Array, _origin: unknown, _doc: Y.Doc, tr: Y.Transaction) => {
+      if (tr.local && !s.online) s.late = true;
     });
     s.provider = new HocuspocusProvider({
       url: options.serverUrl,
@@ -465,8 +555,18 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
           s.timer = undefined;
           // The provider sends the token itself at the next connection.
           clearTimeout(s.retry);
+          // The server may not have received a change that it has not acknowledged. It forgets a room that is being
+          // created when its creator's connection ends, and with the room every change (key design decision 136).
+          if (s.online && (s.unacknowledged > 0 || creating)) s.late = true;
         }
+        s.online = next === WebSocketStatus.Connected;
         report(next === WebSocketStatus.Disconnected ? 'disconnected' : 'connecting');
+        tell();
+      },
+      onUnsyncedChanges: ({ number }) => {
+        if (s !== session) return;
+        s.unacknowledged = number;
+        tell();
       },
       onSynced: () => {
         if (s !== session) return;
@@ -524,6 +624,9 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       }));
     },
     unsaved,
+    get changes() {
+      return changes();
+    },
     leave,
   };
 }

@@ -547,6 +547,8 @@ got it in a new generation:
 
 Marcus's window had been in the room, with an edit the server never saw. It left the room with its model, and
 said so: *Left the room — The room was replaced on the server, and your latest changes could not go into it.*
+The dialog offers to save the model, to share it as a new room, or to join the room again without the edit
+([Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/#replaced)).
 
 ### When a save fails
 

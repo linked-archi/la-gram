@@ -20,7 +20,9 @@
  *
  * The bar's last item is *Share*, which creates a room. In a room it is the room's
  * name, with the others' initials, and opens the room's menu: *Room details…*,
- * *Copy address* and *Leave the room* (key design decision 153).
+ * *Copy address* and *Leave the room* (key design decision 153). A few words after
+ * the name say the room's state while the person has to know it, such as *offline*.
+ * The bar leaves them out where it has no room for them (key design decision 156).
  *
  * The File menu is in sections, each entry with its icon: opening; saving, with
  * *Save as ▸* holding the formats and a module's entries in its own submenu
@@ -162,6 +164,21 @@ export interface CollabIndicator {
    */
   saveFailed?: { since: string; code: string };
   /**
+   * A few words on the room's state for the person to notice, shown beside the room's name: that the window is
+   * joining, has no connection, or that the server cannot save. Left out when there is nothing to know (key design
+   * decision 156).
+   *
+   * The bar shows the note only where it has room for it. The dot's colour and the tooltip say the state everywhere.
+   */
+  note?: string;
+  /**
+   * What the note goes on to say, shown after the note and a comma. It is the first thing that the bar leaves out
+   * when it has too little room, because the note alone names the state.
+   */
+  noteMore?: string;
+  /** The room's state as a sentence, for the button's tooltip. Left out outside a room. */
+  detail?: string;
+  /**
    * The address that opens the room, to pass on to others. Left out until the server has saved the room, because the
    * address leads nowhere before that.
    */
@@ -182,7 +199,23 @@ export type Step = (typeof STEPS)[number];
 type Menu = 'file' | 'metamodels' | 'split' | 'app' | 'more' | 'room';
 
 /** What a change of these leaves the bar as wide as it was: no need to fit it again. */
-const FIT_IGNORES: ReadonlySet<PropertyKey> = new Set(['_step', '_open', '_sub', '_moreOpen']);
+const FIT_IGNORES: ReadonlySet<PropertyKey> = new Set(['_step', '_noteLeftOut', '_open', '_sub', '_moreOpen']);
+
+/**
+ * Returns whether the room's button is as wide with `next` as it was with `before`: both show the same name, the same
+ * note and as many people, each of whom has a circle of one width. The tooltip's sentence, the dot's colour and the
+ * room's address take no room in the bar.
+ */
+function asWide(before: CollabIndicator | undefined, next: CollabIndicator): boolean {
+  if (!before) return false;
+  return (
+    (before.status === 'off') === (next.status === 'off') &&
+    before.room === next.room &&
+    before.note === next.note &&
+    before.noteMore === next.noteMore &&
+    before.peers.length === next.peers.length
+  );
+}
 
 @customElement('app-toolbar')
 export class AppToolbar extends LitElement {
@@ -613,6 +646,10 @@ export class AppToolbar extends LitElement {
     .dot.save-failed {
       background: #d93025;
     }
+    /* The note on the room's state beside its name: grey while the window joins, red when something is wrong. */
+    .collab-note {
+      color: #5f6368;
+    }
     .collab-warning {
       color: #d93025;
     }
@@ -678,6 +715,11 @@ export class AppToolbar extends LitElement {
   @state() private _moreOpen: string | null = null;
   /** How many of {@link STEPS} the bar has taken to fit (Req 15.7). */
   @state() private _step = 0;
+  /**
+   * How much of the room's note the bar leaves out to fit: 0 for nothing, 1 for its second half
+   * ({@link CollabIndicator.noteMore}), 2 for all of it.
+   */
+  @state() private _noteLeftOut: 0 | 1 | 2 = 0;
   private _subTimer: ReturnType<typeof setTimeout> | undefined;
   private _resizeObserver: ResizeObserver | undefined;
   /** The fit under way, which every caller meanwhile awaits; it fits again when asked to meanwhile. */
@@ -711,7 +753,8 @@ export class AppToolbar extends LitElement {
 
   /**
    * Take the first of {@link STEPS} that makes the bar fit (Req 15.7): everything first, then one step more while its
-   * content is wider than it. Each step is drawn and measured in a microtask, so nothing is painted between them.
+   * content is wider than it. Before the first step, the bar leaves out the note on the room's state. Each step is
+   * drawn and measured in a microtask, so nothing is painted between them.
    * A keyboard focus that the drawing took from the bar is put back in it.
    */
   fit(): Promise<void> {
@@ -726,7 +769,19 @@ export class AppToolbar extends LitElement {
           const focused = this.shadowRoot?.activeElement;
           let step = 0;
           this._step = step;
+          this._noteLeftOut = 0;
           await this.updateComplete;
+          // The room's note never costs the bar a step: the bar leaves out the note's second half, then all of it,
+          // before it takes the first step. A note would otherwise take the room's name from a bar that has room
+          // for the name (key design decision 156).
+          if (this.scrollWidth > this.clientWidth + 1 && this.collab.note && this.collab.noteMore) {
+            this._noteLeftOut = 1;
+            await this.updateComplete;
+          }
+          if (this.scrollWidth > this.clientWidth + 1 && this.collab.note) {
+            this._noteLeftOut = 2;
+            await this.updateComplete;
+          }
           while (this.scrollWidth > this.clientWidth + 1 && step < STEPS.length) {
             step += 1;
             this._step = step;
@@ -783,7 +838,12 @@ export class AppToolbar extends LitElement {
     set('Viewpoint of the open view', this.activeViewpointIri);
     set('Presentation context', this.activeContextIri);
     if (changed.has('_open') || changed.has('_sub') || changed.has('_moreOpen')) this._keepInView();
-    if ([...changed.keys()].some((key) => !FIT_IGNORES.has(key))) void this.fit();
+    // The room's tooltip says how far the person's changes have got, so it changes with every change that the person
+    // makes (key design decision 156). The bar is not fitted again for that. A fit draws the bar anew, which takes ⋯
+    // and the menu under it away for a moment, and the keyboard focus from an entry of that menu.
+    const keepsWidth = (key: PropertyKey) =>
+      FIT_IGNORES.has(key) || (key === 'collab' && asWide(changed.get('collab') as CollabIndicator | undefined, this.collab));
+    if ([...changed.keys()].some((key) => !keepsWidth(key))) void this.fit();
   }
 
   /**
@@ -1284,9 +1344,12 @@ export class AppToolbar extends LitElement {
       </button>`;
     }
     const failed = c.saveFailed;
+    // The others are counted only while the window is connected, because it does not know who is there otherwise.
     const title =
-      `Room "${c.room}" — ${c.status}, ${c.peers.length} other(s)` +
-      (failed ? `. The server has not saved the room since ${new Date(failed.since).toLocaleTimeString()} (${failed.code}), and keeps trying` : '');
+      `Room "${c.room}"` + (c.status === 'connected' ? ` — ${c.peers.length} other(s)` : '') + (c.detail ? `. ${c.detail}` : '');
+    // A window that is joining has nothing wrong with it, so its note is not a warning.
+    const noteClass = c.status === 'connecting' ? 'collab-note' : 'collab-note collab-warning';
+    const note = c.note && this._noteLeftOut < 2 ? `${c.note}${c.noteMore && this._noteLeftOut < 1 ? `, ${c.noteMore}` : ''}` : '';
     const open = this._open === 'room';
     return html`<div class="menu-wrap">
       <button
@@ -1300,7 +1363,7 @@ export class AppToolbar extends LitElement {
         @click=${() => this._toggle('room')}
       >
         <span class="dot ${failed ? 'save-failed' : c.status}"></span>
-        <span class="collab-name">${c.room}${failed ? html` <span class="collab-warning">not saved</span>` : nothing}</span>
+        <span class="collab-name">${c.room}${note ? html` <span class=${noteClass}>${note}</span>` : nothing}</span>
         ${c.peers.map(
           (p) => html`<span class="peer" style="background:${p.color}" title=${p.name}
             >${p.name.slice(0, 1).toUpperCase()}</span

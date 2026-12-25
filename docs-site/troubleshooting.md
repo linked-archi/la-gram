@@ -114,7 +114,9 @@ the desktop app's *Close without saving* / *Cancel*.
 - **Save** to a file (*File › Save*) or to Git (*Save to Git…*).
 - **A checkpoint** in the History tab is kept on this machine, across reloads, and can be restored
   ([History](guide/history.md)). It is not a file: clearing the site's data removes it.
-- **In a collaboration room**, the server keeps the model, and la-gram does not ask before you close the tab.
+- **In a collaboration room**, the server keeps the model. la-gram asks before you close the tab only while
+  the server has not received your last changes, or cannot save them
+  ([Collaboration](guide/collaboration.md#closing)).
 
 A checkpoint across a reload:
 

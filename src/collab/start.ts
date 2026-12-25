@@ -26,6 +26,7 @@
  *   highlights and locks on this canvas what the others have selected, so that two people do not drag the same box.
  * - `room-model.ts` takes the room's model, as it is, when the window joins, and follows what the others change.
  * - `join-cover.ts` covers the window until it has the room's model.
+ * - `room-state.ts` puts the state of the room and of the person's changes into the words that the window shows.
  */
 
 import type { App } from '../app.js';
@@ -44,6 +45,7 @@ import {
 import { domDialogs, type DetailBlock } from '../ui/dialogs.js';
 import { coverWhileJoining, type JoinCover } from './join-cover.js';
 import { modelOfRoom } from './room-model.js';
+import { changesAtRisk, roomState, type RoomFacts, type RoomState } from './room-state.js';
 
 export type { PresenceState } from '../rooms/client/room-connection.js';
 
@@ -77,14 +79,17 @@ export interface Collaboration {
   leave(): void;
   /** Id of the room, or `undefined` outside a room. */
   room(): string | undefined;
+  /**
+   * Returns whether the room may lose changes that were made in this window: the server has not acknowledged every one
+   * of them, or it has acknowledged them and cannot save the room (key design decision 157).
+   *
+   * Returns `undefined` while the window's model is not a room's, so that its unsaved changes are the window's own to
+   * keep. That is outside a room, while the window joins one, and until the server has saved a room that the window
+   * creates.
+   */
+  changesAtRisk(): boolean | undefined;
   /** What every connected client (this one included) currently publishes. */
   presence(): Array<PresenceState & { clientId: number; self: boolean }>;
-}
-
-/** Returns the time of an ISO 8601 timestamp as the browser writes times, or the timestamp if it is not one. */
-function timeOf(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleTimeString();
 }
 
 /** Shows a dialog with these sentences, each in a paragraph of its own, until the user closes it. */
@@ -115,6 +120,12 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   let roomName: string | undefined;
   /** Whether the room has a saved revision, so that its address can be given to others. */
   let roomExists = false;
+  /** Whether the window creates the room that it is in. If not, it joined the room. */
+  let creates = false;
+  /**
+   * `connecting` until the window is in its room for the first time. From then on `connected`, or `disconnected` while
+   * it has no connection to the server, which includes the time in which it tries to connect again.
+   */
   let status: 'off' | 'connecting' | 'connected' | 'disconnected' = 'off';
   let saveFailed: SaveFailure | undefined;
   let peers: Array<{ name: string; color: string }> = [];
@@ -129,15 +140,46 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     return `${window.location.origin}${window.location.pathname}?${query}`;
   };
 
-  const setIndicator = () => {
+  /** Returns what the window knows about its room, or `undefined` outside a room. */
+  const facts = (): RoomFacts | undefined =>
+    status === 'off'
+      ? undefined
+      : { status, creates, serverUrl, changes: connection?.changes ?? 'saved', ...(saveFailed ? { saveFailed } : {}) };
+
+  /** The words of the room's state that the toolbar shows, to tell when they change. */
+  let shown = '';
+  const wordsOf = (state: RoomState | undefined): string => (state ? [state.note, state.noteMore, state.detail].join('\n') : '');
+
+  /** Shows the room and its state in the toolbar's button (key design decision 156). */
+  const showIndicator = () => {
+    const known = facts();
+    const state = known ? roomState(known) : undefined;
+    shown = wordsOf(state);
     ui.appToolbar.collab = {
       status,
       ...(roomId ? { room: roomName ?? roomId } : {}),
       peers,
       ...(saveFailed ? { saveFailed } : {}),
+      ...(state?.note ? { note: state.note } : {}),
+      ...(state?.noteMore ? { noteMore: state.noteMore } : {}),
+      ...(state ? { detail: state.detail } : {}),
       ...(roomId && roomExists ? { address: invitation(roomId) } : {}),
     };
+  };
+
+  const setIndicator = () => {
+    showIndicator();
     eventBus.emit('collab-status', { status, room: roomId });
+  };
+
+  /**
+   * Shows the room's state again if its words are no longer those in the toolbar. The connection reports each step of
+   * every change that the person makes, and most steps leave the words as they are.
+   */
+  const onChanges = () => {
+    const known = facts();
+    if (!known) return;
+    if (wordsOf(roomState(known)) !== shown) showIndicator();
   };
 
   /** Re-read the others' presence: highlight and lock what they hold. */
@@ -197,9 +239,12 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     window.history.replaceState(null, '', url);
   };
 
-  /** Says once why the window is not in the room, and what to do (key design decision 146). */
+  /**
+   * Says once why the window is not in the room, and what to do (key design decision 146). A room that the server
+   * replaced is not reported here, because the person has more than one way on from it ({@link offerWaysOn}).
+   */
   const report = (refusal: RoomRefusal, intent: RoomIntent, id: string) => {
-    const title = refusal.code === REFUSALS.generation ? 'Left the room' : intent === INTENTS.create ? 'Cannot share the model' : 'Cannot join the room';
+    const title = intent === INTENTS.create ? 'Cannot share the model' : 'Cannot join the room';
     const newer = refusal.protocols?.length && refusal.protocols.every((p) => p > PROTOCOL);
     const lines: Record<string, string[]> = {
       [REFUSALS.protocol]: newer
@@ -217,10 +262,6 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         'Check the address that you were given. Its "ws" must name the server that the room is on.',
       ],
       [REFUSALS.roomExists]: [`A room with the id ${id} exists already.`, 'Share the model again to create a new room.'],
-      [REFUSALS.generation]: [
-        'The room was replaced on the server, and your latest changes could not go into it.',
-        'They are still in this window. Save the model (File › Save) before you join the room again.',
-      ],
       [REFUSALS.roomUnavailable]: [
         `The server at ${serverUrl} cannot read the room's files.`,
         'Whoever runs the server can find the reason in its log.',
@@ -242,6 +283,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     roomId = id;
     roomName = name || undefined;
     roomExists = false;
+    creates = intent === INTENTS.create;
     app.collaborationRoom = id;
     app.collaborationRoomName = roomName ?? id;
     app.collaborationUser = userName();
@@ -251,6 +293,8 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
 
     /** State of the connection. The window shows it once it has the room's model. */
     let link: RoomStatus = 'connecting';
+    /** Whether the connection has been `connected`, so that the window has been in the room. */
+    let wasConnected = false;
     /** Whether the window shows the room's model. The window that creates the room does from the start. */
     let hasModel = intent === INTENTS.create;
     /** Whether the window is taking the room's model. */
@@ -259,7 +303,9 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     joining = cover;
 
     const showStatus = () => {
-      status = hasModel ? link : 'connecting';
+      // Once the window has been in the room, a connection that it tries again is no connection to the person, who
+      // can go on editing meanwhile (key design decision 156).
+      status = !hasModel || !wasConnected ? 'connecting' : link === 'connected' ? 'connected' : 'disconnected';
       setIndicator();
     };
 
@@ -326,8 +372,10 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       },
       onStatus: (next) => {
         link = next;
+        if (next === 'connected') wasConnected = true;
         showStatus();
       },
+      onChanges,
       onRoom: (room) => {
         cover?.answered();
         roomName = room.name || undefined;
@@ -358,7 +406,8 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       },
       onRefused: (refusal) => {
         leave();
-        report(refusal, intent, id);
+        if (refusal.code === REFUSALS.generation) void offerWaysOn(id);
+        else report(refusal, intent, id);
       },
       onPresence: onAwareness,
     });
@@ -376,6 +425,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     roomId = undefined;
     roomName = undefined;
     roomExists = false;
+    creates = false;
     app.collaborationRoom = undefined;
     app.collaborationRoomName = undefined;
     app.collaborationUser = undefined;
@@ -387,16 +437,61 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     setIndicator();
   }
 
-  /** The toolbar's "Share": names a new room, and creates it with the window's model. */
-  const share = async (): Promise<void> => {
+  /**
+   * The toolbar's "Share": names a new room, and creates it with the window's model. Returns whether it started to
+   * create a room, which it does not when the person gives no name.
+   */
+  const share = async (): Promise<boolean> => {
     const answer = await domDialogs.prompt('Share this model', 'Room name', app.session.modelLabel() || 'Model');
     const name = answer?.trim();
-    if (!name) return;
+    if (!name) return false;
     if (!isRoomName(name)) {
       await tell('Cannot share the model', [`A room's name has at most ${MAX_ROOM_NAME} characters.`]);
-      return;
+      return false;
     }
     create(name);
+    return true;
+  };
+
+  /**
+   * Tells the person that the window is out of a room that the server replaced, with changes that the room never got,
+   * and offers the ways on: save the model, share it as a new room, or join the room again without the changes (key
+   * design decision 157).
+   *
+   * The dialog comes back after a way that leaves the window outside a room, so that the person can save a copy first
+   * and then choose how to go on.
+   */
+  const offerWaysOn = async (id: string): Promise<void> => {
+    // The window is in a room again once the person has chosen one of the ways into a room.
+    while (!roomId) {
+      const way = await domDialogs.ask(
+        'Left the room',
+        [
+          'The room was replaced on the server, and your latest changes could not go into it.',
+          'They are still in this window, which is no longer in the room.',
+          'You can save the model with them as a file, share it as a new room, or join the room again without them.',
+        ],
+        [
+          { value: 'save', label: 'Save a copy…', primary: true },
+          { value: 'create', label: 'Create a new room' },
+          { value: 'join', label: 'Join the room again' },
+        ],
+      );
+      if (way === 'save') {
+        await ui.runCommand({ command: 'save' });
+      } else if (way === 'create') {
+        await share();
+      } else if (way === 'join') {
+        const sure = await domDialogs.confirm(
+          'Join the room again',
+          "Joining replaces the model in this window with the room's. Your latest changes, which the room does not have, are lost unless you have saved a copy.",
+          { confirmLabel: 'Join the room again', danger: true },
+        );
+        if (sure && !roomId) join(id);
+      } else {
+        return;
+      }
+    }
   };
 
   /** "Room details…": the room, its server, the state of the connection, the person's name there, and the address. */
@@ -410,7 +505,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         rows: [
           ['Room', roomName ?? roomId],
           ['Server', serverUrl],
-          ['Status', `${status}${saveFailed ? `, not saved since ${timeOf(saveFailed.since)} (${saveFailed.code})` : ''}`],
+          ['Status', roomState(facts()!).detail],
         ],
       },
       // Only a person with no name of their own needs to be told where to give one.
@@ -448,9 +543,23 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
    * "Leave the room": the window keeps the model as a copy of the person's own, and the room is no longer in the address
    * bar (key design decision 153).
    */
-  const leaveRoom = (): void => {
+  const leaveRoom = async (): Promise<void> => {
     if (!roomId) return;
     const label = roomName ?? roomId;
+    const known = facts();
+    if (roomExists && known && changesAtRisk(known)) {
+      const room = connection;
+      const leaveAnyway = await domDialogs.confirm(
+        'Leave the room',
+        (known.changes === 'waiting'
+          ? 'Your last changes have not reached the room. If you leave now, the room does not get them.'
+          : 'The server cannot save the room at the moment, so the room may lose your last changes.') +
+          ' This window keeps them, in its copy of the model.',
+        { confirmLabel: 'Leave the room', danger: true },
+      );
+      // The window can be out of the room by the time the person answers, if the server refused it meanwhile.
+      if (!leaveAnyway || connection !== room) return;
+    }
     leave();
     removeFromAddressBar();
     ui.report(`You left the room "${label}". This window keeps the model as a copy of your own, and what you change in it stays here.`);
@@ -470,7 +579,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         void copyAddress();
         return;
       case 'leave-room':
-        leaveRoom();
+        void leaveRoom();
         return;
     }
   };
@@ -497,6 +606,10 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     join,
     leave,
     room: () => roomId,
+    changesAtRisk: () => {
+      const known = roomExists ? facts() : undefined;
+      return known ? changesAtRisk(known) : undefined;
+    },
     presence: () => connection?.presence() ?? [],
   };
 }
