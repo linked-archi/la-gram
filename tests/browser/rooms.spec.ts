@@ -21,7 +21,7 @@ import type { Locator, Page } from 'playwright';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -491,6 +491,66 @@ describe('two moves of one element, made in two pages while the server was stopp
   });
 });
 
+// la-gram repairs what a model lacks when it opens the model. It takes a box without a type for one of an old format:
+// it removes the box's position and size, and adds another box. In this room the type is only damaged, so the room must
+// not get such a repair.
+describe('a room whose model.nt has a damaged line, the one that says that a box of the diagram is a box', () => {
+  let server: RoomServer | undefined;
+  /** What the file says of the box, without the full stops: before somebody joins, and after that person has edited the diagram. */
+  let before: string[] = [];
+  let after: string[] = [];
+  let actors: string[] = [];
+  /** The elements that a page shows in the diagram after the line is corrected. */
+  let placed: string[] = [];
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Damaged line', 'Ana');
+    const saved = path.join(server.dataDir, room, 'model.nt');
+    const nodeOf = async (actor: string) =>
+      (await readFile(saved, 'utf8').catch(() => '')).split('\n').find((line) => line.includes(`#archElement> <${actor}>`))?.split(' ')[0];
+    const first = await dropActor(ana, 300, 200);
+    await until(async () => (await nodeOf(first)) !== undefined, 'the server to save the first actor’s box');
+    const box = (await nodeOf(first))!;
+    const linesOfBox = async () =>
+      (await readFile(saved, 'utf8')).split('\n').filter((line) => line.startsWith(`${box} `)).map((line) => line.replace(/ \.$/, '')).sort();
+    await closePages();
+    await server.stop();
+
+    const text = await readFile(saved, 'utf8');
+    const type = text.split('\n').find((line) => line.startsWith(`${box} <${RDF_TYPE}> `))!;
+    const cutShort = type.slice(0, -10);
+    await writeFile(saved, text.replace(type, cutShort));
+    before = await linesOfBox();
+
+    server = await startRoomServer(server.dataDir, server.port);
+    const second = await dropActor(await join(server, room, 'Ben'), 600, 400);
+    await until(async () => (await nodeOf(second)) !== undefined, 'the server to save the second actor’s box');
+    await closePages();
+    await server.stop();
+    after = await linesOfBox();
+
+    await writeFile(saved, (await readFile(saved, 'utf8')).replace(`${cutShort} .`, type));
+    server = await startRoomServer(server.dataDir, server.port);
+    actors = [first, second].sort();
+    placed = (await model(await join(server, room, 'Cleo'))).placed.sort();
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('keeps what the file says of the box when somebody joins and edits the diagram', () => {
+    expect(before.length).toBeGreaterThan(1);
+    expect(after).toEqual(before);
+  });
+
+  it('shows the element of the box in the diagram again once the line is corrected', () => {
+    expect(placed).toEqual(actors);
+  });
+});
+
 describe('Share', () => {
   let server: RoomServer | undefined;
   /** The draft of the editor who uses Share: its model and actors before, and after naming a room that has a model. */
@@ -674,8 +734,8 @@ describe('Delete from model on an element that another editor has selected', () 
     const marker = await dropActor(ana, 600, 400);
     const actor = await dropActor(ana, 300, 200);
     await delivered(ana, ben, marker);
-    await selectNothing(ana);
-    await ana.locator(shapeOf(actor)).click();
+    // The actor stays selected in Ana's page once she has made it, so Ben sees it locked. She selects nothing else from
+    // here on, so the lock holds during all of Ben's attempt.
     await until(async () => (await ben.locator(`${shapeOf(actor)}.la-locked`).count()) === 1, 'Ben to see the element locked');
     locked = true;
 
@@ -688,6 +748,11 @@ describe('Delete from model on an element that another editor has selected', () 
       if (await appears(confirm)) await confirm.click();
     }
     await delivered(ben, ana, marker);
+    // The server serves only what it has saved. Once that has the marker's last name, it has Ben's attempt too.
+    await until(
+      async () => JSON.stringify(await namesOnServer(server!, room, marker)) === JSON.stringify(await names(ben, marker)),
+      'the server to save what Ben changed',
+    );
     kept.ana = (await model(ana)).actors.includes(actor);
     kept.ben = (await model(ben)).actors.includes(actor);
     kept.server = holds(await roomTriples(server, room), actor, BUSINESS_ACTOR);

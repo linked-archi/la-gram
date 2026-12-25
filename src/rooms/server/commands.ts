@@ -191,9 +191,8 @@ export async function runCommand(args: string[], options: CommandOptions): Promi
     const roomName = isRoomName(copied?.name) && copied.name !== '' ? copied.name : id;
     const doc = docOfLines(lines);
     const record = await storage.create(id, roomName, doc);
-    // Counts the room's lines. Their number can differ from the number of lines in the file, because two spellings of
-    // one triple make one line, and a line that holds two triples makes two.
-    const triples = linesOf(doc).length;
+    // Opening the room logs its damaged lines and counts the triples of the others.
+    const { triples } = (await storage.open(id))!;
     print(
       `Room ${id} ("${roomName}") had no folder in ${dataDir}, so it is created again, with the ${triples} ` +
         `triples of ${source}, in generation ${record.generation}.`,

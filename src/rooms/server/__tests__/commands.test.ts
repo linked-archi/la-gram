@@ -195,6 +195,19 @@ describe('restore (key design decision 140)', () => {
     expect(await savedLines(dataDir)).toEqual([A, B]);
   });
 
+  it('logs a damaged line and does not count it as a triple, whether or not the room’s folder is there', async () => {
+    const { dataDir, copy } = await roomAndCopy();
+    const cut = '<https://example.org/c> "cut sh';
+    await writeFile(path.join(copy, 'model.nt'), `${A} .\n${B} .\n${cut}\n`);
+    const restored = await run(dataDir, 'restore', ID, copy);
+    await rm(path.join(dataDir, ID), { recursive: true });
+    const created = await run(dataDir, 'restore', ID, copy);
+    for (const { out } of [restored, created]) {
+      expect(out).toContain(`Room ${ID}: line 3 of model.nt is damaged, so the people in the room do not get it: ${JSON.stringify(cut)}`);
+      expect(out.at(-1)).toContain('with the 2 triples of');
+    }
+  });
+
   it('refuses a copy of another room, and a folder without model.nt, and changes nothing', async () => {
     const { dataDir, copy } = await roomAndCopy();
     const record = await readFile(fileOf(dataDir, 'room.json'), 'utf8');

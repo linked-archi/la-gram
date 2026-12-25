@@ -101,7 +101,7 @@ import {
 } from '@linked.archi/kernel/rdf-engine/model-units.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
-import { GROUPS_MAP, INTENTS, MARKS_MAP, TRIPLES_MAP, groupLines, groupValue, type RoomIntent } from '../protocol.js';
+import { GROUPS_MAP, INTENTS, MARKS_MAP, TRIPLES_MAP, groupLines, groupValue, readLines, type RoomIntent } from '../protocol.js';
 
 /** Transaction origin of changes this client made. */
 export const LOCAL_ORIGIN = 'la-gram:local';
@@ -125,31 +125,49 @@ const lineOf = (key: string) => `${key} .`;
 /** Returns the key of the document for a line that the kernel gave. */
 const keyOf = (line: string) => line.slice(0, -2);
 
-/** Parse N-Triples keys back into quads (default graph). */
-export function keysToQuads(keys: Iterable<string>): Quad[] {
-  const text = [...keys].map((k) => `${k} .`).join('\n');
-  if (!text) return [];
-  // `blankNodePrefix: ''` keeps blank-node labels as they are, so the same
-  // label names the same node on every client.
-  return new N3Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(text) as unknown as Quad[];
+/**
+ * Returns the triples of each key, in the order of the keys, as quads of the default graph. A damaged key has none, so
+ * that it does not keep the other triples from the store. An example is a line of the room's `model.nt` that was cut
+ * short by hand. The key stays in the document, and the server logs it when it opens the room.
+ */
+function readKeys(store: ObservableRdfStore, keys: readonly string[]): Quad[][] {
+  return readLines(keys, (text) => {
+    // `blankNodePrefix: ''` keeps blank-node labels as they are, so the same
+    // label names the same node on every client.
+    const quads = new N3Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(text) as unknown as Quad[];
+    // The store refuses some triples that n3 reads. An example is a triple with the IRI
+    // `https://example.org/discount-10%`, because two hexadecimal digits have to follow a `%`. If such a triple were
+    // added together with others, the store would miss some of the others too.
+    store.inner.check?.(quads);
+    return quads;
+  });
+}
+
+/** Returns the triples of the document's keys. A damaged key has none. `store` only checks the triples and stays as it is. */
+export function keysToQuads(store: ObservableRdfStore, keys: readonly string[]): Quad[] {
+  return readKeys(store, keys).flat();
 }
 
 /** Returns an IRI or a blank node as an N-Triples term, as `quadKey` writes it and the kernel names a unit's subject. */
 const termText = (term: Term) => (term.termType === 'BlankNode' ? `_:${term.value}` : `<${term.value}>`);
 
-/** Returns the RDF term that an N-Triples term stands for, which is an IRI, a blank node or a triple term. */
-function termOf(text: string): Term {
-  if (text.startsWith('<<')) return keysToQuads([`<urn:x> <urn:x> ${text}`])[0].object;
+/**
+ * Returns the RDF term that an N-Triples term stands for, which is an IRI, a blank node or a triple term. Returns
+ * `undefined` for a triple term that cannot be read, which only a damaged key has.
+ */
+function termOf(store: ObservableRdfStore, text: string): Term | undefined {
+  if (text.startsWith('<<')) return keysToQuads(store, [`<urn:x> <urn:x> ${text}`])[0]?.object;
   if (text.startsWith('_:')) return DataFactory.blankNode(text.slice(2)) as unknown as Term;
   return DataFactory.namedNode(text.slice(1, -1)) as unknown as Term;
 }
 
-/** Returns the keys among `keys` whose triples the store's model has. */
+/** Returns the keys among `keys` whose triples the store's model has. The model never has a damaged key. */
 function inModel(store: ObservableRdfStore, keys: readonly string[]): Set<string> {
+  const has = (q: Quad) =>
+    store.getQuads(q.subject as NamedNode, q.predicate as NamedNode, q.object as NamedNode, DEFAULT_GRAPH).length > 0;
   const found = new Set<string>();
-  // The parser gives one quad for each key, in the order of the keys.
-  keysToQuads(keys).forEach((q, i) => {
-    if (store.getQuads(q.subject as NamedNode, q.predicate as NamedNode, q.object as NamedNode, DEFAULT_GRAPH).length > 0) found.add(keys[i]);
+  readKeys(store, keys).forEach((quads, i) => {
+    if (quads.length > 0 && quads.every(has)) found.add(keys[i]);
   });
   return found;
 }
@@ -158,10 +176,13 @@ function inModel(store: ObservableRdfStore, keys: readonly string[]): Set<string
 function storeLines(store: ObservableRdfStore): ModelLines {
   const lines = (quads: Quad[]) => quads.map((q) => lineOf(quadKey(q)));
   return {
-    about: (subject) => lines(store.getQuads(termOf(subject) as NamedNode, null, null, DEFAULT_GRAPH)),
+    about: (subject) => {
+      const term = termOf(store, subject) as NamedNode | undefined;
+      return term ? lines(store.getQuads(term, null, null, DEFAULT_GRAPH)) : [];
+    },
     pointingAt: (object) => {
-      const term = termOf(object) as NamedNode;
-      return POINTING.flatMap((predicate) => lines(store.getQuads(null, predicate, term, DEFAULT_GRAPH)));
+      const term = termOf(store, object) as NamedNode | undefined;
+      return term ? POINTING.flatMap((predicate) => lines(store.getQuads(null, predicate, term, DEFAULT_GRAPH))) : [];
     },
     has: (line) => inModel(store, [keyOf(line)]).size > 0,
   };
@@ -196,6 +217,8 @@ export class RdfYjsBinding {
   private unsubscribe: (() => void) | null = null;
   private readonly onTransaction: (tx: Y.Transaction) => void;
   private running = false;
+  /** Whether the room had a damaged key when the store last took the room's model. */
+  private damagedKeys = false;
 
   constructor(
     private readonly store: ObservableRdfStore,
@@ -214,6 +237,14 @@ export class RdfYjsBinding {
   }
 
   /**
+   * Whether the room had a damaged line when this client last joined it, so that the store's model lacks what that line
+   * says. False for a room that this client created.
+   */
+  get damaged(): boolean {
+    return this.damagedKeys;
+  }
+
+  /**
    * Starts syncing the store and the document. Call it once the provider has synced with the server and the server
    * has accepted the client, so that the room's content is known (key design decision 137).
    *
@@ -222,12 +253,20 @@ export class RdfYjsBinding {
    *   (key design decision 136).
    *
    * Returns true if the store's model changed, which happens only with `join` when the store held other triples
-   * than the room. Calling it again while the binding runs does nothing, and returns false.
+   * than the room. Calling it again while the binding runs does nothing, and returns false. If it throws, the binding
+   * does not run, and a later call starts it again.
    */
   start(intent: RoomIntent): boolean {
     if (this.running) return false;
     this.running = true;
-    const adopted = intent === INTENTS.create ? (this.fill(), false) : this.adopt();
+    let adopted = false;
+    try {
+      if (intent === INTENTS.create) this.fill();
+      else adopted = this.adopt();
+    } catch (err) {
+      this.running = false;
+      throw err;
+    }
     // After each transaction rather than on each map, because one transaction can move a line from one map to the other.
     this.doc.on('afterTransaction', this.onTransaction);
     this.unsubscribe = this.store.subscribe((change) => this.onLocal(change));
@@ -267,7 +306,10 @@ export class RdfYjsBinding {
     const local = modelQuads(this.store);
     const localKeys = new Set(local.map((q) => quadKey(q)));
     const removed = local.filter((q) => !room.has(quadKey(q)));
-    const added = keysToQuads([...room].filter((key) => !localKeys.has(key)));
+    // The store never has a damaged key, so every damaged key of the room is among the keys that are read here.
+    const missing = readKeys(this.store, [...room].filter((key) => !localKeys.has(key)));
+    this.damagedKeys = missing.some((quads) => quads.length === 0);
+    const added = missing.flat();
     if (removed.length === 0 && added.length === 0) return false;
     this.store.withOrigin('remote', () =>
       this.store.batch(() => {
@@ -376,7 +418,11 @@ export class RdfYjsBinding {
       for (const [line, unitAt] of assigned) {
         if (unitAt === undefined && present(line)) {
           if (!this.triples.has(line)) this.triples.set(line, true);
-        } else if (this.triples.has(line)) this.triples.delete(line);
+        } else if (this.triples.has(line)) {
+          // A damaged line has no triples, so the model never has it. It stays here, so that it can be corrected.
+          const damaged = !present(line) && !removedKeys.has(line) && keysToQuads(this.store, [line]).length === 0;
+          if (!damaged) this.triples.delete(line);
+        }
       }
       for (const [key, lines] of entries) {
         if (lines.length === 0) {
@@ -401,14 +447,16 @@ export class RdfYjsBinding {
    * this is the connection of the relationship that the line shows. Returns an empty list for any other unit.
    */
   private partnersOf(unit: ModelUnit): string[] {
+    const subject = termOf(this.store, unit.subject) as NamedNode | undefined;
+    if (!subject) return [];
     if (unit.kind === 'connection') {
       return this.store
-        .getQuads(null, ARCH_RELATIONSHIP, termOf(unit.subject) as NamedNode, DEFAULT_GRAPH)
+        .getQuads(null, ARCH_RELATIONSHIP, subject, DEFAULT_GRAPH)
         .map((q) => unitKey({ kind: 'ends', subject: termText(q.subject) }));
     }
     if (unit.kind === 'ends') {
       return this.store
-        .getQuads(termOf(unit.subject) as NamedNode, ARCH_RELATIONSHIP, null, DEFAULT_GRAPH)
+        .getQuads(subject, ARCH_RELATIONSHIP, null, DEFAULT_GRAPH)
         .filter((q) => q.object.termType === 'NamedNode' || q.object.termType === 'BlankNode')
         .map((q) => unitKey({ kind: 'connection', subject: termText(q.object) }));
     }
@@ -456,9 +504,9 @@ export class RdfYjsBinding {
       if (now && !had.has(key)) added.push(key);
       else if (!now && had.has(key)) removed.push(key);
     }
-    if (added.length === 0 && removed.length === 0) return;
-    const addedQuads = keysToQuads(added);
-    const removedQuads = keysToQuads(removed);
+    const addedQuads = keysToQuads(this.store, added);
+    const removedQuads = keysToQuads(this.store, removed);
+    if (addedQuads.length === 0 && removedQuads.length === 0) return;
     this.store.withOrigin('remote', () =>
       this.store.batch(() => {
         if (removedQuads.length > 0) this.store.removeQuads(removedQuads);

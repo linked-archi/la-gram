@@ -23,6 +23,7 @@ import * as Y from 'yjs';
 import { Parser } from 'n3';
 import { groupByUnit } from '@linked.archi/kernel/rdf-engine/model-units.js';
 import { quadKey } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import {
   GENERATION_ID,
   GROUPS_MAP,
@@ -35,6 +36,7 @@ import {
   isRoomId,
   isRoomName,
   isStateVector,
+  readLines,
   toBase32,
   type StateVector,
 } from '../protocol.js';
@@ -53,6 +55,12 @@ const RECORD_FORMAT = 1;
 /** Number of random bytes in a generation's id: 80 bits, which base32 writes in 16 characters. */
 const GENERATION_BYTES = 10;
 const SHA256 = /^[0-9a-f]{64}$/;
+/** Largest number of a room's damaged lines logged one by one. If there are more, another message gives their total. */
+const LOGGED_LINES = 5;
+/** Largest number of characters of a damaged line that are logged. */
+const LOGGED_CHARACTERS = 200;
+/** Largest number of characters of an error's message that are logged. */
+const LOGGED_MESSAGE = 500;
 
 /** A room's `room.json`: what the room is, and which revision its files are. */
 export interface RoomRecord {
@@ -172,6 +180,9 @@ interface Snapshot {
   vector: StateVector;
 }
 
+/** A triple as the kernel's `quadKey` takes it. */
+type Triple = Parameters<typeof quadKey>[0];
+
 /** A room's `state.yjs`, loaded, or why it could not be. */
 type LoadedState = ({ ok: true } & Snapshot) | { ok: false; exists: boolean; problem: string };
 
@@ -208,20 +219,20 @@ function snapshotOf(doc: Y.Doc): Snapshot {
  * two lines. An escape is written as `quadKey` writes the character it stands for, so `\u0062` becomes `b` while `\"`
  * stays, and a language tag is written in lower case. A typed literal keeps its datatype and the lexical form it is
  * written in, although a client's store can hold the literal in another form, such as `"1.5"` for
- * `"1.50"^^xsd:decimal`, or with another datatype, such as `"10"^^xsd:integer` for `"010"^^xsd:int`. A line that n3
- * cannot read as N-Triples is kept as it is, as a key of `triples`.
+ * `"1.50"^^xsd:decimal`, or with another datatype, such as `"10"^^xsd:integer` for `"010"^^xsd:int`. A damaged line,
+ * which has no triples, is kept as it is, as a key of `triples`.
  */
 export function docOfLines(lines: string[]): Y.Doc {
   const doc = new Y.Doc();
   const triples = doc.getMap(TRIPLES_MAP);
   const groups = doc.getMap(GROUPS_MAP);
-  // The kernel finds units in lines written as `quadKey` writes them. A line that is not N-Triples belongs to no unit.
-  const { canonical, unread } = canonicalLines(lines);
+  // The kernel finds units in lines written as `quadKey` writes them. A damaged line belongs to no unit.
+  const { canonical, damaged } = canonicalLines(lines);
   // The kernel reads a line with its final ` .`, which the document's lines leave out.
   const { units, others } = groupByUnit(canonical.map((line) => `${line} .`));
   const strip = (line: string) => line.slice(0, -2);
   doc.transact(() => {
-    for (const line of unread) triples.set(line, true);
+    for (const line of damaged) triples.set(line, true);
     for (const line of others) triples.set(strip(line), true);
     for (const [key, unitLines] of units) groups.set(key, groupValue(unitLines.map(strip)));
   });
@@ -230,38 +241,36 @@ export function docOfLines(lines: string[]): Y.Doc {
 
 /**
  * Returns the triples of the lines, each written as the kernel's `quadKey` writes a triple, and apart from them, the
- * lines that n3 cannot read as N-Triples. A line of a `model.nt` edited by hand can have other spacing, have a comment
- * after it, hold two triples or be cut short. Each line is read on its own, so a line cut short is never read together
- * with the line after it.
+ * damaged lines. A line of a `model.nt` edited by hand can have other spacing, have a comment after it, hold two
+ * triples or be cut short.
  */
-function canonicalLines(lines: string[]): { canonical: string[]; unread: string[] } {
-  // Blank-node labels are kept as they are written, as the clients keep them.
-  const parse = (text: string) => new Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(text);
-  const keyOf = (quad: ReturnType<typeof parse>[number]) => quadKey(quad as unknown as Parameters<typeof quadKey>[0]);
-  try {
-    // One parse of all the lines is much faster than a parse of each line. Each line's final dot goes on a line of its
-    // own, so that a comment at the end of a line cannot hide the dot and run the line on into the next one. A line
-    // must then hold at least one triple and end with one, or the parse fails. So the parse gives as many triples as
-    // there are lines only when each line holds exactly one.
-    const quads = parse(lines.map((line) => `${line}\n.`).join('\n'));
-    if (quads.length === lines.length) return { canonical: quads.map(keyOf), unread: [] };
-  } catch {
-    // A line is not N-Triples, or it ends with a dot of its own, as a line with a comment after it does. Each line is
-    // read on its own below.
-  }
+function canonicalLines(lines: string[]): { canonical: string[]; damaged: string[] } {
   const canonical: string[] = [];
-  const unread: string[] = [];
-  for (const line of lines) {
-    try {
-      const quads = parse(`${line} .`);
-      // Each triple of a line that holds two is a line of its own, as a client keys them.
-      if (quads.length > 0) canonical.push(...quads.map(keyOf));
-      else unread.push(line);
-    } catch {
-      unread.push(line);
-    }
+  const damaged: string[] = [];
+  triplesOf(lines).forEach((triples, i) => {
+    // Each triple of a line that holds two is a line of its own, as a client keys them.
+    for (const triple of triples) canonical.push(quadKey(triple));
+    if (triples.length === 0) damaged.push(lines[i]!);
+  });
+  return { canonical, damaged };
+}
+
+/** Returns the triples of each line, in the order of the lines, and none for a line that the clients cannot read. */
+function triplesOf(lines: string[]): Triple[][] {
+  // Nothing is added to this store. It only checks each triple as a client's store does, because a client's store
+  // refuses some triples that n3 reads. An example is a triple with the IRI `https://example.org/discount-10%`, because
+  // two hexadecimal digits have to follow a `%`.
+  const store = new OxigraphRdfStore();
+  try {
+    return readLines(lines, (text) => {
+      // Blank-node labels are kept as they are written, as the clients keep them.
+      const triples = new Parser({ format: 'N-Triples', blankNodePrefix: '' }).parse(text) as unknown as Triple[];
+      store.check(triples);
+      return triples;
+    });
+  } finally {
+    store.dispose();
   }
-  return { canonical, unread };
 }
 
 function sha256(content: Uint8Array | string): string {
@@ -298,6 +307,26 @@ function codeOf(err: unknown): string | undefined {
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Returns a text with each control character, and each space other than the ordinary one, as a JSON escape. Such a
+ * character can be what damages a line, and a terminal would not show it.
+ */
+function escaped(text: string): string {
+  const escapeOf = (unit: string) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, '0')}`;
+  return text.replace(/(?! )[\p{C}\p{Z}]/gu, (character) => character.split('').map(escapeOf).join(''));
+}
+
+/**
+ * Returns an error's message for the log, with hidden characters as `escaped` writes them. Leaves out the middle of a
+ * long message: n3 repeats the damaged line in its message, which can hold a whole picture, and gives the line's number
+ * at the end.
+ */
+export function loggedMessageOf(err: unknown): string {
+  const message = messageOf(err);
+  const half = LOGGED_MESSAGE / 2;
+  return escaped(message.length > LOGGED_MESSAGE ? `${message.slice(0, half)}…${message.slice(-half)}` : message);
 }
 
 /** Returns a record's fields other than the SHA-256 of its files, which each save computes again. */
@@ -504,6 +533,8 @@ export class RoomStorage {
    * older one by its state vector. A deletion advances no clock, so this relies on each change of a client setting
    * its mark as well, as protocol 2's clients do (key design decision 141).
    *
+   * Logs the room's damaged lines, which the clients leave out of the model.
+   *
    * Throws a `RoomStorageError`:
    * - `invalid-id`, before it touches the disk;
    * - `invalid-record`, if `room.json` cannot be read;
@@ -523,13 +554,12 @@ export class RoomStorage {
       if (loaded.ok && reaches && model) {
         const sameTriples = sameLines(loaded.lines, model.lines);
         const modelRecorded = model.sha === record.sha256[MODEL_NT];
-        const triples = loaded.lines.length;
         if (sameTriples && modelRecorded && sha256(loaded.state) === record.sha256[STATE]) {
-          return { record, state: loaded.state, triples, how: 'loaded' };
+          return { record, state: loaded.state, triples: this.checkLines(id, loaded.lines), how: 'loaded' };
         }
         if (sameTriples || modelRecorded) {
           const next = await this.writeRevision(folder, this.nextRevision(record, loaded.vector), loaded);
-          return { record: next, state: loaded.state, triples, how: 'finished' };
+          return { record: next, state: loaded.state, triples: this.checkLines(id, loaded.lines), how: 'finished' };
         }
       }
       if (!model) {
@@ -596,9 +626,31 @@ export class RoomStorage {
     if (keep) await this.files.rename(path.join(folder, STATE), kept);
     const fields = { ...fieldsOf(record), generation, revision: 1, saved: this.now().toISOString(), stateVector: snapshot.vector };
     const next = await this.writeRevision(folder, fields, snapshot);
-    // Counts the room's lines. Their number can differ from the number of lines given, because two spellings of one
-    // triple make one line, and a line that holds two triples makes two.
-    return { record: next, state: snapshot.state, triples: snapshot.lines.length, how: 'new-generation', reason };
+    // Counts the triples of the new document. Their number can differ from the number of lines given, because two
+    // spellings of one triple make one triple, and a line can hold two triples or be damaged.
+    const triples = this.checkLines(record.id, snapshot.lines);
+    return { record: next, state: snapshot.state, triples, how: 'new-generation', reason };
+  }
+
+  /**
+   * Checks the lines of a room's `model.nt`, given in the order of the file. Logs the first `LOGGED_LINES` damaged
+   * lines, each with its number in the file, so that the person who runs the server can correct them. If there are
+   * more, it also logs how many there are in all. The last message says when the file can be corrected. The clients
+   * leave out a damaged line without saying so. Returns the number of triples in the other lines.
+   */
+  private checkLines(id: string, lines: string[]): number {
+    const triples = triplesOf(lines);
+    const damaged = triples.flatMap((found, i) => (found.length === 0 ? [i] : []));
+    for (const i of damaged.slice(0, LOGGED_LINES)) {
+      const line = lines[i]!;
+      const text = escaped(JSON.stringify(line.slice(0, LOGGED_CHARACTERS))) + (line.length > LOGGED_CHARACTERS ? '…' : '');
+      this.log(`Room ${id}: line ${i + 1} of model.nt is damaged, so the people in the room do not get it: ${text}`);
+    }
+    if (damaged.length > LOGGED_LINES) this.log(`Room ${id}: model.nt has ${damaged.length} damaged lines in all.`);
+    if (damaged.length > 0) {
+      this.log(`Room ${id}: correct model.nt only while the server is stopped, because a running server replaces the file each time it saves the room.`);
+    }
+    return triples.flat().length;
   }
 
   /**
@@ -610,7 +662,7 @@ export class RoomStorage {
     const trig = await Promise.resolve()
       .then(() => this.options.trigOf(snapshot.lines))
       .catch((err: unknown) => {
-        this.log(`Room ${fields.id}: model.trig is not written, because la-gram could not write the model as TriG: ${messageOf(err)}`);
+        this.log(`Room ${fields.id}: model.trig is not written, because la-gram could not write the model as TriG: ${loggedMessageOf(err)}`);
         return undefined;
       });
     const record: RoomRecord = { ...fields, sha256: { [MODEL_NT]: sha256(nt), [STATE]: sha256(snapshot.state) } };

@@ -66,6 +66,25 @@ function timeOf(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleTimeString();
 }
 
+/**
+ * Adopts the model of a room that has a damaged line, and leaves out the repairs that `ModelSession.adopt` makes to a
+ * model that lacks something. What this model lacks may be in the damaged line, and a repair would still be in the room
+ * once the line is corrected. For example, a box whose type is in the damaged line is taken for an element of an older
+ * format, and its position is removed. If the model does need a repair, the next person who joins after the correction
+ * makes it.
+ *
+ * A model without a diagram still gets one, in the room, so that everybody draws in the same diagram.
+ */
+function adoptWithoutRepairs(app: App, store: ObservableRdfStore): void {
+  const { session, components } = app;
+  // The session cannot adopt a model without repairing it, so the repairs are made and taken back. The room gets
+  // neither, because changes whose origin is `remote` are not sent.
+  store.withOrigin('remote', () => store.applyDiff(store.record(() => session.adopt({ emit: false })), true));
+  const viewIri = session.ensureView();
+  components.eventBus.emit('model-loaded', { modelIri: session.modelIri, viewIri });
+  components.eventBus.emit('view-opened', { viewIri });
+}
+
 /** Wire collaboration into a mounted app. Connects only when a room is given or chosen. */
 export function startCollaboration(app: App, ui: MountedUi, options: CollaborationOptions = {}): Collaboration {
   const { eventBus } = app.components;
@@ -215,9 +234,10 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         saveFailed = room.saveFailed;
         setIndicator();
       },
-      onSynced: ({ adopted }) => {
+      onSynced: ({ adopted, damaged }) => {
         // The room's model replaced ours: adopt it (model resource, views).
-        if (adopted) app.session.adopt({ emit: true });
+        if (adopted && damaged) adoptWithoutRepairs(app, store);
+        else if (adopted) app.session.adopt({ emit: true });
         status = 'connected';
         // A room that the window joins exists once the server has accepted the window.
         if (intent === INTENTS.join && !roomExists) {

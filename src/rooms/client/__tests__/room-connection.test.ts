@@ -6,7 +6,7 @@
  * The behaviour that la-gram's window adds is tested in `tests/browser/workbench.spec.ts`, under
  * "collaboration: two pages, one room", and in `tests/browser/rooms.spec.ts`.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -197,6 +197,46 @@ describe('a room used without la-gram’s window', () => {
     // Ben joining does not change the room, so Ana's model is unchanged and she receives no remote change.
     expect(ana.keys()).toEqual(model);
     expect(ana.remote).toEqual([]);
+  });
+
+  it('connects a client to a room whose model.nt has a damaged line, and gives it the rest of the model', async () => {
+    const { server, dataDir, ana, anaRoom, room } = await sharedByAna();
+    anaRoom.leave();
+    await stop(server);
+    await appendFile(path.join(dataDir, room, 'model.nt'), '<https://example.org/a> <https://example.org/note> "cut sh\n');
+    const { url } = await serve({ dataDir });
+
+    const ben = client();
+    const synced: Array<{ adopted: boolean; damaged: boolean }> = [];
+    ben.open(url, room, INTENTS.join, 'Ben', { onSynced: (told) => synced.push(told) });
+    await eventually(() => expect(synced).toEqual([{ adopted: true, damaged: true }]));
+    expect(ben.statuses.at(-1)).toBe('connected');
+    expect(ben.keys()).toEqual(ana.keys());
+  });
+
+  it('says at the next connection that the client’s model was replaced, when the start failed after the store took the room’s model', async () => {
+    const served = await sharedByAna();
+    const ben = client();
+    // The store already holds the room's model when it calls this listener.
+    const unsubscribe = ben.store.subscribe(() => {
+      unsubscribe();
+      throw new Error('a listener of the store failed');
+    });
+    const failed = new Promise<Error>((resolve) => process.once('uncaughtException', resolve));
+    ben.open(served.url, served.room, INTENTS.join, 'Ben');
+    expect((await failed).message).toBe('a listener of the store failed');
+    expect(ben.synced).toEqual([]);
+
+    await stop(served.server);
+    const again = await serve({ dataDir: served.dataDir, port: served.server.port });
+    expect(await ben.whenSynced()).toBe(true);
+    expect(ben.keys()).toEqual(served.ana.keys());
+
+    // The client says it once. At the connection after that one, nothing is replaced.
+    await stop(again.server);
+    await serve({ dataDir: served.dataDir, port: served.server.port });
+    await eventually(() => expect(ben.synced).toHaveLength(2));
+    expect(ben.synced[1]).toBe(false);
   });
 
   it('applies each client’s changes to the other client’s store and reports them', async () => {

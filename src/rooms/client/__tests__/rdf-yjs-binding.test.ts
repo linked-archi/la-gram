@@ -159,6 +159,8 @@ function pair() {
 }
 
 describe('keysToQuads', () => {
+  const store = new ObservableRdfStore(new OxigraphRdfStore());
+
   it('round-trips quads through their N-Triples keys, literals and blank nodes included', () => {
     const quads = [
       DataFactory.quad(DataFactory.namedNode('urn:s'), DataFactory.namedNode('urn:p'), DataFactory.literal('Ünïcode "quoted"\nline', 'en')),
@@ -166,7 +168,7 @@ describe('keysToQuads', () => {
       DataFactory.quad(DataFactory.blankNode('b1'), DataFactory.namedNode('urn:p'), DataFactory.namedNode('urn:o')),
     ];
     const keys = quads.map((q) => quadKey(q as never));
-    expect(keys.map((k) => keysToQuads([k])).map((qs) => quadKey(qs[0]))).toEqual(keys);
+    expect(keys.map((k) => keysToQuads(store, [k])).map((qs) => quadKey(qs[0]))).toEqual(keys);
   });
 
   it('round-trips an RDF 1.2 triple term (a relationship’s rdf:reifies), nested ones too', () => {
@@ -178,7 +180,7 @@ describe('keysToQuads', () => {
     ];
     const keys = quads.map((q) => quadKey(q as never));
     expect(keys[0]).toBe('<urn:r> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <urn:a> <urn:p> <urn:b> )>>');
-    const back = keysToQuads(keys);
+    const back = keysToQuads(store, keys);
     expect(back.map((q) => quadKey(q))).toEqual(keys);
     expect(back[0].object.termType).toBe('Quad');
   });
@@ -457,6 +459,171 @@ describe('RdfYjsBinding', () => {
       expect(team.a).toEqual(['ann', 'bob']);
       expect(team.b).toEqual(['ann', 'bob']);
     });
+  });
+});
+
+describe('RdfYjsBinding and a damaged line in the room', () => {
+  const LABEL = '<http://www.w3.org/2000/01/rdf-schema#label>';
+
+  it.each([
+    ['whose text is cut short', `<https://example.org/order-service> ${LABEL} "Order serv`],
+    ['without an object', `<https://example.org/order-service> ${LABEL}`],
+    ['with a relative IRI', `<order-service> ${LABEL} "Order service"@en`],
+    ['that is a note', 'TODO: add the order service'],
+    // n3 reads the triples of the last two lines, and the store refuses them.
+    ['whose IRI has a % that is not part of an escape', `<https://example.org/discount-10%> ${LABEL} "Discount"@en`],
+    ['with a language tag of one letter', `<https://example.org/order-service> ${LABEL} "Order service"@e`],
+  ])('gives a joining client the whole model except a line %s', (_case, damaged) => {
+    const { a, b } = pair();
+    drawModel(a);
+    a.binding.start(INTENTS.create);
+    a.binding.stop();
+    a.binding.doc.getMap(TRIPLES_MAP).set(damaged, true);
+
+    expect(b.binding.start(INTENTS.join)).toBe(true);
+    expect(b.keys()).toEqual(a.keys());
+    expect(b.binding.damaged).toBe(true);
+
+    // The client's own changes reach the room, and the damaged line stays there, so that it can be corrected.
+    b.elements.createElement(TYPE, MODEL, { label: 'Added by B' });
+    expect(roomLines(b.binding.doc)).toEqual([...b.keys(), damaged].sort());
+
+    // The line is gone when the client connects again.
+    b.binding.stop();
+    a.binding.doc.getMap(TRIPLES_MAP).delete(damaged);
+    expect(b.binding.start(INTENTS.join)).toBe(false);
+    expect(b.binding.damaged).toBe(false);
+  });
+
+  it('applies the other changes of a transaction that brings or removes a damaged line', () => {
+    const { a, b } = pair();
+    a.binding.start(INTENTS.create);
+    b.binding.start(INTENTS.join);
+    const triples = a.binding.doc.getMap(TRIPLES_MAP);
+    const damaged = `<https://example.org/order-service> ${LABEL} "Order serv`;
+    const [first, second] = ['Billing', 'Portal'].map((label) => `<https://example.org/${label}> ${LABEL} "${label}"@en`);
+
+    a.binding.doc.transact(() => {
+      triples.set(damaged, true);
+      triples.set(first, true);
+    });
+    expect(b.keys()).toEqual([first]);
+    // The damaged line stays in the room, so that it can be corrected.
+    expect(triples.has(damaged)).toBe(true);
+    a.binding.doc.transact(() => {
+      triples.delete(damaged);
+      triples.set(second, true);
+    });
+    expect(b.keys()).toEqual([first, second]);
+    // A transaction that changes only a damaged line changes nothing in the store.
+    triples.set(damaged, true);
+    expect(b.remoteEvents).toEqual([1, 1]);
+  });
+
+  it('leaves out a damaged line in an entry of groups, and keeps the line in the room until a client changes that entry', () => {
+    const { a, b } = pair();
+    const { billing, view } = drawModel(a);
+    a.binding.start(INTENTS.create);
+    a.binding.stop();
+    const groups = a.binding.doc.getMap<string>(GROUPS_MAP);
+    const key = [...groups.keys()].find((name) => name.startsWith('bounds '))!;
+    groups.set(key, groupValue([...groupLines(groups.get(key)), 'TODO: check the width']));
+
+    b.binding.start(INTENTS.join);
+    expect(b.keys()).toEqual(a.keys());
+    expect(groupLines(groups.get(key))).toContain('TODO: check the width');
+
+    // The client writes the whole entry again from its store, which does not have the damaged line.
+    for (const x of [40, 80]) {
+      b.views.updateNodeBounds(view, billing, { x, y: 10, width: 120, height: 55 });
+      expect(layoutIn(b.binding.doc)).toEqual(layoutOf(b.keys()));
+    }
+  });
+
+  it.each([
+    ['a note', 'TODO: check the width'],
+    ['the type of a triple term that is cut short', `<<(<urn:a><urn:b>"c <${IRI.rdfType}> <urn:C>`],
+    ['the source of a triple term that is cut short', `<<(<urn:a><urn:b>"c <${IRI.visSource}> <urn:C>`],
+  ])('writes only the entry of a node that moves, when that entry has a damaged line that is %s', (_case, damaged) => {
+    const { a, b } = pair();
+    const { billing, view, nodes } = drawModel(a);
+    a.binding.start(INTENTS.create);
+    a.binding.stop();
+    const groups = a.binding.doc.getMap<string>(GROUPS_MAP);
+    const key = `bounds <${nodes.billing}>`;
+    groups.set(key, groupValue([...groupLines(groups.get(key)), damaged]));
+
+    b.binding.start(INTENTS.join);
+    const written = new Set<string>();
+    groups.observe((event) => event.keysChanged.forEach((name) => written.add(name)));
+    b.views.updateNodeBounds(view, billing, { x: 40, y: 10, width: 120, height: 55 });
+    // A term that cannot be read matches nothing in the store. If it matched everything, the client would also write
+    // the entries of the relationship.
+    expect([...written]).toEqual([key]);
+  });
+
+  it('keeps a damaged line that is both in triples and in an entry of groups, when a client changes that entry', () => {
+    const { a, b } = pair();
+    const { billing, view, nodes } = drawModel(a);
+    a.binding.start(INTENTS.create);
+    a.binding.stop();
+    const damaged = 'TODO: check the width';
+    const groups = a.binding.doc.getMap<string>(GROUPS_MAP);
+    const key = `bounds <${nodes.billing}>`;
+    groups.set(key, groupValue([...groupLines(groups.get(key)), damaged]));
+    a.binding.doc.getMap(TRIPLES_MAP).set(damaged, true);
+
+    b.binding.start(INTENTS.join);
+    b.views.updateNodeBounds(view, billing, { x: 40, y: 10, width: 120, height: 55 });
+    expect(roomLines(b.binding.doc)).toEqual([...b.keys(), damaged].sort());
+  });
+
+  it('removes a line that is in both maps when its number changes, also when the store writes that number in another way', () => {
+    const { a, b } = pair();
+    const { billing, view, nodes } = drawModel(a);
+    a.binding.start(INTENTS.create);
+    a.binding.stop();
+    const groups = a.binding.doc.getMap<string>(GROUPS_MAP);
+    const key = `bounds <${nodes.billing}>`;
+    const lines = groupLines(groups.get(key)).map((line) => line.replace('"120"', '"120.0"'));
+    groups.set(key, groupValue(lines));
+    a.binding.doc.getMap(TRIPLES_MAP).set(lines.find((line) => line.includes('"120.0"'))!, true);
+
+    b.binding.start(INTENTS.join);
+    b.views.updateNodeBounds(view, billing, { x: 0, y: 0, width: 160, height: 55 });
+    expect(roomLines(b.binding.doc)).toEqual(b.keys());
+  });
+
+  it('can be started again after a start that failed, and then follows the room', () => {
+    const { a, b } = pair();
+    a.elements.createElement(TYPE, MODEL, { label: 'Order service' });
+    a.binding.start(INTENTS.create);
+    const unsubscribe = b.store.subscribe(() => {
+      throw new Error('a listener of the store failed');
+    });
+    expect(() => b.binding.start(INTENTS.join)).toThrow('a listener of the store failed');
+    expect(b.binding.started).toBe(false);
+    unsubscribe();
+    // The start that failed left no listener behind, so neither client gets the other's changes until B starts again.
+    b.elements.createElement(TYPE, MODEL, { label: 'Early change of B' });
+    a.elements.createElement(TYPE, MODEL, { label: 'Early change of A' });
+    expect(a.keys().join('\n')).not.toContain('Early change of B');
+    expect(b.keys().join('\n')).not.toContain('Early change of A');
+
+    b.binding.start(INTENTS.join);
+    expect(b.binding.started).toBe(true);
+    b.elements.createElement(TYPE, MODEL, { label: 'Added by B' });
+    a.elements.createElement(TYPE, MODEL, { label: 'Added by A' });
+    expect(a.keys()).toEqual(b.keys());
+    expect(a.keys().join('\n')).toContain('Added by B');
+    expect(b.keys().join('\n')).toContain('Added by A');
+
+    // After a stop, neither client gets the other's changes.
+    b.binding.stop();
+    b.elements.createElement(TYPE, MODEL, { label: 'Late change of B' });
+    a.elements.createElement(TYPE, MODEL, { label: 'Late change of A' });
+    expect(a.keys().join('\n')).not.toContain('Late change of B');
+    expect(b.keys().join('\n')).not.toContain('Late change of A');
   });
 });
 

@@ -1,9 +1,22 @@
 /**
  * Tests the rules for room ids, room names and generation ids that the client and the server share (key design
- * decisions 135 and 140), and the values of the document's units (key design decision 142).
+ * decisions 135 and 140), the values of the document's units (key design decision 142), and how both sides read the
+ * lines of a room's model.
  */
+import { Parser } from 'n3';
 import { expect, it } from 'vitest';
-import { GENERATION_ID, covers, groupLines, groupValue, isRoomId, isRoomName, isStateVector, readMessage, toBase32 } from '../protocol.js';
+import {
+  GENERATION_ID,
+  covers,
+  groupLines,
+  groupValue,
+  isRoomId,
+  isRoomName,
+  isStateVector,
+  readLines,
+  readMessage,
+  toBase32,
+} from '../protocol.js';
 
 it.each(['shop-review-0001', '0123456789abcdef', 'x'.repeat(64), '9c3f6f2e-61a4-4f3e-9b1e-2f6a8e1d4c7b'])(
   'takes %j as a room id',
@@ -81,4 +94,46 @@ it('writes the lines of a unit as one value, sorted, and reads the same lines ba
   expect(groupValue(lines)).toBe('<urn:a> <urn:p> <urn:o>\n<urn:b> <urn:p> "two\\nlines"@en');
   expect(groupLines(groupValue(lines))).toEqual([...lines].sort());
   for (const value of ['', undefined, true, 42]) expect(groupLines(value)).toEqual([]);
+});
+
+/** Returns the subject and the object of each triple in a text of N-Triples. Throws if the text is not N-Triples. */
+const subjectsAndObjects = (text: string) =>
+  new Parser({ format: 'N-Triples' }).parse(text).map((triple) => `${triple.subject.value} ${triple.object.value}`);
+
+it('reads the triples of each line, and none of a damaged line', () => {
+  const lines = [
+    '<urn:a> <urn:p> "1"',
+    '<urn:cut> <urn:p> "2',
+    '<urn:b> <urn:p> "3" . # a comment after the line',
+    '<urn:c> <urn:p> "4" . <urn:d> <urn:p> "5"',
+    // Read together, these two lines would be one triple.
+    '<urn:cut> <urn:p> # was "6"',
+    '<urn:e>',
+    '<urn:f> <urn:p> "7"',
+  ];
+  expect(readLines(lines, subjectsAndObjects)).toEqual([['urn:a 1'], [], ['urn:b 3'], ['urn:c 4', 'urn:d 5'], [], [], ['urn:f 7']]);
+  // Every line can be read here, and the first holds two triples.
+  expect(readLines(['<urn:a> <urn:p> "1" . <urn:b> <urn:p> "2"', '<urn:c> <urn:p> "3"'], subjectsAndObjects)).toEqual([
+    ['urn:a 1', 'urn:b 2'],
+    ['urn:c 3'],
+  ]);
+  expect(readLines([], subjectsAndObjects)).toEqual([]);
+});
+
+it.each([
+  ['whose final dot is in a comment', '<urn:a> <urn:p> "1" # was "2"'],
+  ['with a dot too many', '<urn:a> <urn:p> "1" .'],
+])('reads a line %s, whatever the other lines hold', (_, line) => {
+  const others = ['<urn:b> <urn:p> "3"', '<urn:b> <urn:p> "3" . # a comment', '<urn:b> <urn:p> "3" . <urn:c> <urn:p> "4"', '<urn:b> <urn:p> "cut'];
+  for (const other of others) expect(readLines([line, other], subjectsAndObjects)[0], other).toEqual(['urn:a 1']);
+});
+
+it('reads lines of one triple each in one parse, because a parse of each line takes longer', () => {
+  const texts: string[] = [];
+  const parse = (text: string) => {
+    texts.push(text);
+    return subjectsAndObjects(text);
+  };
+  expect(readLines(['<urn:a> <urn:p> "1"', '<urn:b> <urn:p> "2"'], parse)).toEqual([['urn:a 1'], ['urn:b 2']]);
+  expect(texts).toHaveLength(1);
 });

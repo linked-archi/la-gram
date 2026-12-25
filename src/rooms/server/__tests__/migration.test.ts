@@ -167,6 +167,14 @@ describe('moving the rooms of an earlier version into folders (key design decisi
     expect(migratedList(files)[0]!.triples).toBe(2);
   });
 
+  it('does not count a damaged line as a triple', async () => {
+    const files = new MemoryFiles();
+    files.folders.add(DATA);
+    files.put(top('shop.nt'), `${ntOf([A, B])}<https://example.org/c> "cut sh\n`);
+    await migrate(files);
+    expect(migratedList(files)[0]!.triples).toBe(2);
+  });
+
   it('moves nothing and makes no legacy/ in a data folder without rooms of an earlier version', async () => {
     const files = new MemoryFiles();
     files.folders.add(DATA);

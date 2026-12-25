@@ -59,6 +59,7 @@ import {
   RoomStorage,
   RoomStorageError,
   linesOf,
+  loggedMessageOf,
   vectorOf,
   type ListedRoom,
   type OpenedRoom,
@@ -183,11 +184,13 @@ function sentence(message: string): string {
 
 /**
  * Returns what a client may be told of an error. A room storage's own error says what is wrong with the room's
- * files. An error of the file system gives only its code, because its message holds the server's paths.
+ * files. An error of the file system gives only its code, because its message holds the server's paths. Any other
+ * error, such as a model with a damaged line that cannot be written as TriG, is described only in the server's log.
  */
 function describe(err: unknown): string {
   if (err instanceof RoomStorageError) return err.message;
-  return `The server's file system answered ${codeOf(err) ?? 'with an error'}.`;
+  const code = codeOf(err);
+  return code ? `The server's file system answered ${code}.` : 'The server failed, and its log says why.';
 }
 
 /** Returns the parts of a room's record that `GET /rooms` lists. */
@@ -228,7 +231,7 @@ function decoded(segment: string): string | undefined {
  * the server into folders (key design decision 143).
  *
  * Throws `DataFolderLockedError` if another process uses the data folder, and an error that says why if the rooms of
- * an earlier version cannot be moved.
+ * an earlier version cannot be moved or if the system reports that the port is in use.
  */
 export async function startRoomServer(options: RoomServerOptions): Promise<RoomServer> {
   const { dataDir } = options;
@@ -547,14 +550,23 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
 
     /** Answers plain HTTP from the rooms' saved files, for tools that do not speak Yjs. */
     async onRequest({ request, response }) {
-      const url = new URL(request.url ?? '/', 'http://localhost');
+      let url: URL;
+      try {
+        url = new URL(request.url ?? '/', 'http://localhost');
+      } catch {
+        // The target of the request, such as `//`, is not a URL. If this hook threw the error, Hocuspocus would throw it
+        // again, and nothing would catch it, so the process would end. A hook that throws `null` only keeps Hocuspocus
+        // from answering the request itself.
+        replyJson(response, 400, { error: 'The address in the request cannot be read.' });
+        throw null;
+      }
       const match = /^\/rooms(?:\/([^/]*?)(?:\.(nt|trig|ttl))?)?$/.exec(url.pathname);
       if (!match) return;
       const id = match[1] === undefined ? undefined : (decoded(match[1]) ?? '');
       try {
         await answer(request, response, id, match[2]);
       } catch (err) {
-        log(`The answer to GET ${url.pathname} failed: ${err instanceof Error ? err.message : String(err)}`);
+        log(`The answer to GET ${url.pathname} failed: ${loggedMessageOf(err)}`);
         if (!response.headersSent) replyJson(response, 500, { error: describe(err) });
       }
       // Hocuspocus answers a request itself unless the hook throws.
@@ -576,12 +588,24 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
   });
 
   try {
-    await server.listen();
+    await new Promise<void>((resolve, reject) => {
+      // Hocuspocus does not handle the event by which Node says that the server cannot listen, such as on a port that
+      // another program uses. Without a listener, the event ends the process with a stack trace.
+      server.httpServer.once('error', reject);
+      server.listen().then(() => {
+        server.httpServer.off('error', reject);
+        resolve();
+      }, reject);
+    });
   } catch (err) {
     clearInterval(refresh);
     await lock.release();
     writer.dispose();
-    throw err;
+    if (codeOf(err) !== 'EADDRINUSE') throw err;
+    throw new Error(
+      `Port ${options.port} is already in use, so the server does not start. Stop the program that uses it, or set ` +
+        'PORT to another port.',
+    );
   }
   const { port } = server.address;
   // The browser tests wait for `ws://` in this line before they connect.

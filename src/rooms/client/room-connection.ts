@@ -140,8 +140,12 @@ export interface RoomConnectionOptions {
    *
    * `adopted` is true if the store's model changed to the room's, which happens only when the client joins a room
    * whose model differs from the store's. The caller then has to read the model again.
+   *
+   * `damaged` is true if the room that the client joins has a damaged line, so that the store's model lacks what that
+   * line says. The caller must not add to the room or remove from it because of what the model lacks: the line is still
+   * in the room, and can be corrected on the server.
    */
-  onSynced?: (synced: { adopted: boolean }) => void;
+  onSynced?: (synced: { adopted: boolean; damaged: boolean }) => void;
   /** Called when the server has saved a revision of the room. */
   onSaved?: (saved: RoomRevision) => void;
   /** Called when the server could not save the room. The server tries again, and `onSaved` is called once it can. */
@@ -246,6 +250,11 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   let own = options.presence;
   let status: RoomStatus | undefined;
   let left = false;
+  /**
+   * Whether the last start of the binding failed for a client that joins. The store can have taken the room's model
+   * before the failure, so the next call of `onSynced` says that the model changed.
+   */
+  let unreported = false;
   let color: string | undefined;
   let session: Session;
 
@@ -313,7 +322,14 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     }
     clearTimeout(s.timer);
     s.timer = undefined;
-    const adopted = s.binding.start(intent);
+    let adopted: boolean;
+    try {
+      adopted = s.binding.start(intent) || unreported;
+      unreported = false;
+    } catch (err) {
+      unreported = intent === INTENTS.join;
+      throw err;
+    }
     // A client that creates the room says so at each connection until the room is saved. The server forgets a room
     // that is being created when its creator's connection ends (key design decision 136).
     if (intent === INTENTS.create) {
@@ -321,7 +337,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       s.provider.sendStateless(JSON.stringify(created));
     }
     report('connected');
-    options.onSynced?.({ adopted });
+    options.onSynced?.({ adopted, damaged: s.binding.damaged });
   };
 
   /** Handles a message of the protocol (key design decisions 137 and 141). */
