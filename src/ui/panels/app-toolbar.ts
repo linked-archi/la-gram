@@ -681,6 +681,7 @@ export class AppToolbar extends LitElement {
   /**
    * Take the first of {@link STEPS} that makes the bar fit (Req 15.7): everything first, then one step more while its
    * content is wider than it. Each step is drawn and measured in a microtask, so nothing is painted between them.
+   * A keyboard focus that the drawing took from the bar is put back in it.
    */
   fit(): Promise<void> {
     if (this._fitRun) {
@@ -691,6 +692,7 @@ export class AppToolbar extends LitElement {
       try {
         do {
           this._fitAgain = false;
+          const focused = this.shadowRoot?.activeElement;
           let step = 0;
           this._step = step;
           await this.updateComplete;
@@ -699,6 +701,7 @@ export class AppToolbar extends LitElement {
             this._step = step;
             await this.updateComplete;
           }
+          if (focused && !focused.isConnected) this._focusAgain(focused);
         } while (this._fitAgain);
         this._closeMenuWithoutButton();
       } finally {
@@ -707,6 +710,18 @@ export class AppToolbar extends LitElement {
     })();
     this._fitRun = run;
     return run;
+  }
+
+  /**
+   * Puts the keyboard focus back in the bar after a fit removed the control that had it. A fit first draws the bar
+   * without ⋯, so ⋯ and its open menu are removed and then created again, and a focus on either is on nothing
+   * afterwards. Esc would then no longer reach the bar to close the open menu (Req 15.7). If the control was a menu's
+   * button, the focus goes to that button as it is drawn now. Otherwise it goes to the button of the open menu. The
+   * focus stays lost when the bar has neither.
+   */
+  private _focusAgain(lost: Element): void {
+    const menu = (lost instanceof HTMLElement ? lost.dataset['menu'] : undefined) ?? this._open;
+    if (menu) this.renderRoot.querySelector<HTMLElement>(`button[data-menu="${menu}"]`)?.focus();
   }
 
   /** Whether the bar has taken a step: what it gives up is then out of it, in ⋯ or shown smaller. */

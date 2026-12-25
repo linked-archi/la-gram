@@ -250,4 +250,47 @@ describe('More (⋯) (Req 15.7)', () => {
     expect($(bar, '.dropdown.more')).toBeNull();
     expect(bar.shadowRoot!.activeElement).toBe($(bar, 'button[data-menu="more"]'));
   });
+
+  it('keeps the keyboard focus when the bar fits again, so that Esc still closes the open menu', async () => {
+    const { bar } = await mount(400);
+    const more = () => $<HTMLButtonElement>(bar, 'button[data-menu="more"]')!;
+    /** Changes what the bar shows, as a collaborator who renames the model does, and waits for the bar to fit again. */
+    const fitAgain = async (modelLabel: string) => {
+      bar.modelLabel = modelLabel;
+      await bar.updateComplete;
+      await bar.fit();
+    };
+    /** Presses Esc where the keyboard focus is: on the page's body when nothing in the bar has it. */
+    const pressEscape = async () => {
+      const target = bar.shadowRoot!.activeElement ?? document.body;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+      await bar.updateComplete;
+      await bar.updateComplete;
+    };
+
+    // A click on ⋯ in a browser focuses it; jsdom's click() does not.
+    more().focus();
+    more().click();
+    await bar.updateComplete;
+    await fitAgain('Acme online shop, renamed');
+    expect($(bar, '.dropdown.more')).not.toBeNull();
+    expect(bar.shadowRoot!.activeElement).toBe(more());
+    await pressEscape();
+    expect($(bar, '.dropdown.more')).toBeNull();
+
+    // The focus was on an entry of the menu: it goes to the menu's button, where Esc closes the menu too.
+    more().click();
+    await bar.updateComplete;
+    $(bar, '.dropdown.more button[data-command="toggle-palette"]')!.focus();
+    await fitAgain('Acme online shop');
+    expect($(bar, '.dropdown.more')).not.toBeNull();
+    expect(bar.shadowRoot!.activeElement).toBe(more());
+    await pressEscape();
+    expect($(bar, '.dropdown.more')).toBeNull();
+
+    // The menu is closed and ⋯ has the focus: Tab goes on from ⋯ after the bar has fitted again.
+    expect(bar.shadowRoot!.activeElement).toBe(more());
+    await fitAgain('Acme online shop, renamed again');
+    expect(bar.shadowRoot!.activeElement).toBe(more());
+  });
 });
