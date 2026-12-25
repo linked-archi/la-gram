@@ -7,6 +7,7 @@
  * "collaboration: two pages, one room", and in `tests/browser/rooms.spec.ts`.
  */
 import { appendFile, mkdtemp, rm } from 'node:fs/promises';
+import { connect, createServer, type AddressInfo, type Server as TcpServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +37,7 @@ const servers: RoomServer[] = [];
 const folders: string[] = [];
 const joined: RoomConnection[] = [];
 const releases: Array<() => void> = [];
+const proxies: Array<{ proxy: TcpServer; sockets: Set<Socket> }> = [];
 let bare: Server | undefined;
 
 /** Waits until `check` passes, for up to 20 seconds. A change that crosses the socket arrives a little later. */
@@ -43,6 +45,11 @@ const eventually = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(ch
 
 afterEach(async () => {
   while (joined.length) joined.pop()?.leave();
+  // A server waits for the answer to the end of a connection, which nobody gives behind a proxy that was cut.
+  for (const { proxy, sockets } of proxies.splice(0)) {
+    for (const socket of sockets) socket.destroy();
+    proxy.close();
+  }
   // A server stops only once its rooms are saved, so a save that a failed test still holds back has to go on first.
   for (const release of releases.splice(0)) release();
   for (const server of servers.splice(0)) await server.stop();
@@ -93,6 +100,42 @@ async function serve(more: { dataDir?: string; port?: number; files?: RoomFiles 
 async function stop(server: RoomServer): Promise<void> {
   servers.splice(servers.indexOf(server), 1);
   await server.stop();
+}
+
+/**
+ * Starts a proxy in front of the server on `port`. `cut` ends the clients' connections and leaves the server's side of
+ * them open, as when a computer loses its network, so the server does not notice. `heard` returns what the server has
+ * sent through the proxy.
+ */
+async function proxyTo(port: number) {
+  const sockets = new Set<Socket>();
+  const clients = new Set<Socket>();
+  let heard = '';
+  const proxy = createServer((client) => {
+    const server = connect(port, '127.0.0.1');
+    for (const socket of [client, server]) {
+      sockets.add(socket);
+      socket.on('error', () => undefined);
+      socket.on('close', () => sockets.delete(socket));
+    }
+    clients.add(client);
+    client.on('data', (data) => server.write(data));
+    server.on('data', (data) => {
+      heard += data.toString('latin1');
+      if (!client.destroyed) client.write(data);
+    });
+    server.on('close', () => client.destroy());
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  proxies.push({ proxy, sockets });
+  return {
+    url: `ws://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+    heard: () => heard,
+    cut: () => {
+      for (const client of clients) client.destroy();
+      clients.clear();
+    },
+  };
 }
 
 /** Returns the triples of a room's last saved revision, sorted, as the server serves them. */
@@ -376,6 +419,56 @@ describe('a client that the server refuses', () => {
     expect(ben.refusals[0]!.protocols).toBeUndefined();
     expect(ben.synced).toEqual([]);
     expect(ben.keys()).toEqual(kept);
+  });
+});
+
+describe('a client that loses its connection while it creates a room', () => {
+  it('joins the room that it created when the server saved the room meanwhile', async () => {
+    const held = heldSaves();
+    const { server, dataDir, url } = await serve({ files: held.files });
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    const room = newRoomId();
+    const anaRoom = ana.open(url, room, INTENTS.create, 'Ana');
+    await held.saving;
+
+    // The server stops: it ends the connections, then finishes the save, which it cannot report to Ana any more.
+    const stopping = stop(server);
+    await eventually(() => expect(ana.statuses.at(-1)).not.toBe('connected'));
+    held.release();
+    await stopping;
+    expect(ana.saves).toEqual([]);
+
+    const { http } = await serve({ dataDir, port: server.port });
+    await eventually(() => expect(ana.rooms.at(-1)).toMatchObject({ id: room, revision: 1 }));
+    expect(ana.refusals).toEqual([]);
+    expect(ana.statuses.at(-1)).toBe('connected');
+    ana.elements.createElement(TYPE, MODEL, { label: 'Billing' });
+    await eventually(() => expect(ana.saves.at(-1)?.revision).toBeGreaterThan(1));
+    expect(anaRoom.unsaved()).toBe(false);
+    expect(await savedTriples(http, room)).toEqual(ana.keys());
+  });
+
+  it('goes on when the server has neither saved the room nor noticed that the connection ended', async () => {
+    const held = heldSaves();
+    const { server, http } = await serve({ files: held.files });
+    const proxy = await proxyTo(server.port);
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    const room = newRoomId();
+    ana.open(proxy.url, room, INTENTS.create, 'Ana');
+    await held.saving;
+
+    proxy.cut();
+    // To the server the room is in use, so it cannot be created, and not saved, so it cannot be joined.
+    await eventually(() => expect(proxy.heard()).toContain(REFUSALS.roomExists));
+    await eventually(() => expect(proxy.heard()).toContain(REFUSALS.roomMissing));
+    ana.elements.createElement(TYPE, MODEL, { label: 'Billing' });
+    held.release();
+    await eventually(() => expect(ana.rooms.at(-1)?.revision).toBeGreaterThan(0));
+    await eventually(async () => expect(await savedTriples(http, room)).toEqual(ana.keys()));
+    expect(ana.refusals).toEqual([]);
+    expect(ana.statuses.at(-1)).toBe('connected');
   });
 });
 

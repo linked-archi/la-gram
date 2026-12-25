@@ -36,7 +36,7 @@ shop.ttl: 223 triples.*, with how many elements it laid out when the file had no
 older vocabulary was migrated. The metamodels loaded are those the file declares
 (`arch:modelConformsToMetamodel`): the others are unloaded, and those not loaded yet are loaded — an ArchiMate 3.2
 model opened after an ArchiMate 4.0 one has 3.2's palette alone. Metamodels the file declares that could not be
-loaded are named (*Could not load: …*). A file that declares none keeps the metamodels loaded. While a large file opens, a spinner says so (*Opening shop.trig…*); it shows only
+loaded are named (*Could not load: …*), and the model goes on declaring them, in the file you save too. A file that declares none keeps the metamodels loaded. While a large file opens, a spinner says so (*Opening shop.trig…*); it shows only
 when opening takes more than a moment. Importing an ArchiMate exchange file shows it too.
 
 A file of RDF that is not a la-gram model is opened too: la-gram adopts its model resource, its
@@ -645,7 +645,8 @@ pictures, export twice, once with the *Annotations* switch off. While the *Annot
 ([Switching annotations off](canvas.md#switching-annotations-off)), the picture shows the diagram alone, and
 la-gram says nothing about annotations.
 
-Only a diagram exports: with a catalog or matrix open, la-gram says *Open a diagram view to export it.*
+Only a diagram exports: with a catalog, a matrix or no view open, la-gram says *Open a diagram view to export
+it.*
 
 1. Open "How the shop serves its customers".
 2. Choose *File › Export view › Save as PNG…*. `How-the-shop-serves-its-customers.png` is saved, at
@@ -669,8 +670,8 @@ says nothing about annotations.
 
 The browser asks nothing for this: the click is the permission. A browser that cannot put a picture on the
 clipboard says so (*This browser cannot put a picture on the clipboard: export the view as PNG
-instead.*). Only a diagram copies: with a catalog or matrix open, la-gram says *Open a diagram view to
-copy it.*
+instead.*). Only a diagram copies: with a catalog, a matrix or no view open, la-gram says *Open a diagram
+view to copy it.*
 
 1. Open "How the shop serves its customers", and right-click the empty canvas.
 2. Choose *Copy view as PNG*, then paste into a document: the diagram is there, as a picture.

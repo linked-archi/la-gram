@@ -69,7 +69,7 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { ModelOperations } from '@linked.archi/kernel/model-manager/model-operations.js';
 import { ModelSession, type AdoptResult } from '@linked.archi/kernel/model-manager/model-session.js';
-import { labelOf, modelQuads, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { findModelIri, labelOf, modelQuads, typeClosure, type TypeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { readPermittedPermissions, type TablePermissions } from '@linked.archi/kernel/model-manager/direct-permissions.js';
 import { splitTableShapes, type TableShapes } from '@linked.archi/kernel/model-manager/relationship-validity.js';
 import { createValidationService, type ValidationService } from '@linked.archi/kernel/rdf-engine/validation-service.js';
@@ -77,6 +77,7 @@ import type { EngineSetup, PlainReport } from '@linked.archi/kernel/rdf-engine/v
 import { encodeQuads } from '@linked.archi/kernel/rdf-engine/term-codec.js';
 import { predicatesNamedBy, sparqlConstraintsOf } from '@linked.archi/kernel/rdf-engine/sparql-constraints.js';
 import { isValidPrefix } from '@linked.archi/kernel/model-manager/model-namespace.js';
+import { IRI, T, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { DEFAULT_MODEL_BASE, ensureNamespace, mintModelNamespace, namespaceProblem, notationSlug } from '@linked.archi/kernel/rdf-engine/iri.js';
 
 // Platform
@@ -102,6 +103,19 @@ const { namedNode } = DataFactory;
 
 /** Legacy shapes graph that `MetamodelLoader.loadShapes` writes to. */
 const LEGACY_SHAPES_GRAPH = 'urn:la-gram:shapes';
+
+/** The predicates by which a model can declare a metamodel. la-gram writes the first one, and reads both. */
+const DECLARES_METAMODEL: readonly string[] = [IRI.modelConformsToMetamodel, IRI.legacyConformsToMetamodel];
+
+/** Returns whether a quad says which metamodel a model uses. */
+export function declaresMetamodel(quad: Quad): boolean {
+  return DECLARES_METAMODEL.includes(quad.predicate.value);
+}
+
+/** Returns the one of `loaded` that `iri` names, by the metamodel's own IRI or by its manifest's. */
+function metamodelNamed(loaded: readonly LoadedMetamodel[], iri: string): LoadedMetamodel | undefined {
+  return loaded.find((m) => m.metamodelIri === iri || m.manifestGraphIri === iri);
+}
 
 /** Predicates whose values are human text and so get a language tag. */
 const TEXT_PREDICATES = new Set([
@@ -204,6 +218,14 @@ export interface OpenedModel extends AdoptResult {
   missingMetamodels: string[];
 }
 
+/** What following the metamodels of a room's model did ({@link App.followMetamodels}). */
+export interface FollowedMetamodels {
+  /** Whether a metamodel was loaded or unloaded. */
+  changed: boolean;
+  /** IRIs of the metamodels that the model declares and that could not be loaded. */
+  missing: string[];
+}
+
 /**
  * Central application class that instantiates and wires all layers.
  */
@@ -255,6 +277,10 @@ export class App {
   private presentationContext: string | undefined;
   /** Whether the model changed since it was last opened or saved. */
   private dirty = false;
+  /** Whether the session's events are held back, because {@link openRoomModel} announces the model itself. */
+  private takingRoomModel = false;
+  /** The last work on the metamodels of a room's model. The next one starts when it has ended. */
+  private roomMetamodels: Promise<unknown> = Promise.resolve();
 
   /**
    * @param loadedMetamodel The metamodel loaded at startup, or `null` when asset
@@ -274,7 +300,11 @@ export class App {
       components.store,
       components.elementManager,
       components.viewManager,
-      components.eventBus,
+      {
+        emit: (type, detail) => {
+          if (!this.takingRoomModel) components.eventBus.emit(type as Parameters<EventBus['emit']>[0], detail);
+        },
+      },
       { relationships: components.relationshipManager, base: extras.base ?? DEFAULT_MODEL_BASE },
     );
     this.modelIO = new ModelIO(components.store);
@@ -565,15 +595,23 @@ export class App {
    * Load a metamodel by IRI — its `arch:Metamodel` subject or manifest — from
    * whichever source can provide it (upload, bundle, network).
    *
+   * The open model declares it from then on.
+   *
    * @param options.replace Unload every other metamodel first (a language
    *   switch); otherwise the new one is added alongside (an extension).
    */
   async loadMetamodel(iri: string, options: { replace?: boolean } = {}): Promise<LoadedMetamodel> {
+    return this.addMetamodel(iri, { ...options, declare: true });
+  }
+
+  /** Loads a metamodel as {@link loadMetamodel} does. Only with `declare` does the open model declare it from then on. */
+  private async addMetamodel(iri: string, options: { replace?: boolean; declare: boolean }): Promise<LoadedMetamodel> {
     const loader = this.components.metamodelLoader;
-    const existing = this.metamodels.find((m) => m.metamodelIri === iri || m.manifestGraphIri === iri);
+    const existing = metamodelNamed(this.metamodels, iri);
     if (existing && !options.replace) return existing;
 
     const loaded = await loader.loadMetamodelByIri(iri);
+    const before = this.metamodels;
     if (options.replace) {
       for (const other of this.metamodels) {
         if (other.metamodelIri !== loaded.metamodelIri) loader.unloadMetamodel(other, [loaded]);
@@ -581,6 +619,7 @@ export class App {
       this.metamodels = [];
     }
     this.metamodels = [...this.metamodels.filter((m) => m.metamodelIri !== loaded.metamodelIri), loaded];
+    if (options.declare) this.declareMetamodels(before, options.replace);
     this.afterMetamodelsChanged();
     this.emitMetamodelLoaded(loaded);
     return loaded;
@@ -591,6 +630,8 @@ export class App {
    * of ArchiMate 3.2 opened after one of 4.0 is not shown with 4.0's palette, shapes and rules too. Announced once:
    * by what is loaded, or, nothing being loaded, as {@link unloadMetamodel} announces what remains. The declared ones
    * that could not be loaded.
+   *
+   * The model is not written. It goes on declaring what it declares, including a metamodel that could not be loaded.
    */
   private async useMetamodels(declared: ReadonlySet<string>): Promise<string[]> {
     const isDeclared = (m: LoadedMetamodel) => declared.has(m.metamodelIri) || declared.has(m.manifestGraphIri);
@@ -604,9 +645,9 @@ export class App {
     const missing: string[] = [];
     let loadedAny = false;
     for (const iri of declared) {
-      if (this.metamodels.some((m) => m.metamodelIri === iri || m.manifestGraphIri === iri)) continue;
+      if (metamodelNamed(this.metamodels, iri)) continue;
       try {
-        await this.loadMetamodel(iri);
+        await this.addMetamodel(iri, { declare: false });
         loadedAny = true;
       } catch {
         missing.push(iri);
@@ -619,13 +660,54 @@ export class App {
     return missing;
   }
 
-  /** Drop a metamodel. The model data is untouched; its concepts may become unclassified. */
+  /** Returns the IRIs of the metamodels that the model in the store declares. */
+  private declaredMetamodels(): Set<string> {
+    const quads = DECLARES_METAMODEL.flatMap((predicate) => this.components.store.getQuads(undefined, nn(predicate)));
+    return new Set(quads.filter((q) => q.graph.termType === 'DefaultGraph').map((q) => q.object.value));
+  }
+
+  /**
+   * Makes the open model declare the metamodels that are loaded now, after a person has added, removed or switched one.
+   *
+   * A metamodel that the model declared and that was not loaded before stays declared. la-gram could not load it, which
+   * says nothing about the model, so the declaration is not lost with the next save. `replace` removes it as well,
+   * because the person switched to another metamodel.
+   *
+   * Writes only what differs, as one change. In a room, the metamodels that two people add at the same moment are then
+   * both kept (key design decision 151).
+   *
+   * @param before The metamodels that were loaded before the change.
+   */
+  private declareMetamodels(before: readonly LoadedMetamodel[], replace = false): void {
+    const { store } = this.components;
+    if (!this.session.modelIri) return;
+    const model = nn(this.session.modelIri);
+    // The session's model is not in the store while a file is being opened that replaces it.
+    if (store.getQuads(model, T.rdfType, T.Model).length === 0) return;
+    const declared = store.getQuads(model, T.modelConformsToMetamodel);
+    const removed = declared.filter(
+      ({ object: { value: iri } }) => !metamodelNamed(this.metamodels, iri) && (replace || metamodelNamed(before, iri)),
+    );
+    const named = new Set(declared.map((q) => q.object.value));
+    const added = this.metamodels
+      .filter((m) => !named.has(m.metamodelIri) && !named.has(m.manifestGraphIri))
+      .map((m) => triple(model, T.modelConformsToMetamodel, nn(m.metamodelIri)));
+    if (removed.length === 0 && added.length === 0) return;
+    this.batched(() => {
+      if (removed.length > 0) store.removeQuads(removed);
+      if (added.length > 0) store.addQuads(added);
+    });
+  }
+
+  /** Drop a metamodel. The model stops declaring it, and is untouched otherwise; its concepts may become unclassified. */
   unloadMetamodel(iri: string): void {
     const target = this.metamodels.find((m) => m.metamodelIri === iri);
     if (!target) return;
+    const before = this.metamodels;
     const keep = this.metamodels.filter((m) => m !== target);
     this.components.metamodelLoader.unloadMetamodel(target, keep);
     this.metamodels = keep;
+    this.declareMetamodels(before);
     this.afterMetamodelsChanged();
     // Re-announce what remains so the palette regenerates from it.
     if (keep.length > 0) this.emitMetamodelLoaded(keep[0]);
@@ -661,6 +743,7 @@ export class App {
       const list = primary.graphsByRole[status.role] ?? [];
       if (!list.includes(status.documentIri)) primary.graphsByRole[status.role] = [...list, status.documentIri];
     }
+    this.declareMetamodels(this.metamodels);
     this.afterMetamodelsChanged();
     if (primary) this.emitMetamodelLoaded(primary);
     return { kind: 'asset', iri: status.documentIri };
@@ -726,6 +809,7 @@ export class App {
       }
     }
     if (outcome.added.length > 0) {
+      this.declareMetamodels(this.metamodels);
       this.afterMetamodelsChanged();
       if (primary) this.emitMetamodelLoaded(primary);
     }
@@ -734,7 +818,7 @@ export class App {
 
   /** Load a metamodel, or load it again where it stands among the loaded when it is loaded already. */
   private async reloadMetamodel(iri: string): Promise<LoadedMetamodel> {
-    const old = this.metamodels.find((m) => m.metamodelIri === iri || m.manifestGraphIri === iri);
+    const old = metamodelNamed(this.metamodels, iri);
     if (!old) return this.loadMetamodel(iri);
     const loader = this.components.metamodelLoader;
     loader.unloadMetamodel(old, this.metamodels.filter((m) => m !== old));
@@ -742,11 +826,14 @@ export class App {
     try {
       fresh = await loader.loadMetamodelByIri(iri);
     } catch (err: unknown) {
+      // The model goes on declaring the metamodel: nobody removed it, the uploaded files could not be read.
       this.metamodels = this.metamodels.filter((m) => m !== old);
       this.afterMetamodelsChanged();
       throw err;
     }
+    const before = this.metamodels;
     this.metamodels = this.metamodels.map((m) => (m === old ? fresh : m));
+    this.declareMetamodels(before);
     this.afterMetamodelsChanged();
     this.emitMetamodelLoaded(fresh);
     return fresh;
@@ -829,6 +916,21 @@ export class App {
    * are unloaded. A file that declares none keeps the metamodels loaded.
    */
   async openModel(text: string, fileName: string): Promise<OpenedModel> {
+    return this.openLoaded(fileName.replace(/\.[^.]+$/, ''), () => this.modelIO.load(text, fileName).quadCount);
+  }
+
+  /**
+   * Opens the model data that the store holds already, completed as a file's is. The window keeps in this way what a
+   * room holds that has no model resource, once it has left the room (key design decision 150).
+   *
+   * @param label Name for the model if the data names none.
+   */
+  async openStoredModel(label: string): Promise<OpenedModel> {
+    return this.openLoaded(label, () => modelQuads(this.components.store).length);
+  }
+
+  /** Opens the model that `load` puts in the store. `load` returns the number of its triples. */
+  private async openLoaded(label: string, load: () => number): Promise<OpenedModel> {
     // Validating anyway was for the model open until now (Req 6.17): this one, past the limit, is held as it is read.
     this.validatedAnyway = null;
     let quadCount: number;
@@ -838,19 +940,15 @@ export class App {
     this.openingModels++;
     try {
       // Opening is no edit: what the file says, and what the repairs on opening add, are not stamped.
-      ({ quadCount } = this.withoutStamps(() => this.modelIO.load(text, fileName)));
-      const declared = new Set(
-        modelQuads(this.components.store)
-          .filter((q) => q.predicate.value === NAMESPACES.arch + 'modelConformsToMetamodel' || q.predicate.value === NAMESPACES.arch + 'conformsToMetamodel')
-          .map((q) => q.object.value),
-      );
+      quadCount = this.withoutStamps(load);
+      const declared = this.declaredMetamodels();
       missingMetamodels = declared.size > 0 ? await this.useMetamodels(declared) : [];
     } finally {
       this.openingModels--;
     }
     const adopted = this.withoutStamps(() =>
       this.session.adopt({
-        fallbackLabel: fileName.replace(/\.[^.]+$/, ''),
+        fallbackLabel: label,
         metamodelIris: this.metamodels.map((m) => m.metamodelIri),
       }),
     );
@@ -861,9 +959,81 @@ export class App {
   /**
    * Whether a model file is being opened: read, and its metamodels loaded, not yet adopted (`openModel`). What follows
    * the session's model — the panes' views (Req 24.7, 24.9) — waits: the store holds the file's model, not the session's.
+   * The same holds while the model of a room is taken ({@link openRoomModel}).
    */
   get openingModel(): boolean {
     return this.openingModels > 0;
+  }
+
+  /**
+   * Opens the model of a collaboration room, which the room has put in the store, as it is (key design decision 150).
+   *
+   * Opening a file completes the model where it lacks something. In a room, that would change the model for everybody
+   * each time somebody joins, so this writes nothing. It loads the metamodels that the model declares and unloads the
+   * others, and opens a view that is there: the one the window had open, else the first diagram by name, else the first
+   * view. If the model has no view, none is open afterwards.
+   *
+   * @returns The IRIs of the declared metamodels that could not be loaded. Returns `undefined`, and leaves the window's
+   *   session as it was, if the room has no model resource (`arch:Model`), because la-gram cannot edit such a room.
+   */
+  async openRoomModel(): Promise<{ missingMetamodels: string[] } | undefined> {
+    const { store, viewManager, eventBus } = this.components;
+    this.validatedAnyway = null;
+    let missingMetamodels: string[];
+    // Until the session has the model, the panes must not look for its views (see `openLoaded`).
+    this.openingModels++;
+    try {
+      if (!findModelIri(store)) return undefined;
+      missingMetamodels = (await this.followMetamodels()).missing;
+      // Somebody in the room can have removed the model meanwhile.
+      if (!findModelIri(store)) return undefined;
+    } finally {
+      this.openingModels--;
+    }
+    // `resync` takes a model whose view has the same local name as the open one for the same model under a new IRI, and
+    // says so in its event. The binding to a file in Git would then move to the room's model. The model of a room that
+    // the window joins is another model, so it is announced here instead, as a model that is opened is.
+    let viewIri: string | undefined;
+    this.takingRoomModel = true;
+    try {
+      this.session.resync();
+      const views = viewManager.getViews();
+      const open = views.find((v) => v.iri === this.session.activeViewIri) ?? views.find((v) => v.type === 'Diagram') ?? views[0];
+      viewIri = open?.iri;
+      if (viewIri) this.session.openView(viewIri);
+    } finally {
+      this.takingRoomModel = false;
+    }
+    eventBus.emit('model-loaded', { modelIri: this.session.modelIri, viewIri, remote: true });
+    if (viewIri) eventBus.emit('view-opened', { viewIri });
+    this.scheduleValidation();
+    return { missingMetamodels };
+  }
+
+  /**
+   * Loads the metamodels that the open model declares and unloads the others, without writing to the model. In a room,
+   * somebody else can add, remove or switch a metamodel, and every window then follows (key design decision 151).
+   *
+   * A model that declares no metamodel keeps those that are loaded, as a file does (Req 9.17).
+   *
+   * Calls do not overlap: each one starts when the one before it has ended, and reads the declaration again.
+   */
+  followMetamodels(): Promise<FollowedMetamodels> {
+    const work = this.roomMetamodels.then(async (): Promise<FollowedMetamodels> => {
+      const before = this.metamodels;
+      let missing: string[] = [];
+      let declared = this.declaredMetamodels();
+      while (declared.size > 0) {
+        missing = await this.useMetamodels(declared);
+        // Loading takes a moment, in which the declaration can change once more.
+        const now = this.declaredMetamodels();
+        if (now.size === declared.size && [...now].every((iri) => declared.has(iri))) break;
+        declared = now;
+      }
+      return { changed: this.metamodels !== before, missing };
+    });
+    this.roomMetamodels = work.catch(() => undefined);
+    return work;
   }
 
   /** Open an already adopted host draft in a fresh editing session. */
@@ -1366,7 +1536,6 @@ export class App {
     this.shapeDocumentsCache = null;
     this.singleValuedCache = null;
     this.validationSetupDirty = true;
-    this.session.setMetamodels(this.metamodels.map((m) => m.metamodelIri));
     this.components.eventBus.emit('metamodels-changed', {
       metamodelIris: this.metamodels.map((m) => m.metamodelIri),
     });

@@ -50,6 +50,12 @@ const PEER_COLORS = ['#e8710a', '#9334e6', '#12b5cb', '#d93025', '#188038', '#1a
  */
 export const ROOM_MESSAGE_TIMEOUT_MS = 10_000;
 
+/**
+ * Wait, in milliseconds, before a client that lost its connection while it created a room asks the server again whether
+ * it can go on.
+ */
+const CREATOR_RETRY_MS = 1_000;
+
 // A client that creates a room makes its id with this. It is part of the room client's API.
 export { newRoomId } from '../protocol.js';
 
@@ -198,6 +204,8 @@ interface Session {
   accepted: boolean;
   /** Timer of the wait for the `room` message. */
   timer?: ReturnType<typeof setTimeout>;
+  /** Timer of the wait before the client asks the server again. */
+  retry?: ReturnType<typeof setTimeout>;
 }
 
 /** Returns a document's state vector as the messages carry it. */
@@ -242,6 +250,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   const timeout = options.roomMessageTimeout ?? ROOM_MESSAGE_TIMEOUT_MS;
   /** What the client asks for at its next connection. A client that created the room joins it once it is saved. */
   let intent: RoomIntent = options.intent;
+  /** Whether the server has accepted this client as the room's creator, and has not said yet that the room is saved. */
+  let creating = false;
   /** The room's generation, once the server has said it. */
   let generation: string | undefined;
   /** The state vector of the room's last saved revision. */
@@ -289,6 +299,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
 
   const close = (s: Session): void => {
     clearTimeout(s.timer);
+    clearTimeout(s.retry);
     s.binding.stop();
     s.provider.awareness?.off('change', onChange);
     s.provider.destroy();
@@ -357,6 +368,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       if (room.generation !== undefined) generation = room.generation;
       savedVector = stateVector;
       s.accepted = true;
+      creating = intent === INTENTS.create;
       options.onRoom?.(room);
       ready(s);
     } else if (message?.type === MESSAGES.saved) {
@@ -366,6 +378,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       savedVector = stateVector;
       // The room exists once its first revision is saved, so a client that created it joins it from then on.
       intent = INTENTS.join;
+      creating = false;
       options.onSaved?.({ generation: message.generation, revision });
     } else if (message?.type === MESSAGES.saveFailed) {
       const failure = { since: message.since, code: message.code };
@@ -373,8 +386,42 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     }
   };
 
+  /** Sends the client's token again over the connection that is open, and then the document, as at a new connection. */
+  const askAgain = (s: Session): void => {
+    void s.provider.sendToken().then(() => {
+      if (s === session && !left) s.provider.startSync();
+    });
+  };
+
+  /**
+   * Handles a refusal of the client that is creating the room and lost its connection before the server said that the
+   * room is saved. The room is this client's own, because it made the room's id, so the client goes on instead of
+   * leaving (key design decision 152). Returns whether it does.
+   */
+  const goesOnCreating = (code: RefusalCode): boolean => {
+    if (!creating) return false;
+    if (code === REFUSALS.roomExists) {
+      // The room has been saved, or is about to be.
+      intent = INTENTS.join;
+      askAgain(session);
+      return true;
+    }
+    if (code === REFUSALS.roomMissing) {
+      // The room is not saved yet, and the server takes the client's lost connection for one that is still open. It
+      // saves the room, or notices that the connection has ended and accepts the client as the creator again.
+      intent = INTENTS.create;
+      const s = session;
+      s.retry = setTimeout(() => {
+        if (s === session && !left) askAgain(s);
+      }, CREATOR_RETRY_MS);
+      return true;
+    }
+    return false;
+  };
+
   const refused = (reason: string): void => {
     const refusal = readRefusal(reason);
+    if (goesOnCreating(refusal.code)) return;
     if (refusal.code !== REFUSALS.generation) return leaveWith(refusal);
     // The room has a new generation since this client was last in it (key design decision 140).
     if (unsaved()) return leaveWith({ ...refusal, unsaved: true });
@@ -410,6 +457,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
           s.accepted = false;
           clearTimeout(s.timer);
           s.timer = undefined;
+          // The provider sends the token itself at the next connection.
+          clearTimeout(s.retry);
         }
         report(next === WebSocketStatus.Disconnected ? 'disconnected' : 'connecting');
       },

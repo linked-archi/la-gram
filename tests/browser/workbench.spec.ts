@@ -632,15 +632,17 @@ describe('the layout and the property panel', () => {
 
     // The palette hides from the toolbar.
     const toggle = page.locator('app-toolbar button[data-command="toggle-palette"]');
+    const canvasWidth = (await boxOf('.la-diagram-host')).width;
     expect(await toggle.getAttribute('aria-pressed')).toBe('true');
     await toggle.click();
     await page.locator('palette-panel').waitFor({ state: 'hidden' });
     expect(await toggle.getAttribute('aria-pressed')).toBe('false');
     await toggle.click();
     await page.locator('palette-panel').waitFor({ state: 'visible' });
+    // The dock gives the canvas its width back a moment after the palette is visible.
+    await until(async () => Math.abs((await boxOf('.la-diagram-host')).width - canvasWidth) <= 1, 'the canvas beside the palette');
     // So does the tree, and the canvas takes its room.
     const treeToggle = page.locator('app-toolbar button[data-command="toggle-explorer"]');
-    const canvasWidth = (await boxOf('.la-diagram-host')).width;
     await treeToggle.click();
     await page.locator('model-explorer').waitFor({ state: 'hidden' });
     await until(async () => (await boxOf('.la-diagram-host')).width > canvasWidth + 150, 'the wider canvas');

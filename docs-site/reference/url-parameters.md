@@ -122,7 +122,10 @@ edits the same model. A room's id has 16 to 64 lowercase letters, digits and hyp
 toolbar, creates a room with a new id, and puts the parameter into the address for you.
 
 - **Default:** none. Nothing connects until you choose *Share*.
-- **The room's model** replaces the model la-gram has open.
+- **The room's model** replaces the model la-gram has open, and the metamodels are those it declares, whatever
+  [`metamodel`](#metamodel) says.
+- **A server that does not answer** keeps the window covered until you choose *Cancel*
+  ([Joining a room](../guide/collaboration.md#joining-a-room)).
 - **A room that the server does not have**, or a value that is not a room's id, is reported in a dialog,
   and nothing connects ([When a room cannot be joined](../guide/collaboration.md#cannot-join)). An
   address from an earlier version of la-gram, which named a room by its name, as `?room=acme-review`, is

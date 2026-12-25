@@ -21,14 +21,26 @@
  * - This module is the window's part. It reads the room from the address bar, handles the toolbar's "Share" and
  *   its indicator, reports the server's refusals, and highlights and locks on this canvas what the others have
  *   selected, so that two people do not drag the same box.
+ * - `room-model.ts` takes the room's model, as it is, when the window joins, and follows what the others change.
+ * - `join-cover.ts` covers the window until it has the room's model.
  */
 
 import type { App } from '../app.js';
 import type { MountedUi } from '../ui/mount-ui.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { INTENTS, MAX_ROOM_NAME, PROTOCOL, REFUSALS, isRoomId, isRoomName, type RoomIntent, type SaveFailure } from '../rooms/protocol.js';
-import { joinRoom, newRoomId, type PresenceState, type RoomConnection, type RoomRefusal } from '../rooms/client/room-connection.js';
+import {
+  joinRoom,
+  newRoomId,
+  type OwnPresence,
+  type PresenceState,
+  type RoomConnection,
+  type RoomRefusal,
+  type RoomStatus,
+} from '../rooms/client/room-connection.js';
 import { domDialogs } from '../ui/dialogs.js';
+import { coverWhileJoining, type JoinCover } from './join-cover.js';
+import { modelOfRoom } from './room-model.js';
 
 export type { PresenceState } from '../rooms/client/room-connection.js';
 
@@ -48,6 +60,7 @@ export interface CollaborationOptions {
 
 /** Handle on the running collaboration. */
 export interface Collaboration {
+  /** Returns whether the window is connected to its room. A window that joins is connected once it has the room's model. */
   isConnected(): boolean;
   /** Creates a room with the window's model, as the toolbar's "Share" does. */
   create(name: string): void;
@@ -66,23 +79,12 @@ function timeOf(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleTimeString();
 }
 
-/**
- * Adopts the model of a room that has a damaged line, and leaves out the repairs that `ModelSession.adopt` makes to a
- * model that lacks something. What this model lacks may be in the damaged line, and a repair would still be in the room
- * once the line is corrected. For example, a box whose type is in the damaged line is taken for an element of an older
- * format, and its position is removed. If the model does need a repair, the next person who joins after the correction
- * makes it.
- *
- * A model without a diagram still gets one, in the room, so that everybody draws in the same diagram.
- */
-function adoptWithoutRepairs(app: App, store: ObservableRdfStore): void {
-  const { session, components } = app;
-  // The session cannot adopt a model without repairing it, so the repairs are made and taken back. The room gets
-  // neither, because changes whose origin is `remote` are not sent.
-  store.withOrigin('remote', () => store.applyDiff(store.record(() => session.adopt({ emit: false })), true));
-  const viewIri = session.ensureView();
-  components.eventBus.emit('model-loaded', { modelIri: session.modelIri, viewIri });
-  components.eventBus.emit('view-opened', { viewIri });
+/** Shows a dialog with these sentences, each in a paragraph of its own, until the user closes it. */
+async function tell(title: string, sentences: string[]): Promise<void> {
+  await domDialogs.details?.(
+    title,
+    sentences.map((text) => ({ kind: 'text', text })),
+  );
 }
 
 /** Wire collaboration into a mounted app. Connects only when a room is given or chosen. */
@@ -93,6 +95,8 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   const userName = options.userName ?? `Guest ${Math.floor(Math.random() * 900 + 100)}`;
 
   let connection: RoomConnection | null = null;
+  /** What covers the window while it joins, until the room's model has replaced the window's. */
+  let joining: JoinCover | undefined;
   let roomId: string | undefined;
   let roomName: string | undefined;
   /** Whether the room has a saved revision, so that its address can be given to others. */
@@ -132,8 +136,16 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     eventBus.emit('peers-changed', { peers, held: [...held] });
   };
 
+  /** Returns what the others in the room learn about this window: the view that it has open, and what is selected. */
+  const ownPresence = (): OwnPresence => {
+    // The session goes on naming a view that somebody else has deleted while the model has no other view.
+    const viewIri = app.session.activeViewIri;
+    const isThere = viewIri !== undefined && app.components.viewManager.getView(viewIri) !== undefined;
+    return { viewIri: isThere ? viewIri : undefined, selection };
+  };
+
   const publish = () => {
-    connection?.publish({ viewIri: app.session.activeViewIri, selection });
+    connection?.publish(ownPresence());
   };
 
   const onSelection = (event: { detail?: Record<string, unknown> }) => {
@@ -188,7 +200,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         'Whoever runs the server can find the reason in its log.',
       ],
     };
-    void domDialogs.info(title, lines[refusal.code] ?? [refusal.message]);
+    void tell(title, lines[refusal.code] ?? [refusal.message]);
   };
 
   const start = (id: string, intent: RoomIntent, name?: string) => {
@@ -210,48 +222,107 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     status = 'connecting';
     saveFailed = undefined;
     setIndicator();
-    connection = joinRoom(store, {
+
+    /** State of the connection. The window shows it once it has the room's model. */
+    let link: RoomStatus = 'connecting';
+    /** Whether the window shows the room's model. The window that creates the room does from the start. */
+    let hasModel = intent === INTENTS.create;
+    /** Whether the window is taking the room's model. */
+    let taking = false;
+    const cover = hasModel ? undefined : coverWhileJoining(ui.cover, serverUrl, () => leave());
+    joining = cover;
+
+    const showStatus = () => {
+      status = hasModel ? link : 'connecting';
+      setIndicator();
+    };
+
+    /** Shows the room's address once the server has a saved revision of the room, so that the address leads somewhere. */
+    const onExists = () => {
+      if (roomExists) return;
+      roomExists = true;
+      showInAddressBar(id);
+    };
+
+    const model = modelOfRoom(app, ui.report, () => connection === own);
+
+    /** Takes the room's model, which has replaced the window's in the store, and uncovers the window. */
+    const takeModel = async (damaged: boolean) => {
+      taking = true;
+      cover?.replaced();
+      joining = undefined;
+      try {
+        if (!(await model.take())) {
+          await keepCopy(damaged);
+          return;
+        }
+        hasModel = true;
+        // The window can have left the room meanwhile. It then keeps the model as its own.
+        if (connection !== own) return;
+        onExists();
+        showStatus();
+        publish();
+        onAwareness();
+      } catch (err: unknown) {
+        // The window may show only a part of the model, so nothing that is done in it may reach the room.
+        if (connection === own) leave();
+        ui.report(`Could not open the room's model: ${err instanceof Error ? err.message : String(err)}`, 'error', { sticky: true });
+      } finally {
+        taking = false;
+        cover?.close();
+      }
+    };
+
+    /** Leaves a room that has no model resource, and keeps what it holds as a copy (key design decision 150). */
+    const keepCopy = async (damaged: boolean) => {
+      const label = roomName ?? id;
+      if (connection === own) leave();
+      await app.openStoredModel(label);
+      void tell('Left the room', [
+        `The room "${label}" does not say what its model is (it has no arch:Model), so la-gram cannot edit it.`,
+        ...(damaged ? ["Some of the room's lines are damaged. Whoever runs the server can correct them."] : []),
+        'What the room holds is open here as a copy of your own. Changes to the copy do not reach the room.',
+      ]);
+    };
+
+    const own = joinRoom(store, {
       serverUrl,
       room: id,
       intent,
       ...(name !== undefined ? { name } : {}),
       userName,
-      presence: { viewIri: app.session.activeViewIri, selection },
+      // A window that joins has a view of the room's model only once it has that model.
+      ...(hasModel ? { presence: ownPresence() } : {}),
       singleValued: () => app.singleValued(),
-      onRemoteChange: () => {
-        // A collaborator moved the model to another namespace (or replaced it):
-        // follow it to its new IRIs before redrawing.
-        app.session.resync();
-        eventBus.emit('model-changed', { origin: 'remote' });
+      onRemoteChange: (change) => {
+        // Until the window has the room's model, there is nothing on the screen to bring up to date.
+        if (hasModel) model.follow(change);
       },
-      onStatus: (s) => {
-        status = s;
-        setIndicator();
+      onStatus: (next) => {
+        link = next;
+        showStatus();
       },
       onRoom: (room) => {
+        cover?.answered();
         roomName = room.name || undefined;
         app.collaborationRoomName = roomName ?? id;
         saveFailed = room.saveFailed;
+        // The window that created the room learns here that the room is saved, if it had lost its connection before.
+        if (hasModel && room.revision > 0) onExists();
         setIndicator();
       },
       onSynced: ({ adopted, damaged }) => {
-        // The room's model replaced ours: adopt it (model resource, views).
-        if (adopted && damaged) adoptWithoutRepairs(app, store);
-        else if (adopted) app.session.adopt({ emit: true });
-        status = 'connected';
-        // A room that the window joins exists once the server has accepted the window.
-        if (intent === INTENTS.join && !roomExists) {
-          roomExists = true;
-          showInAddressBar(id);
+        if (!hasModel) {
+          if (!taking) void takeModel(damaged);
+          return;
         }
+        // The window joined again and the room had another model by then. The view, its zoom and the undo steps stay.
+        if (adopted) model.follow();
         onAwareness();
       },
       onSaved: () => {
         // A room that the window creates exists once its first revision is saved.
-        if (!roomExists) {
-          roomExists = true;
-          showInAddressBar(id);
-        }
+        if (hasModel) onExists();
         saveFailed = undefined;
         setIndicator();
       },
@@ -265,6 +336,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       },
       onPresence: onAwareness,
     });
+    connection = own;
   };
 
   const create = (name: string) => start(newRoomId(), INTENTS.create, name);
@@ -273,6 +345,8 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   function leave(): void {
     connection?.leave();
     connection = null;
+    joining?.close();
+    joining = undefined;
     roomId = undefined;
     roomName = undefined;
     roomExists = false;
@@ -291,7 +365,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   const onShareRequest = async (event: { detail?: Record<string, unknown> }) => {
     if (event.detail?.request !== 'share') return;
     if (roomId) {
-      await domDialogs.info('Collaborating', [
+      await tell('Collaborating', [
         `Room: ${roomName ?? roomId}`,
         `Server: ${serverUrl}`,
         `Status: ${status}${saveFailed ? `, not saved since ${timeOf(saveFailed.since)} (${saveFailed.code})` : ''}`,
@@ -305,7 +379,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     const name = answer?.trim();
     if (!name) return;
     if (!isRoomName(name)) {
-      await domDialogs.info('Cannot share the model', [`A room's name has at most ${MAX_ROOM_NAME} characters.`]);
+      await tell('Cannot share the model', [`A room's name has at most ${MAX_ROOM_NAME} characters.`]);
       return;
     }
     create(name);

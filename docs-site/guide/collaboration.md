@@ -56,7 +56,41 @@ Joining gives you the room's model, in place of the model you had open. The mode
 room, so save it first (*File › Save*) if you want to keep it. Only *Share* puts a model into a room.
 
 1. Open the address you were given.
-2. The indicator turns green, and the room's model replaces the one you had.
+2. *Joining the room…* covers the window until it has the room's model and [the metamodels](#metamodels) that
+   the model uses.
+3. The indicator turns green, and the room's model is open in place of yours.
+
+la-gram takes the room's model as it is: joining changes nothing for the others. It opens the view you had open
+if the room's model has it, else the first diagram by name.
+
+If the server has not answered after 5 seconds, the window names it: *The server at ws://localhost:1234 has not
+answered yet.* It goes on waiting until you choose *Cancel* or press ++esc++, which gives you back the window with
+the model you had. A connection that breaks later does not cover the window. You can go on editing, and la-gram
+connects again by itself.
+
+### A model without a view {#no-view}
+
+A room's model can be without a view, for example when two people each delete one of its last two views at the
+same moment. The tab is then called *No view* and says *This model has no view. Create a diagram to start
+drawing.* Until there is a view, nothing can be drawn, and the canvas toolbar is hidden.
+
+1. Choose *New diagram…*, name the diagram, and choose a viewpoint or *— none —*.
+2. The diagram opens in your window, and in the window of everybody in the room who had no view.
+
+## The room's metamodels {#metamodels}
+
+A room's model says which metamodels it uses, as a file does. When you join, la-gram loads those and unloads the
+others, so everybody in the room has the same palette and rules. When somebody [adds, switches](metamodels.md#add-or-switch)
+or [unloads](metamodels.md#unload) a metamodel, the other windows follow and say so: *Somebody in the room changed
+the model's metamodels. It now uses ArchiMate 4.0 Metamodel and Basic Metamodel.*
+
+A metamodel that your la-gram cannot find, such as one that somebody [uploaded](metamodels.md#upload), is named in
+a message that stays until you close it: *Could not load: https://acme.example/ea/metamodel#Acme. The room's model
+uses it, so its elements are drawn as plain boxes here. If you have its files, upload them in the Metamodels
+menu.* You can edit the model all the same, and nothing changes for those who have the metamodel.
+
+1. Ask the person who uploaded the metamodel for its files.
+2. Choose *Metamodels › Upload metamodel or asset files…*, and add them. The plain boxes get the metamodel's look.
 
 ## When a room cannot be joined {#cannot-join}
 
@@ -71,10 +105,11 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is newer than this la-gram.* | reload the page, or update la-gram |
 | *Cannot share the model* | *A room with the id … exists already.* | choose *Share* again, which creates a room with another id |
 | *Left the room* | *The room was replaced on the server, and your latest changes could not go into it.* | save the model (*File › Save*), which still has your changes, then join the room again |
+| *Left the room* | *The room "…" does not say what its model is (it has no arch:Model), so la-gram cannot edit it.* | what the room holds is open in your window as a copy, completed as a file is when you open it. If the dialog also says that some of the room's lines are damaged, whoever runs the server can correct them |
 
-*Left the room* comes when the server has started the room afresh from its saved model, as it does when it
-has lost the room's history, and your window had changes that the server never saved. When the server had
-saved all your changes, la-gram joins the room again by itself, and says nothing.
+A room is replaced when the server starts it afresh from its saved model, as it does when it has lost the
+room's history. la-gram tells you so only if your window had changes that the server never saved. Otherwise it
+joins the room again by itself, and says nothing.
 
 ### Rooms of an earlier version {#earlier-versions}
 
