@@ -1,7 +1,8 @@
 /**
  * Tests how a window of la-gram takes the model of a room that it joins: as it is, whatever the model lacks (key design
  * decision 150), also when `model.nt` has a damaged line (140), and with the metamodels that the model declares (151).
- * Then what the room's menu does (153), and the name that the others see (155).
+ * Then what the room's menu does (153), the name that the others see (155), the state of the room that the window
+ * shows (156), and what la-gram asks before a window leaves a room or after the server has refused it (157).
  * The app, the connection and the collaboration server are the real ones. The toolbar, the canvas, the dialogs, the
  * clipboard and the address bar are stand-ins, so the tests need no DOM.
  *
@@ -18,6 +19,7 @@ import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js'
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { IRI, T, nn, triple, tripleTerm } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { createApp, type App } from '../../app.js';
+import { nodeFiles, type RoomFiles } from '../../rooms/server/files.js';
 import { startRoomServer, type RoomServer } from '../../rooms/server/server.js';
 import { RoomStorage, docOfLines } from '../../rooms/server/storage.js';
 import { detailLines, domDialogs, type DetailsOptions } from '../../ui/dialogs.js';
@@ -34,12 +36,19 @@ const ARCHIMATE4 = 'https://meta.linked.archi/archimate4/metamodel#ArchiMate4';
 const BASIC = 'https://meta.linked.archi/basic/metamodel#Basic';
 const MISSING = 'https://example.org/metamodel#Shop';
 
+const SAVED = 'Everything is saved on the server.';
+const SAVING = 'Saving your changes.';
+const OFFLINE = 'No connection to the server. Your changes are kept in this window and sent once the server answers.';
+
 let dataDir: string | undefined;
 let server: RoomServer | undefined;
 const windows: Collaboration[] = [];
+const disks: Array<{ full: boolean }> = [];
 
 afterEach(async () => {
   for (const window of windows.splice(0)) window.leave();
+  // A server stops only once its rooms are saved, which a disk that a test left full would prevent.
+  for (const disk of disks.splice(0)) disk.full = false;
   await server?.stop();
   server = undefined;
   if (dataDir) await rm(dataDir, { recursive: true, force: true });
@@ -79,11 +88,45 @@ function shop({ diagram, metamodels = [] }: { diagram: boolean; metamodels?: str
   return { lines: linesOf(store), view };
 }
 
-/** Starts a server with one room, whose `model.nt` has `lines`. */
-async function serve(lines: string[]): Promise<void> {
+/**
+ * Starts a server with one room, whose `model.nt` has `lines`, or with no room if `lines` is left out. The server
+ * reads and writes its files with `files`, which are Node's by default.
+ */
+async function serve(lines?: string[], files?: RoomFiles): Promise<void> {
   dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-window-'));
-  await new RoomStorage({ dataDir, trigOf: async () => '', log: () => undefined }).create(ROOM, 'Shop', docOfLines(lines));
-  server = await startRoomServer({ port: 0, address: '127.0.0.1', dataDir, stopOnSignals: false, log: () => undefined });
+  if (lines) await new RoomStorage({ dataDir, trigOf: async () => '', log: () => undefined }).create(ROOM, 'Shop', docOfLines(lines));
+  server = await startRoomServer({
+    port: 0,
+    address: '127.0.0.1',
+    dataDir,
+    stopOnSignals: false,
+    log: () => undefined,
+    ...(files ? { files } : {}),
+  });
+}
+
+/** Stops the test's server. Returns a function that starts it again on the same port, with the files that it left. */
+async function stopServer(): Promise<() => Promise<void>> {
+  const { port } = server!;
+  await server!.stop();
+  server = undefined;
+  return async () => {
+    server = await startRoomServer({ port, address: '127.0.0.1', dataDir: dataDir!, stopOnSignals: false, log: () => undefined });
+  };
+}
+
+/** Returns Node's file operations, which fail each write with ENOSPC while `disk.full` is set, as on a full disk. */
+function fillableFiles(): { files: RoomFiles; disk: { full: boolean } } {
+  const disk = { full: false };
+  disks.push(disk);
+  const files: RoomFiles = {
+    ...nodeFiles,
+    async write(file, content) {
+      if (disk.full) throw Object.assign(new Error(`ENOSPC: no space left on device, write '${file}'`), { code: 'ENOSPC' });
+      return nodeFiles.write(file, content);
+    },
+  };
+  return { files, disk };
 }
 
 /** The address of the test's server. */
@@ -97,12 +140,26 @@ interface JoiningWindow {
   shown: string[];
   /** The messages and dialogs that the window showed. */
   said: string[];
+  /**
+   * Each question that the window asked: the dialog's title, then its text, each on a line of its own. A dialog that
+   * offers answers ends with a line of their labels.
+   */
+  asked: string[];
+  /**
+   * The answers to the questions that the window asks next, in order: `true` for yes, a string for a name or for the
+   * value of the answer chosen. A question with no answer here is answered with no, or closed.
+   */
+  answers: Array<string | boolean | null>;
+  /** The commands that the window ran, as *Save a copy…* runs the *Save* command. */
+  commands: string[];
   /** Whether the window is covered. */
   covered(): boolean;
   /** The address in the address bar. */
   address(): string;
   /** What the toolbar's button shows. */
   indicator(): CollabIndicator;
+  /** Everything that the toolbar's button was told to show, in order. */
+  indicators: CollabIndicator[];
   /** Chooses a command of the toolbar's button, as `mount-ui` passes it on. */
   choose(command: 'share' | 'room-details' | 'copy-room-address' | 'leave-room'): void;
   /** The names under which this window sees the others in the room. */
@@ -133,6 +190,25 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
   }
   const said: string[] = [];
   vi.spyOn(domDialogs, 'details').mockImplementation(async (title, blocks) => void said.push([title, ...detailLines(blocks)].join('\n')));
+  const asked: string[] = [];
+  const answers: Array<string | boolean | null> = [];
+  const chosen = (): string | null => {
+    const answer = answers.shift();
+    return typeof answer === 'string' ? answer : null;
+  };
+  vi.spyOn(domDialogs, 'confirm').mockImplementation(async (title, message) => {
+    asked.push(`${title}\n${message}`);
+    return answers.shift() === true;
+  });
+  vi.spyOn(domDialogs, 'prompt').mockImplementation(async (title, label) => {
+    asked.push(`${title}\n${label}`);
+    return chosen();
+  });
+  vi.spyOn(domDialogs, 'ask').mockImplementation(async (title, sentences, offered) => {
+    asked.push([title, ...sentences, offered.map((answer) => answer.label).join(' | ')].join('\n'));
+    return chosen();
+  });
+  const commands: string[] = [];
   let address = options.address ?? 'http://localhost/';
   const history = { replaceState: (_state: unknown, _title: string, url: URL) => void (address = String(url)) };
   const location = {
@@ -144,9 +220,18 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
   };
   vi.stubGlobal('window', { location, history });
   let covers = 0;
-  const appToolbar = {} as { collab: CollabIndicator };
+  const indicators: CollabIndicator[] = [];
+  const appToolbar = {
+    get collab(): CollabIndicator {
+      return indicators.at(-1)!;
+    },
+    set collab(next: CollabIndicator) {
+      indicators.push(next);
+    },
+  };
   const ui = {
     appToolbar,
+    runCommand: async ({ command }: { command: string }) => void commands.push(command),
     setCanvasMarkers: () => undefined,
     setLockedIris: () => undefined,
     report: (message: string) => void said.push(message),
@@ -167,9 +252,13 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
     collaboration,
     shown,
     said,
+    asked,
+    answers,
+    commands,
     covered: () => covers > 0,
     address: () => address,
     indicator: () => appToolbar.collab,
+    indicators,
     choose: (command) => app.components.eventBus.emit('collab-status', { request: command }),
     others: () =>
       collaboration
@@ -188,9 +277,13 @@ async function join(options: WindowOptions = {}): Promise<JoiningWindow> {
   return window;
 }
 
-/** Returns the lines of the room's `model.nt`, sorted. */
-async function savedLines(): Promise<string[]> {
-  const text = await readFile(path.join(dataDir!, ROOM, 'model.nt'), 'utf8');
+/** Creates an element in the window's model, and returns its IRI. */
+const edit = (window: JoiningWindow, label = 'Stock'): string =>
+  window.app.components.elementManager.createElement(`${AM4}ApplicationComponent`, window.app.session.modelIri!, { label }).value;
+
+/** Returns the lines of the `model.nt` of `room`, sorted. The room is the test's own if `room` is left out. */
+async function savedLines(room = ROOM): Promise<string[]> {
+  const text = await readFile(path.join(dataDir!, room, 'model.nt'), 'utf8');
   return text
     .split('\n')
     .filter(Boolean)
@@ -340,6 +433,8 @@ describe('the room’s menu (key design decision 153)', () => {
     const model = ben.app.session.modelIri;
 
     ben.choose('leave-room');
+    // The room has everything that Ben changed, so la-gram does not ask.
+    expect(ben.asked).toEqual([]);
     expect(ben.collaboration.room()).toBeUndefined();
     expect(ben.collaboration.isConnected()).toBe(false);
     expect(ben.indicator()).toEqual({ status: 'off', peers: [] });
@@ -424,13 +519,244 @@ describe('the room’s menu (key design decision 153)', () => {
         'Room details',
         'Room    Shop',
         `Server  ${serverUrl()}`,
-        'Status  connected',
+        `Status  ${SAVED}`,
         'The others see you as Ana.',
         'Whoever opens this address joins the room:',
         address,
       ]);
       expect(details.mock.calls.at(-1)![2]).toEqual({ copy: { label: 'Copy address', text: address } } satisfies DetailsOptions);
     }
+  });
+});
+
+describe('the state of the room that the window shows (key design decision 156)', () => {
+  it('says that the window is joining, then that everything is saved, and that it is saving after a change', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await open();
+    expect(window.indicator()).toMatchObject({ status: 'connecting', note: 'joining…', detail: `Joining the room on ${serverUrl()}.` });
+    await eventually(() => expect(window.collaboration.isConnected()).toBe(true));
+    await eventually(() => expect(window.covered()).toBe(false));
+    expect(window.indicator()).toMatchObject({ status: 'connected', room: 'Shop', detail: SAVED });
+    expect(window.indicator().note).toBeUndefined();
+
+    const joined = window.indicators.length;
+    edit(window);
+    expect(window.indicator()).toMatchObject({ status: 'connected', detail: SAVING });
+    await eventually(() => expect(window.indicator().detail).toBe(SAVED));
+    // There is nothing that the person has to know about a change that the server saves a moment later.
+    expect(window.indicators.slice(joined).map((shown) => shown.note)).toEqual(window.indicators.slice(joined).map(() => undefined));
+
+    window.choose('room-details');
+    await eventually(() => expect(window.said.at(-1)).toContain(`\nStatus  ${SAVED}\n`));
+  });
+
+  it('says that the window is creating the room, until the server has accepted it', async () => {
+    await serve();
+    const window = await open({ room: null });
+    window.collaboration.create('Shop review');
+    expect(window.indicator()).toMatchObject({
+      status: 'connecting',
+      room: 'Shop review',
+      note: 'creating…',
+      detail: `Creating the room on ${serverUrl()}.`,
+    });
+    await eventually(() => expect(window.indicator()).toMatchObject({ status: 'connected', detail: SAVED }));
+    expect(window.indicator().note).toBeUndefined();
+    expect(window.indicators.map((shown) => shown.note)).not.toContain('joining…');
+  });
+
+  it('says that the server cannot save, since when and why, and no longer once the server has saved', async () => {
+    const { files, disk } = fillableFiles();
+    await serve(shop({ diagram: true }).lines, files);
+    const window = await join();
+
+    disk.full = true;
+    edit(window);
+    await eventually(() => expect(window.indicator().note).toBe('not saved'));
+    expect(window.indicator()).toMatchObject({ status: 'connected', saveFailed: { code: 'ENOSPC' } });
+    expect(window.indicator().detail).toMatch(/^The server has not saved the room since .+ \(ENOSPC\), and keeps trying\.$/);
+    // The server has the change and cannot save it, so the room may lose it.
+    expect(window.collaboration.changesAtRisk()).toBe(true);
+    window.choose('leave-room');
+    await eventually(() =>
+      expect(window.asked).toEqual([
+        'Leave the room\nThe server cannot save the room at the moment, so the room may lose your last changes. ' +
+          'This window keeps them, in its copy of the model.',
+      ]),
+    );
+    expect(window.collaboration.room()).toBe(ROOM);
+
+    disk.full = false;
+    await eventually(() => expect(window.indicator()).toMatchObject({ status: 'connected', detail: SAVED }));
+    expect(window.indicator().note).toBeUndefined();
+    expect(window.indicator().saveFailed).toBeUndefined();
+    expect(window.collaboration.changesAtRisk()).toBe(false);
+  });
+
+  it('says that the window has no connection, and whether changes of its own wait for one, and never that it joins again', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await join();
+    const joined = window.indicators.length;
+
+    const startAgain = await stopServer();
+    await eventually(() => expect(window.indicator()).toMatchObject({ status: 'disconnected', note: 'offline', detail: OFFLINE }));
+    expect(window.indicator().noteMore).toBeUndefined();
+    expect(window.collaboration.changesAtRisk()).toBe(false);
+
+    const element = edit(window);
+    expect(window.indicator()).toMatchObject({ status: 'disconnected', note: 'offline', noteMore: 'changes not sent', detail: OFFLINE });
+    expect(window.collaboration.changesAtRisk()).toBe(true);
+
+    await startAgain();
+    await eventually(() => expect(window.indicator()).toMatchObject({ status: 'connected', detail: SAVED }));
+    expect(window.indicator().note).toBeUndefined();
+    expect(window.collaboration.changesAtRisk()).toBe(false);
+    expect((await savedLines()).some((line) => line.includes(element))).toBe(true);
+    // A window that has been in the room can be edited while it connects again, so it is not shown as joining.
+    expect(window.indicators.slice(joined).map((shown) => shown.status)).not.toContain('connecting');
+  });
+});
+
+describe('what la-gram asks before a window closes or leaves a room (key design decision 157)', () => {
+  it('leaves closing to the window’s own unsaved changes outside a room, while it joins one, and until a room that it creates is saved', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const creator = await open({ room: null });
+    expect(creator.collaboration.changesAtRisk()).toBeUndefined();
+    creator.collaboration.create('Shop review');
+    expect(creator.collaboration.changesAtRisk()).toBeUndefined();
+    // The room has an address once the server has saved it. From then on the window's model is the room's.
+    await eventually(() => expect(creator.indicator().address).toBeDefined());
+    await eventually(() => expect(creator.collaboration.changesAtRisk()).toBe(false));
+
+    const joiner = await open();
+    expect(joiner.collaboration.changesAtRisk()).toBeUndefined();
+    await eventually(() => expect(joiner.covered()).toBe(false));
+    expect(joiner.collaboration.changesAtRisk()).toBe(false);
+  });
+
+  it('asks in a room for as long as the server has not received a change of the window', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await join();
+    expect(window.collaboration.changesAtRisk()).toBe(false);
+    edit(window);
+    expect(window.collaboration.changesAtRisk()).toBe(true);
+    await eventually(() => expect(window.collaboration.changesAtRisk()).toBe(false));
+  });
+
+  it('asks before the window leaves a room that has not got its last changes, and leaves only on a yes', async () => {
+    const { lines } = shop({ diagram: true });
+    await serve(lines);
+    const window = await join();
+    await stopServer();
+    await eventually(() => expect(window.indicator().status).toBe('disconnected'));
+    const element = edit(window);
+    const question =
+      'Leave the room\nYour last changes have not reached the room. If you leave now, the room does not get them. ' +
+      'This window keeps them, in its copy of the model.';
+
+    window.choose('leave-room');
+    await eventually(() => expect(window.asked).toEqual([question]));
+    expect(vi.mocked(domDialogs.confirm).mock.calls[0]![2]).toEqual({ confirmLabel: 'Leave the room', danger: true });
+    expect(window.collaboration.room()).toBe(ROOM);
+    expect(window.indicator().status).toBe('disconnected');
+
+    window.answers.push(true);
+    window.choose('leave-room');
+    await eventually(() => expect(window.collaboration.room()).toBeUndefined());
+    expect(window.asked).toEqual([question, question]);
+    expect(window.said.at(-1)).toBe(
+      'You left the room "Shop". This window keeps the model as a copy of your own, and what you change in it stays here.',
+    );
+    expect(linesOf(window.app.components.store as ObservableRdfStore).some((line) => line.includes(element))).toBe(true);
+  });
+
+  it('asks nothing before the window leaves a room that has all its changes, also without a connection', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await join();
+    await stopServer();
+    await eventually(() => expect(window.indicator().status).toBe('disconnected'));
+
+    window.choose('leave-room');
+    expect(window.collaboration.room()).toBeUndefined();
+    expect(window.asked).toEqual([]);
+  });
+});
+
+describe('a window that the server refuses with changes that the room never got (key design decision 157)', () => {
+  const LEFT = [
+    'Left the room',
+    'The room was replaced on the server, and your latest changes could not go into it.',
+    'They are still in this window, which is no longer in the room.',
+    'You can save the model with them as a file, share it as a new room, or join the room again without them.',
+    'Save a copy… | Create a new room | Join the room again',
+  ].join('\n');
+  const JOIN_AGAIN =
+    "Join the room again\nJoining replaces the model in this window with the room's. " +
+    'Your latest changes, which the room does not have, are lost unless you have saved a copy.';
+
+  /**
+   * Puts a window in the room and changes its model while the server is stopped. The server then starts the room again
+   * from `model.nt`, as a new generation, so it refuses the window's changes. The window answers the dialogs that follow
+   * with `answers`. Returns the window, the element that it added, and the room's lines.
+   */
+  async function refused(answers: Array<string | boolean | null>) {
+    const { lines } = shop({ diagram: true });
+    await serve(lines);
+    const window = await join();
+    const startAgain = await stopServer();
+    await eventually(() => expect(window.indicator().status).toBe('disconnected'));
+    const element = edit(window, 'Made while the server was stopped');
+    window.answers.push(...answers);
+    await rm(path.join(dataDir!, ROOM, 'state.yjs'));
+    await startAgain();
+    await eventually(() => expect(window.asked[0]).toBe(LEFT));
+    return { window, element, lines };
+  }
+
+  const has = (window: JoiningWindow, element: string) =>
+    linesOf(window.app.components.store as ObservableRdfStore).some((line) => line.includes(element));
+
+  it('offers the three ways on, and comes back after a copy is saved, after a join that is not confirmed, and after no name for a new room', async () => {
+    const { window, element, lines } = await refused(['save', 'join', false, 'create', null, null]);
+    await eventually(() => expect(window.asked).toEqual([LEFT, LEFT, JOIN_AGAIN, LEFT, 'Share this model\nRoom name', LEFT]));
+    expect(window.commands).toEqual(['save']);
+    expect(vi.mocked(domDialogs.ask).mock.calls[0]![2]).toEqual([
+      { value: 'save', label: 'Save a copy…', primary: true },
+      { value: 'create', label: 'Create a new room' },
+      { value: 'join', label: 'Join the room again' },
+    ]);
+    expect(vi.mocked(domDialogs.confirm).mock.calls[0]![2]).toEqual({ confirmLabel: 'Join the room again', danger: true });
+
+    // The dialog was closed last. The window is in no room, and keeps the model with the change.
+    expect(window.collaboration.room()).toBeUndefined();
+    expect(window.indicator()).toEqual({ status: 'off', peers: [] });
+    expect(has(window, element)).toBe(true);
+    // The address still names the room, as after every refusal, so loading the page again joins the room.
+    expect(window.address()).toBe(`http://localhost/?room=${ROOM}`);
+    expect(await savedLines()).toEqual(lines);
+  });
+
+  it('joins the room again once that is confirmed, and takes the room’s model without the changes', async () => {
+    const { window, element, lines } = await refused(['join', true]);
+    await eventually(() => expect(window.collaboration.isConnected()).toBe(true));
+    await eventually(() => expect(window.covered()).toBe(false));
+    expect(window.asked).toEqual([LEFT, JOIN_AGAIN]);
+    expect(window.collaboration.room()).toBe(ROOM);
+    expect(has(window, element)).toBe(false);
+    expect(linesOf(window.app.components.store as ObservableRdfStore)).toEqual(lines);
+    expect(window.address()).toBe(`http://localhost/?room=${ROOM}`);
+  });
+
+  it('creates a new room with the window’s model, which has the changes', async () => {
+    const { window, element, lines } = await refused(['create', 'Shop, second try']);
+    await eventually(() => expect(window.indicator().address).toBeDefined());
+    expect(window.asked).toEqual([LEFT, 'Share this model\nRoom name']);
+    const room = window.collaboration.room();
+    expect(room).not.toBe(ROOM);
+    expect(window.indicator()).toMatchObject({ status: 'connected', room: 'Shop, second try' });
+    expect((await savedLines(room)).some((line) => line.includes(element))).toBe(true);
+    // The room that refused the window is as it was.
+    expect(await savedLines()).toEqual(lines);
   });
 });
 

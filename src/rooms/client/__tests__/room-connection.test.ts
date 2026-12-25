@@ -22,6 +22,7 @@ import { startRoomServer, type RoomServer } from '../../server/server.js';
 import {
   joinRoom,
   newRoomId,
+  type RoomChanges,
   type RoomConnection,
   type RoomConnectionOptions,
   type RoomInfo,
@@ -80,6 +81,35 @@ function heldSaves(): { files: RoomFiles; saving: Promise<void>; release: () => 
   return { files, saving, release };
 }
 
+/**
+ * Returns file operations for a server whose saves can be held more than once. After `hold()`, every write of the
+ * server waits until `release()` is called. A test can then check a client whose changes the server has received and
+ * not saved yet, however fast the disk is.
+ */
+function gatedSaves(): { files: RoomFiles; hold: () => void; release: () => void } {
+  let gate: Promise<void> | undefined;
+  let open: () => void = () => undefined;
+  const release = (): void => {
+    gate = undefined;
+    open();
+  };
+  releases.push(release);
+  const files: RoomFiles = {
+    ...nodeFiles,
+    async write(file, content) {
+      await gate;
+      return nodeFiles.write(file, content);
+    },
+  };
+  return {
+    files,
+    hold: () => {
+      gate ??= new Promise<void>((resolve) => (open = resolve));
+    },
+    release,
+  };
+}
+
 /** Starts la-gram's room server on a free port, or on `port`, and returns its addresses and data folder. */
 async function serve(more: { dataDir?: string; port?: number; files?: RoomFiles } = {}) {
   const dataDir = more.dataDir ?? (await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')));
@@ -104,14 +134,24 @@ async function stop(server: RoomServer): Promise<void> {
 
 /**
  * Starts a proxy in front of the server on `port`. `cut` ends the clients' connections and leaves the server's side of
- * them open, as when a computer loses its network, so the server does not notice. `heard` returns what the server has
- * sent through the proxy.
+ * them open, as when a computer loses its network, so the server does not notice. `block` does the same and refuses
+ * every new connection until `unblock` is called, so that a client stays without a connection for as long as a test
+ * needs. `heard` returns what the server has sent through the proxy.
  */
 async function proxyTo(port: number) {
   const sockets = new Set<Socket>();
   const clients = new Set<Socket>();
   let heard = '';
+  let blocked = false;
+  const cut = (): void => {
+    for (const client of clients) client.destroy();
+    clients.clear();
+  };
   const proxy = createServer((client) => {
+    if (blocked) {
+      client.destroy();
+      return;
+    }
     const server = connect(port, '127.0.0.1');
     for (const socket of [client, server]) {
       sockets.add(socket);
@@ -131,9 +171,13 @@ async function proxyTo(port: number) {
   return {
     url: `ws://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
     heard: () => heard,
-    cut: () => {
-      for (const client of clients) client.destroy();
-      clients.clear();
+    cut,
+    block: () => {
+      blocked = true;
+      cut();
+    },
+    unblock: () => {
+      blocked = false;
     },
   };
 }
@@ -159,6 +203,7 @@ function client() {
   const failures: SaveFailure[] = [];
   const refusals: RoomRefusal[] = [];
   const synced: boolean[] = [];
+  const changes: RoomChanges[] = [];
   let presenceChanges = 0;
   return {
     store,
@@ -171,6 +216,8 @@ function client() {
     failures,
     refusals,
     synced,
+    /** Each value of the connection's `changes` that the client was told, in order. */
+    changes,
     /** Resolves with `adopted` once the store follows the room. */
     whenSynced: () => eventually(() => synced[0] ?? Promise.reject(new Error('not synced yet'))),
     presenceChanges: () => presenceChanges,
@@ -186,6 +233,7 @@ function client() {
         onSynced: ({ adopted }) => synced.push(adopted),
         onSaved: (saved) => saves.push(saved),
         onSaveFailed: (failure) => failures.push(failure),
+        onChanges: (next) => changes.push(next),
         onRefused: (refusal) => refusals.push(refusal),
         onRemoteChange: (change) => remote.push(change),
         onPresence: () => presenceChanges++,
@@ -197,9 +245,9 @@ function client() {
   };
 }
 
-/** Creates a room with Ana's model on a new server, and waits for its first revision. */
-async function sharedByAna() {
-  const served = await serve();
+/** Creates a room with Ana's model on a new server, which `more` can configure, and waits for its first revision. */
+async function sharedByAna(more: { files?: RoomFiles } = {}) {
+  const served = await serve(more);
   const ana = client();
   ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
   const room = newRoomId();
@@ -402,6 +450,139 @@ describe('a client’s unsaved changes', () => {
   });
 });
 
+describe('how far a client’s own changes have got', () => {
+  it('is waiting, then sent once the server has acknowledged them, then saved, for the room’s creator and for a later change', async () => {
+    const gate = gatedSaves();
+    const { url, http } = await serve({ files: gate.files });
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    const room = newRoomId();
+    gate.hold();
+    const anaRoom = ana.open(url, room, INTENTS.create, 'Ana');
+    // The room has nothing of the model yet.
+    expect(anaRoom.changes).toBe('waiting');
+    await eventually(() => expect(anaRoom.changes).toBe('sent'));
+    expect(ana.changes).toEqual(['sent']);
+    expect(ana.saves).toEqual([]);
+    gate.release();
+    await eventually(() => expect(anaRoom.changes).toBe('saved'));
+    expect(ana.saves).toHaveLength(1);
+
+    gate.hold();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Billing' });
+    expect(anaRoom.changes).toBe('waiting');
+    await eventually(() => expect(anaRoom.changes).toBe('sent'));
+    expect(ana.saves).toHaveLength(1);
+    gate.release();
+    await eventually(() => expect(anaRoom.changes).toBe('saved'));
+    expect(ana.changes).toEqual(['sent', 'saved', 'waiting', 'sent', 'saved']);
+    expect(await savedTriples(http, room)).toEqual(ana.keys());
+  });
+
+  it('is not saved for a room that the client creates with an empty model until the server has saved the room', async () => {
+    const gate = gatedSaves();
+    const { url } = await serve({ files: gate.files });
+    const ana = client();
+    gate.hold();
+    const anaRoom = ana.open(url, newRoomId(), INTENTS.create, 'Ana');
+    await ana.whenSynced();
+    // The client has no triple to send. Its mark in the room's document is a change of its own, so the room counts as
+    // unsaved until the server has saved it.
+    await eventually(() => expect(anaRoom.changes).toBe('sent'));
+    expect(anaRoom.unsaved()).toBe(true);
+    expect(ana.changes).toEqual(['sent']);
+    gate.release();
+    await eventually(() => expect(anaRoom.changes).toBe('saved'));
+    expect(ana.changes).toEqual(['sent', 'saved']);
+  });
+
+  it('is saved for a client that joins and changes nothing, whatever the others change', async () => {
+    const { url, http, ana, room } = await sharedByAna();
+    const ben = client();
+    const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    expect(benRoom.changes).toBe('saved');
+    await ben.whenSynced();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Billing' });
+    await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
+    await eventually(async () => expect(await savedTriples(http, room)).toEqual(ana.keys()));
+    expect(benRoom.changes).toBe('saved');
+    expect(ben.changes).toEqual([]);
+  });
+
+  it('stays sent when the connection ends after the server has acknowledged the changes', async () => {
+    const gate = gatedSaves();
+    const { server, ana, room } = await sharedByAna({ files: gate.files });
+    const proxy = await proxyTo(server.port);
+    const ben = client();
+    const benRoom = ben.open(proxy.url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+
+    gate.hold();
+    ben.elements.createElement(TYPE, MODEL, { label: 'Billing' });
+    expect(benRoom.changes).toBe('waiting');
+    await eventually(() => expect(benRoom.changes).toBe('sent'));
+    await eventually(() => expect(ana.keys()).toEqual(ben.keys()));
+    expect(ben.changes).toEqual(['waiting', 'sent']);
+
+    // The server has the change and will save it, so nothing of Ben's waits for a connection.
+    proxy.block();
+    await eventually(() => expect(ben.statuses.at(-1)).not.toBe('connected'));
+    expect(benRoom.changes).toBe('sent');
+    expect(ben.changes).toEqual(['waiting', 'sent']);
+
+    proxy.unblock();
+    gate.release();
+    await eventually(() => expect(ben.statuses.at(-1)).toBe('connected'));
+    await eventually(() => expect(benRoom.changes).toBe('saved'));
+    expect(ben.changes.at(-1)).toBe('saved');
+  });
+
+  it('stays waiting for a change made without a connection until the server has saved the change', async () => {
+    const gate = gatedSaves();
+    const { server, http, ana, room } = await sharedByAna({ files: gate.files });
+    const proxy = await proxyTo(server.port);
+    const ben = client();
+    const benRoom = ben.open(proxy.url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+
+    proxy.block();
+    await eventually(() => expect(ben.statuses.at(-1)).not.toBe('connected'));
+    ben.elements.createElement(TYPE, MODEL, { label: 'Made without a connection' });
+    expect(benRoom.changes).toBe('waiting');
+
+    // Ana has the change once the server has received it. The server has not saved it, so Ben's client, which cannot
+    // tell when the server acknowledges a change that was sent late, goes on counting it as waiting.
+    gate.hold();
+    proxy.unblock();
+    await eventually(() => expect(ben.statuses.at(-1)).toBe('connected'));
+    await eventually(() => expect(ana.keys()).toEqual(ben.keys()));
+    expect(benRoom.unsaved()).toBe(true);
+    expect(benRoom.changes).toBe('waiting');
+
+    gate.release();
+    await eventually(() => expect(benRoom.changes).toBe('saved'));
+    expect(ben.changes).toEqual(['waiting', 'saved']);
+    expect(await savedTriples(http, room)).toEqual(ben.keys());
+  });
+
+  it('is no longer reported after the client has left, and keeps its last value', async () => {
+    const { url, room } = await sharedByAna();
+    const ben = client();
+    const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    ben.elements.createElement(TYPE, MODEL, { label: 'Billing' });
+    await eventually(() => expect(benRoom.changes).toBe('saved'));
+    const told = [...ben.changes];
+    expect(told.at(-1)).toBe('saved');
+
+    benRoom.leave();
+    ben.elements.createElement(TYPE, MODEL, { label: 'Kept by Ben' });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(benRoom.changes).toBe('saved');
+    expect(ben.changes).toEqual(told);
+  });
+});
+
 describe('a client that the server refuses', () => {
   it('leaves a room that does not exist, says why once, and keeps its model', async () => {
     const { url } = await serve();
@@ -491,6 +672,32 @@ describe('a client that loses its connection while it creates a room', () => {
     await eventually(async () => expect(await savedTriples(http, room)).toEqual(ana.keys()));
     expect(ana.refusals).toEqual([]);
     expect(ana.statuses.at(-1)).toBe('connected');
+  });
+});
+
+describe('a client that loses its connection before the server has saved the room that it creates', () => {
+  it('counts its model as waiting again until the server has saved the room', async () => {
+    const held = heldSaves();
+    const { server, http } = await serve({ files: held.files });
+    const proxy = await proxyTo(server.port);
+    const ana = client();
+    ana.elements.createElement(TYPE, MODEL, { label: 'Order Service' });
+    const room = newRoomId();
+    const anaRoom = ana.open(proxy.url, room, INTENTS.create, 'Ana');
+    await held.saving;
+    await eventually(() => expect(anaRoom.changes).toBe('sent'));
+
+    // A server that notices the end of the connection forgets the room, so the client cannot count on the model
+    // that it sent.
+    proxy.cut();
+    await eventually(() => expect(ana.statuses.at(-1)).not.toBe('connected'));
+    expect(anaRoom.changes).toBe('waiting');
+
+    held.release();
+    await eventually(() => expect(anaRoom.changes).toBe('saved'));
+    expect(ana.changes).toEqual(['sent', 'waiting', 'saved']);
+    expect(ana.refusals).toEqual([]);
+    expect(await savedTriples(http, room)).toEqual(ana.keys());
   });
 });
 

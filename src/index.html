@@ -790,6 +790,13 @@
       white-space: pre;
       overflow-x: auto;
     }
+    /* A dialog that offers several answers: wide enough for their buttons in a row, which wraps in a narrow window. */
+    .la-dialog.la-dialog-ask {
+      width: min(640px, calc(100vw - 32px));
+    }
+    .la-dialog-ask .la-dialog-footer {
+      flex-wrap: wrap;
+    }
     /* About, the keyboard shortcuts: a header, headings, text, links, two columns. */
     .la-dialog.la-dialog-details {
       width: min(560px, calc(100vw - 32px));

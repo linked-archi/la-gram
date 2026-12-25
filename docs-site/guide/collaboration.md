@@ -31,15 +31,22 @@ letters and digits.
    ([The room's menu](#room-menu)).
 
 The indicator at the right of the toolbar says where the model stands. Outside a room it is *Share*. In a room
-it is the room's name, which opens the room's menu:
+it is the room's name, which opens the room's menu. Words follow the name only while there is something to
+know:
 
 | Indicator | Means |
 |---|---|
 | grey dot, *Share* | **not shared** (*Not shared — click to collaborate*) |
-| yellow dot, the room's name | connecting |
+| yellow dot, the room's name, *creating…* or *joining…* | la-gram is creating the room on the server, or joining it |
 | green dot, the room's name, the others' initials | connected: each circle is someone in the room, in their colour |
-| red dot, the room's name | disconnected from the server |
 | red dot, the room's name, *not saved* | the server cannot save the room, and keeps trying ([Saving](#saving)) |
+| red dot, the room's name, *offline* | no connection to the server, which has every change of yours ([Without a connection](#offline)) |
+| red dot, the room's name, *offline, changes not sent* | no connection to the server, and you have made changes that it does not have |
+
+Point at the indicator to read the same as a sentence: *Room "Acme shop review" — 1 other(s). Everything is
+saved on the server.* [*Room details…*](#room-menu) shows the sentence as *Status*. Where the toolbar has too
+little room, it leaves the words after the name out ([Narrow windows](index.md#narrow-toolbar)). The dot and
+the tooltip say the same at every width.
 
 ## The room's menu {#room-menu}
 
@@ -86,7 +93,7 @@ if the room's model has it, else the first diagram by name.
 If the server has not answered after 5 seconds, the window names it: *The server at ws://localhost:1234 has not
 answered yet.* It goes on waiting until you choose *Cancel* or press ++esc++, which gives you back the window with
 the model you had. A connection that breaks later does not cover the window. You can go on editing, and la-gram
-connects again by itself.
+connects again by itself ([Without a connection](#offline)).
 
 ### The name the others see {#your-name}
 
@@ -143,12 +150,30 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is older than this la-gram, or is not la-gram's.* | whoever runs the server updates it |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is newer than this la-gram.* | reload the page, or update la-gram |
 | *Cannot share the model* | *A room with the id … exists already.* | choose *Share* again, which creates a room with another id |
-| *Left the room* | *The room was replaced on the server, and your latest changes could not go into it.* | save the model (*File › Save*), which still has your changes, then join the room again |
+| *Left the room* | *The room was replaced on the server, and your latest changes could not go into it.* | choose how to go on: *Save a copy…*, *Create a new room* or *Join the room again* ([below](#replaced)) |
 | *Left the room* | *The room "…" does not say what its model is (it has no arch:Model), so la-gram cannot edit it.* | what the room holds is open in your window as a copy, completed as a file is when you open it. If the dialog also says that some of the room's lines are damaged, whoever runs the server can correct them |
+
+### A room that was replaced {#replaced}
 
 A room is replaced when the server starts it afresh from its saved model, as it does when it has lost the
 room's history. la-gram tells you so only if your window had changes that the server never saved. Otherwise it
 joins the room again by itself, and says nothing.
+
+With such changes, the window leaves the room and keeps the model with them. *Left the room* says so, and
+offers the ways on: *The room was replaced on the server, and your latest changes could not go into it. They
+are still in this window, which is no longer in the room. You can save the model with them as a file, share it
+as a new room, or join the room again without them.*
+
+| Button | Does |
+|---|---|
+| **Save a copy…** (the default) | saves the model with your changes, as *File › Save* does, and shows *Left the room* again |
+| *Create a new room* | asks for the room's name, as [*Share*](#share) does, and puts the model with your changes into a new room. The first room stays as it is, for the others |
+| *Join the room again* | asks first, in *Join the room again*: *Joining replaces the model in this window with the room's. Your latest changes, which the room does not have, are lost unless you have saved a copy.* *Cancel* shows *Left the room* again |
+| *Close* | leaves the window outside the room, with the model as a copy of your own. The page's address still names the room, so reloading the page joins the room again |
+
+1. In *Left the room*, choose *Save a copy…*: la-gram saves the model, and shows *Left the room* again.
+2. Choose *Join the room again*, and *Join the room again* once more to confirm: the window has the room's
+   model, without your latest changes.
 
 ### Rooms of an earlier version {#earlier-versions}
 
@@ -160,14 +185,34 @@ lists every room it moved, with the room's old name and its new address
 
 ## Saving {#saving}
 
-The server saves the room shortly after its edits settle. If it cannot, on a full disk say, the indicator
-turns red and says *not saved*. Its tooltip says since when and why: *Room "Acme online shop" — connected,
-1 other(s). The server has not saved the room since 9:46:34 PM (EACCES), and keeps trying*. *Room details*
-says the same in *Status*. The server keeps the room in memory and tries again until it can, and the
-indicator turns green again then.
+The server saves the room shortly after its edits settle, and at the latest 10 seconds after a change. The
+indicator's tooltip says how far your own changes have got: *Saving your changes.* until the server has saved
+every one of them, and *Everything is saved on the server.* from then on.
+
+If the server cannot save, on a full disk say, the indicator turns red and says *not saved*. Its tooltip says
+since when and why: *Room "Acme online shop" — 1 other(s). The server has not saved the room since 9:46:34 PM
+(EACCES), and keeps trying.* *Room details…* says the same in *Status*. The server keeps the room in memory and
+tries again until it can, and the indicator turns green again then.
 
 1. While the indicator says *not saved*, you can go on editing: your changes still reach the others.
 2. When *not saved* goes, the server has saved the room again, with every change made until then.
+
+## Without a connection {#offline}
+
+When the window loses its connection to the server, the indicator turns red and says *offline*. You can go on
+editing. la-gram keeps your changes in the window, tries to connect again by itself, and sends them once the
+server answers. While the window has changes that the server does not have, the indicator says *offline,
+changes not sent*. The tooltip is the same for both: *Room "Acme shop review". No connection to the server.
+Your changes are kept in this window and sent once the server answers.*
+
+1. While the indicator says *offline*, rename "Web shop" to "Web store": the indicator says *offline, changes
+   not sent*.
+2. Once the server answers, the indicator turns green, and the others see "Web store".
+
+!!! warning "Changes not sent are in this window alone"
+
+    Until the server has them, your changes are nowhere but in this window. la-gram asks before the window
+    closes ([Closing the window](#closing)), and *File › Save* writes the model with them to a file.
 
 ## Presence and locks {#presence-and-locks}
 
@@ -260,6 +305,30 @@ again.
    join the room again. The rest of the address stays, `ws` included.
 3. To keep the copy, save it (*File › Save*, or Git). *Share* puts it into a new room, on the same server.
 
-Closing the tab leaves the room too. The room keeps the model, so while you are connected, closing or reloading
-the tab **asks nothing**, unsaved changes or not. After *Leave the room*, the room no longer gets what you
-change, so la-gram asks again before you close a tab that has unsaved changes.
+While the room may lose changes of yours, *Leave the room* asks first, and *Cancel* keeps the window in the
+room:
+
+| When | *Leave the room* says |
+|---|---|
+| the server has not received every change of yours, as while the indicator says *offline, changes not sent* | *Your last changes have not reached the room. If you leave now, the room does not get them. This window keeps them, in its copy of the model.* |
+| the server cannot save the room (*not saved*), and has changes of yours that it has not saved | *The server cannot save the room at the moment, so the room may lose your last changes. This window keeps them, in its copy of the model.* |
+
+A change that you made without a connection counts as not received until the server has saved it, which takes
+up to 10 seconds once the connection is back. The indicator's tooltip then says *Everything is saved on the
+server.*
+
+### Closing the window {#closing}
+
+Closing the tab leaves the room too. The room keeps the model, so closing or reloading the tab **asks
+nothing** while the server has your changes, whether you have saved the model to a file or not. In the two
+cases of the table above, the room may lose changes of yours, and the browser asks first, in its own words.
+The desktop app asks in its own dialog ([Desktop app](../getting-started/desktop.md#unsaved-changes)).
+
+1. While the indicator says *offline, changes not sent*, close the tab: the browser asks whether to leave the
+   page. Stay on it.
+2. Once the indicator is green again and its tooltip says *Everything is saved on the server.*, close the
+   tab: nothing is asked.
+
+Outside a room, the tab asks when the model has unsaved changes ([Unsaved changes](files.md#unsaved-changes)).
+That holds after *Leave the room*, when the room no longer gets what you change, and until the server has
+saved a room that you have just created with *Share*.

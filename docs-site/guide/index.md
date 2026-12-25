@@ -266,6 +266,10 @@ and whether the loaded metamodels have presentations; a long model name is cut s
 la-gram's menu, *File*, undo and redo, ⋯ and *Share* always stay. Widening gives each step back. Each control says
 what it is when you point at it.
 
+In a room, the words after the room's name, such as *offline, changes not sent*, never cost the toolbar a step.
+Where they do not fit, the toolbar leaves out *changes not sent* first, then the rest. The indicator's dot and
+its tooltip say the same at every width ([Collaboration](collaboration.md#share)).
+
 ⋯ (*More*), at the toolbar's right end, lists what the toolbar has no room for, in the toolbar's order: *Metamodels*;
 *Back to ‹view›* and *Forward to ‹view›*; *Split*, *Viewpoint* and *Presentation*; then *Model tree*, *Palette* and
 *RDF panel*, ✓ while shown. *Metamodels*, *Split*, *Viewpoint* and *Presentation* are each a section that opens under

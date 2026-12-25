@@ -7,7 +7,8 @@
  * - `src/rooms/server/` is the collaboration server. Node runs it straight from the source, so it may import only
  *   Node's own modules, the kernel, Yjs, n3, the Hocuspocus server and `src/rooms/protocol.ts`.
  * - `src/rooms/protocol.ts` is what the client and the server must agree on. It imports nothing, and neither side
- *   declares its values again.
+ *   declares its values again. A word that the protocol has, and that the client also uses for something of its
+ *   own, is written in one statement of the client, which the check leaves out.
  * - `src/collab/start.ts` connects the client to la-gram's window. It is the only module of collaboration that may
  *   import the app.
  *
@@ -103,15 +104,35 @@ function stringsIn(value: unknown): string[] {
   return [];
 }
 
+/**
+ * The one statement of the room client that writes words which the protocol has too. The words say how far the
+ * client's own changes have got (`RoomChanges`), and `saved` among them is also the type of a message.
+ */
+const OWN_WORDS = { file: `${CLIENT}/room-connection.ts`, statement: /^const CHANGES = \{[^}]*\} as const;\n/gm };
+
+/** Returns a file's code without the statement of {@link OWN_WORDS}, which that file must have exactly once. */
+function withoutOwnWords(file: string): string {
+  const code = codeOf(file);
+  if (file !== OWN_WORDS.file) return code;
+  expect(code.match(OWN_WORDS.statement), `${file} declares the values of RoomChanges in one statement`).toHaveLength(1);
+  return code.replace(OWN_WORDS.statement, '');
+}
+
 it('declares the values of protocol.ts in no other module of the client or the server', () => {
   // A value declared again could differ from the protocol's: with two names for the shared map, for example, the
   // server would save every room as empty. The intents, refusal codes and message types are values of objects.
   const values = Object.values(protocol).flatMap(stringsIn);
   expect(values).toEqual(expect.arrayContaining(['triples', 'groups', 'marks', 'create', 'room-missing', 'save-failed']));
   for (const file of [...modulesIn(CLIENT), ...modulesIn(SERVER), STARTER]) {
-    const code = codeOf(file);
+    const code = withoutOwnWords(file);
     for (const value of values) {
       expect(code.includes(`'${value}'`) || code.includes(`"${value}"`), `${file} declares '${value}'`).toBe(false);
     }
   }
+});
+
+it('lets the room client write a word of the protocol only in the statement that names its own states', () => {
+  // Without this word in that statement, the statement needs no exception, and `OWN_WORDS` can go.
+  expect(codeOf(OWN_WORDS.file).includes(`'${protocol.MESSAGES.saved}'`)).toBe(true);
+  expect(withoutOwnWords(OWN_WORDS.file).includes(`'${protocol.MESSAGES.saved}'`)).toBe(false);
 });

@@ -707,7 +707,9 @@ the model. In a collaboration room, *Shared model* asks instead
 ([Collaboration](collaboration.md#replacing-a-shared-model)).
 
 Closing the browser tab with changes not saved asks too, in the browser's own words. The desktop app asks
-in its own dialog ([Desktop app](../getting-started/desktop.md#unsaved-changes)).
+in its own dialog ([Desktop app](../getting-started/desktop.md#unsaved-changes)). In a collaboration room,
+the room keeps the model, and closing asks only while the room may lose changes of yours
+([Collaboration](collaboration.md#closing)).
 
 1. Change the model, then choose *File › Open…*.
 2. *Unsaved changes* asks: choose *Cancel*, then *File › Save*, then *File › Open…* again.

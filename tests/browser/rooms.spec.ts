@@ -13,8 +13,9 @@
  * The pages talk to the real room server, which each case starts on a free port with a folder of its own. The first
  * page of a room creates it through *Share*, and the others join it by its id.
  *
- * The last cases, from "the room's menu" on, are of commands and not of faults. They prove that the toolbar, the
- * dialogs, the clipboard and the address bar of a real page do what the commands say.
+ * The last cases, from "the room's menu" on, are of commands and of what a page shows of its room, and not of faults.
+ * They prove that the toolbar, the dialogs, the clipboard and the address bar of a real page do what the commands
+ * say, and that a page asks before it closes or leaves a room that may lose its changes.
  *
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
@@ -399,6 +400,41 @@ async function chooseInRoomMenu(page: Page, command: 'room-details' | 'copy-room
 /** Returns the names of the others in the page's room, as the toolbar gives them in the tooltips of their initials. */
 async function others(page: Page): Promise<string[]> {
   return page.locator('app-toolbar button.collab .peer').evaluateAll((peers) => peers.map((peer) => (peer as HTMLElement).title));
+}
+
+/**
+ * Returns what the toolbar's button of the page's room shows: its text, the colour of its dot by the name of the dot's
+ * class, whether the note beside the room's name is drawn as a warning, and the button's tooltip.
+ */
+async function roomButton(page: Page): Promise<{ text: string; dot: string; warns: boolean; title: string }> {
+  const button = page.locator(ROOM);
+  return {
+    text: (await button.innerText()).replace(/\s+/g, ' ').trim(),
+    dot: await button.locator('.dot').evaluate((dot) => [...dot.classList].filter((name) => name !== 'dot').join(' ')),
+    warns: (await button.locator('.collab-note.collab-warning').count()) > 0,
+    title: (await button.getAttribute('title')) ?? '',
+  };
+}
+
+/**
+ * Tells whether the browser would ask before it closes or reloads the page. The page stays open: this sends the page
+ * the event that the browser sends first, and reads la-gram's answer to it.
+ */
+async function asksBeforeClosing(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+}
+
+/** Returns the title, the text and the buttons of the dialog that the page shows. */
+async function readDialog(dialog: Locator): Promise<{ title: string; text: string[]; buttons: string[] }> {
+  return {
+    title: await dialog.locator('.la-dialog-title').innerText(),
+    text: await dialog.locator('.la-dialog-body p').allInnerTexts(),
+    buttons: (await dialog.locator('.la-dialog-footer .la-button').allInnerTexts()).map((label) => label.trim()),
+  };
 }
 
 /**
@@ -1316,7 +1352,7 @@ describe('the room’s menu', () => {
 
   it('shows the room, the person’s name in it and the room’s address in “Room details…”', () => {
     expect(details.title).toBe('Room details');
-    expect(details.rows).toEqual(['Room', 'Review', 'Server', `ws://127.0.0.1:${server!.port}`, 'Status', 'connected']);
+    expect(details.rows).toEqual(['Room', 'Review', 'Server', `ws://127.0.0.1:${server!.port}`, 'Status', 'Everything is saved on the server.']);
     expect(details.text).toEqual(['The others see you as Ana.', 'Whoever opens this address joins the room:', address]);
   });
 
@@ -1431,6 +1467,320 @@ describe('Leave the room', () => {
     expect(rooms.second).not.toBe(rooms.first);
     expect(holds(held.bensRoom, made.ben, BUSINESS_ACTOR)).toBe(true);
     expect(holds(held.bensRoom, made.ana, BUSINESS_ACTOR)).toBe(false);
+  });
+});
+
+describe('the state of a room, as the toolbar shows it and as the page answers when it is closed', () => {
+  const SAVED = 'Everything is saved on the server.';
+  const OFFLINE = 'No connection to the server. Your changes are kept in this window and sent once the server answers.';
+  let server: RoomServer | undefined;
+  /** The room's button, and whether the browser would ask before the page closes. */
+  type Seen = Awaited<ReturnType<typeof roomButton>> & { asks: boolean };
+  /**
+   * What Ana's page showed: with everything saved; once the server was stopped; with a change made meanwhile; and
+   * after the server was back.
+   */
+  const seen = {} as Record<'saved' | 'offline' | 'waiting' | 'again', Seen>;
+  /** The row "Status" of "Room details…" while everything was saved. */
+  let status = '';
+  /** The kind of question that the browser asked when the page was reloaded with a change that the server had not got. */
+  let askedOnReload = '';
+  /** The question of "Leave the room" with that change, and whether the page was still in the room after "Cancel". */
+  const leaving = { title: '', text: [] as string[], buttons: [] as string[], stillInRoom: false };
+
+  beforeAll(async () => {
+    const look = async (page: Page): Promise<Seen> => ({ ...(await roomButton(page)), asks: await asksBeforeClosing(page) });
+    server = await newRoomServer();
+    const { page, room } = await create(server, 'Review', 'Ana');
+    // Wide enough for the longest note beside the room's name, whatever the fonts of the computer. The page lays its
+    // panels out again a few frames after its window has changed, and the canvas is the last of them. A drag from
+    // the palette that starts before then starts where the palette was.
+    const canvas = page.locator('.la-diagram-host');
+    const narrow = (await canvas.boundingBox())!.width;
+    await page.setViewportSize({ width: 2200, height: 1000 });
+    await until(async () => (await canvas.boundingBox())!.width > narrow, 'the page to lay itself out for the wider window');
+    // The page's model has a change since it was opened, so the browser would ask outside a room.
+    const first = await dropActor(page, 300, 200);
+    await until(async () => holds(await roomTriples(server!, room), first, BUSINESS_ACTOR), 'the room to hold the first actor', 30_000);
+    await until(async () => (await roomButton(page)).title.endsWith(SAVED), 'the page to know that the actor is saved');
+    seen.saved = await look(page);
+    await chooseInRoomMenu(page, 'room-details');
+    const details = page.locator('.la-dialog');
+    await details.waitFor({ state: 'visible' });
+    status = (await details.locator('.la-details-rows td').allInnerTexts()).at(-1) ?? '';
+    await details.locator('.la-button.primary').click();
+    await details.waitFor({ state: 'detached' });
+
+    await server.stop();
+    await until(async () => (await roomButton(page)).dot === 'disconnected', 'the page to notice that the server is gone');
+    seen.offline = await look(page);
+
+    const second = await dropActor(page, 500, 300);
+    await until(async () => (await roomButton(page)).text.includes('changes not sent'), 'the page to say that a change is not sent');
+    seen.waiting = await look(page);
+
+    // Ana reloads the page. The browser asks first, and Ana stays.
+    const asked = new Promise<string>((resolve) => {
+      page.once('dialog', (dialog) => {
+        resolve(dialog.type());
+        void dialog.dismiss();
+      });
+    });
+    // The reload never happens, so its promise is not awaited.
+    void page.reload().catch(() => undefined);
+    askedOnReload = await Promise.race([asked, new Promise<string>((resolve) => setTimeout(() => resolve('nothing'), 10_000))]);
+
+    // Ana chooses "Leave the room". la-gram asks first, and Ana stays.
+    await chooseInRoomMenu(page, 'leave-room');
+    const question = page.locator('.la-dialog');
+    await question.waitFor({ state: 'visible' });
+    Object.assign(leaving, await readDialog(question));
+    await question.locator('.la-button', { hasText: 'Cancel' }).click();
+    await question.waitFor({ state: 'detached' });
+    leaving.stillInRoom = (await roomOf(page)) === room && (await page.locator(ROOM).count()) === 1;
+
+    // The page connects again by itself once the server is back, and sends what it kept.
+    server = await startRoomServer(server.dataDir, server.port);
+    await until(() => connected(page), 'the page to connect again', 60_000);
+    await until(async () => holds(await roomTriples(server!, room), second, BUSINESS_ACTOR), 'the room to hold the actor made without a connection', 30_000);
+    await until(async () => (await roomButton(page)).title.endsWith(SAVED), 'the page to know that everything is saved');
+    seen.again = await look(page);
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('shows the room’s name alone while everything is saved, says so in the tooltip and in “Room details…”, and asks nothing', () => {
+    expect(seen.saved).toEqual({ text: 'Review ▾', dot: 'connected', warns: false, title: `Room "Review" — 0 other(s). ${SAVED}`, asks: false });
+    expect(status).toBe(SAVED);
+  });
+
+  it('says “offline” in red once the server is gone, and still asks nothing, because the server has every change', () => {
+    expect(seen.offline).toEqual({ text: 'Review offline ▾', dot: 'disconnected', warns: true, title: `Room "Review". ${OFFLINE}`, asks: false });
+  });
+
+  it('says that changes are not sent once the page has one that the server has not got, and asks before the page closes', () => {
+    expect(seen.waiting).toEqual({
+      text: 'Review offline, changes not sent ▾',
+      dot: 'disconnected',
+      warns: true,
+      title: `Room "Review". ${OFFLINE}`,
+      asks: true,
+    });
+    expect(askedOnReload).toBe('beforeunload');
+  });
+
+  it('asks before the page leaves the room with that change, and stays in the room on “Cancel”', () => {
+    expect(leaving).toEqual({
+      title: 'Leave the room',
+      text: ['Your last changes have not reached the room. If you leave now, the room does not get them. This window keeps them, in its copy of the model.'],
+      buttons: ['Cancel', 'Leave the room'],
+      stillInRoom: true,
+    });
+  });
+
+  it('sends the change once the server is back, and shows the room’s name alone again', () => {
+    expect(seen.again).toEqual(seen.saved);
+  });
+});
+
+describe('the note beside the room’s name, in windows from 2000 to 800 pixels wide', () => {
+  /** The notes that the toolbar is given: of one part, and of two. */
+  const NOTES = { 'not saved': ['not saved'], offline: ['offline', 'changes not sent'] } as const;
+  /** At one width: the steps that the toolbar took without a note, then with each note what it took and showed. */
+  interface Row {
+    width: number;
+    steps: number;
+    cutOff: boolean;
+    notes: Record<string, { steps: number; shown: string; named: boolean; cutOff: boolean }>;
+  }
+  const rows: Row[] = [];
+
+  beforeAll(async () => {
+    const { page } = await openPage('');
+    for (let width = 2000; width >= 800; width -= 25) {
+      await page.setViewportSize({ width, height: 900 });
+      rows.push(
+        await page.evaluate(
+          async ([width, notes]) => {
+            const bar = document.querySelector('app-toolbar') as any;
+            const show = async (parts?: readonly string[]) => {
+              bar.collab = {
+                status: parts ? 'disconnected' : 'connected',
+                room: 'Shop review',
+                peers: [{ name: 'Ben', color: '#1a73e8' }],
+                ...(parts ? { note: parts[0] } : {}),
+                ...(parts?.[1] ? { noteMore: parts[1] } : {}),
+              };
+              await bar.updateComplete;
+              await bar.fit();
+              const button = bar.shadowRoot.querySelector('button.collab') as HTMLElement;
+              return {
+                steps: bar.steps.length as number,
+                shown: button.querySelector('.collab-note')?.textContent ?? '',
+                named: getComputedStyle(button.querySelector('.collab-name')!).display !== 'none',
+                cutOff: bar.scrollWidth > bar.clientWidth + 1,
+              };
+            };
+            const plain = await show();
+            const withNotes: Record<string, Awaited<ReturnType<typeof show>>> = {};
+            for (const [name, parts] of Object.entries(notes)) withNotes[name] = await show(parts);
+            return { width, steps: plain.steps, cutOff: plain.cutOff, notes: withNotes };
+          },
+          [width, NOTES] as const,
+        ),
+      );
+    }
+  }, 180_000);
+
+  afterAll(closePages, 60_000);
+
+  it('never makes the toolbar give up more than it gives up without a note, and cuts nothing off', () => {
+    const differs = rows.filter((row) => row.cutOff || Object.values(row.notes).some((note) => note.steps !== row.steps || note.cutOff));
+    expect(differs).toEqual([]);
+  });
+
+  it('is shown whole where there is room, without its second part where there is less, and not at all before the room’s name goes', () => {
+    const shown = (name: keyof typeof NOTES) => new Set(rows.filter((row) => row.notes[name]!.named).map((row) => row.notes[name]!.shown));
+    expect([...shown('offline')].sort()).toEqual(['', 'offline', 'offline, changes not sent']);
+    expect([...shown('not saved')].sort()).toEqual(['', 'not saved']);
+    // The widest window has room for everything.
+    expect(rows[0]!.notes.offline!.shown).toBe('offline, changes not sent');
+  });
+});
+
+describe('two pages whose changes the server refuses, because the room was started again from its file while they had no connection', () => {
+  let server: RoomServer | undefined;
+  const rooms = { first: '', second: '' };
+  /** The actors: the one that the room had, and the one that each page made while the server was stopped. */
+  const actors = { first: '', ana: '', ben: '' };
+  /** The dialog as Ana's page showed it first, and the button that had the keyboard focus. */
+  const left = { title: '', text: [] as string[], buttons: [] as string[], focused: '' };
+  /** The file of "Save a copy…": its name, and whether it holds the actor that Ana made. */
+  const copy = { fileName: '', holdsAnasActor: false, dialogCameBack: false };
+  /**
+   * What Enter did on "Join the room again" after two presses of Tab: the button that had the focus, the question
+   * that followed, and whether the first dialog came back after "Cancel".
+   */
+  const byKeyboard = { focused: '', title: '', text: [] as string[], buttons: [] as string[], dialogCameBack: false };
+  /** Ana's page after she joined again: its actors, the room in its address and its button. */
+  const joined = { before: [] as string[], actors: [] as string[], room: '', button: '' };
+  /** The two rooms on the server at the end. */
+  const held = { first: '', second: '' };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Review', 'Ana');
+    rooms.first = room;
+    actors.first = await dropActor(ana, 300, 200);
+    const ben = await join(server, room, 'Ben');
+    await until(async () => (await model(ben)).actors.includes(actors.first), 'Ben to have the room’s actor');
+    await until(async () => holds(await roomTriples(server!, room), actors.first, BUSINESS_ACTOR), 'the room to hold the first actor', 30_000);
+
+    await server.stop();
+    for (const page of [ana, ben]) await until(async () => !(await connected(page)), 'the page to notice that the server is gone');
+    actors.ana = await dropActor(ana, 500, 300);
+    actors.ben = await dropActor(ben, 600, 250);
+    joined.before = (await model(ana)).actors;
+    // Without its Yjs state, the server starts the room again from `model.nt`, as a new generation.
+    await rm(path.join(server.dataDir, room, 'state.yjs'));
+    server = await startRoomServer(server.dataDir, server.port);
+
+    // Ana: the dialog, a copy, the keyboard, and then the room again.
+    const dialog = ana.locator('.la-dialog.la-dialog-ask');
+    const sure = ana.locator('.la-dialog:not(.la-dialog-ask)');
+    await dialog.waitFor({ state: 'visible', timeout: 90_000 });
+    Object.assign(left, await readDialog(dialog));
+    left.focused = await ana.evaluate(() => document.activeElement?.textContent ?? '');
+
+    const [download] = await Promise.all([ana.waitForEvent('download'), dialog.locator('.la-button', { hasText: 'Save a copy…' }).click()]);
+    copy.fileName = download.suggestedFilename();
+    // The file writes an element's IRI with a prefix, so look for the part of the IRI that follows the prefix.
+    copy.holdsAnasActor = (await readFile((await download.path())!, 'utf8')).includes(`:${actors.ana.slice(actors.ana.lastIndexOf('/') + 1)} `);
+    copy.dialogCameBack = await appears(dialog, 10_000);
+
+    await ana.keyboard.press('Tab');
+    await ana.keyboard.press('Tab');
+    byKeyboard.focused = await ana.evaluate(() => document.activeElement?.textContent ?? '');
+    await ana.keyboard.press('Enter');
+    await sure.waitFor({ state: 'visible' });
+    Object.assign(byKeyboard, await readDialog(sure));
+    await sure.locator('.la-button', { hasText: 'Cancel' }).click();
+    byKeyboard.dialogCameBack = await appears(dialog, 10_000);
+
+    await dialog.locator('.la-button', { hasText: 'Join the room again' }).click();
+    await sure.waitFor({ state: 'visible' });
+    await sure.locator('.la-button.primary').click();
+    await until(() => exchanged(ana, server!, room), 'Ana to be in the room again', 60_000);
+    joined.actors = (await model(ana)).actors;
+    joined.room = (await roomOf(ana)) ?? '';
+    joined.button = (await roomButton(ana)).text;
+
+    // Ben: a new room with his model.
+    const bens = ben.locator('.la-dialog.la-dialog-ask');
+    await bens.waitFor({ state: 'visible', timeout: 90_000 });
+    await bens.locator('.la-button', { hasText: 'Create a new room' }).click();
+    await answerPrompt(ben, 'Second review');
+    await until(
+      async () => {
+        const now = await roomOf(ben);
+        if (now && now !== room) rooms.second = now;
+        return rooms.second !== '';
+      },
+      'the room of Ben’s model',
+      30_000,
+    );
+    await until(() => exchanged(ben, server!, rooms.second), 'Ben to be in the room of his model', 30_000);
+    held.first = await roomTriples(server, rooms.first);
+    held.second = await roomTriples(server, rooms.second);
+  }, 300_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('are told that they are out of the room with their changes, and offered three ways on', () => {
+    expect(left).toEqual({
+      title: 'Left the room',
+      text: [
+        'The room was replaced on the server, and your latest changes could not go into it.',
+        'They are still in this window, which is no longer in the room.',
+        'You can save the model with them as a file, share it as a new room, or join the room again without them.',
+      ],
+      buttons: ['Close', 'Save a copy…', 'Create a new room', 'Join the room again'],
+      focused: 'Save a copy…',
+    });
+  });
+
+  it('save the model with the changes as a file, and are offered the ways on again', () => {
+    expect(copy.fileName).toMatch(/\.trig$/);
+    expect(copy).toMatchObject({ holdsAnasActor: true, dialogCameBack: true });
+  });
+
+  it('choose the answer that has the keyboard focus with Enter, and are asked once more before they join the room again', () => {
+    expect(byKeyboard).toEqual({
+      focused: 'Join the room again',
+      title: 'Join the room again',
+      text: [
+        "Joining replaces the model in this window with the room's. Your latest changes, which the room does not have, are lost unless you have saved a copy.",
+      ],
+      buttons: ['Cancel', 'Join the room again'],
+      dialogCameBack: true,
+    });
+  });
+
+  it('join the room again without the changes', () => {
+    expect(joined.before.sort()).toEqual([actors.first, actors.ana].sort());
+    expect(joined).toMatchObject({ actors: [actors.first], room: rooms.first, button: 'Review ▾' });
+  });
+
+  it('create a new room with their model, and leave the first room as it was', () => {
+    expect(rooms.second).not.toBe(rooms.first);
+    expect([actors.first, actors.ben, actors.ana].map((actor) => holds(held.second, actor, BUSINESS_ACTOR))).toEqual([true, true, false]);
+    expect([actors.first, actors.ben, actors.ana].map((actor) => holds(held.first, actor, BUSINESS_ACTOR))).toEqual([true, false, false]);
   });
 });
 

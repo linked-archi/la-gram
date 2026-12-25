@@ -140,8 +140,9 @@ The model is not saved on its own (there is no autosave), so to keep the changes
 2. Save with *File › Save* in la-gram's toolbar (or *Save to Git*).
 3. Close the window again: nothing is asked.
 
-While the model is shared in a [collaboration room](../guide/collaboration.md), the room holds it, and
-closing asks nothing.
+While the model is shared in a [collaboration room](../guide/collaboration.md), the room holds it. Closing
+asks only while the room may lose changes of yours: the server has not received them, or cannot save them
+([Closing the window](../guide/collaboration.md#closing)).
 
 ## Closing and reopening {#closing-and-reopening}
 

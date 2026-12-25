@@ -1,5 +1,5 @@
 /**
- * Minimal modal dialogs: prompt, form, confirm, choose, info, and a toast — transient, or kept until closed.
+ * Minimal modal dialogs: prompt, form, confirm, choose, ask, info, and a toast — transient, or kept until closed.
  *
  * Plain DOM in the light tree (styled from `index.html`), promise-based, and
  * behind an interface so `mount-ui` can be handed scripted answers in tests.
@@ -19,6 +19,19 @@ export interface ChoiceOption {
   /** Section header the option is grouped under. */
   group?: string;
   disabled?: boolean;
+}
+
+/** One answer of {@link Dialogs.ask}. */
+export interface DialogAnswer {
+  /** What {@link Dialogs.ask} resolves with when the answer is chosen. */
+  value: string;
+  /** The text on the answer's button. */
+  label: string;
+  /**
+   * Makes this the answer that has the focus when the dialog opens. Enter chooses it, unless the focus is on the
+   * button of another answer.
+   */
+  primary?: boolean;
 }
 
 /** One field of {@link Dialogs.form}. */
@@ -149,6 +162,12 @@ export interface Dialogs {
   ): Promise<boolean>;
   /** Pick one of several options; `null` when cancelled. */
   choose(title: string, options: ChoiceOption[], initial?: string): Promise<string | null>;
+  /**
+   * Says what happened, each sentence in a paragraph of its own, and offers a button for each thing that can be done
+   * about it, and *Close*. Resolves with the value of the answer chosen, or with `null` when the dialog is closed
+   * without one. Optional: dialogs that are scripted for a test may leave it out, and {@link domDialogs} has it.
+   */
+  ask?(title: string, sentences: string[], answers: DialogAnswer[]): Promise<string | null>;
   /** Show information (rows of text). */
   info(title: string, lines: string[]): Promise<void>;
   /**
@@ -239,7 +258,10 @@ function modal<T>(
         close(cancelValue);
       }
       const filtering = e.target instanceof HTMLElement && e.target.classList.contains('la-form-filter');
-      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering) {
+      // Enter on another button of the footer is left to the browser, which presses that button: whoever moved the
+      // focus there means that answer, not the primary one.
+      const onAnotherAnswer = e.target instanceof HTMLButtonElement && footer.contains(e.target) && !e.target.classList.contains('primary');
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();
@@ -271,8 +293,8 @@ function modal<T>(
   });
 }
 
-/** The DOM implementation. */
-export const domDialogs: Dialogs = {
+/** The DOM implementation, which has every dialog, the optional ones too. */
+export const domDialogs: Required<Dialogs> = {
   prompt(title, label, initial = '') {
     const input = el('input', { class: 'la-input', type: 'text', 'aria-label': label });
     input.value = initial;
@@ -643,6 +665,20 @@ export const domDialogs: Dialogs = {
       ],
       null,
       filter,
+    );
+  },
+
+  ask(title, sentences, answers) {
+    return modal<string | null>(
+      title,
+      sentences.map((text) => el('p', { text })),
+      [
+        { label: 'Close', value: () => null },
+        ...answers.map((answer) => ({ label: answer.label, value: () => answer.value, ...(answer.primary ? { primary: true } : {}) })),
+      ],
+      null,
+      undefined,
+      'la-dialog-ask',
     );
   },
 

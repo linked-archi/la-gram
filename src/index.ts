@@ -214,9 +214,11 @@ async function bootstrap(): Promise<void> {
   // module's state again when every module that is on has started (Req 3.50).
   if (!modules.isRunning('annotations')) ui.setAnnotations(false, annotationsOffered);
 
-  // Leaving with unsaved changes asks first — unless collaborators hold a copy.
+  // Closing or reloading the window asks first when changes would be lost. In a room, those are the changes of this
+  // window that the server has not received or cannot save, because the room keeps every other change (key design
+  // decision 157). Outside a room, they are the changes that are not saved to a file.
   window.addEventListener('beforeunload', (event) => {
-    if (app.isDirty() && !collaboration.isConnected()) {
+    if (collaboration.changesAtRisk() ?? app.isDirty()) {
       event.preventDefault();
     }
   });
