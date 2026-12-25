@@ -491,6 +491,136 @@ describe('two moves of one element, made in two pages while the server was stopp
   });
 });
 
+// When one person moves the end of a relationship's line to another element, the line moves in everyone's diagram. After
+// a lost connection the other page gets the new element and the line's new points in one change. It must draw the line to
+// the new element then, and not run it by way of that element to the old one (key design decision 148).
+describe('a relationship that one page reconnects to another element', () => {
+  let server: RoomServer | undefined;
+  /** The line as each page shows it, and as the page of somebody who joins at the end shows it. */
+  const drawn = {
+    atFirst: { ana: '', ben: '' },
+    afterServerStopped: { ana: '', ben: '' },
+    whileConnected: { ana: '', ben: '', cleo: '' },
+  };
+
+  /** Selector of the line that draws the relationship `iri` on the canvas. */
+  const lineOf = (iri: string) => `.djs-container .djs-connection[data-element-id="${iri}"]`;
+
+  /** Adds Web Shop, Orders and Billing to the page's model and its open view, with a line from Web Shop to Orders. */
+  async function drawModel(page: Page) {
+    return page.evaluate((onto) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const { elementManager, relationshipManager, viewManager, eventBus } = app.components;
+      const { modelIri, activeViewIri } = app.session;
+      const add = (label: string, x: number, y: number) => {
+        const iri = elementManager.createElement(`${onto}ApplicationComponent`, modelIri, { label }).value as string;
+        viewManager.addElementToView(activeViewIri, iri, { x, y, width: 120, height: 55 });
+        return iri;
+      };
+      const [shop, orders, billing] = [add('Web Shop', 140, 120), add('Orders', 440, 120), add('Billing', 440, 320)];
+      const relationship = relationshipManager.createQualifiedRelationship({ typeIri: `${onto}Serving`, sourceIri: shop, targetIri: orders, modelIri }).iri as string;
+      viewManager.addRelationshipToView(activeViewIri, relationship, [{ x: 260, y: 147 }, { x: 440, y: 147 }]);
+      eventBus.emit('model-changed', { origin: 'test' });
+      return { orders, billing, relationship };
+    }, BUSINESS_ACTOR.replace('BusinessActor', ''));
+  }
+
+  /** Returns the element that the relationship ends at in the page's model. */
+  async function targetOf(page: Page, relationship: string): Promise<string | undefined> {
+    return page.evaluate((iri) => (window as any).__LA_GRAM_APP__.components.relationshipManager.getRelationship(iri)?.targetIri, relationship);
+  }
+
+  /** Returns the names of the elements that the page's canvas draws the line between, and the line's points. */
+  async function lineOn(page: Page, relationship: string): Promise<string> {
+    return page.evaluate((iri) => {
+      const line = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry').get(iri);
+      if (!line) return 'no line';
+      const points = line.waypoints.map((point: { x: number; y: number }) => `${Math.round(point.x)},${Math.round(point.y)}`);
+      return `${line.source.businessObject.label} to ${line.target.businessObject.label}: ${points.join(' ')}`;
+    }, relationship);
+  }
+
+  /** Waits until all pages show the same line, but at most 10 seconds. The tests report the lines if they still differ. */
+  async function settle(relationship: string, ...pages: Page[]): Promise<void> {
+    const alike = async () => new Set(await Promise.all(pages.map((page) => lineOn(page, relationship)))).size === 1;
+    await until(alike, 'the pages to show the same line', 10_000).catch(() => undefined);
+  }
+
+  /** Drags the end of the line to the middle of the element `iri`, waits until the model has the change, then clears the selection. */
+  async function reconnect(page: Page, relationship: string, iri: string): Promise<void> {
+    const line = page.locator(lineOf(relationship));
+    // The point at the line's end, and a point on the line 40 pixels before it, where a click selects the line.
+    const at = await line.locator('.djs-outline').evaluate((outline) => {
+      const path = outline as SVGGeometryElement;
+      const onScreen = (beforeEnd: number) => {
+        const point = path.getPointAtLength(path.getTotalLength() - beforeEnd).matrixTransform(path.getScreenCTM()!);
+        return { x: point.x, y: point.y };
+      };
+      return { end: onScreen(0), near: onScreen(40) };
+    });
+    await page.mouse.click(at.near.x, at.near.y);
+    await until(async () => ((await line.getAttribute('class')) ?? '').includes('selected'), 'the line to be selected');
+    const box = (await page.locator(shapeOf(iri)).boundingBox())!;
+    const to = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(at.end.x, at.end.y);
+    await page.mouse.down();
+    await page.mouse.move((at.end.x + to.x) / 2, (at.end.y + to.y) / 2, { steps: 8 });
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    // diagram-js ignores a click that follows the end of a drag by less than 400 ms, so wait before the next one.
+    await page.waitForTimeout(450);
+    await until(async () => (await targetOf(page, relationship)) === iri, 'the reconnection to reach the model');
+    await selectNothing(page);
+  }
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Reconnected', 'Ana');
+    const { orders, billing, relationship } = await drawModel(ana);
+    const ben = await join(server, room, 'Ben');
+    await until(async () => (await lineOn(ben, relationship)) !== 'no line', 'the line in Ben’s page');
+    await until(async () => (await roomTriples(server!, room)).includes(`<${relationship}>`), 'the server to save the relationship');
+    drawn.atFirst = { ana: await lineOn(ana, relationship), ben: await lineOn(ben, relationship) };
+
+    await server.stop();
+    await until(async () => !(await connected(ana)) && !(await connected(ben)), 'both pages to notice that the server is gone');
+    await reconnect(ana, relationship, billing);
+    server = await startRoomServer(server.dataDir, server.port);
+    await until(async () => (await connected(ana)) && (await connected(ben)), 'both pages to connect again', 60_000);
+    await until(async () => (await targetOf(ben, relationship)) === billing, 'Ana’s reconnection to reach Ben', 30_000);
+    await settle(relationship, ana, ben);
+    drawn.afterServerStopped = { ana: await lineOn(ana, relationship), ben: await lineOn(ben, relationship) };
+
+    // Ana's selection locks the line for Ben. Wait until Ben sees that she has let go.
+    await until(async () => (await ben.locator('.djs-element.la-locked').count()) === 0, 'Ben to see nothing locked');
+    await reconnect(ben, relationship, orders);
+    await until(async () => (await targetOf(ana, relationship)) === orders, 'Ben’s reconnection to reach Ana');
+    const cleo = await join(server, room, 'Cleo');
+    await settle(relationship, ana, ben, cleo);
+    drawn.whileConnected = { ana: await lineOn(ana, relationship), ben: await lineOn(ben, relationship), cleo: await lineOn(cleo, relationship) };
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('starts from the same line in both pages', () => {
+    expect(drawn.atFirst).toEqual({ ana: 'Web Shop to Orders: 260,147 440,147', ben: 'Web Shop to Orders: 260,147 440,147' });
+  });
+
+  it('is drawn to the new element in the other page, when it was reconnected while the server was stopped', () => {
+    expect(drawn.afterServerStopped.ana).toMatch(/^Web Shop to Billing: \d+,\d+ \d+,320$/);
+    expect(drawn.afterServerStopped.ben).toBe(drawn.afterServerStopped.ana);
+  });
+
+  it('is drawn to the new element in the other page, when it was reconnected while both were connected, and in a page that joins later', () => {
+    expect(drawn.whileConnected.ben).toMatch(/^Web Shop to Orders: /);
+    expect(drawn.whileConnected.ana).toBe(drawn.whileConnected.ben);
+    expect(drawn.whileConnected.cleo).toBe(drawn.whileConnected.ben);
+  });
+});
+
 // la-gram repairs what a model lacks when it opens the model. It takes a box without a type for one of an old format:
 // it removes the box's position and size, and adds another box. In this room the type is only damaged, so the room must
 // not get such a repair.

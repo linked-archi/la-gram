@@ -37,11 +37,12 @@
  * client draws while another client changes the relationship is written by the
  * first client alone, so it can stay drawn to an element that the relationship
  * no longer connects. A line's route is not one of these entries. A
- * reconnection made on the canvas also lays the line out again and writes its
- * route, so when the reconnection is lost, the line keeps that route and can
- * bend at the element that it was reconnected to. A reconnection also removes the
- * relationship's line from a diagram that does not show the new element, and that
- * line is not drawn again when the reconnection is lost.
+ * reconnection made on the canvas also lays out the relationship's lines again, on
+ * every diagram, and writes their routes. So when the reconnection is lost, each
+ * line keeps its new route and can bend at the element that it was reconnected to.
+ * A reconnection also removes the relationship's line from a diagram that does not
+ * show the new element, and that line is not drawn again when the reconnection is
+ * lost.
  *
  * Writing an entry that did not change has a price:
  * - When one person changes a relationship's type or ends, and another person
