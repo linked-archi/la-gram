@@ -8353,6 +8353,24 @@ describe('narrow windows (Req 15.7, 15.13–15.15)', () => {
     expect(await header.innerText()).not.toMatch(/Model/);
     findings.push('narrow windows: nothing cut off the toolbar, ⋯ holding the rest; one-row canvas toolbar; panels over the canvas: ok');
   }, 120_000);
+
+  it('closes ⋯ once the toolbar has room for everything, so that ⋯ is not open when the window is narrow again', async () => {
+    const { page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const more = page.locator('app-toolbar button[data-menu="more"]');
+    const menu = page.locator('app-toolbar .dropdown.more');
+    await resizeWindow(page, 768, 900);
+    await more.click();
+    await menu.waitFor({ state: 'visible' });
+    // Wide: everything is in the bar, which has no ⋯.
+    await resizeWindow(page, 1600, 900);
+    await more.waitFor({ state: 'detached' });
+    await resizeWindow(page, 768, 900);
+    await more.waitFor({ state: 'visible' });
+    expect(await more.getAttribute('aria-expanded')).toBe('false');
+    expect(await menu.count()).toBe(0);
+    findings.push('narrow windows: ⋯ closed once the toolbar has room for everything: ok');
+  });
 });
 
 describe('the Linked.Archi mark (Req 15.16)', () => {

@@ -113,6 +113,48 @@ describe('the toolbar cuts nothing off (Req 15.7)', () => {
     expect(dot.title).toBe('Acme online shop: unsaved changes — model settings');
   });
 
+  it('closes a menu when it stops showing the menu’s button, so that the menu is not open when the button comes back', async () => {
+    const { bar, resize } = await mount(400);
+    const open = async (menu: string) => {
+      $<HTMLButtonElement>(bar, `button[data-menu="${menu}"]`)!.click();
+      await bar.updateComplete;
+    };
+    // ⋯ is open. A narrower bar still has ⋯, so the menu stays open.
+    await open('more');
+    await resize(390);
+    expect($(bar, '.dropdown.more')).not.toBeNull();
+    // Everything fits, so the bar has no ⋯. Narrow again, ⋯ is back, and closed.
+    await resize(1100);
+    expect($(bar, 'button[data-menu="more"]')).toBeNull();
+    await resize(400);
+    expect($(bar, 'button[data-menu="more"]')!.getAttribute('aria-expanded')).toBe('false');
+    expect($(bar, '.dropdown.more')).toBeNull();
+
+    // Metamodels is open when the bar gives it up into ⋯. Wide again, Metamodels is back, and closed.
+    await resize(1100);
+    await open('metamodels');
+    expect($(bar, 'button[data-menu="metamodels"]')!.classList.contains('open')).toBe(true);
+    await resize(400);
+    expect($(bar, 'button[data-menu="metamodels"]')).toBeNull();
+    await resize(1100);
+    expect($(bar, 'button[data-menu="metamodels"]')!.classList.contains('open')).toBe(false);
+
+    // The same for Split, which the bar gives up into ⋯ one step before Metamodels.
+    await open('split');
+    expect($(bar, '.dropdown.split')).not.toBeNull();
+    await resize(400);
+    expect($(bar, 'button[data-menu="split"]')).toBeNull();
+    await resize(1100);
+    expect($(bar, 'button[data-menu="split"]')).not.toBeNull();
+    expect($(bar, '.dropdown.split')).toBeNull();
+
+    // File always stays in the bar, and so does its open menu.
+    await open('file');
+    await resize(400);
+    await resize(1100);
+    expect($(bar, 'button[data-menu="file"]')!.classList.contains('open')).toBe(true);
+  });
+
   it('keeps la-gram and Share named, Share a button, when they are shown small', async () => {
     const { bar } = await mount(1000);
     const brand = $(bar, 'button.brand')!;
