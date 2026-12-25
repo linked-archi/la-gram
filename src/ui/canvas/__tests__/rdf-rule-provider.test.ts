@@ -196,6 +196,30 @@ describe('a reference to another view: its view’s placement, holding nothing (
     provider.setPreferredType('urn:t#Serving');
     expect(allowed('connection.create', { source: note, target: line })).toBe(false);
   });
+
+  it('ends a relationship on the line of another relationship, but not on one of its own lines, nor on a line that ends on one of them', () => {
+    const { allowed } = rules();
+    const lineOf = (iri: string, source: unknown, target: unknown) => ({
+      waypoints: [],
+      parent: root,
+      source,
+      target,
+      businessObject: { iri: `https://example.org/relationship/${iri}`, typeIri: 'urn:t#Serving', kind: 'relationship' },
+    });
+    const own = lineOf('r', element, another);
+    const onOwn = lineOf('s', element, own);
+    const onThat = lineOf('t', onOwn, element);
+    for (const end of [own, onOwn, onThat]) {
+      expect(allowed('connection.reconnect', { connection: line, source: element, target: end })).toBe(false);
+      expect(allowed('connection.reconnect', { connection: line, source: end, target: element })).toBe(false);
+    }
+    // The line of another relationship, also one of two that end on each other, as another program can store them.
+    const [one, two] = [lineOf('v', element, another), lineOf('w', element, another)];
+    [one.target, two.target] = [two, one];
+    for (const target of [lineOf('u', element, another), one]) {
+      expect(allowed('connection.reconnect', { connection: line, source: element, target })).toMatchObject({ typeIri: 'urn:t#Serving' });
+    }
+  });
 });
 
 describe('annotations: nested only in an annotation of their overlay (AL-2)', () => {

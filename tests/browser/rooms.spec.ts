@@ -1,9 +1,9 @@
 /**
- * Known faults of rooms, each written as a test of the behaviour that a repair must give.
+ * Faults of rooms, each written as a test of the behaviour that a repair must give.
  *
- * Every fault here is present in the current build, so its test is marked `it.fails`. Vitest counts such a test
- * as an expected failure while its assertion fails, and fails the run once the assertion holds. Remove `.fails`
- * from a test in the change that repairs the fault.
+ * A test of a fault that the build still has is marked `it.fails`. Vitest counts such a test as an expected failure
+ * while its assertion fails, and fails the run once the assertion holds. Remove `.fails` from a test in the change
+ * that repairs the fault. A test without it is of a fault that is repaired, and keeps it repaired.
  *
  * Each case does its steps in `beforeAll` and only compares in its tests. A step that goes wrong, for example a
  * server that does not start or a shape that is not found, therefore fails the run and cannot be mistaken for the
@@ -488,7 +488,7 @@ describe('Undo of a rename, after another editor has renamed the same element', 
     expect(before).toEqual({ ana: ['Alpha'], ben: ['Alpha'] });
   });
 
-  it.fails('keeps the other editor’s name', () => {
+  it('keeps the other editor’s name', () => {
     expect(after).toEqual({ ana: ['Alpha'], ben: ['Alpha'], server: ['Alpha'] });
   });
 });
