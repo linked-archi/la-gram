@@ -8,7 +8,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { detailLines, domDialogs, type DetailBlock } from '../dialogs.js';
 
-afterEach(() => document.querySelector('.la-dialog-backdrop')?.remove());
+// A test may leave its dialog open. An open dialog listens for keys on the whole page, so it would take the next
+// test's Enter for its own main button. Esc closes the dialog, and a closed dialog no longer listens.
+afterEach(() => {
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  document.querySelector('.la-dialog-backdrop')?.remove();
+});
 
 const dialog = () => document.querySelector('.la-dialog')!;
 const ok = () => dialog().querySelector<HTMLButtonElement>('.la-button.primary')!.click();
@@ -285,6 +290,23 @@ describe('the choice dialog', () => {
     expect(shown()).toHaveLength(names.length);
     ok();
     expect(await answer).toBe('Views');
+  });
+});
+
+describe('the confirm dialog', () => {
+  it('leaves Enter to Cancel when Cancel has the focus, and confirms on Enter anywhere else', async () => {
+    const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>('.la-dialog-footer .la-button')];
+    const cancelled = domDialogs.confirm('Leave the room', 'Your last changes have not reached the room.', { confirmLabel: 'Leave the room' });
+    const onCancel = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    buttons()[0]!.dispatchEvent(onCancel);
+    expect(onCancel.defaultPrevented).toBe(false);
+    expect(document.querySelector('.la-dialog')).not.toBeNull();
+    buttons()[0]!.click();
+    expect(await cancelled).toBe(false);
+
+    const confirmed = domDialogs.confirm('Leave the room', 'Your last changes have not reached the room.', { confirmLabel: 'Leave the room' });
+    dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(await confirmed).toBe(true);
   });
 });
 

@@ -281,7 +281,7 @@ maximizes and restores too; its tooltip says *Restore the panel (Esc)* while the
 
 | Keys | Where | Does |
 |---|---|---|
-| ++enter++ | any dialog | the dialog's main button (*Apply*, *Create*, *Save*…), unless the focus is in a text area, where it starts a new line. A dialog whose fields have a problem stays open and says which |
+| ++enter++ | any dialog | the dialog's main button (*Apply*, *Create*, *Save*…). In a text area it starts a new line instead, and on another button at the foot of the dialog, such as *Cancel*, it presses that button. A dialog whose fields have a problem stays open and says which |
 | ++esc++ | any dialog | cancel: close it and change nothing. A click outside the dialog does the same |
 | ++up++ / ++down++ | *File › Settings…* | move to the tab above or below |
 | ++up++ / ++down++, ++enter++, ++esc++ | a picker's list, such as the property panel's *Type* | move through the list, take the highlighted entry, close the list |
