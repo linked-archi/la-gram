@@ -700,6 +700,7 @@ export class AppToolbar extends LitElement {
             await this.updateComplete;
           }
         } while (this._fitAgain);
+        this._closeMenuWithoutButton();
       } finally {
         this._fitRun = undefined;
       }
@@ -769,6 +770,15 @@ export class AppToolbar extends LitElement {
     this._sub = null;
     this._moreOpen = null;
     clearTimeout(this._subTimer);
+  }
+
+  /**
+   * Closes the open menu if the bar no longer shows the button that opens it. The bar stops showing a button when it
+   * gives the button up into ⋯, and it stops showing ⋯ when everything fits again. A menu left open would be open
+   * again, without a click, as soon as its button came back (Req 15.7).
+   */
+  private _closeMenuWithoutButton(): void {
+    if (this._open && !this.renderRoot.querySelector(`button[data-menu="${this._open}"]`)) this._closeMenus();
   }
 
   private _cmd(command: ToolbarCommand, value?: string): void {
