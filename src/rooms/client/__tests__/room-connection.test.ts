@@ -326,6 +326,28 @@ describe('a room used without la-gram’s window', () => {
     await eventually(() => expect(anaRoom.presence().map((peer) => peer.user.name)).toEqual(['Ana']));
   });
 
+  it('tells the others a client’s new name at once, and keeps the client’s colour', async () => {
+    const { url, ana, anaRoom, room } = await sharedByAna();
+    const ben = client();
+    const benRoom = ben.open(url, room, INTENTS.join, 'Guest 417');
+    await ben.whenSynced();
+    const benForAna = () => anaRoom.presence().find((peer) => !peer.self)?.user;
+    await eventually(() => expect(benForAna()?.name).toBe('Guest 417'));
+    const colour = benForAna()!.color;
+    const changes = ana.presenceChanges();
+
+    benRoom.setUserName('Ben');
+    await eventually(() => expect(benForAna()).toEqual({ name: 'Ben', color: colour }));
+    expect(benRoom.presence().find((peer) => peer.self)?.user).toEqual({ name: 'Ben', color: colour });
+    expect(ana.presenceChanges()).toBeGreaterThan(changes);
+
+    // After leaving, the client has nobody to tell.
+    benRoom.leave();
+    benRoom.setUserName('Benjamin');
+    await eventually(() => expect(anaRoom.presence().map((peer) => peer.user.name)).toEqual(['Ana']));
+    expect(benRoom.presence()).toEqual([]);
+  });
+
   it('stops exchanging changes after leaving, and keeps the model in the store', async () => {
     const { url, http, ana, room } = await sharedByAna();
     const ben = client();
@@ -496,6 +518,22 @@ describe('a client of a room that was given a new generation while the client wa
 
     ana.elements.createElement(TYPE, MODEL, { label: 'After the new generation' });
     await eventually(async () => expect(await savedTriples(served.http, room)).toEqual(ana.keys()));
+  });
+
+  it('is seen under the name that it changed to, after it joins again with a new document', async () => {
+    const served = await sharedByAna();
+    const { ana, anaRoom, room } = served;
+    const first = ana.saves[0]!.generation;
+    anaRoom.setUserName('Ana Lima');
+    const again = await newGeneration(served, room);
+
+    await eventually(() => expect(ana.rooms.at(-1)?.generation).toBeDefined());
+    await eventually(() => expect(ana.rooms.at(-1)?.generation).not.toBe(first));
+    await eventually(() => expect(ana.statuses.at(-1)).toBe('connected'));
+    const ben = client();
+    const benRoom = ben.open(again.url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    await eventually(() => expect(benRoom.presence().find((peer) => !peer.self)?.user.name).toBe('Ana Lima'));
   });
 
   it('leaves the room and keeps its changes in the store when the server did not save them', async () => {

@@ -761,9 +761,11 @@ export const domDialogs: Dialogs = {
               {
                 label: copy.label,
                 value: () => undefined,
-                // Copies and stays open.
+                // Copies and stays open. A page that is not served over HTTPS has no clipboard, and a browser can
+                // refuse to write to it. The message then shows the text itself, to copy by hand.
                 accept: () => {
-                  void Promise.resolve(globalThis.navigator?.clipboard?.writeText(copy.text))
+                  const clipboard = globalThis.navigator?.clipboard;
+                  void (clipboard ? clipboard.writeText(copy.text) : Promise.reject(new Error('This page cannot write to the clipboard.')))
                     .then(() => domDialogs.toast('Copied'))
                     .catch(() => domDialogs.toast(copy.text));
                   return false;

@@ -249,9 +249,24 @@ export class App {
   /** The name this user goes by in the room — the author of the commits they make. */
   collaborationUser: string | undefined;
   /** Who is editing, as File › Settings… › You says ({@link currentEditor} is who is recorded). */
-  editor: Editor | undefined;
+  get editor(): Editor | undefined {
+    return this.you;
+  }
+  set editor(editor: Editor | undefined) {
+    this.you = editor;
+    // In a room, the others see the person's name, so the room has to learn of a new one (key design decision 155).
+    this.components.eventBus.emit('editor-changed');
+  }
   /** The user's account on the Git host the open model is kept on, as the host reports it (`git/git-accounts.ts`). */
-  gitAccount: GitAccount | undefined;
+  get gitAccount(): GitAccount | undefined {
+    return this.account;
+  }
+  set gitAccount(account: GitAccount | undefined) {
+    if (account === this.account) return;
+    this.account = account;
+    // The account's name stands in for a missing name in *Settings › You*, in a room too.
+    this.components.eventBus.emit('editor-changed');
+  }
   /** Whether {@link gitAccount} is recorded with the edits (*Settings › You*); its name stands in for a missing one either way. */
   recordGitAccount = true;
   /** The provenance of edits, when the app records it (`recordEdits`). */
@@ -277,6 +292,10 @@ export class App {
   private presentationContext: string | undefined;
   /** Whether the model changed since it was last opened or saved. */
   private dirty = false;
+  /** The value of {@link editor}. */
+  private you: Editor | undefined;
+  /** The value of {@link gitAccount}. */
+  private account: GitAccount | undefined;
   /** Whether the session's events are held back, because {@link openRoomModel} announces the model itself. */
   private takingRoomModel = false;
   /** The last work on the metamodels of a room's model. The next one starts when it has ended. */
@@ -1085,7 +1104,7 @@ export class App {
   currentEditor(): Editor | undefined {
     const you = this.editor;
     const account = this.gitAccount;
-    const name = you?.name?.trim() || account?.name || this.collaborationUser?.trim();
+    const name = this.editorName() || this.collaborationUser?.trim();
     const email = you?.email?.trim();
     const recorded = this.recordGitAccount ? account : undefined;
     const editor: Editor = {
@@ -1094,6 +1113,15 @@ export class App {
       ...(recorded ? { account: { url: recorded.url, ...(recorded.username ? { username: recorded.username } : {}) } } : {}),
     };
     return Object.keys(editor).length > 0 ? editor : undefined;
+  }
+
+  /**
+   * Returns the name that the person has given la-gram: the one in *Settings › You*, else the Git account's. Returns
+   * `undefined` if neither is known. Edits are recorded under this name, and the others in a room see it (key design
+   * decision 155).
+   */
+  editorName(): string | undefined {
+    return this.editor?.name?.trim() || this.gitAccount?.name?.trim() || undefined;
   }
 
   /** Serialize the model for saving. */

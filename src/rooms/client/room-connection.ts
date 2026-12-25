@@ -124,7 +124,7 @@ export interface RoomConnectionOptions {
   intent: RoomIntent;
   /** Name of the room to create, shown beside its id. Used with `create` only. Empty if left out. */
   name?: string;
-  /** Name shown to the other clients in the room. */
+  /** Name shown to the other clients in the room. {@link RoomConnection.setUserName} changes it later. */
   userName: string;
   /**
    * Open view and selection to publish as soon as the client joins. If left out, the client publishes only its
@@ -180,6 +180,11 @@ export interface RoomConnection {
   readonly name: string | undefined;
   /** Publishes this client's open view and selection to the others. Does nothing after {@link leave}. */
   publish(presence: OwnPresence): void;
+  /**
+   * Changes the name that the other clients see for this client. They learn the new name at once, and the client keeps
+   * its colour. Does nothing after {@link leave}.
+   */
+  setUserName(userName: string): void;
   /** Returns the presence of every client in the room, including this one. Returns an empty list after {@link leave}. */
   presence(): RoomPeer[];
   /**
@@ -258,6 +263,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   let savedVector: StateVector = {};
   let name = intent === INTENTS.create ? (options.name ?? '') : undefined;
   let own = options.presence;
+  let userName = options.userName;
   let status: RoomStatus | undefined;
   let left = false;
   /**
@@ -480,7 +486,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     });
     // Publish this client's name, colour, view and selection before listening for presence changes.
     // Otherwise `onPresence` would be called for the client's own first values.
-    s.provider.awareness?.setLocalStateField('user', { name: options.userName, color });
+    s.provider.awareness?.setLocalStateField('user', { name: userName, color });
     if (own) publishTo(s, own);
     s.provider.awareness?.on('change', onChange);
   };
@@ -500,6 +506,12 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       if (left) return;
       own = presence;
       publishTo(session, presence);
+    },
+    setUserName: (next) => {
+      if (left || next === userName) return;
+      // Kept for the next document too: a client that has to start over in the room publishes its name again.
+      userName = next;
+      session.provider.awareness?.setLocalStateField('user', { name: userName, color });
     },
     presence: () => {
       const awareness = session.provider.awareness;

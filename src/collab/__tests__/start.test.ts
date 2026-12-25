@@ -1,8 +1,9 @@
 /**
  * Tests how a window of la-gram takes the model of a room that it joins: as it is, whatever the model lacks (key design
  * decision 150), also when `model.nt` has a damaged line (140), and with the metamodels that the model declares (151).
- * The app, the connection and the collaboration server are the real ones. The toolbar, the canvas, the dialogs and the
- * address bar are stand-ins, so the tests need no DOM.
+ * Then what the room's menu does (153), and the name that the others see (155).
+ * The app, the connection and the collaboration server are the real ones. The toolbar, the canvas, the dialogs, the
+ * clipboard and the address bar are stand-ins, so the tests need no DOM.
  *
  * What a person sees of a room is tested in `tests/browser/rooms.spec.ts` and `tests/browser/workbench.spec.ts`.
  */
@@ -19,8 +20,9 @@ import { IRI, T, nn, triple, tripleTerm } from '@linked.archi/kernel/model-manag
 import { createApp, type App } from '../../app.js';
 import { startRoomServer, type RoomServer } from '../../rooms/server/server.js';
 import { RoomStorage, docOfLines } from '../../rooms/server/storage.js';
-import { detailLines, domDialogs } from '../../ui/dialogs.js';
+import { detailLines, domDialogs, type DetailsOptions } from '../../ui/dialogs.js';
 import type { MountedUi } from '../../ui/mount-ui.js';
+import type { CollabIndicator } from '../../ui/panels/app-toolbar.js';
 import { startCollaboration, type Collaboration } from '../start.js';
 
 const ROOM = 'shop-review-00001';
@@ -84,6 +86,9 @@ async function serve(lines: string[]): Promise<void> {
   server = await startRoomServer({ port: 0, address: '127.0.0.1', dataDir, stopOnSignals: false, log: () => undefined });
 }
 
+/** The address of the test's server. */
+const serverUrl = () => `ws://127.0.0.1:${server!.port}`;
+
 /** A window of la-gram, with an app of its own. */
 interface JoiningWindow {
   app: App;
@@ -96,10 +101,31 @@ interface JoiningWindow {
   covered(): boolean;
   /** The address in the address bar. */
   address(): string;
+  /** What the toolbar's button shows. */
+  indicator(): CollabIndicator;
+  /** Chooses a command of the toolbar's button, as `mount-ui` passes it on. */
+  choose(command: 'share' | 'room-details' | 'copy-room-address' | 'leave-room'): void;
+  /** The names under which this window sees the others in the room. */
+  others(): string[];
 }
 
-/** Opens a window with the room's address. Does not wait until the window has joined the room. */
-async function open(): Promise<JoiningWindow> {
+/** What a test changes about the window that {@link open} opens. */
+interface WindowOptions {
+  /** The room in the address. `null` for an address without one. The test's room by default. */
+  room?: string | null;
+  /** The name in the address, as `?user=` gives it. */
+  userName?: string;
+  /** The address that the window is opened with. `http://localhost/` by default. */
+  address?: string;
+}
+
+/**
+ * Opens a window with the room's address. Does not wait until the window has joined the room.
+ *
+ * Every window of a test shares the global `window`, which is the last window's. So a test that reads an address
+ * opens that window last.
+ */
+async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
   const app = await createApp({ assetMode: 'offline', validate: false });
   const shown: string[] = [];
   for (const type of ['model-loaded', 'view-opened'] as const) {
@@ -107,12 +133,20 @@ async function open(): Promise<JoiningWindow> {
   }
   const said: string[] = [];
   vi.spyOn(domDialogs, 'details').mockImplementation(async (title, blocks) => void said.push([title, ...detailLines(blocks)].join('\n')));
-  let address = 'http://localhost/';
+  let address = options.address ?? 'http://localhost/';
   const history = { replaceState: (_state: unknown, _title: string, url: URL) => void (address = String(url)) };
-  vi.stubGlobal('window', { location: { href: address }, history });
+  const location = {
+    get href() {
+      return address;
+    },
+    origin: 'http://localhost',
+    pathname: '/',
+  };
+  vi.stubGlobal('window', { location, history });
   let covers = 0;
+  const appToolbar = {} as { collab: CollabIndicator };
   const ui = {
-    appToolbar: {},
+    appToolbar,
     setCanvasMarkers: () => undefined,
     setLockedIris: () => undefined,
     report: (message: string) => void said.push(message),
@@ -121,14 +155,33 @@ async function open(): Promise<JoiningWindow> {
       return { say: () => undefined, removeCancel: () => undefined, close: () => void covers-- };
     },
   } as unknown as MountedUi;
-  const collaboration = startCollaboration(app, ui, { room: ROOM, serverUrl: `ws://127.0.0.1:${server!.port}` });
+  const room = options.room === undefined ? ROOM : options.room;
+  const collaboration = startCollaboration(app, ui, {
+    ...(room !== null ? { room } : {}),
+    serverUrl: serverUrl(),
+    ...(options.userName ? { userName: options.userName } : {}),
+  });
   windows.push(collaboration);
-  return { app, collaboration, shown, said, covered: () => covers > 0, address: () => address };
+  return {
+    app,
+    collaboration,
+    shown,
+    said,
+    covered: () => covers > 0,
+    address: () => address,
+    indicator: () => appToolbar.collab,
+    choose: (command) => app.components.eventBus.emit('collab-status', { request: command }),
+    others: () =>
+      collaboration
+        .presence()
+        .filter((peer) => !peer.self)
+        .map((peer) => peer.user.name),
+  };
 }
 
 /** Opens a window with the room's address, and waits until it has joined the room. */
-async function join(): Promise<JoiningWindow> {
-  const window = await open();
+async function join(options: WindowOptions = {}): Promise<JoiningWindow> {
+  const window = await open(options);
   expect(window.covered()).toBe(true);
   await eventually(() => expect(window.collaboration.isConnected()).toBe(true));
   await eventually(() => expect(window.covered()).toBe(false));
@@ -274,5 +327,166 @@ describe('a window that joins a room', () => {
     await eventually(() => expect(window.said).toEqual(["Could not open the room's model: The canvas failed."]));
     expect(window.collaboration.room()).toBeUndefined();
     expect(window.covered()).toBe(false);
+  });
+});
+
+describe('the room’s menu (key design decision 153)', () => {
+  it('leaves the room: the window keeps the model as a copy, and the room is no longer in its address', async () => {
+    const { lines } = shop({ diagram: true });
+    await serve(lines);
+    const ana = await join();
+    const ben = await join({ address: `http://localhost/?room=${ROOM}&ws=${encodeURIComponent(serverUrl())}&rdf=1` });
+    await eventually(() => expect(ana.others()).toHaveLength(1));
+    const model = ben.app.session.modelIri;
+
+    ben.choose('leave-room');
+    expect(ben.collaboration.room()).toBeUndefined();
+    expect(ben.collaboration.isConnected()).toBe(false);
+    expect(ben.indicator()).toEqual({ status: 'off', peers: [] });
+    expect(ben.said.at(-1)).toBe(
+      'You left the room "Shop". This window keeps the model as a copy of your own, and what you change in it stays here.',
+    );
+    // The rest of the address stays: `ws` names the window's server, on which "Share" creates the next room.
+    const parameters = [...new URL(ben.address()).searchParams];
+    expect(parameters).toEqual([
+      ['ws', serverUrl()],
+      ['rdf', '1'],
+    ]);
+    await eventually(() => expect(ana.others()).toEqual([]));
+
+    // The copy is the room's model, under the same IRI, and what is done to it stays in the window.
+    expect(ben.app.session.modelIri).toBe(model);
+    expect(linesOf(ben.app.components.store as ObservableRdfStore)).toEqual(lines);
+    ben.app.components.elementManager.createElement(`${AM4}ApplicationComponent`, model!, { label: 'Kept by Ben' });
+    expect(await savedAfterAnEdit(ana.app)).toEqual(lines);
+    expect(linesOf(ana.app.components.store as ObservableRdfStore).some((line) => line.includes('Kept by Ben'))).toBe(false);
+
+    // A second choice finds no room to leave, and says nothing.
+    const said = ben.said.length;
+    ben.choose('leave-room');
+    expect(ben.said).toHaveLength(said);
+  });
+
+  it('copies the room’s address, and shows the address where the page cannot write to the clipboard', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await join();
+    const address = `http://localhost/?room=${ROOM}&ws=${serverUrl()}`;
+    expect(window.indicator().address).toBe(address);
+    const copied: string[] = [];
+    vi.stubGlobal('navigator', { clipboard: { writeText: async (text: string) => void copied.push(text) } });
+
+    window.choose('copy-room-address');
+    await eventually(() => expect(window.said.at(-1)).toBe("The room's address is copied. Whoever opens it joins the room."));
+    expect(copied).toEqual([address]);
+
+    // A page that is not served over HTTPS has no clipboard.
+    vi.stubGlobal('navigator', {});
+    window.choose('copy-room-address');
+    await eventually(() => expect(window.said.at(-1)).toBe(`Could not copy the room's address. It is: ${address}`));
+
+    vi.stubGlobal('navigator', { clipboard: { writeText: () => Promise.reject(new Error('The browser refused.')) } });
+    window.said.length = 0;
+    window.choose('copy-room-address');
+    await eventually(() => expect(window.said).toEqual([`Could not copy the room's address. It is: ${address}`]));
+  });
+
+  it('has no address to copy until the server has saved a room that the window creates', async () => {
+    dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-window-'));
+    server = await startRoomServer({ port: 0, address: '127.0.0.1', dataDir, stopOnSignals: false, log: () => undefined });
+    const window = await open({ room: null });
+    expect(window.indicator()).toEqual({ status: 'off', peers: [] });
+
+    window.collaboration.create('Shop review');
+    expect(window.indicator().address).toBeUndefined();
+    window.choose('copy-room-address');
+    expect(window.said.at(-1)).toBe('The room is being created. Its address can be copied once the server has saved the room.');
+    window.choose('room-details');
+    await eventually(() => expect(window.said.at(-1)).toMatch(/^Room details\n/));
+    expect(window.said.at(-1)!.endsWith('The room is being created. Its address is shown here once the server has saved it.')).toBe(true);
+
+    const room = window.collaboration.room();
+    await eventually(() => expect(window.indicator().address).toBe(`http://localhost/?room=${room}&ws=${serverUrl()}`));
+    expect(window.address()).toBe(`http://localhost/?room=${room}`);
+  });
+
+  it('shows the room’s details, with the address and a button that copies it', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await join({ userName: 'Ana' });
+    const address = `http://localhost/?room=${ROOM}&ws=${serverUrl()}`;
+    const details = vi.mocked(domDialogs.details!);
+
+    // "Share" has nothing to share inside a room, so it shows the room too.
+    for (const command of ['room-details', 'share'] as const) {
+      window.said.length = 0;
+      window.choose(command);
+      await eventually(() => expect(window.said).toHaveLength(1));
+      expect(window.said[0]!.split('\n')).toEqual([
+        'Room details',
+        'Room    Shop',
+        `Server  ${serverUrl()}`,
+        'Status  connected',
+        'The others see you as Ana.',
+        'Whoever opens this address joins the room:',
+        address,
+      ]);
+      expect(details.mock.calls.at(-1)![2]).toEqual({ copy: { label: 'Copy address', text: address } } satisfies DetailsOptions);
+    }
+  });
+});
+
+describe('the name that the others in a room see (key design decision 155)', () => {
+  it('is the name that the person’s edits are recorded under, and changes for the others as soon as it changes', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const ana = await join({ userName: 'Ana' });
+    const ben = await join();
+    const nameOnEdits = () => ben.app.currentEditor()?.name;
+
+    // Nothing is known about Ben, so he is a guest, under one name for as long as his window is open.
+    await eventually(() => expect(ana.others()).toHaveLength(1));
+    const [guest] = ana.others();
+    expect(guest).toMatch(/^Guest \d{3}$/);
+    expect(nameOnEdits()).toBe(guest);
+    ben.choose('room-details');
+    await eventually(() => expect(ben.said.at(-1)).toContain(`The others see you as ${guest}. To give your name, choose File › Settings… › You.`));
+
+    ben.app.gitAccount = { url: 'https://gitlab.com/ben', username: 'ben', name: 'Ben Okri' };
+    await eventually(() => expect(ana.others()).toEqual(['Ben Okri']));
+    expect(nameOnEdits()).toBe('Ben Okri');
+
+    ben.app.editor = { name: ' Ben ' };
+    await eventually(() => expect(ana.others()).toEqual(['Ben']));
+    expect(nameOnEdits()).toBe('Ben');
+    ben.choose('room-details');
+    await eventually(() => expect(ben.said.at(-1)).toContain('\nThe others see you as Ben.\n'));
+
+    ben.app.editor = undefined;
+    await eventually(() => expect(ana.others()).toEqual(['Ben Okri']));
+    ben.app.gitAccount = undefined;
+    await eventually(() => expect(ana.others()).toEqual([guest]));
+    expect(nameOnEdits()).toBe(guest);
+    expect(ben.others()).toEqual(['Ana']);
+  });
+
+  it('is the name in the address where it gives one, whatever the person’s edits are recorded under', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const ana = await join();
+    const cara = await join({ userName: 'Cara' });
+    await eventually(() => expect(ana.others()).toEqual(['Cara']));
+
+    cara.app.editor = { name: 'Carolina' };
+    cara.app.gitAccount = { url: 'https://gitlab.com/cara', username: 'cara', name: 'C. Diaz' };
+    // Ana's own name reaches Cara meanwhile, which shows that the room had the time to pass a new name on.
+    ana.app.editor = { name: 'Ana' };
+    await eventually(() => expect(cara.others()).toEqual(['Ana']));
+    expect(ana.others()).toEqual(['Cara']);
+    expect(cara.app.currentEditor()?.name).toBe('Carolina');
+  });
+
+  it('is set only while the window is in a room', async () => {
+    await serve(shop({ diagram: true }).lines);
+    const window = await open({ room: null });
+    window.app.editor = { name: 'Dana' };
+    expect(window.app.collaborationUser).toBeUndefined();
+    expect(window.collaboration.presence()).toEqual([]);
   });
 });

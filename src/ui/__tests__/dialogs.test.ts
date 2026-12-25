@@ -327,9 +327,33 @@ describe('the details dialog (About, the keyboard shortcuts)', () => {
     copy.click();
     expect(writeText).toHaveBeenCalledWith('la-gram 0.1.0');
     expect(document.querySelector('.la-dialog')).not.toBeNull();
+    await vi.waitFor(() => expect(document.querySelector('.la-toast-text')?.textContent).toBe('Copied'));
     ok();
     await closed;
     document.querySelector('.la-toasts')?.remove();
+  });
+
+  it('shows the text itself, and does not say that it is copied, where the page cannot write to the clipboard', async () => {
+    const address = 'https://la-gram.example/?room=abcdefghijklmnopqrstuvwxyz';
+    const press = () => [...dialog().querySelectorAll<HTMLButtonElement>('.la-button')].find((b) => b.textContent === 'Copy address')!.click();
+    const messages = () => [...document.querySelectorAll('.la-toast-text')].map((toast) => toast.textContent);
+    const closed = domDialogs.details!('Room details', blocks, { copy: { label: 'Copy address', text: address } });
+    try {
+      // A page that is not served over HTTPS has no clipboard.
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+      press();
+      await vi.waitFor(() => expect(messages()).toEqual([address]));
+
+      const refuse = vi.fn(() => Promise.reject(new Error('The browser refused.')));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: refuse }, configurable: true });
+      press();
+      await vi.waitFor(() => expect(messages()).toEqual([address, address]));
+      expect(refuse).toHaveBeenCalledWith(address);
+    } finally {
+      ok();
+      await closed;
+      document.querySelector('.la-toasts')?.remove();
+    }
   });
 
   it('reads as lines of text where a dialog shows no parts', () => {

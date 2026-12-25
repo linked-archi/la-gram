@@ -363,8 +363,8 @@ room, and says so:
 [la-gram collab] Room f6r2regwm7tmvgseslxbcqkivy ("Acme online shop") created: generation asyxquvycdhrj6lr, 249 triples.
 ```
 
-The app then adds `room=f6r2regwm7tmvgseslxbcqkivy` to its own address. A click on the toolbar's indicator
-opens *Collaborating*, which gives the address that others open to join the room:
+The app then adds `room=f6r2regwm7tmvgseslxbcqkivy` to its own address. A click on the room's name in the
+toolbar opens the room's menu, whose *Copy address* gives the address that others open to join the room:
 
 ```text
 https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org

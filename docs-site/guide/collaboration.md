@@ -27,13 +27,11 @@ letters and digits.
 1. Open the model to share, and click *Share* in the toolbar.
 2. Keep the name that *Room name* offers, or type another, such as "Acme shop review", and choose *OK*.
 3. Once the server has saved the room, its id is in the page's address, as `room=f6r2regwm7tmvgseslxbcqkivy`.
-   Click the indicator: *Collaborating* shows the address to pass on to the others.
+   Click the room's name in the toolbar, choose *Copy address*, and pass the address on to the others
+   ([The room's menu](#room-menu)).
 
-*Collaborating* lists the room's name, the server, the status, and the address, which names the room and the
-server: `https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org`. Until
-the server has saved the room, it says that the room is being created instead.
-
-The indicator at the right of the toolbar says where the model stands:
+The indicator at the right of the toolbar says where the model stands. Outside a room it is *Share*. In a room
+it is the room's name, which opens the room's menu:
 
 | Indicator | Means |
 |---|---|
@@ -43,13 +41,35 @@ The indicator at the right of the toolbar says where the model stands:
 | red dot, the room's name | disconnected from the server |
 | red dot, the room's name, *not saved* | the server cannot save the room, and keeps trying ([Saving](#saving)) |
 
+## The room's menu {#room-menu}
+
+In a room, click the room's name at the right of the toolbar:
+
+| Entry | Does |
+|---|---|
+| *Room details…* | shows the room's name, the server, the status, [the name the others see for you](#your-name) and the room's address, with a *Copy address* button |
+| *Copy address* | puts the room's address on the clipboard, and says *The room's address is copied. Whoever opens it joins the room.* |
+| *Leave the room* | takes your window out of the room, and leaves you the model as a copy of your own ([Leaving](#leaving)) |
+
+The address names the room and the server, and leaves your name out:
+`https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org`. Until the server
+has saved a new room, the address leads nowhere. *Copy address* is greyed out until then, and *Room details*
+says *The room is being created. Its address is shown here once the server has saved it.*
+
+1. Click the room's name, and choose *Copy address*.
+2. Paste the address into a message to the people who are to join.
+
+A browser lets a page write to the clipboard only when the page is served over HTTPS, or from this computer.
+Elsewhere la-gram shows the address in a message that stays until you close it: *Could not copy the room's
+address. It is: http://la-gram.example.org/?room=f6r2regwm7tmvgseslxbcqkivy*.
+
 ## Joining a room {#joining-a-room}
 
-The address someone passes on opens la-gram in the room. In it, `room` is the room's id and `ws` the server.
-Add `user` for the name the others see (**Guest** and three digits, without it):
+A room is joined by its address. The address someone passes on opens la-gram in the room: in it, `room` is the
+room's id and `ws` the server.
 
 ```text
-https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org&user=Jane
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org
 ```
 
 Joining gives you the room's model, in place of the model you had open. The model you had is not put into the
@@ -67,6 +87,25 @@ If the server has not answered after 5 seconds, the window names it: *The server
 answered yet.* It goes on waiting until you choose *Cancel* or press ++esc++, which gives you back the window with
 the model you had. A connection that breaks later does not cover the window. You can go on editing, and la-gram
 connects again by itself.
+
+### The name the others see {#your-name}
+
+The others in a room see you under the first of these names that la-gram has:
+
+| Name | Where it is from |
+|---|---|
+| the address's | [`user`](../reference/url-parameters.md#user) in the address that you opened, as `&user=Jane` |
+| your own | *Name* in [*File › Settings… › You*](settings.md#you-tab) |
+| your Git account's | the account that la-gram has read from GitLab or GitHub ([Git storage](git.md)) |
+| **Guest** and three digits, such as *Guest 482* | made up when the page loads |
+
+A name that you give or change in *Settings › You* while you are in a room reaches the others at once. *Room
+details…* says which name they see: *The others see you as Guest 482. To give your name, choose File ›
+Settings… › You.*
+
+1. In a room, choose *File › Settings…*, and open *You*.
+2. Type your name in *Name*, such as "Jane Doe", and choose *Apply*: the others see *Jane Doe* in place of
+   *Guest 482*.
 
 ### A model without a view {#no-view}
 
@@ -123,7 +162,7 @@ lists every room it moved, with the room's old name and its new address
 
 The server saves the room shortly after its edits settle. If it cannot, on a full disk say, the indicator
 turns red and says *not saved*. Its tooltip says since when and why: *Room "Acme online shop" — connected,
-1 other(s). The server has not saved the room since 9:46:34 PM (EACCES), and keeps trying*. *Collaborating*
+1 other(s). The server has not saved the room since 9:46:34 PM (EACCES), and keeps trying*. *Room details*
 says the same in *Status*. The server keeps the room in memory and tries again until it can, and the
 indicator turns green again then.
 
@@ -211,9 +250,16 @@ checkpoint.
 
 ## Leaving {#leaving}
 
-The room keeps the model, so while you are connected, closing or reloading the tab **asks nothing**,
-unsaved changes or not. To leave, close the tab, or open la-gram without `?room=` in its address. The
-model you leave behind is the room's; save a copy first (*File › Save*, or Git) to keep one of your own.
+*Leave the room*, in [the room's menu](#room-menu), takes your window out of the room. The window keeps the
+model as a copy of your own: *You left the room "Acme shop review". This window keeps the model as a copy of your
+own, and what you change in it stays here.* The room keeps its model, for the others and for you when you join
+again.
 
-1. Choose *File › Save* to keep a copy.
-2. Close the tab: nothing is asked.
+1. Click the room's name, and choose *Leave the room*.
+2. The indicator is *Share* again, and `room` is gone from the page's address, so reloading the page does not
+   join the room again. The rest of the address stays, `ws` included.
+3. To keep the copy, save it (*File › Save*, or Git). *Share* puts it into a new room, on the same server.
+
+Closing the tab leaves the room too. The room keeps the model, so while you are connected, closing or reloading
+the tab **asks nothing**, unsaved changes or not. After *Leave the room*, the room no longer gets what you
+change, so la-gram asks again before you close a tab that has unsaved changes.
