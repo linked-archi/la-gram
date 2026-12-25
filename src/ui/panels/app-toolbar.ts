@@ -18,6 +18,10 @@
  * *More* (⋯) at its right end, in the bar's order. `fit()` takes the first step
  * that fits, measured, whenever the bar is resized or what it shows changes.
  *
+ * The bar's last item is *Share*, which creates a room. In a room it is the room's
+ * name, with the others' initials, and opens the room's menu: *Room details…*,
+ * *Copy address* and *Leave the room* (key design decision 153).
+ *
  * The File menu is in sections, each entry with its icon: opening; saving, with
  * *Save as ▸* holding the formats and a module's entries in its own submenu
  * (*Git ▸*); exporting the open view, to a file or to the clipboard; the settings.
@@ -74,7 +78,12 @@ export type ToolbarCommand =
   | 'forget-uploads'
   | 'show-assets'
   | 'set-context'
+  /** *Share*: a room made of the open model. */
   | 'share'
+  /** The room's menu (key design decision 153): what the room is, its address on the clipboard, and leaving it. */
+  | 'room-details'
+  | 'copy-room-address'
+  | 'leave-room'
   | 'undo'
   | 'redo'
   | 'toggle-explorer'
@@ -152,6 +161,11 @@ export interface CollabIndicator {
    * last error's code (key design decision 141).
    */
   saveFailed?: { since: string; code: string };
+  /**
+   * The address that opens the room, to pass on to others. Left out until the server has saved the room, because the
+   * address leads nowhere before that.
+   */
+  address?: string;
 }
 
 /**
@@ -165,7 +179,7 @@ export const STEPS = ['compact', 'presentation', 'viewpoint', 'panels', 'navigat
 export type Step = (typeof STEPS)[number];
 
 /** The toolbar's menus. */
-type Menu = 'file' | 'metamodels' | 'split' | 'app' | 'more';
+type Menu = 'file' | 'metamodels' | 'split' | 'app' | 'more' | 'room';
 
 /** What a change of these leaves the bar as wide as it was: no need to fit it again. */
 const FIT_IGNORES: ReadonlySet<PropertyKey> = new Set(['_step', '_open', '_sub', '_moreOpen']);
@@ -572,8 +586,16 @@ export class AppToolbar extends LitElement {
       font: inherit;
       white-space: nowrap;
     }
-    .collab:hover {
+    .collab:hover,
+    .collab.open {
       background: #f1f3f4;
+    }
+    .collab .caret {
+      color: #3c4043;
+    }
+    /* The room's menu is as wide as its longest entry: it has three short ones. */
+    .dropdown.room {
+      min-width: 180px;
     }
     .dot {
       width: 8px;
@@ -690,6 +712,7 @@ export class AppToolbar extends LitElement {
   /**
    * Take the first of {@link STEPS} that makes the bar fit (Req 15.7): everything first, then one step more while its
    * content is wider than it. Each step is drawn and measured in a microtask, so nothing is painted between them.
+   * A keyboard focus that the drawing took from the bar is put back in it.
    */
   fit(): Promise<void> {
     if (this._fitRun) {
@@ -700,6 +723,7 @@ export class AppToolbar extends LitElement {
       try {
         do {
           this._fitAgain = false;
+          const focused = this.shadowRoot?.activeElement;
           let step = 0;
           this._step = step;
           await this.updateComplete;
@@ -708,6 +732,7 @@ export class AppToolbar extends LitElement {
             this._step = step;
             await this.updateComplete;
           }
+          if (focused && !focused.isConnected) this._focusAgain(focused);
         } while (this._fitAgain);
       } finally {
         this._fitRun = undefined;
@@ -717,9 +742,29 @@ export class AppToolbar extends LitElement {
     return run;
   }
 
+  /**
+   * Puts the keyboard focus back in the bar after a fit removed the control that had it. A fit first draws the bar
+   * without ⋯, so ⋯ and its open menu are removed and then created again, and a focus on either is on nothing
+   * afterwards. Esc would then no longer reach the bar to close the open menu (Req 15.7). If the control was a menu's
+   * button, the focus goes to that button as it is drawn now. Otherwise it goes to the button of the open menu. The
+   * focus stays lost when the bar has neither.
+   */
+  private _focusAgain(lost: Element): void {
+    const menu = (lost instanceof HTMLElement ? lost.dataset['menu'] : undefined) ?? this._open;
+    if (menu) this.renderRoot.querySelector<HTMLElement>(`button[data-menu="${menu}"]`)?.focus();
+  }
+
   /** Whether the bar has taken a step: what it gives up is then out of it, in ⋯ or shown smaller. */
   private _took(step: Step): boolean {
     return this._step > STEPS.indexOf(step);
+  }
+
+  /**
+   * Closes the room's menu when the window is no longer in a room. The button is *Share* again then, which has no
+   * menu, and the menu would otherwise be open as soon as the window is in its next room.
+   */
+  override willUpdate(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has('collab') && this.collab.status === 'off' && this._open === 'room') this._closeMenus();
   }
 
   /**
@@ -1214,24 +1259,66 @@ export class AppToolbar extends LitElement {
     </div>`;
   }
 
-  /** *Share*, or the room and who is in it: a button, never given up; at the first step, its dot and initials alone. */
+  /**
+   * *Share*, or the room and who is in it: a button, never given up; at the first step, its dot and initials alone.
+   * Outside a room it creates one. In a room it opens the room's menu (key design decision 153).
+   */
   private _collab() {
     const c = this.collab;
-    const failed = c.status !== 'off' && c.saveFailed;
+    const compact = this._took('compact') ? 'compact' : '';
+    if (c.status === 'off') {
+      const title = 'Not shared — click to collaborate';
+      return html`<button type="button" class="collab ${compact}" data-command="share" title=${title} aria-label=${title} @click=${() => this._cmd('share')}>
+        <span class="dot off"></span>
+        <span class="collab-name">Share</span>
+      </button>`;
+    }
+    const failed = c.saveFailed;
     const title =
-      c.status === 'off'
-        ? 'Not shared — click to collaborate'
-        : `Room "${c.room}" — ${c.status}, ${c.peers.length} other(s)` +
-          (failed ? `. The server has not saved the room since ${new Date(failed.since).toLocaleTimeString()} (${failed.code}), and keeps trying` : '');
-    return html`<button type="button" class="collab ${this._took('compact') ? 'compact' : ''}" data-command="share" title=${title} aria-label=${title} @click=${() => this._cmd('share')}>
-      <span class="dot ${failed ? 'save-failed' : c.status}"></span>
-      <span class="collab-name">${c.status === 'off' ? 'Share' : c.room}${failed ? html` <span class="collab-warning">not saved</span>` : nothing}</span>
-      ${c.peers.map(
-        (p) => html`<span class="peer" style="background:${p.color}" title=${p.name}
-          >${p.name.slice(0, 1).toUpperCase()}</span
-        >`,
-      )}
-    </button>`;
+      `Room "${c.room}" — ${c.status}, ${c.peers.length} other(s)` +
+      (failed ? `. The server has not saved the room since ${new Date(failed.since).toLocaleTimeString()} (${failed.code}), and keeps trying` : '');
+    const open = this._open === 'room';
+    return html`<div class="menu-wrap">
+      <button
+        type="button"
+        class="collab ${compact} ${open ? 'open' : ''}"
+        data-menu="room"
+        title=${title}
+        aria-label=${title}
+        aria-haspopup="menu"
+        aria-expanded=${open ? 'true' : 'false'}
+        @click=${() => this._toggle('room')}
+      >
+        <span class="dot ${failed ? 'save-failed' : c.status}"></span>
+        <span class="collab-name">${c.room}${failed ? html` <span class="collab-warning">not saved</span>` : nothing}</span>
+        ${c.peers.map(
+          (p) => html`<span class="peer" style="background:${p.color}" title=${p.name}
+            >${p.name.slice(0, 1).toUpperCase()}</span
+          >`,
+        )}
+        <span class="caret">▾</span>
+      </button>
+      ${open ? this._roomMenu() : nothing}
+    </div>`;
+  }
+
+  /** The room's menu: what the room is, its address on the clipboard, and leaving it. */
+  private _roomMenu() {
+    const address = this.collab.address;
+    return html`<div class="dropdown room" role="menu" aria-label="Room">
+      <button data-command="room-details" role="menuitem" @click=${() => this._cmd('room-details')}>Room details…</button>
+      <button
+        data-command="copy-room-address"
+        role="menuitem"
+        title=${address ?? 'The room is being created. Its address can be copied once the server has saved the room.'}
+        ?disabled=${!address}
+        @click=${() => this._cmd('copy-room-address')}
+      >
+        Copy address
+      </button>
+      <hr />
+      <button data-command="leave-room" role="menuitem" @click=${() => this._cmd('leave-room')}>Leave the room</button>
+    </div>`;
   }
 
   /** *More* (⋯): shown while the bar has given something up into it (Req 15.7). */

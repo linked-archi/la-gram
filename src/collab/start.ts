@@ -1,5 +1,5 @@
 /**
- * Collaboration in la-gram's window: create or join a room, keep the model in sync, show who is here.
+ * Collaboration in la-gram's window: create, join or leave a room, keep the model in sync, show who is here.
  *
  * ```
  * ?room=<id>               join the room with this id, on ws://localhost:1234
@@ -11,6 +11,9 @@
  * puts the window's model in it. Once the server has saved the room, the address bar gets `room=<id>`, and that
  * address is the invitation (key design decisions 135, 136 and 146).
  *
+ * A room is joined by its address alone. In a room, the toolbar's button opens the room's menu: "Room details…",
+ * "Copy address" and "Leave the room" (key design decision 153).
+ *
  * The pieces:
  *
  * - `src/rooms/client/room-connection.ts` creates and joins rooms, and uses no part of this window (key design
@@ -18,9 +21,9 @@
  *   header describes the document shape and the conflict rule. It publishes each client's name, colour, open view and
  *   selection through Yjs *awareness*. Hocuspocus is the transport. The server is in `src/rooms/server/`, and
  *   `server/collab-server.mjs` starts it.
- * - This module is the window's part. It reads the room from the address bar, handles the toolbar's "Share" and
- *   its indicator, reports the server's refusals, and highlights and locks on this canvas what the others have
- *   selected, so that two people do not drag the same box.
+ * - This module is the window's part. It reads the room from the address bar, handles the toolbar's "Share", the
+ *   room's menu and the indicator, reports the server's refusals, tells the others the person's name, and
+ *   highlights and locks on this canvas what the others have selected, so that two people do not drag the same box.
  * - `room-model.ts` takes the room's model, as it is, when the window joins, and follows what the others change.
  * - `join-cover.ts` covers the window until it has the room's model.
  */
@@ -38,7 +41,7 @@ import {
   type RoomRefusal,
   type RoomStatus,
 } from '../rooms/client/room-connection.js';
-import { domDialogs } from '../ui/dialogs.js';
+import { domDialogs, type DetailBlock } from '../ui/dialogs.js';
 import { coverWhileJoining, type JoinCover } from './join-cover.js';
 import { modelOfRoom } from './room-model.js';
 
@@ -55,6 +58,10 @@ export interface CollaborationOptions {
   /** The room to join, from `?room=`. A value that is not a room id is reported, and nothing connects. */
   room?: string;
   serverUrl?: string;
+  /**
+   * The name that the others in a room see, from `?user=`. If left out, they see the name that the person has given
+   * la-gram (`App.editorName`), else *Guest* and three digits.
+   */
   userName?: string;
 }
 
@@ -66,6 +73,7 @@ export interface Collaboration {
   create(name: string): void;
   /** Joins the room with the id `room`. The window's model becomes the room's. */
   join(room: string): void;
+  /** Leaves the room. The window keeps the model that it has, and the address bar stays as it is. */
   leave(): void;
   /** Id of the room, or `undefined` outside a room. */
   room(): string | undefined;
@@ -92,7 +100,13 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   const { eventBus } = app.components;
   const store = app.components.store;
   const serverUrl = options.serverUrl ?? DEFAULT_COLLAB_SERVER;
-  const userName = options.userName ?? `Guest ${Math.floor(Math.random() * 900 + 100)}`;
+  /** The name of a person about whom la-gram knows nothing. It stays the same for as long as the window is open. */
+  const guest = `Guest ${Math.floor(Math.random() * 900 + 100)}`;
+  /**
+   * Returns the name that the others in a room see for this person: the one from `?user=`, else the name that the
+   * person's edits are recorded under, else the guest's name (key design decision 155).
+   */
+  const userName = (): string => options.userName?.trim() || app.editorName() || guest;
 
   let connection: RoomConnection | null = null;
   /** What covers the window while it joins, until the room's model has replaced the window's. */
@@ -106,12 +120,22 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   let peers: Array<{ name: string; color: string }> = [];
   let selection: string[] = [];
 
+  /** The address that opens this room in la-gram: the page with `room`, and `ws` when the server is not the default. */
+  const invitation = (id: string): string => {
+    // A room's id needs no encoding. A query may hold ":" and "/" as they are, so the server's address keeps them,
+    // and reads as it was typed.
+    const ws = encodeURIComponent(serverUrl).replace(/%3A/g, ':').replace(/%2F/g, '/');
+    const query = serverUrl === DEFAULT_COLLAB_SERVER ? `room=${id}` : `room=${id}&ws=${ws}`;
+    return `${window.location.origin}${window.location.pathname}?${query}`;
+  };
+
   const setIndicator = () => {
     ui.appToolbar.collab = {
       status,
       ...(roomId ? { room: roomName ?? roomId } : {}),
       peers,
       ...(saveFailed ? { saveFailed } : {}),
+      ...(roomId && roomExists ? { address: invitation(roomId) } : {}),
     };
     eventBus.emit('collab-status', { status, room: roomId });
   };
@@ -154,20 +178,22 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     publish();
   };
 
-  /** The address that opens this room in la-gram: the page with `room`, and `ws` when the server is not the default. */
-  const invitation = (id: string): string => {
-    // A room's id needs no encoding. A query may hold ":" and "/" as they are, so the server's address keeps them,
-    // and reads as it was typed.
-    const ws = encodeURIComponent(serverUrl).replace(/%3A/g, ':').replace(/%2F/g, '/');
-    const query = serverUrl === DEFAULT_COLLAB_SERVER ? `room=${id}` : `room=${id}&ws=${ws}`;
-    return `${window.location.origin}${window.location.pathname}?${query}`;
-  };
-
   /** Puts the room's id in the address bar, so that a reload joins the room and the address can be shared. */
   const showInAddressBar = (id: string) => {
     const url = new URL(window.location.href);
     if (url.searchParams.get('room') === id) return;
     url.searchParams.set('room', id);
+    window.history.replaceState(null, '', url);
+  };
+
+  /**
+   * Takes the room's id out of the address bar, so that a reload does not join the room again. The rest of the address
+   * stays: `ws` names the window's server, on which "Share" creates the next room (key design decision 153).
+   */
+  const removeFromAddressBar = () => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('room')) return;
+    url.searchParams.delete('room');
     window.history.replaceState(null, '', url);
   };
 
@@ -218,7 +244,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     roomExists = false;
     app.collaborationRoom = id;
     app.collaborationRoomName = roomName ?? id;
-    app.collaborationUser = userName;
+    app.collaborationUser = userName();
     status = 'connecting';
     saveFailed = undefined;
     setIndicator();
@@ -290,7 +316,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       room: id,
       intent,
       ...(name !== undefined ? { name } : {}),
-      userName,
+      userName: userName(),
       // A window that joins has a view of the room's model only once it has that model.
       ...(hasModel ? { presence: ownPresence() } : {}),
       singleValued: () => app.singleValued(),
@@ -361,20 +387,8 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     setIndicator();
   }
 
-  // The toolbar's "Share": name a new room, and create it with the window's model.
-  const onShareRequest = async (event: { detail?: Record<string, unknown> }) => {
-    if (event.detail?.request !== 'share') return;
-    if (roomId) {
-      await tell('Collaborating', [
-        `Room: ${roomName ?? roomId}`,
-        `Server: ${serverUrl}`,
-        `Status: ${status}${saveFailed ? `, not saved since ${timeOf(saveFailed.since)} (${saveFailed.code})` : ''}`,
-        ...(roomExists
-          ? ['Share this address with your collaborators:', invitation(roomId)]
-          : ['The room is being created. Its address is shown here once the server has saved it.']),
-      ]);
-      return;
-    }
+  /** The toolbar's "Share": names a new room, and creates it with the window's model. */
+  const share = async (): Promise<void> => {
     const answer = await domDialogs.prompt('Share this model', 'Room name', app.session.modelLabel() || 'Model');
     const name = answer?.trim();
     if (!name) return;
@@ -385,9 +399,94 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     create(name);
   };
 
+  /** "Room details…": the room, its server, the state of the connection, the person's name there, and the address. */
+  const showDetails = async (): Promise<void> => {
+    if (!roomId) return;
+    const address = roomExists ? invitation(roomId) : undefined;
+    const name = userName();
+    const blocks: DetailBlock[] = [
+      {
+        kind: 'rows',
+        rows: [
+          ['Room', roomName ?? roomId],
+          ['Server', serverUrl],
+          ['Status', `${status}${saveFailed ? `, not saved since ${timeOf(saveFailed.since)} (${saveFailed.code})` : ''}`],
+        ],
+      },
+      // Only a person with no name of their own needs to be told where to give one.
+      { kind: 'text', text: `The others see you as ${name}.${name === guest ? ' To give your name, choose File › Settings… › You.' : ''}` },
+      ...(address
+        ? ([
+            { kind: 'text', text: 'Whoever opens this address joins the room:' },
+            { kind: 'text', text: address },
+          ] satisfies DetailBlock[])
+        : ([{ kind: 'text', text: 'The room is being created. Its address is shown here once the server has saved it.' }] satisfies DetailBlock[])),
+    ];
+    await domDialogs.details?.('Room details', blocks, address ? { copy: { label: 'Copy address', text: address } } : {});
+  };
+
+  /** "Copy address": puts the room's address on the clipboard, for the person to pass on. */
+  const copyAddress = async (): Promise<void> => {
+    if (!roomId) return;
+    if (!roomExists) {
+      ui.report('The room is being created. Its address can be copied once the server has saved the room.', 'warning');
+      return;
+    }
+    const address = invitation(roomId);
+    try {
+      // A page that is not served over HTTPS has no clipboard, and a browser can refuse to write to it.
+      const clipboard = globalThis.navigator?.clipboard;
+      if (!clipboard) throw new Error('This page cannot write to the clipboard.');
+      await clipboard.writeText(address);
+      ui.report("The room's address is copied. Whoever opens it joins the room.");
+    } catch {
+      ui.report(`Could not copy the room's address. It is: ${address}`, 'warning', { sticky: true });
+    }
+  };
+
+  /**
+   * "Leave the room": the window keeps the model as a copy of the person's own, and the room is no longer in the address
+   * bar (key design decision 153).
+   */
+  const leaveRoom = (): void => {
+    if (!roomId) return;
+    const label = roomName ?? roomId;
+    leave();
+    removeFromAddressBar();
+    ui.report(`You left the room "${label}". This window keeps the model as a copy of your own, and what you change in it stays here.`);
+  };
+
+  /** The toolbar's commands: "Share" outside a room, and the entries of the room's menu inside one. */
+  const onRequest = (event: { detail?: Record<string, unknown> }): void => {
+    switch (event.detail?.request) {
+      case 'share':
+        // Inside a room there is nothing to share, so the command shows the room.
+        void (roomId ? showDetails() : share());
+        return;
+      case 'room-details':
+        void showDetails();
+        return;
+      case 'copy-room-address':
+        void copyAddress();
+        return;
+      case 'leave-room':
+        leaveRoom();
+        return;
+    }
+  };
+
+  /** Tells the others in the room the person's name again, once what la-gram knows about the person has changed. */
+  const onEditorChanged = (): void => {
+    if (!connection) return;
+    const name = userName();
+    app.collaborationUser = name;
+    connection.setUserName(name);
+  };
+
   eventBus.on('selection-changed', onSelection);
   eventBus.on('view-opened', publish);
-  eventBus.on('collab-status', onShareRequest);
+  eventBus.on('collab-status', onRequest);
+  eventBus.on('editor-changed', onEditorChanged);
 
   if (options.room !== undefined) join(options.room);
   else setIndicator();

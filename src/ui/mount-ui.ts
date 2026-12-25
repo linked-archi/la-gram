@@ -582,6 +582,7 @@ export interface MountOptions {
 const sessionFileCommands = new Set<ToolbarCommand>([
   'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
   'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'forget-uploads', 'share',
+  'room-details', 'copy-room-address', 'leave-room',
 ]);
 
 /** Let the user pick a file with a hidden input. */
@@ -5321,8 +5322,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     title: 'You',
     detail:
       'Recorded with your edits, in the model you save — who changed a concept, and when — and as the author of ' +
-      'your commits and checkpoints. Kept on this machine. Without a name, your Git account’s is recorded, else ' +
-      'your collaboration name in a shared room.',
+      'your commits and checkpoints. In a shared room, the others see your name. Kept on this machine. Without a ' +
+      'name, your Git account’s is recorded, else your collaboration name in a shared room.',
     fields: () => {
       const you = editorSettings();
       const account = app.gitAccount;
@@ -5916,8 +5917,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         case 'set-context':
           app.setPresentationContext(value || undefined);
           return;
+        // *Share* and the room's menu are the collaboration module's (`collab/start.ts`), which listens for them.
         case 'share':
-          eventBus.emit('collab-status', { request: 'share' });
+        case 'room-details':
+        case 'copy-room-address':
+        case 'leave-room':
+          eventBus.emit('collab-status', { request: command });
           return;
         case 'module': {
           const [moduleId, ...entry] = (value ?? '').split(':');

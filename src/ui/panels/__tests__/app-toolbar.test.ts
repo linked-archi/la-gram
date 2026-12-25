@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { AppToolbar, STEPS, type ToolbarCommandDetail } from '../app-toolbar.js';
+import { AppToolbar, STEPS, type CollabIndicator, type ToolbarCommandDetail } from '../app-toolbar.js';
 
 /** Each item's width as the bar draws it — jsdom lays nothing out — and smaller once the bar has made it so. */
 const WIDTHS: Array<[string, (e: Element) => number]> = [
@@ -145,6 +145,100 @@ describe('the toolbar cuts nothing off (Req 15.7)', () => {
   });
 });
 
+describe('the room’s menu (key design decision 153)', () => {
+  const ADDRESS = 'https://la-gram.example/?room=abcdefghijklmnopqrstuvwxyz&ws=wss%3A%2F%2Frooms.example';
+  const inRoom: CollabIndicator = { status: 'connected', room: 'Review One', peers: [{ name: 'ben', color: '#1a73e8' }] };
+
+  /** Opens the room's menu, unless it is open, and returns its entries. */
+  async function openMenu(bar: AppToolbar): Promise<HTMLButtonElement[]> {
+    if (!$(bar, '.dropdown.room')) $<HTMLButtonElement>(bar, 'button[data-menu="room"]')!.click();
+    await bar.updateComplete;
+    return [...bar.shadowRoot!.querySelectorAll<HTMLButtonElement>('.dropdown.room button')];
+  }
+
+  it('opens under the room’s name, and each entry asks for what it names', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, address: ADDRESS };
+    await bar.updateComplete;
+    const room = $<HTMLButtonElement>(bar, 'button.collab')!;
+    expect(room.textContent!.replace(/\s+/g, ' ').trim()).toBe('Review One B ▾');
+    expect(room.getAttribute('aria-expanded')).toBe('false');
+    expect($(bar, '.dropdown.room')).toBeNull();
+    const seen = commands(bar);
+
+    const entries = await openMenu(bar);
+    expect(seen).toEqual([]);
+    expect(room.getAttribute('aria-expanded')).toBe('true');
+    expect(entries.map((entry) => entry.textContent!.trim())).toEqual(['Room details…', 'Copy address', 'Leave the room']);
+    expect(entries[1]!.title).toBe(ADDRESS);
+    // A second click on the room's name closes the menu.
+    room.click();
+    await bar.updateComplete;
+    expect($(bar, '.dropdown.room')).toBeNull();
+    expect(seen).toEqual([]);
+
+    for (const command of ['room-details', 'copy-room-address', 'leave-room']) {
+      const [entry] = (await openMenu(bar)).filter((button) => button.dataset.command === command);
+      entry!.click();
+      await bar.updateComplete;
+      // A choice closes the menu.
+      expect($(bar, '.dropdown.room')).toBeNull();
+    }
+    expect(seen).toEqual([{ command: 'room-details' }, { command: 'copy-room-address' }, { command: 'leave-room' }]);
+  });
+
+  it('cannot copy the address of a room that the server has not saved yet, and says why', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, status: 'connecting', peers: [] };
+    await bar.updateComplete;
+    const copy = (await openMenu(bar)).find((entry) => entry.dataset.command === 'copy-room-address')!;
+    expect(copy.disabled).toBe(true);
+    expect(copy.title).toBe('The room is being created. Its address can be copied once the server has saved the room.');
+
+    // The entry is offered as soon as the room has its address, in the menu that is open.
+    bar.collab = { ...inRoom, peers: [], address: ADDRESS };
+    await bar.updateComplete;
+    expect(copy.disabled).toBe(false);
+    expect(copy.title).toBe(ADDRESS);
+  });
+
+  it('closes with Esc, which puts the focus back on the room’s name, and with the room', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, address: ADDRESS };
+    await bar.updateComplete;
+    const [details] = await openMenu(bar);
+    details!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+    await bar.updateComplete;
+    await bar.updateComplete;
+    expect($(bar, '.dropdown.room')).toBeNull();
+    expect(bar.shadowRoot!.activeElement).toBe($(bar, 'button[data-menu="room"]'));
+
+    // The window leaves the room while the menu is open: Share has no menu, and the next room's is closed.
+    await openMenu(bar);
+    bar.collab = { status: 'off', peers: [] };
+    await bar.updateComplete;
+    expect($(bar, '.dropdown.room')).toBeNull();
+    expect($(bar, 'button.collab')!.dataset.command).toBe('share');
+    bar.collab = { ...inRoom, room: 'Review Two' };
+    await bar.updateComplete;
+    expect($(bar, 'button.collab')!.getAttribute('aria-expanded')).toBe('false');
+    expect($(bar, '.dropdown.room')).toBeNull();
+  });
+
+  it('keeps the dot, the initials and the menu when the bar has no room for the room’s name', async () => {
+    const { bar } = await mount(300);
+    bar.collab = { ...inRoom, address: ADDRESS };
+    await bar.updateComplete;
+    await bar.fit();
+    const room = $<HTMLButtonElement>(bar, 'button.collab')!;
+    expect(room.classList.contains('compact')).toBe(true);
+    expect(room.getAttribute('aria-label')).toBe('Room "Review One" — connected, 1 other(s)');
+    expect(room.querySelector('.dot.connected')).not.toBeNull();
+    expect(room.querySelector('.peer')!.textContent!.trim()).toBe('B');
+    expect((await openMenu(bar)).map((entry) => entry.dataset.command)).toEqual(['room-details', 'copy-room-address', 'leave-room']);
+  });
+});
+
 describe('More (⋯) (Req 15.7)', () => {
   it('holds what the bar gave up, in its order: sections that open in place, then the panels ticked as shown', async () => {
     const { bar } = await mount(400);
@@ -227,5 +321,48 @@ describe('More (⋯) (Req 15.7)', () => {
     await bar.updateComplete;
     expect($(bar, '.dropdown.more')).toBeNull();
     expect(bar.shadowRoot!.activeElement).toBe($(bar, 'button[data-menu="more"]'));
+  });
+
+  it('keeps the keyboard focus when the bar fits again, so that Esc still closes the open menu', async () => {
+    const { bar } = await mount(400);
+    const more = () => $<HTMLButtonElement>(bar, 'button[data-menu="more"]')!;
+    /** Changes what the bar shows, as a collaborator who renames the model does, and waits for the bar to fit again. */
+    const fitAgain = async (modelLabel: string) => {
+      bar.modelLabel = modelLabel;
+      await bar.updateComplete;
+      await bar.fit();
+    };
+    /** Presses Esc where the keyboard focus is: on the page's body when nothing in the bar has it. */
+    const pressEscape = async () => {
+      const target = bar.shadowRoot!.activeElement ?? document.body;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+      await bar.updateComplete;
+      await bar.updateComplete;
+    };
+
+    // A click on ⋯ in a browser focuses it; jsdom's click() does not.
+    more().focus();
+    more().click();
+    await bar.updateComplete;
+    await fitAgain('Acme online shop, renamed');
+    expect($(bar, '.dropdown.more')).not.toBeNull();
+    expect(bar.shadowRoot!.activeElement).toBe(more());
+    await pressEscape();
+    expect($(bar, '.dropdown.more')).toBeNull();
+
+    // The focus was on an entry of the menu: it goes to the menu's button, where Esc closes the menu too.
+    more().click();
+    await bar.updateComplete;
+    $(bar, '.dropdown.more button[data-command="toggle-palette"]')!.focus();
+    await fitAgain('Acme online shop');
+    expect($(bar, '.dropdown.more')).not.toBeNull();
+    expect(bar.shadowRoot!.activeElement).toBe(more());
+    await pressEscape();
+    expect($(bar, '.dropdown.more')).toBeNull();
+
+    // The menu is closed and ⋯ has the focus: Tab goes on from ⋯ after the bar has fitted again.
+    expect(bar.shadowRoot!.activeElement).toBe(more());
+    await fitAgain('Acme online shop, renamed again');
+    expect(bar.shadowRoot!.activeElement).toBe(more());
   });
 });

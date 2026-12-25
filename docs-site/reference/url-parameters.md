@@ -16,7 +16,7 @@ The desktop app always loads its own page with no address of yours, so none of t
 | [`model`](#model) | the address of a model file | **none**: an empty model |
 | [`room`](#room) | a room's id | **none**: no collaboration |
 | [`ws`](#ws) | a WebSocket address | **`ws://localhost:1234`** |
-| [`user`](#user) | a display name | **`Guest NNN`** |
+| [`user`](#user) | a display name | **the name la-gram has for you**, else `Guest NNN` |
 | [`rdf`](#rdf) | `1` | **closed** |
 | [`base`](#base) | an `https:` or `http:` IRI | **`https://example.org/`** |
 | [`git`](#git) | a link to a model file in Git, or `off` | **none** |
@@ -122,6 +122,8 @@ edits the same model. A room's id has 16 to 64 lowercase letters, digits and hyp
 toolbar, creates a room with a new id, and puts the parameter into the address for you.
 
 - **Default:** none. Nothing connects until you choose *Share*.
+- ***Leave the room***, in the room's menu, takes the parameter out of the address again, so that a reload
+  does not join the room ([Leaving](../guide/collaboration.md#leaving)).
 - **The room's model** replaces the model la-gram has open, and the metamodels are those it declares, whatever
   [`metamodel`](#metamodel) says.
 - **A server that does not answer** keeps the window covered until you choose *Cancel*
@@ -153,6 +155,8 @@ The collaboration server's WebSocket address, used when a room is joined, by [`r
   [Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls) says how to put the server behind TLS.
 - The desktop app may connect to `ws:` and `wss:` addresses, but it reads no URL parameters: it always
   uses the default.
+- *Leave the room* keeps the parameter in the address, so that *Share* creates the next room on the same
+  server.
 
 ```text
 https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org
@@ -160,11 +164,14 @@ https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://colla
 
 ## `user` {#user}
 
-The name others in the room see beside your presence avatar. It is also the author of the History
-checkpoints you save while in the room, and the name recorded with your edits, when
-[*File › Settings… › You*](../guide/settings.md#you-tab) gives none and no Git account is known.
+The name others in the room see beside your presence avatar, whatever name la-gram has for you otherwise. It
+is also the author of the History checkpoints you save while in the room, and the name recorded with your
+edits, when [*File › Settings… › You*](../guide/settings.md#you-tab) gives none and no Git account is known.
 
-- **Default:** `Guest` and a random number from 100 to 999, such as `Guest 482`, new at each load.
+- **Default:** *Name* in *File › Settings… › You*, else the name of your Git account, else `Guest` and a
+  random number from 100 to 999, such as `Guest 482`, new at each load
+  ([The name the others see](../guide/collaboration.md#your-name)).
+- The address that *Copy address* gives leaves the parameter out, so that nobody joins under your name.
 - Write a space as `%20`.
 
 ```text

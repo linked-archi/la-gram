@@ -13,6 +13,9 @@
  * The pages talk to the real room server, which each case starts on a free port with a folder of its own. The first
  * page of a room creates it through *Share*, and the others join it by its id.
  *
+ * The last cases, from "the room's menu" on, are of commands and not of faults. They prove that the toolbar, the
+ * dialogs, the clipboard and the address bar of a real page do what the commands say.
+ *
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
 
@@ -39,6 +42,13 @@ const MODEL = 'https://meta.linked.archi/core#Model';
 const PALETTE_ACTOR = `palette-panel .palette-item[data-iri="${BUSINESS_ACTOR}"]`;
 const SHAPE = '.djs-container .djs-shape';
 const SHARE = 'app-toolbar button[data-command="share"]';
+/** The room's name in the toolbar, which opens the room's menu. */
+const ROOM = 'app-toolbar button[data-menu="room"]';
+/** The room's menu, once it is open. */
+const ROOM_MENU = 'app-toolbar .dropdown.room';
+/** *More* (⋯), which the toolbar shows while it has no room for everything, and its menu once it is open. */
+const MORE = 'app-toolbar button[data-menu="more"]';
+const MORE_MENU = 'app-toolbar .dropdown.more';
 const UNDO = 'app-toolbar button[data-command="undo"]';
 
 /** Selector of the shape that draws the element `iri` on the canvas. */
@@ -380,6 +390,33 @@ async function answerPrompt(page: Page, text: string): Promise<void> {
   await input.waitFor({ state: 'detached' });
 }
 
+/** Opens the room's menu in the page, and chooses the entry that issues `command`. */
+async function chooseInRoomMenu(page: Page, command: 'room-details' | 'copy-room-address' | 'leave-room'): Promise<void> {
+  await page.locator(ROOM).click();
+  await page.locator(`${ROOM_MENU} button[data-command="${command}"]`).click();
+}
+
+/** Returns the names of the others in the page's room, as the toolbar gives them in the tooltips of their initials. */
+async function others(page: Page): Promise<string[]> {
+  return page.locator('app-toolbar button.collab .peer').evaluateAll((peers) => peers.map((peer) => (peer as HTMLElement).title));
+}
+
+/**
+ * Waits for a message of the page that contains `part`, whatever the case of its letters, or that matches it, and
+ * returns the whole message.
+ */
+async function message(page: Page, part: string | RegExp): Promise<string> {
+  const toast = page.locator('.la-toast-text', { hasText: part }).last();
+  await toast.waitFor({ state: 'visible' });
+  return (await toast.innerText()).trim();
+}
+
+/** Returns the address that opens `room` in la-gram as `page` is served, which is what the room's menu offers to pass on. */
+function addressOf(page: Page, server: RoomServer, room: string): string {
+  const { origin, pathname } = new URL(page.url());
+  return `${origin}${pathname}?room=${room}&ws=ws://127.0.0.1:${server.port}`;
+}
+
 beforeAll(async () => {
   web = await startStaticServer(WEB_DIST);
 }, 60_000);
@@ -715,7 +752,7 @@ describe('Share', () => {
   /** The draft of the editor who uses Share: its model and actors before, and after naming a room that has a model. */
   let before: { iri: string; actors: string[] };
   let after: { iri: string; actors: string[] };
-  /** The address that the room's dialog offers for passing on to others. */
+  /** The address that "Room details…" offers for passing on to others. */
   let invitation = '';
   /** The ids of Ana's room and of the room that Ben's Share made. */
   const rooms = { ana: '', ben: '' };
@@ -739,8 +776,8 @@ describe('Share', () => {
     const now = await model(ben);
     after = { iri: now.iri, actors: now.actors };
 
-    // Ana opens the room's dialog, which shows the address to pass on.
-    await ana.locator(SHARE).click();
+    // Ana opens the room's details, which show the address to pass on.
+    await chooseInRoomMenu(ana, 'room-details');
     const dialog = ana.locator('.la-dialog');
     await dialog.waitFor({ state: 'visible' });
     invitation = (await dialog.innerText()).split('\n').find((line) => line.trim().startsWith('http'))?.trim() ?? '';
@@ -1168,5 +1205,292 @@ describe('two rooms whose names differ only in a character that a file name cann
     expect(found).toEqual([]);
     expect(actorInSecond).toBe(false);
     expect(listed).toEqual(['Review One', 'Review_One']);
+  });
+});
+
+describe('the toolbar’s ⋯ menu, open in a narrow window while another person joins the room', () => {
+  let server: RoomServer | undefined;
+  /** Ana's ⋯ menu: whether it is open after Ben has joined, whether Esc closes it then, and whether ⋯ then has the focus. */
+  const menu = { openAfterJoin: false, closedByEsc: false, focusOnButton: false };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Review', 'Ana');
+    // At this width the toolbar has no room for everything, and offers the rest in ⋯.
+    await ana.setViewportSize({ width: 768, height: 900 });
+    const more = ana.locator(MORE);
+    await more.click();
+    const open = ana.locator(MORE_MENU);
+    await open.waitFor({ state: 'visible' });
+
+    // Ben's initial takes room in Ana's toolbar, so the toolbar works out again what fits in it.
+    await join(server, room, 'Ben');
+    await until(async () => (await others(ana)).join() === 'Ben', 'Ana’s toolbar to show Ben');
+    menu.openAfterJoin = await open.isVisible();
+
+    await ana.keyboard.press('Escape');
+    menu.closedByEsc = await open.waitFor({ state: 'detached', timeout: 3_000 }).then(
+      () => true,
+      () => false,
+    );
+    menu.focusOnButton = await more.evaluate((button) => button.matches(':focus'));
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('stays open', () => {
+    expect(menu.openAfterJoin).toBe(true);
+  });
+
+  it('closes with Esc, which puts the keyboard focus back on ⋯', () => {
+    expect(menu.closedByEsc).toBe(true);
+    expect(menu.focusOnButton).toBe(true);
+  });
+});
+
+describe('the room’s menu', () => {
+  let server: RoomServer | undefined;
+  /** The address that opens Ana's room. */
+  let address = '';
+  /** Ana's page: the toolbar's button, the entries of its menu, and whether the menu is drawn inside the window. */
+  const menu = { button: '', entries: [] as string[], inWindow: false };
+  /** What "Room details…" shows in Ana's page. */
+  const details = { title: '', rows: [] as string[], text: [] as string[] };
+  /** The clipboard after each way of copying the address, and what la-gram said. */
+  const copied = { fromMenu: '', said: '', fromDetails: '', saidInDetails: '' };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Review', 'Ana');
+    await join(server, room, 'Ben');
+    address = addressOf(ana, server, room);
+    await until(async () => (await others(ana)).join() === 'Ben', 'Ana’s toolbar to show Ben');
+    await ana.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(ana.url()).origin });
+
+    const button = ana.locator(ROOM);
+    menu.button = (await button.innerText()).replace(/\s+/g, ' ').trim();
+    await button.click();
+    const open = ana.locator(ROOM_MENU);
+    await open.waitFor({ state: 'visible' });
+    menu.entries = (await open.locator('button').allInnerTexts()).map((entry) => entry.trim());
+    const box = (await open.boundingBox())!;
+    menu.inWindow = box.x >= 0 && box.x + box.width <= ana.viewportSize()!.width;
+
+    // "Copy address", from the menu that is open.
+    await open.locator('button[data-command="copy-room-address"]').click();
+    copied.said = await message(ana, 'is copied');
+    copied.fromMenu = await ana.evaluate(() => navigator.clipboard.readText());
+
+    // "Room details…", and the button in it that copies the address.
+    await ana.evaluate(() => navigator.clipboard.writeText(''));
+    await chooseInRoomMenu(ana, 'room-details');
+    const dialog = ana.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    details.title = await dialog.locator('.la-dialog-title').innerText();
+    details.rows = await dialog.locator('.la-details-rows td').allInnerTexts();
+    details.text = await dialog.locator('.la-details-text').allInnerTexts();
+    await dialog.locator('.la-button', { hasText: 'Copy address' }).click();
+    // The message of the menu's command, which is still shown, has the word too.
+    copied.saidInDetails = await message(ana, /^Copied$/);
+    copied.fromDetails = await ana.evaluate(() => navigator.clipboard.readText());
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('opens under the room’s name, inside the window, with its three entries', () => {
+    expect(menu).toEqual({ button: 'Review B ▾', entries: ['Room details…', 'Copy address', 'Leave the room'], inWindow: true });
+  });
+
+  it('copies the room’s address with “Copy address”, and says so', () => {
+    expect(copied.fromMenu).toBe(address);
+    expect(copied.said).toBe("The room's address is copied. Whoever opens it joins the room.");
+  });
+
+  it('shows the room, the person’s name in it and the room’s address in “Room details…”', () => {
+    expect(details.title).toBe('Room details');
+    expect(details.rows).toEqual(['Room', 'Review', 'Server', `ws://127.0.0.1:${server!.port}`, 'Status', 'connected']);
+    expect(details.text).toEqual(['The others see you as Ana.', 'Whoever opens this address joins the room:', address]);
+  });
+
+  it('copies the room’s address with the button of “Room details…”', () => {
+    expect(copied.fromDetails).toBe(address);
+    expect(copied.saidInDetails).toBe('Copied');
+  });
+});
+
+describe('Leave the room', () => {
+  let server: RoomServer | undefined;
+  /** The ids of the room that Ben leaves, and of the room that he then makes of his copy. */
+  const rooms = { first: '', second: '' };
+  /**
+   * Ben's page after the command: what it said, the parameters of its address, its button, whether it is connected,
+   * and the kind of question that the browser asked when the page was reloaded with a change of Ben's in it.
+   */
+  const left = { said: '', parameters: [] as string[][], button: '', connected: true, askedOnReload: '' };
+  /** Ben's model and its actors, before he leaves and afterwards. */
+  let before: { iri: string; actors: string[] };
+  let after: { iri: string; actors: string[] };
+  /** The actor that each makes after Ben has left, and where the two actors are then. */
+  const made = { ana: '', ben: '' };
+  const held = { room: '', ana: [] as string[], ben: [] as string[], bensRoom: '' };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Review', 'Ana');
+    rooms.first = room;
+    const first = await dropActor(ana, 300, 200);
+    const ben = await join(server, room, 'Ben');
+    await until(async () => (await model(ben)).actors.includes(first), 'Ben to have the room’s actor');
+    await until(async () => (await others(ana)).join() === 'Ben', 'Ana’s toolbar to show Ben');
+    const was = await model(ben);
+    before = { iri: was.iri, actors: was.actors };
+
+    await chooseInRoomMenu(ben, 'leave-room');
+    left.said = await message(ben, 'You left the room');
+    left.parameters = await ben.evaluate(() => [...new URL(window.location.href).searchParams]);
+    left.button = (await ben.locator('app-toolbar button.collab').innerText()).trim();
+    left.connected = await connected(ben);
+    await until(async () => (await others(ana)).length === 0, 'Ana’s toolbar to show nobody');
+    const now = await model(ben);
+    after = { iri: now.iri, actors: now.actors };
+
+    // Each makes an actor. Ben made his first, so it would be in the room before Ana's if his page still sent changes.
+    made.ben = await dropActor(ben, 500, 300);
+    made.ana = await dropActor(ana, 500, 300);
+    await until(async () => holds(await roomTriples(server!, room), made.ana, BUSINESS_ACTOR), 'the room to hold Ana’s new actor', 30_000);
+    held.room = await roomTriples(server, room);
+    held.ana = (await model(ana)).actors;
+    held.ben = (await model(ben)).actors;
+
+    // Ben reloads the page. The room no longer holds what he changes, so the browser asks first, and Ben stays.
+    const asked = new Promise<string>((resolve) => {
+      ben.once('dialog', (dialog) => {
+        resolve(dialog.type());
+        void dialog.dismiss();
+      });
+    });
+    // The reload never happens, so its promise is not awaited.
+    void ben.reload().catch(() => undefined);
+    left.askedOnReload = await Promise.race([asked, new Promise<string>((resolve) => setTimeout(() => resolve('nothing'), 10_000))]);
+
+    // Ben shares his copy. The address still names the server, so the new room is on it.
+    await ben.locator(SHARE).click();
+    await answerPrompt(ben, 'Copy of the review');
+    await until(async () => (rooms.second = (await roomOf(ben)) ?? '') !== '', 'the room of Ben’s copy', 30_000);
+    await until(() => exchanged(ben, server!, rooms.second), 'Ben to be in the room of his copy', 30_000);
+    held.bensRoom = await roomTriples(server, rooms.second);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('says that the window keeps the model as a copy', () => {
+    expect(left.said).toBe('You left the room "Review". This window keeps the model as a copy of your own, and what you change in it stays here.');
+  });
+
+  it('takes the room out of the address, and leaves the server in it', () => {
+    expect(left.parameters).toEqual([
+      ['assets', 'offline'],
+      ['ws', `ws://127.0.0.1:${server!.port}`],
+      ['user', 'Ben'],
+    ]);
+  });
+
+  it('shows Share again, in a window that is connected to no room', () => {
+    expect(left.button).toBe('Share');
+    expect(left.connected).toBe(false);
+  });
+
+  it('keeps the room’s model in the window as it was', () => {
+    expect(before.actors).toHaveLength(1);
+    expect(after).toEqual(before);
+  });
+
+  it('keeps what the window changes afterwards out of the room, and what the room changes out of the window', () => {
+    expect(holds(held.room, made.ben, BUSINESS_ACTOR)).toBe(false);
+    expect(held.ana).not.toContain(made.ben);
+    expect(held.ben).toContain(made.ben);
+    expect(held.ben).not.toContain(made.ana);
+  });
+
+  it('asks before the page is reloaded, once the copy has a change of its own', () => {
+    expect(left.askedOnReload).toBe('beforeunload');
+  });
+
+  it('lets the window share its copy as a room of its own, on the same server', () => {
+    expect(rooms.second).not.toBe(rooms.first);
+    expect(holds(held.bensRoom, made.ben, BUSINESS_ACTOR)).toBe(true);
+    expect(holds(held.bensRoom, made.ana, BUSINESS_ACTOR)).toBe(false);
+  });
+});
+
+describe('the name that the others in a room see', () => {
+  let server: RoomServer | undefined;
+  /** How Ana's toolbar names the second person: at first, and once the person has given a name in the settings. */
+  const seen = { atFirst: [] as string[], named: [] as string[], initial: '' };
+  /** What "Room details…" tells the second person about that name, at both times. */
+  const told = { atFirst: '', named: '' };
+
+  /** Returns the sentence of "Room details…" that tells the person under which name the others see them. */
+  async function nameInDetails(page: Page): Promise<string> {
+    await chooseInRoomMenu(page, 'room-details');
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    const [sentence] = await dialog.locator('.la-details-text').allInnerTexts();
+    await dialog.locator('.la-button.primary').click();
+    await dialog.waitFor({ state: 'detached' });
+    return sentence ?? '';
+  }
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Names', 'Ana');
+    // The second person opens the room's address as it is passed on, which gives no name.
+    const { page: cara } = await openPage(`room=${room}&ws=ws://127.0.0.1:${server.port}`);
+    await until(() => exchanged(cara, server!, room), 'the second page to be in the room', 30_000);
+    await until(async () => (await others(ana)).length === 1, 'Ana’s toolbar to show the second person');
+    seen.atFirst = await others(ana);
+    told.atFirst = await nameInDetails(cara);
+
+    // File › Settings… › You › Name.
+    await cara.locator('app-toolbar button[data-menu="file"]').click();
+    await cara.locator('app-toolbar button[data-command="settings"]').click();
+    const settings = cara.locator('.la-dialog');
+    await settings.waitFor({ state: 'visible' });
+    await settings.locator('.la-form-tab', { hasText: 'You' }).click();
+    await settings.locator('input[name="you.name"]').fill('Cara Diaz');
+    await settings.locator('.la-button.primary').click();
+    await settings.waitFor({ state: 'detached' });
+
+    await until(async () => (await others(ana)).join() === 'Cara Diaz', 'Ana’s toolbar to show the new name');
+    seen.named = await others(ana);
+    seen.initial = (await ana.locator('app-toolbar button.collab .peer').innerText()).trim();
+    told.named = await nameInDetails(cara);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('is “Guest” and three digits for a person about whom la-gram knows nothing, who is told where to give a name', () => {
+    expect(seen.atFirst).toEqual([expect.stringMatching(/^Guest \d{3}$/)]);
+    expect(told.atFirst).toBe(`The others see you as ${seen.atFirst[0]}. To give your name, choose File › Settings… › You.`);
+  });
+
+  it('is the name from File › Settings… › You, as soon as the person gives it', () => {
+    expect(seen.named).toEqual(['Cara Diaz']);
+    expect(seen.initial).toBe('C');
+    expect(told.named).toBe('The others see you as Cara Diaz.');
   });
 });
