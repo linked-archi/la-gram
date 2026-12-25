@@ -123,6 +123,26 @@
       min-width: 0;
       min-height: 0;
     }
+    /* The notice in place of a diagram while the model has no view (ui/no-view.ts). It covers the canvas, on which
+       nothing could be drawn. */
+    .la-no-view {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 16px;
+      font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif;
+      text-align: center;
+      color: #3c4043;
+      background: #fff;
+    }
+    .la-no-view > p {
+      margin: 0;
+    }
     /* The pane in use, while there are more: an outline in the accent colour, over the pane, never taking a click. */
     .la-pane.la-pane-in-use::after {
       content: '';
@@ -808,6 +828,8 @@
     .la-details-text {
       margin: 4px 0;
       color: #3c4043;
+      /* An address is longer than the dialog is wide. */
+      overflow-wrap: anywhere;
     }
     .la-details-links {
       display: flex;
@@ -979,6 +1001,12 @@
       border-radius: 50%;
       animation: la-busy-spin 0.8s linear infinite;
       will-change: transform;
+    }
+    .la-busy-text {
+      overflow-wrap: anywhere;
+    }
+    .la-busy-card > .la-button {
+      flex: none;
     }
     @keyframes la-busy-in {
       from { opacity: 0; }

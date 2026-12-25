@@ -428,7 +428,7 @@ describe('keys and gestures for tabs (Req 24.15, VT-DD-20)', () => {
     }
   }, 60_000);
 
-  it('runs the desktop app’s menu commands — not under a dialog, nothing else — and stops listening when disposed', async () => {
+  it('runs the desktop app’s menu commands — not under a dialog or the loader, nothing else — and stops listening when disposed', async () => {
     const own = await createApp({ assetMode: 'offline', validationDelayMs: 0 });
     let send: ((command: string) => void) | undefined;
     const stop = vi.fn();
@@ -469,6 +469,12 @@ describe('keys and gestures for tabs (Req 24.15, VT-DD-20)', () => {
       await settled();
       expect(mounted.panes()).toHaveLength(2);
       dialog.remove();
+      // Nor behind the loader, such as the one over a window that joins a room.
+      const loader = mounted.cover('Joining the room…');
+      send!('close-tab');
+      await settled();
+      expect(mounted.panes()).toHaveLength(2);
+      loader.close();
       send!('close-tab');
       await settled();
       expect(mounted.panes().map((p) => p.viewIri)).toEqual([first]);

@@ -22,15 +22,17 @@ import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startStaticServer, type StaticServer } from './static-server.js';
 import { openSession, waitForAppReady, WEB_DIST, PROJECT_ROOT, type BrowserSession } from './harness.js';
-import { INTENTS, MARKS_MAP, PROTOCOL, TRIPLES_MAP } from '../../src/rooms/protocol.js';
+import { INTENTS, MARKS_MAP, PROTOCOL, TRIPLES_MAP, newRoomId } from '../../src/rooms/protocol.js';
+import { RoomStorage, docOfLines } from '../../src/rooms/server/storage.js';
 
 const BUSINESS_ACTOR = 'https://meta.linked.archi/archimate4/onto#BusinessActor';
 const ARCHIMATE_3 = 'https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2';
+const BASIC = 'https://meta.linked.archi/basic/metamodel#Basic';
 const PREF_LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const MODEL = 'https://meta.linked.archi/core#Model';
@@ -121,6 +123,28 @@ async function startRoomServer(dataDir: string, port: number): Promise<RoomServe
 async function newRoomServer(): Promise<RoomServer> {
   return startRoomServer(await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')), await freePort());
 }
+
+/**
+ * Starts a room server that already has a room, and returns the server and the room's id. `lines` is the room's model in
+ * N-Triples, without the full stops. A page completes every model that it makes, so the room is written to the server's
+ * folder before the server starts, as another kind of client could have made it.
+ */
+async function serverWithRoom(name: string, lines: string[]): Promise<{ server: RoomServer; room: string }> {
+  const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
+  const room = newRoomId();
+  await new RoomStorage({ dataDir, trigOf: async () => '', log: () => undefined }).create(room, name, docOfLines(lines));
+  return { server: await startRoomServer(dataDir, await freePort()), room };
+}
+
+/** The actor of {@link SHOP}. */
+const CLERK = 'https://example.org/shop/element/clerk';
+/** A model with one actor and no view, in N-Triples without the full stops. */
+const SHOP = [
+  `<https://example.org/shop/model> <${RDF_TYPE}> <${MODEL}>`,
+  `<${CLERK}> <${RDF_TYPE}> <${BUSINESS_ACTOR}>`,
+  `<${CLERK}> <${PREF_LABEL}> "Clerk"@en`,
+  `<${CLERK}> <https://meta.linked.archi/core#inModel> <https://example.org/shop/model>`,
+];
 
 /** Stops a room server and deletes the folder with its rooms. */
 async function discard(server: RoomServer | undefined): Promise<void> {
@@ -254,9 +278,8 @@ async function namesOnServer(server: RoomServer, room: string, iri: string): Pro
     .sort();
 }
 
-/** Drags the Business Actor entry from the palette onto the canvas, and returns the new element's IRI. */
-async function dropActor(page: Page, dx: number, dy: number): Promise<string> {
-  const before = (await model(page)).actors;
+/** Drags the Business Actor entry from the palette onto the canvas. */
+async function dragActor(page: Page, dx: number, dy: number): Promise<void> {
   const entry = await page.locator(PALETTE_ACTOR).boundingBox();
   const host = await page.locator('.la-diagram-host').boundingBox();
   await page.mouse.move(entry!.x + entry!.width / 2, entry!.y + entry!.height / 2);
@@ -266,6 +289,12 @@ async function dropActor(page: Page, dx: number, dy: number): Promise<string> {
   await page.mouse.up();
   // diagram-js ignores a click that follows the end of a drag by less than 400 ms, so wait before the next one.
   await page.waitForTimeout(450);
+}
+
+/** Drags the Business Actor entry from the palette onto the canvas, and returns the new element's IRI. */
+async function dropActor(page: Page, dx: number, dy: number): Promise<string> {
+  const before = (await model(page)).actors;
+  await dragActor(page, dx, dy);
   let made: string | undefined;
   await until(async () => {
     made = (await model(page)).actors.find((actor) => !before.includes(actor));
@@ -841,11 +870,11 @@ describe('joining a room whose model has an element that no view shows', () => {
     expect(actorInRoom).toBe(true);
   });
 
-  it.fails('leaves the room’s model as it was, triple for triple', () => {
+  it('leaves the room’s model as it was, triple for triple', () => {
     expect(after).toBe(before);
   });
 
-  it.fails('places the element in no view, in either page', () => {
+  it('places the element in no view, in either page', () => {
     expect(placements).toEqual({ ana: 0, ben: 0 });
   });
 });
@@ -906,6 +935,8 @@ describe('joining a room whose model uses another metamodel than the page loaded
   let server: RoomServer | undefined;
   /** The metamodels that Ana's page has loaded, and what Ben's model declares and his page has loaded after he joined. */
   const seen = { anaLoaded: [] as string[], benDeclared: [] as string[], benLoaded: [] as string[] };
+  /** The same of Ben's page after Ana added a metamodel, and whether his page said so. */
+  const followed = { declared: [] as string[], loaded: [] as string[], told: false };
 
   beforeAll(async () => {
     server = await newRoomServer();
@@ -918,6 +949,13 @@ describe('joining a room whose model uses another metamodel than the page loaded
     seen.anaLoaded = (await model(ana)).loaded;
     seen.benDeclared = now.declared;
     seen.benLoaded = now.loaded;
+
+    await ana.evaluate((iri) => (window as any).__LA_GRAM_APP__.loadMetamodel(iri), BASIC);
+    await until(async () => (await model(page)).loaded.includes(BASIC), 'the second metamodel', 10_000).catch(() => undefined);
+    followed.told = await appears(page.locator('.la-toast', { hasText: 'Somebody in the room changed the model\'s metamodels.' }));
+    const later = await model(page);
+    followed.declared = later.declared.sort();
+    followed.loaded = later.loaded.sort();
   }, 180_000);
 
   afterAll(async () => {
@@ -930,9 +968,168 @@ describe('joining a room whose model uses another metamodel than the page loaded
     expect(seen.benDeclared).toEqual([ARCHIMATE_3]);
   });
 
-  // A repair may instead explain the difference and keep the page from editing. This test then changes with it.
-  it.fails('loads the metamodel that the room’s model declares', () => {
-    expect(seen.benLoaded).toContain(ARCHIMATE_3);
+  it('loads the metamodel that the room’s model declares, in place of its own', () => {
+    expect(seen.benLoaded).toEqual([ARCHIMATE_3]);
+  });
+
+  it('loads a metamodel that somebody else adds to the room’s model, and says so', () => {
+    expect(followed).toEqual({ declared: [ARCHIMATE_3, BASIC], loaded: [ARCHIMATE_3, BASIC], told: true });
+  });
+});
+
+describe('joining a room whose model has no view', () => {
+  let server: RoomServer | undefined;
+  /** What each page shows in place of a view: the notice, or the name of the view that is open. */
+  const seen = { atFirst: {}, afterDrag: {}, afterView: {} } as Record<'atFirst' | 'afterDrag' | 'afterView', { ana?: string; ben?: string }>;
+  /** The actors of the room's model after one was dragged from the palette while there was no view. */
+  let actors: string[] = [];
+  /** Whether an actor that Ana made in her new diagram is drawn in Ben's page. */
+  let drawnForBen = false;
+
+  /** Returns the text of the notice if the page shows it, otherwise the name of the view that is open. */
+  async function inPlaceOfView(page: Page): Promise<string> {
+    const notice = page.locator('.la-no-view > p');
+    if (await notice.isVisible()) return notice.innerText();
+    return page.evaluate(() => {
+      const open = (window as any).__LA_GRAM_UI__.panes()[0].viewIri as string | undefined;
+      return open ? ((window as any).__LA_GRAM_APP__.components.viewManager.getView(open)?.label ?? 'a view that is gone') : 'nothing';
+    });
+  }
+
+  beforeAll(async () => {
+    const started = await serverWithRoom('No view', SHOP);
+    server = started.server;
+    const ana = await join(server, started.room, 'Ana');
+    const ben = await join(server, started.room, 'Ben');
+    const both = async () => ({ ana: await inPlaceOfView(ana), ben: await inPlaceOfView(ben) });
+    seen.atFirst = await both();
+
+    await dragActor(ana, 300, 200);
+    actors = (await model(ana)).actors;
+    seen.afterDrag = await both();
+
+    await ana.locator('.la-no-view button').click();
+    const confirm = ana.locator('.la-dialog .la-button.primary');
+    await ana.locator('.la-dialog input.la-input').fill('Landscape');
+    await confirm.click();
+    // The next dialog offers the viewpoints, with none chosen.
+    await ana.locator('.la-dialog .la-choice-list').waitFor({ state: 'visible' });
+    await confirm.click();
+    await until(async () => (await inPlaceOfView(ben)) === 'Landscape', 'Ben’s page to open Ana’s diagram');
+    seen.afterView = await both();
+    const made = await dropActor(ana, 300, 200);
+    drawnForBen = await appears(ben.locator(shapeOf(made)), 15_000);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('shows a notice in place of a view, and makes none', () => {
+    const notice = 'This model has no view. Create a diagram to start drawing.';
+    expect(seen.atFirst).toEqual({ ana: notice, ben: notice });
+  });
+
+  it('makes nothing of an actor that is dragged from the palette, which would belong to no view', () => {
+    expect(actors).toEqual([CLERK]);
+    expect(seen.afterDrag).toEqual(seen.atFirst);
+  });
+
+  it('opens the first diagram that anybody makes, in every page', () => {
+    expect(seen.afterView).toEqual({ ana: 'Landscape', ben: 'Landscape' });
+    expect(drawnForBen).toBe(true);
+  });
+});
+
+describe('joining a room that does not say what its model is', () => {
+  const lines = SHOP.filter((line) => !line.includes(`<${MODEL}>`)).sort();
+  let server: RoomServer | undefined;
+  /** What the page's dialog says, and whether the page is covered or connected after the dialog. */
+  let said = '';
+  const after = { covered: true, connected: true };
+  /** The actors of the page's model after one more was made in it, and the lines of the room's file then. */
+  let copied: string[] = [];
+  let made = '';
+  let saved: string[] = [];
+
+  beforeAll(async () => {
+    const started = await serverWithRoom('Parts', lines);
+    server = started.server;
+    const { page } = await openPage(`room=${started.room}&ws=ws://127.0.0.1:${server.port}&user=Ben`);
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    said = await dialog.innerText();
+    await dialog.locator('.la-button.primary').click();
+    after.covered = await page.locator('.la-busy').isVisible();
+    after.connected = await connected(page);
+    made = await dropActor(page, 300, 200);
+    copied = (await model(page)).actors.sort();
+    await closePages();
+    await server.stop();
+    const file = await readFile(path.join(server.dataDir, started.room, 'model.nt'), 'utf8');
+    saved = file.split('\n').filter(Boolean).map((line) => line.replace(/ \.$/, '')).sort();
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('leaves the room and says why', () => {
+    expect(said).toContain('Left the room');
+    expect(said).toContain('The room "Parts" does not say what its model is');
+    expect(after).toEqual({ covered: false, connected: false });
+  });
+
+  it('keeps what the room holds as a copy, whose changes do not reach the room', () => {
+    expect(copied).toEqual([CLERK, made].sort());
+    expect(saved).toEqual(lines);
+  });
+});
+
+describe('joining a room on a server that does not answer', () => {
+  let silent: Server | undefined;
+  const sockets = new Set<Socket>();
+  let port = 0;
+  /** What the page says while it is covered, once it has waited for a while. */
+  let said = '';
+  /** The IRI of the page's model before and after the person cancels, and the actors made in it afterwards. */
+  const iri = { before: '', after: '' };
+  let actors: string[] = [];
+  let made = '';
+
+  beforeAll(async () => {
+    // It accepts connections and never says anything.
+    silent = createServer((socket) => sockets.add(socket.on('error', () => undefined)));
+    await new Promise<void>((resolve) => silent!.listen(0, '127.0.0.1', resolve));
+    port = (silent.address() as AddressInfo).port;
+    const { page } = await openPage(`room=${newRoomId()}&ws=ws://127.0.0.1:${port}&user=Ben`);
+    iri.before = (await model(page)).iri;
+    const cover = page.locator('.la-busy-text');
+    await until(async () => (await cover.innerText()) !== 'Joining the room…', 'the page to say that the server has not answered');
+    said = await cover.innerText();
+    await page.locator('.la-busy .la-button', { hasText: 'Cancel' }).click();
+    await page.locator('.la-busy').waitFor({ state: 'detached' });
+    made = await dropActor(page, 300, 200);
+    const now = await model(page);
+    iri.after = now.iri;
+    actors = now.actors;
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => silent?.close(resolve));
+  }, 60_000);
+
+  it('covers the page, and says after a while which server has not answered', () => {
+    expect(said).toBe(`The server at ws://127.0.0.1:${port} has not answered yet.`);
+  });
+
+  it('gives the page back with its own model when the person cancels', () => {
+    expect(iri.after).toBe(iri.before);
+    expect(actors).toEqual([made]);
   });
 });
 
