@@ -124,11 +124,6 @@ relationship connects. A rename or a change of style made at the same moment is 
 
 !!! note "Some cases are not settled yet"
 
-    Before you correct one of them, reload the page, or
-    [close the diagram's tab](models-and-views.md#open-a-view) and open the diagram again. Until then, a line
-    on your screen can still end at an element that its relationship no longer connects, and a change that
-    you make to such a line can give everyone a wrong route.
-
     - **A relationship drawn while another person reconnects it.** Either the reconnection is lost, or the
       new line stays drawn to the element that the relationship connected before. Once both changes have
       reached everyone, both people look at the relationship's *Source* and *Target* in the
@@ -137,13 +132,11 @@ relationship connects. A rename or a change of style made at the same moment is 
       The person who drew the line checks that the line ends at those two elements. If it does not, they
       drag the line's end onto the right element, or use [*Delete from view*](canvas.md#delete) when the
       diagram does not show that element.
-    - **A reconnection that is lost.** Its line can keep the bend points that the reconnection gave it, and
-      so bend at the element that it was reconnected to. Choose a [*Line shape*](canvas.md#line-shape) for
-      it, such as *Straight*. A diagram that does not show that element has lost the line. Draw it again
-      with [*Draw relationships…*](canvas.md#draw-relationships-later) in the right-click menu.
-    - **A reconnection made by someone else.** On your screen, the line can still end at the element that the
-      relationship connected before, and bend at the one that it connects now. The model already has the
-      change, so reloading the page is enough.
+    - **A reconnection that is lost.** The relationship's line can keep the bend points that the reconnection
+      gave it, and so bend at the element that it was reconnected to. This can happen on every diagram that
+      shows that element. Choose a [*Line shape*](canvas.md#line-shape) for the line on each of them, such as
+      *Straight*. A diagram that does not show that element has lost the line. Draw it again with
+      [*Draw relationships…*](canvas.md#draw-relationships-later) in the right-click menu.
     - **A deletion.** A relationship that one person deletes from the model while another draws it,
       reconnects it or changes its type comes back, without its name. Delete it from the model again.
 

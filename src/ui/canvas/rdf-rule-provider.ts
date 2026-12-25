@@ -184,6 +184,9 @@ interface RuleTarget {
   height?: number;
   /** The container: another shape, or the diagram root. */
   parent?: RuleTarget;
+  /** What a line starts and ends at. */
+  source?: RuleTarget;
+  target?: RuleTarget;
 }
 
 /** Context diagram-js passes to the `connection.*` rules. */
@@ -313,6 +316,10 @@ export class RdfRules extends RuleProvider {
     const connector = context.connection?.businessObject?.kind === 'connector';
     const figureEnd = isDrawingOnly(context.source) || isDrawingOnly(context.target);
     if (connector !== figureEnd) return false;
+    // A line is drawn after the lines it ends on. A relationship that ended on one of its own lines, or on a line that
+    // ends on one of them, could not be drawn any more, in any diagram.
+    const iri = context.connection?.businessObject?.iri;
+    if (iri && (endsOnRelationship(context.source, iri) || endsOnRelationship(context.target, iri))) return false;
     return this.checkConnect(context) || false;
   }
 
@@ -388,6 +395,14 @@ export class RdfRules extends RuleProvider {
 export function isSelfRelationship(source: unknown, target: unknown): boolean {
   const concept = conceptIriOf(source);
   return concept !== undefined && concept === conceptIriOf(target);
+}
+
+/** Whether `end` is a line of the relationship `iri`, or a line that ends on one, directly or by way of other lines. */
+function endsOnRelationship(end: RuleTarget | undefined, iri: string, seen: Set<RuleTarget> = new Set()): boolean {
+  if (!end?.waypoints || seen.has(end)) return false;
+  if (end.businessObject?.iri === iri) return true;
+  seen.add(end);
+  return endsOnRelationship(end.source, iri, seen) || endsOnRelationship(end.target, iri, seen);
 }
 
 /** A shape standing for an element (not the diagram, not a relationship). */

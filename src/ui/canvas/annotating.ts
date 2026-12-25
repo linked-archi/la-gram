@@ -94,9 +94,7 @@ export function overlayToName(store: RdfStore, target: string | undefined): stri
  * Returns a copy of `fragment` in which no node and no line is in an overlay, so that a paste adds all of them to the
  * diagram. The canvas pastes this copy while the *Annotations* module is off (Req 3.50).
  *
- * The copy leaves out the statements that put a node or a line in an overlay. The canvas does not paste first and
- * then take the pasted items out of their overlay, because an undo step keeps every statement that it adds and every
- * statement that it removes. A statement that one step both adds and removes comes back when the step is undone.
+ * The copy leaves out the statements that put a node or a line in an overlay.
  *
  * A highlight stays in its overlay. The statement that names a highlight's overlay is about the highlight's style,
  * not about the node or the line that the highlight is laid over.
@@ -117,8 +115,7 @@ export function overlayToName(store: RdfStore, target: string | undefined): stri
  *
  * `inView` holds the nodes of the view that is pasted into. The first new drawing order is one more than the highest
  * drawing order among those nodes, or 1 if no node of the view has a drawing order above 0. No node of that view
- * then covers a pasted node, so the canvas has no pasted node to bring to the front. If the canvas brought a pasted
- * node to the front, the paste would write that node's drawing order and replace it in the same undo step.
+ * then covers a pasted node, so the canvas has no pasted node to bring to the front.
  */
 export function asPartOfDiagram(fragment: ClipboardFragment, inView: readonly { zOrder?: number }[]): ClipboardFragment {
   type Statement = ClipboardFragment['quads'][number];
