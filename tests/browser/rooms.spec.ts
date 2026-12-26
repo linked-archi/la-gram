@@ -54,6 +54,8 @@ const UNDO = 'app-toolbar button[data-command="undo"]';
 
 /** Selector of the shape that draws the element `iri` on the canvas. */
 const shapeOf = (iri: string) => `${SHAPE}[data-element-id="${iri}"]`;
+/** Selector of the line that draws the relationship `iri` on the canvas. */
+const lineOf = (iri: string) => `.djs-container .djs-connection[data-element-id="${iri}"]`;
 
 let web: StaticServer;
 let sessions: BrowserSession[] = [];
@@ -332,9 +334,12 @@ async function dropActor(page: Page, dx: number, dy: number): Promise<string> {
   return made!;
 }
 
-/** Clicks an empty corner of the canvas. This clears the selection, which is what locks an element for the others. */
+/**
+ * Clicks an empty corner of the canvas. This clears the selection, which is what locks an element for the others.
+ * A page with a view in a second tab has a canvas for each tab, and this clicks the one in sight.
+ */
 async function selectNothing(page: Page): Promise<void> {
-  const host = await page.locator('.la-diagram-host').boundingBox();
+  const host = await page.locator('.la-diagram-host:visible').boundingBox();
   await page.mouse.click(host!.x + 20, host!.y + host!.height - 20);
 }
 
@@ -469,6 +474,225 @@ async function message(page: Page, part: string | RegExp): Promise<string> {
 function addressOf(page: Page, server: RoomServer, room: string): string {
   const { origin, pathname } = new URL(page.url());
   return `${origin}${pathname}?room=${room}&ws=ws://127.0.0.1:${server.port}`;
+}
+
+/**
+ * Starts recording the messages that the page shows, for {@link told}. A message leaves the page after four seconds,
+ * so a case that makes several attempts reads the record to learn which attempt a message answered.
+ */
+async function recordMessages(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const shown: string[] = [];
+    (window as any).__messagesShown = shown;
+    new MutationObserver((changes) => {
+      for (const change of changes) {
+        for (const added of change.addedNodes) {
+          if (added instanceof HTMLElement && added.classList.contains('la-toast')) shown.push((added.textContent ?? '').trim());
+        }
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+/** Returns the messages that the page has shown since the last call, oldest first. {@link recordMessages} must run first. */
+async function told(page: Page): Promise<string[]> {
+  return page.evaluate(() => ((window as any).__messagesShown as string[]).splice(0));
+}
+
+/** What another person in a room publishes about themselves, as a page has received it. */
+interface Published {
+  name: string;
+  /** The view that the person has open. */
+  viewIri?: string;
+  /** What the person has selected. */
+  selection: string[];
+}
+
+/** Returns what the page has received from each of the others in its room. */
+async function publishedTo(page: Page): Promise<Published[]> {
+  return page.evaluate(() =>
+    ((window as any).__LA_GRAM_COLLAB__.presence() as any[])
+      .filter((one) => !one.self)
+      .map((one) => ({ name: one.user?.name ?? '', viewIri: one.viewIri, selection: one.selection ?? [] })),
+  );
+}
+
+/**
+ * Waits until the page has received that the one other person in its room has exactly `selection` selected and, if
+ * `viewIri` is given, has that view open. A page locks what it has received as selected, so from then on the lock
+ * holds in the page.
+ */
+async function received(page: Page, selection: string[], viewIri?: string): Promise<void> {
+  await until(async () => {
+    const [other] = await publishedTo(page);
+    if (!other || JSON.stringify(other.selection) !== JSON.stringify(selection)) return false;
+    return viewIri === undefined || other.viewIri === viewIri;
+  }, `the page to receive the selection ${JSON.stringify(selection)}`);
+}
+
+/** Has the person of `holder` select nothing on the canvas, and waits until `other` has received that. */
+async function letGo(holder: Page, other: Page): Promise<void> {
+  await selectNothing(holder);
+  await received(other, []);
+}
+
+/** A point on a page's screen. */
+interface ScreenPoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Has the person of `holder` click the canvas at `at`, which selects the element or the relationship `iri`, and
+ * waits until `other` has received the selection. From then on that person holds `iri` for `other`. The person
+ * selects nothing first, because a click on the one selected element would deselect it.
+ */
+async function hold(holder: Page, other: Page, iri: string, at: ScreenPoint): Promise<void> {
+  await letGo(holder, other);
+  await holder.mouse.click(at.x, at.y);
+  await received(other, [iri]);
+}
+
+/** Returns the point at the middle of the element `iri` on the page's canvas, moved by `dx` and `dy` pixels. */
+async function middleOf(page: Page, iri: string, dx = 0, dy = 0): Promise<ScreenPoint> {
+  const box = (await page.locator(shapeOf(iri)).boundingBox())!;
+  return { x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 + dy };
+}
+
+/** Returns the point half-way along the line of the relationship `iri` on the page's canvas. */
+async function middleOfLine(page: Page, iri: string): Promise<ScreenPoint> {
+  return page.locator(`${lineOf(iri)} .djs-outline`).evaluate((outline) => {
+    const path = outline as SVGGeometryElement;
+    const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+    return { x: point.x, y: point.y };
+  });
+}
+
+/** Presses the pointer at `from`, drags it by `dx` and `dy` pixels, and lets it go. */
+async function dragBy(page: Page, from: ScreenPoint, dx: number, dy: number): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx / 2, from.y + dy / 2, { steps: 8 });
+  await page.mouse.move(from.x + dx, from.y + dy, { steps: 8 });
+  await page.mouse.up();
+  // diagram-js ignores a click that follows the end of a drag by less than 400 ms, so wait before the next one.
+  await page.waitForTimeout(450);
+}
+
+/**
+ * Selects the element or line under `selector` with a click at `at`, and waits until the canvas shows it selected.
+ * Does not click one that is selected already, because that click would deselect it.
+ */
+async function selectAt(page: Page, selector: string, at: ScreenPoint): Promise<void> {
+  const selected = async () => (await page.locator(`${selector}.selected`).count()) === 1;
+  if (!(await selected())) await page.mouse.click(at.x, at.y);
+  await until(selected, 'the click to select');
+}
+
+/**
+ * The model that the cases about the lock draw in a page's open view, by IRI: a group with an element inside it, two
+ * elements with a relationship between them, two elements with no relationship, and a second view.
+ */
+interface Office {
+  /** The view that the page has open. */
+  view: string;
+  /** The second view, "Deployment", which shows nothing. */
+  second: string;
+  /** The group "Back office", and "Ledger", which is drawn inside it. */
+  office: string;
+  ledger: string;
+  /** "Orders" and "Billing", and the relationship from the first to the second, which has no name. */
+  orders: string;
+  billing: string;
+  serves: string;
+  /** "Stock" and "Spare". Stock is not on the grid, so that "Align to grid" would move it. */
+  stock: string;
+  spare: string;
+}
+
+/** Adds the model of the cases about the lock to the page's model, and draws it in the page's open view. */
+async function drawOffice(page: Page): Promise<Office> {
+  return page.evaluate((onto) => {
+    const app = (window as any).__LA_GRAM_APP__;
+    const { elementManager, relationshipManager, viewManager, eventBus } = app.components;
+    const { modelIri, activeViewIri: view } = app.session;
+    const add = (label: string, x: number, y: number, width = 120, height = 55) => {
+      const iri = elementManager.createElement(`${onto}ApplicationComponent`, modelIri, { label }).value as string;
+      viewManager.addElementToView(view, iri, { x, y, width, height });
+      return iri;
+    };
+    const office = add('Back office', 60, 60, 300, 200);
+    const ledger = add('Ledger', 100, 130);
+    viewManager.setNodeParent(view, ledger, office);
+    const [orders, billing] = [add('Orders', 420, 60), add('Billing', 660, 200)];
+    const serves = relationshipManager.createQualifiedRelationship({ typeIri: `${onto}Serving`, sourceIri: orders, targetIri: billing, modelIri }).iri as string;
+    viewManager.addRelationshipToView(view, serves);
+    const [stock, spare] = [add('Stock', 423, 347), add('Spare', 660, 340)];
+    const second = viewManager.createView('Diagram', undefined, { label: 'Deployment', modelIri }).value as string;
+    eventBus.emit('model-changed', { origin: 'test' });
+    return { view, second, office, ledger, orders, billing, serves, stock, spare };
+  }, BUSINESS_ACTOR.replace('BusinessActor', ''));
+}
+
+/**
+ * Returns what the page's model says of the office, by name: for each element its type and where the first view
+ * places it, for the relationship its type and the route of its line as the page draws it, and whether the second
+ * view is there. Two answers are equal when nothing of the office has changed between them.
+ */
+async function officeIn(page: Page, office: Office): Promise<Record<string, string>> {
+  return page.evaluate(
+    ({ o, rdfType }) => {
+      const { store, viewManager } = (window as any).__LA_GRAM_APP__.components;
+      const named = (value: string) => ({ termType: 'NamedNode', value });
+      const typeOf = (iri: string): string =>
+        store
+          .getQuads(named(iri), named(rdfType), null)
+          .filter((q: any) => q.graph.termType === 'DefaultGraph')
+          .map((q: any) => (q.object.value as string).split('#').pop())
+          .sort()
+          .join(' ');
+      const names: Record<string, string> = { [o.office]: 'Back office', [o.ledger]: 'Ledger', [o.orders]: 'Orders', [o.billing]: 'Billing', [o.stock]: 'Stock', [o.spare]: 'Spare' };
+      const nodes = viewManager.getNodes(o.view) as any[];
+      const says: Record<string, string> = {};
+      for (const [iri, name] of Object.entries(names)) {
+        const node = nodes.find((one) => one.elementIri === iri);
+        const { x, y, width, height } = node?.bounds ?? {};
+        const placed = node ? `at ${Math.round(x)},${Math.round(y)}, ${Math.round(width)} by ${Math.round(height)}` : 'in no view';
+        const inside = node?.parentElementIri ? ` in ${names[node.parentElementIri]}` : '';
+        says[name] = typeOf(iri) ? `${typeOf(iri)} ${placed}${inside}` : 'not in the model';
+      }
+      const line = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('elementRegistry').get(o.serves);
+      const route = line ? line.waypoints.map((point: ScreenPoint) => `${Math.round(point.x)},${Math.round(point.y)}`).join(' ') : 'not drawn';
+      says['Orders → Billing'] = typeOf(o.serves) ? `${typeOf(o.serves)} ${route}` : 'not in the model';
+      says['Deployment'] = viewManager.getView(o.second) ? 'a view' : 'no view';
+      return says;
+    },
+    { o: office, rdfType: RDF_TYPE },
+  );
+}
+
+/** What a page did with one attempt to change something. */
+interface Attempt {
+  /** The messages that the page showed. */
+  told: string[];
+  /** Whether the page shows a dialog once the attempt is over. */
+  asking: boolean;
+  /** What the page's model says of the office afterwards ({@link officeIn}). */
+  model: Record<string, string>;
+}
+
+/**
+ * Makes one attempt in the page with `steps`, and returns what the page did with it. Waits up to three seconds for
+ * a message, so that an attempt that the page refuses has time to say so.
+ */
+async function attempt(page: Page, office: Office, steps: () => Promise<unknown>): Promise<Attempt> {
+  await told(page);
+  await steps();
+  const shown = () => page.evaluate(() => ((window as any).__messagesShown as string[]).length);
+  await until(async () => (await shown()) > 0, 'a message', 3_000).catch(() => undefined);
+  // A second message about the same attempt would follow the first at once.
+  await page.waitForTimeout(200);
+  return { told: await told(page), asking: (await page.locator('.la-dialog').count()) > 0, model: await officeIn(page, office) };
 }
 
 beforeAll(async () => {
@@ -622,9 +846,6 @@ describe('a relationship that one page reconnects to another element', () => {
     afterServerStopped: { ana: '', ben: '' },
     whileConnected: { ana: '', ben: '', cleo: '' },
   };
-
-  /** Selector of the line that draws the relationship `iri` on the canvas. */
-  const lineOf = (iri: string) => `.djs-container .djs-connection[data-element-id="${iri}"]`;
 
   /** Adds Web Shop, Orders and Billing to the page's model and its open view, with a line from Web Shop to Orders. */
   async function drawModel(page: Page) {
@@ -974,6 +1195,8 @@ describe('Delete from model on an element that another editor has selected', () 
   let server: RoomServer | undefined;
   /** Whether Ben's page showed Ana's element as locked before he tried to delete it. */
   let locked = false;
+  /** What Ben's page told him about his attempt, and whether it asked him to confirm the deletion. */
+  const answer = { told: ['not tried'], asked: true };
   /** Whether the element is still in the model after Ben's attempt: in each page and on the server. */
   const kept = { ana: false, ben: false, server: false };
 
@@ -990,13 +1213,16 @@ describe('Delete from model on an element that another editor has selected', () 
     locked = true;
 
     // Ben uses the element's own "Delete from model" and confirms, as far as la-gram lets him.
+    await recordMessages(ben);
     await ben.locator(shapeOf(actor)).click();
     const entry = ben.locator('.djs-context-pad .context-pad-delete-model');
     if (await appears(entry)) {
       await entry.click();
       const confirm = ben.locator('.la-dialog .la-button.primary');
-      if (await appears(confirm)) await confirm.click();
+      answer.asked = await appears(confirm);
+      if (answer.asked) await confirm.click();
     }
+    answer.told = await told(ben);
     await delivered(ben, ana, marker);
     // The server serves only what it has saved. Once that has the marker's last name, it has Ben's attempt too.
     await until(
@@ -1017,8 +1243,409 @@ describe('Delete from model on an element that another editor has selected', () 
     expect(locked).toBe(true);
   });
 
-  it.fails('leaves the element in the model', () => {
+  it('leaves the element in the model', () => {
     expect(kept).toEqual({ ana: true, ben: true, server: true });
+  });
+
+  it('says who has the element selected, and does not ask whether to delete it', () => {
+    expect(answer).toEqual({ told: ['Ana has "Business Actor" selected.'], asked: false });
+  });
+});
+
+describe('an element that another editor has selected', () => {
+  let server: RoomServer | undefined;
+  /** What Ben's model said of the office before his attempts. */
+  let before: Record<string, string> = {};
+  /** What each of Ben's attempts to change the element gave, by the attempt's name. */
+  const attempts: Record<string, Attempt> = {};
+  /** How many handles for resizing Ben's page shows on the element that Ana has selected, and on one that nobody has. */
+  const handles = { held: -1, free: -1 };
+  /** What Ben's page did when he moved an element that nobody else has selected, and then deleted it from the view. */
+  const free = { told: ['not tried'], moved: '', deleted: '' };
+  /** What each page's model says of the office at the end. */
+  const atTheEnd = { ana: {} as Record<string, string>, ben: {} as Record<string, string> };
+
+  const REFUSED = [
+    'a drag with the pointer',
+    'the Delete key',
+    'a cut with the keyboard',
+    '“Delete from view” on its pad',
+    '“Delete from model…” on its pad',
+    '“Cut” in its right-click menu',
+    '“Delete from view” in its right-click menu',
+    '“Change type…” in its right-click menu',
+    '“Delete from model…” in the model tree',
+    '“Align to grid” in the toolbar',
+    '“Arrange view…” in the toolbar',
+  ] as const;
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Held', 'Ana');
+    const office = await drawOffice(ana);
+    const ben = await join(server, room, 'Ben');
+    await ben.locator(shapeOf(office.spare)).waitFor({ state: 'visible' });
+    await recordMessages(ben);
+    await hold(ana, ben, office.stock, await middleOf(ana, office.stock));
+    before = await officeIn(ben, office);
+
+    const stock = ben.locator(shapeOf(office.stock));
+    const pad = ben.locator('.djs-context-pad');
+    const menu = ben.locator('.djs-popup.la-context-menu');
+    const openMenu = async () => {
+      await stock.click({ button: 'right' });
+      await menu.waitFor({ state: 'visible' });
+    };
+    const tryTo = (name: (typeof REFUSED)[number], steps: () => Promise<unknown>) => attempt(ben, office, steps).then((given) => (attempts[name] = given));
+
+    await tryTo('a drag with the pointer', async () => dragBy(ben, await middleOf(ben, office.stock), 150, 40));
+    // The rest starts from the element selected in Ben's page too. Selecting is not held: only changing is.
+    await selectAt(ben, shapeOf(office.stock), await middleOf(ben, office.stock));
+    handles.held = await ben.locator('.djs-resizer').count();
+    await tryTo('the Delete key', () => ben.keyboard.press('Delete'));
+    await tryTo('a cut with the keyboard', () => ben.keyboard.press('ControlOrMeta+x'));
+    await tryTo('“Delete from view” on its pad', () => pad.locator('.context-pad-delete').click());
+    await tryTo('“Delete from model…” on its pad', () => pad.locator('.context-pad-delete-model').click());
+    await tryTo('“Cut” in its right-click menu', async () => {
+      await openMenu();
+      await menu.locator('.la-context-cut').click();
+    });
+    await tryTo('“Delete from view” in its right-click menu', async () => {
+      await openMenu();
+      await menu.locator('.la-context-delete').click();
+    });
+    await tryTo('“Change type…” in its right-click menu', async () => {
+      await openMenu();
+      await menu.locator('.la-context-change-type').click();
+      const types = ben.locator('.djs-popup.la-element-replace');
+      await types.waitFor({ state: 'visible' });
+      await ben.keyboard.type('Application Interface');
+      await types.locator('.entry', { hasText: 'Application Interface' }).first().click();
+    });
+    await tryTo('“Delete from model…” in the model tree', async () => {
+      await ben.locator(`model-explorer .row[data-iri="${office.stock}"]`).click({ button: 'right' });
+      await ben.locator('model-explorer .menu button[data-action="delete-from-model"]').click();
+    });
+    await tryTo('“Align to grid” in the toolbar', () => ben.locator('canvas-toolbar button[data-quick="align-to-grid"]').click());
+    await tryTo('“Arrange view…” in the toolbar', () => ben.locator('canvas-toolbar button[data-action="arrange-view"]').click());
+
+    // The same pointer and the same key change an element that nobody else has selected.
+    await told(ben);
+    await dragBy(ben, await middleOf(ben, office.spare), -60, 40);
+    await until(async () => (await officeIn(ben, office))['Spare'] !== before['Spare'], 'Ben’s drag to move the other element');
+    free.moved = (await officeIn(ben, office))['Spare']!;
+    await selectAt(ben, shapeOf(office.spare), await middleOf(ben, office.spare));
+    handles.free = await ben.locator('.djs-resizer').count();
+    await ben.keyboard.press('Delete');
+    await until(async () => (await officeIn(ben, office))['Spare']!.endsWith('in no view'), 'the Delete key to take the other element out of the view');
+    free.deleted = (await officeIn(ben, office))['Spare']!;
+    free.told = await told(ben);
+
+    await until(
+      async () => JSON.stringify(await officeIn(ana, office)) === JSON.stringify(await officeIn(ben, office)),
+      'both pages to say the same of the office',
+      30_000,
+    ).catch(() => undefined);
+    atTheEnd.ana = await officeIn(ana, office);
+    atTheEnd.ben = await officeIn(ben, office);
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('starts from the element where it was drawn, off the grid', () => {
+    expect(before['Stock']).toBe('ApplicationComponent at 423,347, 120 by 55');
+  });
+
+  it.each(REFUSED)('is not changed by %s, which says who has it selected', (name) => {
+    expect(attempts[name]).toEqual({ told: ['Ana has "Stock" selected.'], asking: false, model: before });
+  });
+
+  it('has no handles for resizing it, which an element that nobody else has selected has', () => {
+    expect(handles.held).toBe(0);
+    expect(handles.free).toBeGreaterThan(0);
+  });
+
+  it('does not stop the same drag and the same key on an element that nobody else has selected', () => {
+    expect(free.told).toEqual([]);
+    expect(free.moved).toMatch(/^ApplicationComponent at \d+,\d+, 120 by 55$/);
+    expect(free.moved).not.toBe(before['Spare']);
+    expect(free.deleted).toBe('ApplicationComponent in no view');
+  });
+
+  it('is as it was in both pages at the end', () => {
+    expect(atTheEnd.ben['Stock']).toBe(before['Stock']);
+    expect(atTheEnd.ana).toEqual(atTheEnd.ben);
+  });
+});
+
+describe('what an action would take along, while another editor has part of it selected', () => {
+  let server: RoomServer | undefined;
+  /** What Ben's model said of the office before his attempts. */
+  let before: Record<string, string> = {};
+  /** What each of Ben's attempts gave, by the attempt's name. */
+  const attempts: Record<string, Attempt> = {};
+  /** What Ben's page did with what the lock does not hold: a move of an element whose line is selected, and its Undo. */
+  const notHeld = {
+    moved: { told: ['not tried'], billing: '', route: '' },
+    undone: { told: ['not tried'], model: {} as Record<string, string> },
+  };
+
+  const WITH_THE_GROUP = [
+    'a drag of the group',
+    'the Delete key on the group',
+    '“Delete from view” on the group’s pad',
+    '“Delete from model…” on the group’s pad',
+    '“Delete from model…” on the group in the model tree',
+  ] as const;
+  const WITH_THE_RELATIONSHIP = [
+    'the Delete key on an element that the relationship ends on',
+    '“Delete from model…” in the model tree on the element that the relationship starts from',
+    'a drag of the relationship’s line',
+  ] as const;
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Taken along', 'Ana');
+    const office = await drawOffice(ana);
+    const ben = await join(server, room, 'Ben');
+    await ben.locator(shapeOf(office.spare)).waitFor({ state: 'visible' });
+    await recordMessages(ben);
+    before = await officeIn(ben, office);
+
+    const pad = ben.locator('.djs-context-pad');
+    const fromTree = async (iri: string) => {
+      await ben.locator(`model-explorer .row[data-iri="${iri}"]`).click({ button: 'right' });
+      await ben.locator('model-explorer .menu button[data-action="delete-from-model"]').click();
+    };
+    const tryTo = (name: (typeof WITH_THE_GROUP)[number] | (typeof WITH_THE_RELATIONSHIP)[number], steps: () => Promise<unknown>) =>
+      attempt(ben, office, steps).then((given) => (attempts[name] = given));
+
+    // Ana selects the element that is drawn inside the group. Ben works on the group, at a point of it beside that
+    // element.
+    await hold(ana, ben, office.ledger, await middleOf(ana, office.ledger));
+    const onGroup = () => middleOf(ben, office.office, 90, 50);
+    await tryTo('a drag of the group', async () => dragBy(ben, await onGroup(), 80, 60));
+    await selectAt(ben, shapeOf(office.office), await onGroup());
+    await tryTo('the Delete key on the group', () => ben.keyboard.press('Delete'));
+    await tryTo('“Delete from view” on the group’s pad', () => pad.locator('.context-pad-delete').click());
+    await tryTo('“Delete from model…” on the group’s pad', () => pad.locator('.context-pad-delete-model').click());
+    await tryTo('“Delete from model…” on the group in the model tree', () => fromTree(office.office));
+
+    // Ana selects the relationship. Ben works on the two elements that it joins, and on its line.
+    await hold(ana, ben, office.serves, await middleOfLine(ana, office.serves));
+    await selectAt(ben, shapeOf(office.billing), await middleOf(ben, office.billing));
+    await tryTo('the Delete key on an element that the relationship ends on', () => ben.keyboard.press('Delete'));
+    await tryTo('“Delete from model…” in the model tree on the element that the relationship starts from', () => fromTree(office.orders));
+    await tryTo('a drag of the relationship’s line', async () => dragBy(ben, await middleOfLine(ben, office.serves), 0, 70));
+
+    // The lock does not hold a line that follows its element: Ben moves the element that the relationship ends on.
+    await told(ben);
+    await dragBy(ben, await middleOf(ben, office.billing), -40, 60);
+    await until(async () => (await officeIn(ben, office))['Billing'] !== before['Billing'], 'Ben’s drag to move the element');
+    const moved = await officeIn(ben, office);
+    notHeld.moved = { told: await told(ben), billing: moved['Billing']!, route: moved['Orders → Billing']! };
+
+    // Nor does it hold Undo: Ana selects the element that Ben moved, and Ben takes his move back.
+    await hold(ana, ben, office.billing, await middleOf(ana, office.billing));
+    await ben.locator(UNDO).click();
+    await until(async () => (await officeIn(ben, office))['Billing'] === before['Billing'], 'Undo to move the element back');
+    notHeld.undone = { told: await told(ben), model: await officeIn(ben, office) };
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('starts from the element drawn inside the group, and the relationship drawn as a line', () => {
+    expect(before['Ledger']).toBe('ApplicationComponent at 100,130, 120 by 55 in Back office');
+    expect(before['Orders → Billing']).toMatch(/^Serving \d+,\d+ \d+,\d+$/);
+  });
+
+  it.each(WITH_THE_GROUP)('refuses %s while an element inside the group is selected, and says who has that element selected', (name) => {
+    expect(attempts[name]).toEqual({ told: ['Ana has "Ledger" selected.'], asking: false, model: before });
+  });
+
+  it.each(WITH_THE_RELATIONSHIP)('refuses %s while the relationship is selected, and names the relationship by its two ends', (name) => {
+    expect(attempts[name]).toEqual({ told: ['Ana has "Orders → Billing" selected.'], asking: false, model: before });
+  });
+
+  it('moves an element whose relationship is selected, and the line follows it', () => {
+    expect(notHeld.moved.told).toEqual([]);
+    expect(notHeld.moved.billing).not.toBe(before['Billing']);
+    expect(notHeld.moved.route).not.toBe(before['Orders → Billing']);
+  });
+
+  it('undoes that move after the other editor has selected the element', () => {
+    expect(notHeld.undone).toEqual({ told: [], model: before });
+  });
+});
+
+describe('an element that another editor selects after la-gram has begun to ask about it', () => {
+  let server: RoomServer | undefined;
+  /** What Ben's model said of the office before his attempts. */
+  let before: Record<string, string> = {};
+  /** What each of Ben's attempts gave, by the attempt's name. */
+  const attempts: Record<string, Attempt> = {};
+  /** How many handles for resizing Ben's page still showed on the element once Ana had selected it too. */
+  let handlesLeft = -1;
+
+  const REFUSED = [
+    '“Delete from model…” on its pad, once the question is answered',
+    '“Delete from model…” in the model tree, once the question is answered',
+    '“Arrange view…”, once its dialog is answered',
+    'a drag of a handle for resizing that was shown before',
+    'a drag with the pointer that began before',
+  ] as const;
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Asked', 'Ana');
+    const office = await drawOffice(ana);
+    const ben = await join(server, room, 'Ben');
+    await ben.locator(shapeOf(office.spare)).waitFor({ state: 'visible' });
+    await recordMessages(ben);
+    await letGo(ana, ben);
+    before = await officeIn(ben, office);
+
+    const dialog = ben.locator('.la-dialog');
+    const confirm = dialog.locator('.la-button.primary');
+    /** Ana selects the element while Ben's page shows its dialog. Then Ben answers the dialog with its first choice. */
+    const anaSelectsThenBenConfirms = async () => {
+      await confirm.waitFor({ state: 'visible' });
+      await hold(ana, ben, office.stock, await middleOf(ana, office.stock));
+      await confirm.click();
+      await dialog.waitFor({ state: 'detached' });
+    };
+    const tryTo = (name: (typeof REFUSED)[number], steps: () => Promise<unknown>) => attempt(ben, office, steps).then((given) => (attempts[name] = given));
+
+    await selectAt(ben, shapeOf(office.stock), await middleOf(ben, office.stock));
+    await tryTo('“Delete from model…” on its pad, once the question is answered', async () => {
+      await ben.locator('.djs-context-pad .context-pad-delete-model').click();
+      await anaSelectsThenBenConfirms();
+    });
+
+    await letGo(ana, ben);
+    await tryTo('“Delete from model…” in the model tree, once the question is answered', async () => {
+      await ben.locator(`model-explorer .row[data-iri="${office.stock}"]`).click({ button: 'right' });
+      await ben.locator('model-explorer .menu button[data-action="delete-from-model"]').click();
+      await anaSelectsThenBenConfirms();
+    });
+
+    await letGo(ana, ben);
+    await selectNothing(ben);
+    await tryTo('“Arrange view…”, once its dialog is answered', async () => {
+      await ben.locator('canvas-toolbar button[data-action="arrange-view"]').click();
+      await anaSelectsThenBenConfirms();
+    });
+
+    // Ben selects the element first, so his page shows its handles. Then Ana selects it too.
+    await letGo(ana, ben);
+    await selectAt(ben, shapeOf(office.stock), await middleOf(ben, office.stock));
+    await hold(ana, ben, office.stock, await middleOf(ana, office.stock));
+    handlesLeft = await ben.locator('.djs-resizer').count();
+    await tryTo('a drag of a handle for resizing that was shown before', async () => {
+      const handle = (await ben.locator('.djs-resizer.djs-resizer-se .djs-resizer-hit').boundingBox())!;
+      await dragBy(ben, { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }, 40, 30);
+    });
+
+    // Ben starts to drag the element while nobody else has it selected. Ana selects it before he lets it go.
+    await letGo(ana, ben);
+    await tryTo('a drag with the pointer that began before', async () => {
+      const from = await middleOf(ben, office.stock);
+      await ben.mouse.move(from.x, from.y);
+      await ben.mouse.down();
+      await ben.mouse.move(from.x + 60, from.y + 30, { steps: 8 });
+      await hold(ana, ben, office.stock, await middleOf(ana, office.stock));
+      await ben.mouse.move(from.x + 120, from.y + 60, { steps: 8 });
+      await ben.mouse.up();
+      // diagram-js ignores a click that follows the end of a drag by less than 400 ms, so wait before the next one.
+      await ben.waitForTimeout(450);
+    });
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('starts from handles that stay on an element when somebody else selects it too', () => {
+    expect(handlesLeft).toBeGreaterThan(0);
+  });
+
+  it.each(REFUSED)('is not changed by %s, which says who has it selected', (name) => {
+    expect(attempts[name]).toEqual({ told: ['Ana has "Stock" selected.'], asking: false, model: before });
+  });
+});
+
+describe('Delete view on a view that another editor has selected or open', () => {
+  let server: RoomServer | undefined;
+  /** What Ben's model said of the office before his attempts. */
+  let before: Record<string, string> = {};
+  /** What Ben's attempt gave while Ana had the view selected in her model tree. */
+  let whileSelected: Attempt | undefined;
+  /** The question that Ben's page asked while Ana had the view open with nothing selected, and what his "Cancel" left. */
+  const whileOpen = { question: { title: '', text: [] as string[], buttons: [] as string[] }, told: ['not asked'], view: '' };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Open view', 'Ana');
+    const office = await drawOffice(ana);
+    const ben = await join(server, room, 'Ben');
+    await ben.locator(shapeOf(office.spare)).waitFor({ state: 'visible' });
+    await recordMessages(ben);
+    before = await officeIn(ben, office);
+
+    const viewRow = (page: Page) => page.locator(`model-explorer .row[data-kind="view"][data-iri="${office.second}"]`);
+    const deleteView = async () => {
+      await viewRow(ben).click({ button: 'right' });
+      await ben.locator('model-explorer .menu button[data-action="delete-view"]').click();
+    };
+
+    // Ana selects the second view in her model tree, and does not open it.
+    await viewRow(ana).click();
+    await received(ben, [office.second], office.view);
+    whileSelected = await attempt(ben, office, deleteView);
+
+    // Ana opens the second view and selects nothing in it.
+    await viewRow(ana).dblclick();
+    await until(() => ana.evaluate((view) => (window as any).__LA_GRAM_APP__.session.activeViewIri === view, office.second), 'Ana’s page to open the second view');
+    await selectNothing(ana);
+    await received(ben, [], office.second);
+    await told(ben);
+    await deleteView();
+    const dialog = ben.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    whileOpen.question = await readDialog(dialog);
+    await dialog.locator('.la-dialog-footer .la-button', { hasText: 'Cancel' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    whileOpen.told = await told(ben);
+    whileOpen.view = (await officeIn(ben, office))['Deployment']!;
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('is refused while the other editor has the view selected, and says who has it selected', () => {
+    expect(whileSelected).toEqual({ told: ['Ana has "Deployment" selected.'], asking: false, model: before });
+  });
+
+  it('asks while the other editor has the view open, and names that editor in the question', () => {
+    expect(whileOpen.question).toEqual({
+      title: 'Delete view',
+      text: ['Delete the view "Deployment"? Ana has it open. The elements and relationships it shows stay in the model.'],
+      buttons: ['Cancel', 'Delete view'],
+    });
+  });
+
+  it('keeps the view when the editor answers “Cancel”, without a message', () => {
+    expect(whileOpen.told).toEqual([]);
+    expect(whileOpen.view).toBe('a view');
   });
 });
 

@@ -804,8 +804,9 @@ selected, using what the dialogs last chose:
 | *Line shape* | opens the menu of [line shapes](#line-shape) for the selected lines | 1 line selected |
 
 A button whose selection is too small is greyed out. Its tooltip says the size or grid it uses. What is
-inside a selected element moves with it, and an element another collaborator is editing stays where it
-is.
+inside a selected element moves with it. In a room, a button changes nothing while somebody else has
+selected one of the elements or lines that it would change, and la-gram says who
+([Presence and locks](collaboration.md#presence-and-locks)).
 
 ▾ beside *Match size* picks what the three match buttons match to. Its menu marks the one they use, each
 with a picture of three boxes, small to large, the one matched to filled. Picking one resizes nothing: it
@@ -871,9 +872,11 @@ they are side by side or one above the other, the line runs straight between the
 
 With several lines selected, each gets the shape; right-clicking one of them keeps the others
 selected. la-gram says what it did: *Shaped 2 lines.*, or *The line is shaped so already.* A line
-ending on another line or on its own element, and one another collaborator is editing, keeps its
-route; so does a line between elements that overlap, or between an element and something inside it,
-except with *Straight*. la-gram says how many it left: *Shaped 1 line; 1 left as it is.*
+ending on another line or on its own element keeps its route; so does a line between elements that
+overlap, or between an element and something inside it, except with *Straight*. la-gram says how many
+it left: *Shaped 1 line; 1 left as it is.* In a room, no line gets the shape while somebody else has
+selected one of the lines that it would change
+([Presence and locks](collaboration.md#presence-and-locks)).
 
 The shape is the line's route, as if its bends had been dragged there: moving an element afterwards
 moves the line as described in [Move, resize and bend](#move-resize-bend). A line of right angles keeps
@@ -899,7 +902,8 @@ of them, or press the keys:
 
 "Beside them" means in the same place: the diagram itself, or the inside of the same element or group.
 Whatever is inside something is always drawn in front of it, and lines are always drawn over shapes. What is
-inside a selected element moves with it, and something another collaborator is editing stays where it is.
+inside a selected element moves with it. In a room, the order of none of them changes while somebody else has
+one of them selected too ([Presence and locks](collaboration.md#presence-and-locks)).
 When nothing changes, la-gram says why: *Already in front.*, or *Nothing it overlaps is drawn above it.*
 
 The order is saved with the view, so it is the same after you open the model again, in a collaborator's

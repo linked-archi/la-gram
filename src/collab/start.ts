@@ -43,6 +43,7 @@ import {
   type RoomStatus,
 } from '../rooms/client/room-connection.js';
 import { domDialogs, type DetailBlock } from '../ui/dialogs.js';
+import { NO_LOCKS, locksOf } from '../ui/locks.js';
 import { coverWhileJoining, type JoinCover } from './join-cover.js';
 import { modelOfRoom } from './room-model.js';
 import { changesAtRisk, roomState, type RoomFacts, type RoomState } from './room-state.js';
@@ -182,22 +183,27 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     if (wordsOf(roomState(known)) !== shown) showIndicator();
   };
 
-  /** Re-read the others' presence: highlight and lock what they hold. */
+  /**
+   * Re-reads the others' presence: highlights what they have selected, and gives the window their locks, with which
+   * it refuses to move, resize, delete, re-route or retype what one of them has selected (Req 7.9).
+   */
   const onAwareness = () => {
     if (!connection) return;
     peers = [];
-    const held = new Set<string>();
+    const others: Array<Partial<PresenceState>> = [];
     for (const peer of connection.presence()) {
       if (peer.self) continue;
       // A client that is not la-gram may publish no name or no selection, so both are treated as optional.
       const s: Partial<PresenceState> = peer;
       if (!s.user) continue;
       peers.push(s.user);
-      for (const iri of s.selection ?? []) held.add(iri);
+      others.push(s);
     }
+    const locks = locksOf(others);
+    const held = new Set(locks.selected.keys());
     // In both panes when the canvas is split (Req 24).
     ui.setCanvasMarkers(REMOTE_SELECTION_MARKER, held);
-    ui.setLockedIris(held);
+    ui.setLocks(locks);
     setIndicator();
     eventBus.emit('peers-changed', { peers, held: [...held] });
   };
@@ -432,7 +438,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     status = 'off';
     saveFailed = undefined;
     peers = [];
-    ui.setLockedIris(new Set());
+    ui.setLocks(NO_LOCKS);
     ui.setCanvasMarkers(REMOTE_SELECTION_MARKER, new Set());
     setIndicator();
   }

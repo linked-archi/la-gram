@@ -233,7 +233,7 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
     appToolbar,
     runCommand: async ({ command }: { command: string }) => void commands.push(command),
     setCanvasMarkers: () => undefined,
-    setLockedIris: () => undefined,
+    setLocks: () => undefined,
     report: (message: string) => void said.push(message),
     cover: () => {
       covers++;
