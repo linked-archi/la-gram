@@ -239,7 +239,10 @@ function modal<T>(
         close(cancelValue);
       }
       const filtering = e.target instanceof HTMLElement && e.target.classList.contains('la-form-filter');
-      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering) {
+      // Enter on another button of the footer is left to the browser, which presses that button: whoever moved the
+      // focus there means that answer, not the primary one.
+      const onAnotherAnswer = e.target instanceof HTMLButtonElement && footer.contains(e.target) && !e.target.classList.contains('primary');
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();
