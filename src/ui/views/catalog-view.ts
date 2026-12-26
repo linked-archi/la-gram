@@ -644,6 +644,13 @@ export class CatalogView extends LitElement {
   record: (apply: () => void) => unknown = (apply) => apply();
 
   /**
+   * Asked before an element is taken out of the catalog. An answer of `false` leaves the element in. `mount-ui`
+   * answers so where somebody else in the room has the element selected (Req 7.9), and tells the person why.
+   */
+  @property({ attribute: false })
+  mayRemove: (iri: string) => boolean = () => true;
+
+  /**
    * The members, grouped by type, each with its columns and rows, and how a value added to an empty cell of a column is
    * written: as the column's values all are (Req 12.6).
    */
@@ -874,7 +881,7 @@ export class CatalogView extends LitElement {
   /** Take an element out of the catalog (its membership; the element stays in the model): a step to undo (Req 12.6). */
   private _remove(iri: string): void {
     const views = this.viewManager;
-    if (!views?.removeMember) return;
+    if (!views?.removeMember || !this.mayRemove(iri)) return;
     const viewIri = this.viewIri;
     this.record(() => views.removeMember!(viewIri, iri));
     this._membersChanged();

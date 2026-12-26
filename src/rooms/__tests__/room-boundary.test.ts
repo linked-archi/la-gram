@@ -94,7 +94,7 @@ it('has protocol.ts import nothing, so that both sides can load it', () => {
 
 it('reports the app imports of start.ts, which proves that the check finds them', () => {
   // start.ts does import the app. If this list were empty, the checks above would pass without checking anything.
-  expect(disallowedImports(APP, CLIENT_PACKAGES, ['src/collab', CLIENT])).toEqual(['../app.js', '../ui/dialogs.js', '../ui/mount-ui.js']);
+  expect(disallowedImports(APP, CLIENT_PACKAGES, ['src/collab', CLIENT])).toEqual(['../app.js', '../ui/dialogs.js', '../ui/locks.js', '../ui/mount-ui.js']);
 });
 
 /** Returns the strings in a value: the value itself, or the strings in an object's values, at any depth. */

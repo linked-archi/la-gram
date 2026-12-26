@@ -143,6 +143,7 @@ import type {
 } from '@linked.archi/kernel/model-manager/interfaces.js';
 import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import type { EventBus } from '../event-bus.js';
+import { NO_LOCKS, refusal, withContents, type Locks } from '../locks.js';
 import { NotationStyleRegistry } from './notation-styles.js';
 import { NOTATION_DEFAULTS, labelFitsInside } from './notation-shapes.js';
 import { toolFromManagerName, type CanvasTool } from './canvas-tools.js';
@@ -275,6 +276,7 @@ import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-man
 const Z_ORDER = NAMESPACES['arch-vis'] + 'zOrder';
 import { IN_ONE_STEP_COMMAND, InOneStepHandler, joinLastStep, lastStepId } from './undo-steps.js';
 import { CanvasArrange, type ArrangeAvailability, type ArrangeShape, type FittedToText, type ShapedLines } from './canvas-arrange.js';
+import { CanvasLocks } from './canvas-locks.js';
 import { FIT_TO_TEXT_ACTIONS, type FitToTextAction } from './fit-to-text-actions.js';
 import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
 import { CanvasSearch, type CanvasSearchState, type SearchShape } from './canvas-search.js';
@@ -362,6 +364,12 @@ export interface DiagramCanvasOptions {
    * refused. The host shows it (a toast in the app).
    */
   onNotice?: (message: string, level: 'info' | 'warning') => void;
+  /**
+   * The name that la-gram shows for something that somebody else in the room has selected, as the model tree lists
+   * it. The sentence that refuses an action names what is held with it (Req 7.9). Without this function, the canvas
+   * names an element or a relationship by the name that the model gives it, and names nothing else.
+   */
+  nameOfHeld?: (iri: string) => string | undefined;
   /**
    * The views and their geometry. With it, the canvas draws one `arch:View`
    * at a time ({@link DiagramCanvas.showView}), writes layout to that view's
@@ -619,15 +627,6 @@ export function takenByDiagram(event: Event): boolean {
 
 /** The empty set of overlays, which is what the canvas draws while the *Annotations* module is off (Req 3.50). */
 const NO_OVERLAYS: ReadonlySet<string> = new Set();
-
-/** Rules a collaborator's lock denies, and where each keeps its elements. */
-const LOCKED_ACTIONS = [
-  'elements.move',
-  'shape.resize',
-  'elements.delete',
-  'connection.updateWaypoints',
-  'connection.reconnect',
-];
 
 /** Tracks an element on the canvas. */
 export interface CanvasElement {
@@ -899,6 +898,7 @@ export class DiagramCanvas {
   private rdfStore?: RelationshipTripleStore;
   private onToolChanged?: (tool: CanvasTool | null) => void;
   private onNotice?: (message: string, level: 'info' | 'warning') => void;
+  private nameOfHeld?: (iri: string) => string | undefined;
   private viewManager?: ViewManager;
   private changeStore?: ObservableRdfStore;
   private describeElement?: (iri: string) => ConceptDescription | undefined;
@@ -983,8 +983,24 @@ export class DiagramCanvas {
   /** Whether a type is in the open view's viewpoint; `undefined` = no viewpoint. */
   private viewpointFilter: ((typeIri: string) => boolean) | undefined;
 
-  /** Concepts another collaborator has selected: shown, not editable here. */
-  private locked: ReadonlySet<string> = new Set();
+  /** What the other people in the room hold (Req 7.9): what each has selected is marked, and stays as it is here. */
+  private locks: Locks = NO_LOCKS;
+
+  /**
+   * The check that every action of the canvas asks about what it would move, resize, delete, re-route or retype
+   * (Req 7.9, `canvas-locks.ts`). Where somebody else has one of those things selected, the action changes
+   * nothing, and the person is told who has what selected.
+   */
+  private readonly lockCheck = new CanvasLocks({
+    locks: () => this.locks,
+    refuse: (held) => this.onNotice?.(refusal(held, (iri) => this.nameForRefusal(iri)), 'warning'),
+  });
+
+  /** Set while a step resizes placements because their look changed: the lock does not hold that resize. */
+  private sizeFollowsLook = false;
+
+  /** Set when the lock refused a step of the arrange options, so that their callers say nothing more about it. */
+  private arrangeRefused = false;
 
   /**
    * Marker → the concepts that should carry it. Kept, not just applied, so a
@@ -1090,6 +1106,7 @@ export class DiagramCanvas {
     this.rdfStore = options.rdfStore;
     this.onToolChanged = options.onToolChanged;
     this.onNotice = options.onNotice;
+    this.nameOfHeld = options.nameOfHeld;
     this.renderOptions.resolveAsset = options.resolveAsset;
     this.viewManager = options.viewManager;
     this.changeStore = options.changeStore;
@@ -1297,6 +1314,7 @@ export class DiagramCanvas {
     this.keyboardNode = keyboardBindTo;
     this.bindKeyboard(keyboardBindTo);
     this.guardKeyboardAgainstShadowInputs();
+    this.guardRemovalAgainstLocks();
     this.bindClipboard();
     this.bindPictureDrop();
     this.otherwiseNamed.clear();
@@ -1329,6 +1347,7 @@ export class DiagramCanvas {
       placeInFront: (nodes) => this.placeInFront(nodes),
       selectPlacements: (iris) => this.selectPlacements(iris),
       removeSelectionFromView: () => this.service<{ trigger(action: string): unknown }>('editorActions')?.trigger('removeSelection'),
+      refusesRemoval: () => this.lockRefusesRemovingSelection(),
       notice: (message, level) => this.onNotice?.(message, level),
       sizeOf: (typeIri) => {
         const style = this.notationStyles.styleFor(typeIri);
@@ -1367,7 +1386,6 @@ export class DiagramCanvas {
         return services.elementRegistry.getAll().filter((e) => e !== root) as unknown as ArrangeShape[];
       },
       selected: () => (this.services()?.selection.get() ?? []) as unknown as ArrangeShape[],
-      locked: (shape) => !!shape.businessObject?.iri && this.locked.has(shape.businessObject.iri),
       defaultSizeOf: (shape) => this.defaultSizeOf(shape),
       // As the renderer would draw it at that size, so the fit is what is drawn (Req 22.13).
       textFitsAt: (shape, width, height) => this.renderer?.textFitsAt(shape as never, width, height),
@@ -1376,10 +1394,32 @@ export class DiagramCanvas {
       execute: (command, context) => {
         const services = this.services();
         if (!services || !this.viewIri) return false;
+        // The whole step is refused where somebody else holds something that it would move, resize or re-route
+        // (Req 7.9). A moved placement takes its contents along. A line that only follows a moved placement is not
+        // in the step, so it is not asked about.
+        const changed = [
+          ...withContents((context.moves ?? []).map((move) => move.shape)),
+          ...(context.resizes ?? []).map((resize) => resize.shape.businessObject?.iri),
+          ...(context.routes ?? []).map((route) => route.connection.businessObject?.iri),
+        ];
+        if (!this.sizeFollowsLook && this.lockCheck.refuses(changed)) {
+          this.arrangeRefused = true;
+          return false;
+        }
         services.commandStack.execute(command, context);
         return true;
       },
     }));
+  }
+
+  /**
+   * Runs one of the arrange options, and returns what it returns, or `undefined` when the lock refused its step
+   * (Req 7.9). The person has then been told why, so the caller says nothing about what did not change.
+   */
+  private arrange<T>(run: (arranger: CanvasArrange) => T): T | undefined {
+    this.arrangeRefused = false;
+    const result = run(this.arranger());
+    return this.arrangeRefused ? undefined : result;
   }
 
   /**
@@ -1414,34 +1454,37 @@ export class DiagramCanvas {
     return this.arranger().availability();
   }
 
+  // Each of the arrange options below returns `undefined` when its step would change something that somebody else
+  // in the room has selected (Req 7.9). The step is then not made, and the person has been told why.
+
   /** Align the selected placements to their bounding box's edge or centre: how many moved. */
-  alignSelection(alignment: Alignment): number {
-    return this.arranger().align(alignment);
+  alignSelection(alignment: Alignment): number | undefined {
+    return this.arrange((arranger) => arranger.align(alignment));
   }
 
   /** Equal gaps between the selected placements, along the axis. */
-  distributeSelection(axis: DistributeAxis): number {
-    return this.arranger().distribute(axis);
+  distributeSelection(axis: DistributeAxis): number | undefined {
+    return this.arrange((arranger) => arranger.distribute(axis));
   }
 
   /** The selected placements, or the view's, their top-left corners to the grid. */
-  alignToGrid(axis: GridAxis, grid: number, wholeView = false): number {
-    return this.arranger().alignToGrid(axis, grid, wholeView);
+  alignToGrid(axis: GridAxis, grid: number, wholeView = false): number | undefined {
+    return this.arrange((arranger) => arranger.alignToGrid(axis, grid, wholeView));
   }
 
   /** The selected placements' widths, heights or both made the largest's, the smallest's or the median. */
-  matchSizes(reference: SizeReference, dimension: SizeDimension): number {
-    return this.arranger().matchSize(reference, dimension);
+  matchSizes(reference: SizeReference, dimension: SizeDimension): number | undefined {
+    return this.arrange((arranger) => arranger.matchSize(reference, dimension));
   }
 
   /** The selected placements, or the view's, each at its default size. */
-  defaultSizes(wholeView = false): number {
-    return this.arranger().defaultSize(wholeView);
+  defaultSizes(wholeView = false): number | undefined {
+    return this.arrange((arranger) => arranger.defaultSize(wholeView));
   }
 
   /** *Fit to text* (Req 22.13): the selected placements, or the view's, each its width, height or both fitted to its text. */
-  fitToText(dimension: SizeDimension, wholeView = false): FittedToText {
-    return this.arranger().fitToText(dimension, wholeView);
+  fitToText(dimension: SizeDimension, wholeView = false): FittedToText | undefined {
+    return this.arrange((arranger) => arranger.fitToText(dimension, wholeView));
   }
 
   /** Whether an element or a figure has text its size decides: what *Fit to text* fits, on its right-click menu. */
@@ -1452,13 +1495,13 @@ export class DiagramCanvas {
   }
 
   /** The selected lines and the lines of the selected placements, or the view's, routed again around the placements, which stay. */
-  arrangeRelationships(wholeView = false): number {
-    return this.arranger().arrangeRelationships(wholeView);
+  arrangeRelationships(wholeView = false): number | undefined {
+    return this.arrange((arranger) => arranger.arrangeRelationships(wholeView));
   }
 
   /** *Line shape* (Req 22.9): the selected lines given the shape, as their routes, in one step. */
-  shapeLines(shape: LineShape): ShapedLines {
-    return this.arranger().shapeLines(shape);
+  shapeLines(shape: LineShape): ShapedLines | undefined {
+    return this.arrange((arranger) => arranger.shapeLines(shape));
   }
 
   /** Search on the canvas (Req 23.2–23.5, `canvas-search.ts`), made once the canvas has its services. */
@@ -2342,17 +2385,19 @@ export class DiagramCanvas {
 
   /**
    * *Bring to front*, *Bring forward*, *Send backward*, *Send to back* (DO-2): the selected elements and figures, less
-   * what is in a selected container and what another collaborator holds, each among the shapes in its place — one
-   * undoable step. How many were asked to move, and how many zOrders changed: none when they are there already.
+   * what is in a selected container, each among the shapes in its place — one undoable step. How many were asked to
+   * move, and how many zOrders changed: none when they are there already.
+   *
+   * Returns `undefined` when somebody else in the room has one of the selected ones selected too (Req 7.9). Nothing
+   * is then moved, and the person has been told why.
    */
-  reorderSelection(change: DrawingOrderChange): { selected: number; changed: number } {
+  reorderSelection(change: DrawingOrderChange): { selected: number; changed: number } | undefined {
     const services = this.services();
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
     if (!services || !viewIri || !viewManager?.setNodeZOrder) return { selected: 0, changed: 0 };
-    const shapes = (services.selection.get() as DjsShape[]).filter(
-      (s) => isOrderedShape(s as never) && !(s.businessObject?.iri && this.locked.has(s.businessObject.iri)),
-    );
+    const shapes = (services.selection.get() as DjsShape[]).filter((s) => isOrderedShape(s as never));
+    if (this.lockCheck.refuses(shapes.map((s) => s.businessObject?.iri))) return undefined;
     const inside = (shape: DjsShape, container: DjsShape) => {
       for (let p = shape.parent as DjsShape | undefined; p; p = p.parent as DjsShape | undefined) if (p === container) return true;
       return false;
@@ -2573,14 +2618,44 @@ export class DiagramCanvas {
   }
 
   /**
-   * Lock concepts another collaborator is editing: they cannot be moved,
-   * resized, deleted or re-routed here, and wear the `la-locked` marker —
-   * at once, or on a canvas not `shown`, kept until it is (VT-DD-12).
+   * Takes what the other people in the room hold (Req 7.9). What one of them has selected cannot be moved, resized,
+   * deleted, re-routed or retyped here, and wears the `la-locked` marker. A canvas that is not `shown` keeps the
+   * marker until it is shown (VT-DD-12).
    */
-  setLockedIris(iris: ReadonlySet<string>, shown = true): void {
-    this.locked = iris;
-    if (shown) this.setMarkers(LOCKED_MARKER, iris);
-    else this.keepMarkers(LOCKED_MARKER, iris);
+  setLocks(locks: Locks, shown = true): void {
+    this.locks = locks;
+    const held = new Set(locks.selected.keys());
+    if (shown) this.setMarkers(LOCKED_MARKER, held);
+    else this.keepMarkers(LOCKED_MARKER, held);
+  }
+
+  /** The name of something held, for the sentence that refuses an action: the host's, else the model's name for it. */
+  private nameForRefusal(iri: string): string | undefined {
+    if (this.nameOfHeld) return this.nameOfHeld(iri);
+    const described = this.describeElement?.(iri);
+    return described?.named ? described.label : undefined;
+  }
+
+  /**
+   * Asks the lock about a step that moves placements (Req 7.9), for an action that the canvas does not make itself,
+   * such as *Arrange view…*. The placements are given by their nodes' IRIs; without `nodes`, they are all the
+   * placements of the open view. What is drawn inside a placement counts with it.
+   *
+   * @returns Whether somebody else in the room has one of them selected. The person has then been told, and the
+   *   step must not be made.
+   */
+  lockRefusesMoving(nodes?: Iterable<string>): boolean {
+    const placements = nodes ? [...nodes].map((iri) => this.shapeOfNode(iri)).filter((shape): shape is DjsShape => Boolean(shape)) : this.shapes();
+    return this.lockCheck.refusesMoving(placements);
+  }
+
+  /**
+   * Asks the lock about something by its IRI (Req 7.9), for an action outside the canvas that changes it.
+   *
+   * @returns Whether somebody else in the room has it selected. The person has then been told.
+   */
+  lockRefuses(iris: Iterable<string | undefined>): boolean {
+    return this.lockCheck.refuses(iris);
   }
 
   /** The visible area, in diagram coordinates — restored with {@link restoreViewport}. */
@@ -2783,6 +2858,8 @@ export class DiagramCanvas {
       drawn?.businessObject?.kind === 'relationship' ||
       (!drawn && this.relationshipManager.getRelationship?.(iri) !== undefined);
     const kind: 'element' | 'relationship' = isRelationship ? 'relationship' : 'element';
+    // The lock is asked before the question, and again once it is answered (Req 7.9).
+    if (this.lockRefusesDeletingFromModel(iri, isRelationship)) return false;
     const label =
       drawn?.businessObject?.label ?? this.describeElement?.(iri)?.label ?? localName(iri);
     const views = this.viewManager?.viewsContaining(iri) ?? [];
@@ -2793,8 +2870,12 @@ export class DiagramCanvas {
     return answer ? this.performModelDelete(iri, isRelationship) : false;
   }
 
-  /** The delete itself, once confirmed. Looks the concept up again: a dialog took time. */
+  /**
+   * The delete itself, once confirmed. Looks the concept up again, and asks the lock again (Req 7.9): a dialog took
+   * time, in which somebody else in the room may have selected the concept or something that goes with it.
+   */
   private performModelDelete(iri: string, isRelationship: boolean): boolean {
+    if (this.lockRefusesDeletingFromModel(iri, isRelationship)) return false;
     const services = this.services();
     const drawn = isRelationship ? this.linesOf(iri) : this.shapesOf(iri);
     const apply = isRelationship
@@ -2930,10 +3011,12 @@ export class DiagramCanvas {
     const shape = services?.elementRegistry.get(iri);
     if (!services || !shape) {
       // Nothing drawn — still honour the intent against the store.
+      if (this.lockRefusesDeletingFromModel(iri, false)) return;
       this.elementManager.deleteElement(iri);
       this.eventBus.emit('element-deleted', { iri, elementIri: iri });
       return;
     }
+    if (this.lockCheck.refusesDeleting([shape])) return;
     services.modeling.removeElements([shape]);
   }
 
@@ -4687,6 +4770,8 @@ export class DiagramCanvas {
     const retype = this.relationshipManager.retypeRelationship?.bind(this.relationshipManager);
     if (!current || !retype || current.classIri === typeIri) return false;
     if (!this.relationshipTypeChoices(relationshipIri).some((candidate) => candidate.iri === typeIri)) return false;
+    // A change of type changes what the relationship says of its ends, so the lock holds it (Req 7.9).
+    if (this.lockCheck.refuses([relationshipIri])) return false;
     if (!this.recordChange(() => retype(relationshipIri, typeIri))) {
       this.eventBus.emit('model-changed', { origin: 'properties', iri: relationshipIri });
     }
@@ -4720,6 +4805,8 @@ export class DiagramCanvas {
     const candidates = this.relationshipManager.getValidRelationships(sourceType, targetType);
     const chosen = candidates.find((candidate) => candidate.iri === typeIri);
     if (!chosen) return false;
+    // A change of type changes what the relationship says of its ends, so the lock holds it (Req 7.9).
+    if (this.lockCheck.refuses([connection.businessObject?.iri, existing.relationshipIri])) return false;
 
     const context: RetypeRelationshipContext = {
       connection,
@@ -4938,6 +5025,9 @@ export class DiagramCanvas {
     const services = this.services();
     const diagramElement = element.diagramElement as DjsShape | undefined;
     if (services && diagramElement && services.elementRegistry.get(diagramElement.id)) {
+      // The pad and the right-click menu ask no rule of diagram-js, so they ask the lock here (Req 7.9): about the
+      // element or line, what is drawn inside it, and the lines that end on it.
+      if (this.lockCheck.refusesDeleting([diagramElement])) return;
       services.modeling.removeElements([diagramElement]);
       return;
     }
@@ -5010,6 +5100,8 @@ export class DiagramCanvas {
     const to = this.elementTypeInfo(typeIri);
     if (!to) return false;
     const fromLabel = this.elementTypeInfo(fromTypeIri)?.label ?? this.notationStyles.labelFor(fromTypeIri) ?? localName(fromTypeIri);
+    // A change of type changes what the element may be connected to, so the lock holds it (Req 7.9).
+    if (this.lockCheck.refuses([iri])) return false;
 
     const notPermitted = this.relationshipsNotPermitted(iri, typeIri);
     if (notPermitted.length > 0 && this.confirmRetypeElement) {
@@ -5021,6 +5113,8 @@ export class DiagramCanvas {
         notPermitted,
       });
       if (!go) return false;
+      // The question took time: somebody else may have selected the element since.
+      if (this.lockCheck.refuses([iri])) return false;
     }
 
     // A name still the old type's default follows the type.
@@ -6190,12 +6284,19 @@ export class DiagramCanvas {
         }
         const refigured = shapes.filter((shape) => asIcon(shape) !== before.get(shape));
         if (refigured.length === 0) return;
-        this.arranger().resizeTo(refigured as unknown as ArrangeShape[], (shape) => {
-          if (!asIcon(shape as unknown as DjsShape)) return this.defaultSizeOf(shape);
-          const aspect = this.iconAspectOf(shape);
-          const width = Math.min(shape.width, shape.height * aspect);
-          return { width, height: width / aspect };
-        });
+        // A look is a property, which the lock does not hold (Req 7.8), and the size goes with the look: a box
+        // drawn as an icon at the box's size would be wrong for everybody. So this resize does not ask the lock.
+        this.sizeFollowsLook = true;
+        try {
+          this.arranger().resizeTo(refigured as unknown as ArrangeShape[], (shape) => {
+            if (!asIcon(shape as unknown as DjsShape)) return this.defaultSizeOf(shape);
+            const aspect = this.iconAspectOf(shape);
+            const width = Math.min(shape.width, shape.height * aspect);
+            return { width, height: width / aspect };
+          });
+        } finally {
+          this.sizeFollowsLook = false;
+        }
       },
     });
     return true;
@@ -6275,10 +6376,13 @@ export class DiagramCanvas {
     };
   }
 
-  /** A line's name moves in an open view, unless a collaborator holds the line. */
+  /**
+   * A line's name moves in an open view, unless somebody else in the room has the line selected (Req 7.9). A press
+   * on such a line starts the drag that tells the reason (`canvas-locks.ts`).
+   */
   private canMoveLinkLabel(line: LabelledLine): boolean {
     const iri = line.businessObject?.iri;
-    return this.hasViewContext() && !!this.viewManager?.setLinkLabel && !!iri && !this.locked.has(iri);
+    return this.hasViewContext() && !!this.viewManager?.setLinkLabel && !!iri && !this.locks.selected.has(iri);
   }
 
   /**
@@ -6769,6 +6873,45 @@ export class DiagramCanvas {
   }
 
   /**
+   * Asks the lock about what the Delete key or a cut would take from the view: the selection, what is drawn inside
+   * it, and the lines that end on it (Req 7.9).
+   *
+   * @returns Whether somebody else in the room has one of those selected. The person has then been told.
+   */
+  private lockRefusesRemovingSelection(): boolean {
+    return this.lockCheck.refusesDeleting(this.services()?.selection.get() ?? []);
+  }
+
+  /**
+   * Tells the person why the Delete key removes nothing, where somebody else in the room has part of what it would
+   * remove selected (Req 7.9). diagram-js's own binding asks the lock's rule and then does nothing without a word.
+   * This listener runs before it, under the guard against text fields, and takes the key when the lock refuses.
+   */
+  private guardRemovalAgainstLocks(): void {
+    this.services()?.keyboard.addListener(
+      CLIPBOARD_KEY_PRIORITY,
+      (context: { keyEvent?: KeyboardEvent }) => {
+        const key = context.keyEvent?.key;
+        if (key !== 'Backspace' && key !== 'Delete' && key !== 'Del') return undefined;
+        return this.lockRefusesRemovingSelection() ? true : undefined;
+      },
+      'keyboard.keydown',
+    );
+  }
+
+  /**
+   * Asks the lock about a deletion from the model (Req 7.9). The deletion takes along what the kernel's deletion
+   * removes: an element's relationships, the relationships that end on those, and their placements and lines in
+   * every view. On this canvas it also takes what is drawn inside the concept's placements.
+   *
+   * @returns Whether somebody else in the room has one of those selected. The person has then been told.
+   */
+  private lockRefusesDeletingFromModel(iri: string, isRelationship: boolean): boolean {
+    const quads = () => (isRelationship ? this.relationshipManager.collectRelationshipQuads?.(iri) : this.elementManager.collectElementQuads?.(iri)) ?? [];
+    return this.lockCheck.refusesDeletingFromModel(iri, isRelationship ? this.linesOf(iri) : this.shapesOf(iri), quads);
+  }
+
+  /**
    * Hook diagram-js's command stack and selection so canvas-side edits reach
    * the RDF store and the rest of the UI.
    */
@@ -7123,23 +7266,9 @@ export class DiagramCanvas {
       if (shape && view && this.hasViewContext() && (asking || this.shapesOf(view).length <= 1)) this.drawOrAsk(shape, ask);
     });
 
-    // Collaboration locks: deny the edit rules for anything another user holds.
-    // Registered above the metamodel rules so a lock always wins.
-    djs.on(
-      LOCKED_ACTIONS.map((action) => `commandStack.${action}.canExecute`),
-      3000,
-      (event: { context?: Record<string, unknown> }) => {
-        if (this.locked.size === 0) return undefined;
-        const ctx = event.context ?? {};
-        const elements = [
-          ...((ctx['shapes'] as DjsShape[] | undefined) ?? []),
-          ...((ctx['elements'] as DjsShape[] | undefined) ?? []),
-          ...(ctx['shape'] ? [ctx['shape'] as DjsShape] : []),
-          ...(ctx['connection'] ? [ctx['connection'] as DjsShape] : []),
-        ];
-        return elements.some((e) => e.businessObject?.iri && this.locked.has(e.businessObject.iri)) ? false : undefined;
-      },
-    );
+    // The lock (Req 7.9): the rule that stops diagram-js's own drags and its Delete key on what somebody else in the
+    // room has selected, and the reason told once for each drag.
+    this.lockCheck.install(djs, this.service('dragging'));
 
     // A change made outside the canvas, undone or redone: no shape command
     // carries it back, so the canvas redraws from the store once it settles.

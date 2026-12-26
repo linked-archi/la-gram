@@ -149,6 +149,7 @@ import { desktopBridge, isDesktopMenuCommand } from '../platform/desktop-bridge.
 import type { ModelEventHandler } from './event-bus.js';
 import { BusyIndicator, type Loader, type LoaderOptions } from './busy.js';
 import { noViewNotice } from './no-view.js';
+import { NO_LOCKS, heldAmongDeleted, refusal, whoHas, type Held, type Locks } from './locks.js';
 import { LaViews, SESSION_VIEWS_KEY, type FullScreenRequest, type PaneSide, type ViewListRequest } from './dock/views.js';
 import type { LaViewList, ViewListChoice } from './panels/view-list.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
@@ -413,8 +414,11 @@ export interface MountedUi {
   views: LaViews;
   /** Put a marker on these concepts in every pane, and in a pane opened later: what collaborators hold. */
   setCanvasMarkers(marker: string, iris: ReadonlySet<string>): void;
-  /** Lock these concepts in every pane, and in a pane opened later: what collaborators hold. */
-  setLockedIris(iris: ReadonlySet<string>): void;
+  /**
+   * Takes what the other people in the room hold (Req 7.9, `locks.ts`), for every pane and for a pane opened later.
+   * What one of them has selected cannot be moved, resized, deleted, re-routed or retyped in this window.
+   */
+  setLocks(locks: Locks): void;
   /** Switch the centre area between the diagram, catalog and matrix views. */
   setActiveCanvasView(kind: CanvasViewKind): void;
   /** Currently visible centre view. */
@@ -884,6 +888,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         if (canvas === diagramCanvas) canvasToolbar.activeTool = tool ?? undefined;
       },
       onNotice: (message, level) => dialogs.toast(message, level),
+      nameOfHeld: (iri) => heldName(iri),
       // Copy and paste on the canvas: where a copy comes from, its Turtle's prefixes, and what to do with
       // elements of types no loaded metamodel defines, pasted from another model.
       clipboard: {
@@ -930,6 +935,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     catalog.addEventListener('catalog-edit', onCatalogEdit);
     // The elements of a type added to the catalog, or one taken out: a step on its tab's canvas, as an edit is.
     catalog.record = (apply) => canvas.recordChange(apply);
+    // Taking an element out of a catalog is its *Delete from view*, which the lock holds (Req 7.9).
+    catalog.mayRemove = (iri) => !canvas.lockRefuses([iri]);
 
     const pane: Pane = {
       id,
@@ -1105,6 +1112,37 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return { name: unnamed ? 'Unnamed' : concept.summary.label, type: concept.summary.typeLabel, ...(unnamed ? { unnamed } : {}) };
   };
   validationPanel.describe = describeAsListed;
+
+  /**
+   * The name that a refusal gives something that somebody else in the room has selected (Req 7.9), as the model tree
+   * lists it: a relationship without a name by its ends, a view by its name. An element without a name, a figure and
+   * a reference to a view have no name, and the refusal then says that something is selected.
+   */
+  const heldName = (iri: string): string | undefined => {
+    const concept = contentsIndex.concept(iri);
+    if (concept?.kind === 'relationship') return concept.summary.label;
+    if (concept) return hasLabel(store, iri) ? concept.summary.label : undefined;
+    return viewManager.getView?.(iri)?.label || undefined;
+  };
+  /**
+   * Tells the person that an action changes nothing, because somebody else in the room has these selected (Req 7.9).
+   *
+   * @returns Whether there was anything to tell. `true` means that the action must not go on.
+   */
+  const lockRefuses = (held: readonly Held[]): boolean => {
+    if (held.length > 0) dialogs.toast(refusal(held, heldName), 'warning');
+    return held.length > 0;
+  };
+  /**
+   * What somebody else in the room has selected and the deletion of a view would delete: the view, the references to
+   * it in other views, and the relationships that it is an end of. What is drawn in the view is not counted. Whoever
+   * has something selected there has the view open, and *Delete view* asks about the people who have it open.
+   */
+  const heldWithView = (viewIri: string): Held[] => {
+    const quads = viewManager.collectViewQuads(viewIri);
+    const drawnInIt = new Set(quads.filter((q) => q.predicate.value === IRI.visView && q.object.value === viewIri).map((q) => q.subject.value));
+    return heldAmongDeleted(locksOfOthers, quads).filter((held) => !drawnInIt.has(held.iri));
+  };
   validationPanel.fieldNameFor = (predicate) => fieldName(predicate, undefined, propertyPanel.nameOf);
   // No data graph: the panel shows the app's reports (`validation-updated`), and
   // a copy of every graph would only be held in memory (Task 22).
@@ -2279,24 +2317,35 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       }
       case 'delete-view': {
-        const view = viewManager.getView?.(iri);
-        // The references to it in other views are deleted with it (`collectViewQuads`): counted, by holder (VR-DD-5) —
-        // and the relationships it is an end of, as an element's are (VC-7).
-        const references = (viewManager.referencesTo?.(iri) ?? []).filter((reference) => reference.holderIri !== iri);
-        const holders = new Set(references.map((reference) => reference.holderIri)).size;
-        const relationships = relationshipManager.getRelationshipsOf?.(iri).length ?? 0;
-        const parts = [
-          ...(references.length > 0 ? [`${plural(references.length, 'reference')} to it, in ${plural(holders, 'other view')},`] : []),
-          ...(relationships > 0 ? [`${plural(relationships, 'relationship')} with it`] : []),
-        ];
-        const one = references.length + relationships === 1;
-        const withIt = parts.length > 0 ? ` ${parts.join(' and ')} ${one ? 'is' : 'are'} deleted with it.` : '';
-        const ok = await dialogs.confirm(
-          'Delete view',
-          `Delete the view "${view?.label ?? iri}"? The elements and relationships it shows stay in the model.${withIt}`,
-          { confirmLabel: 'Delete view', danger: true },
-        );
-        if (!ok) return;
+        // In a room, the lock is asked before the question and again after it, because a dialog takes time (Req 7.9).
+        // A view that somebody else has open is not refused: the question names them. It is asked once more if
+        // somebody opens the view while it is asked, so that nobody's open view is deleted without their name said.
+        let named: readonly string[] | undefined;
+        for (;;) {
+          if (lockRefuses(heldWithView(iri))) return;
+          const viewers = locksOfOthers.open.get(iri) ?? [];
+          if (named && viewers.every((name) => named!.includes(name))) break;
+          named = viewers;
+          const view = viewManager.getView?.(iri);
+          // The references to it in other views are deleted with it (`collectViewQuads`): counted, by holder (VR-DD-5) —
+          // and the relationships it is an end of, as an element's are (VC-7).
+          const references = (viewManager.referencesTo?.(iri) ?? []).filter((reference) => reference.holderIri !== iri);
+          const holders = new Set(references.map((reference) => reference.holderIri)).size;
+          const relationships = relationshipManager.getRelationshipsOf?.(iri).length ?? 0;
+          const parts = [
+            ...(references.length > 0 ? [`${plural(references.length, 'reference')} to it, in ${plural(holders, 'other view')},`] : []),
+            ...(relationships > 0 ? [`${plural(relationships, 'relationship')} with it`] : []),
+          ];
+          const one = references.length + relationships === 1;
+          const withIt = parts.length > 0 ? ` ${parts.join(' and ')} ${one ? 'is' : 'are'} deleted with it.` : '';
+          const open = viewers.length > 0 ? ` ${whoHas(viewers)} it open.` : '';
+          const ok = await dialogs.confirm(
+            'Delete view',
+            `Delete the view "${view?.label ?? iri}"?${open} The elements and relationships it shows stay in the model.${withIt}`,
+            { confirmLabel: 'Delete view', danger: true },
+          );
+          if (!ok) return;
+        }
         // The view in use, with another tab to take over: that tab is put in use first, as on closing (VT-DD-8). Then
         // the deletion is one step on the undo stack of the diagram in use — undone, the view comes back with its
         // references — and the references to it there leave the canvas with it; its tabs close (Req 24.7). The view in
@@ -3556,7 +3605,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let handingOver = false;
   /** What other collaborators hold: marked and locked in every pane, and in a pane opened later. */
   let heldByOthers: { marker?: string; iris: ReadonlySet<string> } = { iris: new Set() };
-  let lockedByOthers: ReadonlySet<string> = new Set();
+  let locksOfOthers: Locks = NO_LOCKS;
 
   /**
    * The panes' tabs, each its view's name, which pane is in use, and the toolbar's *Split* — as the panes are now. The
@@ -3797,7 +3846,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     next.canvas.setAnnotating(annotating, false);
     next.canvas.setAnnotationsShown(canvasToolbar.annotations, false);
     next.canvas.setDrawingInto(drawIn);
-    next.canvas.setLockedIris(lockedByOthers);
+    next.canvas.setLocks(locksOfOthers);
     if (heldByOthers.marker) next.canvas.setMarkers(heldByOthers.marker, heldByOthers.iris);
     panes.push(next);
     return next;
@@ -4500,6 +4549,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return;
     }
     const selected = diagramCanvas.selectedPlacements();
+    // In a room, the lock is asked three times, because the dialog and the layout take time (Req 7.9): here about
+    // the least that the dialog can choose, then about what it chose, then about what the layout places.
+    if (diagramCanvas.lockRefusesMoving(selected.length > 0 ? selected : undefined)) return;
     const settings = arrangeSettings();
     const hasBands = loadedBands(store).size > 0;
     const values = await dialogs.form(
@@ -4565,9 +4617,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     };
     rememberArrangeSettings(chosen);
     const only = values.scope === 'selection' ? new Set(selected) : undefined;
+    if (diagramCanvas.lockRefusesMoving(only)) return;
     // ELK places the elements; the lines are routed as *Arrange relationships* routes them (Req 22.2).
     const result = withViewRouterRoutes(viewManager, viewIri, await layoutView(layoutDeps(), viewIri, chosen, only));
     if (session.activeViewIri !== viewIri) return;
+    if (diagramCanvas.lockRefusesMoving(result.bounds.keys())) return;
     diagramCanvas.recordChange(() => applyViewLayout(viewManager, viewIri, result));
     const [placed, routed] = [result.bounds.size, result.routes.size];
     const note = gridNote(result);
@@ -4588,30 +4642,42 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return false;
   };
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const sayRouted = (routed: number): void =>
+  // Each of these is given `undefined` when the lock refused the step (Req 7.9). The canvas has then told the person
+  // who has what selected, so nothing more is said.
+  const sayRouted = (routed: number | undefined): void => {
+    if (routed === undefined) return;
     dialogs.toast(routed > 0 ? `Arranged ${plural(routed, 'relationship')}.` : 'The relationships are routed so already.', 'info');
+  };
   /** Said only when nothing changed (DO-2): the change itself is in sight. */
-  const sayReordered = (change: DrawingOrderChange, { selected, changed }: { selected: number; changed: number }): void => {
-    if (changed === 0) dialogs.toast(unchangedMessage(change, selected), 'info');
+  const sayReordered = (change: DrawingOrderChange, reordered: { selected: number; changed: number } | undefined): void => {
+    if (reordered?.changed === 0) dialogs.toast(unchangedMessage(change, reordered.selected), 'info');
   };
   /** What *Line shape* did (LS-6): how many lines it shaped, or that they are shaped so, and what it left as it was. */
-  const sayShaped = ({ shaped, unchanged, kept }: ShapedLines): void => {
+  const sayShaped = (result: ShapedLines | undefined): void => {
+    if (!result) return;
+    const { shaped, unchanged, kept } = result;
     const left = kept > 0 ? `${kept} left as ${kept === 1 ? 'it is' : 'they are'}` : '';
     if (shaped > 0) dialogs.toast(`Shaped ${plural(shaped, 'line')}${left ? `; ${left}` : ''}.`, 'info');
     else if (unchanged > 0) dialogs.toast(`${unchanged === 1 ? 'The line is' : 'The lines are'} shaped so already${left ? `; ${left}` : ''}.`, 'info');
     else if (kept > 0)
       dialogs.toast(
-        `${kept === 1 ? 'The line is' : 'The lines are'} left as ${kept === 1 ? 'it is' : 'they are'}: a line ending on a line or on its own element, between elements that overlap or hold one another, or held by a collaborator keeps its route.`,
+        `${kept === 1 ? 'The line is' : 'The lines are'} left as ${kept === 1 ? 'it is' : 'they are'}: a line ending on a line or on its own element, or between elements that overlap or hold one another, keeps its route.`,
         'warning',
       );
     else dialogs.toast('Select a line to give it a shape.', 'info');
   };
-  const sayAligned = (moved: number, grid: GridSettings): void =>
+  const sayAligned = (moved: number | undefined, grid: GridSettings): void => {
+    if (moved === undefined) return;
     dialogs.toast(moved > 0 ? `Aligned ${plural(moved, 'element')} to the ${grid.grid} px grid.` : `On the ${grid.grid} px grid already.`, 'info');
-  const sayResized = (resized: number): void =>
+  };
+  const sayResized = (resized: number | undefined): void => {
+    if (resized === undefined) return;
     dialogs.toast(resized > 0 ? `Resized ${plural(resized, 'element')} to the default size.` : 'At the default size already.', 'info');
+  };
   /** What *Fit to text* did (Req 22.13): how many it fitted, that they fit already, and what it left as it was, and why. */
-  const sayFitted = ({ resized, unchanged, unfit }: FittedToText, dimension: SizeDimension): void => {
+  const sayFitted = (result: FittedToText | undefined, dimension: SizeDimension): void => {
+    if (!result) return;
+    const { resized, unchanged, unfit } = result;
     const one = (n: number, single: string, several: string) => (n === 1 ? single : several);
     const why =
       dimension === 'both'
@@ -6625,9 +6691,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       heldByOthers = { marker, iris };
       for (const p of panes) markPane(p, marker, iris);
     },
-    setLockedIris: (iris) => {
-      lockedByOthers = iris;
-      for (const p of panes) p.canvas.setLockedIris(iris, views.isShown(p.id));
+    setLocks: (locks) => {
+      locksOfOthers = locks;
+      for (const p of panes) p.canvas.setLocks(locks, views.isShown(p.id));
     },
     rdfPanel,
     graphPanel,

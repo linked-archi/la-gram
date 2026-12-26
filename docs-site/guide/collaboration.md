@@ -218,11 +218,60 @@ Your changes are kept in this window and sent once the server answers.*
 
 Everyone in a room publishes their name, a colour (one of eight, picked by their client), the view they
 have open and what they have selected. What another person has selected is highlighted on your canvas
-in their colour, and **locked**: it cannot be moved, resized, deleted or re-routed on your side until they
-let go of it. The locks are soft: they last only while it is selected.
+in their colour, and **locked**: you cannot move it, resize it, delete it, re-route it or change its type
+until they let go of it. The locks are soft: they last only while it is selected.
 
-1. With two people in the room, one selects "Web shop".
-2. On the other's canvas, "Web shop" is highlighted, and dragging it does nothing.
+An action that would change something locked changes nothing, and la-gram says who has what selected:
+*Ana has "Web shop" selected.* It says so wherever the action starts: on the canvas, in its pad and its
+menus, with the keyboard, in the toolbar, in the model tree and in the *Properties* tab, and in every tab
+and pane. An element that is locked when you select it shows no handles for resizing it.
+
+1. With two people in the room, Ana selects "Web shop".
+2. On Ben's canvas, "Web shop" is highlighted. Ben drags it: it stays where it is, and la-gram says *Ana
+   has "Web shop" selected.*
+3. Ben right-clicks "Web shop" in the model tree and chooses *Delete from model…*: la-gram says the same,
+   and does not ask him to confirm.
+
+An action counts what it would take along:
+
+| Action | Changes nothing while somebody else has selected |
+|---|---|
+| [moving](canvas.md#move-resize-bend) an element or a group | it, or something drawn inside it |
+| moving an element into another ([Nesting](canvas.md#nesting)) | also the line between the two, which the nesting replaces |
+| resizing an element; bending or reconnecting a line | it |
+| *Delete from view*, ++delete++ and *Cut* ([Delete](canvas.md#delete)) | it, something drawn inside it, or a line that ends on it |
+| *Delete from model…* | it, one of its relationships, or anything that *Delete from view* would count for it on the open diagram |
+| the [arrange buttons and dialogs](canvas.md#tidy-a-diagram), a [line shape](canvas.md#line-shape) and the [drawing order](canvas.md#order) | an element or a line that the step would change |
+| [*Arrange view…*](canvas.md#arrange-view) | an element that it would place |
+| [*Change type…*](properties.md#change-type) | the element or the relationship |
+| ✕ in a [catalog](catalog-and-matrix.md) | the element |
+| [*Delete view*](models-and-views.md#delete-a-view) | the view, in their model tree; a reference to it in another view; or a relationship with it |
+
+A relationship without a name is named by its two ends, as the model tree lists it: *Ana has "Orders →
+Billing" selected.* If the action would change several locked things, la-gram names the first and counts
+the rest: *Ana has "Billing" and 2 others selected.*
+
+A dialog takes time, so la-gram asks the lock again once you have answered it. If Ana selects "Web shop"
+while *Delete from model…* asks Ben to confirm, his *Delete from model* deletes nothing, and la-gram says
+*Ana has "Web shop" selected.*
+
+**Not locked:**
+
+- **Names, looks and other properties.** Two people can edit them for one element at the same moment
+  ([Simultaneous edits](#simultaneous-edits)).
+- **A line that follows its element.** You can move an element whose relationship somebody else has
+  selected, and the line follows. One selected line would otherwise hold both of its elements.
+- **A new relationship** to or from a locked element, and a group that grows around what you put into it.
+- **Undo and Redo.** They take back your own step, and keep what others have changed since
+  ([Undo and redo](canvas.md#undo-redo)).
+- **What replaces the model for everyone** and asks first, such as *File › New model* and *Open…*
+  ([Replacing a shared model](#replacing-a-shared-model)).
+
+*Delete view* on a view that somebody else has open is a question, not a refusal, and the question names
+them: *Delete the view "Deployment"? Ana has it open.*
+
+A selection takes a moment to reach the others, so two people can still change one thing at the same
+moment. [Simultaneous edits](#simultaneous-edits) says what la-gram does then.
 
 ## Simultaneous edits {#simultaneous-edits}
 
