@@ -162,7 +162,7 @@ async function serverWithRoom(name: string, lines: string[]): Promise<{ server: 
   const dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
   const room = newRoomId();
   await new RoomStorage({ dataDir, trigOf: async () => '', log: () => undefined }).create(room, name, docOfLines(lines));
-  return { server: await startRoomServer(dataDir, await freePort()), room };
+  return { server: await startOnFreePort(dataDir), room };
 }
 
 /** The actor of {@link SHOP}. */
