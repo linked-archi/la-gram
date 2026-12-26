@@ -27,11 +27,17 @@
  * - `room-model.ts` takes the room's model, as it is, when the window joins, and follows what the others change.
  * - `join-cover.ts` covers the window until it has the room's model.
  * - `room-state.ts` puts the state of the room and of the person's changes into the words that the window shows.
+ * - `collision-words.ts` words what the person is told when somebody else changed the same thing at the same moment
+ *   and the person's change was lost, or deleted what the person was dragging (key design decision 159).
  */
 
 import type { App } from '../app.js';
 import type { MountedUi } from '../ui/mount-ui.js';
-import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { DataFactory } from 'n3';
+import type { NamedNode } from '@rdfjs/types';
+import { ObservableRdfStore, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { INTENTS, MAX_ROOM_NAME, PROTOCOL, REFUSALS, isRoomId, isRoomName, type RoomIntent, type SaveFailure } from '../rooms/protocol.js';
 import {
   joinRoom,
@@ -44,6 +50,7 @@ import {
 } from '../rooms/client/room-connection.js';
 import { domDialogs, type DetailBlock } from '../ui/dialogs.js';
 import { NO_LOCKS, locksOf } from '../ui/locks.js';
+import { collisionWords, dragWords, type DragLoss } from './collision-words.js';
 import { coverWhileJoining, type JoinCover } from './join-cover.js';
 import { modelOfRoom } from './room-model.js';
 import { changesAtRisk, roomState, type RoomFacts, type RoomState } from './room-state.js';
@@ -220,6 +227,25 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     connection?.publish(ownPresence());
   };
 
+  /**
+   * Returns the names of what a drag held when the canvas ended it. The model has no name any more for a thing that
+   * `change` deleted, so that name is read from the triples that the change removed.
+   */
+  const lossOf = (lost: NonNullable<ReturnType<MountedUi['endDragOfGone']>>, change: StoreChange): DragLoss => {
+    const inModel = (iri: string): boolean =>
+      store.getQuads(DataFactory.namedNode(iri) as unknown as NamedNode, null, null, DataFactory.defaultGraph() as unknown as NamedNode).length > 0;
+    const nameRemoved = (iri: string): string =>
+      change.removed.find((q) => q.subject.value === iri && q.predicate.value === IRI.prefLabel)?.object.value ?? '';
+    const nameOf = (iri: string): string => (inModel(iri) ? (modelNameOf(store, iri) ?? '') : nameRemoved(iri));
+    return {
+      ...(lost.view !== undefined ? { view: nameRemoved(lost.view) } : {}),
+      held: lost.held.map(nameOf),
+      over: lost.over.map(nameOf),
+      // The message is about what the drag was changing, and only without any such thing about what it was over.
+      inModel: (lost.held.length > 0 ? lost.held : lost.over).every(inModel),
+    };
+  };
+
   const onSelection = (event: { detail?: Record<string, unknown> }) => {
     const iris = (event.detail?.iris as string[] | undefined) ?? (event.detail?.iri ? [event.detail.iri as string] : []);
     selection = iris.filter(Boolean);
@@ -372,9 +398,20 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       // A window that joins has a view of the room's model only once it has that model.
       ...(hasModel ? { presence: ownPresence() } : {}),
       singleValued: () => app.singleValued(),
-      onRemoteChange: (change) => {
+      onRemoteChange: (change, by) => {
         // Until the window has the room's model, there is nothing on the screen to bring up to date.
-        if (hasModel) model.follow(change);
+        if (!hasModel) return;
+        // A drag that holds what the change deleted cannot be let go, so it ends before the window follows the change.
+        const lost = ui.endDragOfGone();
+        model.follow(change);
+        if (lost) ui.report(dragWords(lossOf(lost, change), by), 'warning', { sticky: true });
+      },
+      onCollisions: (collisions, by) => {
+        // A collision that the room client finds while the window is getting its connection back is about a change
+        // that the person made without a connection, so the message says "While you were offline".
+        const words = hasModel ? collisionWords(collisions, by, link !== 'connected') : undefined;
+        // Kept until it is closed, because the person has lost something and may be looking elsewhere.
+        if (words) ui.report(words, 'warning', { sticky: true });
       },
       onStatus: (next) => {
         link = next;

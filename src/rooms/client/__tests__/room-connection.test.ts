@@ -7,15 +7,16 @@
  * "collaboration: two pages, one room", and in `tests/browser/rooms.spec.ts`.
  */
 import { appendFile, mkdtemp, rm } from 'node:fs/promises';
-import { connect, createServer, type AddressInfo, type Server as TcpServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DataFactory } from 'n3';
 import { Server } from '@hocuspocus/server';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore, quadKey, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { INTENTS, REFUSALS, ROOM_ID, type RoomIntent, type SaveFailure } from '../../protocol.js';
 import { nodeFiles, type RoomFiles } from '../../server/files.js';
 import { startRoomServer, type RoomServer } from '../../server/server.js';
@@ -30,6 +31,8 @@ import {
   type RoomRevision,
   type RoomStatus,
 } from '../room-connection.js';
+import { startProxy, type TestProxy } from './proxy.js';
+import { sayCollision } from './relay.js';
 
 const MODEL = 'urn:la-gram:model/test';
 const TYPE = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
@@ -38,7 +41,7 @@ const servers: RoomServer[] = [];
 const folders: string[] = [];
 const joined: RoomConnection[] = [];
 const releases: Array<() => void> = [];
-const proxies: Array<{ proxy: TcpServer; sockets: Set<Socket> }> = [];
+const proxies: TestProxy[] = [];
 let bare: Server | undefined;
 
 /** Waits until `check` passes, for up to 20 seconds. A change that crosses the socket arrives a little later. */
@@ -47,10 +50,7 @@ const eventually = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(ch
 afterEach(async () => {
   while (joined.length) joined.pop()?.leave();
   // A server waits for the answer to the end of a connection, which nobody gives behind a proxy that was cut.
-  for (const { proxy, sockets } of proxies.splice(0)) {
-    for (const socket of sockets) socket.destroy();
-    proxy.close();
-  }
+  for (const proxy of proxies.splice(0)) proxy.close();
   // A server stops only once its rooms are saved, so a save that a failed test still holds back has to go on first.
   for (const release of releases.splice(0)) release();
   for (const server of servers.splice(0)) await server.stop();
@@ -132,54 +132,11 @@ async function stop(server: RoomServer): Promise<void> {
   await server.stop();
 }
 
-/**
- * Starts a proxy in front of the server on `port`. `cut` ends the clients' connections and leaves the server's side of
- * them open, as when a computer loses its network, so the server does not notice. `block` does the same and refuses
- * every new connection until `unblock` is called, so that a client stays without a connection for as long as a test
- * needs. `heard` returns what the server has sent through the proxy.
- */
-async function proxyTo(port: number) {
-  const sockets = new Set<Socket>();
-  const clients = new Set<Socket>();
-  let heard = '';
-  let blocked = false;
-  const cut = (): void => {
-    for (const client of clients) client.destroy();
-    clients.clear();
-  };
-  const proxy = createServer((client) => {
-    if (blocked) {
-      client.destroy();
-      return;
-    }
-    const server = connect(port, '127.0.0.1');
-    for (const socket of [client, server]) {
-      sockets.add(socket);
-      socket.on('error', () => undefined);
-      socket.on('close', () => sockets.delete(socket));
-    }
-    clients.add(client);
-    client.on('data', (data) => server.write(data));
-    server.on('data', (data) => {
-      heard += data.toString('latin1');
-      if (!client.destroyed) client.write(data);
-    });
-    server.on('close', () => client.destroy());
-  });
-  await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
-  proxies.push({ proxy, sockets });
-  return {
-    url: `ws://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
-    heard: () => heard,
-    cut,
-    block: () => {
-      blocked = true;
-      cut();
-    },
-    unblock: () => {
-      blocked = false;
-    },
-  };
+/** Starts a proxy in front of the server on `port`, which the test's end stops (`proxy.ts`). */
+async function proxyTo(port: number): Promise<TestProxy> {
+  const proxy = await startProxy(port);
+  proxies.push(proxy);
+  return proxy;
 }
 
 /** Returns the triples of a room's last saved revision, sorted, as the server serves them. */
@@ -204,6 +161,7 @@ function client() {
   const refusals: RoomRefusal[] = [];
   const synced: boolean[] = [];
   const changes: RoomChanges[] = [];
+  const collisions: Array<{ collisions: string[]; by: string[] }> = [];
   let presenceChanges = 0;
   return {
     store,
@@ -218,6 +176,8 @@ function client() {
     synced,
     /** Each value of the connection's `changes` that the client was told, in order. */
     changes,
+    /** Each report of collisions that the client was given, as texts, with the names of the people it was told. */
+    collisions,
     /** Resolves with `adopted` once the store follows the room. */
     whenSynced: () => eventually(() => synced[0] ?? Promise.reject(new Error('not synced yet'))),
     presenceChanges: () => presenceChanges,
@@ -236,6 +196,7 @@ function client() {
         onChanges: (next) => changes.push(next),
         onRefused: (refusal) => refusals.push(refusal),
         onRemoteChange: (change) => remote.push(change),
+        onCollisions: (found, by) => collisions.push({ collisions: found.map(sayCollision), by: [...by] }),
         onPresence: () => presenceChanges++,
         ...more,
       });
@@ -350,6 +311,33 @@ describe('a room used without la-gram’s window', () => {
     expect(ana.remote.length).toBeGreaterThan(0);
   });
 
+  it('sends what a client changes in one run as one change, so that the other client never has a part of a gesture', async () => {
+    const { url, ana, room } = await sharedByAna();
+    const billing = ana.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
+    const ben = client();
+    ben.open(url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
+    const told = ben.remote.length;
+    let changes = 0;
+    const unsubscribe = ana.store.subscribe(() => changes++);
+
+    // A gesture as the canvas makes one: the old name removed, the new name added, and a second element.
+    const { quad, namedNode, literal } = DataFactory;
+    const named = (name: string) => quad(namedNode(billing), namedNode(IRI.prefLabel), literal(name, 'en')) as never;
+    ana.store.removeQuads([named('Billing')]);
+    ana.store.addQuads([named('Invoicing')]);
+    ana.elements.createElement(TYPE, MODEL, { label: 'Shipping' });
+    unsubscribe();
+    expect(changes).toBeGreaterThan(2);
+
+    await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
+    expect(ben.remote).toHaveLength(told + 1);
+    const names = (quads: StoreChange['added']) => quads.filter((q) => q.predicate.value === IRI.prefLabel).map((q) => q.object.value);
+    expect(names(ben.remote.at(-1)!.removed)).toEqual(['Billing']);
+    expect(names(ben.remote.at(-1)!.added).sort()).toEqual(['Invoicing', 'Shipping']);
+  });
+
   it('lists the clients in the room with their name, open view and selection', async () => {
     const { url } = await serve();
     const ana = client();
@@ -413,6 +401,124 @@ describe('a room used without la-gram’s window', () => {
     expect((await savedTriples(http, room)).some((key) => key.includes('Kept by Ben'))).toBe(false);
     expect(ben.keys()).toEqual(kept);
     expect(benRoom.presence()).toEqual([]);
+  });
+});
+
+describe('two clients that change the same thing at the same moment', () => {
+  /**
+   * Starts a room in which Ana and Ben both have the element Billing and have seen each other. Each of them is behind
+   * a proxy of their own, so that a test can hold back what one of them sends.
+   */
+  async function anaAndBen() {
+    const { server } = await serve();
+    const proxies = { Ana: await proxyTo(server.port), Ben: await proxyTo(server.port) };
+    const ana = client();
+    const ben = client();
+    const billing = ana.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
+    const room = newRoomId();
+    const anaRoom = ana.open(proxies.Ana.url, room, INTENTS.create, 'Ana');
+    await eventually(() => expect(ana.saves).toHaveLength(1));
+    const benRoom = ben.open(proxies.Ben.url, room, INTENTS.join, 'Ben');
+    await ben.whenSynced();
+    await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
+    for (const connection of [anaRoom, benRoom]) {
+      await eventually(() => expect(connection.presence().map((peer) => peer.user.name).sort()).toEqual(['Ana', 'Ben']));
+    }
+    /** Waits until both clients have the same model and the server holds every change of both. */
+    const settled = async (): Promise<void> => {
+      await eventually(() => expect([anaRoom.changes, benRoom.changes]).not.toContain('waiting'));
+      await eventually(() => expect(ben.keys()).toEqual(ana.keys()));
+    };
+    return { proxies, ana, ben, anaRoom, benRoom, billing, settled };
+  }
+
+  /** Each person's change is one change of the store, as one command of la-gram's canvas is. */
+  const deleteIt = (c: ReturnType<typeof client>, iri: string) => c.store.batch(() => c.elements.deleteElement(iri));
+  const rename = (c: ReturnType<typeof client>, iri: string, name: string) =>
+    c.store.batch(() => c.elements.updateProperty(iri, IRI.prefLabel, DataFactory.literal(name, 'en') as never));
+
+  it.each([
+    ['Ben', 'own deleted concept "Invoicing", renamed', 'Ana'],
+    ['Ana', 'other deleted concept "Invoicing", changed', 'Ben'],
+  ] as const)(
+    'are settled by the client whose change reaches the server second, here %s’s, which is told what was lost and by whom',
+    async (second, collision, first) => {
+      const { proxies, ana, ben, billing, settled } = await anaAndBen();
+      const [settler, other] = second === 'Ben' ? [ben, ana] : [ana, ben];
+
+      // Ana deletes the element that Ben renames. The server takes one change while the other is held back.
+      proxies[second].hold();
+      deleteIt(ana, billing);
+      rename(ben, billing, 'Invoicing');
+      await eventually(() => expect(settler.collisions).toEqual([{ collisions: [collision], by: [first] }]));
+      proxies[second].release();
+      await settled();
+
+      // The deletion stands on both clients, and nothing is left of the new name.
+      expect(ana.keys().filter((key) => key.includes(billing))).toEqual([]);
+      expect(settler.collisions).toHaveLength(1);
+      expect(other.collisions).toEqual([]);
+    },
+  );
+
+  it('report nothing for changes that they make one after the other, because the server has acknowledged each', async () => {
+    const { ana, ben, billing, settled } = await anaAndBen();
+
+    rename(ben, billing, 'Invoicing');
+    await settled();
+    deleteIt(ana, billing);
+    await settled();
+    const shipping = ana.elements.createElement(TYPE, MODEL, { label: 'Shipping' }).value;
+    await settled();
+    deleteIt(ben, shipping);
+    await settled();
+
+    expect(ana.keys().filter((key) => key.includes(billing) || key.includes(shipping))).toEqual([]);
+    expect([ana.collisions, ben.collisions]).toEqual([[], []]);
+  });
+
+  it('are settled by one of the clients when both changes reach the server in the same instant', async () => {
+    const { ana, ben, billing, settled } = await anaAndBen();
+
+    // Both clients write before either has sent anything, so the server reads both changes in one turn of its event
+    // loop. It still passes each on by itself, so one of the clients receives the other's change before its own comes back.
+    deleteIt(ana, billing);
+    rename(ben, billing, 'Invoicing');
+    await eventually(() => expect([...ana.collisions, ...ben.collisions]).toHaveLength(1));
+    await settled();
+
+    expect(ana.keys().filter((key) => key.includes(billing))).toEqual([]);
+    expect([...ana.collisions, ...ben.collisions]).toHaveLength(1);
+  });
+
+  it('are settled when a client that was without a connection has one again, and that client is told once, by name', async () => {
+    const { proxies, ana, ben, anaRoom, billing, settled } = await anaAndBen();
+    const shipping = ana.elements.createElement(TYPE, MODEL, { label: 'Shipping' }).value;
+    await settled();
+
+    proxies.Ben.block();
+    await eventually(() => expect(ben.statuses.at(-1)).not.toBe('connected'));
+    rename(ben, billing, 'Invoicing');
+    rename(ben, shipping, 'Delivery');
+    ben.elements.createElement(TYPE, MODEL, { label: 'Returns' });
+    deleteIt(ana, billing);
+    deleteIt(ana, shipping);
+    await eventually(() => expect(anaRoom.changes).not.toBe('waiting'));
+    // Ana is no longer listed for Ben, who still knows her name when the connection is back.
+    proxies.Ben.unblock();
+    await eventually(() => expect(ben.statuses.at(-1)).toBe('connected'));
+    await settled();
+
+    expect(ben.collisions).toHaveLength(1);
+    expect(ben.collisions[0]!.by).toEqual(['Ana']);
+    expect([...ben.collisions[0]!.collisions].sort()).toEqual([
+      'own deleted concept "Delivery", renamed',
+      'own deleted concept "Invoicing", renamed',
+    ]);
+    expect(ana.collisions).toEqual([]);
+    expect(ana.keys().filter((key) => key.includes(billing) || key.includes(shipping))).toEqual([]);
+    // What Ben made without a connection and nobody else touched is in the room.
+    expect(ana.keys().some((key) => key.includes('"Returns"@en'))).toBe(true);
   });
 });
 

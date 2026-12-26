@@ -2,7 +2,8 @@
  * Tests how a window of la-gram takes the model of a room that it joins: as it is, whatever the model lacks (key design
  * decision 150), also when `model.nt` has a damaged line (140), and with the metamodels that the model declares (151).
  * Then what the room's menu does (153), the name that the others see (155), the state of the room that the window
- * shows (156), and what la-gram asks before a window leaves a room or after the server has refused it (157).
+ * shows (156), what la-gram asks before a window leaves a room or after the server has refused it (157), and what a
+ * person is told whose change was lost to a change that somebody else made at the same moment (159).
  * The app, the connection and the collaboration server are the real ones. The toolbar, the canvas, the dialogs, the
  * clipboard and the address bar are stand-ins, so the tests need no DOM.
  *
@@ -12,6 +13,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DataFactory } from 'n3';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore, quadKey } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
@@ -19,9 +21,11 @@ import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js'
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { IRI, T, nn, triple, tripleTerm } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { createApp, type App } from '../../app.js';
+import { startProxy, type TestProxy } from '../../rooms/client/__tests__/proxy.js';
 import { nodeFiles, type RoomFiles } from '../../rooms/server/files.js';
 import { startRoomServer, type RoomServer } from '../../rooms/server/server.js';
 import { RoomStorage, docOfLines } from '../../rooms/server/storage.js';
+import type { LostDrag } from '../../ui/canvas/diagram-canvas.js';
 import { detailLines, domDialogs, type DetailsOptions } from '../../ui/dialogs.js';
 import type { MountedUi } from '../../ui/mount-ui.js';
 import type { CollabIndicator } from '../../ui/panels/app-toolbar.js';
@@ -44,9 +48,12 @@ let dataDir: string | undefined;
 let server: RoomServer | undefined;
 const windows: Collaboration[] = [];
 const disks: Array<{ full: boolean }> = [];
+const proxies: TestProxy[] = [];
 
 afterEach(async () => {
   for (const window of windows.splice(0)) window.leave();
+  // A server waits for the answer to the end of a connection, which nobody gives behind a proxy that was cut.
+  for (const proxy of proxies.splice(0)) proxy.close();
   // A server stops only once its rooms are saved, which a disk that a test left full would prevent.
   for (const disk of disks.splice(0)) disk.full = false;
   await server?.stop();
@@ -140,6 +147,15 @@ interface JoiningWindow {
   shown: string[];
   /** The messages and dialogs that the window showed. */
   said: string[];
+  /** The messages that the window showed, each with its level and whether it stays until the person closes it. */
+  reports: Array<{ message: string; level: string; sticky: boolean }>;
+  /**
+   * The drag that the canvas ends the next time it is asked to end a drag that holds what the model no longer has.
+   * `undefined` for a canvas without such a drag.
+   */
+  drag: LostDrag | undefined;
+  /** What the window did about each change from the room, in order: `drag ended` and `followed`. */
+  steps: string[];
   /**
    * Each question that the window asked: the dialog's title, then its text, each on a line of its own. A dialog that
    * offers answers ends with a line of their labels.
@@ -174,6 +190,8 @@ interface WindowOptions {
   userName?: string;
   /** The address that the window is opened with. `http://localhost/` by default. */
   address?: string;
+  /** The address at which the window reaches the server, for a window behind a proxy. The server's own by default. */
+  through?: string;
 }
 
 /**
@@ -229,12 +247,27 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
       indicators.push(next);
     },
   };
+  const reports: JoiningWindow['reports'] = [];
+  const steps: string[] = [];
+  app.components.eventBus.on('model-changed', ({ detail }) => {
+    if (detail?.origin === 'remote') steps.push('followed');
+  });
+  const canvas: { drag: LostDrag | undefined } = { drag: undefined };
   const ui = {
     appToolbar,
     runCommand: async ({ command }: { command: string }) => void commands.push(command),
     setCanvasMarkers: () => undefined,
     setLocks: () => undefined,
-    report: (message: string) => void said.push(message),
+    endDragOfGone: () => {
+      const ended = canvas.drag;
+      canvas.drag = undefined;
+      if (ended) steps.push('drag ended');
+      return ended;
+    },
+    report: (message: string, level = 'info', options: { sticky?: boolean } = {}) => {
+      said.push(message);
+      reports.push({ message, level, sticky: options.sticky === true });
+    },
     cover: () => {
       covers++;
       return { say: () => undefined, removeCancel: () => undefined, close: () => void covers-- };
@@ -243,7 +276,7 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
   const room = options.room === undefined ? ROOM : options.room;
   const collaboration = startCollaboration(app, ui, {
     ...(room !== null ? { room } : {}),
-    serverUrl: serverUrl(),
+    serverUrl: options.through ?? serverUrl(),
     ...(options.userName ? { userName: options.userName } : {}),
   });
   windows.push(collaboration);
@@ -252,6 +285,14 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
     collaboration,
     shown,
     said,
+    reports,
+    get drag() {
+      return canvas.drag;
+    },
+    set drag(next: LostDrag | undefined) {
+      canvas.drag = next;
+    },
+    steps,
     asked,
     answers,
     commands,
@@ -814,5 +855,107 @@ describe('the name that the others in a room see (key design decision 155)', () 
     window.app.editor = { name: 'Dana' };
     expect(window.app.collaborationUser).toBeUndefined();
     expect(window.collaboration.presence()).toEqual([]);
+  });
+});
+
+describe('a window whose person changes what somebody else changes at the same moment (key design decision 159)', () => {
+  /**
+   * Opens Ana's window and Ben's window on a room with the shop's model. Ben's window reaches the server through a
+   * proxy, so that a test can hold back what it sends, or leave it without a connection. `billing` is an element that
+   * both windows show.
+   */
+  async function anaAndBen() {
+    await serve(shop({ diagram: false }).lines);
+    const proxy = await startProxy(server!.port);
+    proxies.push(proxy);
+    const ana = await join({ userName: 'Ana' });
+    const ben = await join({ userName: 'Ben', through: proxy.url });
+    await eventually(() => expect([ana.others(), ben.others()]).toEqual([['Ben'], ['Ana']]));
+    const billing = storeOf(ben).getQuads(null, T.prefLabel, DataFactory.literal('Billing', 'en') as never)[0]!.subject.value;
+    return { ana, ben, proxy, billing };
+  }
+
+  const storeOf = (window: JoiningWindow) => window.app.components.store as ObservableRdfStore;
+  /** Each change is one change of the store, as one command of the canvas is. */
+  const remove = (window: JoiningWindow, iri: string) => storeOf(window).batch(() => window.app.components.elementManager.deleteElement(iri));
+  const rename = (window: JoiningWindow, iri: string, name: string) =>
+    storeOf(window).batch(() => window.app.components.elementManager.updateProperty(iri, IRI.prefLabel, DataFactory.literal(name, 'en') as never));
+  /** Waits until both windows show the same model. */
+  const alike = (a: JoiningWindow, b: JoiningWindow) => eventually(() => expect(linesOf(storeOf(b))).toEqual(linesOf(storeOf(a))));
+
+  it('tells the person whose change was lost, in a warning that stays until it is closed', async () => {
+    const { ana, ben, proxy, billing } = await anaAndBen();
+
+    // The server takes Ana's deletion while the proxy holds back Ben's new name.
+    proxy.hold();
+    remove(ana, billing);
+    rename(ben, billing, 'Invoicing');
+    const told = { message: 'Ana deleted "Invoicing" while you renamed it.', level: 'warning', sticky: true };
+    await eventually(() => expect(ben.reports).toEqual([told]));
+    proxy.release();
+    await alike(ana, ben);
+
+    expect(linesOf(storeOf(ana)).filter((line) => line.includes(billing))).toEqual([]);
+    // Ana sees an ordinary change, and Ben is told once.
+    expect(ana.reports).toEqual([]);
+    expect(ben.reports).toEqual([told]);
+  });
+
+  it('lists what the person lost while the window had no connection, once the connection is back', async () => {
+    const { ana, ben, proxy, billing } = await anaAndBen();
+
+    proxy.block();
+    await eventually(() => expect(ben.collaboration.isConnected()).toBe(false));
+    rename(ben, billing, 'Invoicing');
+    remove(ana, billing);
+    await eventually(async () => expect((await savedLines()).filter((line) => line.includes(billing))).toEqual([]));
+    proxy.unblock();
+    await eventually(() => expect(ben.collaboration.isConnected()).toBe(true));
+    await alike(ana, ben);
+
+    expect(ben.reports).toEqual([
+      {
+        message: 'While you were offline, Ana changed something that you changed too, and your change to it was lost: "Invoicing" (deleted).',
+        level: 'warning',
+        sticky: true,
+      },
+    ]);
+    expect(ana.reports).toEqual([]);
+  });
+
+  it('ends a drag that holds what somebody else deleted before it shows the change, and says who deleted it', async () => {
+    const { ana, ben, billing } = await anaAndBen();
+    await eventually(() => expect(ben.collaboration.isConnected()).toBe(true));
+    ben.steps.length = 0;
+
+    // The canvas reports the drag that it ended. Its names are read here, because the model has none for Billing now.
+    ben.drag = { held: [billing], over: [] };
+    remove(ana, billing);
+    await alike(ana, ben);
+
+    expect(ben.steps).toEqual(['drag ended', 'followed']);
+    expect(ben.reports).toEqual([{ message: 'Ana deleted "Billing" while you were dragging it.', level: 'warning', sticky: true }]);
+  });
+
+  it('says that the thing was removed from the diagram when the drag held a box of an element that the model still has', async () => {
+    const { ana, ben, billing } = await anaAndBen();
+
+    // Ana changes something else. The canvas says that the drag's box is gone, and the model still has its element.
+    ben.drag = { held: [billing], over: [] };
+    edit(ana, 'Stock');
+    await alike(ana, ben);
+
+    expect(ben.reports.map((report) => report.message)).toEqual(['Ana removed "Billing" from the diagram while you were dragging it.']);
+  });
+
+  it('shows no message about a drag when the canvas ended none', async () => {
+    const { ana, ben, billing } = await anaAndBen();
+    ben.steps.length = 0;
+
+    remove(ana, billing);
+    await alike(ana, ben);
+
+    expect(ben.steps).toEqual(['followed']);
+    expect(ben.reports).toEqual([]);
   });
 });

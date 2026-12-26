@@ -33,28 +33,66 @@
  * written together, even when only one of them changed. When two clients set
  * the same entries at the same time, Yjs keeps the same client's version of
  * each, so the relationship's lines stay drawn between the elements that it
- * connects. This holds for the lines that both clients have. A line that one
- * client draws while another client changes the relationship is written by the
- * first client alone, so it can stay drawn to an element that the relationship
- * no longer connects. A line's route is not one of these entries. A
- * reconnection made on the canvas also lays out the relationship's lines again, on
- * every diagram, and writes their routes. So when the reconnection is lost, each
- * line keeps its new route and can bend at the element that it was reconnected to.
- * A reconnection also removes the relationship's line from a diagram that does not
- * show the new element, and that line is not drawn again when the reconnection is
- * lost.
+ * connects. This holds for the lines that both clients have.
  *
- * Writing an entry that did not change has a price:
- * - When one person changes a relationship's type or ends, and another person
- *   changes the shapes that one of its lines is drawn between, only one of the
- *   two changes is kept. A rename or a style is not in these entries, so it is
- *   kept beside such a change, and so are a line's bend points beside a change
- *   of type.
- * - Yjs keeps an entry that one client sets while another client deletes it.
- *   So a line that one person deletes while another changes its relationship
- *   comes back with its two ends alone. A relationship that one person deletes
- *   while another draws it comes back with the triples of its connection, such
- *   as its type and its ends, but without its name.
+ * Writing an entry that did not change has a price. When one person changes a
+ * relationship's type or ends, and another person changes the shapes that one
+ * of its lines is drawn between, only one of the two changes is kept. A rename
+ * or a style is not in these entries, so it is kept beside such a change, and
+ * so are a line's bend points beside a change of type.
+ *
+ * ## Changes made at the same moment
+ *
+ * Yjs merges two changes that were made at the same moment, and its merge can
+ * hold what neither person made:
+ * - A line that one client draws while another client changes the relationship
+ *   is written by the first client alone, so it can stay drawn to an element
+ *   that the relationship no longer connects.
+ * - A line's route is not one of the entries that are written together. A
+ *   reconnection made on the canvas also lays out the relationship's lines
+ *   again, on every diagram, and writes their routes. So when the reconnection
+ *   is lost, each line keeps its new route and can bend at the element that it
+ *   was reconnected to.
+ * - Yjs keeps an entry that one client sets while another client deletes it,
+ *   and a triple that one client adds about something that another client
+ *   deletes. So a line that one person deletes while another changes its
+ *   relationship comes back with its two ends alone, and an element that one
+ *   person deletes while another renames it keeps its new name and nothing
+ *   else.
+ *
+ * A binding that is made with `settle` puts these right (`collisions.ts`, key
+ * design decision 159). It keeps each change of its client until it is told
+ * that the server holds the change (`acknowledge`). Until then the change is
+ * *in flight*. When another client's change arrives while a change is in
+ * flight, the two were made at the same moment, and this binding settles them:
+ * a deletion stands, a relationship's lines are attached to its ends, and the
+ * routes of a lost reconnection go back to what they were. A server that
+ * acknowledges each change before it passes on the next one makes this hold
+ * for exactly one of the two clients, so only one of them writes. The
+ * settlement is a change of this client like any other, and is sent to the
+ * room.
+ *
+ * One thing stays as the merge leaves it. A reconnection also removes the
+ * relationship's line from a diagram that does not show the new element, and
+ * that line is not drawn again when the reconnection is lost.
+ *
+ * ## One change for each gesture
+ *
+ * The store reports a gesture of a person as several changes. A box that is
+ * moved is its old place removed, its new place added, and the same for the
+ * route of each of its lines. *Delete from model* is the box taken off the
+ * diagram, and then the element deleted. Sent one by one, these reach the
+ * others as states that nobody made, such as a box without a place. A client
+ * that settles would compare parts of gestures, and would tell its person
+ * that somebody took a box off a diagram when they deleted its element.
+ *
+ * A binding that is made with `gatherChanges` therefore sends everything that
+ * the store changes in one run of the program as one change, when the run
+ * ends. A gesture is made in one run, because nothing else runs until the
+ * program has finished handling the click or the key that made it. The room
+ * connection makes its binding so. Without the option the binding sends each
+ * change of the store at once, which is what a program wants that makes each
+ * of its changes in one batch of the store.
  *
  * ## Single-valued properties
  *
@@ -65,6 +103,8 @@
  * the document. Every client applies the same rule to the same set, so they
  * converge without coordinating. (Selecting a concept also locks it for the
  * others — see `presence.ts` — which makes such races rare in the first place.)
+ * A binding that settles reports the value that it retracts as a collision when
+ * its own client wrote that value in flight.
  *
  * Which properties those are is defined once, for the room and the Git merge
  * alike (`rdf-engine/single-valued.ts`): built-in rules, and the loaded
@@ -88,7 +128,7 @@
 import * as Y from 'yjs';
 import { DataFactory, Parser as N3Parser } from 'n3';
 import type { NamedNode, Quad, Term } from '@rdfjs/types';
-import { quadKey, type ObservableRdfStore, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
+import { quadKey, type ObservableRdfStore, type RdfDiff, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { SingleValued, languageOf } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import {
   ModelUnits,
@@ -103,6 +143,7 @@ import {
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { GROUPS_MAP, INTENTS, MARKS_MAP, TRIPLES_MAP, groupLines, groupValue, readLines, type RoomIntent } from '../protocol.js';
+import { carryOut, lostValues, settle, type ChangeInFlight, type Collision, type WrittenEntry } from './collisions.js';
 
 /** Transaction origin of changes this client made. */
 export const LOCAL_ORIGIN = 'la-gram:local';
@@ -189,10 +230,30 @@ function storeLines(store: ObservableRdfStore): ModelLines {
   };
 }
 
+/** Returns a change without the triples that it both added and removed. */
+function net(change: RdfDiff): RdfDiff {
+  const added = new Set(change.added.map(quadKey));
+  const both = new Set(change.removed.map(quadKey).filter((key) => added.has(key)));
+  if (both.size === 0) return change;
+  return { added: change.added.filter((q) => !both.has(quadKey(q))), removed: change.removed.filter((q) => !both.has(quadKey(q))) };
+}
+
+/** Returns one change for two changes that were made one after the other. */
+function together(first: RdfDiff, second: RdfDiff): RdfDiff {
+  if (second.added.length === 0 && second.removed.length === 0) return first;
+  return net({ added: [...first.added, ...second.added], removed: [...first.removed, ...second.removed] });
+}
+
 /** Options for {@link RdfYjsBinding}. */
 export interface RdfYjsBindingOptions {
-  /** Called after remote changes were applied to the store. */
-  onRemoteChange?: (change: StoreChange) => void;
+  /**
+   * Called after another client's changes were applied to the store, and after the binding has settled them with this
+   * client's own changes. `change` is what the two did to the store together.
+   *
+   * @param by The Yjs client ids of the clients that made the changes. It is empty when the store takes the room's model
+   *   at the start.
+   */
+  onRemoteChange?: (change: StoreChange, by: readonly number[]) => void;
   /**
    * Which properties take one value, or one per language: the loaded
    * metamodels' rules as well as the built-in ones. Asked at each remote change,
@@ -200,6 +261,32 @@ export interface RdfYjsBindingOptions {
    * absent.
    */
   singleValued?: () => SingleValued;
+  /**
+   * Whether the binding settles what its client and another client changed at the same moment (key design decision
+   * 159). It then keeps each change of its client until {@link RdfYjsBinding.acknowledge} says that the server holds
+   * the change. So set this only where `acknowledge` is called, or every later change of another client is taken for
+   * one made at the same moment.
+   */
+  settle?: boolean;
+  /**
+   * Called after {@link onRemoteChange} with the collisions that the binding found between another client's changes and
+   * this client's changes in flight. Only a binding that settles calls it.
+   *
+   * @param by The Yjs client ids of the clients that made the other changes.
+   */
+  onCollisions?: (collisions: readonly Collision[], by: readonly number[]) => void;
+  /**
+   * Whether the binding sends everything that the store changes in one run of the program as one change, when the
+   * run ends, so that a gesture of a person reaches the room whole. Without it the binding sends each change of the
+   * store at once.
+   */
+  gatherChanges?: boolean;
+  /**
+   * Called by a binding that gathers changes when a change of the store starts to wait for the end of the run, with
+   * `true`, and when the binding has written what waited into the document, with `false`. The document has changed by
+   * then, unless the run left the model as it was.
+   */
+  onWaiting?: (waiting: boolean) => void;
 }
 
 export class RdfYjsBinding {
@@ -215,6 +302,10 @@ export class RdfYjsBinding {
    * changed what the line belongs to at the same time.
    */
   private readonly holders = new Map<string, string[]>();
+  /** The changes of this client that the server is not known to hold, oldest first. Empty unless the binding settles. */
+  private readonly inFlight: ChangeInFlight[] = [];
+  /** The changes of the store that wait for the end of the run, oldest first. Empty unless the binding gathers changes. */
+  private waiting: StoreChange[] = [];
   private unsubscribe: (() => void) | null = null;
   private readonly onTransaction: (tx: Y.Transaction) => void;
   private running = false;
@@ -274,13 +365,41 @@ export class RdfYjsBinding {
     return adopted;
   }
 
-  /** Stop syncing; the store keeps what it has. */
+  /** Stop syncing; the store keeps what it has. The document gets the changes of the store that were waiting. */
   stop(): void {
     if (!this.running) return;
+    this.sendWaiting();
     this.running = false;
     this.doc.off('afterTransaction', this.onTransaction);
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.inFlight.length = 0;
+  }
+
+  /** Number of changes of this client that the server is not known to hold. Always 0 for a binding that does not settle. */
+  get changesInFlight(): number {
+    return this.inFlight.length;
+  }
+
+  /**
+   * Number of changes of the store that wait for the end of the run, and so are not in the document yet. Always 0 for
+   * a binding that does not gather changes.
+   */
+  get changesWaiting(): number {
+    return this.waiting.length;
+  }
+
+  /**
+   * Tells the binding how much the server holds of this client's changes. A change that the server holds is no longer
+   * in flight, so a change of another client that arrives later is not settled with it.
+   *
+   * @param clocks For a Yjs client id, the clock up to which the server holds that client's changes. An id that is left
+   *   out says nothing, because Yjs can give a document another id, and a change keeps the id that it was made with.
+   */
+  acknowledge(clocks: ReadonlyMap<number, number>): void {
+    if (this.inFlight.length === 0) return;
+    const still = this.inFlight.filter((change) => change.clock > (clocks.get(change.client) ?? 0));
+    if (still.length < this.inFlight.length) this.inFlight.splice(0, this.inFlight.length, ...still);
   }
 
   /** Makes the document's model that of the store, for a room that this client creates. */
@@ -318,7 +437,7 @@ export class RdfYjsBinding {
         if (added.length > 0) this.store.addQuads(added);
       }),
     );
-    this.options.onRemoteChange?.({ added, removed, origin: 'remote' });
+    this.options.onRemoteChange?.({ added, removed, origin: 'remote' }, []);
     return true;
   }
 
@@ -350,22 +469,55 @@ export class RdfYjsBinding {
     }
   }
 
-  /** Changes the document as this client, and sets this client's mark in the same transaction. */
-  private transactLocal(change: () => void): void {
+  /**
+   * Changes the document as this client, and sets this client's mark in the same transaction.
+   *
+   * @param change Makes the change. If it returns false, it has changed nothing, and the mark is not set: the mark
+   *   alone would make the client wait for a save of nothing.
+   * @param written Called with this client's clock in the document after the change, before the transaction ends.
+   */
+  private transactLocal(change: () => boolean | void, written?: (clock: number) => void): void {
     this.doc.transact(() => {
-      change();
+      if (change() === false) return;
       this.marks.set(String(this.doc.clientID), true);
+      // The mark is the transaction's last item, so the clock is final here. The listeners of the transaction's end run
+      // before `transact` returns, and one of them can pass on the server's acknowledgement of this very change.
+      written?.(Y.getState(this.doc.store, this.doc.clientID));
     }, LOCAL_ORIGIN);
   }
 
-  /**
-   * A change made here: forward it to the room. A line that belongs to no unit is set or deleted in `triples`. Each
-   * unit that the change touched is written again whole, from the store, in its entry of `groups`.
-   */
+  /** A change made here: forward it to the room, at once or with the other changes of this run. */
   private onLocal(change: StoreChange): void {
     if (change.origin === 'remote') return;
     // An empty change would set the mark alone, and make the client wait for a save of nothing.
     if (change.added.length === 0 && change.removed.length === 0) return;
+    if (!this.options.gatherChanges) {
+      this.send(change);
+      return;
+    }
+    this.waiting.push(change);
+    if (this.waiting.length > 1) return;
+    // The run ends before the program handles anything else, a message of the server included.
+    queueMicrotask(() => this.sendWaiting());
+    this.options.onWaiting?.(true);
+  }
+
+  /** Forwards the changes of the store that are waiting to the room, as one change. */
+  private sendWaiting(): void {
+    if (this.waiting.length === 0) return;
+    const changes = this.waiting;
+    this.waiting = [];
+    // A triple that one change added and a later one removed is in both lists, as in a change that the store reports
+    // for a batch. `send` asks the store about such a triple.
+    this.send({ added: changes.flatMap((change) => change.added), removed: changes.flatMap((change) => change.removed) });
+    this.options.onWaiting?.(false);
+  }
+
+  /**
+   * Writes a change of the store into the document. A line that belongs to no unit is set or deleted in `triples`.
+   * Each unit that the change touched is written again whole, from the store, in its entry of `groups`.
+   */
+  private send(change: RdfDiff): void {
     const index =
       change.added.length + change.removed.length > LARGE_CHANGE ? indexLines(modelQuads(this.store).map((q) => lineOf(quadKey(q)))) : undefined;
     const found = new ModelUnits(index ?? storeLines(this.store));
@@ -415,31 +567,61 @@ export class RdfYjsBinding {
     // Each line goes to the unit it belongs to, as when the room was filled, so that no line is in two entries.
     const entries = new Map<string, string[]>([...written].map((key) => [key, []]));
     for (const [line, unitAt] of assigned) if (unitAt && present(line)) entries.get(unitAt)?.push(line);
-    this.transactLocal(() => {
-      for (const [line, unitAt] of assigned) {
-        if (unitAt === undefined && present(line)) {
-          if (!this.triples.has(line)) this.triples.set(line, true);
-        } else if (this.triples.has(line)) {
-          // A damaged line has no triples, so the model never has it. It stays here, so that it can be corrected.
-          const damaged = !present(line) && !removedKeys.has(line) && keysToQuads(this.store, [line]).length === 0;
-          if (!damaged) this.triples.delete(line);
+    // What this change writes into the document. A binding that settles keeps it while the change is in flight.
+    const wrote = this.options.settle ? { lines: new Set<string>(), entries: new Map<string, WrittenEntry>() } : undefined;
+    this.transactLocal(
+      () => {
+        // Whether the document changes. It does not after a run that left the model as it was, such as a name that was
+        // given again.
+        let changed = false;
+        for (const [line, unitAt] of assigned) {
+          if (unitAt === undefined && present(line)) {
+            if (!this.triples.has(line)) {
+              this.triples.set(line, true);
+              wrote?.lines.add(line);
+              changed = true;
+            }
+          } else if (this.triples.has(line)) {
+            // A damaged line has no triples, so the model never has it. It stays here, so that it can be corrected.
+            const damaged = !present(line) && !removedKeys.has(line) && keysToQuads(this.store, [line]).length === 0;
+            if (!damaged) {
+              this.triples.delete(line);
+              changed = true;
+            }
+          }
         }
-      }
-      for (const [key, lines] of entries) {
-        if (lines.length === 0) {
-          if (this.groups.has(key)) this.groups.delete(key);
-        } else {
-          // A relationship's connection and the ends of its lines are set even when unchanged. When two clients set
-          // the same entries at the same time, Yjs keeps the same client's version of each, so a line that both
-          // clients have stays drawn between the elements that its relationship connects (key design decision 142).
-          const value = groupValue(lines);
-          if (paired.has(key) || this.groups.get(key) !== value) this.groups.set(key, value);
+        for (const [key, lines] of entries) {
+          const before = this.groups.get(key);
+          if (lines.length === 0) {
+            if (before !== undefined) {
+              this.groups.delete(key);
+              wrote?.entries.set(key, { value: undefined, before });
+              changed = true;
+            }
+          } else {
+            // A relationship's connection and the ends of its lines are set even when unchanged. When two clients set
+            // the same entries at the same time, Yjs keeps the same client's version of each, so a line that both
+            // clients have stays drawn between the elements that its relationship connects (key design decision 142).
+            const value = groupValue(lines);
+            if (paired.has(key) || before !== value) {
+              this.groups.set(key, value);
+              changed = true;
+              if (wrote) {
+                wrote.entries.set(key, { value, before });
+                for (const line of lines) wrote.lines.add(line);
+              }
+            }
+          }
         }
-      }
-      // Yjs calls the listeners of the end of a transaction before transact returns, and a relay can apply another
-      // client's answer from one of them. So the records of the entries are brought up to date inside the transaction.
-      for (const [key, lines] of entries) this.index(key, lines);
-    });
+        // Yjs calls the listeners of the end of a transaction before transact returns, and a relay can apply another
+        // client's answer from one of them. So the records of the entries are brought up to date inside the transaction.
+        for (const [key, lines] of entries) this.index(key, lines);
+        return changed;
+      },
+      (clock) => {
+        if (wrote) this.inFlight.push({ client: this.doc.clientID, clock, added: change.added, removed: change.removed, ...wrote });
+      },
+    );
   }
 
   /**
@@ -465,26 +647,36 @@ export class RdfYjsBinding {
   }
 
   /**
-   * A change made elsewhere: apply it here, then settle single-valued properties. The store takes a line out only when
-   * neither map holds it any more, because one transaction can move a line from one map to the other.
+   * A change made elsewhere: apply it here, settle it with this client's changes in flight, then settle single-valued
+   * properties. The store takes a line out only when neither map holds it any more, because one transaction can move a
+   * line from one map to the other.
    */
   private onRemote(tx: Y.Transaction): void {
     if (tx.origin === LOCAL_ORIGIN) return;
+    // A change of the store that waits was made before this transaction arrived. It is written first, from the store
+    // as the person left it, so that it is in flight when the two are compared. In a browser nothing waits here.
+    this.sendWaiting();
     let changedTriples: Set<string | null> | undefined;
     let changedGroups: Set<string | null> | undefined;
+    let changedMarks: Set<string | null> | undefined;
     for (const [type, keys] of tx.changed) {
       // TypeScript types the keys of `tx.changed` as `AbstractType`, which does not overlap with `Y.Map`, so each key is
-      // compared with the two maps as `unknown`. The comparison is still by identity.
+      // compared with the maps as `unknown`. The comparison is still by identity.
       const changedType: unknown = type;
       if (changedType === this.triples) changedTriples = keys;
       else if (changedType === this.groups) changedGroups = keys;
+      else if (changedType === this.marks) changedMarks = keys;
     }
     if (!changedTriples && !changedGroups) return;
     const lines = new Set<string>();
+    /** The lines that each entry of `groups` held before this transaction, for the entries that it touched. */
+    const entriesBefore = new Map<string, readonly string[]>();
     for (const key of changedTriples ?? []) if (key !== null) lines.add(key);
     for (const key of changedGroups ?? []) {
       if (key === null) continue;
-      for (const line of this.unitLines.get(key) ?? []) lines.add(line);
+      const before = this.unitLines.get(key) ?? [];
+      entriesBefore.set(key, before);
+      for (const line of before) lines.add(line);
       const now = groupLines(this.groups.get(key));
       for (const line of now) lines.add(line);
       this.index(key, now);
@@ -507,28 +699,56 @@ export class RdfYjsBinding {
     }
     const addedQuads = keysToQuads(this.store, added);
     const removedQuads = keysToQuads(this.store, removed);
-    if (addedQuads.length === 0 && removedQuads.length === 0) return;
-    this.store.withOrigin('remote', () =>
-      this.store.batch(() => {
-        if (removedQuads.length > 0) this.store.removeQuads(removedQuads);
-        if (addedQuads.length > 0) this.store.addQuads(addedQuads);
-      }),
-    );
-    this.normalize(addedQuads);
-    this.options.onRemoteChange?.({ added: addedQuads, removed: removedQuads, origin: 'remote' });
+    const changed = addedQuads.length > 0 || removedQuads.length > 0;
+    // The changes of this client that the server did not hold when it passed this transaction on. When another client's
+    // entry loses to an entry of this client, the store stays as it is, and there can still be something to settle.
+    const inFlight = [...this.inFlight];
+    if (!changed && (inFlight.length === 0 || entriesBefore.size === 0)) return;
+    if (changed) {
+      this.store.withOrigin('remote', () =>
+        this.store.batch(() => {
+          if (removedQuads.length > 0) this.store.removeQuads(removedQuads);
+          if (addedQuads.length > 0) this.store.addQuads(addedQuads);
+        }),
+      );
+    }
+    let done: RdfDiff = { added: addedQuads, removed: removedQuads };
+    const collisions: Collision[] = [];
+    if (inFlight.length > 0) {
+      const settlement = settle(this.store, inFlight, { ...done, entries: entriesBefore }, (key) => this.groups.get(key));
+      // The store tells this binding of the settlement as of any change of this client, so it goes to the room.
+      const written = carryOut(
+        this.store,
+        settlement,
+        inFlight,
+        (keys) => keysToQuads(this.store, keys),
+        (key) => this.unitLines.get(key) ?? [],
+      );
+      collisions.push(...written.collisions);
+      done = together(done, written);
+    }
+    const retracted = changed ? this.normalize(addedQuads) : [];
+    if (inFlight.length > 0 && retracted.length > 0) collisions.push(...lostValues(this.store, inFlight, retracted, collisions));
+    const by = [...(changedMarks ?? [])]
+      .map((key) => (key === null ? Number.NaN : Number(key)))
+      .filter((client) => Number.isSafeInteger(client) && client !== this.doc.clientID);
+    if (done.added.length > 0 || done.removed.length > 0) this.options.onRemoteChange?.({ ...done, origin: 'remote' }, by);
+    if (collisions.length > 0) this.options.onCollisions?.(collisions, by);
   }
 
   /**
    * Retract all but one value of each single-valued property the change touched.
    * Deterministic (greatest key wins), so every client ends in the same state.
+   *
+   * @returns The triples that it retracted.
    */
-  private normalize(touched: Quad[]): void {
+  private normalize(touched: Quad[]): Quad[] {
     const rules = this.options.singleValued?.() ?? SingleValued.builtIn();
     const groups = new Map<string, { subject: Quad['subject']; predicate: Quad['predicate'] }>();
     for (const q of touched) {
       if (rules.mayLimit(q.predicate.value)) groups.set(`${q.subject.termType}:${q.subject.value}\u0000${q.predicate.value}`, q);
     }
-    if (groups.size === 0) return;
+    if (groups.size === 0) return [];
     const losers: Quad[] = [];
     for (const { subject, predicate } of groups.values()) {
       const values = this.store
@@ -551,9 +771,10 @@ export class RdfYjsBinding {
         losers.push(...sorted.slice(1));
       }
     }
-    if (losers.length === 0) return;
+    if (losers.length === 0) return [];
     // A local change: the store listener forwards the retraction to the room.
     this.store.removeQuads(losers);
+    return losers;
   }
 
   /** A subject's types in the model. */

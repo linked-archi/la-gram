@@ -290,23 +290,10 @@ when one person changes a relationship's type while another reconnects one end o
 with the type and the ends that one of them chose, and the line is drawn between the elements that the
 relationship connects. A rename or a change of style made at the same moment is kept as well.
 
-!!! note "Some cases are not settled yet"
-
-    - **A relationship drawn while another person reconnects it.** Either the reconnection is lost, or the
-      new line stays drawn to the element that the relationship connected before. Once both changes have
-      reached everyone, both people look at the relationship's *Source* and *Target* in the
-      [*Properties* tab](properties.md#properties-tab). The person who reconnected the relationship
-      [reconnects it](canvas.md#move-resize-bend) again if it no longer connects the element they chose.
-      The person who drew the line checks that the line ends at those two elements. If it does not, they
-      drag the line's end onto the right element, or use [*Delete from view*](canvas.md#delete) when the
-      diagram does not show that element.
-    - **A reconnection that is lost.** The relationship's line can keep the bend points that the reconnection
-      gave it, and so bend at the element that it was reconnected to. This can happen on every diagram that
-      shows that element. Choose a [*Line shape*](canvas.md#line-shape) for the line on each of them, such as
-      *Straight*. A diagram that does not show that element has lost the line. Draw it again with
-      [*Draw relationships…*](canvas.md#draw-relationships-later) in the right-click menu.
-    - **A deletion.** A relationship that one person deletes from the model while another draws it,
-      reconnects it or changes its type comes back, without its name. Delete it from the model again.
+A relationship that one person draws on a second diagram while another reconnects it ends between the
+elements that one of them saw: it is reconnected, or it is as it was. Either way each of its lines is
+drawn between those two elements. A diagram that does not show one of them loses its line. When a
+reconnection is lost, each line that it had laid out goes back to the route that it had before.
 
 When two people set a property that takes one value at the same moment, every client keeps the same one,
 so the copies cannot drift apart. A property takes one value when it is a name in one language, or anything
@@ -331,6 +318,65 @@ ex:OneOwnerShape a sh:NodeShape ;
 
 With shapes like these loaded, two people giving an element an owner at once both see the same owner
 afterwards, and one English name.
+
+### Something deleted while you change it {#deleted-meanwhile}
+
+A deletion stands. If one person deletes something while another changes it, it stays deleted, and what
+the other person did to it at that moment goes with it. la-gram removes what the deletion would have
+removed, had the other change been there first: *Delete from model…* takes the element's new name, a box
+that it was given on another diagram and a relationship drawn to it; *Delete from view* takes the new
+place of its box and a line drawn to that box; [*Delete view*](models-and-views.md#delete-a-view) takes
+what was moved, bent or drawn on the view.
+
+1. With two people in the room, Ben has no connection, and renames "Web shop" to "Web store".
+2. Meanwhile Ana chooses *Delete from model…* for "Web shop".
+3. Once Ben's window has its connection again, "Web shop" is deleted on both screens, with nothing left of
+   "Web store", and Ben's window says what he lost.
+
+Only what belongs to the deleted thing goes. The model keeps an element or a relationship that the other
+person made on a view that was deleted at that moment, and it keeps a new name of an element that was
+only taken off a view.
+
+### Your change was lost {#lost-changes}
+
+One of the two windows puts the model right: the one whose change reaches the server last, which after a
+time without a connection is the window that was offline. If that window's person is the one whose change
+is lost, la-gram tells them in a message that stays until they close it. The other person sees an
+ordinary change, and so does a person whose change was lost when the other window put the model right.
+
+| What happened | The message |
+|---|---|
+| somebody deleted what you changed | *Ana deleted "Web shop" while you renamed it.* |
+| somebody took off a view what you changed there | *Ana removed "Web shop" from "Deployment" while you moved it.* |
+| somebody deleted the view that you changed | *Ana deleted the diagram "Deployment" while you changed it.* |
+| both of you moved a box, and yours is not kept | *Ana moved "Web shop" at the same moment. It is where Ana put it.* |
+| both of you resized a box | *Ana resized "Web shop" at the same moment. It has the size that Ana gave it.* |
+| both of you gave it a name | *Ana renamed "Web store" at the same moment. It has the name that Ana gave it.* |
+| both of you changed it in another way, such as a line's bends | *Ana changed the relationship from "Orders" to "Billing" at the same moment. It is as Ana left it.* |
+| you drew a line for a relationship that was reconnected, on a diagram that does not show its new end | *Ana changed the relationship from "Orders" to "Billing" at the same moment. Your line for it was removed, because its diagram does not show what it connects now.* |
+
+The first three end with what you did: *renamed it*, *moved it*, *resized it*, *added it to a diagram*,
+*connected a relationship to it*, or *changed it* for anything else. A relationship without a name is named
+by its two ends. A person whom your window never saw in the room is *Somebody*.
+
+Several changes that were lost at once are listed in one message, by name: *Ana changed 2 things at the
+same moment as you, and your changes to them were lost: "Billing" (moved) and "Web shop" (deleted).* So is
+everything that was lost while your window had no connection: *While you were offline, Ana changed
+something that you changed too, and your change to it was lost: "Web store" (deleted).* A message names
+eight things at most, and counts the rest: *… and 3 more*.
+
+### Something deleted while you drag it {#drag-ended}
+
+Dragging a box does not select it until you let go of it. A box that was not selected before is therefore
+not [locked](#presence-and-locks) for the others during the drag, and somebody else can delete it. The drag
+then ends as with ++esc++, nothing is changed, and la-gram says who deleted it: *Ana deleted "Web shop" while
+you were dragging it.*
+
+The same holds for a box that you are resizing, a line that you are bending, reconnecting or drawing, an
+element that you are dragging something onto (*… while you were dragging something onto it.*), an element
+that you are placing from the model tree, and the diagram itself: *Ana deleted the diagram "Deployment"
+while you were dragging on it.* If the element is still in the model and only its box is gone, the message
+says *removed "Web shop" from the diagram*.
 
 ## Replacing a shared model {#replacing-a-shared-model}
 

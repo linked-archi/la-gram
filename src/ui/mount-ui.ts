@@ -264,6 +264,7 @@ import {
   DiagramCanvas,
   type CanvasContextAction,
   type CarriedDrag,
+  type LostDrag,
   type DeleteFromModelRequest,
   type DrawRelationshipsQuestion,
   type RetypeElementRequest,
@@ -419,6 +420,14 @@ export interface MountedUi {
    * What one of them has selected cannot be moved, resized, deleted, re-routed or retyped in this window.
    */
   setLocks(locks: Locks): void;
+  /**
+   * Ends a drag on a diagram that holds what the model no longer has, as Esc does, in whichever pane the drag is
+   * (`DiagramCanvas.endDragOfGone`). Call it after somebody else's change has reached the store and before the window
+   * follows the change.
+   *
+   * @returns What the drag held, or `undefined` if no drag was ended.
+   */
+  endDragOfGone(): LostDrag | undefined;
   /** Switch the centre area between the diagram, catalog and matrix views. */
   setActiveCanvasView(kind: CanvasViewKind): void;
   /** Currently visible centre view. */
@@ -6694,6 +6703,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     setLocks: (locks) => {
       locksOfOthers = locks;
       for (const p of panes) p.canvas.setLocks(locks, views.isShown(p.id));
+    },
+    endDragOfGone: () => {
+      // One pointer drags in one pane at a time.
+      let lost: LostDrag | undefined;
+      eachCanvas((canvas) => {
+        lost = canvas.endDragOfGone() ?? lost;
+      });
+      return lost;
     },
     rdfPanel,
     graphPanel,

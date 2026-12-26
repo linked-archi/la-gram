@@ -469,6 +469,11 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     // Save shortly after edits settle, and at least every 10 s during a burst.
     debounce: 1500,
     maxDebounce: 10000,
+    // Pass each change on at once, by itself, before the next message is read. Of two clients that change a room at
+    // the same moment, the one whose change is taken second then receives the other's change before its own change
+    // comes back, and the other client does not. That client alone settles the two (key design decision 159). With
+    // a delay, Hocuspocus would send both clients the two changes as one, and neither could tell.
+    flushDelay: false,
 
     /** Checks a client's token before anything the client sent is applied (key design decision 137). */
     async onAuthenticate({ token, documentName, socketId }) {

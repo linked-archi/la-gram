@@ -12,6 +12,7 @@ import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { groupByUnit } from '@linked.archi/kernel/rdf-engine/model-units.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { RdfYjsBinding, keysToQuads } from '../rdf-yjs-binding.js';
+import { Relay } from './relay.js';
 import { GROUPS_MAP, INTENTS, MARKS_MAP, TRIPLES_MAP, groupLines, groupValue } from '../../protocol.js';
 import { SingleValued, type QuadSource } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { Parser, Store } from 'n3';
@@ -97,7 +98,7 @@ const FLOWS = 'https://meta.linked.archi/archimate4/onto#flowsTo';
  * relationship `flowsTo`, so that a reconnection or a retype moves that triple too. They are in a graph of their own,
  * which the room does not share.
  */
-function addMappings(c: ReturnType<typeof client>): void {
+function addMappings(c: Pick<ReturnType<typeof client>, 'store'>): void {
   const { quad, namedNode } = DataFactory;
   const graph = namedNode('urn:la-gram:test/metamodel');
   c.store.addQuads([
@@ -110,7 +111,7 @@ function addMappings(c: ReturnType<typeof client>): void {
  * Draws a model on a client: three application components and a serving relationship from the first to the second,
  * all on one diagram, with the relationship's line drawn along two bend points.
  */
-function drawModel(c: ReturnType<typeof client>) {
+function drawModel(c: Pick<ReturnType<typeof client>, 'elements' | 'relationships' | 'views'>) {
   const billing = c.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
   const portal = c.elements.createElement(TYPE, MODEL, { label: 'Portal' }).value;
   const crm = c.elements.createElement(TYPE, MODEL, { label: 'CRM' }).value;
@@ -875,22 +876,18 @@ describe('RdfYjsBinding and the units of the model', () => {
 
   /**
    * Draws the serving relationship on a second diagram on one client while the other client moves the relationship's
-   * target to CRM, both disconnected, then exchanges their changes. Returns both clients' models, the relationship's
-   * ends, and for each line of the relationship, the nodes that the line is drawn between and the nodes that show the
-   * relationship's ends on the line's diagram.
+   * target to CRM, at the same moment, in a room whose clients settle such changes (key design decision 159). Returns
+   * both clients' models, the relationship's ends, and for each line of the relationship, the nodes that the line is
+   * drawn between and the nodes that show the relationship's ends on the line's diagram.
+   *
+   * @param drawing The Yjs client id of the client that draws. Yjs keeps the entry of the client with the greater id.
+   * @param first The client whose change the server takes first. The other client settles the two changes.
    */
-  function drawWhileReconnecting(drawing: number, reconnecting: number) {
-    const [da, db] = [new Y.Doc(), new Y.Doc()];
-    da.clientID = reconnecting;
-    db.clientID = drawing;
-    const a = client(da);
-    const b = client(db);
-    cleanups.push(() => {
-      a.binding.stop();
-      b.binding.stop();
-      a.base.dispose();
-      b.base.dispose();
-    });
+  function drawWhileReconnecting(drawing: number, reconnecting: number, first: 'drawing' | 'reconnecting') {
+    const room = new Relay();
+    cleanups.push(() => room.close());
+    const a = room.client(reconnecting);
+    const b = room.client(drawing);
     for (const c of [a, b]) addMappings(c);
     const m = drawModel(a);
     const other = a.views.createView('Diagram', undefined, { modelIri: MODEL, label: 'Other diagram' }).value;
@@ -901,16 +898,16 @@ describe('RdfYjsBinding and the units of the model', () => {
     ] as const) {
       a.views.addElementToView(other, element, { x, y: 0, width: 120, height: 55 });
     }
-    a.binding.start(INTENTS.create);
-    Y.applyUpdate(db, Y.encodeStateAsUpdate(da));
-    b.binding.start(INTENTS.join);
+    room.open(a);
+    room.join(b);
 
     a.store.batch(() => {
       a.relationships.reconnectRelationship(m.serving, m.billing, m.crm);
       a.views.refreshLinksOf(m.serving);
     });
     b.store.batch(() => b.views.addRelationshipToView(other, m.serving));
-    for (let i = 0; i < 3; i++) exchange(da, db);
+    for (const client of first === 'reconnecting' ? [a, b] : [b, a]) room.pass(client);
+    room.drain();
 
     const relationship = a.relationships.getRelationship(m.serving);
     const lines = [m.view, other].map((view) => {
@@ -924,42 +921,30 @@ describe('RdfYjsBinding and the units of the model', () => {
     return { m, a: a.keys(), b: b.keys(), ends: relationship ? [relationship.sourceIri, relationship.targetIri] : undefined, lines };
   }
 
-  it('keeps a relationship drawn between its ends on every diagram when one client draws it on another diagram while another client reconnects it, and the client that draws has the greater id', () => {
-    const { m, a, b, ends, lines } = drawWhileReconnecting(9, 5);
-    expect(a).toEqual(b);
-    // The client that draws writes the relationship's connection and the ends of both of its lines, because they are
-    // written together. Both clients write the connection and the ends of the first diagram's line, and the client that
-    // draws wins both, so the reconnection is lost.
-    expect(ends).toEqual([m.billing, m.portal]);
-    expect(lines.map((line) => line.drawn)).toEqual(lines.map((line) => line.between));
-  });
+  describe.each(['drawing', 'reconnecting'] as const)(
+    'a relationship that one client draws on another diagram while another client reconnects it, when the server takes the change of the %s client first',
+    (first) => {
+      it('keeps its old ends, and is drawn between them on every diagram, when the client that draws has the greater id', () => {
+        const { m, a, b, ends, lines } = drawWhileReconnecting(9, 5, first);
+        expect(a).toEqual(b);
+        // The client that draws writes the relationship's connection and the ends of both of its lines, because they are
+        // written together. Both clients write the connection and the ends of the first diagram's line, and the client
+        // that draws wins both, so the reconnection is lost.
+        expect(ends).toEqual([m.billing, m.portal]);
+        expect(lines.map((line) => line.drawn)).toEqual(lines.map((line) => line.between));
+      });
 
-  // A known fault, written as a test of the behaviour that a repair must give. A test marked `it.fails` passes while
-  // its assertion fails and fails once the assertion holds, so remove `.fails` in the change that repairs the fault.
-  // The steps run in `beforeEach` and the tests only compare, so a step that throws is not mistaken for the fault. The
-  // first test proves that the steps ran, and checks everything that holds with the fault and after a repair, so the
-  // second test can fail only on the line drawn on the other diagram.
-  describe('a relationship that one client draws on another diagram while another client reconnects it, when the client that reconnects has the greater id', () => {
-    let result: ReturnType<typeof drawWhileReconnecting>;
-
-    beforeEach(() => {
-      result = drawWhileReconnecting(5, 9);
-    });
-
-    it('is the same on both clients, as the client that reconnects left it, with a line on each diagram and the first one drawn between its ends', () => {
-      expect(result.a).toEqual(result.b);
-      expect(result.ends).toEqual([result.m.billing, result.m.crm]);
-      const [first, other] = result.lines;
-      expect(first.drawn).toEqual(first.between);
-      expect(other.drawn).toBeDefined();
-    });
-
-    // The client that reconnects never had the new line, so it never wrote the new line's ends, and nothing repairs a
-    // line's ends after a remote change. The new line stays drawn to Portal's node.
-    it.fails('is drawn between its ends on every diagram', () => {
-      expect(result.lines.map((line) => line.drawn)).toEqual(result.lines.map((line) => line.between));
-    });
-  });
+      it('is reconnected, and is drawn between its new ends on every diagram, when the client that reconnects has the greater id', () => {
+        const { m, a, b, ends, lines } = drawWhileReconnecting(5, 9, first);
+        expect(a).toEqual(b);
+        expect(ends).toEqual([m.billing, m.crm]);
+        // The client that reconnects never had the new line, so it never wrote the new line's ends. The client that
+        // settles the two changes attaches the new line to the element that the relationship ends at now.
+        expect(lines.map((line) => line.drawn !== undefined)).toEqual([true, true]);
+        expect(lines.map((line) => line.drawn)).toEqual(lines.map((line) => line.between));
+      });
+    },
+  );
 
   it('writes a line that a local change added without looking for the line in the store again', () => {
     const { a, b } = pair();
@@ -1080,5 +1065,153 @@ describe('RdfYjsBinding and the units of the model', () => {
     a.views.updateNodeBounds(view, first, { x: 1, y: 2, width: 120, height: 55 });
     expect(b.views.getNode(view, first)?.bounds).toEqual({ x: 1, y: 2, width: 120, height: 55 });
     expect(layoutIn(a.binding.doc)).toEqual(layoutOf(a.keys()));
+  });
+});
+
+// The store reports a gesture of a person as several changes. A box that is moved is its old place removed and its new
+// place added. The binding of a room connection sends them as one change, so that the others never have a part of a
+// gesture, and a client that settles compares whole gestures (key design decision 159).
+describe('RdfYjsBinding that gathers the changes of one run', () => {
+  const { quad, namedNode, literal } = DataFactory;
+  const SIZE = { width: 120, height: 55 };
+
+  /**
+   * A room with the client A, which has a diagram with the box of Billing, and the client B, which has joined. A's
+   * binding gathers changes unless `gatherChanges` is false. `sent` holds the changes that A's document has made since.
+   */
+  function room(gatherChanges = true) {
+    const relay = new Relay();
+    cleanups.push(() => relay.close());
+    const a = relay.client(5, { gatherChanges });
+    const b = relay.client(9);
+    const view = a.views.createView('Diagram', undefined, { modelIri: MODEL, label: 'Overview' }).value;
+    const billing = a.elements.createElement(TYPE, MODEL, { label: 'Billing' }).value;
+    a.views.addElementToView(view, billing, { x: 100, y: 100, ...SIZE });
+    relay.open(a);
+    relay.join(b);
+    const sent: Uint8Array[] = [];
+    a.doc.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin !== 'relay') sent.push(update);
+    });
+    return { relay, a, b, view, billing, sent };
+  }
+  /** Gives Billing another name in two changes of the store: the old name removed, then the new name added. */
+  function rename(c: { store: ObservableRdfStore }, billing: string, name: string): void {
+    const label = (text: string) => quad(namedNode(billing), namedNode(IRI.prefLabel), literal(text, 'en')) as never;
+    c.store.removeQuads(c.store.getQuads(nn(billing), nn(IRI.prefLabel)) as never);
+    c.store.addQuads([label(name)]);
+  }
+  const placeOf = (c: { views: OxigraphViewManager }, view: string, billing: string) => {
+    const bounds = c.views.getNode(view, billing)?.bounds;
+    return bounds ? `${bounds.x},${bounds.y}` : undefined;
+  };
+
+  it('sends what the store changes in one run as one change, when the run ends', async () => {
+    const { relay, a, b, view, billing, sent } = room();
+    const told = b.remote.length;
+
+    rename(a, billing, 'Invoicing');
+    a.views.updateNodeBounds(view, billing, { x: 300, y: 200, ...SIZE });
+    expect(sent).toHaveLength(0);
+    expect(a.binding.changesInFlight).toBe(0);
+
+    await Promise.resolve();
+
+    expect(sent).toHaveLength(1);
+    expect(a.binding.changesInFlight).toBe(1);
+    relay.drain();
+    expect(b.keys()).toEqual(a.keys());
+    expect(placeOf(b, view, billing)).toBe('300,200');
+    // The other client is told once, of the whole gesture.
+    expect(b.remote).toHaveLength(told + 1);
+  });
+
+  it('sends each change of the store at once when it does not gather', () => {
+    const { a, billing, sent } = room(false);
+
+    rename(a, billing, 'Invoicing');
+
+    expect(sent).toHaveLength(2);
+    expect(a.binding.changesInFlight).toBe(2);
+  });
+
+  it('counts what waits, and says when a change starts to wait and when it has been written', async () => {
+    const relay = new Relay();
+    cleanups.push(() => relay.close());
+    const store = relay.client(5).store;
+    const doc = new Y.Doc();
+    /** What the binding said, each time with the number of changes that the document had made by then. */
+    const said: string[] = [];
+    let sent = 0;
+    doc.on('update', () => sent++);
+    const binding = new RdfYjsBinding(store, doc, { gatherChanges: true, onWaiting: (waiting) => said.push(`${waiting ? 'waiting' : 'written'} after ${sent}`) });
+    binding.start(INTENTS.create);
+    cleanups.push(() => binding.stop());
+    const label = (text: string) => quad(namedNode('urn:e'), namedNode(IRI.prefLabel), literal(text, 'en')) as never;
+    sent = 0;
+
+    store.addQuads([label('Billing')]);
+    store.addQuads([label('Invoicing')]);
+    expect(binding.changesWaiting).toBe(2);
+    expect(said).toEqual(['waiting after 0']);
+
+    await Promise.resolve();
+    expect(binding.changesWaiting).toBe(0);
+    expect(said).toEqual(['waiting after 0', 'written after 1']);
+
+    // A run that leaves the model as it was is told too, although the document does not change.
+    store.removeQuads([label('Billing')]);
+    store.addQuads([label('Billing')]);
+    await Promise.resolve();
+    expect(said).toEqual(['waiting after 0', 'written after 1', 'waiting after 1', 'written after 1']);
+  });
+
+  it('writes what waits into the document when it is stopped', async () => {
+    const { a, billing, sent } = room();
+
+    rename(a, billing, 'Invoicing');
+    a.binding.stop();
+
+    expect(sent).toHaveLength(1);
+    expect(roomLines(a.doc)).toEqual(a.keys());
+    await Promise.resolve();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sends nothing for a run that leaves the model as it was', async () => {
+    const { a, billing, sent } = room();
+    const before = a.keys();
+
+    rename(a, billing, 'Invoicing');
+    rename(a, billing, 'Billing');
+    await Promise.resolve();
+
+    expect(a.keys()).toEqual(before);
+    expect(roomLines(a.doc)).toEqual(before);
+    // Not the client's mark either, which would make the client wait for a save of nothing.
+    expect(sent).toHaveLength(0);
+    expect(a.binding.changesInFlight).toBe(0);
+  });
+
+  it('writes a change that waits before a change of another client that arrives in the same run, so that it is not lost', async () => {
+    const { relay, a, b, view, billing, sent } = room();
+
+    b.store.batch(() => b.views.updateNodeBounds(view, billing, { x: 500, y: 100, ...SIZE }));
+    a.views.updateNodeBounds(view, billing, { x: 100, y: 400, ...SIZE });
+    // B's move reaches A while A's own move still waits. A browser cannot do this: it takes a message of the server
+    // only after the run has ended.
+    relay.drain();
+    // A's move was written after B's, so it stands. Written from a store that had taken B's move over its own, it
+    // would have been a mix of the two places.
+    expect(sent).toHaveLength(1);
+    expect(placeOf(a, view, billing)).toBe('100,400');
+
+    await Promise.resolve();
+    relay.drain();
+
+    expect(sent).toHaveLength(1);
+    expect(placeOf(b, view, billing)).toBe('100,400');
+    expect(b.keys()).toEqual(a.keys());
+    expect(layoutIn(a.doc)).toEqual(layoutOf(a.keys()));
   });
 });
