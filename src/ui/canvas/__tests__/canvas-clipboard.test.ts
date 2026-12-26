@@ -366,7 +366,7 @@ describe('annotations (AL-9)', () => {
     const otherView = otherDeps.views.createView('Diagram', undefined, { modelIri: other }).value;
     const into = new CanvasClipboard(
       { ...host, target: () => ({ viewIri: otherView, modelIri: other, deps: otherDeps }) },
-      { source: () => ({ metamodelIris: [] }), prefixes: () => ({}), chooseUnknownTypes: async (types) => Object.fromEntries(types.map((t) => [t, t])) },
+      { source: () => ({ metamodelIris: [] }), prefixes: () => ({}), chooseUnknownTypes: async () => 'keep' },
     );
     // The copy as the browser carries it from one window to the other.
     const data = new FakeData();
