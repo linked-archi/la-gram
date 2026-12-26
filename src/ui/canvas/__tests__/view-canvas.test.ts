@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest';
+import * as Y from 'yjs';
 import { DataFactory } from 'n3';
 import type { NamedNode, Quad } from '@rdfjs/types';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
@@ -44,6 +45,8 @@ import { buildClassClosure } from '../relationship-resolution.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { T, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { RdfYjsBinding } from '../../../rooms/client/rdf-yjs-binding.js';
+import { INTENTS } from '../../../rooms/protocol.js';
 
 installJsdomSvgSupport();
 
@@ -1679,6 +1682,286 @@ describe('undo, redo and drags when something else changes the model', () => {
       expect(f.commandStack.canUndo()).toBe(false);
       expectNewer();
     });
+  });
+});
+
+describe('a drag that holds what somebody else in the room deletes (key design decision 159)', () => {
+  type Scene = ReturnType<typeof scene>;
+  type Dragging = {
+    setOptions(options: unknown): void;
+    context(): { prefix: string; active?: boolean } | null | undefined;
+    hover(event: { element: unknown; gfx: unknown }): void;
+    move(event: unknown): void;
+    end(): void;
+    cancel(): void;
+  };
+  /** Returns the diagram's dragging, set so that a test moves the pointer itself and every move counts as a drag. */
+  const draggingOf = (f: Fixture) => {
+    const dragging = f.service<Dragging>('dragging');
+    dragging.setOptions({ manual: true, threshold: 0 });
+    return dragging;
+  };
+  /** Returns a pointer event at a point of the diagram, as diagram-js passes one on. */
+  const pointer = (f: Fixture, x: number, y: number, type = 'mousemove') =>
+    f.service<{ createEvent(data: Record<string, unknown>): unknown }>('eventBus').createEvent({
+      type,
+      target: f.container,
+      clientX: x,
+      clientY: y,
+      offsetX: x,
+      offsetY: y,
+      button: 0,
+    });
+  /** Takes the pointer of a drag over a shape. */
+  const over = (f: Fixture, dragging: Dragging, shape: Drawn) =>
+    dragging.hover({ element: shape, gfx: f.service<{ getGraphics(e: unknown): unknown }>('elementRegistry').getGraphics(shape) });
+  /** Starts to move the box at a position, and takes the pointer to a point. */
+  const move = (f: Fixture, from: string, to: [number, number]) => {
+    const dragging = draggingOf(f);
+    const shape = shapeAt(f, from);
+    f.service<{ start(event: unknown, shape: unknown, activate: boolean): void }>('move').start(pointer(f, shape.x + 60, shape.y + 27, 'mousedown'), shape, true);
+    dragging.move(pointer(f, ...to));
+    return dragging;
+  };
+  /** Starts to draw a line from the box at a position, and takes the pointer to a point. */
+  const draw = (f: Fixture, from: string, to: [number, number]) => {
+    const dragging = draggingOf(f);
+    const shape = shapeAt(f, from);
+    f.service<{ start(event: unknown, shape: unknown, activate: boolean): void }>('connect').start(pointer(f, shape.x + 60, shape.y + 27, 'mousedown'), shape, true);
+    dragging.move(pointer(f, ...to));
+    return dragging;
+  };
+  /** Starts to bend the scene's line, or to move its end, as the tests of a line's route do. */
+  const bend = (f: Fixture, link: string, insert: boolean, to: [number, number]) => {
+    const dragging = draggingOf(f);
+    f.service<{ start(event: unknown, line: unknown, index: number, insert: boolean): void }>('bendpointMove').start(
+      pointer(f, insert ? 310 : 400, 128, 'mousedown'),
+      lineOf(f, link),
+      1,
+      insert,
+    );
+    dragging.move(pointer(f, ...to));
+    return dragging;
+  };
+
+  /**
+   * Each kind of drag, with what somebody else deletes during it and what the canvas says that the drag held. A, B and
+   * C are the scene's elements, and D is an element that the diagram does not show.
+   */
+  const cases: Array<[string, (s: Scene, d: string) => void, (s: Scene, d: string) => void, (s: Scene, d: string) => { held: string[]; over: string[] }]> = [
+    ['a move of a box', ({ f }) => move(f, '100,100', [300, 300]), ({ f, a }) => f.elements.deleteElement(a), ({ a }) => ({ held: [a], over: [] })],
+    [
+      'a move of several boxes, one of which is deleted',
+      ({ f }) => {
+        f.service<{ select(shapes: unknown[]): void }>('selection').select([shapeAt(f, '100,100'), shapeAt(f, '400,400')]);
+        move(f, '100,100', [300, 300]);
+      },
+      ({ f, c }) => f.elements.deleteElement(c),
+      ({ c }) => ({ held: [c], over: [] }),
+    ],
+    [
+      'a move of a box that is taken off the diagram',
+      ({ f }) => move(f, '100,100', [300, 300]),
+      ({ f, a }) => f.views.removeElementFromView(f.viewIri, a),
+      ({ a }) => ({ held: [a], over: [] }),
+    ],
+    [
+      'a move of a box onto a box that is deleted',
+      ({ f }) => {
+        const dragging = move(f, '100,100', [420, 420]);
+        over(f, dragging, shapeAt(f, '400,400'));
+        dragging.move(pointer(f, 430, 420));
+      },
+      ({ f, c }) => f.elements.deleteElement(c),
+      ({ c }) => ({ held: [], over: [c] }),
+    ],
+    [
+      'a resize of a box',
+      ({ f }) => {
+        const dragging = draggingOf(f);
+        f.service<{ activate(event: unknown, shape: unknown, direction: string): void }>('resize').activate(pointer(f, 220, 155, 'mousedown'), shapeAt(f, '100,100'), 'se');
+        dragging.move(pointer(f, 260, 200));
+      },
+      ({ f, a }) => f.elements.deleteElement(a),
+      ({ a }) => ({ held: [a], over: [] }),
+    ],
+    [
+      'a new bend of a line',
+      ({ f, link }) => bend(f, link, true, [310, 300]),
+      ({ f, relationship }) => f.relationships.deleteRelationship(relationship),
+      ({ relationship }) => ({ held: [relationship], over: [] }),
+    ],
+    [
+      'a move of a line’s end',
+      ({ f, link }) => bend(f, link, false, [400, 300]),
+      ({ f, relationship }) => f.relationships.deleteRelationship(relationship),
+      ({ relationship }) => ({ held: [relationship], over: [] }),
+    ],
+    [
+      'a line that is being drawn from a box',
+      ({ f }) => draw(f, '100,100', [300, 300]),
+      ({ f, a }) => f.elements.deleteElement(a),
+      ({ a }) => ({ held: [a], over: [] }),
+    ],
+    [
+      'a line that is being drawn to a box',
+      ({ f }) => {
+        const dragging = draw(f, '100,100', [420, 420]);
+        over(f, dragging, shapeAt(f, '400,400'));
+        dragging.move(pointer(f, 430, 420));
+      },
+      ({ f, c }) => f.elements.deleteElement(c),
+      ({ c }) => ({ held: [], over: [c] }),
+    ],
+    [
+      'an element that is being placed from the model tree',
+      ({ f }, d) => {
+        const dragging = draggingOf(f);
+        f.canvas.startPlaceExisting(d, pointer(f, 5, 5, 'mousedown'), { askToDraw: true });
+        dragging.move(pointer(f, 300, 300));
+      },
+      ({ f }, d) => f.elements.deleteElement(d),
+      (_s, d) => ({ held: [d], over: [] }),
+    ],
+  ];
+
+  it.each(cases)('ends %s, as Esc does, says what the drag held, and leaves the canvas ready for the next edit', (_, start, remove, expected) => {
+    const s = scene();
+    const { f, c } = s;
+    const d = f.elements.createElement(COMPONENT, f.modelIri, { label: 'D' }).value;
+    const dragging = f.service<Dragging>('dragging');
+    start(s, d);
+    expect(dragging.context()?.active).toBe(true);
+
+    remove(s, d);
+    const after = statements(f);
+    const lost = f.canvas.endDragOfGone();
+
+    expect(lost).toEqual(expected(s, d));
+    expect(dragging.context()).toBeFalsy();
+    // The end of the drag writes nothing: what it would have done is given up.
+    expect(statements(f)).toEqual(after);
+    f.canvas.syncFromStore();
+    const drawnNow = all(f)
+      .map((e) => e.businessObject?.iri)
+      .filter(Boolean);
+    for (const iri of [...lost!.held, ...lost!.over]) expect(drawnNow).not.toContain(iri);
+    // The canvas is out of the drag, so it takes an edit. C's box is there unless C is what was deleted.
+    const still = f.views.getNode(f.viewIri, c);
+    if (still) {
+      f.service<{ moveElements(shapes: unknown[], delta: unknown): void }>('modeling').moveElements([shapeAt(f, '400,400')], { x: 10, y: 0 });
+      expect(f.views.getNode(f.viewIri, c)!.bounds.x).toBe(410);
+    }
+  });
+
+  it('is ended when the canvas is drawn from the store, whoever asks for that', () => {
+    const { f, a } = scene();
+    const dragging = move(f, '100,100', [300, 300]);
+
+    f.elements.deleteElement(a);
+    f.canvas.syncFromStore();
+
+    expect(dragging.context()).toBeFalsy();
+    expect(all(f).some((e) => e.businessObject?.iri === a)).toBe(false);
+  });
+
+  it('is ended with the name of the diagram when the diagram is deleted', () => {
+    const { f, a } = scene();
+    const dragging = move(f, '100,100', [300, 300]);
+
+    f.views.deleteView(f.viewIri);
+    const lost = f.canvas.endDragOfGone();
+
+    expect(lost).toEqual({ view: f.viewIri, held: [a], over: [] });
+    expect(dragging.context()).toBeFalsy();
+  });
+
+  it('goes on when what was deleted is something else', () => {
+    const { f, c } = scene();
+    const dragging = move(f, '100,100', [300, 300]);
+
+    f.elements.deleteElement(c);
+    expect(f.canvas.endDragOfGone()).toBeUndefined();
+    f.canvas.syncFromStore();
+
+    expect(dragging.context()?.prefix).toBe('shape.move');
+    dragging.cancel();
+  });
+
+  it('is ended without anything to tell when the pointer was pressed and has not moved', () => {
+    const { f, a } = scene();
+    const dragging = draggingOf(f);
+    const shape = shapeAt(f, '100,100');
+    f.service<{ start(event: unknown, shape: unknown): void }>('move').start(pointer(f, 160, 127, 'mousedown'), shape);
+    expect(dragging.context()?.active).toBeFalsy();
+
+    f.elements.deleteElement(a);
+
+    expect(f.canvas.endDragOfGone()).toBeUndefined();
+    expect(dragging.context()).toBeFalsy();
+  });
+
+  it('is nothing to end when nobody drags', () => {
+    const { f, a } = scene();
+    f.elements.deleteElement(a);
+    expect(f.canvas.endDragOfGone()).toBeUndefined();
+  });
+});
+
+// The canvas writes a gesture as several changes of the store: a reconnection as six. The room client sends everything
+// that the store changes in one run of the program as one change, so that the others in a room get a gesture whole, and a
+// client that settles two changes made at the same moment compares whole gestures (key design decision 159). That holds
+// for a gesture only while the canvas makes all of it in one run.
+describe('a gesture on the canvas, as a room gets it', () => {
+  type Scene = ReturnType<typeof scene>;
+  const modeling = (f: Fixture) =>
+    f.service<{
+      moveElements(shapes: unknown[], delta: unknown): void;
+      removeElements(shapes: unknown[]): void;
+      connect(source: unknown, target: unknown): Drawn;
+      resizeShape(shape: unknown, bounds: unknown): void;
+      updateWaypoints(line: unknown, points: unknown): void;
+    }>('modeling');
+  const gestures: Array<[string, (s: Scene) => void]> = [
+    ['an element deleted from the model', ({ f, a }) => void f.canvas.deleteFromModel(a)],
+    ['a relationship deleted from the model', ({ f, relationship }) => void f.canvas.deleteFromModel(relationship)],
+    ['a line reconnected to another element', ({ f, link }) => moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'))],
+    ['a relationship drawn', ({ f }) => void modeling(f).connect(shapeAt(f, '100,100'), shapeAt(f, '400,400'))],
+    ['a box moved with its line', ({ f }) => modeling(f).moveElements([shapeAt(f, '100,100')], { x: 0, y: 80 })],
+    ['a box resized', ({ f }) => modeling(f).resizeShape(shapeAt(f, '100,100'), { x: 100, y: 100, width: 200, height: 90 })],
+    ['a line bent', ({ f, link }) => modeling(f).updateWaypoints(lineOf(f, link), route('220,127 310,300 400,127'))],
+    ['a box taken off the diagram with its line', ({ f }) => modeling(f).removeElements([shapeAt(f, '100,100')])],
+    ['a new element', ({ f }) => void f.createOnCanvas(COMPONENT, 'New', { x: 700, y: 100 })],
+  ];
+
+  it.each(gestures)('%s is one change of the room, and so is its undo and its redo', async (_name, gesture) => {
+    const s = scene();
+    const doc = new Y.Doc();
+    const binding = new RdfYjsBinding(s.f.store, doc, { settle: true, gatherChanges: true });
+    binding.start(INTENTS.create);
+    let sent = 0;
+    doc.on('update', () => sent++);
+    /** Waits until the program has handled everything that the last step started, and returns the changes sent so far. */
+    const sentAfterwards = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return sent;
+    };
+    try {
+      gesture(s);
+      // Nothing is sent before the run has ended.
+      expect(sent).toBe(0);
+      expect(await sentAfterwards()).toBe(1);
+      expect(binding.changesInFlight).toBe(1);
+
+      s.f.commandStack.undo();
+      expect(await sentAfterwards()).toBe(2);
+      s.f.commandStack.redo();
+      expect(await sentAfterwards()).toBe(3);
+      expect(binding.changesInFlight).toBe(3);
+    } finally {
+      binding.stop();
+      doc.destroy();
+    }
   });
 });
 

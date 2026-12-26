@@ -15,7 +15,8 @@
  *
  * The last cases, from "the room's menu" on, are of commands and of what a page shows of its room, and not of faults.
  * They prove that the toolbar, the dialogs, the clipboard and the address bar of a real page do what the commands
- * say, and that a page asks before it closes or leaves a room that may lose its changes.
+ * say, that a page asks before it closes or leaves a room that may lose its changes, and that a page tells its person
+ * when a change of theirs was lost to a change that somebody else made at the same moment.
  *
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
@@ -31,6 +32,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { startStaticServer, type StaticServer } from './static-server.js';
 import { openSession, waitForAppReady, WEB_DIST, PROJECT_ROOT, type BrowserSession } from './harness.js';
+import { startProxy, type TestProxy } from '../../src/rooms/client/__tests__/proxy.js';
 import { INTENTS, MARKS_MAP, PROTOCOL, TRIPLES_MAP, newRoomId } from '../../src/rooms/protocol.js';
 import { RoomStorage, docOfLines } from '../../src/rooms/server/storage.js';
 
@@ -290,6 +292,21 @@ async function names(page: Page, iri: string): Promise<string[]> {
     },
     [iri, PREF_LABEL],
   );
+}
+
+/**
+ * Returns where the page's model places the element `iri`, as x,y of its node in the first view that shows it. Returns
+ * an empty text if no view shows the element.
+ */
+async function position(page: Page, iri: string): Promise<string> {
+  return page.evaluate((element) => {
+    const views = (window as any).__LA_GRAM_APP__.components.viewManager;
+    for (const view of views.getViews()) {
+      const node = views.getNode(view.iri, element);
+      if (node) return `${node.bounds.x},${node.bounds.y}`;
+    }
+    return '';
+  }, iri);
 }
 
 /** Returns the room's last saved revision as the server serves it: sorted N-Triples, one triple on a line. */
@@ -766,18 +783,6 @@ describe('two moves of one element, made in two pages while the server was stopp
   let server: RoomServer | undefined;
   /** Where each page put the actor, and where each page has it once the server is back. */
   const result = { moves: [] as string[], ana: '', ben: '' };
-
-  /** Returns where the page's model places the element `iri`, as x,y of its node in the first view that shows it. */
-  async function position(page: Page, iri: string): Promise<string> {
-    return page.evaluate((element) => {
-      const views = (window as any).__LA_GRAM_APP__.components.viewManager;
-      for (const view of views.getViews()) {
-        const node = views.getNode(view.iri, element);
-        if (node) return `${node.bounds.x},${node.bounds.y}`;
-      }
-      return '';
-    }, iri);
-  }
 
   /** Drags the shape of the element `iri` by `dx` and `dy` pixels, waits until the model has the move, then clears the selection. */
   async function drag(page: Page, iri: string, dx: number, dy: number): Promise<void> {
@@ -2487,6 +2492,156 @@ describe('the name that the others in a room see', () => {
     expect(seen.named).toEqual(['Cara Diaz']);
     expect(seen.initial).toBe('C');
     expect(told.named).toBe('The others see you as Cara Diaz.');
+  });
+});
+
+// Two people can change one thing at the same moment: one of them has no connection for a while, or their changes
+// cross on the way. The room then holds what neither of them made, such as the new name of an element that is deleted.
+// One of the two pages puts that right, and tells its person what was lost and who made the other change (key design
+// decision 159).
+describe('an element that one person renames without a connection while another person deletes it', () => {
+  let server: RoomServer | undefined;
+  let proxy: TestProxy | undefined;
+  const result = {
+    /** What is left of the element: its names in each page, and whether the server's saved model mentions it. */
+    left: { ana: ['not read'], ben: ['not read'], server: true },
+    /** What Ben's page told him once it had a connection again, and whether that message stays until he closes it. */
+    ben: { told: '', stays: false },
+    /** What Ana's page told her. */
+    ana: ['not read'],
+  };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    // Ben's page reaches the server through a proxy, so that his connection alone can be cut.
+    proxy = await startProxy(server.port);
+    const throughProxy: RoomServer = { port: Number(new URL(proxy.url).port), dataDir: server.dataDir, stop: async () => undefined };
+    const { page: ana, room } = await create(server, 'Same moment', 'Ana');
+    const ben = await join(throughProxy, room, 'Ben');
+    const marker = await dropActor(ana, 600, 400);
+    const actor = await dropActor(ana, 300, 200);
+    await selectNothing(ana);
+    await delivered(ana, ben, marker);
+    await until(async () => (await others(ben)).join() === 'Ana', 'Ben’s toolbar to show Ana');
+    await recordMessages(ana);
+
+    proxy.block();
+    await until(async () => !(await connected(ben)), 'Ben’s page to notice that it has no connection');
+    await rename(ben, actor, 'Clerk');
+    // Ana deletes the element from the model with the command on its pad, and confirms.
+    await selectAt(ana, shapeOf(actor), await middleOf(ana, actor));
+    await ana.locator('.djs-context-pad .context-pad-delete-model').click();
+    await ana.locator('.la-dialog .la-button.primary').click();
+    await ana.locator('.la-dialog').waitFor({ state: 'detached' });
+    await until(async () => !(await roomTriples(server!, room)).includes(`<${actor}>`), 'the server to save the deletion');
+
+    proxy.unblock();
+    await until(() => connected(ben), 'Ben’s page to connect again', 60_000);
+    result.ben.told = await message(ben, 'While you were offline');
+    await delivered(ben, ana, marker);
+    await delivered(ana, ben, marker);
+    // Once the server has saved the marker's last name, it has saved everything that the pages wrote before it.
+    await until(
+      async () => JSON.stringify(await namesOnServer(server!, room, marker)) === JSON.stringify(await names(ana, marker)),
+      'the server to save what the pages wrote',
+    );
+    result.left = {
+      ana: await names(ana, actor),
+      ben: await names(ben, actor),
+      server: (await roomTriples(server, room)).includes(`<${actor}>`),
+    };
+    // An ordinary message leaves the page after four seconds.
+    await ben.waitForTimeout(5_000);
+    result.ben.stays = await ben.locator('.la-toast.warning.sticky', { hasText: 'While you were offline' }).isVisible();
+    result.ana = await told(ana);
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    proxy?.close();
+    await discard(server);
+  }, 60_000);
+
+  it('is deleted in both pages and on the server, with nothing left of its new name', () => {
+    expect(result.left).toEqual({ ana: [], ben: [], server: false });
+  });
+
+  it('is named to the person who renamed it, with who deleted it, in a message that stays until it is closed', () => {
+    expect(result.ben).toEqual({
+      told: 'While you were offline, Ana changed something that you changed too, and your change to it was lost: "Clerk" (deleted).',
+      stays: true,
+    });
+  });
+
+  it('is an ordinary change to the person who deleted it, who is told nothing', () => {
+    expect(result.ana).toEqual([]);
+  });
+});
+
+// A drag holds what it began with. A box that is dragged without a click first is selected, and so locked for the
+// others, only once it is let go. Until then somebody else can delete its element. Before this was handled, letting go
+// of such a drag failed with an error, and the canvas stayed in the drag until Esc.
+describe('a box that one person is dragging when another person deletes its element', () => {
+  let server: RoomServer | undefined;
+  const result = {
+    /** What Ben's page told him while he held the box. */
+    told: '',
+    /** The errors of Ben's page after he let go. */
+    errors: ['not read'],
+    /** Whether the deleted element's box is still on Ben's canvas. */
+    drawn: true,
+    /** Where Ben's model has another box before and after he dragged it next. */
+    next: { before: '', after: '' },
+  };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Dragged', 'Ana');
+    const ben = await join(server, room, 'Ben');
+    const benSession = sessions.at(-1)!;
+    const marker = await dropActor(ana, 600, 400);
+    const actor = await dropActor(ana, 300, 200);
+    await selectNothing(ana);
+    await delivered(ana, ben, marker);
+    await until(async () => (await others(ben)).join() === 'Ana', 'Ben’s toolbar to show Ana');
+
+    // Ben presses on the box and drags it, and holds it there.
+    const from = await middleOf(ben, actor);
+    await ben.mouse.move(from.x, from.y);
+    await ben.mouse.down();
+    await ben.mouse.move(from.x + 60, from.y + 40, { steps: 8 });
+    await ben.mouse.move(from.x + 120, from.y + 80, { steps: 8 });
+    // Ana deletes the element from the model with the command on its pad, and confirms.
+    await selectAt(ana, shapeOf(actor), await middleOf(ana, actor));
+    await ana.locator('.djs-context-pad .context-pad-delete-model').click();
+    await ana.locator('.la-dialog .la-button.primary').click();
+    await ana.locator('.la-dialog').waitFor({ state: 'detached' });
+    result.told = await message(ben, 'while you were dragging');
+    await ben.mouse.up();
+    // diagram-js ignores a click that follows the end of a drag by less than 400 ms, so wait before the next one.
+    await ben.waitForTimeout(450);
+    result.errors = [...benSession.diagnostics.pageErrors, ...benSession.diagnostics.unexpectedConsoleErrors.map((error) => error.text)];
+    result.drawn = (await ben.locator(shapeOf(actor)).count()) > 0;
+
+    result.next.before = await position(ben, marker);
+    await dragBy(ben, await middleOf(ben, marker), 0, -100);
+    await until(async () => (await position(ben, marker)) !== result.next.before, 'the next drag to reach the model');
+    result.next.after = await position(ben, marker);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('is taken out of the drag, and the person who dragged it is told who deleted the element', () => {
+    expect(result.told).toBe('Ana deleted "Business Actor" while you were dragging it.');
+    expect(result.drawn).toBe(false);
+  });
+
+  it('leaves no error when the pointer is let go, and the canvas takes the next drag', () => {
+    expect(result.errors).toEqual([]);
+    expect(result.next.after).not.toBe(result.next.before);
   });
 });
 

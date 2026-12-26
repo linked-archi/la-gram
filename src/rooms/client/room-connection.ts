@@ -20,7 +20,7 @@
  */
 
 import * as Y from 'yjs';
-import { HocuspocusProvider, WebSocketStatus } from '@hocuspocus/provider';
+import { HocuspocusProvider, MessageType, WebSocketStatus, type onMessageParameters } from '@hocuspocus/provider';
 import type { ObservableRdfStore, StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import type { SingleValued } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import {
@@ -39,6 +39,7 @@ import {
   type SaveFailure,
   type StateVector,
 } from '../protocol.js';
+import type { Collision } from './collisions.js';
 import { RdfYjsBinding } from './rdf-yjs-binding.js';
 
 /** Colours for collaborators. A client's colour is chosen by its Yjs client id. */
@@ -55,6 +56,13 @@ export const ROOM_MESSAGE_TIMEOUT_MS = 10_000;
  * it can go on.
  */
 const CREATOR_RETRY_MS = 1_000;
+
+/**
+ * The number that a Yjs sync message starts with, for the two kinds that this module reads. The package
+ * `y-protocols` defines the numbers. Step 1 carries the state vector of the sender's document, which says how much
+ * of each client's changes that document holds. An update carries changes.
+ */
+const SYNC = { step1: 0, update: 2 } as const;
 
 // A client that creates a room makes its id with this. It is part of the room client's API.
 export { newRoomId } from '../protocol.js';
@@ -185,8 +193,24 @@ export interface RoomConnectionOptions {
    * or did not send the `room` message within `roomMessageTimeout`. The store keeps the model it has.
    */
   onRefused?: (refusal: RoomRefusal) => void;
-  /** Called after a change made by another client has been applied to the store. */
-  onRemoteChange?: (change: StoreChange) => void;
+  /**
+   * Called after a change made by other clients has been applied to the store. `change` also holds what this client
+   * wrote to settle that change with changes of its own (see `onCollisions`).
+   *
+   * @param by The names that the people who made the change have shown in the room, each name once. A person whom this
+   *   client never saw in the room has no name, so the list can be empty.
+   */
+  onRemoteChange?: (change: StoreChange, by: readonly string[]) => void;
+  /**
+   * Called when this client and another client changed the same thing at the same moment, and one of the two changes
+   * was lost (key design decision 159). Each collision says what was changed, whose change was lost and what that
+   * change did. The store holds the settled model by then, and `onRemoteChange` has been called for it.
+   *
+   * Only one of the two clients is told. The other one sees an ordinary change.
+   *
+   * @param by The names of the people who made the other change, as for `onRemoteChange`.
+   */
+  onCollisions?: (collisions: readonly Collision[], by: readonly string[]) => void;
   /** Called when the presence of any client in the room changes, including this client's own. */
   onPresence?: () => void;
   /** Longest wait for the server's `room` message after a sync, in milliseconds. `ROOM_MESSAGE_TIMEOUT_MS` by default. */
@@ -229,6 +253,12 @@ interface Session {
   provider: HocuspocusProvider;
   /** The client ids that the document has used for this client's own changes. Yjs may change a document's id. */
   readonly local: Set<number>;
+  /**
+   * The name that each other client last showed in the room, by its Yjs client id. A client's presence goes when the
+   * client leaves, and all of it goes each time this client's connection ends. The name stays here, so that a change
+   * which arrives later can still be given its person's name.
+   */
+  readonly names: Map<number, string>;
   /** Set when the current connection has synced. */
   synced: boolean;
   /** Set when the server has accepted the current connection and sent the `room` message. */
@@ -350,6 +380,9 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   };
 
   const unsaved = (): boolean => {
+    // The binding writes a change of the store into the document at the end of the run that made it. Until then the
+    // change is in the store alone.
+    if (session.binding.changesWaiting > 0) return true;
     const vector = Y.decodeStateVector(Y.encodeStateVector(session.doc));
     return [...session.local].some((client) => (vector.get(client) ?? 0) > (savedVector[String(client)] ?? 0));
   };
@@ -360,6 +393,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     // binding sets the client's mark with it.
     if (options.intent === INTENTS.create && !started) return CHANGES.waiting;
     if (!unsaved()) return CHANGES.saved;
+    // A change that the binding has not written into the document cannot have been sent.
+    if (session.binding.changesWaiting > 0) return CHANGES.waiting;
     return session.late || session.unacknowledged > 0 ? CHANGES.waiting : CHANGES.sent;
   };
 
@@ -467,6 +502,29 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     }
   };
 
+  /**
+   * Reads a message of the server, before the provider applies it, for how much the server holds of this client's
+   * changes, and tells the binding. The binding settles a change of another client with those of its own changes that
+   * the server did not hold when it took the other's, so it has to know which those are (key design decision 159).
+   *
+   * - At each connection the server sends the state vector of its document.
+   * - The server sends each change that it takes to every client in the room, the client that made the change
+   *   included. So a change of this client comes back before any change that the server took after it.
+   */
+  const heard = (s: Session, message: onMessageParameters['message']): void => {
+    if (s.binding.changesInFlight === 0) return;
+    try {
+      // A message starts with the name of its document. This connection has one document.
+      message.readVarString();
+      if (message.readVarUint() !== MessageType.Sync) return;
+      const kind: number = message.readVarUint();
+      if (kind === SYNC.step1) s.binding.acknowledge(Y.decodeStateVector(message.readVarUint8Array()));
+      else if (kind === SYNC.update) s.binding.acknowledge(Y.parseUpdateMeta(message.readVarUint8Array()).to);
+    } catch {
+      // The provider reads the message after this, and reports a message that cannot be read.
+    }
+  };
+
   /** Sends the client's token again over the connection that is open, and then the document, as at a new connection. */
   const askAgain = (s: Session): void => {
     void s.provider.sendToken().then(() => {
@@ -518,14 +576,31 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   const open = (): void => {
     const doc = new Y.Doc();
     color ??= PEER_COLORS[doc.clientID % PEER_COLORS.length];
+    /** Returns the names of the clients with these Yjs client ids, each name once, without the clients that showed none. */
+    const namesOf = (clients: readonly number[]): string[] => [
+      ...new Set(clients.map((client) => s.names.get(client)).filter((name): name is string => name !== undefined)),
+    ];
     const binding = new RdfYjsBinding(store, doc, {
+      // Every client of a room settles. Of two clients that change the same thing at the same moment, the one whose
+      // change the server takes second has to, and either can be that one (key design decision 159).
+      settle: true,
+      // A gesture of a person is several changes of the store. The room gets it as one, so that the others never
+      // have half of it, and a client that settles compares whole gestures.
+      gatherChanges: true,
+      // The provider reports a change once it is in the document. The person's change counts from the moment that it
+      // is made, and a run that leaves the model as it was puts nothing in the document.
+      onWaiting: () => {
+        if (s === session) tell();
+      },
       ...(options.singleValued ? { singleValued: options.singleValued } : {}),
-      ...(options.onRemoteChange ? { onRemoteChange: options.onRemoteChange } : {}),
+      onRemoteChange: (change, by) => options.onRemoteChange?.(change, namesOf(by)),
+      onCollisions: (collisions, by) => options.onCollisions?.(collisions, namesOf(by)),
     });
     const s: Session = {
       doc,
       binding,
       local: new Set(),
+      names: new Map(),
       synced: false,
       accepted: false,
       online: false,
@@ -584,11 +659,23 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
         }, 0);
       },
     });
+    // Registered on the provider itself. A handler in the options would also be called by the provider's socket, with
+    // the socket's own event, which has no message to read.
+    s.provider.on('message', ({ message }: onMessageParameters) => {
+      if (s === session) heard(s, message);
+    });
     // Publish this client's name, colour, view and selection before listening for presence changes.
     // Otherwise `onPresence` would be called for the client's own first values.
     s.provider.awareness?.setLocalStateField('user', { name: userName, color });
     if (own) publishTo(s, own);
     s.provider.awareness?.on('change', onChange);
+    s.provider.awareness?.on('change', ({ added, updated }: { added: number[]; updated: number[] }) => {
+      const states = s.provider.awareness?.getStates();
+      for (const client of [...added, ...updated]) {
+        const name = (states?.get(client) as Partial<PresenceState> | undefined)?.user?.name;
+        if (typeof name === 'string' && name !== '') s.names.set(client, name);
+      }
+    });
   };
 
   if (!isRoomId(options.room)) {

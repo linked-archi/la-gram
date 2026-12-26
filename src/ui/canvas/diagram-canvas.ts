@@ -559,6 +559,19 @@ export interface RelationshipsNotDrawn {
   relationships: readonly RelationshipInfo[];
 }
 
+/** What a drag held when {@link DiagramCanvas.endDragOfGone} ended it. Each list names a thing once. */
+export interface LostDrag {
+  /** IRI of the view that the canvas shows, if the model no longer has that view. */
+  view?: string;
+  /**
+   * The IRIs of the elements, relationships and figures that the drag was moving, resizing, bending, reconnecting,
+   * placing or drawing a line from, and that the view no longer shows or the model no longer has.
+   */
+  held: string[];
+  /** The IRIs of what the pointer was over and the view no longer shows. An IRI that is in `held` is left out. */
+  over: string[];
+}
+
 /**
  * What a drag on one pane's diagram carries into another's (Req 24.10), from {@link DiagramCanvas.carriedDrag} to
  * {@link DiagramCanvas.carryOn}: a palette entry's type, a toolbar figure, a model tree's element or view, or
@@ -730,6 +743,22 @@ interface DjsShape {
   outgoing?: DjsShape[];
 }
 
+/** What diagram-js's tools name of the diagram in a drag. Each tool names only some of these. */
+interface DjsDragged {
+  /** A move's: the shapes it moves, those selected without what is inside them. */
+  shapes?: DjsShape[];
+  /** The placement that is held in a move, that is resized, or that a line is drawn from. */
+  shape?: DjsShape;
+  /** The line, while a bend, a segment or an end of it is dragged. */
+  connection?: DjsShape;
+  /** Where a line that is being drawn starts, and what the line would connect once it is let go. */
+  start?: DjsShape;
+  source?: DjsShape;
+  /** What the pointer is over: where dragged placements would go, or where a line would end. */
+  target?: DjsShape | null;
+  hover?: DjsShape | null;
+}
+
 /**
  * diagram-js's dragging, as far as a drag carried into another pane needs it (`features/dragging/Dragging.js`,
  * diagram-js 14.11.3): the drag in progress, its prefix the tool's (`create`, `shape.move`), and where it began — in
@@ -741,12 +770,8 @@ interface DjsDragging {
     active?: boolean;
     localStart: Point;
     displacement: Point;
-    data?: {
-      /** The line, while a bend, a segment or an end of it is dragged. */
-      connection?: DjsShape;
-      /** A move's: the shapes it moves, those selected without what is inside them, and the one held. */
-      context?: { shapes?: DjsShape[]; shape?: DjsShape };
-    };
+    /** What the drag was begun with, and in `context` what its tool keeps as the drag goes on. */
+    data?: DjsDragged & { context?: DjsDragged };
   } | null;
   cancel(): void;
   move(event: unknown, activate?: boolean): void;
@@ -2103,6 +2128,8 @@ export class DiagramCanvas {
    * from the explorer, and after property edits.
    */
   syncFromStore(): void {
+    // A drag that holds what the store no longer has cannot be let go, so it ends before the canvas is drawn.
+    this.endDragOfGone();
     const steps = this.service<{ canUndo(): boolean; canRedo(): boolean }>('commandStack');
     // A drag in progress becomes a step when it is dropped, and that step keeps what the drag began with.
     const dragging = Boolean(this.service<DjsDragging>('dragging')?.context());
@@ -4056,6 +4083,58 @@ export class DiagramCanvas {
   /** End the drag in progress, as Esc does: what it moved stays where it was, and what it would have placed is not. */
   cancelDrag(): void {
     this.service<DjsDragging>('dragging')?.cancel();
+  }
+
+  /**
+   * Ends the drag in progress, as Esc does, if the model no longer has the open view, or something that the drag
+   * needs: a placement that it moves or resizes, a line that it bends or reconnects, the placement that a line is drawn
+   * from, the placement that the pointer is over, or the element that it places. Somebody else in the room can delete
+   * any of these during the drag. diagram-js keeps what a drag began with, so letting go of such a drag fails, and the
+   * canvas stays in the drag until Esc (key design decision 159).
+   *
+   * Call it after the store has changed and before the canvas is drawn from it. {@link syncFromStore} does. Whoever
+   * tells the person what happened calls it first, for what it returns.
+   *
+   * @returns What the drag held. `undefined` if no drag was ended, and for a press that had not become a drag yet.
+   */
+  endDragOfGone(): LostDrag | undefined {
+    const dragging = this.service<DjsDragging>('dragging');
+    const context = dragging?.context();
+    const viewIri = this.viewIri;
+    if (!dragging || !context || !viewIri || !this.viewManager) return undefined;
+
+    // What the canvas goes on to show, read as `drawFromStore` reads it. It removes every other shape and line.
+    const nodes = new Set(this.drawable(this.viewManager.getNodes(viewIri)).map((node) => node.nodeIri));
+    const links = this.drawable(this.viewManager.getLinks(viewIri));
+    const linkIris = new Set(links.map((link) => link.linkIri));
+    const relationships = new Set(links.map((link) => link.relationshipIri));
+    const gone = (one: DjsShape | null | undefined): one is DjsShape => {
+      // What a drag is about to place is not on the canvas yet, and the diagram's own root shows nothing.
+      if (!one?.parent || !one.businessObject) return false;
+      if (!one.waypoints) return !nodes.has(this.nodeKeyOf(one) ?? '');
+      const { iri, linkIri } = one.businessObject;
+      return linkIri ? !linkIris.has(linkIri) : !relationships.has(iri);
+    };
+    const shownBy = (ones: Array<DjsShape | null | undefined>): string[] => [
+      ...new Set(ones.filter(gone).map((one) => one.businessObject?.iri ?? one.id)),
+    ];
+    const parts: Array<DjsDragged | undefined> = [context.data, context.data?.context];
+    const held = shownBy(parts.flatMap((part) => [part?.shape, part?.connection, part?.start, part?.source, ...(part?.shapes ?? [])]));
+    const over = shownBy(parts.flatMap((part) => [part?.target, part?.hover])).filter((iri) => !held.includes(iri));
+    // An element or a view reference that is being placed, from the model tree or from another pane.
+    const placed = context.prefix === 'create' ? this.carried : undefined;
+    const store = this.rdfStore;
+    if (placed?.kind === 'existing' && store && store.getQuads(namedNode(placed.iri), null, null, DataFactory.defaultGraph()).length === 0) {
+      held.push(placed.iri);
+    }
+    if (placed?.kind === 'reference' && !this.viewManager.getView(placed.viewIri)) held.push(placed.viewIri);
+    const viewGone = !this.viewManager.getView(viewIri);
+    if (!viewGone && held.length === 0 && over.length === 0) return undefined;
+
+    dragging.cancel();
+    // A press that has not moved is no drag to the person, so there is nothing to tell.
+    if (!context.active) return undefined;
+    return { ...(viewGone ? { view: viewIri } : {}), held, over };
   }
 
   /**

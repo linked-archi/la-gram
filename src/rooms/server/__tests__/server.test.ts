@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
-import { HocuspocusProvider } from '@hocuspocus/provider';
+import { HocuspocusProvider, MessageType, type onMessageParameters } from '@hocuspocus/provider';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore, quadKey } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
@@ -326,6 +326,49 @@ describe('the room server acknowledges saves', () => {
     await other.synced;
     change(client.doc, [B]);
     expect(await messageOf(other, MESSAGES.saved)).toMatchObject({ revision: 2, generation });
+  });
+});
+
+describe('the room server passes changes on', () => {
+  /** The number that the Yjs sync protocol gives a message which carries one update. */
+  const UPDATE = 2;
+
+  /**
+   * Records each update that the server sends a client from now on, as the Yjs client ids whose changes the update
+   * holds.
+   */
+  function updatesTo(client: BareClient): number[][] {
+    const updates: number[][] = [];
+    client.provider.on('message', ({ message }: onMessageParameters) => {
+      // A message starts with the name of its document, then its type, then for a sync message the kind of sync.
+      message.readVarString();
+      if (message.readVarUint() !== MessageType.Sync || message.readVarUint() !== UPDATE) return;
+      updates.push([...Y.parseUpdateMeta(message.readVarUint8Array()).to.keys()]);
+    });
+    return updates;
+  }
+
+  it('sends each change by itself to every client, the one that made it too, when two changes arrive together', async () => {
+    const { url } = await serve();
+    const room = newId();
+    const { client: ana, generation } = await created(url, room);
+    const ben = join(url, room, generation);
+    await ben.synced;
+    const toAna = updatesTo(ana);
+    const toBen = updatesTo(ben);
+
+    // Both clients change the room before either has sent anything, so the server reads the two changes in one turn of
+    // its event loop. A client that settles changes made at the same moment relies on getting them apart, and on
+    // getting its own change back (key design decision 159).
+    change(ana.doc, [B]);
+    change(ben.doc, ['<urn:c> <urn:p> "C"']);
+
+    await eventually(() => expect([toAna.length, toBen.length]).toEqual([2, 2]));
+    const each = [[ana.doc.clientID], [ben.doc.clientID]].sort();
+    expect([...toAna].sort()).toEqual(each);
+    expect([...toBen].sort()).toEqual(each);
+    // Every client hears the two changes in the same order, the order in which the server took them.
+    expect(toBen).toEqual(toAna);
   });
 });
 
