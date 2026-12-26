@@ -354,6 +354,80 @@ describe('a deletion and an edit made at the same moment', () => {
       expect([settler.sent, other.sent]).toEqual([2, 1]);
     });
   });
+
+  /**
+   * Gives both clients a second flow from Billing to Portal, and returns it. Two relationships of one type between the
+   * same two elements stand for one plain triple, and the kernel's deletion of one of them leaves that triple for the
+   * other.
+   */
+  function secondFlow(w: World): string {
+    let flow = '';
+    change(w.a, () => {
+      flow = w.a.relationships.createQualifiedRelationship({
+        typeIri: FLOW,
+        predicateIri: FLOWS,
+        sourceIri: w.billing,
+        targetIri: w.portal,
+        modelIri: MODEL,
+      }).iri;
+    });
+    w.room.pass(w.a);
+    w.room.drain();
+    return flow;
+  }
+
+  /**
+   * What A deletes and what B does to both flows at that moment, with the relationship that the clients report for each
+   * flow. After B's change the two flows stand for one plain triple again, another one than before.
+   */
+  const twoFlows: Record<string, { remove: (w: World, flows: string[]) => void; make: (w: World, flows: string[]) => void; reported: string }> = {
+    'deletes both flows while another person changes the type of both': {
+      remove: (w, flows) => flows.forEach((flow) => w.a.relationships.deleteRelationship(flow)),
+      make: (w, flows) => flows.forEach((flow) => w.b.relationships.retypeRelationship(flow, SERVING)),
+      reported: 'relationship "" from "Billing" to "Portal"',
+    },
+    'deletes both flows while another person reconnects both to CRM': {
+      remove: (w, flows) => flows.forEach((flow) => w.a.relationships.deleteRelationship(flow)),
+      make: (w, flows) =>
+        flows.forEach((flow) => {
+          w.b.relationships.reconnectRelationship(flow, w.billing, w.crm);
+          w.b.views.refreshLinksOf(flow);
+        }),
+      reported: 'relationship "" from "Billing" to "CRM"',
+    },
+    'deletes Billing while another person makes both flows start at CRM and changes their type': {
+      remove: (w) => w.a.elements.deleteElement(w.billing),
+      make: (w, flows) =>
+        flows.forEach((flow) => {
+          w.b.relationships.reconnectRelationship(flow, w.crm, w.portal);
+          w.b.views.refreshLinksOf(flow);
+          w.b.relationships.retypeRelationship(flow, SERVING);
+        }),
+      reported: 'relationship "" from "CRM" to "Portal"',
+    },
+  };
+
+  describe.each(Object.keys(twoFlows))('when one person %s', (name) => {
+    it.each(WAYS)('keeps the deletion with nothing left of the edit, not even the plain triple of the two flows, when $said', ({ first, ids }) => {
+      const w = world(ids[0], ids[1]);
+      const flows = [w.flow, secondFlow(w)];
+      change(w.a, () => twoFlows[name]!.remove(w, flows));
+      const deletionAlone = w.a.keys();
+      change(w.b, () => twoFlows[name]!.make(w, flows));
+      deliver(w, first === 'deletion' ? w.a : w.b);
+
+      expect(w.b.keys()).toEqual(w.a.keys());
+      expect(w.a.keys()).toEqual(deletionAlone);
+      expect(missingReferences(w.a.store)).toEqual([]);
+      expect([w.a.binding.changesInFlight, w.b.binding.changesInFlight]).toEqual([0, 0]);
+
+      // Each flow is a change of its own that was lost.
+      const [settler, other] = first === 'deletion' ? [w.b, w.a] : [w.a, w.b];
+      const report = `${settler === w.b ? 'own' : 'other'} deleted ${twoFlows[name]!.reported}, changed`;
+      expect(reportsOf(other)).toEqual([]);
+      expect(reportsOf(settler)).toEqual([[report, report]]);
+    });
+  });
 });
 
 describe('two edits of the same thing made at the same moment', () => {
