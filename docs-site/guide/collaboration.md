@@ -293,7 +293,10 @@ relationship connects. A rename or a change of style made at the same moment is 
 A relationship that one person draws on a second diagram while another reconnects it ends between the
 elements that one of them saw: it is reconnected, or it is as it was. Either way each of its lines is
 drawn between those two elements. A diagram that does not show one of them loses its line. When a
-reconnection is lost, each line that it had laid out goes back to the route that it had before.
+reconnection is lost, each line that it had laid out goes back to the route that it had before. A diagram
+that did not show the element that the relationship was reconnected to has lost the relationship's line by
+then. Draw it again with [*Draw relationships…*](canvas.md#draw-relationships-later) in the right-click
+menu.
 
 When two people set a property that takes one value at the same moment, every client keeps the same one,
 so the copies cannot drift apart. A property takes one value when it is a name in one language, or anything
