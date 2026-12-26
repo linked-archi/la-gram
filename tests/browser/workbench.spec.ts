@@ -1752,11 +1752,19 @@ describe('the panels docked: dragged, hidden in place, folded, maximized, floate
     await (await ask()).locator('.la-button:not(.primary)').click();
     await page.locator('.la-dialog').waitFor({ state: 'detached' });
     expect([await moved(changed), await isShown(page, 'model')]).toEqual([[], false]);
+    // Cancelled from the keyboard, nothing changes either. The dialog opens with the focus on its main button, and
+    // Shift+Tab moves the focus to Cancel. Enter there presses Cancel, not the main button.
+    const asked = await ask();
+    await page.keyboard.press('Shift+Tab');
+    expect(await asked.locator('.la-button:not(.primary)').evaluate((button) => button === document.activeElement)).toBe(true);
+    await page.keyboard.press('Enter');
+    await page.locator('.la-dialog').waitFor({ state: 'detached' });
+    expect([await moved(changed), await isShown(page, 'model')]).toEqual([[], false]);
     // Confirmed, the panels are as at first, the tree shown again.
     await (await ask()).locator('.la-button.primary').click();
     await until(() => isShown(page, 'model'), 'the tree shown again');
     expect(await arrangement()).toEqual(FIRST);
-    findings.push("Reset the panels: from la-gram's menu, asked first; cancelled, nothing changes; confirmed, the first arrangement: ok");
+    findings.push("Reset the panels: from la-gram's menu, asked first; cancelled, by a click or by Enter on Cancel, nothing changes; confirmed, the first arrangement: ok");
   });
 
   it("docks a tab at the workspace's edge: a group along the whole edge, as high as its row or its window was, the others keeping their sizes (WB-2, WB-DD-16)", async () => {

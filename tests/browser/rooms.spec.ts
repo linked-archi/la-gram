@@ -115,7 +115,8 @@ async function startRoomServer(dataDir: string, port: number): Promise<RoomServe
       clearTimeout(timer);
       resolve();
     });
-    child.once('exit', (code) => {
+    // `close` comes after the server's last words on stderr, which say why it ended. `exit` can come before them.
+    child.once('close', (code) => {
       clearTimeout(timer);
       reject(new Error(`the room server exited with code ${code}: ${errors}`));
     });
@@ -130,9 +131,26 @@ async function startRoomServer(dataDir: string, port: number): Promise<RoomServe
   };
 }
 
+/**
+ * Starts a room server with its rooms in `dataDir`, on a port that `portOf` returns, which is a free one unless a test
+ * gives another.
+ *
+ * Another program can take the port between the moment `freePort` finds it free and the moment the server listens
+ * on it. The server then ends and says that the port is in use, and this function tries once more, on another port.
+ * A server that is started again for pages that are open cannot do that, because their addresses name its port.
+ */
+async function startOnFreePort(dataDir: string, portOf: () => Promise<number> = freePort): Promise<RoomServer> {
+  try {
+    return await startRoomServer(dataDir, await portOf());
+  } catch (error) {
+    if (!String(error).includes('already in use')) throw error;
+    return startRoomServer(dataDir, await portOf());
+  }
+}
+
 /** Starts a room server on a free port with a new, empty folder for its rooms. */
 async function newRoomServer(): Promise<RoomServer> {
-  return startRoomServer(await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')), await freePort());
+  return startOnFreePort(await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')));
 }
 
 /**
@@ -1843,4 +1861,27 @@ describe('the name that the others in a room see', () => {
     expect(seen.initial).toBe('C');
     expect(told.named).toBe('The others see you as Cara Diaz.');
   });
+});
+
+// This case is not about a fault of rooms. It tests how these tests start the room server, which every case above
+// relies on.
+describe('the room server that these tests start', () => {
+  it('starts on another port when another program has taken the port that was free', async () => {
+    // The other program listens on every address of the computer, as the room server does, so the two cannot share
+    // the port.
+    const other = createServer();
+    await new Promise<void>((resolve) => other.listen(0, () => resolve()));
+    const taken = (other.address() as AddressInfo).port;
+    const ports = [taken];
+    let server: RoomServer | undefined;
+    try {
+      server = await startOnFreePort(await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-')), async () => ports.shift() ?? freePort());
+      // The first start was on the taken port, and the server runs on another one.
+      expect(ports).toEqual([]);
+      expect(server.port).not.toBe(taken);
+    } finally {
+      await discard(server);
+      await new Promise<void>((resolve) => other.close(() => resolve()));
+    }
+  }, 60_000);
 });
