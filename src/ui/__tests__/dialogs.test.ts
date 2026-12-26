@@ -8,7 +8,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { detailLines, domDialogs, type DetailBlock, type DialogAnswer } from '../dialogs.js';
 
-afterEach(() => document.querySelector('.la-dialog-backdrop')?.remove());
+// A test may leave its dialog open. An open dialog listens for keys on the whole page, so it would take the next
+// test's Enter for its own main button. Esc closes the dialog, and a closed dialog no longer listens.
+afterEach(() => {
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  document.querySelector('.la-dialog-backdrop')?.remove();
+});
 
 const dialog = () => document.querySelector('.la-dialog')!;
 const ok = () => dialog().querySelector<HTMLButtonElement>('.la-button.primary')!.click();
