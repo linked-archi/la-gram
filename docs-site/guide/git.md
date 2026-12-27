@@ -481,7 +481,11 @@ the two versions and a button for each:
 
 "Mine" is the model here; "theirs" the version merged with. Until a choice is made, the model holds the
 version before either change, a deleted concept kept. A choice can be changed, and each is one undoable
-step, in a diagram ([as a restore is](history.md#restore)). A click on what a conflict is about shows it.
+step, in a diagram ([as a restore is](history.md#restore)). Undo takes a choice back: the conflict shows the
+choice it had before, or is open again, and the tab counts it until you choose once more. Redo brings the
+choice back. The exception is *Keep it*, which leaves the model as the merge did: where undo or redo would
+bring *Keep it* back, the conflict is open instead, for you to choose once more. A click on what a conflict
+is about shows it.
 
 1. Open the *Conflicts* tab.
 2. For the name of "Web shop", choose *Take theirs*.
