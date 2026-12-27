@@ -14,7 +14,9 @@
  *   deletion says what belongs to the thing. It is asked on a read view of the store in which the triples that both
  *   sides removed are in the model again, so that the thing is whole, with everything that both sides added to it.
  *   For a concept and a relationship it is asked about the store as it is too, because the whole model can give a
- *   relationship two classes. Whatever of its answers the store still holds is removed.
+ *   relationship two classes. For a relationship, the store is asked without the other relationships that were
+ *   deleted, so that none of them keeps a plain triple for another. Whatever of its answers the store still holds is
+ *   removed.
  * - **Of two values, the one that was kept stands.** Yjs keeps one client's value of a unit, and the binding keeps one
  *   value of a property that takes a single value. Nothing more is written. If the value of this client was lost,
  *   its person is told.
@@ -156,6 +158,22 @@ function withBack(store: RdfStore, back: readonly Quad[]): RdfStore {
       const put = again.getQuads(subject ?? null, predicate ?? null, (object ?? null) as never, MODEL as never) as unknown as Quad[];
       return put.length === 0 ? held : [...held, ...put];
     },
+    addQuads: refuse,
+    removeQuads: refuse,
+    query: refuse,
+    update: refuse,
+  };
+}
+
+/**
+ * Returns a read view of `store` in which the model says nothing about the subjects in `gone`. The view answers a
+ * question about another graph as the store does.
+ */
+function withoutSubjects(store: RdfStore, gone: ReadonlySet<string>): RdfStore {
+  if (gone.size === 0) return store;
+  return {
+    getQuads: (subject, predicate, object, graph) =>
+      store.getQuads(subject, predicate, object, graph).filter((q) => q.graph.termType !== 'DefaultGraph' || !gone.has(q.subject.value)),
     addQuads: refuse,
     removeQuads: refuse,
     query: refuse,
@@ -370,14 +388,24 @@ export function settle(
    * IRI. In the whole model such a relationship has the class of both sides, so the kernel can choose the class that
    * the relationship had before, whose plain triple the store no longer holds. In the store as it is, the
    * relationship has its new class alone, and the kernel names the plain triple that is left.
+   *
+   * For a relationship, the store is asked without the other relationships that were deleted. Two relationships of
+   * one class between the same two elements stand for one plain triple, and the kernel's deletion of one of them
+   * leaves that triple for the other. When both were deleted and the other side changed both, each would keep the
+   * triple for the other, and it would stay.
+   *
+   * @param deletedToo The relationships that one side deleted.
    */
-  const belongingTo = (iri: string, kind: CollisionSubjectKind): Quad[] => {
+  const belongingTo = (iri: string, kind: CollisionSubjectKind, deletedToo: ReadonlySet<string>): Quad[] => {
     const view = kind === 'box' || kind === 'line' ? objectOf(iri, IRI.visView) : undefined;
     let quads: Quad[];
     if (kind === 'view') quads = views.collectViewQuads(iri);
     else if (kind === 'concept') quads = [...collectElementQuads(whole, iri), ...collectElementQuads(store, iri)];
-    else if (kind === 'relationship') quads = [...collectRelationshipQuads(whole, iri), ...collectRelationshipQuads(store, iri)];
-    else if (!view) quads = [];
+    else if (kind === 'relationship') {
+      const others = new Set(deletedToo);
+      others.delete(iri);
+      quads = [...collectRelationshipQuads(whole, iri), ...collectRelationshipQuads(withoutSubjects(store, others), iri)];
+    } else if (!view) quads = [];
     else quads = kind === 'box' ? views.collectNodeQuads(view, iri) : views.collectLinkQuads(view, iri);
     // The two answers have most of their triples in common, so each triple is kept once.
     const inModel = new Map<string, Quad>();
@@ -442,6 +470,7 @@ export function settle(
     }
   }
   deleted.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.iri < b.iri ? -1 : 1));
+  const deletedRelationships = new Set(deleted.filter((thing) => thing.kind === 'relationship').map((thing) => thing.iri));
 
   const removing = new Set<string>();
   const told = new Set<string>();
@@ -452,7 +481,7 @@ export function settle(
     settlement.collisions.push(collision);
   };
   for (const thing of deleted) {
-    const left = belongingTo(thing.iri, thing.kind).filter(has);
+    const left = belongingTo(thing.iri, thing.kind, deletedRelationships).filter(has);
     const fresh = left.filter((q) => !removing.has(quadKey(q)));
     // Nothing is left that an earlier thing does not take with it.
     if (fresh.length === 0) continue;
