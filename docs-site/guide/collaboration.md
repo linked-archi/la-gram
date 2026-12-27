@@ -263,7 +263,7 @@ while *Delete from model…* asks Ben to confirm, his *Delete from model* delete
   selected, and the line follows. One selected line would otherwise hold both of its elements.
 - **A new relationship** to or from a locked element, and a group that grows around what you put into it.
 - **Undo and Redo.** They take back your own step, and keep what others have changed since
-  ([Undo and redo](canvas.md#undo-redo)).
+  ([Undo after a change from elsewhere](canvas.md#undo-after-others)).
 - **What replaces the model for everyone** and asks first, such as *File › New model* and *Open…*
   ([Replacing a shared model](#replacing-a-shared-model)).
 

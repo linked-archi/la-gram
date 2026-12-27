@@ -275,6 +275,7 @@ import { reorder, type DrawingOrderChange } from '@linked.archi/kernel/model-man
 /** `arch-vis:zOrder` (core-vis 0.10): a node's drawing order. */
 const Z_ORDER = NAMESPACES['arch-vis'] + 'zOrder';
 import { IN_ONE_STEP_COMMAND, InOneStepHandler, joinLastStep, lastStepId } from './undo-steps.js';
+import { keptNotice, takeKept } from './undo-units.js';
 import { CanvasArrange, type ArrangeAvailability, type ArrangeShape, type FittedToText, type ShapedLines } from './canvas-arrange.js';
 import { CanvasLocks } from './canvas-locks.js';
 import { FIT_TO_TEXT_ACTIONS, type FitToTextAction } from './fit-to-text-actions.js';
@@ -2146,6 +2147,20 @@ export class DiagramCanvas {
   private changedElsewhere = false;
 
   /**
+   * Tells the person what the undo that has just run kept, although its step created it, because something else refers
+   * to it by now (key design decision 160). An example is an element that somebody has put on another diagram since.
+   *
+   * @returns Whether the undo kept anything. The canvas then has to be drawn from the store, because diagram-js takes
+   *   off the box of a step that it undoes, also when the model keeps the box.
+   */
+  private tellWhatUndoKept(): boolean {
+    const kept = this.changeStore ? takeKept(this.changeStore) : [];
+    if (kept.length === 0) return false;
+    this.onNotice?.(keptNotice(kept.map((iri) => this.nameForRefusal(iri))), 'info');
+    return true;
+  }
+
+  /**
    * Whether the canvas was drawn from the store while a bend, a segment or an end of a line was dragged. diagram-js puts
    * back the route that the line had when the drag began, so the canvas is drawn from the store again after the drag.
    */
@@ -2656,7 +2671,10 @@ export class DiagramCanvas {
     else this.keepMarkers(LOCKED_MARKER, held);
   }
 
-  /** The name of something held, for the sentence that refuses an action: the host's, else the model's name for it. */
+  /**
+   * The name of something, for a sentence that tells the person about it, such as the one that refuses an action on
+   * what somebody else holds: the host's name for it, else the model's.
+   */
   private nameForRefusal(iri: string): string | undefined {
     if (this.nameOfHeld) return this.nameOfHeld(iri);
     const described = this.describeElement?.(iri);
@@ -7372,6 +7390,8 @@ export class DiagramCanvas {
         this.aims.clear();
         return;
       }
+      // What an undo kept is in the model, so from here on the canvas draws every undo and redo from the store.
+      if (event.trigger === 'undo' && this.tellWhatUndoKept()) this.changedElsewhere = true;
       if (storeEdited || (this.changedElsewhere && event.trigger !== 'execute')) {
         storeEdited = false;
         orderTouched = false;
@@ -7992,13 +8012,16 @@ export class DiagramCanvas {
 
       remove: (request: RdfRelationshipRequest, relationshipIri?: string): void => {
         this.relationships.delete(request.connectionId);
-        this.retractRelationship({
-          sourceIri: request.sourceIri,
-          targetIri: request.targetIri,
-          typeIri: request.typeIri,
-          predicateIri: request.predicateIri,
-          relationshipIri,
-        });
+        // An undo that the store recorded has taken the relationship out of the model already.
+        if (!request.written) {
+          this.retractRelationship({
+            sourceIri: request.sourceIri,
+            targetIri: request.targetIri,
+            typeIri: request.typeIri,
+            predicateIri: request.predicateIri,
+            relationshipIri,
+          });
+        }
         this.emitWithoutSelfSync('relationship-deleted', {
           sourceIri: request.sourceIri,
           targetIri: request.targetIri,

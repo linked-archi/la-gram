@@ -94,7 +94,7 @@ import { relationshipKey } from './relationship-resolution.js';
 import type { RdfReuseCheck } from './reuse-relationship.js';
 import { conceptIriOf } from './view-reference.js';
 import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
-import { doStep, undoStep, type RecordedStep } from './recorded-change.js';
+import { doStep, isInModelStill, undoStep, type RecordedStep } from './recorded-change.js';
 import { leftToStore, type DrawingHandlerClass } from './undo-steps.js';
 
 /**
@@ -168,7 +168,10 @@ export interface RdfRelationshipRequest extends RdfRelationship {
    * its identity across any number of undo/redo cycles.
    */
   iri?: string;
-  /** Set if undo or redo has already changed the model. The writer then leaves the model alone, and does the rest. */
+  /**
+   * Set if undo or redo has already changed the model. The writer then leaves the model alone, and does the rest: it
+   * notes or forgets which line stands for the relationship, and tells the app.
+   */
   written?: boolean;
 }
 
@@ -551,7 +554,12 @@ export class CreateRelationshipHandler {
   revert(context: RelationshipCommandContext): void {
     const { connection, relationship, relationshipIri, previousIri } = context;
 
+    const recorded = Boolean(this.store && context.diff);
     undoStep(this.store, context, () => this.writer.remove(relationship, relationshipIri));
+    // With a store that records, the undo decides whether the relationship goes: it stays while something else refers to
+    // it, such as a line on another diagram (key design decision 160). The writer forgets the line only if it went.
+    const kept = Boolean(this.store && relationshipIri && isInModelStill(this.store, relationshipIri));
+    if (recorded && !kept) this.writer.remove({ ...relationship, written: true }, relationshipIri);
 
     if (previousIri !== undefined && connection.businessObject) {
       connection.businessObject.iri = previousIri;

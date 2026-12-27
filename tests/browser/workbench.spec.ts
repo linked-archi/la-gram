@@ -7465,6 +7465,93 @@ describe('view tabs (Req 24.4, 24.11, 24.12, 24.16)', () => {
       'views full screen: a double-click on a tab and ⤢, a place alone; ⊞ All places; a place alone by a double-click on its row; Esc in a drag kept; ⤡, Esc, a double-click and a reload put back; narrow, the tree covered: ok',
     );
   }, 180_000);
+
+  it('undo in one tab keeps an element that it drew when another tab has placed the element since, takes its box off the diagram, and says so (Req 24.7)', async () => {
+    // The steps are those of the guide's *Undo after a change from elsewhere*, on the guide's example model.
+    const { session, page } = await openPage();
+    const text = await readFile(path.join(PROJECT_ROOT, 'docs-site', 'examples', 'shop.ttl'), 'utf8');
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'shop.ttl'), text);
+    const replace = page.locator('.la-dialog .la-button.primary');
+    if (await replace.isVisible({ timeout: 2_000 }).catch(() => false)) await replace.click();
+    await opening;
+    const SHOP = 'How the shop serves its customers';
+    await until(async () => {
+      const m = await model(page);
+      return m.views.find((v) => v.label === SHOP)?.iri === m.activeView;
+    }, 'the diagram of the example in use');
+    const [shop] = await panes(page);
+    const pane = (id: string) => page.locator(paneSelector(id));
+    const inUse = async () => (await panes(page)).find((p) => p.inUse)?.id;
+    const drawn = (await model(page)).nodesIn[SHOP]!;
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) >= drawn.length, 'the diagram drawn');
+    const shapes = await pane(shop!.id).locator(SHAPE).count();
+    // The example has two Business Actors already: Customer and Shop team.
+    const actors = (await model(page)).actors;
+
+    // 1. Business Actor clicked in the palette, then an empty part of the canvas: a new element, one step of this tab.
+    const empty = await page.evaluate(() => {
+      const host = document.querySelector('.la-diagram-host')!.getBoundingClientRect();
+      const taken = [...document.querySelectorAll('.djs-container .djs-shape, .djs-container .djs-connection')].map((e) => e.getBoundingClientRect());
+      for (let y = host.top + 60; y < host.bottom - 60; y += 20) {
+        for (let x = host.left + 100; x < host.right - 100; x += 20) {
+          if (taken.every((t) => x + 100 < t.left || x - 100 > t.right || y + 60 < t.top || y - 60 > t.bottom)) return { x, y };
+        }
+      }
+      return undefined;
+    });
+    expect(empty).toBeDefined();
+    await page.locator(PALETTE_ACTOR).click();
+    await page.mouse.move(empty!.x - 20, empty!.y, { steps: 4 });
+    await page.mouse.move(empty!.x, empty!.y, { steps: 4 });
+    await page.mouse.click(empty!.x, empty!.y);
+    await until(async () => (await model(page)).actors.length === actors.length + 1, 'the new Business Actor');
+    const actor = (await model(page)).actors.find((iri) => !actors.includes(iri))!;
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) === shapes + 1, 'its box drawn');
+
+    // 2. ＋ › New diagram…, OK to its name and to its viewpoint: a tab of its own. The actor dragged onto it from the tree.
+    await newViewFromList(page, 'Diagram');
+    await page.locator('.la-dialog input.la-input').waitFor({ state: 'visible' });
+    await page.locator('.la-dialog .la-button.primary').click();
+    await page.locator('.la-dialog .la-choice-list').waitFor({ state: 'visible' });
+    await page.locator('.la-dialog .la-button.primary').click();
+    await until(async () => (await panes(page)).length === 2, 'the new diagram in a tab of its own');
+    const made = (await panes(page)).find((p) => p.id !== shop!.id)!;
+    const NEW = (await model(page)).views.find((v) => v.iri === made.viewIri)!.label;
+    expect(NEW).toBe('New diagram');
+    const row = page.locator(`model-explorer .row[data-iri="${actor}"]`);
+    await row.scrollIntoViewIfNeeded();
+    const from = (await row.boundingBox())!;
+    const host = (await pane(made.id).locator('.la-diagram-host').boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(host.x + 300, host.y + 200, { steps: 12 });
+    await page.mouse.up();
+    await until(async () => ((await model(page)).nodesIn[NEW] ?? []).includes(actor), 'the actor placed on the new diagram');
+
+    // 3. The first tab clicked, and Undo: the box leaves the diagram, the actor stays in the model, in the tree and on the
+    //    new diagram, and a message says why.
+    await page.locator(paneTabSelector(shop!.id)).click();
+    await until(async () => (await inUse()) === shop!.id, 'the first tab in use');
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) === shapes, 'the box of the actor off the diagram');
+    await page.locator('.la-toast.info', { hasText: '“Business Actor” was kept, because something else uses it by now.' }).waitFor({ state: 'visible' });
+    const kept = await model(page);
+    expect(kept.actors).toContain(actor);
+    expect(kept.nodesIn[SHOP]).toEqual(drawn);
+    expect(kept.nodesIn[NEW]).toEqual([actor]);
+    expect(await row.count()).toBe(1);
+    await session.screenshot('undo-kept-what-another-tab-uses');
+
+    // Redo draws the box on the first diagram again, and the new diagram keeps the box that it has.
+    await page.keyboard.press('ControlOrMeta+y');
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) === shapes + 1, 'the box of the actor on the diagram again');
+    const again = await model(page);
+    expect(again.nodesIn[SHOP]).toEqual([...drawn, actor]);
+    expect(again.nodesIn[NEW]).toEqual([actor]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('view tabs: undo keeps an element that another tab has placed since, takes its box off the diagram and says so; redo draws the box again: ok');
+  }, 120_000);
 });
 
 describe('drawing order', () => {
