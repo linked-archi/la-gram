@@ -216,8 +216,8 @@ const joinNote = (f: Fixture, from: 'note' | 'line', note: string, linkIri: stri
 const fromNote = (points: string, from: 'note' | 'line') => (from === 'note' ? points : points.split(' ').reverse().join(' '));
 
 /** A and B, joined by a relationship drawn in the open diagram. C is placed too. */
-const scene = () => {
-  const f = mount();
+const scene = (extra: Parameters<typeof mount>[0] = {}) => {
+  const f = mount(extra);
   const [a, b, c] = ['A', 'B', 'C'].map((label) => f.elements.createElement(COMPONENT, f.modelIri, { label }).value);
   place(f, a, '100,100');
   place(f, b, '400,100');
@@ -303,10 +303,10 @@ describe('the canvas in view mode', () => {
   });
 
   it.each([
-    ['moved', { x: 400, y: 300 }, { x: 400, y: 300, width: 120, height: 55 }],
-    ['moved up or down', { y: 300 }, { x: 100, y: 300, width: 120, height: 55 }],
-    ['resized', { width: 200 }, { x: 100, y: 100, width: 200, height: 55 }],
-  ])('undo keeps what another tab or another person has done to the shape since, and draws it: %s', (_, since, after) => {
+    ['moved', { x: 400, y: 300 }],
+    ['moved up or down', { y: 300 }],
+    ['resized', { width: 200 }],
+  ])('undo leaves a shape as another tab or another person has left it since, and draws it: %s', (_, since) => {
     const f = mount();
     const iri = f.elements.createElement(COMPONENT, f.modelIri, { label: 'X' }).value;
     f.views.addElementToView(f.viewIri, iri, { x: 100, y: 100, width: 120, height: 55 });
@@ -314,18 +314,20 @@ describe('the canvas in view mode', () => {
     const shape = f.service<{ get(id: string): unknown }>('elementRegistry').get(iri);
     // The step moves the shape, and makes it higher.
     f.service<{ resizeShape(e: unknown, b: unknown): void }>('modeling').resizeShape(shape, { x: 150, y: 100, width: 120, height: 90 });
-    const node = f.views.getNode(f.viewIri, iri)!;
-    f.views.updateNodeBounds(f.viewIri, iri, { ...node.bounds, ...since });
+    const theirs = { ...f.views.getNode(f.viewIri, iri)!.bounds, ...since };
+    f.views.updateNodeBounds(f.viewIri, iri, theirs);
     f.canvas.syncFromStore();
     const statements = () => modelQuads(f.store).map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`).sort();
     const found = statements();
 
     f.commandStack.undo();
-    expect(f.views.getNode(f.viewIri, iri)!.bounds).toEqual(after);
-    expect(f.canvas.getElement(iri)?.bounds).toEqual(after);
+    // The position and the size of a shape are taken back together or not at all (key design decision 160). Taken
+    // back one by one, the shape would get a place and a size that nobody gave it.
+    expect(f.views.getNode(f.viewIri, iri)!.bounds).toEqual(theirs);
+    expect(f.canvas.getElement(iri)?.bounds).toEqual(theirs);
     f.commandStack.redo();
     expect(statements()).toEqual(found);
-    expect(f.canvas.getElement(iri)?.bounds).toEqual({ ...node.bounds, ...since });
+    expect(f.canvas.getElement(iri)?.bounds).toEqual(theirs);
   });
 
   it('undo draws the whole diagram again only if something else has changed the model since the view was opened', () => {
@@ -910,6 +912,9 @@ describe('the lines of a relationship that is reconnected', () => {
     const reconnected = statements(f);
 
     f.commandStack.undo();
+    // The ends and the route of a line are taken back together or not at all (key design decision 160). The other
+    // change gave the line another end and another route, so the line stays as that change left it.
+    expect(statements(f)).toEqual(reconnected);
     if (how === 'undone and redone') {
       f.commandStack.redo();
       expect(statements(f)).toEqual(reconnected);
@@ -917,10 +922,11 @@ describe('the lines of a relationship that is reconnected', () => {
     const shown = drawn(f, link);
     f.canvas.syncFromStore();
     expect(drawn(f, link)).toEqual(shown);
+    expect(shown).toEqual(['100,100', '400,400', '220,128 310,300 420,400']);
     // The end of the route was the second point when the bend was made, and the third one when the line was reconnected.
     const properties = modelQuads(f.store).filter((q) => q.subject.value.startsWith(`${link}-point-`)).map((q) => `${q.subject.value} ${q.predicate.value}`);
     expect(properties).toEqual([...new Set(properties)]);
-    expect(properties).toHaveLength(how === 'undone' ? 6 : 9);
+    expect(properties).toHaveLength(9);
   });
 
   it('are drawn again when the element they ended at leaves the diagram in the same change', () => {
@@ -1485,17 +1491,79 @@ describe('undo, redo and drags when something else changes the model', () => {
     expect(storedRoute(f, link)).toBe(first);
   });
 
-  it('undo takes a drawn element away with all that another tab has done with it since, and redo brings all of it back', () => {
-    const s = scene();
+  it('undo keeps a drawn element that another tab uses by now, takes back its box in this diagram, and says so', () => {
+    const notices: string[] = [];
+    const s: ReturnType<typeof scene> = scene({
+      onNotice: (message) => void notices.push(message),
+      nameOfHeld: (held) => labelOf(s.f.store, held),
+    });
     const { f, c } = s;
     const { view } = secondDiagram(s, '120,27 300,27');
-    const before = statements(f);
     const iri = f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 });
+    const box = f.views.getNode(f.viewIri, iri)!.nodeIri;
     // The other tab gives the element another name, and draws a relationship from it on the second diagram.
     f.elements.updateProperty(iri, `${NAMESPACES.skos}prefLabel`, DataFactory.literal('Billing', 'en') as never);
     place(f, iri, '600,0', view);
     const { iri: serving } = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: iri, targetIri: c, modelIri: f.modelIri });
     f.views.addRelationshipToView(view, serving, route('600,27 120,327'));
+    f.canvas.syncFromStore();
+    const found = statements(f);
+
+    f.commandStack.undo();
+    // The second diagram shows the element and a relationship starts at it, so it stays (key design decision 160).
+    // Only what the step made in this diagram goes: the box, and the statement that the element is in this diagram.
+    const ofThisDiagram = (statement: string) => statement.startsWith(`${box} `) || statement === `${iri} ${NAMESPACES.arch}inView ${f.viewIri}`;
+    expect(statements(f)).toEqual(found.filter((statement) => !ofThisDiagram(statement)));
+    expect(f.canvas.getElement(iri)).toBeUndefined();
+    expect(notices).toEqual(['“Billing” was kept, because something else uses it by now.']);
+
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(found);
+    expect(f.canvas.getElement(iri)?.label).toBe('Billing');
+    expect(notices).toHaveLength(1);
+  });
+
+  it('undo keeps the box of a drawn element at which a line of another tab starts, and the canvas goes on showing both', () => {
+    const notices: string[] = [];
+    const s: ReturnType<typeof scene> = scene({
+      onNotice: (message) => void notices.push(message),
+      nameOfHeld: (held) => labelOf(s.f.store, held),
+    });
+    const { f, c } = s;
+    const iri = f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 });
+    // The other tab draws a relationship from the new element to C, in this diagram.
+    const { iri: serving } = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: iri, targetIri: c, modelIri: f.modelIri });
+    const link = f.views.addRelationshipToView(f.viewIri, serving)!;
+    f.canvas.syncFromStore();
+    const found = statements(f);
+    const shapes = () => all(f).filter((e) => !e.waypoints && e.businessObject?.iri === iri);
+
+    f.commandStack.undo();
+    // diagram-js takes the shape off when it undoes the step that drew it. The model keeps the box, because the line
+    // starts at it (key design decision 160), so the canvas draws the box again.
+    expect(statements(f)).toEqual(found);
+    expect(shapes()).toHaveLength(1);
+    expect(lineOf(f, link)).toBeDefined();
+    expect(notices).toEqual(['“Order” was kept, because something else uses it by now.']);
+
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(found);
+    expect(shapes()).toHaveLength(1);
+    // The canvas still takes edits of the shape.
+    const { x, y } = f.views.getNode(f.viewIri, iri)!.bounds;
+    f.service<{ moveElements(e: unknown[], d: unknown): void }>('modeling').moveElements(shapes(), { x: 10, y: 20 });
+    expect(f.views.getNode(f.viewIri, iri)!.bounds).toMatchObject({ x: x + 10, y: y + 20 });
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(found);
+  });
+
+  it('undo takes a drawn element away with the name and the look that another tab has given it since, and redo brings them back', () => {
+    const { f } = scene();
+    const before = statements(f);
+    const iri = f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 });
+    // Both belong to the element and its box, so they are no reason to keep it.
+    f.elements.updateProperty(iri, `${NAMESPACES.skos}prefLabel`, DataFactory.literal('Billing', 'en') as never);
+    f.views.setAppearance(f.viewIri, iri, { fillColor: '#ff0000' });
     f.canvas.syncFromStore();
     const found = statements(f);
     f.commandStack.undo();

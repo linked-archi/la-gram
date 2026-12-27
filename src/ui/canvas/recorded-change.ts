@@ -3,7 +3,7 @@
  *
  * Every open diagram and every open catalog has undo steps of its own. So a step can be undone after something else has
  * changed the same things: an edit in another tab, or another person. {@link takeBack} then keeps the newer values (key
- * design decision 149).
+ * design decision 149), and takes back whole what only makes sense together (key design decision 160, `undo-units.ts`).
  */
 
 import { DataFactory } from 'n3';
@@ -11,10 +11,20 @@ import type { NamedNode, Quad } from '@rdfjs/types';
 import { isQualifiedPredicate } from '@linked.archi/kernel/model-manager/cascade.js';
 import { isLedTo } from '@linked.archi/kernel/model-manager/derivations.js';
 import { PROVENANCE_TERMS, provenanceSubjects } from '@linked.archi/kernel/model-manager/provenance.js';
-import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { IRI, T, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { quadKey, type ObservableRdfStore, type RdfDiff } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { SingleValued, languageOf } from '@linked.archi/kernel/rdf-engine/single-valued.js';
+import {
+  comingBack,
+  inViewAsShown,
+  noteKept,
+  planTakeBack,
+  settleInView,
+  unitsWritten,
+  type InViewAsShown,
+  type TakeBackPlan,
+  type UnitsWritten,
+} from './undo-units.js';
 
 /** What a change did to the model: the difference between the model before and after it. */
 export interface RecordedChange extends RdfDiff {
@@ -31,6 +41,17 @@ export interface RecordedChange extends RdfDiff {
   left: ReadonlySet<string>;
   /** Keys of the direct triples that a relationship got in the change, but that the model had before without any relationship. */
   stated: ReadonlySet<string>;
+  /**
+   * The units that the change wrote, as they were right after it: the position and size of a box, the ends and the route
+   * of a line, the connection of a relationship, a look. An undo takes each of them back whole or not at all
+   * (`undo-units.ts`). A change that {@link recorded} did not make has none, and is taken back statement by statement.
+   */
+  units?: UnitsWritten;
+  /**
+   * Whether `arch:inView` followed the boxes and lines before the change, for each concept and view that the change
+   * wrote about. An undo makes the statement follow them again only where it did (`settleInView` in `undo-units.ts`).
+   */
+  inViewAsShown?: InViewAsShown;
 }
 
 /** The limits for each store. */
@@ -66,7 +87,7 @@ export function recorded(store: ObservableRdfStore, apply: () => void): Recorded
   const stated = directTriples(added).filter(
     (triple) => !own.has(quadKey(triple)) && isInModel(store, triple) && !hasRelationship(store, triple, reified),
   );
-  return {
+  const change = {
     added,
     removed,
     created: new Set(created.map(([subject]) => subject)),
@@ -74,6 +95,7 @@ export function recorded(store: ObservableRdfStore, apply: () => void): Recorded
     left: new Set(left),
     stated: new Set(stated.map(quadKey)),
   };
+  return { ...change, units: unitsWritten(store, change), inViewAsShown: inViewAsShown(store, change) };
 }
 
 /** What undo and redo have to know about a step of the command stack. */
@@ -90,13 +112,16 @@ export interface RecordedStep {
  */
 export function doStep(store: ObservableRdfStore | null, step: RecordedStep, apply: () => void): void {
   if (!store) apply();
-  else if (step.diff && step.undone) step.diff = afterRedo(step.diff, step.undone, takeBack(store, step.undone));
+  else if (step.diff && step.undone) step.diff = afterRedo(step.diff, step.undone, takeBack(store, step.undone, 'redo'));
   else step.diff = recorded(store, apply);
 }
 
-/** Undoes a step, as {@link takeBack} describes. Without a store that can record, runs `remove` only. */
+/**
+ * Undoes a step, as {@link takeBack} describes. Without a store that can record, runs `remove` only, which takes back what
+ * the step created. With such a store `remove` does not run, because the undo itself decides what goes.
+ */
 export function undoStep(store: ObservableRdfStore | null, step: RecordedStep, remove?: () => void): void {
-  if (store && step.diff) step.undone = takeBack(store, step.diff, remove);
+  if (store && step.diff) step.undone = takeBack(store, step.diff, 'undo');
   else remove?.();
 }
 
@@ -115,6 +140,10 @@ function afterRedo(change: RecordedChange, undone: RecordedChange, redone: Recor
     deleted: new Set([...others(change.deleted, undone.created), ...redone.deleted]),
     left: new Set([...change.left, ...redone.left]),
     stated: new Set([...change.stated, ...redone.stated]),
+    // A unit that the redo wrote is as the redo left it. A unit that the undo left alone is as the change left it.
+    units: new Map([...(change.units ?? []), ...(redone.units ?? [])]),
+    // The next undo returns to the model as it was before the redo, wherever the redo wrote something.
+    inViewAsShown: new Map([...(change.inViewAsShown ?? []), ...(redone.inViewAsShown ?? [])]),
   };
 }
 
@@ -122,67 +151,51 @@ function afterRedo(change: RecordedChange, undone: RecordedChange, redone: Recor
  * Takes a change back, and returns what that did to the model. If nothing else has changed the same things since the
  * change, that is its exact inverse. Otherwise:
  *
+ * - A unit is taken back whole or not at all: the position and size of a box, the ends of a line with its route, the type
+ *   and the ends of a relationship with the statements that fit them, and a look. If something else has changed any part
+ *   of a unit since, all of it stays. `undo-units.ts` says what belongs to each unit.
  * - A value that the change replaced comes back only if the new value is still there. If it is gone, something else has
  *   changed the property since.
- * - A property that can have only one value ({@link setValueLimits}), such as the x of a shape, its colour or a name in one
- *   language, does not get its old value back if something else has given it a value since.
- * - What the change created is removed with everything said about it since, and nothing comes back about what has been
- *   removed since. Both go for the parts of a line too: its name and the points of its route.
- * - A box or a line that the change took off a diagram comes back even if its element or relationship has been removed
- *   since. The element or relationship is then in that diagram again. Nothing else is said about it.
- * - A relationship keeps a type or an end that something else has given it since. What the model says about it in other
- *   places fits the type and the ends that it then has: its direct triple, such as `A serves B`, and the statement that
- *   leads to it from A. These come back even if A has been removed since.
+ * - A property that can have only one value ({@link setValueLimits}), such as a name in one language, does not get its old
+ *   value back if something else has given it a value since.
+ * - What the change created stays while something else refers to it, such as an element that is on another diagram by
+ *   now. An undo notes it, so that the canvas can tell the person (`takeKept` in `undo-units.ts`). Anything else that the
+ *   change created is removed with everything that belongs to it by now. A redo keeps nothing: a deletion that is done
+ *   again takes along what has been made since, as the deletion itself would.
+ * - Nothing comes back about what has been removed since, and nothing comes back that would name it. A box whose element
+ *   has been deleted since stays away, for example, and so does a line whose box is gone.
+ * - A concept that was in a view exactly while a box or a line showed it there is so again afterwards, whichever tab
+ *   drew the last of them (`settleInView` in `undo-units.ts`).
  * - What has been edited since keeps the date of that edit and its editing activity, which names the person.
  *
  * Taking a change back is no new edit, so it is not stamped. The stamps that the change got are part of it.
  *
- * `remove`, if given, runs first. It removes what the change created together with what depends on it, such as the
- * relationships of an element and its shapes on other diagrams.
+ * @param direction `undo` to take back a step, `redo` to take back the undo of a step.
  */
-export function takeBack(store: ObservableRdfStore, change: RecordedChange, remove?: () => void): RecordedChange {
+export function takeBack(store: ObservableRdfStore, change: RecordedChange, direction: 'undo' | 'redo'): RecordedChange {
   return recorded(store, () =>
     store.withoutStamps(() => {
-      remove?.();
-      takeBackTypesAndEnds(store, change);
-      store.batch(() => applyInverse(store, change));
+      // The plan is made from the model as the other edits left it, before anything is written.
+      const plan = planTakeBack(store, change, direction);
+      noteKept(store, plan.kept);
+      store.batch(() => applyInverse(store, change, plan));
     }),
   );
 }
 
-/**
- * Takes back what a change did to the type and the ends of a relationship, if something else has changed the
- * relationship since too. The kernel does that here, because it also corrects the other statements that name the type and
- * the ends. They can name another type or another end now than when the change was made.
- */
-function takeBackTypesAndEnds(store: ObservableRdfStore, { added, removed }: RecordedChange): void {
-  // Not every type of relationship has a direct triple, but a statement leads to each relationship from its source.
-  const leadsToRelationship = leadingCheck(store);
-  const gone = added.filter((quad) => (namesTriple(quad) || leadsToRelationship(quad)) && !isInModel(store, quad));
-  const changedSince = new Map(gone.map((quad) => (namesTriple(quad) ? quad.subject : quad.object)).map((iri) => [iri.value, iri]));
-  for (const subject of changedSince.values()) {
-    const relationships = relationshipsOf(store);
-    const now = relationships.getRelationship(subject.value);
-    if (!now) continue;
-    const valueIn = (quads: readonly Quad[], property: string): string | undefined =>
-      quads.find((quad) => quad.subject.value === subject.value && quad.predicate.value === property)?.object.value;
-    // Returns the value from before the change. If the property has another value now than the change gave it, returns that.
-    const before = (property: string, value: string): string =>
-      (valueIn(added, property) === value && valueIn(removed, property)) || value;
-    relationships.reconnectRelationship(subject.value, before(IRI.source, now.sourceIri), before(IRI.target, now.targetIri));
-    relationships.retypeRelationship(subject.value, before(IRI.rdfType, now.classIri));
-  }
-}
-
-/** Does the rest of what {@link takeBack} describes. */
-function applyInverse(store: ObservableRdfStore, change: RecordedChange): void {
-  const dates = change.added.filter(({ predicate }) => predicate.value === GENERATED_AT_TIME);
+/** Does what {@link takeBack} describes, as `plan` decided it. */
+function applyInverse(store: ObservableRdfStore, change: RecordedChange, plan: TakeBackPlan): void {
+  // What stays is no part of what is taken back. Of what the change created, only what goes is removed.
+  const taken = (quad: Quad): boolean => !plan.stays.has(quadKey(quad));
+  const rest: RecordedChange = { ...change, added: change.added.filter(taken), removed: change.removed.filter(taken), created: plan.going };
+  const dates = rest.added.filter(({ predicate }) => predicate.value === GENERATED_AT_TIME);
   const editedSince = new Set(dates.filter((quad) => !isInModel(store, quad)).map(({ subject }) => subject.value));
   const isOfNewerEdit = ({ subject, predicate }: Quad): boolean => predicate.value === WAS_GENERATED_BY && editedSince.has(subject.value);
 
-  const removed = notReplacedSince(store, change);
-  removeAdded(store, change.added.filter((quad) => !isOfNewerEdit(quad)), change);
-  addRemoved(store, removed, change);
+  const removed = notReplacedSince(store, rest);
+  removeAdded(store, rest.added.filter((quad) => !isOfNewerEdit(quad)), rest, plan.belonging);
+  addRemoved(store, removed, rest);
+  settleInView(store, change);
 }
 
 /**
@@ -198,10 +211,9 @@ function notReplacedSince(store: ObservableRdfStore, { added, removed, deleted, 
   const unchanged = new Set(added.filter((quad) => isInModel(store, quad)).map(key));
   const triples = directTriples(removed);
   const isTriple = new Set(triples.map(quadKey));
-  // Some statements belong to something other than their subject, so they come back even if their subject is gone. That an
-  // element is in a diagram belongs to its box there. A direct triple and what leads to it belong to a relationship.
-  const belongsToOther = (quad: Quad): boolean =>
-    quad.predicate.value === IRI.inView || leadsToRelationship(quad) || isTriple.has(quadKey(quad));
+  // A direct triple and the statement that leads to a relationship belong to the relationship, not to their subject. So
+  // they come back even if their subject is gone, and stay away only with the relationship (`comingBack`).
+  const belongsToOther = (quad: Quad): boolean => leadsToRelationship(quad) || isTriple.has(quadKey(quad));
   // A direct triple that the change left for another relationship can be gone with that relationship now.
   const triplesLeft = triples.filter((triple) => left.has(quadKey(triple)));
   return [...removed, ...triplesLeft].filter(
@@ -209,8 +221,11 @@ function notReplacedSince(store: ObservableRdfStore, { added, removed, deleted, 
   );
 }
 
-/** Removes what a change added, and everything that the model says now about what the change created. */
-function removeAdded(store: ObservableRdfStore, added: readonly Quad[], { created, stated }: RecordedChange): void {
+/**
+ * Removes what a change added, and everything that the model says now about what the change created. `belonging` is what
+ * the kernel's deletion adds to that for the things that go, such as a look that something else has given one of them.
+ */
+function removeAdded(store: ObservableRdfStore, added: readonly Quad[], { created, stated }: RecordedChange, belonging: readonly Quad[]): void {
   const own = new Set(added.map(quadKey));
   const activities = activitiesInUse(store, added, own);
   // What the change created can lead to a part that was there before, as a new first item leads to the rest of a list.
@@ -224,8 +239,12 @@ function removeAdded(store: ObservableRdfStore, added: readonly Quad[], { create
   const leading = aboutCreated
     .filter(({ predicate }) => predicate.value === IRI.source)
     .flatMap(({ subject }) => store.getQuads(null, null, subject as NamedNode, MODEL).filter(leadsToRelationship));
-  const going = [...added, ...aboutCreated, ...leading].filter(({ subject }) => !activities.has(subject.value));
-  const triples = directTriples(going);
+  const going = [...added, ...aboutCreated, ...leading, ...belonging].filter(({ subject }) => !activities.has(subject.value));
+  // A direct triple goes only when no relationship stands for it any more. The relationship that goes names most of them.
+  // One can also be a statement of the change itself: a change that confirmed a relationship which a rule had proposed
+  // added the triple, and a relationship that was drawn since can stand for the same triple.
+  const confirmed = added.filter((quad) => !created.has(quad.subject.value) && isReified(store, quad));
+  const triples = [...directTriples(going), ...confirmed];
   const isTriple = new Set(triples.map(quadKey));
   store.removeQuads(going.filter((quad) => !isTriple.has(quadKey(quad))));
   store.removeQuads(triples.filter((triple) => !stated.has(quadKey(triple)) && !hasRelationship(store, triple)));
@@ -246,7 +265,12 @@ function addRemoved(store: ObservableRdfStore, quads: readonly Quad[], { removed
   const lost = bySubject(removed);
   const parts = new Set(partsIn(removed, (subject) => lost.get(subject) ?? []));
   const wanted = withParts([...returning.keys()].filter((subject) => !parts.has(subject)), (subject) => returning.get(subject) ?? []);
-  store.addQuads([...returning].filter(([subject]) => wanted.has(subject)).flatMap(([, statements]) => statements));
+  const back = [...returning].filter(([subject]) => wanted.has(subject)).flatMap(([, statements]) => statements);
+  // Nothing comes back that would name something that is gone (`undo-units.ts`). A relationship can be left out for that
+  // reason, and its direct triple then stays away with it, unless another relationship stands for the same triple.
+  const coming = comingBack(store, back);
+  const standing = new Set(directTriples(coming).map(quadKey));
+  store.addQuads(coming.filter((quad) => !triples.has(quadKey(quad)) || standing.has(quadKey(quad)) || hasRelationship(store, quad)));
 }
 
 /** The graph that holds the model. The metamodels are in named graphs, and can have statements about the same subjects. */
@@ -254,6 +278,12 @@ const MODEL = DataFactory.defaultGraph() as unknown as NamedNode;
 
 /** Returns what the model says about a subject, given by its IRI. */
 const about = (store: ObservableRdfStore, subject: string) => store.getQuads(nn(subject), null, null, MODEL);
+
+/**
+ * Checks whether the model still says anything about something, given by its IRI. After an undo, that tells whether what
+ * the step created went or was kept ({@link takeBack}).
+ */
+export const isInModelStill = (store: ObservableRdfStore, iri: string): boolean => about(store, iri).length > 0;
 
 /** Checks whether the model has a statement. */
 const isInModel = (store: ObservableRdfStore, { subject, predicate, object }: Quad): boolean =>
@@ -267,6 +297,11 @@ const namesTriple = ({ predicate }: Quad): boolean => predicate.value === IRI.re
 
 /** Returns the direct triples that some statements name. */
 const directTriples = (quads: readonly Quad[]): Quad[] => quads.filter(namesTriple).map(({ object }) => object as unknown as Quad);
+
+/** Checks whether a statement is the direct triple of a relationship, in the model or only proposed by a rule. */
+const isReified = (store: ObservableRdfStore, { subject, predicate, object }: Quad): boolean =>
+  object.termType === 'NamedNode' &&
+  store.getQuads(null, T.reifies, DataFactory.quad(subject as never, predicate as never, object as never) as unknown as NamedNode, MODEL).length > 0;
 
 /**
  * Checks whether a relationship of the model stands for a direct triple. Relationships that a rule only proposes do not
@@ -288,16 +323,6 @@ function leadingCheck(store: ObservableRdfStore): (quad: Quad) => boolean {
     known.set(value, leads);
     return leads;
   };
-}
-
-/** The relationship manager for each store. There is only one, because each manager listens to its store until the store goes. */
-const relationshipManagers = new WeakMap<ObservableRdfStore, OxigraphRelationshipManager>();
-
-/** Returns the relationship manager for a store. */
-function relationshipsOf(store: ObservableRdfStore): OxigraphRelationshipManager {
-  const known = relationshipManagers.get(store) ?? new OxigraphRelationshipManager(store);
-  relationshipManagers.set(store, known);
-  return known;
 }
 
 /** Returns a key for the property that a statement gives a value: its subject, its property and the language of the value. */

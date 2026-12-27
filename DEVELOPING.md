@@ -630,6 +630,27 @@ npx vitest run src/__tests__/exchange-draft-schema.test.ts
 
 Either variable alone runs its part. The schemas are read where they are: do not copy them into the repository.
 
+Undo and redo are also tested with random histories (`src/ui/canvas/__tests__/undo-histories.property.test.ts`).
+In a history, two tabs over one model make edits, and undo and redo their own steps, in any order. After every
+action the model has to be one that la-gram could have written: `undo-history-harness.ts`, beside the test, lists
+what that means. `npm test` runs the same 200 histories every time, so a failure is a failure of the change under
+test. Two variables search further:
+
+| Variable | Sets | Default |
+|---|---|---|
+| `UNDO_HISTORIES` | the number of histories | **200** |
+| `UNDO_SEED` | the seed that the histories are made from | **160** |
+
+```console
+$ UNDO_HISTORIES=2000 UNDO_SEED=7 npx vitest run src/ui/canvas/__tests__/undo-histories.property.test.ts
+…
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Duration  34.31s
+```
+
+A history that fails is printed in its shortest form, with the seed and the path that run it again.
+
 The suite includes benchmark tests (`*-bench.test.ts`, `bench-*.test.ts`), which time the machine they
 run on. `npm test` runs them last and on their own — Vitest's *timing* project, after the *unit* project's
 files, which run side by side — so they time the code and not the other tests; CI leaves them out with

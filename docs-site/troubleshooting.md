@@ -188,8 +188,14 @@ elements added to it or taken out ([Catalog](guide/catalog-and-matrix.md#catalog
 - **a change from elsewhere**: a collaborator's edit, an import, a model opened over the old one;
 - **what you did in another tab**: each tab has its own undo history, kept while you work in other tabs, and it
   starts again when another view opens in that tab;
-- **what has been changed again since**, in another tab or by a collaborator: it keeps its newer value. A new
-  element or relationship that you drew still goes, with everything added to it since;
+- **what has been changed again since**, in another tab or by a collaborator: it keeps its newer value. A node's
+  position and size, a line's ends with its bend points, a relationship's two elements with its type, and a look
+  each stay whole when any part of them has been changed since;
+- **a new element or relationship of yours that something else uses by now**: one that has since been placed on
+  another diagram, that a relationship drawn since starts or ends at, or whose box has something drawn inside it.
+  It stays in the model, and la-gram says so, for example *“Business Actor” was kept, because something else uses
+  it by now.* Otherwise it goes, with everything added to it since
+  ([Undo after a change from elsewhere](guide/canvas.md#undo-after-others));
 - **what you did with a matrix in use**, except a deletion from the model: a matrix keeps no other undo history;
 - **what you did in a tab since closed**: its undo history went with it; what you changed stays in the model.
 

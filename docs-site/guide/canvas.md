@@ -1159,16 +1159,47 @@ What undo does not cover:
 - What has been changed again since, in another tab or by a collaborator, keeps its newer value. For example, if you
   rename an element here and then again in another tab, undo here leaves the second name. If you delete the element
   in the other tab instead, undo here does not bring it back.
-
-Undoing a new element or a new relationship that you drew takes it out of the model with everything that has been
-added to it since, in another tab or by a collaborator, such as a definition. Redo brings all of it back. One that
-the model had already only leaves the diagram.
+  [Undo after a change from elsewhere](#undo-after-others) says what else stays.
 
 To try it:
 
 1. Move "Customer".
 2. Press ++ctrl+z++ (++cmd+z++): it is back where it was.
 3. Press ++ctrl+y++ (++cmd+y++): moved again.
+
+### Undo after a change from elsewhere {#undo-after-others}
+
+When another tab or a collaborator has changed the same things since your step, undo takes back what still fits
+and leaves the rest as it is. Redo does the same.
+
+- **Some things are taken back whole, or not at all:** a node's position and size, a line's two ends with its bend
+  points, the two elements that a relationship connects with its type, and a look. If any part of one has been
+  changed since, all of it stays. For example, if you move "Customer" to the right and a collaborator then moves it
+  down, undo here leaves it where the collaborator put it. A relationship that you reconnected stays as you
+  connected it when a collaborator has since bent its line, or drawn it on another diagram.
+- **What you made stays while something else uses it.** Undoing a new element or a new relationship that you drew
+  takes it out of the model, with what has been added to it since, such as a definition or a look, and redo brings
+  all of it back. It stays in the model if a collaborator has since placed it on another diagram, drawn a
+  relationship from or to it, or drawn something inside its box, and la-gram says so: *“Business Actor” was kept,
+  because something else uses it by now.* Its box still leaves your diagram, unless a line of theirs ends at the box
+  or something of theirs is drawn inside it. An element or a relationship that the model had already only leaves
+  the diagram.
+- **Nothing comes back for what is gone.** If you take "Customer" off the diagram and a collaborator then deletes
+  it from the model, undo here does not bring its box back. A line stays away in the same way when its relationship
+  is gone, when one of the two shapes that it was drawn between is gone, or when its relationship connects other
+  elements by now. A box that was drawn inside another comes back outside it when that one is gone.
+- **A deletion that you redo deletes what has been added since.** If you undo *Delete from model…* for "Customer",
+  a collaborator draws a relationship from it, and you then redo, the new relationship goes with "Customer", as it
+  would with *Delete from model…* itself.
+
+To try it:
+
+1. In the palette, click **Business Actor**, then click an empty part of the canvas: a Business Actor is placed.
+2. Choose ＋ › *New diagram…*, and *OK* to its name and viewpoint: the new diagram opens in a tab of its own. Drag
+   "Business Actor" from the model tree onto it.
+3. Click the tab *How the shop serves its customers*, and press ++ctrl+z++ (++cmd+z++): the box leaves that
+   diagram. "Business Actor" stays in the model tree and on the new diagram, and la-gram says *“Business Actor” was
+   kept, because something else uses it by now.*
 
 ## Right-click menu {#right-click-menu}
 
