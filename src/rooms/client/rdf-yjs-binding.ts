@@ -29,6 +29,15 @@
  *   clients change one unit at the same time, Yjs keeps one client's entry, so a
  *   node ends where one person put it rather than at a mix of two moves.
  *
+ * A triple in `groups` is in one entry, with one exception. Two relationships
+ * between the same two elements can reify one triple. Two flows from Billing to
+ * Portal, for example, both reify `billing flowsTo portal`. That triple is in
+ * the entry of each relationship's connection, and the model has it while
+ * either entry holds it. So a person who deletes or changes one of the flows
+ * writes that flow's entry alone, and cannot take the triple from the other
+ * flow, whatever another person does to the other flow at that moment (key
+ * design decision 161).
+ *
  * A relationship's connection and the ends of each line that shows it are
  * written together, even when only one of them changed. When two clients set
  * the same entries at the same time, Yjs keeps the same client's version of
@@ -298,8 +307,9 @@ export class RdfYjsBinding {
   /** The lines of each entry of `groups`, by the entry's key, as this client last read or wrote the entry. */
   private readonly unitLines = new Map<string, readonly string[]>();
   /**
-   * The keys of the entries of `groups` that hold a line, by the line. A line is in two entries only after two clients
-   * changed what the line belongs to at the same time.
+   * The keys of the entries of `groups` that hold a line, by the line. A triple that several relationships reify is in
+   * the entry of each relationship's connection. Any other line is in two entries only after two clients changed what
+   * the line belongs to at the same time.
    */
   private readonly holders = new Map<string, string[]>();
   /** The changes of this client that the server is not known to hold, oldest first. Empty unless the binding settles. */
@@ -515,7 +525,8 @@ export class RdfYjsBinding {
 
   /**
    * Writes a change of the store into the document. A line that belongs to no unit is set or deleted in `triples`.
-   * Each unit that the change touched is written again whole, from the store, in its entry of `groups`.
+   * Each unit that the change touched is written again whole, from the store, in its entry of `groups`. A unit that
+   * only shares a triple with such a unit is not written, because another person may be changing it.
    */
   private send(change: RdfDiff): void {
     const index =
@@ -524,33 +535,46 @@ export class RdfYjsBinding {
     const addedKeys = new Set(change.added.map((q) => quadKey(q)));
     const removedKeys = new Set(change.removed.map((q) => quadKey(q)));
 
-    // The lines whose place in the document may change, each with the key of the unit it belongs to now, and the
-    // units to write again. A unit is written again with every line it held and every line it has now, and so is the
-    // unit of each of those lines. A line that moves to another unit, such as a concept's type when the concept
-    // becomes a relationship, brings that unit in as well. So does a relationship's connection or a line's ends, for
-    // the entries that are written with it (partnersOf).
-    const assigned = new Map<string, string | undefined>();
+    // The lines whose place in the document may change, each with the keys of the units it belongs to now, and the
+    // units to write again. A line belongs to one unit or to none, except a triple that several relationships reify,
+    // which belongs to the connection of each of them.
+    //
+    // A line of the change brings in every unit it belongs to and every entry that holds it. A unit that is brought
+    // in is written again with every line it held and every line it has now. A line that moves to another unit, such
+    // as a concept's type when the concept becomes a relationship, brings that unit in as well. So does a
+    // relationship's connection or a line's ends, for the entries that are written with it (partnersOf).
+    //
+    // A line of such a unit that the change left as it was brings in only an entry that gains it or loses it. So the
+    // triple that two flows from Billing to Portal share does not bring in the second flow's entry when the first
+    // flow changes. If it did, this client would write the second flow's entry again from its own model, and that
+    // writing would replace what another person does to the second flow at the same moment (key design decision
+    // 161).
+    const assigned = new Map<string, readonly string[]>();
     const written = new Set<string>();
     const paired = new Set<string>();
     const queue: string[] = [];
-    const consider = (key: string) => {
+    const consider = (key: string, changed: boolean) => {
       if (assigned.has(key)) return;
-      const unit = found.unitOf(lineOf(key));
-      const unitAt = unit ? unitKey(unit) : undefined;
-      assigned.set(key, unitAt);
-      if (unitAt) queue.push(unitAt);
-      for (const held of this.holders.get(key) ?? []) queue.push(held);
+      const at = found.unitsOf(lineOf(key)).map(unitKey);
+      assigned.set(key, at);
+      const held = this.holders.get(key) ?? [];
+      if (changed) {
+        queue.push(...at, ...held);
+        return;
+      }
+      for (const unitAt of at) if (!held.includes(unitAt)) queue.push(unitAt);
+      for (const holder of held) if (!at.includes(holder)) queue.push(holder);
     };
-    for (const key of removedKeys) consider(key);
-    for (const key of addedKeys) consider(key);
+    for (const key of removedKeys) consider(key, true);
+    for (const key of addedKeys) consider(key, true);
     while (queue.length > 0) {
       const key = queue.pop() as string;
       if (written.has(key)) continue;
       written.add(key);
-      for (const line of this.unitLines.get(key) ?? []) consider(line);
+      for (const line of this.unitLines.get(key) ?? []) consider(line, false);
       const unit = unitOfKey(key);
       if (!unit) continue;
-      for (const line of found.linesOf(unit)) consider(keyOf(line));
+      for (const line of found.linesOf(unit)) consider(keyOf(line), false);
       for (const partner of this.partnersOf(unit)) {
         paired.add(key);
         paired.add(partner);
@@ -564,9 +588,10 @@ export class RdfYjsBinding {
     const unsure = keys.filter((key) => addedKeys.has(key) === removedKeys.has(key));
     const held = index ? new Set(unsure.filter((key) => index.has(lineOf(key)))) : inModel(this.store, unsure);
     const present = (key: string) => held.has(key) || (addedKeys.has(key) && !removedKeys.has(key));
-    // Each line goes to the unit it belongs to, as when the room was filled, so that no line is in two entries.
+    // Each line goes to every unit it belongs to that is written, as when the room was filled. An entry that is not
+    // written keeps the lines it has.
     const entries = new Map<string, string[]>([...written].map((key) => [key, []]));
-    for (const [line, unitAt] of assigned) if (unitAt && present(line)) entries.get(unitAt)?.push(line);
+    for (const [line, at] of assigned) if (present(line)) for (const unitAt of at) entries.get(unitAt)?.push(line);
     // What this change writes into the document. A binding that settles keeps it while the change is in flight.
     const wrote = this.options.settle ? { lines: new Set<string>(), entries: new Map<string, WrittenEntry>() } : undefined;
     this.transactLocal(
@@ -574,8 +599,8 @@ export class RdfYjsBinding {
         // Whether the document changes. It does not after a run that left the model as it was, such as a name that was
         // given again.
         let changed = false;
-        for (const [line, unitAt] of assigned) {
-          if (unitAt === undefined && present(line)) {
+        for (const [line, at] of assigned) {
+          if (at.length === 0 && present(line)) {
             if (!this.triples.has(line)) {
               this.triples.set(line, true);
               wrote?.lines.add(line);

@@ -712,6 +712,20 @@ describe('the units of the model in a room’s document (key design decision 142
     expect(linesOf(doc)).toEqual([A, B, ...BOUNDS, TYPED].sort());
   });
 
+  it('starts a document with a plain triple that two relationships reify in the entry of each, and reads it back once (key design decision 161)', () => {
+    // Two flows from Billing to Portal, Invoices and Payments. Both reify the one plain triple `billing flowsTo portal`.
+    const shop = 'https://example.org/shop/';
+    const flowsTo = `<${shop}billing> <https://meta.linked.archi/archimate4/onto#flowsTo> <${shop}portal>`;
+    const reifies = (flow: string) => `<${shop}${flow}> <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( ${flowsTo} )>>`;
+    const doc = docOfLines([flowsTo, reifies('invoices'), reifies('payments'), A]);
+    expect([...doc.getMap(TRIPLES_MAP).keys()]).toEqual([A]);
+    expect([...doc.getMap<string>(GROUPS_MAP).entries()].sort()).toEqual([
+      [`connection <${shop}invoices>`, groupValue([flowsTo, reifies('invoices')])],
+      [`connection <${shop}payments>`, groupValue([flowsTo, reifies('payments')])],
+    ]);
+    expect(linesOf(doc)).toEqual([A, flowsTo, reifies('invoices'), reifies('payments')].sort());
+  });
+
   it('starts a document from lines edited by hand, each written as la-gram writes it, and keeps a line that is not N-Triples as it is', () => {
     const serving = '<https://example.org/serving>';
     const reifies = `${serving} <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( <https://example.org/a> <https://example.org/serves> <https://example.org/b> )>>`;

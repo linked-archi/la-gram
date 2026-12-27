@@ -23,9 +23,14 @@ export const TRIPLES_MAP = 'triples';
 /**
  * Name of the `Y.Map` that holds a room's units, which are groups of triples that only make sense together, such as a
  * node's four bounds or a line's two ends. The units, and the triples that each holds, are those that the kernel's
- * `ModelUnits.unitOf` finds (`rdf-engine/model-units.ts`), so a change to the kernel's units is a change of this
+ * `ModelUnits.unitsOf` finds (`rdf-engine/model-units.ts`), so a change to the kernel's units is a change of this
  * protocol. Each unit has one entry, keyed by the kernel's key for the unit: its kind and its subject, such as
  * `bounds <node>`. The entry's value is the unit's lines, as `groupValue` writes them.
+ *
+ * A triple belongs to one unit, with one exception. A triple that several relationships reify belongs to the
+ * connection of each of them, and is in the entry of each. Two flows from Billing to Portal, for example, both hold
+ * `billing flowsTo portal`. So deleting or changing one of the flows cannot take the triple from the other (key
+ * design decision 161).
  *
  * A client writes a unit whole, and puts a triple that belongs to a unit in this map only. Two changes of one unit
  * made at once are settled as one, so the unit is the version of one of the two people who changed it. A client that
@@ -36,8 +41,8 @@ export const TRIPLES_MAP = 'triples';
  * relationship no longer connects (key design decision 142).
  *
  * The room's model is every key of `TRIPLES_MAP` together with every line of every entry of this map, each line
- * counted once. After changes made at once, a line can be in both maps or in two entries, and it stays in the model
- * while either map holds it.
+ * counted once. A triple that several relationships reify is in several entries. After changes made at once, any
+ * other line can be in both maps or in two entries as well. A line stays in the model while either map holds it.
  */
 export const GROUPS_MAP = 'groups';
 
