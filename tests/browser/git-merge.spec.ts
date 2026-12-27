@@ -348,6 +348,27 @@ describe('two clients saving the same bound file (Phase 1 of the Git collaborati
     expect(await nameOf(a, billing)).toEqual(['Billing (A2)']);
     expect(await panel.locator('.summary').innerText()).toBe('All chosen. Save to Git commits the merged model.');
 
+    // Undo takes the choice back: the model holds the version before either change again, and the tab shows the
+    // conflict as open and counts it. The same side can then be chosen again (Req 18.19).
+    await a.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    expect(await nameOf(a, billing)).toEqual(['Billing (A)']);
+    expect(await panel.locator('.conflict button[aria-pressed="true"]').count()).toBe(0);
+    expect(await panel.locator('.summary').innerText()).toBe(
+      'One change made on both sides to choose between. Until then the model holds the version before either.',
+    );
+    expect((await tab.innerText()).replace(/\s+/g, ' ')).toBe('Conflicts 1');
+    // With the conflict open again, a save asks before it commits. Cancel commits nothing.
+    const head = github.head;
+    await run(a, 'save');
+    const asks = a.locator('.la-dialog[aria-label="Conflicts not chosen"]');
+    await asks.waitFor({ state: 'visible' });
+    await asks.locator('.la-button:not(.primary)').click();
+    await asks.waitFor({ state: 'detached' });
+    expect(github.head).toBe(head);
+    await panel.locator('.conflict button[data-side="ours"]').click();
+    expect(await nameOf(a, billing)).toEqual(['Billing (A2)']);
+    expect(await panel.locator('.summary').innerText()).toBe('All chosen. Save to Git commits the merged model.');
+
     const before = github.head;
     await run(a, 'save');
     await answer(a);
