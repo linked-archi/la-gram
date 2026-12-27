@@ -75,6 +75,10 @@ interface Shown {
  * Two conflicts can have lines in common. For example, Ana deleted Billing and Ben deleted Portal: the flows between
  * the two elements are lines of both conflicts, and a choice for either conflict changes them. So only the lines that
  * a conflict has alone tell which version of that conflict the model has.
+ *
+ * A plain triple that a conflict shares with another one (`shared`) is left out as well. The model has that triple
+ * while a relationship of either conflict reifies it, so the triple does not tell which version of this conflict the
+ * model has. The other conflict does not always have the triple among its lines, so counting the lines would miss it.
  */
 function ownLines(conflicts: readonly MergeConflict[]): Array<Set<string>> {
   const linesOf = ({ held, options }: MergeConflict) => new Set([...held, ...options.ours, ...options.theirs]);
@@ -82,7 +86,9 @@ function ownLines(conflicts: readonly MergeConflict[]): Array<Set<string>> {
   for (const conflict of conflicts) {
     for (const line of linesOf(conflict)) conflictsWith.set(line, (conflictsWith.get(line) ?? 0) + 1);
   }
-  return conflicts.map((conflict) => new Set([...linesOf(conflict)].filter((line) => conflictsWith.get(line) === 1)));
+  return conflicts.map(
+    (conflict) => new Set([...linesOf(conflict)].filter((line) => conflictsWith.get(line) === 1 && !conflict.shared?.includes(line))),
+  );
 }
 
 /** Checks whether a set holds the lines of a list, and no other line. */

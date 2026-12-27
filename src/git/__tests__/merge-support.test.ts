@@ -9,7 +9,8 @@
  *
  * Each test merges two versions of one model in a mounted app, as *Pull* does, and answers the rows of the Conflicts
  * tab by their buttons. After every answer the model has to be the one that the kernel's `applyChoice` gives, the
- * rule has to hold, and Undo and Redo have to take back and repeat exactly what the answer changed.
+ * rule has to hold, and Undo and Redo have to take back and repeat exactly what the answer changed. The rows have to
+ * show the answers that the model has after each of these steps (Req 18.19).
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -229,14 +230,31 @@ function expectedOf({ result, answers }: Merged): string[] {
   return result.conflicts.reduce((lines, conflict, index) => (answers[index] ? applyChoice(lines, conflict, answers[index]!) : lines), [...result.merged]).sort();
 }
 
+/** Returns what each row of the Conflicts tab shows: the side whose button is pressed, or `open` while none is. */
+async function pressed(): Promise<Array<MergeSide | 'open'>> {
+  return (await rows()).map((row) => (row.querySelector('button[aria-pressed="true"]')?.getAttribute('data-side') as MergeSide | undefined) ?? 'open');
+}
+
 /**
- * Presses a button of a row of the Conflicts tab, and checks the model after it:
+ * Returns what a row shows once Undo or Redo has brought the model back to an answer. That is the answer, except for
+ * *Keep it*: it gives the lines that the merge left, so the model cannot tell it from a row without an answer, and
+ * the row asks again.
+ */
+function shownAgain(conflict: MergeConflict, side: MergeSide | 'open'): MergeSide | 'open' {
+  if (side === 'open') return 'open';
+  return [...conflict.options[side]].sort().join('\n') === [...conflict.held].sort().join('\n') ? 'open' : side;
+}
+
+/**
+ * Presses a button of a row of the Conflicts tab, and checks the model and the rows after it:
  *
  * - it is the model that the kernel gives for the answers so far;
  * - the rule holds in it, although another row can still be open;
  * - the answer wrote no statement twice. Undo and Redo replay a step as everything that it removed and everything
  *   that it added, so a statement that one step adds and then removes would be left in the model by both;
- * - Undo gives the model as it was before the answer, and Redo gives the model as the answer left it.
+ * - Undo gives the model as it was before the answer, and Redo gives the model as the answer left it;
+ * - the row shows the answer, Undo brings back what it showed before, and Redo shows the answer again, except as
+ *   {@link shownAgain} says. No other row changes.
  *
  * Returns whether the answer changed the model. *Keep it* for a flow that the model still has changes nothing, so it
  * is no step to undo, and Undo is not pressed after it.
@@ -245,6 +263,7 @@ function expectedOf({ result, answers }: Merged): string[] {
  */
 async function answer(merged: Merged, row: number, by: MergeSide | string): Promise<boolean> {
   const before = modelLines();
+  const shownBefore = await pressed();
   const buttons = [...(await rows())[row]!.querySelectorAll('button')];
   const button = buttons.find((b) => b.getAttribute('data-side') === by || text(b) === by);
   expect(button, `row ${row} has the buttons ${buttons.map(text).join(' and ')}, not ${by}`).toBeDefined();
@@ -256,17 +275,24 @@ async function answer(merged: Merged, row: number, by: MergeSide | string): Prom
   } finally {
     unsubscribe();
   }
-  merged.answers[row] = button!.getAttribute('data-side') as MergeSide;
+  const side = button!.getAttribute('data-side') as MergeSide;
+  merged.answers[row] = side;
   expect(written.filter((line, index) => written.indexOf(line) !== index).map(brief)).toEqual([]);
 
   const after = modelLines();
   expect(after).toEqual(expectedOf(merged));
   expect(faultsOf(after)).toEqual([]);
+  /** Returns what the rows showed before the answer, with the answered row changed. */
+  const withRow = (shows: MergeSide | 'open') => shownBefore.map((other, index) => (index === row ? shows : other));
+  expect(await pressed()).toEqual(withRow(side));
   if (after.join('\n') === before.join('\n')) return false;
+  const conflict = merged.result.conflicts[row]!;
   await ui.runCommand({ command: 'undo' });
   expect(modelLines()).toEqual(before);
+  expect(await pressed()).toEqual(withRow(shownAgain(conflict, shownBefore[row]!)));
   await ui.runCommand({ command: 'redo' });
   expect(modelLines()).toEqual(after);
+  expect(await pressed()).toEqual(withRow(shownAgain(conflict, side)));
   return true;
 }
 
