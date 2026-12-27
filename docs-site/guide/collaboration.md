@@ -209,6 +209,11 @@ Your changes are kept in this window and sent once the server answers.*
    not sent*.
 2. Once the server answers, the indicator turns green, and the others see "Web store".
 
+Without a connection you and the others do not see each other, and what one of you has selected is not
+[locked](#presence-and-locks) for the other. As soon as the connection is back, you see each other again. If your
+connection ends without the server noticing, as when you close your laptop, the others go on seeing you for about
+half a minute, and what you had selected stays locked for them until then.
+
 !!! warning "Changes not sent are in this window alone"
 
     Until the server has them, your changes are nowhere but in this window. la-gram asks before the window

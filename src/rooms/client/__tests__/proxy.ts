@@ -16,6 +16,11 @@ export interface TestProxy {
    */
   cut(): void;
   /**
+   * Ends the server's side of the connections that {@link cut} left open, so that the server notices that they have
+   * ended.
+   */
+  notice(): void;
+  /**
    * Does what {@link cut} does, and refuses every new connection until {@link unblock} is called, so that a client stays
    * without a connection for as long as a test needs.
    */
@@ -34,13 +39,19 @@ export interface TestProxy {
 /** Starts a proxy in front of the server on `port` of this computer. */
 export async function startProxy(port: number): Promise<TestProxy> {
   const sockets = new Set<Socket>();
-  const clients = new Set<Socket>();
+  /** The clients' connections, each with the server's side of it. */
+  const clients = new Map<Socket, Socket>();
+  /** The server's sides of the connections that `cut` has ended for the clients. */
+  const unnoticed = new Set<Socket>();
   let heard = '';
   let blocked = false;
   /** What the clients have sent since `hold`, oldest first. `undefined` while the proxy holds nothing back. */
   let held: Array<() => void> | undefined;
   const cut = (): void => {
-    for (const client of clients) client.destroy();
+    for (const [client, server] of clients) {
+      client.destroy();
+      unnoticed.add(server);
+    }
     clients.clear();
   };
   const proxy = createServer((client) => {
@@ -54,7 +65,7 @@ export async function startProxy(port: number): Promise<TestProxy> {
       socket.on('error', () => undefined);
       socket.on('close', () => sockets.delete(socket));
     }
-    clients.add(client);
+    clients.set(client, server);
     client.on('data', (data) => {
       if (held) held.push(() => server.write(data));
       else server.write(data);
@@ -70,6 +81,10 @@ export async function startProxy(port: number): Promise<TestProxy> {
     url: `ws://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
     heard: () => heard,
     cut,
+    notice: () => {
+      for (const server of unnoticed) server.destroy();
+      unnoticed.clear();
+    },
     block: () => {
       blocked = true;
       cut();
