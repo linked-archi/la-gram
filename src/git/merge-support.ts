@@ -17,6 +17,10 @@
  * in the conflict's `shared` list, and after each answer the tab keeps it
  * exactly while a relationship reifies it, in the same undoable step (key
  * design decision 161).
+ *
+ * Undo, Redo and every other edit change the model without the tab. After each
+ * of them the tab reads again which lines of its conflicts the model has, so
+ * that Undo of a choice opens its row again (Req 18.19).
  */
 import { DataFactory } from 'n3';
 import type { NamedNode, Quad } from '@rdfjs/types';
@@ -25,6 +29,7 @@ import type { BottomTabHandle, MountedUi } from '../ui/mount-ui.js';
 import type { ModelEventHandler } from '../ui/event-bus.js';
 import { RdfShaclValidator } from '@linked.archi/kernel/rdf-engine/shacl-validator.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
+import { languageOf } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { diffSnapshots, snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
 import {
@@ -54,6 +59,42 @@ interface Shown {
   picked?: MergeSide;
   /** What stands for it in the model: `held` until a side is chosen, then that side's. */
   current: string[];
+  /**
+   * The sides chosen for it since it was shown. Undo and Redo bring back only a choice that was made, so the row of
+   * the conflict shows a side again only if the side is in this set.
+   */
+  everPicked: Set<MergeSide>;
+  /** The lines that tell which version of it the model has ({@link ownLines}). */
+  own: Set<string>;
+}
+
+/**
+ * Returns, for each conflict, the lines that only this conflict has. The lines of a conflict are those that the merge
+ * left for it (`held`) and those of each side's version.
+ *
+ * Two conflicts can have lines in common. For example, Ana deleted Billing and Ben deleted Portal: the flows between
+ * the two elements are lines of both conflicts, and a choice for either conflict changes them. So only the lines that
+ * a conflict has alone tell which version of that conflict the model has.
+ *
+ * A plain triple that a conflict shares with another one (`shared`) is left out as well. The model has that triple
+ * while a relationship of either conflict reifies it, so the triple does not tell which version of this conflict the
+ * model has. The other conflict does not always have the triple among its lines, so counting the lines would miss it.
+ */
+function ownLines(conflicts: readonly MergeConflict[]): Array<Set<string>> {
+  const linesOf = ({ held, options }: MergeConflict) => new Set([...held, ...options.ours, ...options.theirs]);
+  const conflictsWith = new Map<string, number>();
+  for (const conflict of conflicts) {
+    for (const line of linesOf(conflict)) conflictsWith.set(line, (conflictsWith.get(line) ?? 0) + 1);
+  }
+  return conflicts.map(
+    (conflict) => new Set([...linesOf(conflict)].filter((line) => conflictsWith.get(line) === 1 && !conflict.shared?.includes(line))),
+  );
+}
+
+/** Checks whether a set holds the lines of a list, and no other line. */
+function hasExactly(found: ReadonlySet<string>, lines: readonly string[]): boolean {
+  const wanted = new Set(lines);
+  return found.size === wanted.size && [...wanted].every((line) => found.has(line));
 }
 
 /** Merging, wired into la-gram; `stop` takes the tab away. */
@@ -68,6 +109,12 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
   let tab: BottomTabHandle | undefined;
   let shown: { modelIri: string | undefined; entries: Shown[]; against: { branch: string; commit: string } } | undefined;
 
+  /**
+   * True while the tab changes the model by itself. The tab notes what it wrote, so it does not read its conflicts
+   * again for that change ({@link followModel}).
+   */
+  let changing = false;
+
   /** Take `removed` out of the model and put `added` in, as one undoable step. */
   const change = (removed: string[], added: string[]): void => {
     if (removed.length + added.length === 0) return;
@@ -80,9 +127,14 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
       // Another version's statements, its stamps with them: no edit of this person's to record.
       app.withoutStamps(() => (typeof batching.batch === 'function' ? batching.batch(run) : run()));
     };
-    // Recorded where it can be undone: on a diagram the change leaves in the model (VT-DD-8).
-    if (!ui.recordWholeChange({ removed, added }, apply)) eventBus.emit('model-changed', { origin: 'git' });
-    eventBus.emit('views-changed', {});
+    changing = true;
+    try {
+      // Recorded where it can be undone: on a diagram the change leaves in the model (VT-DD-8).
+      if (!ui.recordWholeChange({ removed, added }, apply)) eventBus.emit('model-changed', { origin: 'git' });
+      eventBus.emit('views-changed', {});
+    } finally {
+      changing = false;
+    }
   };
 
   /** Checks whether the model has the statement of an N-Triples line. */
@@ -92,6 +144,66 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
       quads.length > 0 &&
       quads.every((q) => store.getQuads(q.subject as NamedNode, q.predicate as NamedNode, q.object as NamedNode, DEFAULT_GRAPH).length > 0)
     );
+  };
+
+  /**
+   * Checks whether the model says something about a conflict's subjects that is no line of the conflict. It looks at
+   * each property that one of the conflict's own lines gives one of those subjects. A name typed in by hand since the
+   * merge, for example, is another value of the name. For a property that has one value in each language, only the
+   * values in the conflict's language count, so a German name is nothing else for a conflict about the English name.
+   */
+  const saysSomethingElse = ({ conflict, own }: Shown): boolean => {
+    const lines = new Set([...conflict.held, ...conflict.options.ours, ...conflict.options.theirs]);
+    const named = new Set(conflict.subjects);
+    const asked = new Set<string>();
+    return quadsOfSnapshot([...own]).some(({ subject, predicate }) => {
+      const property = `${subject.value} ${predicate.value}`;
+      if (!named.has(subject.value) || asked.has(property)) return false;
+      asked.add(property);
+      const said = store
+        .getQuads(subject as NamedNode, predicate as NamedNode, null, DEFAULT_GRAPH)
+        .filter((q) => conflict.language === undefined || languageOf(q.object) === conflict.language);
+      return snapshotOf(said).some((line) => !lines.has(line));
+    });
+  };
+
+  /**
+   * Brings a conflict up to date with the model, after something other than the tab changed the model: Undo, Redo or
+   * another edit. Returns whether the row of the conflict has to be drawn again.
+   *
+   * Only the conflict's own lines are read ({@link ownLines}). While the model has the same own lines as when the tab
+   * last wrote or read them, the conflict stays as it is. Otherwise the conflict follows the model, if the model has
+   * the own lines of exactly one of the conflict's three versions:
+   *
+   * - What the merge left, `held`: the conflict is open again. That is Undo of a choice. For a deleted concept, `held`
+   *   is also what *Keep it* gives, and Undo or Redo can bring the model back to it. The model cannot tell *Keep it*
+   *   from an open conflict, so the row asks again.
+   * - A side that was chosen before: the row shows that side. That is Redo of a choice, or Undo of the choice made
+   *   after it.
+   * - A side that was never chosen: the conflict is open. Undo of the merge itself, for example, gives the model the
+   *   version that it had before the merge. That is the side *mine* of every conflict, and nobody chose it in the tab.
+   *
+   * So following the model opens a row, or shows a choice that was made, but never makes a choice. That matters
+   * because Save to Git asks before it commits only while a row is open.
+   *
+   * If the model has another mix of the conflict's lines, or says something else about the conflict
+   * ({@link saysSomethingElse}), the conflict stays as it is. It also stays if both sides have the same own lines,
+   * because the model cannot tell the two sides apart then.
+   */
+  const followModel = (entry: Shown): boolean => {
+    const { held, options } = entry.conflict;
+    const own = (lines: readonly string[]) => lines.filter((line) => entry.own.has(line));
+    const now = new Set([...entry.own].filter(inModel));
+    if (hasExactly(now, own(entry.current))) return false;
+    const asMerged = hasExactly(now, own(held));
+    const sides = (['ours', 'theirs'] as const).filter((s) => hasExactly(now, own(options[s])));
+    const side = asMerged || sides.length !== 1 ? undefined : sides[0];
+    if ((!asMerged && !side) || saysSomethingElse(entry)) return false;
+    const picked = side && entry.everPicked.has(side) ? side : undefined;
+    const redraw = picked !== entry.picked;
+    entry.current = side ? options[side] : held;
+    entry.picked = picked;
+    return redraw;
   };
 
   /**
@@ -152,7 +264,17 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
       if (app.session.resync({ moved: true })) eventBus.emit('model-changed', { origin: 'git' });
     },
     conflicts: (conflicts, against, activate = true) => {
-      shown = { modelIri: app.session.modelIri, entries: conflicts.map((conflict) => ({ conflict, current: conflict.held })), against };
+      const own = ownLines(conflicts);
+      shown = {
+        modelIri: app.session.modelIri,
+        entries: conflicts.map((conflict, index) => ({
+          conflict,
+          current: conflict.held,
+          everPicked: new Set<MergeSide>(),
+          own: own[index]!,
+        })),
+        against,
+      };
       tab ??= ui.addBottomTab({ id: CONFLICTS_TAB, label: 'Conflicts', element: panel });
       render();
       if (activate) tab.show();
@@ -191,7 +313,14 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
     change(removed, added);
     entry.current = chosen;
     entry.picked = side;
+    entry.everPicked.add(side);
     render();
+  };
+  // `model-changed` follows every step that a diagram does, undoes or redoes, and every edit that is no step.
+  const onChanged: ModelEventHandler = () => {
+    if (changing || !shown) return;
+    // Every conflict is read, and not only up to the first that changed.
+    if (shown.entries.map(followModel).some(Boolean)) render();
   };
   const onSelect = (event: Event): void => ui.selectConcept((event as CustomEvent<{ iri: string }>).detail.iri);
   // Another model opened: its conflicts are not this one's.
@@ -199,12 +328,14 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
   panel.addEventListener('conflict-pick', onPick);
   panel.addEventListener('conflict-select', onSelect);
   eventBus.on('model-loaded', onLoaded);
+  eventBus.on('model-changed', onChanged);
 
   return {
     support,
     panel,
     stop() {
       eventBus.off('model-loaded', onLoaded);
+      eventBus.off('model-changed', onChanged);
       panel.removeEventListener('conflict-pick', onPick);
       panel.removeEventListener('conflict-select', onSelect);
       support.clear();
