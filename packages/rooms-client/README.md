@@ -292,7 +292,7 @@ starts:
 
 | rooms-client | Protocol | rooms-server |
 |---|---|---|
-| 0.8.0 and later | 2 | 0.1.0 and later |
+| 0.7.0 and later | 2 | 0.1.0 and later |
 
 To try your program, start a server on your own computer with `npx @linked.archi/rooms-server`.
 

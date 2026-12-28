@@ -24,7 +24,7 @@ it('pins the kernel to one exact version, installed from the public npm registry
   const locked = JSON.parse(readFileSync('package-lock.json', 'utf8')).packages['node_modules/@linked.archi/kernel'];
   expect([locked.version, locked.resolved]).toEqual([version, `https://registry.npmjs.org/@linked.archi/kernel/-/kernel-${version}.tgz`]);
   expect(JSON.parse(readFileSync(kernel, 'utf8')).version).toBe(version);
-  for (const name of ['la-gram-canvas', 'la-gram-session']) {
+  for (const name of ['la-gram-canvas', 'la-gram-session', 'rooms-client']) {
     expect(JSON.parse(readFileSync(`packages/${name}/package.json`, 'utf8')).peerDependencies['@linked.archi/kernel']).toBe(version);
   }
 });

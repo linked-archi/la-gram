@@ -123,7 +123,7 @@ command changes nothing and says so.
 |---|---|
 | `compact <id>` | makes a room's `state.yjs` small again. The file holds the history of every edit, so it grows while people work. The model stays as it is |
 | `restore <id> <folder>` | puts a room back as it is in a copy of its folder |
-| `migrate` | moves the rooms of a server from before la-gram 0.8.0 into folders. The server also does this by itself when it starts |
+| `migrate` | moves the rooms of a server from before la-gram 0.7.0 into folders. The server also does this by itself when it starts |
 | `help` | prints the commands and the settings |
 | `--version` | prints the version |
 
@@ -209,7 +209,11 @@ when it starts.
 
 | rooms-server | Protocol | la-gram and rooms-client |
 |---|---|---|
-| 0.1.0 | 2 | 0.8.0 and later |
+| 0.1.0 | 2 | 0.7.0 and later |
+
+la-gram 0.6.0 and earlier speak protocol 1, and this server refuses them. Those versions do not say so. They show the
+room as connected, but nothing that somebody changes there reaches the others. So when you replace a server from before
+la-gram 0.7.0, ask everybody to reload la-gram's page, or to update the desktop app.
 
 Other programs join a room with [`@linked.archi/rooms-client`](https://github.com/linked-archi/la-gram/tree/main/packages/rooms-client).
 It has la-gram's version number.
@@ -229,6 +233,7 @@ a new la-gram comes out, everybody can always join.
 | The rooms are gone after you replaced the container | the old container had no volume at `/data` | start it with `--volume rooms:/data` |
 | la-gram says *The collaboration server at … is older than this la-gram, or is not la-gram's.* | they speak different protocols | update the server |
 | la-gram says *The collaboration server at … is newer than this la-gram.* | they speak different protocols | reload la-gram's page, or update la-gram |
+| la-gram shows the room as connected, but the others do not get what one person changes | that person has la-gram 0.6.0 or earlier. The server refuses it, and that version does not say so | reload la-gram's page, or update the desktop app. *About la-gram* shows the version |
 
 [Hosting la-gram](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) describes a
 room's files, the HTTP interface that lists the rooms and serves their models, and what happens when a save fails.

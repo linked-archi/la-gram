@@ -97,7 +97,8 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 
 - [DEVELOPING.md](DEVELOPING.md) — the architecture, building, testing and benchmarks, the bundled
   metamodels, writing the documentation, the specifications;
-- [RELEASING.md](RELEASING.md) — releasing la-gram and la-gram-git, and how app.linked.archi installs them;
+- [RELEASING.md](RELEASING.md) — releasing la-gram, la-gram-git and the collaboration server, and how
+  app.linked.archi installs la-gram;
 - [HOSTING.md](HOSTING.md) — hosting the web app and running the collaboration server.
 
 [AGENTS.md](AGENTS.md) gives coding agents, and anyone new, the conventions and what finishing a change takes.
@@ -106,7 +107,7 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 |---|---|
 | `src/` | the app: `app.ts` puts it together, `ui/` the workbench, `git/` Git storage, `cli/` la-gram-git |
 | `server/` | what starts the collaboration server from the source, for `npm run collab`; the server itself is in `src/rooms/server/` |
-| `packages/` | `la-gram-git`, the collaboration server (`rooms-server`), and what other apps build on: the embedded preview and editing session (`la-gram-canvas`, `la-gram-session`, on npm with each la-gram release, under its version) and the client with which they join a room (`rooms-client`) |
+| `packages/` | `la-gram-git`, the collaboration server (`rooms-server`), and what other apps build on, on npm with each la-gram release, under its version: the embedded preview and editing session (`la-gram-canvas`, `la-gram-session`) and the client with which they join a room (`rooms-client`) |
 | `ci/` | la-gram-git's CI templates for GitHub Actions and GitLab CI |
 | `docs-site/` | the documentation site's source (MkDocs) |
 | `tests/browser/` | the browser suite (Playwright) |

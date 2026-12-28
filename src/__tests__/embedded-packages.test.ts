@@ -1,7 +1,8 @@
 /**
  * la-gram's packages for other apps, la-gram-canvas (Req 25) and la-gram-session (Req 26), as la-gram releases
  * them: with its version, which webpack.config.js writes into each manifest (Req 15.19, key design decision 90).
- * The workflow that packs, installs and stages them is checked in release.test.
+ * The workflow that packs, installs and stages them is checked in release.test. The third package for other apps,
+ * rooms-client, is not built by webpack; its test is src/rooms/client/__tests__/package.test.ts.
  */
 import { readFileSync } from 'node:fs';
 import CopyWebpackPlugin from 'copy-webpack-plugin';

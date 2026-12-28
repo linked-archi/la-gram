@@ -8,6 +8,11 @@
  *
  * CI runs it on every pull request (job `rooms-packages`). The dependencies come from the npm registry.
  *
+ *   node scripts/check-rooms-packages.mjs --packed-server <file>
+ *
+ * installs this file, which `npm pack` has made, instead of packing the server itself. So a release can publish the very
+ * file that was checked (key design decision 169).
+ *
  *   node scripts/check-rooms-packages.mjs --image <image>
  *
  * does the same with the server in a container image that has been built from the packed file. The rooms are in a volume
@@ -65,21 +70,26 @@ async function freePort() {
   return port;
 }
 
-/**
- * Packs a package, and installs the packed file in the empty project `folder/name`. Returns the project's folder, and in
- * `files` the folder of the installed package.
- */
-async function installed(source, folder, name) {
+/** Packs the package in the folder `source`, and returns the path of the packed file, which is in `folder`. */
+async function packed(source, folder) {
   const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', folder], { cwd: source });
-  const [{ name: packageName, filename, size, unpackedSize, entryCount }] = JSON.parse(stdout);
+  const [{ filename, size, unpackedSize, entryCount }] = JSON.parse(stdout);
   const kilobytes = (bytes) => `${Math.round(bytes / 1000)} kB`;
   say(`${filename}: ${entryCount} files, ${kilobytes(size)}, unpacked ${kilobytes(unpackedSize)}`);
+  return path.join(folder, filename);
+}
 
+/**
+ * Installs a packed file in the empty project `folder/name`. The name is `server` or `client`. Returns the project's
+ * folder, and in `files` the folder of the installed package.
+ */
+async function installed(packedFile, folder, name) {
   const project = path.join(folder, name);
   await mkdir(project);
   await writeFile(path.join(project, 'package.json'), '{ "private": true }\n');
-  await run('npm', ['install', '--no-audit', '--no-fund', path.join(folder, filename)], { cwd: project });
+  await run('npm', ['install', '--no-audit', '--no-fund', packedFile], { cwd: project });
   say(`the ${name} is installed in an empty project`);
+  const packageName = `@linked.archi/rooms-${name}`;
   const files = path.join(project, 'node_modules', packageName);
   // The Apache License asks for both with every copy.
   for (const file of ['LICENSE', 'NOTICE']) check(existsSync(path.join(files, file)), `${packageName} brings the file ${file}`);
@@ -87,12 +97,18 @@ async function installed(source, folder, name) {
 }
 
 /**
- * Installs the server's package. Returns how to run the installed program: `command` returns the command line for some
- * words after `rooms-server`, and `listens` is what the server says at the end of its first line.
+ * Installs the server's package, from the file `packedServer` if there is one. Returns how to run the installed program:
+ * `command` returns the command line for some words after `rooms-server`, and `listens` is what the server says at the
+ * end of its first line.
  */
-async function installedServer(folder, port) {
-  check(existsSync(path.join(SERVER, 'dist/rooms-server.js')), 'the server is built (npm run build:rooms-server)');
-  const { project } = await installed(SERVER, folder, 'server');
+async function installedServer(folder, port, packedServer) {
+  if (packedServer) {
+    check(existsSync(packedServer), `the packed server is there: ${packedServer}`);
+    say(`${path.basename(packedServer)} is the server to check`);
+  } else {
+    check(existsSync(path.join(SERVER, 'dist/rooms-server.js')), 'the server is built (npm run build:rooms-server)');
+  }
+  const { project } = await installed(packedServer ?? (await packed(SERVER, folder)), folder, 'server');
   // PORT is the one setting that the server gets. So it has to find its own folder for the rooms, data/rooms in the
   // folder where it is started, whatever this computer's shell sets.
   const env = { ...process.env, PORT: String(port) };
@@ -110,7 +126,7 @@ async function installedServer(folder, port) {
  */
 async function installedClient(folder) {
   check(existsSync(path.join(CLIENT, 'package.json')), 'the client is built (npm run build:rooms-client)');
-  const { project, files } = await installed(CLIENT, folder, 'client');
+  const { project, files } = await installed(await packed(CLIENT, folder), folder, 'client');
   const [version, laGram] = [versionIn(files), versionIn(ROOT)];
   check(version === laGram, `the client has la-gram's version, ${laGram}, and not ${version}`);
   // Two copies of Yjs in one program do not recognize each other's documents.
@@ -301,14 +317,16 @@ async function workInARoom(server, port, version, load) {
   return room;
 }
 
-const { values } = parseArgs({ options: { image: { type: 'string' } } });
+const { values } = parseArgs({ options: { image: { type: 'string' }, 'packed-server': { type: 'string' } } });
+const packedServer = values['packed-server'] && path.resolve(values['packed-server']);
 const folder = await mkdtemp(path.join(os.tmpdir(), 'rooms-packages-'));
 let server;
 let failed = false;
 try {
+  if (values.image && packedServer) throw new Error('Give either --image or --packed-server, because each names the server to check.');
   const port = await freePort();
   const load = await installedClient(folder);
-  server = values.image ? await containerImage(values.image, port) : await installedServer(folder, port);
+  server = values.image ? await containerImage(values.image, port) : await installedServer(folder, port, packedServer);
   const version = versionIn(SERVER);
   const printed = await runCommand(server, '--version');
   check(printed === version, `rooms-server --version prints ${version}, and not ${printed}`);

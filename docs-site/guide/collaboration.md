@@ -188,6 +188,11 @@ with a room's old name opens no room. Ask whoever runs the server for the room's
 lists every room it moved, with the room's old name and its new address
 ([Rooms of earlier versions](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#rooms-of-earlier-versions)).
 
+Everybody in a room needs la-gram 0.7.0 or later. An earlier version shows the room as connected, but nothing
+that is changed there reaches the others. If you do not see what somebody changes, ask which version
+*la-gram › About la-gram* shows in their window. They get the new version by reloading la-gram's page, or by
+updating the desktop app.
+
 ## Saving {#saving}
 
 The server saves the room shortly after its edits settle, and at the latest 10 seconds after a change. The
