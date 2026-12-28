@@ -280,6 +280,7 @@ The server can refuse your program when it joins, and also later, when the clien
 | `protocol` | the client and the server speak different protocols, or what answers at the address is not a room server | update the older of the two. `protocols` lists what the server speaks |
 | `generation` | the room was replaced on the server, and your program had changes that were not saved | the store still has them. Save the model, or put it in a new room |
 | `room-unavailable` | the server cannot read the room's files | whoever runs the server finds the reason in its log |
+| `server-blocked` | the browser does not let your page connect to the server. This one does not come from the server, and the `message` has the browser's reason | give the server an address that your page may use ([below](#when-something-goes-wrong)) |
 
 `REFUSALS` has the codes as constants.
 
@@ -307,7 +308,7 @@ To try your program, start a server on your own computer with `npx @linked.archi
 | `"…" is not a room id.` | `joinRoom` got something else than 16 to 64 lowercase letters, digits and hyphens | check it with `isRoomId` first |
 | `"…" is not the address of a room server.` | the server's address does not start with `ws://` or `wss://` | correct `serverUrl`, or check it with `isServerUrl` first |
 | The status goes back and forth between `connecting` and `disconnected` | no server answers at the address | start the server, or correct the address |
-| The status stays at `connecting`, or no callback is called at all, and the browser's console names the server's address | the browser does not let your page connect to it. A page on `https:` reaches other computers at `wss:` addresses only, and a site's Content-Security-Policy can allow fewer addresses still | put a proxy in front of the server that gives it a `wss:` address, and allow that address in the policy's `connect-src` |
+| `onRefused` gets the code `server-blocked` | the browser does not let your page connect to the server. A page on `https:` reaches other computers at `wss:` addresses only, and a site's Content-Security-Policy can allow fewer addresses still | put a proxy in front of the server that gives it a `wss:` address, and allow that address in the policy's `connect-src` |
 
 ## Licence
 

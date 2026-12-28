@@ -322,6 +322,17 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         `The server at ${serverUrl} cannot read the room's files.`,
         'Whoever runs the server can find the reason in its log.',
       ],
+      // A page on https:// cannot use a server on another computer without TLS, so the dialog says what it needs. If
+      // the browser has another reason, the dialog shows the refusal's own message (key design decision 168).
+      ...(window.location.protocol === 'https:' && new URL(serverUrl).protocol === 'ws:'
+        ? {
+            [REFUSALS.serverBlocked]: [
+              `The browser does not let this page connect to the collaboration server at ${serverUrl}.`,
+              'This page was opened over https://, so it needs a server whose address starts with wss://.',
+              'Name such a server with "ws" in the address of this page, as in ws=wss://collab.example.org.',
+            ],
+          }
+        : {}),
     };
     void tell(titleOf(intent), lines[refusal.code] ?? [refusal.message]);
   };

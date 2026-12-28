@@ -302,6 +302,9 @@ address with [`?ws=`](https://app.linked.archi/la-gram/docs/reference/url-parame
 https://app.linked.archi/la-gram/?room=xddvyl5yt4vonrilnxg7mtj6du&ws=wss://collab.example.org
 ```
 
+Without `ws` in the address, *Share* tries the default server, `ws://localhost:1234`, and a dialog says that the browser
+does not let the page connect to it.
+
 The proxy's part is in [Collaboration server](#tls-in-front-of-it).
 
 ### Checked locally

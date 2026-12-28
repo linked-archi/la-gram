@@ -153,7 +153,10 @@ The collaboration server's WebSocket address, used when a room is joined, by [`r
   [collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) that runs
   on your own computer with its default settings.
 - **On app.linked.archi** and any site served over HTTPS, use `wss://`. The site's
-  Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page.
+  Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page. On
+  app.linked.archi that includes the default, so *Share* works there only with a `ws` in the address. Without one, a
+  dialog says that the browser does not let the page connect
+  ([When a room cannot be joined](../guide/collaboration.md#cannot-join)).
   [Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls) says how to put the server behind TLS.
 - The desktop app may connect to `ws:` and `wss:` addresses, but it reads no URL parameters: it always
   uses the default.

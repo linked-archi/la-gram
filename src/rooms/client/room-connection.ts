@@ -39,6 +39,7 @@ import {
   type SaveFailure,
   type StateVector,
 } from '../protocol.js';
+import { watchConnections } from './blocked-server.js';
 import type { Collision } from './collisions.js';
 import { RdfYjsBinding } from './rdf-yjs-binding.js';
 
@@ -192,8 +193,9 @@ export interface RoomConnectionOptions {
   /** Called with the new value of {@link RoomConnection.changes} each time the value has changed. */
   onChanges?: (changes: RoomChanges) => void;
   /**
-   * Called once if the client leaves the room without {@link RoomConnection.leave}: the server refused the client,
-   * or did not send the `room` message within `roomMessageTimeout`. The store keeps the model it has.
+   * Called once if the client leaves the room without {@link RoomConnection.leave}: the server refused the client, the
+   * browser does not let the page connect to the server, or the server did not send the `room` message within
+   * `roomMessageTimeout`. The store keeps the model it has.
    */
   onRefused?: (refusal: RoomRefusal) => void;
   /**
@@ -384,6 +386,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   let userName = options.userName;
   let status: RoomStatus | undefined;
   let left = false;
+  /** Whether the client has had a connection to the server, so that the browser does let the page connect to it. */
+  let reached = false;
   /**
    * Whether the last start of the binding failed for a client that joins. The store can have taken the room's model
    * before the failure, so the next call of `onSynced` says that the model changed.
@@ -483,6 +487,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   const leave = (): void => {
     if (left) return;
     left = true;
+    watch.stop();
     close(session);
   };
 
@@ -685,6 +690,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       name: options.room,
       document: doc,
       token,
+      WebSocketPolyfill: watch.WebSocket,
       onStatus: ({ status: next }) => {
         if (s !== session) return;
         if (next !== WebSocketStatus.Connected) {
@@ -699,6 +705,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
           if (s.online && (s.unacknowledged > 0 || creating)) s.late = true;
         }
         s.online = next === WebSocketStatus.Connected;
+        reached ||= s.online;
         if (s.online) showAgain(s);
         report(next === WebSocketStatus.Disconnected ? 'disconnected' : 'connecting');
         tell();
@@ -753,6 +760,13 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       `"${options.serverUrl}" is not the address of a room server. The address has to start with ws:// or wss://, as in ws://localhost:1234.`,
     );
   }
+  const watch = watchConnections(options.serverUrl, (refusal) => {
+    // The first try is made while `joinRoom` still runs. The refusal is reported once the caller has the connection.
+    setTimeout(() => {
+      // A client that has been connected goes on trying, because it may hold changes that the room does not have yet.
+      if (!reached) leaveWith(refusal);
+    }, 0);
+  });
   open();
 
   return {
