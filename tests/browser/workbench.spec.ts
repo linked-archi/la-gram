@@ -6655,12 +6655,19 @@ describe('the messages in the corner (Req 11.15)', () => {
     await last.locator('.la-toast-close').click();
     await until(async () => (await page.locator('.la-toast').count()) === 2, 'the last message closed');
 
-    // The wheel over a message scrolls the stack, though the stack itself takes no click: back to the first message.
+    // The wheel over a message scrolls the stack, though the stack itself takes no click. It moves by the wheel's own
+    // distance: la-gram and the browser do not both scroll it.
     await say(`Kept, but exported differently: ${lines(12)}`, 'info');
     const before = await measured();
-    expect(before.scrolled).toBeGreaterThan(0);
+    expect(before.scrolled).toBeGreaterThan(60);
     const over = (await page.locator('.la-toast').last().boundingBox())!;
     await page.mouse.move(over.x + 40, window.height - 40);
+    await page.mouse.wheel(0, -60);
+    await until(async () => (await measured()).scrolled < before.scrolled, 'the stack scrolled by the wheel');
+    await page.waitForTimeout(300);
+    expect((await measured()).scrolled).toBe(before.scrolled - 60);
+
+    // Turned further, the wheel brings the first message back.
     await page.mouse.wheel(0, -before.all);
     await until(async () => (await measured()).scrolled === 0, 'the stack scrolled to its first message');
     expect((await page.locator('.la-toast').first().boundingBox())!.y).toBeGreaterThanOrEqual(before.top);
