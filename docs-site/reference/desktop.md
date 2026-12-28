@@ -83,7 +83,7 @@ default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsa
 | `script-src 'self' 'wasm-unsafe-eval'` | the app's own scripts, and WebAssembly | the RDF store, Oxigraph, is WebAssembly; no inline script, no `eval` |
 | `style-src 'self' 'unsafe-inline'` | the app's styles, and inline ones | the components' own styles |
 | `img-src 'self' data: blob: https:` | pictures from the app, `data:`, `blob:` and any `https:` site | pictures on elements, metamodels' icons |
-| `connect-src 'self' https: ws: wss: http://localhost:* http://127.0.0.1:*` | metamodels and Git hosts over `https:`, a collaboration server over `ws:` or `wss:`, and servers on this computer | unlike the web app's site policy, `ws:` and `localhost` are allowed: a desktop user may run `npm run collab` beside it |
+| `connect-src 'self' https: ws: wss: http://localhost:* http://127.0.0.1:*` | metamodels and Git hosts over `https:`, a collaboration server over `ws:` or `wss:`, and servers on this computer | unlike the web app's site policy, `ws:` and `localhost` are allowed: a desktop user may run a collaboration server beside it |
 | `worker-src 'self' blob:` | the validation worker | validation runs off the page's thread |
 | `object-src 'none'`, `form-action 'none'`, `frame-ancestors 'none'`, `base-uri 'self'` | nothing | no plug-ins, no form posts, no framing |
 

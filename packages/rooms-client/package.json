@@ -1,0 +1,41 @@
+{
+  "name": "@linked.archi/rooms-client",
+  "description": "Take part in a room of la-gram, in which several people edit one architecture model at the same time, from a program that has its model in a store of the Linked.Archi kernel",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./client/index.d.ts",
+      "import": "./client/index.js"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "peerDependencies": {
+    "@linked.archi/kernel": "0.1.16",
+    "n3": "2.13.12",
+    "yjs": "^13.6.33"
+  },
+  "dependencies": {
+    "@hocuspocus/provider": "^4.11.0",
+    "@rdfjs/types": "^2.0.1",
+    "y-protocols": "^1.0.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/linked-archi/la-gram.git",
+    "directory": "packages/rooms-client"
+  },
+  "homepage": "https://github.com/linked-archi/la-gram/tree/main/packages/rooms-client",
+  "keywords": [
+    "architecture",
+    "archimate",
+    "rdf",
+    "collaboration",
+    "yjs",
+    "hocuspocus",
+    "la-gram",
+    "linked-archi"
+  ]
+}

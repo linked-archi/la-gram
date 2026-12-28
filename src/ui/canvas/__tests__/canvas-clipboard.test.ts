@@ -127,6 +127,30 @@ describe('copy and cut', () => {
     expect(clipboard.copyFromMenu()).toBe(true);
     expect(clipboard.canPaste()).toBe(true);
   });
+
+  it('a cut that the lock refuses removes nothing and copies nothing, and a menu asks the lock once (Req 7.9)', () => {
+    let asked = 0;
+    host.refusesRemoval = () => {
+      asked++;
+      return true;
+    };
+    const event = clipboardEvent();
+    clipboard.onCopyEvent(event, true);
+    expect(host.removed).toBe(0);
+    expect((event.clipboardData as unknown as FakeData).items.size).toBe(0);
+    expect(clipboard.canPaste()).toBe(false);
+    // The event counts as handled, so that the menu's Cut does not cut a second time.
+    expect(event.preventDefault).toHaveBeenCalled();
+    asked = 0;
+    expect(clipboard.copyFromMenu(true)).toBe(true);
+    expect(asked).toBe(1);
+    expect(host.removed).toBe(0);
+    expect(clipboard.canPaste()).toBe(false);
+    // The lock does not hold a copy.
+    expect(clipboard.copyFromMenu()).toBe(true);
+    expect(clipboard.canPaste()).toBe(true);
+    expect(asked).toBe(1);
+  });
 });
 
 describe('paste', () => {

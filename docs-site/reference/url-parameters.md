@@ -14,9 +14,9 @@ The desktop app always loads its own page with no address of yours, so none of t
 | [`metamodel`](#metamodel) | metamodel IRIs, repeated or comma-separated | **ArchiMate 4.0** |
 | [`assets`](#assets) | `bundled-first`, `remote-first`, `offline` | **`bundled-first`** |
 | [`model`](#model) | the address of a model file | **none**: an empty model |
-| [`room`](#room) | a room name | **none**: no collaboration |
+| [`room`](#room) | a room's id | **none**: no collaboration |
 | [`ws`](#ws) | a WebSocket address | **`ws://localhost:1234`** |
-| [`user`](#user) | a display name | **`Guest NNN`** |
+| [`user`](#user) | a display name | **the name la-gram has for you**, else `Guest NNN` |
 | [`rdf`](#rdf) | `1` | **closed** |
 | [`base`](#base) | an `https:` or `http:` IRI | **`https://example.org/`** |
 | [`git`](#git) | a link to a model file in Git, or `off` | **none** |
@@ -98,8 +98,8 @@ the address, `shop.ttl` here.
 - **A file that cannot be fetched or opened** is reported in the browser's console only. The app starts
   with an empty model and no message. See
   [A model link does not open](../troubleshooting.md#model-link-does-not-open).
-- **With [`room`](#room)**, the model opens first. If the room is new, this model goes into it. If the
-  room already holds a model, the room's model replaces it.
+- **With [`room`](#room)**, the model opens first, and the room's model replaces it once the room is joined.
+  To put a model into a room, open it and choose *Share*.
 
 The example model, by a relative and by an absolute address:
 
@@ -117,53 +117,73 @@ What the console says when a model on another site cannot be fetched, and when a
 
 ## `room` {#room}
 
-The collaboration room to join as la-gram starts. Everyone in the same room on the same server edits the
-same model. *Share*, in the toolbar, puts the parameter into the address for you.
+The id of the collaboration room to join as la-gram starts. Everyone in the same room on the same server
+edits the same model. A room's id has 16 to 64 lowercase letters, digits and hyphens. *Share*, in the
+toolbar, creates a room with a new id, and puts the parameter into the address for you.
 
 - **Default:** none. Nothing connects until you choose *Share*.
-- **A new room** receives the model la-gram has open. A room that already holds a model replaces the
-  open one with its own.
+- ***Leave the room***, in the room's menu, takes the parameter out of the address again, so that a reload
+  does not join the room ([Leaving](../guide/collaboration.md#leaving)).
+- **The room's model** replaces the model la-gram has open, and the metamodels are those it declares, whatever
+  [`metamodel`](#metamodel) says.
+- **A server that does not answer** keeps the window covered until you choose *Cancel*
+  ([Joining a room](../guide/collaboration.md#joining-a-room)).
+- **A room that the server does not have**, or a value that is not a room's id, is reported in a dialog,
+  and nothing connects ([When a room cannot be joined](../guide/collaboration.md#cannot-join)). An
+  address from an earlier version of la-gram, which named a room by its name, as `?room=acme-review`, is
+  one of these. The room has a new id, which whoever runs the server can give you
+  ([Rooms of an earlier version](../guide/collaboration.md#earlier-versions)).
 - **The server** is the one [`ws`](#ws) names, `ws://localhost:1234` by default. Your name is
   [`user`](#user)'s.
 - What collaboration does is in [Collaboration](../guide/collaboration.md). How to run a server is in
   [Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server).
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-review
-https://app.linked.archi/la-gram/?model=docs/examples/shop.ttl&room=acme-shop-draft
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy
 ```
 
-The second link puts the example model into the room `acme-shop-draft` when it is new. Opened again by
-someone else, once the room has the model, the same link gives them the room's model, with what was
-changed there since.
+The link opens the room `f6r2regwm7tmvgseslxbcqkivy` on `ws://localhost:1234`, with the model that is in it.
 
 ## `ws` {#ws}
 
 The collaboration server's WebSocket address, used when a room is joined, by [`room`](#room) or by
 *Share*.
 
-- **Default:** `ws://localhost:1234`, the address `npm run collab` listens on.
+- **Default:** `ws://localhost:1234`, the address of a
+  [collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) that runs
+  on your own computer with its default settings.
 - **On app.linked.archi** and any site served over HTTPS, use `wss://`. The site's
-  Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page.
+  Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page. On
+  app.linked.archi that includes the default, so *Share* works there only with a `ws` in the address. Without one, a
+  dialog says that the browser does not let the page connect
+  ([When a room cannot be joined](../guide/collaboration.md#cannot-join)).
   [Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls) says how to put the server behind TLS.
 - The desktop app may connect to `ws:` and `wss:` addresses, but it reads no URL parameters: it always
   uses the default.
+- **A value that does not start with `ws://` or `wss://`**, such as `localhost:1234`, is reported in a dialog
+  when you join or share, and nothing connects
+  ([When a room cannot be joined](../guide/collaboration.md#cannot-join)).
+- *Leave the room* keeps the parameter in the address, so that *Share* creates the next room on the same
+  server.
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-review&ws=wss://collab.example.org
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org
 ```
 
 ## `user` {#user}
 
-The name others in the room see beside your presence avatar. It is also the author of the History
-checkpoints you save while in the room, and the name recorded with your edits, when
-[*File › Settings… › You*](../guide/settings.md#you-tab) gives none and no Git account is known.
+The name others in the room see beside your presence avatar, whatever name la-gram has for you otherwise. It
+is also the author of the History checkpoints you save while in the room, and the name recorded with your
+edits, when [*File › Settings… › You*](../guide/settings.md#you-tab) gives none and no Git account is known.
 
-- **Default:** `Guest` and a random number from 100 to 999, such as `Guest 482`, new at each load.
+- **Default:** *Name* in *File › Settings… › You*, else the name of your Git account, else `Guest` and a
+  random number from 100 to 999, such as `Guest 482`, new at each load
+  ([The name the others see](../guide/collaboration.md#your-name)).
+- The address that *Copy address* gives leaves the parameter out, so that nobody joins under your name.
 - Write a space as `%20`.
 
 ```text
-https://app.linked.archi/la-gram/?room=acme-review&ws=wss://collab.example.org&user=Jane%20Doe
+https://app.linked.archi/la-gram/?room=f6r2regwm7tmvgseslxbcqkivy&ws=wss://collab.example.org&user=Jane%20Doe
 ```
 
 ## `rdf` {#rdf}

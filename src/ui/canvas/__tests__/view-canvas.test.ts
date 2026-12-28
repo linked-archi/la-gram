@@ -17,6 +17,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest';
+import * as Y from 'yjs';
 import { DataFactory } from 'n3';
 import type { NamedNode, Quad } from '@rdfjs/types';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
@@ -44,6 +45,8 @@ import { buildClassClosure } from '../relationship-resolution.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { T, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import { RdfYjsBinding } from '../../../rooms/client/rdf-yjs-binding.js';
+import { INTENTS } from '../../../rooms/protocol.js';
 
 installJsdomSvgSupport();
 
@@ -213,8 +216,8 @@ const joinNote = (f: Fixture, from: 'note' | 'line', note: string, linkIri: stri
 const fromNote = (points: string, from: 'note' | 'line') => (from === 'note' ? points : points.split(' ').reverse().join(' '));
 
 /** A and B, joined by a relationship drawn in the open diagram. C is placed too. */
-const scene = () => {
-  const f = mount();
+const scene = (extra: Parameters<typeof mount>[0] = {}) => {
+  const f = mount(extra);
   const [a, b, c] = ['A', 'B', 'C'].map((label) => f.elements.createElement(COMPONENT, f.modelIri, { label }).value);
   place(f, a, '100,100');
   place(f, b, '400,100');
@@ -300,10 +303,10 @@ describe('the canvas in view mode', () => {
   });
 
   it.each([
-    ['moved', { x: 400, y: 300 }, { x: 400, y: 300, width: 120, height: 55 }],
-    ['moved up or down', { y: 300 }, { x: 100, y: 300, width: 120, height: 55 }],
-    ['resized', { width: 200 }, { x: 100, y: 100, width: 200, height: 55 }],
-  ])('undo keeps what another tab or another person has done to the shape since, and draws it: %s', (_, since, after) => {
+    ['moved', { x: 400, y: 300 }],
+    ['moved up or down', { y: 300 }],
+    ['resized', { width: 200 }],
+  ])('undo leaves a shape as another tab or another person has left it since, and draws it: %s', (_, since) => {
     const f = mount();
     const iri = f.elements.createElement(COMPONENT, f.modelIri, { label: 'X' }).value;
     f.views.addElementToView(f.viewIri, iri, { x: 100, y: 100, width: 120, height: 55 });
@@ -311,18 +314,20 @@ describe('the canvas in view mode', () => {
     const shape = f.service<{ get(id: string): unknown }>('elementRegistry').get(iri);
     // The step moves the shape, and makes it higher.
     f.service<{ resizeShape(e: unknown, b: unknown): void }>('modeling').resizeShape(shape, { x: 150, y: 100, width: 120, height: 90 });
-    const node = f.views.getNode(f.viewIri, iri)!;
-    f.views.updateNodeBounds(f.viewIri, iri, { ...node.bounds, ...since });
+    const theirs = { ...f.views.getNode(f.viewIri, iri)!.bounds, ...since };
+    f.views.updateNodeBounds(f.viewIri, iri, theirs);
     f.canvas.syncFromStore();
     const statements = () => modelQuads(f.store).map((q) => `${q.subject.value} ${q.predicate.value} ${q.object.value}`).sort();
     const found = statements();
 
     f.commandStack.undo();
-    expect(f.views.getNode(f.viewIri, iri)!.bounds).toEqual(after);
-    expect(f.canvas.getElement(iri)?.bounds).toEqual(after);
+    // The position and the size of a shape are taken back together or not at all (key design decision 160). Taken
+    // back one by one, the shape would get a place and a size that nobody gave it.
+    expect(f.views.getNode(f.viewIri, iri)!.bounds).toEqual(theirs);
+    expect(f.canvas.getElement(iri)?.bounds).toEqual(theirs);
     f.commandStack.redo();
     expect(statements()).toEqual(found);
-    expect(f.canvas.getElement(iri)?.bounds).toEqual({ ...node.bounds, ...since });
+    expect(f.canvas.getElement(iri)?.bounds).toEqual(theirs);
   });
 
   it('undo draws the whole diagram again only if something else has changed the model since the view was opened', () => {
@@ -906,6 +911,9 @@ describe('the lines of a relationship that is reconnected', () => {
     const reconnected = statements(f);
 
     f.commandStack.undo();
+    // The ends and the route of a line are taken back together or not at all (key design decision 160). The other
+    // change gave the line another end and another route, so the line stays as that change left it.
+    expect(statements(f)).toEqual(reconnected);
     if (how === 'undone and redone') {
       f.commandStack.redo();
       expect(statements(f)).toEqual(reconnected);
@@ -913,10 +921,11 @@ describe('the lines of a relationship that is reconnected', () => {
     const shown = drawn(f, link);
     f.canvas.syncFromStore();
     expect(drawn(f, link)).toEqual(shown);
+    expect(shown).toEqual(['100,100', '400,400', '220,128 310,300 420,400']);
     // The end of the route was the second point when the bend was made, and the third one when the line was reconnected.
     const properties = modelQuads(f.store).filter((q) => q.subject.value.startsWith(`${link}-point-`)).map((q) => `${q.subject.value} ${q.predicate.value}`);
     expect(properties).toEqual([...new Set(properties)]);
-    expect(properties).toHaveLength(how === 'undone' ? 6 : 9);
+    expect(properties).toHaveLength(9);
   });
 
   it('are drawn again when the element they ended at leaves the diagram in the same change', () => {
@@ -1481,17 +1490,79 @@ describe('undo, redo and drags when something else changes the model', () => {
     expect(storedRoute(f, link)).toBe(first);
   });
 
-  it('undo takes a drawn element away with all that another tab has done with it since, and redo brings all of it back', () => {
-    const s = scene();
+  it('undo keeps a drawn element that another tab uses by now, takes back its box in this diagram, and says so', () => {
+    const notices: string[] = [];
+    const s: ReturnType<typeof scene> = scene({
+      onNotice: (message) => void notices.push(message),
+      nameOfHeld: (held) => labelOf(s.f.store, held),
+    });
     const { f, c } = s;
     const { view } = secondDiagram(s, '120,27 300,27');
-    const before = statements(f);
     const iri = f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 });
+    const box = f.views.getNode(f.viewIri, iri)!.nodeIri;
     // The other tab gives the element another name, and draws a relationship from it on the second diagram.
     f.elements.updateProperty(iri, `${NAMESPACES.skos}prefLabel`, DataFactory.literal('Billing', 'en') as never);
     place(f, iri, '600,0', view);
     const { iri: serving } = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: iri, targetIri: c, modelIri: f.modelIri });
     f.views.addRelationshipToView(view, serving, route('600,27 120,327'));
+    f.canvas.syncFromStore();
+    const found = statements(f);
+
+    f.commandStack.undo();
+    // The second diagram shows the element and a relationship starts at it, so it stays (key design decision 160).
+    // Only what the step made in this diagram goes: the box, and the statement that the element is in this diagram.
+    const ofThisDiagram = (statement: string) => statement.startsWith(`${box} `) || statement === `${iri} ${NAMESPACES.arch}inView ${f.viewIri}`;
+    expect(statements(f)).toEqual(found.filter((statement) => !ofThisDiagram(statement)));
+    expect(f.canvas.getElement(iri)).toBeUndefined();
+    expect(notices).toEqual(['“Billing” was kept, because something else uses it by now.']);
+
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(found);
+    expect(f.canvas.getElement(iri)?.label).toBe('Billing');
+    expect(notices).toHaveLength(1);
+  });
+
+  it('undo keeps the box of a drawn element at which a line of another tab starts, and the canvas goes on showing both', () => {
+    const notices: string[] = [];
+    const s: ReturnType<typeof scene> = scene({
+      onNotice: (message) => void notices.push(message),
+      nameOfHeld: (held) => labelOf(s.f.store, held),
+    });
+    const { f, c } = s;
+    const iri = f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 });
+    // The other tab draws a relationship from the new element to C, in this diagram.
+    const { iri: serving } = f.relationships.createQualifiedRelationship({ typeIri: `${AM4}Serving`, sourceIri: iri, targetIri: c, modelIri: f.modelIri });
+    const link = f.views.addRelationshipToView(f.viewIri, serving)!;
+    f.canvas.syncFromStore();
+    const found = statements(f);
+    const shapes = () => all(f).filter((e) => !e.waypoints && e.businessObject?.iri === iri);
+
+    f.commandStack.undo();
+    // diagram-js takes the shape off when it undoes the step that drew it. The model keeps the box, because the line
+    // starts at it (key design decision 160), so the canvas draws the box again.
+    expect(statements(f)).toEqual(found);
+    expect(shapes()).toHaveLength(1);
+    expect(lineOf(f, link)).toBeDefined();
+    expect(notices).toEqual(['“Order” was kept, because something else uses it by now.']);
+
+    f.commandStack.redo();
+    expect(statements(f)).toEqual(found);
+    expect(shapes()).toHaveLength(1);
+    // The canvas still takes edits of the shape.
+    const { x, y } = f.views.getNode(f.viewIri, iri)!.bounds;
+    f.service<{ moveElements(e: unknown[], d: unknown): void }>('modeling').moveElements(shapes(), { x: 10, y: 20 });
+    expect(f.views.getNode(f.viewIri, iri)!.bounds).toMatchObject({ x: x + 10, y: y + 20 });
+    f.commandStack.undo();
+    expect(statements(f)).toEqual(found);
+  });
+
+  it('undo takes a drawn element away with the name and the look that another tab has given it since, and redo brings them back', () => {
+    const { f } = scene();
+    const before = statements(f);
+    const iri = f.createOnCanvas(COMPONENT, 'Order', { x: 800, y: 100 });
+    // Both belong to the element and its box, so they are no reason to keep it.
+    f.elements.updateProperty(iri, `${NAMESPACES.skos}prefLabel`, DataFactory.literal('Billing', 'en') as never);
+    f.views.setAppearance(f.viewIri, iri, { fillColor: '#ff0000' });
     f.canvas.syncFromStore();
     const found = statements(f);
     f.commandStack.undo();
@@ -1678,6 +1749,286 @@ describe('undo, redo and drags when something else changes the model', () => {
       expect(f.commandStack.canUndo()).toBe(false);
       expectNewer();
     });
+  });
+});
+
+describe('a drag that holds what somebody else in the room deletes (key design decision 159)', () => {
+  type Scene = ReturnType<typeof scene>;
+  type Dragging = {
+    setOptions(options: unknown): void;
+    context(): { prefix: string; active?: boolean } | null | undefined;
+    hover(event: { element: unknown; gfx: unknown }): void;
+    move(event: unknown): void;
+    end(): void;
+    cancel(): void;
+  };
+  /** Returns the diagram's dragging, set so that a test moves the pointer itself and every move counts as a drag. */
+  const draggingOf = (f: Fixture) => {
+    const dragging = f.service<Dragging>('dragging');
+    dragging.setOptions({ manual: true, threshold: 0 });
+    return dragging;
+  };
+  /** Returns a pointer event at a point of the diagram, as diagram-js passes one on. */
+  const pointer = (f: Fixture, x: number, y: number, type = 'mousemove') =>
+    f.service<{ createEvent(data: Record<string, unknown>): unknown }>('eventBus').createEvent({
+      type,
+      target: f.container,
+      clientX: x,
+      clientY: y,
+      offsetX: x,
+      offsetY: y,
+      button: 0,
+    });
+  /** Takes the pointer of a drag over a shape. */
+  const over = (f: Fixture, dragging: Dragging, shape: Drawn) =>
+    dragging.hover({ element: shape, gfx: f.service<{ getGraphics(e: unknown): unknown }>('elementRegistry').getGraphics(shape) });
+  /** Starts to move the box at a position, and takes the pointer to a point. */
+  const move = (f: Fixture, from: string, to: [number, number]) => {
+    const dragging = draggingOf(f);
+    const shape = shapeAt(f, from);
+    f.service<{ start(event: unknown, shape: unknown, activate: boolean): void }>('move').start(pointer(f, shape.x + 60, shape.y + 27, 'mousedown'), shape, true);
+    dragging.move(pointer(f, ...to));
+    return dragging;
+  };
+  /** Starts to draw a line from the box at a position, and takes the pointer to a point. */
+  const draw = (f: Fixture, from: string, to: [number, number]) => {
+    const dragging = draggingOf(f);
+    const shape = shapeAt(f, from);
+    f.service<{ start(event: unknown, shape: unknown, activate: boolean): void }>('connect').start(pointer(f, shape.x + 60, shape.y + 27, 'mousedown'), shape, true);
+    dragging.move(pointer(f, ...to));
+    return dragging;
+  };
+  /** Starts to bend the scene's line, or to move its end, as the tests of a line's route do. */
+  const bend = (f: Fixture, link: string, insert: boolean, to: [number, number]) => {
+    const dragging = draggingOf(f);
+    f.service<{ start(event: unknown, line: unknown, index: number, insert: boolean): void }>('bendpointMove').start(
+      pointer(f, insert ? 310 : 400, 128, 'mousedown'),
+      lineOf(f, link),
+      1,
+      insert,
+    );
+    dragging.move(pointer(f, ...to));
+    return dragging;
+  };
+
+  /**
+   * Each kind of drag, with what somebody else deletes during it and what the canvas says that the drag held. A, B and
+   * C are the scene's elements, and D is an element that the diagram does not show.
+   */
+  const cases: Array<[string, (s: Scene, d: string) => void, (s: Scene, d: string) => void, (s: Scene, d: string) => { held: string[]; over: string[] }]> = [
+    ['a move of a box', ({ f }) => move(f, '100,100', [300, 300]), ({ f, a }) => f.elements.deleteElement(a), ({ a }) => ({ held: [a], over: [] })],
+    [
+      'a move of several boxes, one of which is deleted',
+      ({ f }) => {
+        f.service<{ select(shapes: unknown[]): void }>('selection').select([shapeAt(f, '100,100'), shapeAt(f, '400,400')]);
+        move(f, '100,100', [300, 300]);
+      },
+      ({ f, c }) => f.elements.deleteElement(c),
+      ({ c }) => ({ held: [c], over: [] }),
+    ],
+    [
+      'a move of a box that is taken off the diagram',
+      ({ f }) => move(f, '100,100', [300, 300]),
+      ({ f, a }) => f.views.removeElementFromView(f.viewIri, a),
+      ({ a }) => ({ held: [a], over: [] }),
+    ],
+    [
+      'a move of a box onto a box that is deleted',
+      ({ f }) => {
+        const dragging = move(f, '100,100', [420, 420]);
+        over(f, dragging, shapeAt(f, '400,400'));
+        dragging.move(pointer(f, 430, 420));
+      },
+      ({ f, c }) => f.elements.deleteElement(c),
+      ({ c }) => ({ held: [], over: [c] }),
+    ],
+    [
+      'a resize of a box',
+      ({ f }) => {
+        const dragging = draggingOf(f);
+        f.service<{ activate(event: unknown, shape: unknown, direction: string): void }>('resize').activate(pointer(f, 220, 155, 'mousedown'), shapeAt(f, '100,100'), 'se');
+        dragging.move(pointer(f, 260, 200));
+      },
+      ({ f, a }) => f.elements.deleteElement(a),
+      ({ a }) => ({ held: [a], over: [] }),
+    ],
+    [
+      'a new bend of a line',
+      ({ f, link }) => bend(f, link, true, [310, 300]),
+      ({ f, relationship }) => f.relationships.deleteRelationship(relationship),
+      ({ relationship }) => ({ held: [relationship], over: [] }),
+    ],
+    [
+      'a move of a line’s end',
+      ({ f, link }) => bend(f, link, false, [400, 300]),
+      ({ f, relationship }) => f.relationships.deleteRelationship(relationship),
+      ({ relationship }) => ({ held: [relationship], over: [] }),
+    ],
+    [
+      'a line that is being drawn from a box',
+      ({ f }) => draw(f, '100,100', [300, 300]),
+      ({ f, a }) => f.elements.deleteElement(a),
+      ({ a }) => ({ held: [a], over: [] }),
+    ],
+    [
+      'a line that is being drawn to a box',
+      ({ f }) => {
+        const dragging = draw(f, '100,100', [420, 420]);
+        over(f, dragging, shapeAt(f, '400,400'));
+        dragging.move(pointer(f, 430, 420));
+      },
+      ({ f, c }) => f.elements.deleteElement(c),
+      ({ c }) => ({ held: [], over: [c] }),
+    ],
+    [
+      'an element that is being placed from the model tree',
+      ({ f }, d) => {
+        const dragging = draggingOf(f);
+        f.canvas.startPlaceExisting(d, pointer(f, 5, 5, 'mousedown'), { askToDraw: true });
+        dragging.move(pointer(f, 300, 300));
+      },
+      ({ f }, d) => f.elements.deleteElement(d),
+      (_s, d) => ({ held: [d], over: [] }),
+    ],
+  ];
+
+  it.each(cases)('ends %s, as Esc does, says what the drag held, and leaves the canvas ready for the next edit', (_, start, remove, expected) => {
+    const s = scene();
+    const { f, c } = s;
+    const d = f.elements.createElement(COMPONENT, f.modelIri, { label: 'D' }).value;
+    const dragging = f.service<Dragging>('dragging');
+    start(s, d);
+    expect(dragging.context()?.active).toBe(true);
+
+    remove(s, d);
+    const after = statements(f);
+    const lost = f.canvas.endDragOfGone();
+
+    expect(lost).toEqual(expected(s, d));
+    expect(dragging.context()).toBeFalsy();
+    // The end of the drag writes nothing: what it would have done is given up.
+    expect(statements(f)).toEqual(after);
+    f.canvas.syncFromStore();
+    const drawnNow = all(f)
+      .map((e) => e.businessObject?.iri)
+      .filter(Boolean);
+    for (const iri of [...lost!.held, ...lost!.over]) expect(drawnNow).not.toContain(iri);
+    // The canvas is out of the drag, so it takes an edit. C's box is there unless C is what was deleted.
+    const still = f.views.getNode(f.viewIri, c);
+    if (still) {
+      f.service<{ moveElements(shapes: unknown[], delta: unknown): void }>('modeling').moveElements([shapeAt(f, '400,400')], { x: 10, y: 0 });
+      expect(f.views.getNode(f.viewIri, c)!.bounds.x).toBe(410);
+    }
+  });
+
+  it('is ended when the canvas is drawn from the store, whoever asks for that', () => {
+    const { f, a } = scene();
+    const dragging = move(f, '100,100', [300, 300]);
+
+    f.elements.deleteElement(a);
+    f.canvas.syncFromStore();
+
+    expect(dragging.context()).toBeFalsy();
+    expect(all(f).some((e) => e.businessObject?.iri === a)).toBe(false);
+  });
+
+  it('is ended with the name of the diagram when the diagram is deleted', () => {
+    const { f, a } = scene();
+    const dragging = move(f, '100,100', [300, 300]);
+
+    f.views.deleteView(f.viewIri);
+    const lost = f.canvas.endDragOfGone();
+
+    expect(lost).toEqual({ view: f.viewIri, held: [a], over: [] });
+    expect(dragging.context()).toBeFalsy();
+  });
+
+  it('goes on when what was deleted is something else', () => {
+    const { f, c } = scene();
+    const dragging = move(f, '100,100', [300, 300]);
+
+    f.elements.deleteElement(c);
+    expect(f.canvas.endDragOfGone()).toBeUndefined();
+    f.canvas.syncFromStore();
+
+    expect(dragging.context()?.prefix).toBe('shape.move');
+    dragging.cancel();
+  });
+
+  it('is ended without anything to tell when the pointer was pressed and has not moved', () => {
+    const { f, a } = scene();
+    const dragging = draggingOf(f);
+    const shape = shapeAt(f, '100,100');
+    f.service<{ start(event: unknown, shape: unknown): void }>('move').start(pointer(f, 160, 127, 'mousedown'), shape);
+    expect(dragging.context()?.active).toBeFalsy();
+
+    f.elements.deleteElement(a);
+
+    expect(f.canvas.endDragOfGone()).toBeUndefined();
+    expect(dragging.context()).toBeFalsy();
+  });
+
+  it('is nothing to end when nobody drags', () => {
+    const { f, a } = scene();
+    f.elements.deleteElement(a);
+    expect(f.canvas.endDragOfGone()).toBeUndefined();
+  });
+});
+
+// The canvas writes a gesture as several changes of the store: a reconnection as six. The room client sends everything
+// that the store changes in one run of the program as one change, so that the others in a room get a gesture whole, and a
+// client that settles two changes made at the same moment compares whole gestures (key design decision 159). That holds
+// for a gesture only while the canvas makes all of it in one run.
+describe('a gesture on the canvas, as a room gets it', () => {
+  type Scene = ReturnType<typeof scene>;
+  const modeling = (f: Fixture) =>
+    f.service<{
+      moveElements(shapes: unknown[], delta: unknown): void;
+      removeElements(shapes: unknown[]): void;
+      connect(source: unknown, target: unknown): Drawn;
+      resizeShape(shape: unknown, bounds: unknown): void;
+      updateWaypoints(line: unknown, points: unknown): void;
+    }>('modeling');
+  const gestures: Array<[string, (s: Scene) => void]> = [
+    ['an element deleted from the model', ({ f, a }) => void f.canvas.deleteFromModel(a)],
+    ['a relationship deleted from the model', ({ f, relationship }) => void f.canvas.deleteFromModel(relationship)],
+    ['a line reconnected to another element', ({ f, link }) => moveEnd(f, link, 'reconnectEnd', shapeAt(f, '400,400'))],
+    ['a relationship drawn', ({ f }) => void modeling(f).connect(shapeAt(f, '100,100'), shapeAt(f, '400,400'))],
+    ['a box moved with its line', ({ f }) => modeling(f).moveElements([shapeAt(f, '100,100')], { x: 0, y: 80 })],
+    ['a box resized', ({ f }) => modeling(f).resizeShape(shapeAt(f, '100,100'), { x: 100, y: 100, width: 200, height: 90 })],
+    ['a line bent', ({ f, link }) => modeling(f).updateWaypoints(lineOf(f, link), route('220,127 310,300 400,127'))],
+    ['a box taken off the diagram with its line', ({ f }) => modeling(f).removeElements([shapeAt(f, '100,100')])],
+    ['a new element', ({ f }) => void f.createOnCanvas(COMPONENT, 'New', { x: 700, y: 100 })],
+  ];
+
+  it.each(gestures)('%s is one change of the room, and so is its undo and its redo', async (_name, gesture) => {
+    const s = scene();
+    const doc = new Y.Doc();
+    const binding = new RdfYjsBinding(s.f.store, doc, { settle: true, gatherChanges: true });
+    binding.start(INTENTS.create);
+    let sent = 0;
+    doc.on('update', () => sent++);
+    /** Waits until the program has handled everything that the last step started, and returns the changes sent so far. */
+    const sentAfterwards = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return sent;
+    };
+    try {
+      gesture(s);
+      // Nothing is sent before the run has ended.
+      expect(sent).toBe(0);
+      expect(await sentAfterwards()).toBe(1);
+      expect(binding.changesInFlight).toBe(1);
+
+      s.f.commandStack.undo();
+      expect(await sentAfterwards()).toBe(2);
+      s.f.commandStack.redo();
+      expect(await sentAfterwards()).toBe(3);
+      expect(binding.changesInFlight).toBe(3);
+    } finally {
+      binding.stop();
+      doc.destroy();
+    }
   });
 });
 

@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { Dialog, Page } from 'playwright';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -4029,13 +4030,15 @@ describe('collaboration: two pages, one room', () => {
   let collab: ChildProcess;
   let dataDir: string;
   const port = 14000 + Math.floor(Math.random() * 1000);
+  /** The id of the room that A creates. */
+  let room = '';
   let a: Page;
   let b: Page;
 
   beforeAll(async () => {
     dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
     collab = spawn(process.execPath, [path.join(PROJECT_ROOT, 'server/collab-server.mjs')], {
-      env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
+      env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     await new Promise<void>((resolve, reject) => {
@@ -4048,10 +4051,17 @@ describe('collaboration: two pages, one room', () => {
       });
       collab.on('exit', (code) => reject(new Error(`collab server exited ${code}`)));
     });
-    const query = `?room=e2e&ws=ws://localhost:${port}`;
-    ({ page: a } = await openPage(`${query}&user=Ana`));
+    const ws = `ws=ws://localhost:${port}`;
+    ({ page: a } = await openPage(`?${ws}&user=Ana`));
+    // A shares its model. Share creates a room, whose id the address gets once the server has saved the room.
+    await a.locator('app-toolbar button[data-command="share"]').click();
+    await answerPrompt(a, 'E2E review');
+    await until(
+      async () => (room = await a.evaluate(() => new URL(window.location.href).searchParams.get('room') ?? '')) !== '',
+      'the room in A’s address',
+    );
     await until(() => a.evaluate(() => (window as any).__LA_GRAM_COLLAB__.isConnected()), 'A connected');
-    ({ page: b } = await openPage(`${query}&user=Ben`));
+    ({ page: b } = await openPage(`?room=${room}&${ws}&user=Ben`));
     await until(() => b.evaluate(() => (window as any).__LA_GRAM_COLLAB__.isConnected()), 'B connected');
   }, 120_000);
 
@@ -4082,13 +4092,17 @@ describe('collaboration: two pages, one room', () => {
 
   it('shows the other collaborator, and locks what they have selected', async () => {
     await until(async () => (await a.locator('app-toolbar .peer').count()) === 1, 'B’s avatar on A');
-    // A selects the shape; B sees it locked. Click empty canvas first: the
-    // shape is still selected from its creation, and diagram-js toggles a
-    // selected element *off* on click.
+    // The shape is still selected in A's page from its creation, so B sees it locked before A clicks anything. A click
+    // on a selected element deselects it, so A clicks the empty canvas first. Each of A's selections reaches B a moment
+    // later, so wait on B for every one of them: a single wait for a lock can end on the first one, just before B's
+    // page unlocks the shape.
+    const locks = () => b.locator('.djs-element.la-locked').count();
+    await until(async () => (await locks()) === 1, 'the lock of the creation on B');
     const host = await a.locator('.la-diagram-host').boundingBox();
     await a.mouse.click(host!.x + 20, host!.y + host!.height - 20);
+    await until(async () => (await locks()) === 0, 'that lock to go from B');
     await a.locator(SHAPE).first().click();
-    await until(async () => (await b.locator('.djs-element.la-locked').count()) === 1, 'the lock on B');
+    await until(async () => (await locks()) === 1, 'the lock of A’s click on B');
     // …and B cannot move it.
     const locked = await b.locator(SHAPE).first().boundingBox();
     await b.mouse.move(locked!.x + locked!.width / 2, locked!.y + locked!.height / 2);
@@ -4117,27 +4131,35 @@ describe('collaboration: two pages, one room', () => {
   });
 
   it('the server persists the room as N-Triples and TriG, in the model\'s graphs (Req 9.9)', async () => {
+    const folder = path.join(dataDir, room);
+    // The server writes room.json last, through a temporary file, so the save of the new name is whole only once
+    // room.json records the hash of the model.nt beside it. model.trig is read first, because the server writes it
+    // after model.nt (key design decision 139).
     await until(async () => {
       try {
-        return (await readFile(path.join(dataDir, 'e2e.trig'), 'utf8')).includes('Customer');
+        if (!(await readFile(path.join(folder, 'model.trig'), 'utf8')).includes('Customer')) return false;
+        const record = JSON.parse(await readFile(path.join(folder, 'room.json'), 'utf8'));
+        const nt = await readFile(path.join(folder, 'model.nt'));
+        return record.sha256?.['model.nt'] === createHash('sha256').update(nt).digest('hex');
       } catch {
         return false;
       }
     }, 'the persisted room', 20_000);
-    const nt = await readFile(path.join(dataDir, 'e2e.nt'), 'utf8');
+    const nt = await readFile(path.join(folder, 'model.nt'), 'utf8');
     expect(nt).toContain('<https://meta.linked.archi/core#inModel>');
-    const trig = await readFile(path.join(dataDir, 'e2e.trig'), 'utf8');
+    const trig = await readFile(path.join(folder, 'model.trig'), 'utf8');
     expect(trig).toMatch(/^\S*:semantic \{$/m);
-    expect((await readdir(dataDir)).sort()).toEqual(['e2e.nt', 'e2e.trig']);
-    const response = await fetch(`http://localhost:${port}/rooms/e2e.trig`);
+    expect((await readdir(dataDir)).sort()).toEqual(['.lock', room]);
+    expect((await readdir(folder)).sort()).toEqual(['model.nt', 'model.trig', 'room.json', 'state.yjs']);
+    const response = await fetch(`http://localhost:${port}/rooms/${room}.trig`);
     expect(response.headers.get('content-type')).toContain('application/trig');
     expect(await response.text()).toContain('Customer');
     // Turtle still, on request.
-    const turtle = await fetch(`http://localhost:${port}/rooms/e2e.ttl`);
+    const turtle = await fetch(`http://localhost:${port}/rooms/${room}.ttl`);
     expect(turtle.headers.get('content-type')).toContain('text/turtle');
     expect(await turtle.text()).toContain('Customer');
     await sessions.at(-1)!.screenshot('workbench-collab-B');
-    findings.push('collab server persistence + HTTP /rooms/e2e.trig: ok');
+    findings.push('collab server persistence + HTTP /rooms/<id>.trig: ok');
   });
 });
 
@@ -7455,6 +7477,93 @@ describe('view tabs (Req 24.4, 24.11, 24.12, 24.16)', () => {
       'views full screen: a double-click on a tab and ⤢, a place alone; ⊞ All places; a place alone by a double-click on its row; Esc in a drag kept; ⤡, Esc, a double-click and a reload put back; narrow, the tree covered: ok',
     );
   }, 180_000);
+
+  it('undo in one tab keeps an element that it drew when another tab has placed the element since, takes its box off the diagram, and says so (Req 24.7)', async () => {
+    // The steps are those of the guide's *Undo after a change from elsewhere*, on the guide's example model.
+    const { session, page } = await openPage();
+    const text = await readFile(path.join(PROJECT_ROOT, 'docs-site', 'examples', 'shop.ttl'), 'utf8');
+    const opening = page.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'shop.ttl'), text);
+    const replace = page.locator('.la-dialog .la-button.primary');
+    if (await replace.isVisible({ timeout: 2_000 }).catch(() => false)) await replace.click();
+    await opening;
+    const SHOP = 'How the shop serves its customers';
+    await until(async () => {
+      const m = await model(page);
+      return m.views.find((v) => v.label === SHOP)?.iri === m.activeView;
+    }, 'the diagram of the example in use');
+    const [shop] = await panes(page);
+    const pane = (id: string) => page.locator(paneSelector(id));
+    const inUse = async () => (await panes(page)).find((p) => p.inUse)?.id;
+    const drawn = (await model(page)).nodesIn[SHOP]!;
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) >= drawn.length, 'the diagram drawn');
+    const shapes = await pane(shop!.id).locator(SHAPE).count();
+    // The example has two Business Actors already: Customer and Shop team.
+    const actors = (await model(page)).actors;
+
+    // 1. Business Actor clicked in the palette, then an empty part of the canvas: a new element, one step of this tab.
+    const empty = await page.evaluate(() => {
+      const host = document.querySelector('.la-diagram-host')!.getBoundingClientRect();
+      const taken = [...document.querySelectorAll('.djs-container .djs-shape, .djs-container .djs-connection')].map((e) => e.getBoundingClientRect());
+      for (let y = host.top + 60; y < host.bottom - 60; y += 20) {
+        for (let x = host.left + 100; x < host.right - 100; x += 20) {
+          if (taken.every((t) => x + 100 < t.left || x - 100 > t.right || y + 60 < t.top || y - 60 > t.bottom)) return { x, y };
+        }
+      }
+      return undefined;
+    });
+    expect(empty).toBeDefined();
+    await page.locator(PALETTE_ACTOR).click();
+    await page.mouse.move(empty!.x - 20, empty!.y, { steps: 4 });
+    await page.mouse.move(empty!.x, empty!.y, { steps: 4 });
+    await page.mouse.click(empty!.x, empty!.y);
+    await until(async () => (await model(page)).actors.length === actors.length + 1, 'the new Business Actor');
+    const actor = (await model(page)).actors.find((iri) => !actors.includes(iri))!;
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) === shapes + 1, 'its box drawn');
+
+    // 2. ＋ › New diagram…, OK to its name and to its viewpoint: a tab of its own. The actor dragged onto it from the tree.
+    await newViewFromList(page, 'Diagram');
+    await page.locator('.la-dialog input.la-input').waitFor({ state: 'visible' });
+    await page.locator('.la-dialog .la-button.primary').click();
+    await page.locator('.la-dialog .la-choice-list').waitFor({ state: 'visible' });
+    await page.locator('.la-dialog .la-button.primary').click();
+    await until(async () => (await panes(page)).length === 2, 'the new diagram in a tab of its own');
+    const made = (await panes(page)).find((p) => p.id !== shop!.id)!;
+    const NEW = (await model(page)).views.find((v) => v.iri === made.viewIri)!.label;
+    expect(NEW).toBe('New diagram');
+    const row = page.locator(`model-explorer .row[data-iri="${actor}"]`);
+    await row.scrollIntoViewIfNeeded();
+    const from = (await row.boundingBox())!;
+    const host = (await pane(made.id).locator('.la-diagram-host').boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(host.x + 300, host.y + 200, { steps: 12 });
+    await page.mouse.up();
+    await until(async () => ((await model(page)).nodesIn[NEW] ?? []).includes(actor), 'the actor placed on the new diagram');
+
+    // 3. The first tab clicked, and Undo: the box leaves the diagram, the actor stays in the model, in the tree and on the
+    //    new diagram, and a message says why.
+    await page.locator(paneTabSelector(shop!.id)).click();
+    await until(async () => (await inUse()) === shop!.id, 'the first tab in use');
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) === shapes, 'the box of the actor off the diagram');
+    await page.locator('.la-toast.info', { hasText: '“Business Actor” was kept, because something else uses it by now.' }).waitFor({ state: 'visible' });
+    const kept = await model(page);
+    expect(kept.actors).toContain(actor);
+    expect(kept.nodesIn[SHOP]).toEqual(drawn);
+    expect(kept.nodesIn[NEW]).toEqual([actor]);
+    expect(await row.count()).toBe(1);
+    await session.screenshot('undo-kept-what-another-tab-uses');
+
+    // Redo draws the box on the first diagram again, and the new diagram keeps the box that it has.
+    await page.keyboard.press('ControlOrMeta+y');
+    await until(async () => (await pane(shop!.id).locator(SHAPE).count()) === shapes + 1, 'the box of the actor on the diagram again');
+    const again = await model(page);
+    expect(again.nodesIn[SHOP]).toEqual([...drawn, actor]);
+    expect(again.nodesIn[NEW]).toEqual([actor]);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('view tabs: undo keeps an element that another tab has placed since, takes its box off the diagram and says so; redo draws the box again: ok');
+  }, 120_000);
 });
 
 describe('drawing order', () => {

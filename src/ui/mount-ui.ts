@@ -147,7 +147,9 @@ import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutB
 import { isElectronEnvironment } from '../platform/platform-factory.js';
 import { desktopBridge, isDesktopMenuCommand } from '../platform/desktop-bridge.js';
 import type { ModelEventHandler } from './event-bus.js';
-import { BusyIndicator } from './busy.js';
+import { BusyIndicator, type Loader, type LoaderOptions } from './busy.js';
+import { noViewNotice } from './no-view.js';
+import { NO_LOCKS, heldAmongDeleted, refusal, whoHas, type Held, type Locks } from './locks.js';
 import { LaViews, SESSION_VIEWS_KEY, type FullScreenRequest, type PaneSide, type ViewListRequest } from './dock/views.js';
 import type { LaViewList, ViewListChoice } from './panels/view-list.js';
 import { detailLines, domDialogs, type DetailBlock, type DetailsOptions, type Dialogs, type FormField, type FormValues, type ToastOptions } from './dialogs.js';
@@ -262,6 +264,7 @@ import {
   DiagramCanvas,
   type CanvasContextAction,
   type CarriedDrag,
+  type LostDrag,
   type DeleteFromModelRequest,
   type DrawRelationshipsQuestion,
   type RetypeElementRequest,
@@ -412,8 +415,19 @@ export interface MountedUi {
   views: LaViews;
   /** Put a marker on these concepts in every pane, and in a pane opened later: what collaborators hold. */
   setCanvasMarkers(marker: string, iris: ReadonlySet<string>): void;
-  /** Lock these concepts in every pane, and in a pane opened later: what collaborators hold. */
-  setLockedIris(iris: ReadonlySet<string>): void;
+  /**
+   * Takes what the other people in the room hold (Req 7.9, `locks.ts`), for every pane and for a pane opened later.
+   * What one of them has selected cannot be moved, resized, deleted, re-routed or retyped in this window.
+   */
+  setLocks(locks: Locks): void;
+  /**
+   * Ends a drag on a diagram that holds what the model no longer has, as Esc does, in whichever pane the drag is
+   * (`DiagramCanvas.endDragOfGone`). Call it after somebody else's change has reached the store and before the window
+   * follows the change.
+   *
+   * @returns What the drag held, or `undefined` if no drag was ended.
+   */
+  endDragOfGone(): LostDrag | undefined;
   /** Switch the centre area between the diagram, catalog and matrix views. */
   setActiveCanvasView(kind: CanvasViewKind): void;
   /** Currently visible centre view. */
@@ -441,6 +455,11 @@ export interface MountedUi {
   openModelText(text: string, fileName: string): Promise<void>;
   /** Run work under the loader, saying what is opening (Req 11.13): shown and painted first, gone after. */
   busy<T>(message: string, work: () => T | Promise<T>): Promise<T>;
+  /**
+   * Covers the window with the loader until the returned loader is closed, for work whose end the caller learns of, such
+   * as an answer from a server. The loader can offer *Cancel*.
+   */
+  cover(message: string, options?: LoaderOptions): Loader;
   /**
    * A module's entries in the File menu. `items` is asked each time the menu
    * opens, so an entry can name the model's state; `run` runs one, its failure
@@ -576,6 +595,7 @@ export interface MountOptions {
 const sessionFileCommands = new Set<ToolbarCommand>([
   'new-model', 'open-model', 'import-archimate', 'export-archimate', 'save', 'save-no-geometry', 'model-settings', 'rename-model',
   'add-metamodel', 'switch-metamodel', 'unload-metamodel', 'load-metamodel-iri', 'upload-asset', 'forget-uploads', 'share',
+  'room-details', 'copy-room-address', 'leave-room',
 ]);
 
 /** Let the user pick a file with a hidden input. */
@@ -877,6 +897,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         if (canvas === diagramCanvas) canvasToolbar.activeTool = tool ?? undefined;
       },
       onNotice: (message, level) => dialogs.toast(message, level),
+      nameOfHeld: (iri) => heldName(iri),
       // Copy and paste on the canvas: where a copy comes from, its Turtle's prefixes, and what to do with
       // elements of types no loaded metamodel defines, pasted from another model.
       clipboard: {
@@ -923,6 +944,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     catalog.addEventListener('catalog-edit', onCatalogEdit);
     // The elements of a type added to the catalog, or one taken out: a step on its tab's canvas, as an edit is.
     catalog.record = (apply) => canvas.recordChange(apply);
+    // Taking an element out of a catalog is its *Delete from view*, which the lock holds (Req 7.9).
+    catalog.mayRemove = (iri) => !canvas.lockRefuses([iri]);
 
     const pane: Pane = {
       id,
@@ -1098,6 +1121,37 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return { name: unnamed ? 'Unnamed' : concept.summary.label, type: concept.summary.typeLabel, ...(unnamed ? { unnamed } : {}) };
   };
   validationPanel.describe = describeAsListed;
+
+  /**
+   * The name that a refusal gives something that somebody else in the room has selected (Req 7.9), as the model tree
+   * lists it: a relationship without a name by its ends, a view by its name. An element without a name, a figure and
+   * a reference to a view have no name, and the refusal then says that something is selected.
+   */
+  const heldName = (iri: string): string | undefined => {
+    const concept = contentsIndex.concept(iri);
+    if (concept?.kind === 'relationship') return concept.summary.label;
+    if (concept) return hasLabel(store, iri) ? concept.summary.label : undefined;
+    return viewManager.getView?.(iri)?.label || undefined;
+  };
+  /**
+   * Tells the person that an action changes nothing, because somebody else in the room has these selected (Req 7.9).
+   *
+   * @returns Whether there was anything to tell. `true` means that the action must not go on.
+   */
+  const lockRefuses = (held: readonly Held[]): boolean => {
+    if (held.length > 0) dialogs.toast(refusal(held, heldName), 'warning');
+    return held.length > 0;
+  };
+  /**
+   * What somebody else in the room has selected and the deletion of a view would delete: the view, the references to
+   * it in other views, and the relationships that it is an end of. What is drawn in the view is not counted. Whoever
+   * has something selected there has the view open, and *Delete view* asks about the people who have it open.
+   */
+  const heldWithView = (viewIri: string): Held[] => {
+    const quads = viewManager.collectViewQuads(viewIri);
+    const drawnInIt = new Set(quads.filter((q) => q.predicate.value === IRI.visView && q.object.value === viewIri).map((q) => q.subject.value));
+    return heldAmongDeleted(locksOfOthers, quads).filter((held) => !drawnInIt.has(held.iri));
+  };
   validationPanel.fieldNameFor = (predicate) => fieldName(predicate, undefined, propertyPanel.nameOf);
   // No data graph: the panel shows the app's reports (`validation-updated`), and
   // a copy of every graph would only be held in memory (Task 22).
@@ -1535,7 +1589,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   /** Nothing selected: the open view is, as a click on it in the tree selects it — its properties shown. */
   const selectTheView = (): void => {
-    selectConcept(session.activeViewIri, { fromCanvas: true, theView: true });
+    selectConcept(openViewIri(), { fromCanvas: true, theView: true });
   };
   const onCanvasSelection: ModelEventHandler = (event) => {
     if (selecting) return;
@@ -1659,7 +1713,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * left out of a PNG.
    */
   const exportView = async (format: 'svg' | 'png'): Promise<void> => {
-    if (activeKind !== 'diagram') {
+    if (!showsDiagram()) {
       dialogs.toast('Open a diagram view to export it.', 'warning');
       return;
     }
@@ -1706,7 +1760,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * click's own handler — the clipboard item is made before the picture is drawn — so the click still counts.
    */
   const copyView = (format: 'svg' | 'png'): void => {
-    if (activeKind !== 'diagram') {
+    if (!showsDiagram()) {
       dialogs.toast('Open a diagram view to copy it.', 'warning');
       return;
     }
@@ -2142,6 +2196,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return;
     }
 
+    // The model has no view to draw in (key design decision 150).
+    if (noView.isConnected) return;
     // With a catalog or a matrix in use, begun on the first pane's diagram the pointer reaches (Req 24.10).
     if (activeKind !== 'diagram') unstarted = { kind: 'new', typeIri: detail.iri };
     else diagramCanvas.startCreate(detail.iri, detail.sourceEvent);
@@ -2270,24 +2326,35 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       }
       case 'delete-view': {
-        const view = viewManager.getView?.(iri);
-        // The references to it in other views are deleted with it (`collectViewQuads`): counted, by holder (VR-DD-5) —
-        // and the relationships it is an end of, as an element's are (VC-7).
-        const references = (viewManager.referencesTo?.(iri) ?? []).filter((reference) => reference.holderIri !== iri);
-        const holders = new Set(references.map((reference) => reference.holderIri)).size;
-        const relationships = relationshipManager.getRelationshipsOf?.(iri).length ?? 0;
-        const parts = [
-          ...(references.length > 0 ? [`${plural(references.length, 'reference')} to it, in ${plural(holders, 'other view')},`] : []),
-          ...(relationships > 0 ? [`${plural(relationships, 'relationship')} with it`] : []),
-        ];
-        const one = references.length + relationships === 1;
-        const withIt = parts.length > 0 ? ` ${parts.join(' and ')} ${one ? 'is' : 'are'} deleted with it.` : '';
-        const ok = await dialogs.confirm(
-          'Delete view',
-          `Delete the view "${view?.label ?? iri}"? The elements and relationships it shows stay in the model.${withIt}`,
-          { confirmLabel: 'Delete view', danger: true },
-        );
-        if (!ok) return;
+        // In a room, the lock is asked before the question and again after it, because a dialog takes time (Req 7.9).
+        // A view that somebody else has open is not refused: the question names them. It is asked once more if
+        // somebody opens the view while it is asked, so that nobody's open view is deleted without their name said.
+        let named: readonly string[] | undefined;
+        for (;;) {
+          if (lockRefuses(heldWithView(iri))) return;
+          const viewers = locksOfOthers.open.get(iri) ?? [];
+          if (named && viewers.every((name) => named!.includes(name))) break;
+          named = viewers;
+          const view = viewManager.getView?.(iri);
+          // The references to it in other views are deleted with it (`collectViewQuads`): counted, by holder (VR-DD-5) —
+          // and the relationships it is an end of, as an element's are (VC-7).
+          const references = (viewManager.referencesTo?.(iri) ?? []).filter((reference) => reference.holderIri !== iri);
+          const holders = new Set(references.map((reference) => reference.holderIri)).size;
+          const relationships = relationshipManager.getRelationshipsOf?.(iri).length ?? 0;
+          const parts = [
+            ...(references.length > 0 ? [`${plural(references.length, 'reference')} to it, in ${plural(holders, 'other view')},`] : []),
+            ...(relationships > 0 ? [`${plural(relationships, 'relationship')} with it`] : []),
+          ];
+          const one = references.length + relationships === 1;
+          const withIt = parts.length > 0 ? ` ${parts.join(' and ')} ${one ? 'is' : 'are'} deleted with it.` : '';
+          const open = viewers.length > 0 ? ` ${whoHas(viewers)} it open.` : '';
+          const ok = await dialogs.confirm(
+            'Delete view',
+            `Delete the view "${view?.label ?? iri}"?${open} The elements and relationships it shows stay in the model.${withIt}`,
+            { confirmLabel: 'Delete view', danger: true },
+          );
+          if (!ok) return;
+        }
         // The view in use, with another tab to take over: that tab is put in use first, as on closing (VT-DD-8). Then
         // the deletion is one step on the undo stack of the diagram in use — undone, the view comes back with its
         // references — and the references to it there leave the canvas with it; its tabs close (Req 24.7). The view in
@@ -2306,7 +2373,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         return;
       }
       case 'add-to-view':
-        if (activeKind !== 'diagram') {
+        if (!showsDiagram()) {
           dialogs.toast('Open a diagram view to place it in.', 'warning');
         } else if (detail.kind === 'relationship') {
           if (!diagramCanvas.drawExistingRelationship(iri)) {
@@ -2390,7 +2457,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // The place's open tab as it is now: another, if its tab closed while the name was asked for; the place gone,
     // the tab in use.
     const from = (place === undefined ? undefined : paneById(views.openTabOf(place) ?? '')) ?? pane;
-    await openPane(viewIri, 'tab', from);
+    // The model had no view: the view opens in the pane that showed none.
+    if (from === pane && !pane.viewIri) await openView(viewIri);
+    else await openPane(viewIri, 'tab', from);
   };
 
   /**
@@ -3421,20 +3490,28 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   palettePanel.addEventListener('palette-show-assets', () => void runCommand({ command: 'show-assets' }));
 
   // ── Views on the canvas ──────────────────────────────────────────────
-  /**
-   * The pane in use shows a diagram, a catalog or a matrix; the canvas toolbar is a diagram's. Over a catalog or a
-   * matrix it keeps its room, empty (VT-DD-10): the tabs lie under it, and would move up under the pointer as a
-   * catalog's tab is pressed.
-   */
+  /** Switches the pane in use to a diagram, a catalog or a matrix, and hides what the pane shows for the other two. */
   const setActiveCanvasView = (kind: CanvasViewKind): void => {
     activeKind = kind;
     pane.kind = kind;
     canvasHost.hidden = kind !== 'diagram';
-    canvasToolbar.style.visibility = kind === 'diagram' ? '' : 'hidden';
+    showCanvasToolbar();
     catalogView.hidden = kind !== 'catalog';
     matrixView.hidden = kind !== 'matrix';
   };
   let activeKind: CanvasViewKind = 'diagram';
+
+  /** Returns whether the pane in use shows a diagram. Otherwise it shows a catalog, a matrix or the notice `noView`. */
+  const showsDiagram = (): boolean => activeKind === 'diagram' && !noView.isConnected;
+
+  /**
+   * Shows the canvas toolbar while the pane in use shows a diagram, because the tools work on a diagram only. Otherwise
+   * the toolbar keeps its room, empty (VT-DD-10): the tabs lie under it, and would move up under the pointer as a
+   * catalog's tab is pressed.
+   */
+  const showCanvasToolbar = (): void => {
+    canvasToolbar.style.visibility = showsDiagram() ? '' : 'hidden';
+  };
 
   const viewpointOf = (viewIri: string | undefined): ViewpointInfo | undefined => {
     const vpIri = viewIri ? viewManager.getView?.(viewIri)?.viewpointIri : undefined;
@@ -3456,9 +3533,29 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     else canvas.showView(kind === 'diagram' ? viewIri : undefined);
   };
 
+  /**
+   * Returns the session's open view, or `undefined` if the model does not have that view. The session goes on naming a
+   * view that is gone while the model has no view at all, as can happen in a room (key design decision 150), and while
+   * undo can bring the view back (`holds`).
+   */
+  const openViewIri = (): string | undefined => {
+    const viewIri = session.activeViewIri;
+    return viewIri && viewManager.getView && !viewManager.getView(viewIri) ? undefined : viewIri;
+  };
+
+  /** The notice in place of the diagram while the model has no view. */
+  const noView = noViewNotice(() => void newView('Diagram'));
+  /** Shows the notice in the pane in use if the model has no view that could be open there, and removes it otherwise. */
+  const showNoView = (): void => {
+    const none = !pane.viewIri && session.modelIri !== undefined && modelHeld() && viewManager.getViews().length === 0;
+    if (none) pane.element.append(noView);
+    else noView.remove();
+    showCanvasToolbar();
+  };
+
   /** Put the session's open view on screen, in the pane in use, with its viewpoint applied. */
   const showActiveView = (): void => {
-    const viewIri = session.activeViewIri;
+    const viewIri = openViewIri();
     const kind = kindOfView(viewIri);
     pane.viewIri = viewIri;
     setActiveCanvasView(kind);
@@ -3470,6 +3567,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     matrixView.viewIri = kind === 'matrix' && viewIri ? viewIri : '';
     if (kind === 'catalog') catalogView.refresh();
     if (kind === 'matrix') matrixView.refresh();
+    showNoView();
     followActiveView();
   };
 
@@ -3516,7 +3614,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   let handingOver = false;
   /** What other collaborators hold: marked and locked in every pane, and in a pane opened later. */
   let heldByOthers: { marker?: string; iris: ReadonlySet<string> } = { iris: new Set() };
-  let lockedByOthers: ReadonlySet<string> = new Set();
+  let locksOfOthers: Locks = NO_LOCKS;
 
   /**
    * The panes' tabs, each its view's name, which pane is in use, and the toolbar's *Split* — as the panes are now. The
@@ -3528,7 +3626,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     for (const p of panes) {
       const info = p.viewIri ? viewManager.getView?.(p.viewIri) : undefined;
       // A catalog's and a matrix's with its kind (WB-20); the view kept with the pane (WB-23).
-      const title = info ? `${info.label || 'Untitled view'}${info.type !== 'Diagram' ? ` (${info.type.toLowerCase()})` : ''}` : '';
+      const none = noView.isConnected ? 'No view' : '';
+      const title = info ? `${info.label || 'Untitled view'}${info.type !== 'Diagram' ? ` (${info.type.toLowerCase()})` : ''}` : none;
       // The tab that holds its view gone keeps the view's name, which undo brings back (`holds`).
       if (info || !holds(p)) views.setPane(p.id, { title, view: p.viewIri });
       p.element.classList.toggle('la-pane-in-use', split && p === pane);
@@ -3676,7 +3775,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * brought up to date when it is (Req 24.14, VT-DD-12). A pane whose view is gone — deleted here, by undo, by a
    * collaborator, from Git — closes, shown or not, the pane in use's too (Req 24.7, VT-DD-8): the pane that comes into
    * use is the one closing it chooses; with no other, another view of the model opens in it. The tab in use stays on its
-   * view gone while undo there brings it back (`holds`).
+   * view gone while undo there brings it back (`holds`). While the model has no view, the pane shows a notice in place
+   * of one, and opens the first view that anybody makes.
    *
    * Nothing while a model opens: from the file read, which replaces the store, to the model adopted (`App.openModel`),
    * the views of the model before are gone and the new model is not yet the session's. A view opened then would be
@@ -3701,17 +3801,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         if (views.isShown(p.id)) refreshPane(p);
         else p.stale = true;
       }
-      if (pane.viewIri && gone(pane) && !holds(pane)) {
+      const empty = !pane.viewIri && panes.length === 1 && session.modelIri !== undefined;
+      if (empty || (pane.viewIri && gone(pane) && !holds(pane))) {
         if (panes.length > 1) closePane(pane);
         else {
           // Another of the model's views, a diagram first; none made, as the session's own `ensureView` would: a view
           // made here would reach every collaborator, one from each whose tab showed the view gone. With none left,
-          // the tab stays as it is.
+          // the canvas is cleared, so that nothing is drawn into the view that is gone.
           const left = viewManager.getViews();
           const next = left.find((v) => v.type === 'Diagram') ?? left[0];
           if (next) void openView(next.iri);
+          else if (!empty) showActiveView();
         }
       }
+      showNoView();
       showPanes();
       syncSelectionMarks();
     });
@@ -3752,7 +3855,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     next.canvas.setAnnotating(annotating, false);
     next.canvas.setAnnotationsShown(canvasToolbar.annotations, false);
     next.canvas.setDrawingInto(drawIn);
-    next.canvas.setLockedIris(lockedByOthers);
+    next.canvas.setLocks(locksOfOthers);
     if (heldByOthers.marker) next.canvas.setMarkers(heldByOthers.marker, heldByOthers.iris);
     panes.push(next);
     return next;
@@ -3909,8 +4012,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * - `hold`: no diagram kept, the diagram in use stays on its view gone, which undo there brings back, as before the
    *   tabs (`holds`);
    * - `none`: no diagram kept and a catalog or a matrix in use, or a tab on a view gone before the change that undo
-   *   does not bring back — the one tab, with no view left (`syncPanes`): nothing records the step, as the tab goes,
-   *   or another view, one the change brings, opens in it, clearing its steps.
+   *   does not bring back: nothing records the step, as the tab goes, or another view, one the change brings, opens in
+   *   it, clearing its steps.
+   *
+   * A tab that shows no view, because the model has none (`syncPanes`), stays as well, and records no step.
    */
   type HandOver = { to: 'stay' | 'hold' | 'none' } | { to: 'use'; tab: Pane } | { to: 'open'; viewIri: string };
   const handOverFor = (keeps: (viewIri: string) => boolean): HandOver => {
@@ -3932,15 +4037,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * What a change of the whole model's dialog says of undo, before it is asked (VT-DD-8). With the hand-over known,
    * whether the step is recorded. Without it — *Open this version*, which asks before the version is read — as the
    * tab in use is now: a diagram there, or one holding its view gone, records it whatever the change keeps; a catalog
-   * or a matrix only where the change takes its view away and keeps a diagram.
+   * or a matrix only where the change takes its view away and keeps a diagram. A tab that shows no view records none.
    */
   const undoSaid = (what: string, handing?: HandOver): string => {
-    const diagram = pane.kind === 'diagram' && Boolean(pane.viewIri);
+    const diagram = pane.kind === 'diagram';
     const recorded = handing
       ? recordsStep(handing)
       : diagram && (Boolean(viewManager.getView?.(pane.viewIri ?? '')) || holds(pane));
     if (recorded) return `Undo, in the diagram in use after it, takes ${what} back while that diagram stays open.`;
-    if (diagram) return 'It cannot be undone: the view of the tab in use is gone.';
+    if (diagram) return 'It cannot be undone, because no view is open.';
     return handing
       ? 'With a catalog or a matrix in use it cannot be undone: open a diagram first to be able to undo it.'
       : 'With a catalog or a matrix in use it may not be undoable: open a diagram first to be able to undo it.';
@@ -4319,7 +4424,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       'Restore this checkpoint',
       `The model becomes the checkpoint of ${new Date(commit.timestamp).toLocaleString()}${commit.message ? ` ("${commit.message}")` : ''}. ` +
         `Changes since the last checkpoint are replaced — save a checkpoint first to keep them. ${undo}`,
-      { confirmLabel: 'Restore', ...(app.collaborationRoom ? { details: [`It is restored for everyone in room "${app.collaborationRoom}".`] } : {}) },
+      { confirmLabel: 'Restore', ...(app.collaborationRoom ? { details: [`It is restored for everyone in room "${app.collaborationRoomName}".`] } : {}) },
     );
     if (!go) return;
     // A version restored is that version, its stamps with it: no edit to record.
@@ -4453,6 +4558,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       return;
     }
     const selected = diagramCanvas.selectedPlacements();
+    // In a room, the lock is asked three times, because the dialog and the layout take time (Req 7.9): here about
+    // the least that the dialog can choose, then about what it chose, then about what the layout places.
+    if (diagramCanvas.lockRefusesMoving(selected.length > 0 ? selected : undefined)) return;
     const settings = arrangeSettings();
     const hasBands = loadedBands(store).size > 0;
     const values = await dialogs.form(
@@ -4518,9 +4626,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     };
     rememberArrangeSettings(chosen);
     const only = values.scope === 'selection' ? new Set(selected) : undefined;
+    if (diagramCanvas.lockRefusesMoving(only)) return;
     // ELK places the elements; the lines are routed as *Arrange relationships* routes them (Req 22.2).
     const result = withViewRouterRoutes(viewManager, viewIri, await layoutView(layoutDeps(), viewIri, chosen, only));
     if (session.activeViewIri !== viewIri) return;
+    if (diagramCanvas.lockRefusesMoving(result.bounds.keys())) return;
     diagramCanvas.recordChange(() => applyViewLayout(viewManager, viewIri, result));
     const [placed, routed] = [result.bounds.size, result.routes.size];
     const note = gridNote(result);
@@ -4541,30 +4651,42 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return false;
   };
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-  const sayRouted = (routed: number): void =>
+  // Each of these is given `undefined` when the lock refused the step (Req 7.9). The canvas has then told the person
+  // who has what selected, so nothing more is said.
+  const sayRouted = (routed: number | undefined): void => {
+    if (routed === undefined) return;
     dialogs.toast(routed > 0 ? `Arranged ${plural(routed, 'relationship')}.` : 'The relationships are routed so already.', 'info');
+  };
   /** Said only when nothing changed (DO-2): the change itself is in sight. */
-  const sayReordered = (change: DrawingOrderChange, { selected, changed }: { selected: number; changed: number }): void => {
-    if (changed === 0) dialogs.toast(unchangedMessage(change, selected), 'info');
+  const sayReordered = (change: DrawingOrderChange, reordered: { selected: number; changed: number } | undefined): void => {
+    if (reordered?.changed === 0) dialogs.toast(unchangedMessage(change, reordered.selected), 'info');
   };
   /** What *Line shape* did (LS-6): how many lines it shaped, or that they are shaped so, and what it left as it was. */
-  const sayShaped = ({ shaped, unchanged, kept }: ShapedLines): void => {
+  const sayShaped = (result: ShapedLines | undefined): void => {
+    if (!result) return;
+    const { shaped, unchanged, kept } = result;
     const left = kept > 0 ? `${kept} left as ${kept === 1 ? 'it is' : 'they are'}` : '';
     if (shaped > 0) dialogs.toast(`Shaped ${plural(shaped, 'line')}${left ? `; ${left}` : ''}.`, 'info');
     else if (unchanged > 0) dialogs.toast(`${unchanged === 1 ? 'The line is' : 'The lines are'} shaped so already${left ? `; ${left}` : ''}.`, 'info');
     else if (kept > 0)
       dialogs.toast(
-        `${kept === 1 ? 'The line is' : 'The lines are'} left as ${kept === 1 ? 'it is' : 'they are'}: a line ending on a line or on its own element, between elements that overlap or hold one another, or held by a collaborator keeps its route.`,
+        `${kept === 1 ? 'The line is' : 'The lines are'} left as ${kept === 1 ? 'it is' : 'they are'}: a line ending on a line or on its own element, or between elements that overlap or hold one another, keeps its route.`,
         'warning',
       );
     else dialogs.toast('Select a line to give it a shape.', 'info');
   };
-  const sayAligned = (moved: number, grid: GridSettings): void =>
+  const sayAligned = (moved: number | undefined, grid: GridSettings): void => {
+    if (moved === undefined) return;
     dialogs.toast(moved > 0 ? `Aligned ${plural(moved, 'element')} to the ${grid.grid} px grid.` : `On the ${grid.grid} px grid already.`, 'info');
-  const sayResized = (resized: number): void =>
+  };
+  const sayResized = (resized: number | undefined): void => {
+    if (resized === undefined) return;
     dialogs.toast(resized > 0 ? `Resized ${plural(resized, 'element')} to the default size.` : 'At the default size already.', 'info');
+  };
   /** What *Fit to text* did (Req 22.13): how many it fitted, that they fit already, and what it left as it was, and why. */
-  const sayFitted = ({ resized, unchanged, unfit }: FittedToText, dimension: SizeDimension): void => {
+  const sayFitted = (result: FittedToText | undefined, dimension: SizeDimension): void => {
+    if (!result) return;
+    const { resized, unchanged, unfit } = result;
     const one = (n: number, single: string, several: string) => (n === 1 ? single : several);
     const why =
       dimension === 'both'
@@ -5275,8 +5397,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     title: 'You',
     detail:
       'Recorded with your edits, in the model you save — who changed a concept, and when — and as the author of ' +
-      'your commits and checkpoints. Kept on this machine. Without a name, your Git account’s is recorded, else ' +
-      'your collaboration name in a shared room.',
+      'your commits and checkpoints. In a shared room, the others see your name. Kept on this machine. Without a ' +
+      'name, your Git account’s is recorded, else your collaboration name in a shared room.',
     fields: () => {
       const you = editorSettings();
       const account = app.gitAccount;
@@ -5404,7 +5526,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (app.collaborationRoom) {
       return dialogs.confirm(
         'Shared model',
-        `This model is shared in room "${app.collaborationRoom}". ${what} replaces it for everyone in the room.`,
+        `This model is shared in room "${app.collaborationRoomName}". ${what} replaces it for everyone in the room.`,
         { confirmLabel: what, danger: true },
       );
     }
@@ -5593,7 +5715,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         app.collaborationRoom &&
         !(await dialogs.confirm(
           'Shared model',
-          `This model is shared in room "${app.collaborationRoom}". Moving it to ${namespace} renames its IRIs for everyone in the room.`,
+          `This model is shared in room "${app.collaborationRoomName}". Moving it to ${namespace} renames its IRIs for everyone in the room.`,
           { confirmLabel: 'Move' },
         ))
       ) {
@@ -5791,9 +5913,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           return;
         case 'new-view':
           return newView((value as ViewKind) ?? 'Diagram');
-        case 'set-viewpoint':
-          if (session.activeViewIri) session.setViewpoint(session.activeViewIri, value || undefined);
+        case 'set-viewpoint': {
+          // A viewpoint for a view that is gone would leave a statement about nothing in the model.
+          const viewIri = openViewIri();
+          if (viewIri) session.setViewpoint(viewIri, value || undefined);
           return;
+        }
         case 'add-metamodel':
         case 'switch-metamodel': {
           if (!value) return;
@@ -5867,8 +5992,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         case 'set-context':
           app.setPresentationContext(value || undefined);
           return;
+        // *Share* and the room's menu are the collaboration module's (`collab/start.ts`), which listens for them.
         case 'share':
-          eventBus.emit('collab-status', { request: 'share' });
+        case 'room-details':
+        case 'copy-room-address':
+        case 'leave-room':
+          eventBus.emit('collab-status', { request: command });
           return;
         case 'module': {
           const [moduleId, ...entry] = (value ?? '').split(':');
@@ -6076,9 +6205,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   globalThis.addEventListener?.('keydown', onFileKey);
 
   // The desktop app's *Next tab*, *Previous tab* and *Close tab*, from its menus and their keys (Req 24.15, VT-DD-20):
-  // not under a dialog, as the page's own keys are not. A browser keeps those keys: none is taken there.
+  // not under a dialog or the loader, as the page's own keys are not. A browser keeps those keys: none is taken there.
   const stopMenuCommands = desktopBridge()?.onMenuCommand?.((command) => {
-    if (!isDesktopMenuCommand(command) || document.querySelector('.la-dialog')) return;
+    if (!isDesktopMenuCommand(command) || busy.shown || document.querySelector('.la-dialog')) return;
     void runCommand({ command });
   });
 
@@ -6093,7 +6222,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   // Ctrl+F (⌘F on a Mac): the search of where the focus is (Req 23.7) — the RDF panel's in it, the tree's filter in
   // the tree, the canvas's anywhere else while a diagram is open — in place of the browser's own. In the SPARQL
-  // editor, with a catalog or a matrix open, or under a dialog, the browser's own.
+  // editor, with a catalog, a matrix or no view open, or under a dialog, the browser's own.
   // Where the pointer was last pressed: the RDF text and the tree's rows take no focus, so a key pressed after a click
   // on them comes from the page — it goes where the click was.
   let lastPressed: EventTarget[] = [];
@@ -6120,7 +6249,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       void modelExplorer.focusFilter();
       return;
     }
-    if (activeKind !== 'diagram' || !session.activeViewIri) return;
+    if (!showsDiagram() || !session.activeViewIri) return;
     e.preventDefault();
     openCanvasSearch();
   };
@@ -6169,12 +6298,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     selectTheView();
     // Show the notice for a newly opened model whose annotations are not drawn (Req 3.50). The notice comes after the
     // view is drawn, because la-gram removes a notice after a few seconds and drawing a large view takes part of that
-    // time. A model that is announced again does not get the notice a second time. The session announces the same
-    // model again after a move to another namespace, when la-gram takes a room's model, after each reconnection to a
-    // room, and when a file of the model that is shown is opened again. A new, empty model that is started in this
-    // window is another model even when it is given the IRI of the model before it. A new model that a collaborator
-    // starts under that IRI is not recognized as another model, because the session announces nothing for it. If
-    // such a model gets annotations, the notice is not shown again.
+    // time. A model that is announced again does not get the notice a second time. The same model is announced again
+    // after a move to another namespace, when the window joins a room that has the model that is shown, and when a
+    // file of that model is opened again. A new, empty model that is started in this window is another model even when
+    // it is given the IRI of the model before it. A new model that a collaborator starts under that IRI is not
+    // recognized as another model, because the session announces nothing for it. If such a model gets annotations,
+    // the notice is not shown again.
     const announcedAgain = sameModel || (!event.detail?.fresh && session.modelIri === modelShown);
     if (!announcedAgain) annotationsSaid = false;
     modelShown = session.modelIri;
@@ -6571,9 +6700,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       heldByOthers = { marker, iris };
       for (const p of panes) markPane(p, marker, iris);
     },
-    setLockedIris: (iris) => {
-      lockedByOthers = iris;
-      for (const p of panes) p.canvas.setLockedIris(iris, views.isShown(p.id));
+    setLocks: (locks) => {
+      locksOfOthers = locks;
+      for (const p of panes) p.canvas.setLocks(locks, views.isShown(p.id));
+    },
+    endDragOfGone: () => {
+      // One pointer drags in one pane at a time.
+      let lost: LostDrag | undefined;
+      eachCanvas((canvas) => {
+        lost = canvas.endDragOfGone() ?? lost;
+      });
+      return lost;
     },
     rdfPanel,
     graphPanel,
@@ -6599,6 +6736,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     confirmReplace: guardUnsaved,
     openModelText,
     busy: (message, work) => busy.while(message, work),
+    cover: (message, options) => busy.show(message, options),
     addFileMenu,
     setModuleSwitches,
     setAnnotations,

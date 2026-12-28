@@ -372,9 +372,24 @@ describe('undo and redo of a change to a diagram', () => {
     expect(statements()).toEqual(found);
   });
 
-  it('take out every bend that has been added to the bends of the step', () => {
+  it('keep a newer route whole, although it has every bend of the route of the step', () => {
     const detour = step(bend(40, 200, 300, 440));
     bend(40, 200, 300, 360, 440)();
+    const found = statements();
+    detour.undo();
+    // A line is taken back whole or not at all (key design decision 160). The route of the other tab is the newer
+    // one, so it stays, with its bend at 360.
+    expect(statements()).toEqual(found);
+    detour.redo();
+    expect(statements()).toEqual(found);
+  });
+
+  it('take a route back when the step is undone again after the newer route has been taken back', () => {
+    const detour = step(bend(40, 200, 300, 440));
+    const theirs = step(bend(40, 200, 300, 360, 440));
+    detour.undo();
+    theirs.undo();
+    detour.redo();
     detour.undo();
     expect(statements()).toEqual(start);
   });
@@ -407,12 +422,14 @@ describe('undo and redo of a change to a diagram', () => {
     expect(statements()).toEqual(start);
   });
 
-  it('take nothing out of a newer route that has a point in common with the route of the step', () => {
+  it('keep a newer route whole when the step gave the line its first route', () => {
     bend()();
     const detour = step(bend(40, 120, 440));
     bend(40, 200, 440)();
     detour.undo();
-    expect(route()).toEqual([]);
+    // The points of a route are named by their place in it, so the newer route is made of the points that the step
+    // created. They stay with the route (key design decision 160).
+    expect(route()).toEqual([40, 200, 440]);
     bend(40, 120, 300, 440)();
     detour.redo();
     detour.undo();
@@ -434,16 +451,17 @@ describe('undo and redo of a change to a diagram', () => {
     expectExact(() => store.addQuads([triple(first, T.rdfFirst, box), triple(first, T.rdfRest, second)]));
   });
 
-  it('put a box back whose element another tab has deleted since, and leave the element to that tab', () => {
+  it('leave out a box whose element another tab has deleted since, and bring it back once the element is there again', () => {
     const removal = step(() => views.removeElementFromView(view.value, shop.value));
     const without = statements();
     const deletion = step(() => store.removeQuads(store.getQuads(shop)));
+    const found = statements();
     removal.undo();
-    expect(views.getNodes(view.value).map(({ elementIri }) => elementIri)).toContain(shop.value);
+    // A box cannot show an element that is gone (key design decision 160).
+    expect(statements()).toEqual(found);
     deletion.undo();
-    expect(statements()).toEqual(start);
-    removal.redo();
     expect(statements()).toEqual(without);
+    removal.redo();
     removal.undo();
     expect(statements()).toEqual(start);
   });
@@ -595,13 +613,16 @@ describe('undo and redo of a change to a relationship', () => {
       undone: ['one: bank serves shop'],
       redone: ['one: bank serves shop'],
     },
+    // The type and the ends of a relationship are taken back together or not at all (key design decision 160). In the
+    // next three rows the other tab has changed another part of them, so the relationship stays as that tab left it.
+    // Taken back part by part, it would connect elements, or have a type, that nobody chose for it.
     {
       here: 'moves its start',
       elsewhere: 'its end has been moved',
       given: [draw('one', 'web', 'shop')],
       change: reconnect('one', 'app', 'shop'),
       newer: reconnect('one', 'app', 'bank'),
-      undone: ['one: web serves bank'],
+      undone: ['one: app serves bank'],
       redone: ['one: app serves bank'],
     },
     {
@@ -610,7 +631,7 @@ describe('undo and redo of a change to a relationship', () => {
       given: [draw('one', 'web', 'shop')],
       change: reconnect('one', 'app', 'shop'),
       newer: retype('one', 'Flow'),
-      undone: ['one: web flowsTo shop'],
+      undone: ['one: app flowsTo shop'],
       redone: ['one: app flowsTo shop'],
     },
     {
@@ -619,7 +640,7 @@ describe('undo and redo of a change to a relationship', () => {
       given: [draw('one', 'web', 'shop')],
       change: retype('one', 'Flow'),
       newer: reconnect('one', 'web', 'bank'),
-      undone: ['one: web serves bank'],
+      undone: ['one: web flowsTo bank'],
       redone: ['one: web flowsTo bank'],
     },
     {
@@ -668,12 +689,13 @@ describe('undo and redo of a change to a relationship', () => {
       redone: ['one: web serves bank'],
     },
     {
+      // The relationship stays as the other tab left it, as in the three rows above.
       here: 'changes its type to one without a direct triple',
       elsewhere: 'its start has been moved',
       given: [draw('one', 'web', 'shop')],
       change: retype('one', 'Relation'),
       newer: reconnect('one', 'app', 'shop'),
-      undone: ['one: app serves shop'],
+      undone: ['one: app Relation shop'],
       redone: ['one: app Relation shop'],
     },
     {
@@ -715,14 +737,20 @@ describe('undo and redo of a change to a relationship', () => {
     for (const change of [reconnect('one', 'app', 'shop'), retype('one', 'Flow'), remove('one')]) expectExact(change);
   });
 
-  it('bring back all that the model says about a relationship, although another tab has deleted its source since', () => {
+  it('leave out a relationship whose source another tab has deleted since, and bring it back once the source is there again', () => {
     draw('one', 'web', 'shop')();
     const before = statements();
     const removal = step(remove('one'));
+    const without = statements();
     const deletion = step(() => store.removeQuads(store.getQuads(named('web'))));
+    const found = statements();
     removal.undo();
-    expect(stated()).toEqual(['one: web serves shop']);
+    // A relationship cannot start at an element that is gone (key design decision 160).
+    expect(statements()).toEqual(found);
     deletion.undo();
+    expect(statements()).toEqual(without);
+    removal.redo();
+    removal.undo();
     expect(statements()).toEqual(before);
   });
 

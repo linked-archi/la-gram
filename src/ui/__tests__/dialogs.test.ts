@@ -6,7 +6,7 @@
  * pre-filled), a select.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { detailLines, domDialogs, type DetailBlock } from '../dialogs.js';
+import { detailLines, domDialogs, type DetailBlock, type DialogAnswer } from '../dialogs.js';
 
 // A test may leave its dialog open. An open dialog listens for keys on the whole page, so it would take the next
 // test's Enter for its own main button. Esc closes the dialog, and a closed dialog no longer listens.
@@ -293,6 +293,57 @@ describe('the choice dialog', () => {
   });
 });
 
+describe('the dialog that offers answers', () => {
+  const sentences = ['The room was replaced on the server.', 'Your changes are still in this window.'];
+  const answers: DialogAnswer[] = [
+    { value: 'save', label: 'Save a copy…', primary: true },
+    { value: 'create', label: 'Create a new room' },
+    { value: 'join', label: 'Join the room again' },
+  ];
+  const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>('.la-dialog-footer .la-button')];
+  const enterOn = (target: EventTarget) => {
+    const key = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    target.dispatchEvent(key);
+    return key;
+  };
+
+  it('shows each sentence in a paragraph of its own, and a button for each answer after Close', async () => {
+    const answered = domDialogs.ask('Left the room', sentences, answers);
+    expect(dialog().classList.contains('la-dialog-ask')).toBe(true);
+    expect(dialog().getAttribute('aria-label')).toBe('Left the room');
+    expect([...dialog().querySelectorAll('.la-dialog-body p')].map((p) => p.textContent)).toEqual(sentences);
+    expect(buttons().map((button) => button.textContent)).toEqual(['Close', 'Save a copy…', 'Create a new room', 'Join the room again']);
+    // The primary answer has the focus when the dialog opens.
+    expect(document.activeElement).toBe(buttons()[1]);
+    buttons()[3]!.click();
+    expect(await answered).toBe('join');
+    expect(document.querySelector('.la-dialog')).toBeNull();
+  });
+
+  it('gives no answer when it is closed, with its button or with Esc', async () => {
+    const closed = domDialogs.ask('Left the room', sentences, answers);
+    buttons()[0]!.click();
+    expect(await closed).toBeNull();
+
+    const escaped = domDialogs.ask('Left the room', sentences, answers);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(await escaped).toBeNull();
+  });
+
+  it('gives the primary answer on Enter, and leaves Enter to another answer that has the focus', async () => {
+    const primary = domDialogs.ask('Left the room', sentences, answers);
+    expect(enterOn(buttons()[1]!).defaultPrevented).toBe(true);
+    expect(await primary).toBe('save');
+
+    // The browser presses the button that has the focus, so the dialog must not take the key for its primary answer.
+    const other = domDialogs.ask('Left the room', sentences, answers);
+    expect(enterOn(buttons()[2]!).defaultPrevented).toBe(false);
+    expect(document.querySelector('.la-dialog')).not.toBeNull();
+    buttons()[2]!.click();
+    expect(await other).toBe('create');
+  });
+});
+
 describe('the confirm dialog', () => {
   it('leaves Enter to Cancel when Cancel has the focus, and confirms on Enter anywhere else', async () => {
     const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>('.la-dialog-footer .la-button')];
@@ -349,9 +400,33 @@ describe('the details dialog (About, the keyboard shortcuts)', () => {
     copy.click();
     expect(writeText).toHaveBeenCalledWith('la-gram 0.1.0');
     expect(document.querySelector('.la-dialog')).not.toBeNull();
+    await vi.waitFor(() => expect(document.querySelector('.la-toast-text')?.textContent).toBe('Copied'));
     ok();
     await closed;
     document.querySelector('.la-toasts')?.remove();
+  });
+
+  it('shows the text itself, and does not say that it is copied, where the page cannot write to the clipboard', async () => {
+    const address = 'https://la-gram.example/?room=abcdefghijklmnopqrstuvwxyz';
+    const press = () => [...dialog().querySelectorAll<HTMLButtonElement>('.la-button')].find((b) => b.textContent === 'Copy address')!.click();
+    const messages = () => [...document.querySelectorAll('.la-toast-text')].map((toast) => toast.textContent);
+    const closed = domDialogs.details!('Room details', blocks, { copy: { label: 'Copy address', text: address } });
+    try {
+      // A page that is not served over HTTPS has no clipboard.
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+      press();
+      await vi.waitFor(() => expect(messages()).toEqual([address]));
+
+      const refuse = vi.fn(() => Promise.reject(new Error('The browser refused.')));
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: refuse }, configurable: true });
+      press();
+      await vi.waitFor(() => expect(messages()).toEqual([address, address]));
+      expect(refuse).toHaveBeenCalledWith(address);
+    } finally {
+      ok();
+      await closed;
+      document.querySelector('.la-toasts')?.remove();
+    }
   });
 
   it('reads as lines of text where a dialog shows no parts', () => {

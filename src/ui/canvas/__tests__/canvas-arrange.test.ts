@@ -496,7 +496,7 @@ describe('line shape (Req 22.9)', () => {
     f.canvas.selectIris([f.lines[0]]);
     expect(f.route(f.lines[0])).toEqual(step);
 
-    expect(f.canvas.shapeLines('straight').shaped).toBe(1);
+    expect(f.canvas.shapeLines('straight')?.shaped).toBe(1);
     const route = f.route(f.lines[0]);
     expect(route).toHaveLength(2);
     // The line between the two centres, (350, 225) and (50, 25), from where it leaves Detail's top edge to where it
@@ -525,7 +525,7 @@ describe('line shape (Req 22.9)', () => {
       { x: 100, y: 125 },
     ]);
     f.canvas.selectIris([f.lines[0]]);
-    expect(f.canvas.shapeLines('right-angles').shaped).toBe(1);
+    expect(f.canvas.shapeLines('right-angles')?.shaped).toBe(1);
     const route = f.route(f.lines[0]);
 
     expect(rightAngled(route)).toBe(true);
@@ -575,6 +575,6 @@ describe('line shape (Req 22.9)', () => {
     expect(menu.filter((a) => a.section === 'route').map((a) => a.id)).toEqual(['line-straight', 'line-right-angles', 'line-horizontal-first', 'line-vertical-first']);
     // The model has no folders: nothing to move them to.
     expect(menu.some((a) => a.id === 'move-to-folder')).toBe(false);
-    expect(f.canvas.shapeLines('vertical-first').shaped).toBe(2);
+    expect(f.canvas.shapeLines('vertical-first')?.shaped).toBe(2);
   });
 });

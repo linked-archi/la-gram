@@ -71,7 +71,7 @@ export interface GitHistoryOptions {
    * in the diagram in use after it takes it back.
    */
   undoSaid?(): string;
-  /** The room the model is shared in, if it is. */
+  /** The name of the room the model is shared in, if it is. */
   room?(): string | undefined;
   /** The open model's IRI: a version that has the model under another is opened only once its user agrees. */
   model?(): string | undefined;

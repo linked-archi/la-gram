@@ -25,9 +25,11 @@
   triples, not canvas state.
 - **Undo is an inverse diff.** A canvas gesture's model change runs once inside a recorded
   `rdf.store.change`; undo and redo replay the diff, never the logic. What another tab or another
-  person has changed since keeps its newer value, but what the step created goes with everything said
-  about it since (`recorded-change.ts`). Every removal that can be undone has a `collect…` twin
-  returning exactly the quads it removes.
+  person has changed since keeps its newer value: a box's bounds, a line's ends with its route, a
+  relationship's connection and a look are each taken back whole or not at all. What the step created
+  goes with everything said about it since, unless something else refers to it by now, and nothing
+  comes back that would name something that is gone (`recorded-change.ts`, `undo-units.ts`). Every
+  removal that can be undone has a `collect…` twin returning exactly the quads it removes.
 - **Model data** lives in the store's default graph, with no blank nodes; each metamodel document
   is in a named graph. The classes a model declares for itself, with their properties, shapes and
   notation, are model data too. Read the model with `modelQuads`, never all quads. IRIs are minted through

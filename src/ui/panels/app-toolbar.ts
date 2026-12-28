@@ -18,6 +18,12 @@
  * *More* (⋯) at its right end, in the bar's order. `fit()` takes the first step
  * that fits, measured, whenever the bar is resized or what it shows changes.
  *
+ * The bar's last item is *Share*, which creates a room. In a room it is the room's
+ * name, with the others' initials, and opens the room's menu: *Room details…*,
+ * *Copy address* and *Leave the room* (key design decision 153). A few words after
+ * the name say the room's state while the person has to know it, such as *offline*.
+ * The bar leaves them out where it has no room for them (key design decision 156).
+ *
  * The File menu is in sections, each entry with its icon: opening; saving, with
  * *Save as ▸* holding the formats and a module's entries in its own submenu
  * (*Git ▸*); exporting the open view, to a file or to the clipboard; the settings.
@@ -74,7 +80,12 @@ export type ToolbarCommand =
   | 'forget-uploads'
   | 'show-assets'
   | 'set-context'
+  /** *Share*: a room made of the open model. */
   | 'share'
+  /** The room's menu (key design decision 153): what the room is, its address on the clipboard, and leaving it. */
+  | 'room-details'
+  | 'copy-room-address'
+  | 'leave-room'
   | 'undo'
   | 'redo'
   | 'toggle-explorer'
@@ -147,6 +158,31 @@ export interface CollabIndicator {
   status: 'off' | 'connecting' | 'connected' | 'disconnected';
   room?: string;
   peers: Array<{ name: string; color: string }>;
+  /**
+   * Set while the server cannot save the room: when the first failed save happened, as an ISO 8601 time, and the
+   * last error's code (key design decision 141).
+   */
+  saveFailed?: { since: string; code: string };
+  /**
+   * A few words on the room's state for the person to notice, shown beside the room's name: that the window is
+   * joining, has no connection, or that the server cannot save. Left out when there is nothing to know (key design
+   * decision 156).
+   *
+   * The bar shows the note only where it has room for it. The dot's colour and the tooltip say the state everywhere.
+   */
+  note?: string;
+  /**
+   * What the note goes on to say, shown after the note and a comma. It is the first thing that the bar leaves out
+   * when it has too little room, because the note alone names the state.
+   */
+  noteMore?: string;
+  /** The room's state as a sentence, for the button's tooltip. Left out outside a room. */
+  detail?: string;
+  /**
+   * The address that opens the room, to pass on to others. Left out until the server has saved the room, because the
+   * address leads nowhere before that.
+   */
+  address?: string;
 }
 
 /**
@@ -160,10 +196,26 @@ export const STEPS = ['compact', 'presentation', 'viewpoint', 'panels', 'navigat
 export type Step = (typeof STEPS)[number];
 
 /** The toolbar's menus. */
-type Menu = 'file' | 'metamodels' | 'split' | 'app' | 'more';
+type Menu = 'file' | 'metamodels' | 'split' | 'app' | 'more' | 'room';
 
 /** What a change of these leaves the bar as wide as it was: no need to fit it again. */
-const FIT_IGNORES: ReadonlySet<PropertyKey> = new Set(['_step', '_open', '_sub', '_moreOpen']);
+const FIT_IGNORES: ReadonlySet<PropertyKey> = new Set(['_step', '_noteLeftOut', '_open', '_sub', '_moreOpen']);
+
+/**
+ * Returns whether the room's button is as wide with `next` as it was with `before`: both show the same name, the same
+ * note and as many people, each of whom has a circle of one width. The tooltip's sentence, the dot's colour and the
+ * room's address take no room in the bar.
+ */
+function asWide(before: CollabIndicator | undefined, next: CollabIndicator): boolean {
+  if (!before) return false;
+  return (
+    (before.status === 'off') === (next.status === 'off') &&
+    before.room === next.room &&
+    before.note === next.note &&
+    before.noteMore === next.noteMore &&
+    before.peers.length === next.peers.length
+  );
+}
 
 @customElement('app-toolbar')
 export class AppToolbar extends LitElement {
@@ -567,8 +619,16 @@ export class AppToolbar extends LitElement {
       font: inherit;
       white-space: nowrap;
     }
-    .collab:hover {
+    .collab:hover,
+    .collab.open {
       background: #f1f3f4;
+    }
+    .collab .caret {
+      color: #3c4043;
+    }
+    /* The room's menu is as wide as its longest entry: it has three short ones. */
+    .dropdown.room {
+      min-width: 180px;
     }
     .dot {
       width: 8px;
@@ -582,8 +642,16 @@ export class AppToolbar extends LitElement {
     .dot.connecting {
       background: #f9ab00;
     }
-    .dot.disconnected {
+    .dot.disconnected,
+    .dot.save-failed {
       background: #d93025;
+    }
+    /* The note on the room's state beside its name: grey while the window joins, red when something is wrong. */
+    .collab-note {
+      color: #5f6368;
+    }
+    .collab-warning {
+      color: #d93025;
     }
     .peer {
       width: 20px;
@@ -647,6 +715,11 @@ export class AppToolbar extends LitElement {
   @state() private _moreOpen: string | null = null;
   /** How many of {@link STEPS} the bar has taken to fit (Req 15.7). */
   @state() private _step = 0;
+  /**
+   * How much of the room's note the bar leaves out to fit: 0 for nothing, 1 for its second half
+   * ({@link CollabIndicator.noteMore}), 2 for all of it.
+   */
+  @state() private _noteLeftOut: 0 | 1 | 2 = 0;
   private _subTimer: ReturnType<typeof setTimeout> | undefined;
   private _resizeObserver: ResizeObserver | undefined;
   /** The fit under way, which every caller meanwhile awaits; it fits again when asked to meanwhile. */
@@ -680,7 +753,8 @@ export class AppToolbar extends LitElement {
 
   /**
    * Take the first of {@link STEPS} that makes the bar fit (Req 15.7): everything first, then one step more while its
-   * content is wider than it. Each step is drawn and measured in a microtask, so nothing is painted between them.
+   * content is wider than it. Before the first step, the bar leaves out the note on the room's state. Each step is
+   * drawn and measured in a microtask, so nothing is painted between them.
    * A keyboard focus that the drawing took from the bar is put back in it.
    */
   fit(): Promise<void> {
@@ -695,7 +769,19 @@ export class AppToolbar extends LitElement {
           const focused = this.shadowRoot?.activeElement;
           let step = 0;
           this._step = step;
+          this._noteLeftOut = 0;
           await this.updateComplete;
+          // The room's note never costs the bar a step: the bar leaves out the note's second half, then all of it,
+          // before it takes the first step. A note would otherwise take the room's name from a bar that has room
+          // for the name (key design decision 156).
+          if (this.scrollWidth > this.clientWidth + 1 && this.collab.note && this.collab.noteMore) {
+            this._noteLeftOut = 1;
+            await this.updateComplete;
+          }
+          if (this.scrollWidth > this.clientWidth + 1 && this.collab.note) {
+            this._noteLeftOut = 2;
+            await this.updateComplete;
+          }
           while (this.scrollWidth > this.clientWidth + 1 && step < STEPS.length) {
             step += 1;
             this._step = step;
@@ -730,6 +816,14 @@ export class AppToolbar extends LitElement {
   }
 
   /**
+   * Closes the room's menu when the window is no longer in a room. The button is *Share* again then, which has no
+   * menu, and the menu would otherwise be open as soon as the window is in its next room.
+   */
+  override willUpdate(changed: Map<PropertyKey, unknown>): void {
+    if (changed.has('collab') && this.collab.status === 'off' && this._open === 'room') this._closeMenus();
+  }
+
+  /**
    * Set each select's value after the options exist. A `.value` binding is
    * evaluated before Lit renders a select's new options, so switching to a view
    * that was not an option a moment ago would leave the select blank. Then a
@@ -744,7 +838,12 @@ export class AppToolbar extends LitElement {
     set('Viewpoint of the open view', this.activeViewpointIri);
     set('Presentation context', this.activeContextIri);
     if (changed.has('_open') || changed.has('_sub') || changed.has('_moreOpen')) this._keepInView();
-    if ([...changed.keys()].some((key) => !FIT_IGNORES.has(key))) void this.fit();
+    // The room's tooltip says how far the person's changes have got, so it changes with every change that the person
+    // makes (key design decision 156). The bar is not fitted again for that. A fit draws the bar anew, which takes ⋯
+    // and the menu under it away for a moment, and the keyboard focus from an entry of that menu.
+    const keepsWidth = (key: PropertyKey) =>
+      FIT_IGNORES.has(key) || (key === 'collab' && asWide(changed.get('collab') as CollabIndicator | undefined, this.collab));
+    if ([...changed.keys()].some((key) => !keepsWidth(key))) void this.fit();
   }
 
   /**
@@ -1230,22 +1329,69 @@ export class AppToolbar extends LitElement {
     </div>`;
   }
 
-  /** *Share*, or the room and who is in it: a button, never given up; at the first step, its dot and initials alone. */
+  /**
+   * *Share*, or the room and who is in it: a button, never given up; at the first step, its dot and initials alone.
+   * Outside a room it creates one. In a room it opens the room's menu (key design decision 153).
+   */
   private _collab() {
     const c = this.collab;
+    const compact = this._took('compact') ? 'compact' : '';
+    if (c.status === 'off') {
+      const title = 'Not shared — click to collaborate';
+      return html`<button type="button" class="collab ${compact}" data-command="share" title=${title} aria-label=${title} @click=${() => this._cmd('share')}>
+        <span class="dot off"></span>
+        <span class="collab-name">Share</span>
+      </button>`;
+    }
+    const failed = c.saveFailed;
+    // The others are counted only while the window is connected, because it does not know who is there otherwise.
     const title =
-      c.status === 'off'
-        ? 'Not shared — click to collaborate'
-        : `Room "${c.room}" — ${c.status}, ${c.peers.length} other(s)`;
-    return html`<button type="button" class="collab ${this._took('compact') ? 'compact' : ''}" data-command="share" title=${title} aria-label=${title} @click=${() => this._cmd('share')}>
-      <span class="dot ${c.status}"></span>
-      <span class="collab-name">${c.status === 'off' ? 'Share' : c.room}</span>
-      ${c.peers.map(
-        (p) => html`<span class="peer" style="background:${p.color}" title=${p.name}
-          >${p.name.slice(0, 1).toUpperCase()}</span
-        >`,
-      )}
-    </button>`;
+      `Room "${c.room}"` + (c.status === 'connected' ? ` — ${c.peers.length} other(s)` : '') + (c.detail ? `. ${c.detail}` : '');
+    // A window that is joining has nothing wrong with it, so its note is not a warning.
+    const noteClass = c.status === 'connecting' ? 'collab-note' : 'collab-note collab-warning';
+    const note = c.note && this._noteLeftOut < 2 ? `${c.note}${c.noteMore && this._noteLeftOut < 1 ? `, ${c.noteMore}` : ''}` : '';
+    const open = this._open === 'room';
+    return html`<div class="menu-wrap">
+      <button
+        type="button"
+        class="collab ${compact} ${open ? 'open' : ''}"
+        data-menu="room"
+        title=${title}
+        aria-label=${title}
+        aria-haspopup="menu"
+        aria-expanded=${open ? 'true' : 'false'}
+        @click=${() => this._toggle('room')}
+      >
+        <span class="dot ${failed ? 'save-failed' : c.status}"></span>
+        <span class="collab-name">${c.room}${note ? html` <span class=${noteClass}>${note}</span>` : nothing}</span>
+        ${c.peers.map(
+          (p) => html`<span class="peer" style="background:${p.color}" title=${p.name}
+            >${p.name.slice(0, 1).toUpperCase()}</span
+          >`,
+        )}
+        <span class="caret">▾</span>
+      </button>
+      ${open ? this._roomMenu() : nothing}
+    </div>`;
+  }
+
+  /** The room's menu: what the room is, its address on the clipboard, and leaving it. */
+  private _roomMenu() {
+    const address = this.collab.address;
+    return html`<div class="dropdown room" role="menu" aria-label="Room">
+      <button data-command="room-details" role="menuitem" @click=${() => this._cmd('room-details')}>Room details…</button>
+      <button
+        data-command="copy-room-address"
+        role="menuitem"
+        title=${address ?? 'The room is being created. Its address can be copied once the server has saved the room.'}
+        ?disabled=${!address}
+        @click=${() => this._cmd('copy-room-address')}
+      >
+        Copy address
+      </button>
+      <hr />
+      <button data-command="leave-room" role="menuitem" @click=${() => this._cmd('leave-room')}>Leave the room</button>
+    </div>`;
   }
 
   /** *More* (⋯): shown while the bar has given something up into it (Req 15.7). */

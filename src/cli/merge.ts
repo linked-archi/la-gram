@@ -35,6 +35,7 @@ import { RdfShaclValidator } from '@linked.archi/kernel/rdf-engine/shacl-validat
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { mergeSnapshots, shaclCountCheck, snapshotOfText, type MergeConflict, type NamespaceMove } from '@linked.archi/kernel/model-manager/model-merge.js';
 import { literalValue, parseLine } from '@linked.archi/kernel/model-manager/snapshot-lines.js';
+import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { asLaGramWrites, describe, isModel, openModel, wordsOf, type MetamodelDocuments, type OpenModel } from './models.js';
 
 /** What the merge did. */
@@ -158,11 +159,28 @@ const KINDS: Record<MergeConflict['kind'], string> = {
   count: 'given values on both sides that together break a count limit',
 };
 
+/**
+ * The predicates of a relationship's two ends, and of the two ends of a line on a diagram, each pair as source and
+ * target. A merge keeps each pair whole, and names a conflict over a pair by the first end that differs (key design
+ * decision 142).
+ */
+const END_PAIRS: ReadonlyArray<readonly [source: string, target: string]> = [
+  [IRI.source, IRI.target],
+  [IRI.visSource, IRI.visTarget],
+];
+
 /** A conflict in a line: what, which property, each side's value. */
 function conflictText(open: OpenModel, conflict: MergeConflict): string {
   const words = wordsOf(open.app);
   const what = conflict.subjects.map((s) => describe(open.app, s)).join(', ');
-  const property = conflict.predicate ? ` · ${words.propertyName(conflict.predicate)}${conflict.language ? ` (${conflict.language})` : ''}` : '';
+  // The predicate of a conflict over a line's ends is only the first end that differs. Each side's version holds both
+  // ends, so the text names both, with the words the Conflicts tab uses.
+  const lineEnds = conflict.kind === 'value' && (conflict.predicate === IRI.visSource || conflict.predicate === IRI.visTarget);
+  const property = lineEnds
+    ? ' · the shapes the line is drawn between'
+    : conflict.predicate
+      ? ` · ${words.propertyName(conflict.predicate)}${conflict.language ? ` (${conflict.language})` : ''}`
+      : '';
   const sides =
     conflict.kind === 'value' && conflict.predicate
       ? `: ours ${valuesOf(open, conflict.options.ours, conflict.predicate)}, theirs ${valuesOf(open, conflict.options.theirs, conflict.predicate)}`
@@ -172,13 +190,24 @@ function conflictText(open: OpenModel, conflict: MergeConflict): string {
   return `${what}${property} — ${KINDS[conflict.kind]}${sides}`;
 }
 
+/**
+ * One side's values of a property, in words, from the lines that side's version gives. A conflict over a relationship's
+ * ends or a line's ends is named by one end, but choosing a side applies both of that side's ends, so both are given,
+ * as `source → target` (Req 20.5, key design decision 142).
+ */
 function valuesOf(open: OpenModel, lines: readonly string[], predicate: string): string {
-  const values = lines
-    .map(parseLine)
-    .filter((l) => l.p === predicate)
-    .map((l) => {
-      const text = literalValue(l.o);
-      return text !== undefined ? `“${text}”` : l.o.startsWith('<') ? describe(open.app, l.o.slice(1, -1)) : l.o;
-    });
+  const parsed = lines.map(parseLine);
+  const of = (p: string) =>
+    parsed
+      .filter((l) => l.p === p)
+      .map((l) => {
+        const text = literalValue(l.o);
+        return text !== undefined ? `“${text}”` : l.o.startsWith('<') ? describe(open.app, l.o.slice(1, -1)) : l.o;
+      });
+  const ends = END_PAIRS.find((pair) => pair.includes(predicate));
+  const source = ends && of(ends[0])[0];
+  const target = ends && of(ends[1])[0];
+  if (source && target) return `${source} → ${target}`;
+  const values = of(predicate);
   return values.length > 0 ? values.join(', ') : 'none';
 }

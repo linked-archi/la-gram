@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { AppToolbar, STEPS, type ToolbarCommandDetail } from '../app-toolbar.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AppToolbar, STEPS, type CollabIndicator, type ToolbarCommandDetail } from '../app-toolbar.js';
 
 /** Each item's width as the bar draws it — jsdom lays nothing out — and smaller once the bar has made it so. */
 const WIDTHS: Array<[string, (e: Element) => number]> = [
@@ -19,7 +19,8 @@ const WIDTHS: Array<[string, (e: Element) => number]> = [
   ['button[data-command="toggle-palette"]', () => 40],
   ['button[data-command="toggle-rdf"]', () => 40],
   ['button[data-menu="more"]', () => 30],
-  ['button.collab', (e) => (e.classList.contains('compact') ? 20 : 60)],
+  // The room's button is as wide as its dot when it is shown small. Otherwise it grows with the note beside the name.
+  ['button.collab', (e) => (e.classList.contains('compact') ? 20 : 60 + 6 * (e.querySelector('.collab-note')?.textContent?.length ?? 0))],
 ];
 
 /** How wide what the bar shows is: its items', not those in an open menu. */
@@ -164,6 +165,228 @@ describe('the toolbar cuts nothing off (Req 15.7)', () => {
     const seen = commands(bar);
     share.click();
     expect(seen).toEqual([{ command: 'share' }]);
+  });
+
+  it('shows the room, a note on its state beside the name, and the state as a sentence in the tooltip (key design decision 156)', async () => {
+    const { bar } = await mount(2000);
+    const ben = { name: 'ben', color: '#1a73e8' };
+    bar.collab = { status: 'connected', room: 'Review One', peers: [ben], detail: 'Everything is saved on the server.' };
+    await bar.updateComplete;
+    const share = $<HTMLButtonElement>(bar, 'button.collab')!;
+    const dot = () => [...share.querySelector('.dot')!.classList].filter((name) => name !== 'dot');
+    const note = () => share.querySelector('.collab-note');
+    expect(share.textContent).toContain('Review One');
+    expect(dot()).toEqual(['connected']);
+    // While everything is as it should be, the button has no words about it.
+    expect(note()).toBeNull();
+    expect(share.title).toBe('Room "Review One" — 1 other(s). Everything is saved on the server.');
+    expect(share.getAttribute('aria-label')).toBe(share.title);
+
+    // The server cannot save the room: a red dot and a red note (key design decision 141).
+    const failed = 'The server has not saved the room since 12:00:00 (ENOSPC), and keeps trying.';
+    bar.collab = {
+      status: 'connected',
+      room: 'Review One',
+      peers: [ben],
+      saveFailed: { since: '2026-12-22T12:00:00.000Z', code: 'ENOSPC' },
+      note: 'not saved',
+      detail: failed,
+    };
+    await bar.updateComplete;
+    expect(note()!.textContent).toBe('not saved');
+    expect(note()!.classList.contains('collab-warning')).toBe(true);
+    expect(dot()).toEqual(['save-failed']);
+    expect(share.title).toBe(`Room "Review One" — 1 other(s). ${failed}`);
+    // The note is a part of the name, which a narrow window hides. The dot and the tooltip still say it.
+    expect(note()!.parentElement!.classList.contains('collab-name')).toBe(true);
+
+    // No connection: red as well. The window does not know who is in the room, so the others are not counted.
+    const offline = 'No connection to the server. Your changes are kept in this window and sent once the server answers.';
+    bar.collab = { status: 'disconnected', room: 'Review One', peers: [ben], note: 'offline', noteMore: 'changes not sent', detail: offline };
+    await bar.updateComplete;
+    expect(note()!.textContent).toBe('offline, changes not sent');
+    expect(note()!.classList.contains('collab-warning')).toBe(true);
+    expect(dot()).toEqual(['disconnected']);
+    expect(share.title).toBe(`Room "Review One". ${offline}`);
+
+    // A window that is joining has nothing wrong with it: a yellow dot, and a note that is no warning.
+    bar.collab = { status: 'connecting', room: 'Review One', peers: [], note: 'joining…', detail: 'Joining the room on ws://localhost:1234.' };
+    await bar.updateComplete;
+    expect(note()!.textContent).toBe('joining…');
+    expect(note()!.classList.contains('collab-warning')).toBe(false);
+    expect(dot()).toEqual(['connecting']);
+    expect(share.title).toBe('Room "Review One". Joining the room on ws://localhost:1234.');
+  });
+
+  it('leaves out the second half of the room’s note, then the note, before it takes a step: a note never costs the room’s name', async () => {
+    // All of the bar is 900 px wide. The note adds 6 px for each of its characters.
+    const { bar, resize } = await mount(1100);
+    const offline: CollabIndicator = { status: 'disconnected', room: 'Review One', peers: [], note: 'offline', noteMore: 'changes not sent' };
+    const note = () => $(bar, 'button.collab .collab-note')?.textContent;
+    const named = () => !$(bar, 'button.collab')!.classList.contains('compact');
+    const show = async (collab: CollabIndicator) => {
+      bar.collab = collab;
+      await bar.updateComplete;
+      await bar.fit();
+    };
+    await show(offline);
+    expect(note()).toBe('offline, changes not sent');
+    expect(bar.steps).toEqual([]);
+
+    // Too narrow for the whole note, and wide enough for its first half: 900 + 7 × 6 = 942 px.
+    await resize(1000);
+    expect(note()).toBe('offline');
+    expect([bar.steps, named()]).toEqual([[], true]);
+
+    // Too narrow for the first half as well. The bar has room for everything else, so it takes no step.
+    await resize(930);
+    expect(note()).toBeUndefined();
+    expect([bar.steps, named()]).toEqual([[], true]);
+    // The dot and the tooltip still say the state.
+    expect($(bar, 'button.collab .dot')!.classList.contains('disconnected')).toBe(true);
+
+    // The bar takes its first step where it would take it without a note.
+    await resize(870);
+    expect([bar.steps, named()]).toEqual([['compact'], false]);
+
+    // The whole note comes back with the room for it.
+    await resize(1100);
+    expect(note()).toBe('offline, changes not sent');
+    // A note of one part is left out whole.
+    await show({ status: 'connected', room: 'Review One', peers: [], note: 'not saved' });
+    expect(note()).toBe('not saved');
+    await resize(950);
+    expect(note()).toBeUndefined();
+    expect([bar.steps, named()]).toEqual([[], true]);
+  });
+
+  it('is not fitted again when only the room’s tooltip changes, which it does with every change that the person makes', async () => {
+    const { bar } = await mount(400);
+    const saved: CollabIndicator = { status: 'connected', room: 'Review One', peers: [], detail: 'Everything is saved on the server.' };
+    bar.collab = saved;
+    await bar.updateComplete;
+    await bar.fit();
+    // An entry of ⋯ has the keyboard focus, as while a person goes through the menu with the arrow keys.
+    $<HTMLButtonElement>(bar, 'button[data-menu="more"]')!.click();
+    await bar.updateComplete;
+    const entry = $(bar, '.dropdown.more button[data-command="toggle-palette"]')!;
+    entry.focus();
+    const fit = vi.spyOn(bar, 'fit');
+    const show = async (collab: CollabIndicator) => {
+      bar.collab = collab;
+      await bar.updateComplete;
+      // A fit that has started ends before the next change.
+      await fit.mock.results.at(-1)?.value;
+      return fit.mock.calls.length;
+    };
+
+    expect(await show({ ...saved, detail: 'Saving your changes.' })).toBe(0);
+    expect($(bar, 'button.collab')!.title).toBe('Room "Review One" — 0 other(s). Saving your changes.');
+    // The dot's colour and the room's address change nothing of the bar's width either.
+    expect(await show({ ...saved, saveFailed: { since: '2026-12-25T10:00:00.000Z', code: 'ENOSPC' }, address: 'https://la-gram.example/?room=abc' })).toBe(0);
+    // The entry is the one that had the focus, and has it still. A fit would have drawn another in its place.
+    expect(bar.shadowRoot!.activeElement).toBe(entry);
+
+    // Each change of what the button shows is fitted: a note, another person, another name, and no room.
+    expect(await show({ ...saved, note: 'not saved' })).toBe(1);
+    expect(await show({ ...saved, note: 'offline', noteMore: 'changes not sent' })).toBe(2);
+    expect(await show({ ...saved, peers: [{ name: 'ben', color: '#1a73e8' }] })).toBe(3);
+    expect(await show({ ...saved, room: 'Review Two' })).toBe(4);
+    expect(await show({ status: 'off', peers: [] })).toBe(5);
+  });
+});
+
+describe('the room’s menu (key design decision 153)', () => {
+  const ADDRESS = 'https://la-gram.example/?room=abcdefghijklmnopqrstuvwxyz&ws=wss%3A%2F%2Frooms.example';
+  const inRoom: CollabIndicator = { status: 'connected', room: 'Review One', peers: [{ name: 'ben', color: '#1a73e8' }] };
+
+  /** Opens the room's menu, unless it is open, and returns its entries. */
+  async function openMenu(bar: AppToolbar): Promise<HTMLButtonElement[]> {
+    if (!$(bar, '.dropdown.room')) $<HTMLButtonElement>(bar, 'button[data-menu="room"]')!.click();
+    await bar.updateComplete;
+    return [...bar.shadowRoot!.querySelectorAll<HTMLButtonElement>('.dropdown.room button')];
+  }
+
+  it('opens under the room’s name, and each entry asks for what it names', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, address: ADDRESS };
+    await bar.updateComplete;
+    const room = $<HTMLButtonElement>(bar, 'button.collab')!;
+    expect(room.textContent!.replace(/\s+/g, ' ').trim()).toBe('Review One B ▾');
+    expect(room.getAttribute('aria-expanded')).toBe('false');
+    expect($(bar, '.dropdown.room')).toBeNull();
+    const seen = commands(bar);
+
+    const entries = await openMenu(bar);
+    expect(seen).toEqual([]);
+    expect(room.getAttribute('aria-expanded')).toBe('true');
+    expect(entries.map((entry) => entry.textContent!.trim())).toEqual(['Room details…', 'Copy address', 'Leave the room']);
+    expect(entries[1]!.title).toBe(ADDRESS);
+    // A second click on the room's name closes the menu.
+    room.click();
+    await bar.updateComplete;
+    expect($(bar, '.dropdown.room')).toBeNull();
+    expect(seen).toEqual([]);
+
+    for (const command of ['room-details', 'copy-room-address', 'leave-room']) {
+      const [entry] = (await openMenu(bar)).filter((button) => button.dataset.command === command);
+      entry!.click();
+      await bar.updateComplete;
+      // A choice closes the menu.
+      expect($(bar, '.dropdown.room')).toBeNull();
+    }
+    expect(seen).toEqual([{ command: 'room-details' }, { command: 'copy-room-address' }, { command: 'leave-room' }]);
+  });
+
+  it('cannot copy the address of a room that the server has not saved yet, and says why', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, status: 'connecting', peers: [] };
+    await bar.updateComplete;
+    const copy = (await openMenu(bar)).find((entry) => entry.dataset.command === 'copy-room-address')!;
+    expect(copy.disabled).toBe(true);
+    expect(copy.title).toBe('The room is being created. Its address can be copied once the server has saved the room.');
+
+    // The entry is offered as soon as the room has its address, in the menu that is open.
+    bar.collab = { ...inRoom, peers: [], address: ADDRESS };
+    await bar.updateComplete;
+    expect(copy.disabled).toBe(false);
+    expect(copy.title).toBe(ADDRESS);
+  });
+
+  it('closes with Esc, which puts the focus back on the room’s name, and with the room', async () => {
+    const { bar } = await mount(2000);
+    bar.collab = { ...inRoom, address: ADDRESS };
+    await bar.updateComplete;
+    const [details] = await openMenu(bar);
+    details!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
+    await bar.updateComplete;
+    await bar.updateComplete;
+    expect($(bar, '.dropdown.room')).toBeNull();
+    expect(bar.shadowRoot!.activeElement).toBe($(bar, 'button[data-menu="room"]'));
+
+    // The window leaves the room while the menu is open: Share has no menu, and the next room's is closed.
+    await openMenu(bar);
+    bar.collab = { status: 'off', peers: [] };
+    await bar.updateComplete;
+    expect($(bar, '.dropdown.room')).toBeNull();
+    expect($(bar, 'button.collab')!.dataset.command).toBe('share');
+    bar.collab = { ...inRoom, room: 'Review Two' };
+    await bar.updateComplete;
+    expect($(bar, 'button.collab')!.getAttribute('aria-expanded')).toBe('false');
+    expect($(bar, '.dropdown.room')).toBeNull();
+  });
+
+  it('keeps the dot, the initials and the menu when the bar has no room for the room’s name', async () => {
+    const { bar } = await mount(300);
+    bar.collab = { ...inRoom, address: ADDRESS };
+    await bar.updateComplete;
+    await bar.fit();
+    const room = $<HTMLButtonElement>(bar, 'button.collab')!;
+    expect(room.classList.contains('compact')).toBe(true);
+    expect(room.getAttribute('aria-label')).toBe('Room "Review One" — 1 other(s)');
+    expect(room.querySelector('.dot.connected')).not.toBeNull();
+    expect(room.querySelector('.peer')!.textContent!.trim()).toBe('B');
+    expect((await openMenu(bar)).map((entry) => entry.dataset.command)).toEqual(['room-details', 'copy-room-address', 'leave-room']);
   });
 });
 

@@ -318,11 +318,11 @@ describe('the History tab’s Git history', () => {
   });
 
   it('Open this version: says of undo what la-gram says as the tab in use is now, before the version is read', async () => {
-    const said = 'It cannot be undone: the view of the tab in use is gone.';
+    const said = 'It cannot be undone, because no view is open.';
     const history = gitHistorySource(ctx, binding(), { replace: () => undefined, undoSaid: () => said });
     const [, older] = (await history.commits(1, false)).commits;
     await history.openVersion(older!);
-    expect(String(vi.mocked(ctx.dialogs.confirm).mock.calls.at(-1)?.[1])).toMatch(/on top of the version last opened or saved\. It cannot be undone: the view of the tab in use is gone\.$/);
+    expect(String(vi.mocked(ctx.dialogs.confirm).mock.calls.at(-1)?.[1])).toMatch(/on top of the version last opened or saved\. It cannot be undone, because no view is open\.$/);
   });
 
   it('Open this version of a commit from before the model was moved to another namespace: asks again, then opens it, the model moving back', async () => {

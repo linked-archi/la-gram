@@ -73,6 +73,11 @@ export interface CanvasClipboardHost {
   selectPlacements(iris: readonly string[]): void;
   /** Remove what is selected from the view, as *Delete from view* does. */
   removeSelectionFromView(): void;
+  /**
+   * Whether somebody else in the room has part of what a cut would remove selected (Req 7.9). The host tells the
+   * person why when it answers `true`. Without this method, nothing stops a cut.
+   */
+  refusesRemoval?(): boolean;
   notice(message: string, level: 'info' | 'warning'): void;
   /** The size an element of a type is placed at — its notation's — for concepts pasted from the model tree. */
   sizeOf?(typeIri: string): { width: number; height: number } | undefined;
@@ -182,8 +187,12 @@ export class CanvasClipboard {
     return this.pending !== undefined;
   }
 
-  /** Copy, then remove from the view. */
+  /**
+   * Copy, then remove from the view. A cut that the lock refuses copies nothing either (Req 7.9). It still counts as
+   * done, so that the menu's *Cut* does not try a second time and tell the reason twice.
+   */
   cut(data?: DataTransfer | null): boolean {
+    if (this.host.refusesRemoval?.()) return true;
     if (!this.copy(data)) return false;
     this.host.removeSelectionFromView();
     return true;

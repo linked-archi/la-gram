@@ -34,7 +34,7 @@ What already exists and is load-bearing:
 
 1. **Stable identity.** Every element gets a random UUID IRI at creation and keeps it for life (`src/rdf-engine/iri.ts`). This is the single most important precondition for both Git merge sanity and CRDT identity — and it is done.
 2. **Deterministic serialization.** The model is written with a fixed quad ordering (`src/import-export/model-io.ts → compareQuads`), so "the commit's diff is the change."
-3. **A working CRDT room.** Real-time collaboration already runs on Yjs modelling the graph as an **OR-Set of triples**, with deterministic resolution of single-valued properties, over Hocuspocus (`src/collab/rdf-yjs-binding.ts`, `src/collab/start.ts`, `server/collab-server.mjs`).
+3. **A working CRDT room.** Real-time collaboration already runs on Yjs over Hocuspocus (`src/rooms/client/rdf-yjs-binding.ts`, `src/collab/start.ts`, `src/rooms/server/server.ts`). The Yjs document models the graph as an **OR-Set of triples**, except for the model's **units**, which are groups of triples that only make sense together, such as a node's bounds. Each unit is one entry in the document, so a unit that two people change at once ends as one of them made it. Single-valued properties are resolved deterministically.
 4. **Layered partitioning.** On save the model is split into DD-15 named graphs (`graph/model`, `graph/semantic`, `graph/views`) for graph-capable formats (`model-io.ts → partitionModel`).
 5. **A complete Git client** with optimistic-concurrency conflict detection (`src/git/*`), and an in-app **SHACL validator** (`src/rdf-engine/shacl-validator.ts`) plus a local checkpoint/diff history (`src/model-manager/version-history.ts`).
 
@@ -89,13 +89,14 @@ This section is the factual basis for the gap analysis. Each row cites the sourc
 
 | Capability | Where | Notes |
 |---|---|---|
-| **CRDT = OR-Set of triples** | `src/collab/rdf-yjs-binding.ts` | `Y.Map<true>` named `triples`, keyed by canonical N-Triples line (`quadKey`). Concurrent adds merge; add/remove resolves deterministically |
+| **CRDT = OR-Set of triples** | `src/rooms/client/rdf-yjs-binding.ts` | `Y.Map<true>` named `triples`, keyed by canonical N-Triples line (`quadKey`). Concurrent adds merge; add/remove resolves deterministically |
+| **Units as one entry each** | `rdf-yjs-binding.ts`, the kernel's `rdf-engine/model-units.ts` | `Y.Map<string>` named `groups`: one entry per unit (a node's bounds, a line's route, a line's ends, a relationship's connection, a concept's types), keyed by the unit's kind and subject, valued with its sorted lines. A client writes a unit whole, and puts a triple of a unit in `groups` only. Concurrent changes of one unit end as one client's version. A client that writes a relationship's connection also writes the ends of every line that draws the relationship in its model, and the other way round, so the connection and the ends of those lines come from the same client. A line that another client draws at the same moment is not among them, and can keep the ends it was drawn with. The room's model is every key of `triples` together with every line of every entry of `groups`, each line counted once. After concurrent changes, a line can be in both maps or in two entries, and it stays in the model while either map holds it. The Git merge finds the same units, with the same module, and reports a conflict where the room keeps one version |
 | **Single-valued property resolution** | `rdf-yjs-binding.ts → normalize` + `SINGLE_VALUED` set | After each remote change, keeps greatest key, retracts others — deterministic across clients. This is the runtime equivalent of conflict class C1/C5 |
 | Presence + soft locks | `src/collab/start.ts` | Yjs awareness: cursors, selection; a peer's selection is **locked** on other canvases |
-| Transport | `@hocuspocus/*` | `server/collab-server.mjs` |
-| **Room persistence** | `collab-server.mjs → onStoreDocument` | Writes `data/rooms/<room>.nt` (authoritative, sorted) + `<room>.trig` (as la-gram's Save writes the model: TriG in its graphs, by the kernel's `ModelIO` — `src/collab/room-snapshot.ts`). Atomic write. Debounced 1.5s / max 10s |
-| **HTTP serving of the live model** | `collab-server.mjs → onRequest` | `GET /rooms`, `GET /rooms/<room>.trig`, `GET /rooms/<room>.ttl`, `GET /rooms/<room>.nt` — for tools that don't speak Yjs |
-| Seed policies | `rdf-yjs-binding.ts → SeedPolicy` | `prefer-room` / `push-local` |
+| Transport | `@hocuspocus/*` | `src/rooms/server/server.ts`, started by `bin.ts` beside it, the program `rooms-server` |
+| **Room persistence** | `server.ts → onStoreDocument`, `src/rooms/server/storage.ts` | One folder per room id: `room.json` (name, generation, revision, state vector, hashes), `model.nt` (authoritative, sorted), `model.trig` (as la-gram's Save writes the model: TriG in its graphs, by the kernel's `ModelIO` — `src/rooms/server/room-snapshot.ts`) and `state.yjs`. Each file written to a temporary file, flushed and renamed; `room.json` last. Debounced 1.5s / max 10s; a failed save is retried, and the room stays in memory until it succeeds. Rooms of earlier versions (`<name>.nt` beside the folders) are moved into folders with new ids when the server starts, their files kept in `legacy/` (`src/rooms/server/migration.ts`). The commands `compact` and `restore` start a new generation of a room while no server runs (`src/rooms/server/commands.ts`) |
+| **HTTP serving of the saved model** | `server.ts → onRequest` | `GET /rooms`, `GET /rooms/<id>`, `GET /rooms/<id>.trig`, `GET /rooms/<id>.ttl`, `GET /rooms/<id>.nt` — the last saved revision, with the SHA-256 of `model.nt` as ETag, for tools that don't speak Yjs |
+| Intents | `rdf-yjs-binding.ts → start(intent)`, `src/rooms/protocol.ts → INTENTS` | `create`: the client's model goes into a new room; `join`: the client takes the room's model |
 
 ### 3.4 Git client
 
@@ -149,11 +150,12 @@ Two cooperating tiers. **Tier 2 already largely exists**; the project mostly add
               \                |                /     live co-editing
         ┌──────────────────────────────────────────────┐
         │ TIER 2 — la-gram live room (EXISTS today)      │
-        │  • Yjs OR-Set of triples  (rdf-yjs-binding.ts) │
+        │  • Yjs OR-Set of triples  (rdf-yjs-binding.ts)  │
+        │    + one entry per unit (a node's bounds, …)    │
         │  • single-valued normalize = runtime C1/C5      │
         │  • presence + soft locks  (start.ts)            │
         │  • Hocuspocus server, .nt/.ttl persistence,     │
-        │    HTTP GET /rooms/<r>.trig (collab-server.mjs) │
+        │    HTTP GET /rooms/<r>.trig (server.ts)         │
         └───────────────┬─────────────────▲──────────────┘
           checkpoint →  │                 │  ← rebase (main moved)
           (flatten to   │                 │   diff & apply into Y.Doc
@@ -541,14 +543,14 @@ Full added/removed triple sets go in a per-commit named graph `history/<sha>.tri
 
 **Location.** `la-gram-git/sparql-serving.ts`; serves into a SPARQL 1.1 store (Apache Jena **Fuseki**, or reuse **oxigraph** which is already a dependency and can run server-side).
 
-**Touches.** Consumes C6's delta graphs; conceptually extends `collab-server.mjs`'s existing HTTP serving (which already serves the *live room* model) to serve *historical commits*.
+**Touches.** Consumes C6's delta graphs; conceptually extends the room server's existing HTTP serving in `src/rooms/server/server.ts` (which already serves the *live room* model) to serve *historical commits*.
 
 **Design (mirrors Flexo's materialized snapshots).**
 - `sync` loads the current branch-head model as one named graph `commit:<sha>` + the lineage graph — the cheap always-on baseline.
 - `materialize <sha>` reconstructs an old commit by replaying `history/` deltas along first-parent ancestry and serves it as its own named graph (opaque IRI, like Flexo).
 - Query scoped by `--commit` injects a `FROM <commit:sha>` clause.
 
-**Note.** la-gram already embeds oxigraph and runs SPARQL in-browser (SPARQL tab). For *current-branch* queries you may not need a server at all — point the SPARQL tab at the room server's `GET /rooms/<room>.trig`. The serving layer is specifically for **historical** commits and for external tools.
+**Note.** la-gram already embeds oxigraph and runs SPARQL in-browser (SPARQL tab). For *current-branch* queries you may not need a server at all — point the SPARQL tab at the room server's `GET /rooms/<id>.trig`. The serving layer is specifically for **historical** commits and for external tools.
 
 **Reference impl.** `docs/git-collaboration/reference/sparql_serving.py`.
 
@@ -565,14 +567,14 @@ Full added/removed triple sets go in a per-commit named graph `history/<sha>.tri
 
 **Purpose.** Turn the existing room into a branch-bound working copy: hydrate from a branch, checkpoint to commits, and pull `main`'s movement into the live Y.Doc with conflicts surfaced in-room.
 
-**Location.** Extend `server/collab-server.mjs` (room server owns the Git working copy — DR-9) + a thin client affordance in `src/collab/start.ts` / app toolbar.
+**Location.** Extend `src/rooms/server/` (room server owns the Git working copy — DR-9) + a thin client affordance in `src/collab/start.ts` / app toolbar.
 
-**Touches.** `server/collab-server.mjs` (`onStoreDocument`, new Git ops), `src/collab/rdf-yjs-binding.ts` (apply a remote delta into the Y.Doc), `src/git/*` (reuse providers, or server-side `git`), `rdf-merge.ts` (C2).
+**Touches.** `src/rooms/server/server.ts` (`onStoreDocument`, new Git ops), `src/rooms/client/rdf-yjs-binding.ts` (apply a remote delta into the Y.Doc), `src/git/*` (reuse providers, or server-side `git`), `rdf-merge.ts` (C2).
 
 **Flows.**
 1. **Open/Hydrate.** Room created for `session/<room>` branch → server checks out/reads the branch model → seeds the Y.Doc (`onLoadDocument` already hydrates from `.nt`; extend to hydrate from the Git branch on first creation).
 2. **Edit.** Unchanged — Yjs convergence + presence (exists).
-3. **Checkpoint.** On the existing debounce (1.5s/10s) or an explicit "Checkpoint" button, flatten the Y.Doc to the model as la-gram writes it (reuse `linesOf` → `RoomWriter.write`, already in `collab-server.mjs`) and commit to `session/<room>` with `expectedVersion` = last room commit. Record a C6 commit object.
+3. **Checkpoint.** On the existing debounce (1.5s/10s) or an explicit "Checkpoint" button, flatten the Y.Doc to the model as la-gram writes it (reuse `linesOf` → `RoomWriter.write`, already in `src/rooms/server/server.ts`) and commit to `session/<room>` with `expectedVersion` = last room commit. Record a C6 commit object.
 4. **Rebase (main moved).** Server polls/webhooks `main`; on change, compute the triple delta base→main and **apply it into the Y.Doc** as a `remote`-origin transaction (so it flows to every client via the existing binding). True conflicts (C2 sidecar) are published as awareness markers → architects resolve in-room.
 5. **Publish.** "Open PR" action creates a GitLab MR from `session/<room>` → `main`, through C5 gates.
 
@@ -591,8 +593,8 @@ Full added/removed triple sets go in a per-commit named graph `history/<sha>.tri
 Two architects, Ana and Ben, one model on `main`.
 
 1. **Ana opens** `models/shop.ttl` from Git (`git-open.ts`) → model bound to `{main, shop.ttl, version, commit}`. She clicks **Share** → room `shop` on `session/shop` branch (C8 hydrate).
-2. **Ben joins** the same room (`?room=shop`). Both see presence; Ben selects the "Billing" app → it's soft-locked for Ana (`start.ts`).
-3. They edit concurrently. Ana adds a `realizes` link; Ben renames a different element. The Yjs OR-Set unions both; no conflict (A1/A2). Single-valued races (e.g. both nudge the same node) resolve by `normalize` (runtime C1).
+2. **Ben joins** the same room, by the address Ana passes on (`?room=<id>`). Both see presence; Ben selects the "Billing" app → it's soft-locked for Ana (`start.ts`).
+3. They edit concurrently. Ana adds a `realizes` link; Ben renames a different element. The Yjs document keeps both, because they change different keys; no conflict (A1/A2). If both nudge the same node, its bounds are one entry of `groups`, and the node ends where one of them put it. Single-valued races (e.g. both rename the same element) resolve by `normalize` (runtime C1).
 4. **Checkpoint** (C8): server flattens the Y.Doc to canonical TTL, commits to `session/shop`, records a commit object (C6).
 5. Meanwhile **Carol merges an unrelated PR to `main`**. The room server detects it (C8 rebase), diffs base→main, applies the delta into the live Y.Doc — Ana and Ben see Carol's elements appear. One triple genuinely conflicts (Carol and Ana both set the model's `dcterms:title`): a C1 marker appears in the **Conflicts** panel; Ana picks the value.
 6. **Publish**: "Open PR" → MR `session/shop` → `main`. CI runs (C5): parse ✓, SHACL ✓, semantic-diff posts "🟢 2 added, 🟡 1 modified" for review, impact advisory ✓.
@@ -674,7 +676,7 @@ Each was authored to mirror la-gram's realities (DD-15 partition, geometry predi
 ## 14. Appendix — glossary
 
 - **DD-15** — the Linked.Archi design decision defining the `graph/model | semantic | views` partition; implemented in `model-io.ts`.
-- **OR-Set** — observed-remove set CRDT; la-gram's `triples` map is one (adds win, removes are observed).
+- **OR-Set** — observed-remove set CRDT; la-gram's `triples` map is one (adds win, removes are observed). A client writes the triples of a unit, such as a node's bounds, in the `groups` map instead, one entry per unit.
 - **Optimistic concurrency / `expectedVersion`** — a commit names the file version it replaces; the host rejects it if the branch moved on (GitHub blob SHA / GitLab last-commit). la-gram's conflict trigger.
 - **Canonical serialization** — a deterministic byte form for a graph so text diff ≈ semantic diff; la-gram's `compareQuads` ordering + (C1) blank-node skolemization.
 - **Functional / single-valued property** — at most one object per subject (per language for labels); `owl:FunctionalProperty` ∪ `sh:maxCount 1` ∪ la-gram's `SINGLE_VALUED`. The source of C1/C5 conflicts.

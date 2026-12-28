@@ -200,7 +200,8 @@ new place shows the same view; open another in it as any view is opened.
   the tabs open, and in a tab not open as you open it, with *Sync selection*'s outlines and the findings' marks; it
   keeps its zoom, scroll, selection and undo steps. Deleting a view closes its tabs, open or not; the last tab stays: deleted by you, the model's first diagram opens in it, a new
   *Default View* if it has none; deleted by a collaborator or from Git, another of its views opens, a diagram first,
-  and none is made. A checkpoint restored, a pull, a conflict's side chosen or *Open this version* that takes away
+  and none is made. With no view left, the tab is called *No view* and offers *New diagram…*, and it opens the first
+  view that anybody makes. A checkpoint restored, a pull, a conflict's side chosen or *Open this version* that takes away
   the view you work in first puts in use a diagram it keeps, if it keeps one, so that undo takes it back; else your
   diagram's tab stays on its view, gone, until undo brings it back ([Restore](history.md#restore)). Opening another model closes the other tabs; opening again a model you had more
   than one tab of puts its tabs back as they were, each on its view, the tab you worked in in use: those open in their

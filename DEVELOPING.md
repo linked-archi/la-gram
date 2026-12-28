@@ -21,6 +21,7 @@ which is for people who use it. Releasing is in [RELEASING.md](RELEASING.md), ho
   - [npm test](#npm-test)
   - [npm run test:browser](#npm-run-testbrowser)
   - [Chrome](#chrome)
+  - [The rooms packages](#the-rooms-packages)
   - [npm run bench](#npm-run-bench)
   - [npm run bench:model](#npm-run-benchmodel)
   - [The merge benchmark](#the-merge-benchmark)
@@ -42,12 +43,13 @@ which is for people who use it. Releasing is in [RELEASING.md](RELEASING.md), ho
 - [la-gram-git's container image](#la-gram-gits-container-image)
   - [Building it](#building-it)
   - [Build arguments](#build-arguments)
+- [The room server's container image](#the-room-servers-container-image)
 
 
 la-gram is a TypeScript application: one source tree, built by webpack into the web app, the desktop
-app and la-gram-git. Its model of record is an RDF store; everything else is a view of it. And it has no
-code for any one modelling language: the palette, the relationship rules, the notation, the viewpoints,
-validation and the model questions all come from the metamodel documents it loads.
+app, la-gram-git and the room server. Its model of record is an RDF store; everything else is a view of it.
+And it has no code for any one modelling language: the palette, the relationship rules, the notation, the
+viewpoints, validation and the model questions all come from the metamodel documents it loads.
 
 | Section | Covers |
 |---|---|
@@ -57,6 +59,7 @@ validation and the model questions all come from the metamodel documents it load
 | [Writing the documentation](#writing-the-documentation) | the documentation site: its toolchain, rules and example model |
 | [Specifications](#specifications) | the requirements, design and conventions, and how current each is |
 | [la-gram-git's container image](#la-gram-gits-container-image) | building la-gram-git's image yourself |
+| [The room server's container image](#the-room-servers-container-image) | building the room server's image yourself, and checking it |
 
 ## Layers
 
@@ -77,7 +80,7 @@ src/platform/                 @linked.archi/kernel/rdf-engine/  @linked.archi/ke
 | **Import/Export**, `src/import-export/` | the ArchiMate exchange import and export, and image export; complete RDF [model files](https://app.linked.archi/la-gram/docs/reference/file-formats/) are read and written by `@linked.archi/kernel/import-export/model-io.js` |
 | **UI**, `src/ui/` | Lit web components in an `<app-shell>`; `mount-ui.ts` wires each panel to the app: panels emit events, `mount-ui` acts on them. It shows, hides, folds and maximizes a panel through the `Workbench` (`workbench.ts`), by the panel's id, and hears its changes; how the panels are laid out is the shell's alone: one dock, made with dockview, which only `src/ui/dock/` imports. The shell's colours are CSS variables on `<app-shell>`, which the panels inherit: `--la-accent`, `--la-line`, `--la-surface`, `--la-tab-row`, `--la-tab-row-hover`, `--la-text`, `--la-text-muted`. The canvas is diagram-js, with la-gram's own modules for rendering, rules, modelling, the context pad, popup menus, label editing and line docking |
 | **Modules**, `src/modules.ts` | the parts that can be switched off; Git storage, `src/git/`, is loaded into a chunk of its own when it starts, and a build can leave it out |
-| **Collaboration**, `src/collab/` | the store's model mirrored into a Yjs document, one entry per triple; presence (name, colour, open view, selection) over Hocuspocus. `rdf-yjs-binding.ts` and `room-connection.ts` are the room client: they join a room with a kernel store alone and import nothing from the app, which `room-boundary.test.ts` checks. `start.ts` connects the room client to la-gram's window: the address bar, *Share*, the toolbar's indicator, and the highlights and locks on the canvas. `room-snapshot.ts` is the module that the [server](HOSTING.md#collaboration-server), `server/collab-server.mjs`, writes a room's model with |
+| **Collaboration**, `src/rooms/`, `src/collab/` | the store's model mirrored into a Yjs document: one entry for each unit of the model that the kernel's `rdf-engine/model-units.ts` finds, such as a node's bounds or a relationship's connection, so that two changes of one unit made at once end as one of them, and one entry for each other triple; presence (name, colour, open view, selection) over Hocuspocus. `src/rooms/client/` is the room client: it joins a room with a kernel store alone and imports nothing from the app. Its `index.ts` is the module of the npm package `@linked.archi/rooms-client`, and la-gram's window takes rooms from that module alone, so that la-gram runs on what other programs get. `src/rooms/server/` is the [server](HOSTING.md#collaboration-server). Its program is `bin.ts`: the command `rooms-server` of the npm package `@linked.archi/rooms-server`, and what `server/collab-server.mjs` starts from the source in a checkout. A client connects with a token that says whether it creates a room or joins one, and the server refuses it with a code when it cannot do that. `blocked-server.ts` in the room client finds out when the browser does not let the page connect to the server at all, which the provider does not report. The client then leaves the room with a code of its own. `storage.ts` keeps each room in a folder named by its id, written so that a crash or a full disk leaves a whole revision, and the server tells every client which revision it saved, or that the save failed. From that, and from what the server has acknowledged, the room client says how far its own changes have got: saved, sent to the server, or waiting in the client. `collisions.ts` in the room client settles what two clients changed at the same moment: a deletion stands and takes what the other person did to the deleted thing with it, and a relationship's lines are drawn between the elements that it connects. One of the two clients does this, the one that receives the other's change while the server is not known to hold its own. The server therefore passes each change on by itself and to its sender too (Hocuspocus's `flushDelay: false`), so that a client reads from what comes back how far its own changes have got. The canvas writes one gesture as several changes of the store, a reconnection as six, so the room client sends everything that the store changes in one run of the program as one change (`gatherChanges` of `rdf-yjs-binding.ts`). The others then get a gesture whole, and the client that settles compares whole gestures. `room-snapshot.ts` writes each room's model as la-gram saves a model, and `data-lock.ts` keeps a second process off the data folder. `migration.ts` moves the rooms of earlier versions, which were files named after the room, into folders when the server starts, and `commands.ts` holds the commands that `rooms-server` runs on the data folder while no server uses it: `migrate`, `compact` and `restore`. `src/rooms/protocol.ts` holds what the client and the server must agree on, such as the names of the shared maps, the token and the messages, and is the one module that both of them import. `src/rooms/__tests__/room-boundary.test.ts` checks these imports, and that no other module declares the protocol's values again. `src/collab/start.ts` connects the room client to la-gram's window: the address bar, *Share*, the toolbar's indicator and the room's menu under it (*Room details…*, *Copy address*, *Leave the room*), the name that the others see for the person, the highlights on the canvas, and the locks. A lock is what another person in the room has selected. `src/ui/locks.ts` holds the one check that every action asks before it moves, resizes, deletes, re-routes or retypes something, with what the action takes along, and the sentence that refuses the action; `src/ui/canvas/canvas-locks.ts` puts the check into diagram-js's rules and drags, and `mount-ui.ts` asks it for what the window does outside the canvas. `room-model.ts` beside `start.ts` takes the room's model as it is when the window joins, loads the metamodels that the model declares, and follows what the others in the room change. `join-cover.ts` covers the window until it has the room's model. `room-state.ts` puts the state of the room and of the person's changes into the words that the indicator and *Room details…* show, and says when the room may lose changes of the window, which is when la-gram asks before the window closes or leaves the room. `collision-words.ts` writes the message for a person whose change was lost to a change that somebody else made at the same moment, and for a drag that the canvas ended because somebody else deleted what it held |
 | **CLI**, `src/cli/` | [la-gram-git](https://app.linked.archi/la-gram/docs/reference/la-gram-git/): the same `createApp` in Node, offline, with validation inline, one app per file |
 | **Desktop**, `src/electron-main.ts`, `src/electron-preload.ts` | the Electron window, its `app://` scheme and policy, and the bridge ([Desktop app internals](https://app.linked.archi/la-gram/docs/reference/desktop/)) |
 
@@ -109,9 +112,9 @@ While the app runs, the browser's console has it, for looking around:
 
 ## Building
 
-The TypeScript source builds the web app, the desktop app (Electron), the la-gram-git command line and the
-embedded preview and editor. MkDocs builds the documentation site ([Writing the documentation](#writing-the-documentation)).
-Every command runs from the checkout's top folder.
+The TypeScript source builds the web app, the desktop app (Electron), the la-gram-git command line, the room
+server, the room client and the embedded preview and editor. MkDocs builds the documentation site
+([Writing the documentation](#writing-the-documentation)). Every command runs from the checkout's top folder.
 
 ```sh
 npm ci                 # the dependencies, from package-lock.json
@@ -130,7 +133,7 @@ once, saying *Downloading Electron binary...*.
 | Node.js and npm | everything | **22 or later** (`engines` in `package.json`); la-gram-git, once built, runs on 20 or later (its own `engines`) |
 | Python 3 | `npm run serve` and `npm run dev`, which serve with `python3 -m http.server`; and the documentation | any Python 3 to serve; **3.11 or later** for the documentation |
 | Google Chrome | `npm run test:browser`, `npm run bench`, `npm run icons`, `npm run docs:screenshots` | the system's, or `LA_GRAM_CHROME` ([Testing](#chrome)) |
-| Docker | the container image only | any |
+| Docker | the two container images only | any |
 
 Node 22 and npm are not all you need to run la-gram locally: `npm run dev` stops without Python 3.
 
@@ -145,22 +148,23 @@ Python 3.14.0
 
 #### `npm run build`
 
-All five webpack targets, in production mode: the web app, the desktop app's three parts and
-la-gram-git.
+All six webpack targets, in production mode: the web app, the desktop app's three parts, la-gram-git and
+the room server.
 
 ```console
 $ npm run build
 …
-  web (webpack 5.105.4) compiled with 2 warnings in 20490 ms
-  electron-main (webpack 5.105.4) compiled successfully in 12483 ms
-  electron-preload (webpack 5.105.4) compiled successfully in 11504 ms
-  electron-renderer (webpack 5.105.4) compiled with 2 warnings in 21494 ms
-  la-gram-git (webpack 5.105.4) compiled successfully in 15290 ms
+  web (webpack 5.105.4) compiled with 2 warnings in 38460 ms
+  electron-main (webpack 5.105.4) compiled successfully in 22746 ms
+  electron-preload (webpack 5.105.4) compiled successfully in 21303 ms
+  electron-renderer (webpack 5.105.4) compiled with 2 warnings in 42252 ms
+  la-gram-git (webpack 5.105.4) compiled successfully in 31065 ms
+  rooms-server (webpack 5.105.4) compiled successfully in 21277 ms
 ```
 
 The two warnings are webpack's size hints, against its 244 KiB recommendation: one names the assets
-over it, the WebAssembly (3.86 MiB), the main bundle (2.12 MiB) and ArchiMate 3.2's relationship
-shapes (1.24 MiB); the other the entry point (2.12 MiB). Expected, and harmless.
+over it, among them the WebAssembly (4.12 MiB), the main bundle (3.44 MiB) and ArchiMate 3.2's relationship
+shapes (1.24 MiB); the other the entry point (3.44 MiB). Expected, and harmless.
 
 #### `npm run build:canvas`
 
@@ -249,6 +253,45 @@ $ npm run build:cli
 $ node packages/la-gram-git/dist/la-gram-git.js --version
 0.1.0
 ```
+
+#### `npm run build:rooms-server`
+
+The room server, into `packages/rooms-server/` ([the room server's output](#the-room-server)). Then run it from
+there:
+
+```console
+$ npm run build:rooms-server
+…
+  rooms-server (webpack 5.105.4) compiled successfully in 2122 ms
+$ node packages/rooms-server/dist/rooms-server.js --version
+0.1.0
+```
+
+The server has a version of its own, in `packages/rooms-server/package.json`, and is released on a tag of its own
+([The room server](RELEASING.md#the-room-server)).
+
+To work with a server while you develop, `npm run collab` starts it from the source, without a build
+([Collaboration server](HOSTING.md#run-it)).
+
+#### `npm run build:rooms-client`
+
+Builds the `@linked.archi/rooms-client` package into `dist/rooms-client/`
+([the room client's output](#the-room-client)), with la-gram's version, as `build:canvas` does. Another program joins a
+room with it, and the package's [README](packages/rooms-client/README.md) says how. Each la-gram release stages it on
+npm with that version ([The packages on npm](RELEASING.md#the-packages-on-npm)).
+
+```console
+$ npm run build:rooms-client
+…
+The room client is in dist/rooms-client.
+$ npm pack ./dist/rooms-client --pack-destination dist
+…
+linked.archi-rooms-client-0.7.0-alpha.tgz
+```
+
+The TypeScript compiler makes the modules, not webpack, because the program that uses the client bundles them itself,
+and because the compiler makes the types too. What the package offers is what `src/rooms/client/index.ts` exports. A new
+name there is a promise to other programs, so give it a doc comment, and add it to the README.
 
 #### `npm run build:electron`
 
@@ -421,10 +464,10 @@ metamodel after the bundle changed, and keeps them while it did not. *About la-g
 
 la-gram's version, from `package.json`, and the main components it is built with, each with the version
 and licence its own package states, for *About la-gram*'s *Built with*. The desktop build adds Electron.
-From this build:
+`channel` is empty, except in the alpha, which is built with `LA_GRAM_CHANNEL=alpha`. From this build:
 
 ```text
-{version:"0.1.0",components:[{name:"diagram-js",version:"14.11.3",license:"MIT"},{name:"oxigraph",version:"0.5.11",license:"MIT OR Apache-2.0"},{name:"n3",version:"2.13.12",license:"MIT"},{name:"rdf-validate-shacl",version:"0.5.10",license:"MIT"},{name:"lit",version:"3.3.2",license:"BSD-3-Clause"},{name:"@codemirror/view",version:"6.39.17",license:"MIT"},{name:"cytoscape",version:"3.34.3",license:"MIT"},{name:"d3-force",version:"3.0.1",license:"ISC"},{name:"yjs",version:"13.6.33",license:"MIT"},{name:"@hocuspocus/provider",version:"4.7.0",license:"MIT"}]}
+{version:"0.7.0-alpha",channel:"",components:[{name:"diagram-js",version:"14.11.3",license:"MIT"},{name:"oxigraph",version:"0.5.13",license:"MIT OR Apache-2.0"},{name:"n3",version:"2.13.12",license:"MIT"},{name:"rdf-validate-shacl",version:"0.5.10",license:"MIT"},{name:"lit",version:"3.3.2",license:"BSD-3-Clause"},{name:"dockview",version:"8.11.1",license:"MIT"},{name:"@codemirror/view",version:"6.39.17",license:"MIT"},{name:"cytoscape",version:"3.34.3",license:"MIT"},{name:"d3-force",version:"3.0.1",license:"ISC"},{name:"yjs",version:"13.6.33",license:"MIT"},{name:"@hocuspocus/provider",version:"4.11.0",license:"MIT"}]}
 ```
 
 #### `--mode`
@@ -433,7 +476,7 @@ webpack's mode, which every script sets:
 
 | Value | Source maps | Used by |
 |---|---|---|
-| `production` | separate `.map` files, shipped beside the bundles | `build`, `build:web`, `build:cli`, `build:electron`, the release |
+| `production` | separate `.map` files, shipped beside the bundles | `build`, `build:web`, `build:cli`, `build:rooms-server`, `build:electron`, the release |
 | `development` | inline (`eval-source-map`), faster to build | `build:dev`, `dev`, `start` |
 
 The difference shows in `dist/web`: the production build has a `.map` beside each bundle, the
@@ -450,7 +493,7 @@ $ npm run build:dev -- --config-name web && ls dist/web | grep -c '\.map$'
 
 #### `--config-name`
 
-Which of the five targets to build; name several by repeating it. Without it, all five.
+Which of the six targets to build; name several by repeating it. Without it, all six.
 
 | Name | Entry | Output |
 |---|---|---|
@@ -459,6 +502,7 @@ Which of the five targets to build; name several by repeating it. Without it, al
 | `electron-preload` | `src/electron-preload.ts` | `dist/electron/preload.cjs` |
 | `electron-renderer` | `src/index.ts` | `dist/electron/renderer/` |
 | `la-gram-git` | `src/cli/bin.ts` | `packages/la-gram-git/dist/la-gram-git.js` |
+| `rooms-server` | `src/rooms/server/bin.ts` | `packages/rooms-server/dist/rooms-server.js` |
 
 ```sh
 npx webpack --mode production --config-name electron-main --config-name electron-preload
@@ -496,10 +540,11 @@ The installed kernel’s `assets/` is copied into the web build, the desktop ren
 layout as meta.linked.archi's published tree, files starting with `.` left out. It is what la-gram uses
 offline and first ([`assets`](https://app.linked.archi/la-gram/docs/reference/url-parameters/#assets)), and what
 [Bundled metamodels and icons](#bundled-metamodels-and-icons) describes how to update through a new kernel package.
+The room server gets the Turtle files only, without the icons, because it draws nothing.
 
-Every build replaces the generated asset copy. In la-gram-git's package, `assets/` is beside `dist/`,
-so the build cleans that generated folder explicitly before copying; a semantic file removed from
-the source snapshot must also disappear from the package.
+Every build replaces the generated asset copy. In the packages of la-gram-git and of the room server,
+`assets/` is beside `dist/`, so the build cleans that generated folder explicitly before copying; a semantic
+file removed from the source snapshot must also disappear from the package.
 
 ```console
 $ ls dist/web/assets
@@ -522,6 +567,39 @@ LICENSE		docs
 README.md	package.json
 assets		smoke
 ci
+```
+
+#### The room server
+
+`packages/rooms-server/dist/rooms-server.js`, an ES module for Node 22 or later, unminified, with its
+dependencies left as imports for npm to install. The build also copies `assets/`, `LICENSE` and `NOTICE` beside it.
+From `assets/` the server takes the prefixes with which it writes a room's model. All of it is git-ignored;
+`npm pack` packs it ([Container image](#the-room-servers-container-image)).
+
+```console
+$ ls packages/rooms-server
+Dockerfile	README.md	package.json
+LICENSE		assets
+NOTICE		dist
+```
+
+#### The room client
+
+`dist/rooms-client/`, cleaned on each build: the modules of `src/rooms/client/` and `src/rooms/protocol.ts` as ES
+modules, each with its types in a `.d.ts` file. Beside them are the manifest with la-gram's version, the README, the
+licence and the notice. The kernel, `n3` and Yjs stay imports. They are the package's peers, which npm installs with it
+in a program that does not have them.
+
+```console
+$ ls dist/rooms-client dist/rooms-client/client
+dist/rooms-client:
+LICENSE		README.md	package.json	protocol.js
+NOTICE		client		protocol.d.ts
+
+dist/rooms-client/client:
+collisions.d.ts		index.js		room-connection.d.ts
+collisions.js		rdf-yjs-binding.d.ts	room-connection.js
+index.d.ts		rdf-yjs-binding.js
 ```
 
 ### Environment for Electron
@@ -570,6 +648,7 @@ $ env -u ELECTRON_RUN_AS_NODE npm run electron
 | [`npm run typecheck`](#npm-run-typecheck) | the TypeScript compiler, with no output | yes |
 | [`npm test`](#npm-test) | the unit and integration tests, in Vitest with jsdom | yes, without the benchmarks |
 | [`npm run test:browser`](#npm-run-testbrowser) | the browser suite, in Chrome against `dist/web`, and the desktop app's | the tests of rooms only |
+| [`node scripts/check-rooms-packages.mjs`](#the-rooms-packages) | the packages of the room server and the room client, packed, installed in empty projects and used; or the server's image | yes, both |
 | [`npm run bench`](#npm-run-bench) | the benchmark, in Chrome | no |
 
 Before a pull request, run what CI runs:
@@ -578,10 +657,12 @@ Before a pull request, run what CI runs:
 npm run typecheck && npx vitest run --exclude '**/{*-bench,bench-*}.test.ts'
 ```
 
-and, after a change to rooms, the tests of rooms as CI's `rooms` job runs them:
+and, after a change to rooms, the tests of rooms as CI's `rooms` job runs them, and the check of the
+[rooms packages](#the-rooms-packages):
 
 ```sh
 npm run build:web && npm run test:browser -- tests/browser/rooms.spec.ts
+npm run build:rooms-server && npm run build:rooms-client && node scripts/check-rooms-packages.mjs
 ```
 
 ### `npm run typecheck`
@@ -631,6 +712,27 @@ npx vitest run src/__tests__/exchange-draft-schema.test.ts
 ```
 
 Either variable alone runs its part. The schemas are read where they are: do not copy them into the repository.
+
+Undo and redo are also tested with random histories (`src/ui/canvas/__tests__/undo-histories.property.test.ts`).
+In a history, two tabs over one model make edits, and undo and redo their own steps, in any order. After every
+action the model has to be one that la-gram could have written: `undo-history-harness.ts`, beside the test, lists
+what that means. `npm test` runs the same 200 histories every time, so a failure is a failure of the change under
+test. Two variables search further:
+
+| Variable | Sets | Default |
+|---|---|---|
+| `UNDO_HISTORIES` | the number of histories | **200** |
+| `UNDO_SEED` | the seed that the histories are made from | **160** |
+
+```console
+$ UNDO_HISTORIES=2000 UNDO_SEED=7 npx vitest run src/ui/canvas/__tests__/undo-histories.property.test.ts
+…
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Duration  34.31s
+```
+
+A history that fails is printed in its shortest form, with the seed and the path that run it again.
 
 The suite includes benchmark tests (`*-bench.test.ts`, `bench-*.test.ts`), which time the machine they
 run on. `npm test` runs them last and on their own — Vitest's *timing* project, after the *unit* project's
@@ -694,11 +796,11 @@ Git merges in the page, and the desktop app's isolation.
   open a tab, fold it, maximize it, dock it elsewhere or float it, lay a panel over the workspace, read a
   panel's box, resize a panel, narrow the window. The documentation's screenshots, the video and the benchmark use it too. Where the panels are,
   and the handles they are dragged by, are the shell's own, so a change to them is made there once.
-- **Known faults of rooms:** `tests/browser/rooms.spec.ts` has a test for each known fault of rooms, written
-  as the behaviour that a repair must give and marked `it.fails`. Vitest counts such a test as
-  `expected fail` while the fault is there. Once the fault is gone, the test fails with
-  `Expect test to fail`: remove `.fails` in the change that repairs the fault.
-  `src/collab/__tests__/rdf-yjs-binding.test.ts` has two more such tests, which `npm test` runs.
+- **Known faults of rooms:** a test of a fault that rooms still have is written as the behaviour that a
+  repair must give and marked `it.fails`. Vitest counts such a test as `expected fail` while the fault
+  is there. Once the fault is gone, the test fails with `Expect test to fail`: remove `.fails` in the
+  change that repairs the fault. No such test is left. The tests in `tests/browser/rooms.spec.ts` are of
+  faults that are repaired, and keep them repaired.
 - **Screenshots** go to `test-results/browser/`, git-ignored.
 - **CI runs the tests of rooms only.** The workflow's `rooms` job builds the web app and runs
   `tests/browser/rooms.spec.ts` in the runner's Google Chrome, as
@@ -734,6 +836,48 @@ Install Google Chrome, or set LA_GRAM_CHROME to the path of a Chrome or Chromium
 
 On macOS, the system's Chrome is
 `LA_GRAM_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`.
+
+### The rooms packages
+
+`scripts/check-rooms-packages.mjs` checks the packages of the room server and the room client as npm gives them to
+others. It packs both, installs each packed file in an empty project, and lets two people work in a room on the
+installed server with the installed client. Ana creates the room with the component Billing, and Ben joins it. Then the
+script stops the server, Ben makes the component Ledger, and once the server runs again, Ana has Ledger too. The
+packages that the two depend on come from the npm registry.
+
+The script also checks the types of the TypeScript examples in the client's
+[README](packages/rooms-client/README.md), each as a module of the project that the client is installed in. So write
+each example there with its imports.
+
+Build the packages first:
+
+```console
+$ npm run build:rooms-server && npm run build:rooms-client && node scripts/check-rooms-packages.mjs
+…
+   0.4 s  linked.archi-rooms-client-0.7.0-alpha.tgz: 14 files, 54 kB, unpacked 191 kB
+   4.6 s  the client is installed in an empty project
+   5.9 s  the 6 examples in the client's README have the right types
+   6.2 s  linked.archi-rooms-server-0.1.0.tgz: 53 files, 678 kB, unpacked 6150 kB
+   7.6 s  the server is installed in an empty project
+   8.2 s  [rooms-server] 0.1.0, protocol 2: ws://localhost:60609, rooms in …/server/data/rooms
+   8.3 s  Ana is in a new room
+…
+  11.0 s  Ana has the Ledger that Ben made meanwhile
+…
+  12.9 s  The packages are as they should be.
+```
+
+An option names another server to check. The client is always the one that the script packs.
+
+| Option | The server that is checked |
+|---|---|
+| none | the one that the script packs, from `packages/rooms-server/` |
+| `--packed-server <file>` | a file that `npm pack` has made before |
+| `--image <image>` | a container of this image ([The room server's container image](#the-room-servers-container-image)) |
+
+CI's job `rooms-packages` packs the server, checks the packed file with `--packed-server`, builds the image from it, and
+checks the image with `--image`. A release of the server publishes this file on npm, and images that are built from it
+([The room server](RELEASING.md#the-room-server)).
 
 ### `npm run bench`
 
@@ -1060,9 +1204,9 @@ npm run build
 npm run test:browser
 ```
 
-Give `packages/la-gram-canvas` and `packages/la-gram-session` that version as their peer dependency, and
-commit the manifests and the lockfile together. A host takes both packages from la-gram's next release, with
-that kernel version; the workspace pins the same kernel, for the two-tool gate.
+Give `packages/la-gram-canvas`, `packages/la-gram-session` and `packages/rooms-client` that version as their peer
+dependency, and commit the manifests and the lockfile together. A host takes the packages from la-gram's next
+release, with that kernel version; the workspace pins the same kernel, for the two-tool gate.
 `kernel-package.test.ts` checks the pin — an exact version, resolved from `registry.npmjs.org`, the packages'
 peers the same — dependency identity and asset ownership.
 
@@ -1508,6 +1652,7 @@ them and the site disagree, the site follows the code; the notes below say where
 | [`docs/git-collaboration/reference/`](https://github.com/linked-archi/la-gram/tree/main/docs/git-collaboration/reference) | Python prototypes of the merge, the semantic diff and the commit objects, written for that specification | prototypes, not la-gram's code |
 | [`README.md`](README.md) | the repository's front page: what la-gram is, where to try it and read about it, and how to start working on it | current, in brief; this file, `RELEASING.md` and `HOSTING.md` give the detail |
 | [`packages/la-gram-git/README.md`](packages/la-gram-git/README.md) | la-gram-git's README, as npm shows it | current; [la-gram-git command line](https://app.linked.archi/la-gram/docs/reference/la-gram-git/) adds the environment variables and aliases it leaves out |
+| [`packages/rooms-server/README.md`](packages/rooms-server/README.md) | the room server's README, as npm shows it | current; [HOSTING.md](HOSTING.md#collaboration-server) adds a room's files, the HTTP interface and what happens when a save fails |
 | [`ci/README.md`](ci/README.md) | the CI templates' README | current; [la-gram-git in CI](https://app.linked.archi/la-gram/docs/reference/la-gram-git-ci/) covers it, with the templates embedded |
 
 `AGENTS.md` and `CLAUDE.md`, at the repository's root, are what coding agents read first. `AGENTS.md`'s
@@ -1579,3 +1724,41 @@ $ docker run --rm la-gram-git:docs-node20 sh -c 'node --version && la-gram-git -
 v20.20.2
 0.1.0
 ```
+
+## The room server's container image
+
+How to run the image is in the package's [README](packages/rooms-server/README.md#the-image). To build it
+yourself, from a la-gram checkout, after `npm ci`: build the package, pack it, and build the image from the packed
+file. `packages/rooms-server/.dockerignore` leaves out everything but `linked.archi-rooms-server-*.tgz`, so the image
+holds exactly what npm would install. The last command checks the image: it does with a container what it does with
+the installed server ([The rooms packages](#the-rooms-packages)), and starts the server again in a new container on
+the same volume. Ana and Ben use the room client's package here too, so it is built first.
+
+```console
+$ npm run build:rooms-server && (cd packages/rooms-server && npm pack)
+…
+npm notice filename: linked.archi-rooms-server-0.1.0.tgz
+npm notice package size: 676.7 kB
+npm notice unpacked size: 6.1 MB
+…
+npm notice total files: 53
+…
+linked.archi-rooms-server-0.1.0.tgz
+$ docker build --build-arg VERSION=0.1.0 -t rooms-server:docs-example packages/rooms-server
+…
+$ docker run --rm rooms-server:docs-example rooms-server --version
+0.1.0
+$ npm run build:rooms-client && node scripts/check-rooms-packages.mjs --image rooms-server:docs-example
+…
+   2.3 s  rooms-server:docs-example: a new volume for the rooms, mounted at /data
+   3.0 s  [rooms-server] 0.1.0, protocol 2: ws://localhost:1234, rooms in /data/rooms
+   8.0 s  the container is healthy
+…
+  13.0 s  The image is as it should be.
+```
+
+The build arguments are those of [la-gram-git's image](#build-arguments), but `NODE_IMAGE` has to be an image of
+Node.js 22 or later.
+
+Remove what the build left behind with `docker image rm rooms-server:docs-example` and
+`rm packages/rooms-server/linked.archi-rooms-server-*.tgz`.

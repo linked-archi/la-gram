@@ -19,6 +19,9 @@ import { AM4, dialogs, mountedApp, settled } from './split-view-support.js';
 
 installJsdomSvgSupport();
 
+/** The names on the tabs. */
+const titlesOf = (ui: MountedUi) => [...ui.views.shadowRoot!.querySelectorAll('.pane-tab')].map((t) => t.textContent!.trim());
+
 describe('the one tab’s view deleted elsewhere (Req 24.7, VT-DD-8)', () => {
   it('opens another of the model’s views in it, the catalog the only one left, and makes none', async () => {
     const { app: own, ui: mounted, dispose } = await mountedApp();
@@ -58,16 +61,100 @@ describe('the one tab’s view deleted elsewhere (Req 24.7, VT-DD-8)', () => {
     }
   }, 60_000);
 
-  it('makes no view when none is left: the tab stays as it is', async () => {
+  it('makes no view when none is left: a notice takes its place until somebody makes a view, which the tab opens', async () => {
     const { app: own, ui: mounted, dispose } = await mountedApp();
     try {
       const views = own.components.viewManager;
-      const only = own.session.activeViewIri!;
-      views.deleteView(only);
+      const notice = () => mounted.panes()[0]!.element.querySelector('.la-no-view');
+      expect(notice()).toBeNull();
+      views.deleteView(own.session.activeViewIri!);
       own.components.eventBus.emit('model-changed', { origin: 'remote' });
       await settled();
       expect(views.getViews()).toEqual([]);
-      expect(mounted.panes().map((p) => p.viewIri)).toEqual([only]);
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([undefined]);
+      expect(notice()?.textContent).toContain('This model has no view.');
+      expect(titlesOf(mounted)).toEqual(['No view']);
+
+      const made = views.createView('Diagram', undefined, { label: 'Landscape', modelIri: own.session.modelIri! }).value;
+      own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      expect(own.session.activeViewIri).toBe(made);
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([made]);
+      expect(notice()).toBeNull();
+      expect(titlesOf(mounted)).toEqual(['Landscape']);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('writes nothing about a view that is gone while the model has none', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const views = own.components.viewManager;
+      views.deleteView(own.session.activeViewIri!);
+      own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      const lines = () => modelQuads(own.components.store).length;
+      const before = lines();
+      const viewpoint = own.components.viewpointManager.getViewpoints()[0]!.iri;
+      await mounted.runCommand({ command: 'set-viewpoint', value: viewpoint });
+      const drag = vi.spyOn(mounted.panes()[0]!.canvas, 'startCreate');
+      const sourceEvent = new MouseEvent('mousedown');
+      mounted.palettePanel.dispatchEvent(new CustomEvent('palette-drag-start', { detail: { iri: `${AM4}ApplicationComponent`, kind: 'element', sourceEvent } }));
+      await settled();
+      expect(drag).not.toHaveBeenCalled();
+      expect(lines()).toBe(before);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('hides the drawing toolbar while the model has none, and asks for a diagram when an element is placed or the view is exported or copied', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const { elementManager, eventBus, viewManager } = own.components;
+      const modelIri = own.session.modelIri!;
+      const element = elementManager.createElement(`${AM4}ApplicationComponent`, modelIri, { label: 'Web shop' }).value;
+      viewManager.deleteView(own.session.activeViewIri!);
+      eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      expect(mounted.canvasToolbar.style.visibility).toBe('hidden');
+
+      vi.mocked(dialogs.toast).mockClear();
+      mounted.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'add-to-view', iri: element, kind: 'element' } }));
+      await mounted.runCommand({ command: 'export-svg' });
+      await mounted.runCommand({ command: 'copy-svg' });
+      expect(vi.mocked(dialogs.toast).mock.calls.map(([message]) => message)).toEqual([
+        'Open a diagram view to place it in.',
+        'Open a diagram view to export it.',
+        'Open a diagram view to copy it.',
+      ]);
+      // There is no diagram to search, so Ctrl+F opens the browser's own search.
+      const find = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(find);
+      expect(find.defaultPrevented).toBe(false);
+
+      viewManager.createView('Diagram', undefined, { label: 'Landscape', modelIri });
+      eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      expect(mounted.canvasToolbar.style.visibility).toBe('');
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('opens the first diagram made with the notice’s button in the tab that showed none', async () => {
+    const { app: own, ui: mounted, dispose } = await mountedApp();
+    try {
+      const views = own.components.viewManager;
+      views.deleteView(own.session.activeViewIri!);
+      own.components.eventBus.emit('model-changed', { origin: 'remote' });
+      await settled();
+      vi.mocked(dialogs.prompt).mockResolvedValueOnce('Landscape');
+      mounted.panes()[0]!.element.querySelector<HTMLButtonElement>('.la-no-view button')!.click();
+      await vi.waitFor(() => expect(views.getViews().map((v) => v.label)).toEqual(['Landscape']));
+      await settled();
+      expect(mounted.panes().map((p) => p.viewIri)).toEqual([views.getViews()[0]!.iri]);
     } finally {
       dispose();
     }
@@ -103,7 +190,6 @@ describe('a change of the whole model that takes the view in use away (Req 9.14,
   };
   const placedIn = (own: App, view: string, iri: string) => own.components.viewManager.getNodes(view).some((n) => n.elementIri === iri);
   const tabs = (ui: MountedUi) => ui.panes().map((p) => [p.viewIri, p.inUse]);
-  const titlesOf = (ui: MountedUi) => [...ui.views.shadowRoot!.querySelectorAll('.pane-tab')].map((t) => t.textContent!.trim());
   /** What the restore's dialog said, asked last. */
   const restoreSaid = () => String(vi.mocked(dialogs.confirm).mock.calls.at(-1)?.[1]);
   /** A change from elsewhere — a collaborator's — in the store, with no word but that the model changed. */
@@ -506,7 +592,7 @@ describe('a change of the whole model that takes the view in use away (Req 9.14,
     }
   }, 60_000);
 
-  it('records nothing on the one tab left on a view gone before, with no view left, and its dialog says so: a view the change brings opens in it', async () => {
+  it('records nothing on the one tab that shows no view, as the model has none, and its dialog says so: a view the change brings opens in it', async () => {
     const { app: own, ui, dispose } = await mountedApp();
     try {
       const views = own.components.viewManager;
@@ -519,8 +605,8 @@ describe('a change of the whole model that takes the view in use away (Req 9.14,
       elsewhere(own, () => views.deleteView(fresh));
       await settled();
       expect(views.getViews()).toEqual([]);
-      expect(tabs(ui)).toEqual([[fresh, true]]);
-      const gone = 'It cannot be undone: the view of the tab in use is gone.';
+      expect(tabs(ui)).toEqual([[undefined, true]]);
+      const gone = 'It cannot be undone, because no view is open.';
       expect(ui.wholeChangeUndo('it')).toBe(gone);
       // A merge's change: run, and recorded nowhere.
       let made = '';

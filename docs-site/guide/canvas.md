@@ -804,8 +804,9 @@ selected, using what the dialogs last chose:
 | *Line shape* | opens the menu of [line shapes](#line-shape) for the selected lines | 1 line selected |
 
 A button whose selection is too small is greyed out. Its tooltip says the size or grid it uses. What is
-inside a selected element moves with it, and an element another collaborator is editing stays where it
-is.
+inside a selected element moves with it. In a room, a button changes nothing while somebody else has
+selected one of the elements or lines that it would change, and la-gram says who
+([Presence and locks](collaboration.md#presence-and-locks)).
 
 ▾ beside *Match size* picks what the three match buttons match to. Its menu marks the one they use, each
 with a picture of three boxes, small to large, the one matched to filled. Picking one resizes nothing: it
@@ -871,9 +872,11 @@ they are side by side or one above the other, the line runs straight between the
 
 With several lines selected, each gets the shape; right-clicking one of them keeps the others
 selected. la-gram says what it did: *Shaped 2 lines.*, or *The line is shaped so already.* A line
-ending on another line or on its own element, and one another collaborator is editing, keeps its
-route; so does a line between elements that overlap, or between an element and something inside it,
-except with *Straight*. la-gram says how many it left: *Shaped 1 line; 1 left as it is.*
+ending on another line or on its own element keeps its route; so does a line between elements that
+overlap, or between an element and something inside it, except with *Straight*. la-gram says how many
+it left: *Shaped 1 line; 1 left as it is.* In a room, no line gets the shape while somebody else has
+selected one of the lines that it would change
+([Presence and locks](collaboration.md#presence-and-locks)).
 
 The shape is the line's route, as if its bends had been dragged there: moving an element afterwards
 moves the line as described in [Move, resize and bend](#move-resize-bend). A line of right angles keeps
@@ -899,7 +902,8 @@ of them, or press the keys:
 
 "Beside them" means in the same place: the diagram itself, or the inside of the same element or group.
 Whatever is inside something is always drawn in front of it, and lines are always drawn over shapes. What is
-inside a selected element moves with it, and something another collaborator is editing stays where it is.
+inside a selected element moves with it. In a room, the order of none of them changes while somebody else has
+one of them selected too ([Presence and locks](collaboration.md#presence-and-locks)).
 When nothing changes, la-gram says why: *Already in front.*, or *Nothing it overlaps is drawn above it.*
 
 The order is saved with the view, so it is the same after you open the model again, in a collaborator's
@@ -1155,16 +1159,47 @@ What undo does not cover:
 - What has been changed again since, in another tab or by a collaborator, keeps its newer value. For example, if you
   rename an element here and then again in another tab, undo here leaves the second name. If you delete the element
   in the other tab instead, undo here does not bring it back.
-
-Undoing a new element or a new relationship that you drew takes it out of the model with everything that has been
-added to it since, in another tab or by a collaborator, such as a definition. Redo brings all of it back. One that
-the model had already only leaves the diagram.
+  [Undo after a change from elsewhere](#undo-after-others) says what else stays.
 
 To try it:
 
 1. Move "Customer".
 2. Press ++ctrl+z++ (++cmd+z++): it is back where it was.
 3. Press ++ctrl+y++ (++cmd+y++): moved again.
+
+### Undo after a change from elsewhere {#undo-after-others}
+
+When another tab or a collaborator has changed the same things since your step, undo takes back what still fits
+and leaves the rest as it is. Redo does the same.
+
+- **Some things are taken back whole, or not at all:** a node's position and size, a line's two ends with its bend
+  points, the two elements that a relationship connects with its type, and a look. If any part of one has been
+  changed since, all of it stays. For example, if you move "Customer" to the right and a collaborator then moves it
+  down, undo here leaves it where the collaborator put it. A relationship that you reconnected stays as you
+  connected it when a collaborator has since bent its line, or drawn it on another diagram.
+- **What you made stays while something else uses it.** Undoing a new element or a new relationship that you drew
+  takes it out of the model, with what has been added to it since, such as a definition or a look, and redo brings
+  all of it back. It stays in the model if a collaborator has since placed it on another diagram, drawn a
+  relationship from or to it, or drawn something inside its box, and la-gram says so: *“Business Actor” was kept,
+  because something else uses it by now.* Its box still leaves your diagram, unless a line of theirs ends at the box
+  or something of theirs is drawn inside it. An element or a relationship that the model had already only leaves
+  the diagram.
+- **Nothing comes back for what is gone.** If you take "Customer" off the diagram and a collaborator then deletes
+  it from the model, undo here does not bring its box back. A line stays away in the same way when its relationship
+  is gone, when one of the two shapes that it was drawn between is gone, or when its relationship connects other
+  elements by now. A box that was drawn inside another comes back outside it when that one is gone.
+- **A deletion that you redo deletes what has been added since.** If you undo *Delete from model…* for "Customer",
+  a collaborator draws a relationship from it, and you then redo, the new relationship goes with "Customer", as it
+  would with *Delete from model…* itself.
+
+To try it:
+
+1. In the palette, click **Business Actor**, then click an empty part of the canvas: a Business Actor is placed.
+2. Choose ＋ › *New diagram…*, and *OK* to its name and viewpoint: the new diagram opens in a tab of its own. Drag
+   "Business Actor" from the model tree onto it.
+3. Click the tab *How the shop serves its customers*, and press ++ctrl+z++ (++cmd+z++): the box leaves that
+   diagram. "Business Actor" stays in the model tree and on the new diagram, and la-gram says *“Business Actor” was
+   kept, because something else uses it by now.*
 
 ## Right-click menu {#right-click-menu}
 

@@ -94,8 +94,6 @@ export interface ArrangeHost {
   all(): ArrangeShape[];
   /** The selected ones. */
   selected(): ArrangeShape[];
-  /** Whether another collaborator holds it. */
-  locked(shape: ArrangeShape): boolean;
   /** Its default size: its type's for an element, its kind's for a figure. */
   defaultSizeOf(shape: ArrangeShape): { width: number; height: number };
   /**
@@ -105,7 +103,10 @@ export interface ArrangeHost {
   textFitsAt(shape: ArrangeShape, width: number, height: number): boolean | undefined;
   /** A line with no bends, as a new one is drawn: centre to centre, cropped at the outlines. */
   straightRoute(line: ArrangeShape): Point[] | undefined;
-  /** Run the command; false when there is no diagram to run it on. */
+  /**
+   * Run the command. False when there is no diagram to run it on, and when somebody else in the room has something
+   * selected that the step would move, resize or re-route (Req 7.9): the step is then not made in part either.
+   */
   execute(command: string, context: ArrangeApplyContext): boolean;
 }
 
@@ -116,7 +117,7 @@ export interface ArrangeAvailability {
   align: boolean;
   distribute: boolean;
   match: boolean;
-  /** Selected lines a shape may be given: between two placements, not held by a collaborator. */
+  /** Selected lines a shape may be given: between two placements. */
   lines: number;
 }
 
@@ -136,8 +137,8 @@ export interface ShapedLines {
   shaped: number;
   /** Shaped so already. */
   unchanged: number;
-  /** Left as they are: a line ending on a line or on its own element, between placements that overlap or hold one
-   * another (all but *Straight*), or held by a collaborator. */
+  /** Left as they are: a line ending on a line or on its own element, or between placements that overlap or hold one
+   * another (all but *Straight*). */
   kept: number;
 }
 
@@ -152,17 +153,17 @@ const isAnnotation = (s: ArrangeShape) => Boolean(s.businessObject?.overlay);
 export class CanvasArrange {
   constructor(private readonly host: ArrangeHost) {}
 
-  /** The selected placements a move or a resize may take: unlocked, none in a selected container. */
+  /** The selected placements a move or a resize may take: none in a selected container. */
   private selectedBoxes(): ArrangeShape[] {
-    const nodes = this.host.selected().filter((s) => isNode(s) && !this.host.locked(s));
+    const nodes = this.host.selected().filter(isNode);
     const ids = outermost(nodes.map((s) => this.box(s))).map((b) => b.id);
     return nodes.filter((s) => ids.includes(s.id));
   }
 
   /** The selected placements, or every placement of the view where nothing is selected or `wholeView` asks. */
   private scope(wholeView = false): ArrangeShape[] {
-    const selected = wholeView ? [] : this.host.selected().filter((s) => isNode(s) && !this.host.locked(s));
-    return selected.length > 0 ? selected : this.host.all().filter((s) => isNode(s) && !this.host.locked(s));
+    const selected = wholeView ? [] : this.host.selected().filter(isNode);
+    return selected.length > 0 ? selected : this.host.all().filter(isNode);
   }
 
   private box(s: ArrangeShape): ArrangeBox {
@@ -183,9 +184,9 @@ export class CanvasArrange {
     return { selected: n, align: n >= 2, distribute: n >= 3, match: n >= 2, lines };
   }
 
-  /** A line a shape may be given (LS-1): between two placements, two different ones, not held by a collaborator. */
+  /** A line a shape may be given (LS-1): between two placements, two different ones. */
   shapeable(line: ArrangeShape): boolean {
-    return isLine(line) && isNode(line.source!) && isNode(line.target!) && line.source !== line.target && !this.host.locked(line);
+    return isLine(line) && isNode(line.source!) && isNode(line.target!) && line.source !== line.target;
   }
 
   /** The moves as one step: how many placements moved. */
@@ -250,12 +251,12 @@ export class CanvasArrange {
 
   /**
    * Each of `shapes` given the size `sizeOf` says, about its centre — a container never smaller than what it holds —
-   * in one step: how many were resized. One another collaborator holds is left as it is.
+   * in one step: how many were resized.
    */
   resizeTo(shapes: ArrangeShape[], sizeOf: (shape: ArrangeShape) => { width: number; height: number }): number {
-    const free = shapes.filter((s) => isNode(s) && !this.host.locked(s));
-    const byId = new Map(free.map((s) => [s.id, s]));
-    return this.resizeAll(free, defaultBounds(free.map((s) => this.box(s)), (b) => sizeOf(byId.get(b.id)!), this.contents(free)));
+    const nodes = shapes.filter(isNode);
+    const byId = new Map(nodes.map((s) => [s.id, s]));
+    return this.resizeAll(nodes, defaultBounds(nodes.map((s) => this.box(s)), (b) => sizeOf(byId.get(b.id)!), this.contents(nodes)));
   }
 
   /**
@@ -297,7 +298,7 @@ export class CanvasArrange {
     const everything = placements.size === 0 && chosen.size === 0;
     const lines = all
       .filter(isLine)
-      .filter((l) => isNode(l.source!) && isNode(l.target!) && !this.host.locked(l))
+      .filter((l) => isNode(l.source!) && isNode(l.target!))
       .filter((l) => (everything ? !isAnnotation(l) : chosen.has(l.id) || placements.has(l.source!.id) || placements.has(l.target!.id)));
     if (lines.length === 0) return 0;
     return this.applyRoutes(lines, this.atRightAngles(all, lines, !everything)).changed;

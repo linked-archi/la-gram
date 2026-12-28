@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DataFactory, Parser, Writer } from 'n3';
 import { modelOfLines, RoomWriter } from '../room-snapshot.js';
-import { asLaGramWrites } from '../../cli/models.js';
+import { asLaGramWrites } from '../../../cli/models.js';
 
-const ROOT = join(__dirname, '..', '..', '..');
+const ROOT = join(__dirname, '..', '..', '..', '..');
 /** A model file's triples as the collaboration server keeps a room: N-Triples lines, sorted, without their `.` — a room has no graphs. */
 function linesOf(text: string, format = 'text/turtle'): string[] {
   const writer = new Writer({ format: 'N-Triples' });

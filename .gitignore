@@ -11,6 +11,12 @@ packages/la-gram-git/ci/
 packages/la-gram-git/LICENSE
 packages/la-gram-git/*.tgz
 
+# The room server's package: what the build copies in beside its dist/
+packages/rooms-server/assets/
+packages/rooms-server/LICENSE
+packages/rooms-server/NOTICE
+packages/rooms-server/*.tgz
+
 # Test / coverage output
 coverage/
 .vitest/
@@ -63,7 +69,7 @@ temp/
 release/
 out/
 
-# Collaboration server working state (see server/collab-server.mjs)
+# The rooms of a collaboration server started from the checkout (see server/collab-server.mjs)
 data/
 
 # Docs build environment

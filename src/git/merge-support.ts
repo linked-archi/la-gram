@@ -9,6 +9,15 @@
  * in the store, as one undoable step; choosing the other side later swaps them
  * back.
  *
+ * Two conflicts can share a relationship's plain triple. Ana deleted the flow
+ * Invoices and reconnected the flow Payments to CRM, and Ben made both flows
+ * servings from Billing to Portal. The merge reports a conflict on each flow,
+ * and whether the model keeps `billing serves portal` depends on both answers:
+ * it stays while one of the two is a serving. The kernel names such a triple
+ * in the conflict's `shared` list, and after each answer the tab keeps it
+ * exactly while a relationship reifies it, in the same undoable step (key
+ * design decision 161).
+ *
  * Undo, Redo and every other edit change the model without the tab. After each
  * of them the tab reads again which lines of its conflicts the model has, so
  * that Undo of a choice opens its row again (Req 18.19).
@@ -23,7 +32,16 @@ import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { languageOf } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { diffSnapshots, snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
-import { quadsOfSnapshot, shaclCountCheck, type MergeConflict, type MergeSide } from '@linked.archi/kernel/model-manager/model-merge.js';
+import {
+  quadsOfSnapshot,
+  settleSharedTriples,
+  shaclCountCheck,
+  type MergeConflict,
+  type MergeSide,
+} from '@linked.archi/kernel/model-manager/model-merge.js';
+import { parseLine } from '@linked.archi/kernel/model-manager/snapshot-lines.js';
+import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
+import type { ModelLines } from '@linked.archi/kernel/rdf-engine/model-units.js';
 import type { MergeSupport } from './git-merge.js';
 import './conflicts-panel.js';
 import type { ConflictPickDetail, ConflictsPanel } from './conflicts-panel.js';
@@ -31,6 +49,7 @@ import type { ConflictPickDetail, ConflictsPanel } from './conflicts-panel.js';
 /** The bottom panel tab's id. */
 export const CONFLICTS_TAB = 'conflicts';
 
+const REIFIES = DataFactory.namedNode(IRI.reifies) as unknown as NamedNode;
 /** The graph that holds the model. */
 const DEFAULT_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
 
@@ -56,6 +75,10 @@ interface Shown {
  * Two conflicts can have lines in common. For example, Ana deleted Billing and Ben deleted Portal: the flows between
  * the two elements are lines of both conflicts, and a choice for either conflict changes them. So only the lines that
  * a conflict has alone tell which version of that conflict the model has.
+ *
+ * A plain triple that a conflict shares with another one (`shared`) is left out as well. The model has that triple
+ * while a relationship of either conflict reifies it, so the triple does not tell which version of this conflict the
+ * model has. The other conflict does not always have the triple among its lines, so counting the lines would miss it.
  */
 function ownLines(conflicts: readonly MergeConflict[]): Array<Set<string>> {
   const linesOf = ({ held, options }: MergeConflict) => new Set([...held, ...options.ours, ...options.theirs]);
@@ -63,7 +86,9 @@ function ownLines(conflicts: readonly MergeConflict[]): Array<Set<string>> {
   for (const conflict of conflicts) {
     for (const line of linesOf(conflict)) conflictsWith.set(line, (conflictsWith.get(line) ?? 0) + 1);
   }
-  return conflicts.map((conflict) => new Set([...linesOf(conflict)].filter((line) => conflictsWith.get(line) === 1)));
+  return conflicts.map(
+    (conflict) => new Set([...linesOf(conflict)].filter((line) => conflictsWith.get(line) === 1 && !conflict.shared?.includes(line))),
+  );
 }
 
 /** Checks whether a set holds the lines of a list, and no other line. */
@@ -181,6 +206,29 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
     return redraw;
   };
 
+  /**
+   * Returns the model as it will be once `removed` is taken out of the store and `added` is put in, as the kernel's
+   * `settleSharedTriples` reads a model. The kernel asks whether the model has a line and which lines reify a triple,
+   * so only the model's `rdf:reifies` statements are read here.
+   */
+  const modelAfter = (removed: readonly string[], added: readonly string[]): Pick<ModelLines, 'has' | 'pointingAt'> => {
+    const gone = new Set(removed);
+    const come = new Set(added);
+    const reifying = new Map<string, string[]>();
+    const kept = snapshotOf(store.getQuads(null, REIFIES, null, DEFAULT_GRAPH)).filter((line) => !gone.has(line));
+    for (const line of new Set([...kept, ...added])) {
+      const { p, o } = parseLine(line);
+      if (p !== IRI.reifies) continue;
+      const lines = reifying.get(o);
+      if (lines) lines.push(line);
+      else reifying.set(o, [line]);
+    }
+    return {
+      has: (line) => come.has(line) || (!gone.has(line) && inModel(line)),
+      pointingAt: (term) => reifying.get(term) ?? [],
+    };
+  };
+
   const open = () => shown?.entries.filter((e) => !e.picked).length ?? 0;
   const render = (): void => {
     panel.entries = (shown?.entries ?? []).map(({ conflict, picked }) => ({ conflict, ...(picked ? { picked } : {}) }));
@@ -248,10 +296,21 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
     const chosen = entry.conflict.options[side];
     const keep = new Set(chosen);
     const before = new Set(entry.current);
-    change(
-      entry.current.filter((line) => !keep.has(line)),
-      chosen.filter((line) => !before.has(line)),
-    );
+    let removed = entry.current.filter((line) => !keep.has(line));
+    let added = chosen.filter((line) => !before.has(line));
+    if (entry.conflict.shared?.length) {
+      // The kernel answers which shared triples to add and which to remove once this answer is applied. It is asked
+      // before the store changes, so that each of those triples is written at most once in the step, and only where
+      // the store differs. A triple written twice in one step is what this avoids: a statement that one step adds
+      // and then removes is left in the model by undo and by redo.
+      const settled = settleSharedTriples(modelAfter(removed, added), entry.conflict);
+      const decided = new Set([...settled.add, ...settled.remove]);
+      removed = removed.filter((line) => !decided.has(line));
+      added = added.filter((line) => !decided.has(line));
+      for (const line of settled.add) if (!inModel(line)) added.push(line);
+      for (const line of settled.remove) if (inModel(line)) removed.push(line);
+    }
+    change(removed, added);
     entry.current = chosen;
     entry.picked = side;
     entry.everPicked.add(side);

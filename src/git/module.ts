@@ -323,7 +323,7 @@ export async function startGitStorage(app: App, ui: MountedUi, options: GitStora
           replace: (snapshot) => merging.support.replace(snapshot),
           clearConflicts: () => merging.support.clear(),
           undoSaid: () => ui.wholeChangeUndo('it'),
-          room: () => app.collaborationRoom,
+          room: () => app.collaborationRoomName,
           model: () => app.session.modelIri,
           texts: versionTexts,
           changes: commitChanges,

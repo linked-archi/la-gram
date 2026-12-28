@@ -202,12 +202,16 @@ from the metamodel (here ArchiMate 4.0, `am4:`):
 **Every relationship is written twice**: as the plain triple (`m:card-payment am4:serves m:web-shop`),
 which any RDF tool can query, and as a relationship resource with its type, its ends and its own
 properties. `rdf:reifies` links the two, and the element points to the resource
-(`am4:qualifiedServing`). Every IRI la-gram makes is in the model's namespace, in the Linked.Archi layout —
+(`am4:qualifiedServing`). Two relationships of the same type between the same two elements stand for the
+same plain triple, so the model has it once, for as long as one of them is there. Every IRI la-gram makes
+is in the model's namespace, in the Linked.Archi layout —
 `element/…`, `view/…`, a node `view/…#node-…` in its view — so the Turtle reads `me:…`, `mv:…`,
 `mv3ef7da72:node-…`; a model saved before keeps its names (`m:element-…`, `m:node-…`) and is written as it
 was. Opening a file keeps the two in step: a relationship
 without `rdf:reifies` is given the triple its type's predicate names, and one whose triple names other ends
-than its `arch:source` and `arch:target` is made to name its own, its predicate kept.
+than its `arch:source` and `arch:target` is made to name its own, its predicate kept. A relationship whose
+plain triple the file does not have is given it, unless it is a
+[derived relationship](../guide/model-tree.md#derived-relationships).
 
 **A custom property** — a name and a value no vocabulary declares ([Custom
 properties](../guide/properties.md#custom-properties)) — is a `schema:PropertyValue` the concept has through

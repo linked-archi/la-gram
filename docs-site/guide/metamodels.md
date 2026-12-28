@@ -41,6 +41,10 @@ Under *Loaded*, the catalogue's metamodels by section: *Core*, *Modelling langua
 A loaded entry says *loaded* and cannot be chosen again. Loading says what it loaded, and how many parts
 could not be loaded (see [Loaded assets](#loaded-assets)).
 
+The model declares the metamodels you add, and no longer those you unload or switch from
+(`arch:modelConformsToMetamodel`), so [opening](files.md#open) its file loads the right ones again. A metamodel that
+the model declares and la-gram could not load stays declared, unless you switch to another one.
+
 1. Open *Metamodels*.
 2. Click **Architecture Decisions**: it is loaded beside ArchiMate 4.0, and the palette has its *Decision Record*
    and *Forces*.

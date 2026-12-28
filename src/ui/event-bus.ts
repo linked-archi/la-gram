@@ -52,6 +52,11 @@ export type ModelEventType =
   | 'collab-status'
   /** The set of connected collaborators, or their selections, changed. */
   | 'peers-changed'
+  /**
+   * What la-gram knows about the person who is editing may have changed: the name or the address in *Settings › You*,
+   * or the Git account (`App.editor`, `App.gitAccount`). A listener reads what it needs again.
+   */
+  | 'editor-changed'
   /** A message for the user (`{ level: 'info'|'warning'|'error', message }`). */
   | 'notify';
 

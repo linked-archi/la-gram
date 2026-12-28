@@ -1,14 +1,15 @@
-# la-gram's workflow: its tests, builds and releases, and la-gram-git's. The one place either is built for
-# release.
+# la-gram's workflow: its tests, builds and releases, and those of la-gram-git and the room server. The one place
+# where any of them is built for release.
 #
-#   pull request, main        the tests, la-gram-git's package, la-gram's two packages for other apps, the
-#                             web app and its documentation
+#   pull request, main        the tests, la-gram-git's package, la-gram's three packages for other apps, the
+#                             room server's package and image, the web app and its documentation
 #   main                      and, while package.json says a pre-release (0.4.0-alpha), the alpha: the
 #                             rolling pre-release la-gram-alpha, replaced on each push
 #   tag la-gram-v0.4.0        the desktop apps, and the GitHub Release "la-gram 0.4.0" with them, the web
 #                             app as one file (la-gram-web-0.4.0.tar.gz) and their SHA-256 sums; and, staged
 #                             on npm with la-gram's version, its packages for other apps:
-#                             @linked.archi/la-gram-canvas@0.4.0 and @linked.archi/la-gram-session@0.4.0
+#                             @linked.archi/la-gram-canvas@0.4.0, @linked.archi/la-gram-session@0.4.0 and
+#                             @linked.archi/rooms-client@0.4.0
 #   tag la-gram-v0.4.0-rc.1   the same, as a pre-release, which app.linked.archi never installs; the
 #                             packages under npm's dist-tag next
 #   tag la-gram-git-v0.1.0    la-gram-git, from the one file `npm pack` made: npm
@@ -16,6 +17,9 @@
 #                             ghcr.io/linked-archi/la-gram-git:0.1.0, :0 and :latest, for linux/amd64 and
 #                             linux/arm64. Nothing of la-gram's
 #   tag la-gram-git-v0.2.0-rc.1  npm under the dist-tag next; the image :0.2.0-rc.1 only
+#   tag rooms-server-v0.1.0   the room server in the same way: npm @linked.archi/rooms-server@0.1.0, and the
+#                             image ghcr.io/linked-archi/rooms-server:0.1.0, :0 and :latest. Nothing of
+#                             la-gram's or la-gram-git's
 #   Run workflow (by hand)    as a pull request; with "desktop" ticked, the five desktop apps too, kept
 #                             three days as the run's artifacts, to try
 #
@@ -34,7 +38,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['la-gram-v*', 'la-gram-git-v*']
+    tags: ['la-gram-v*', 'la-gram-git-v*', 'rooms-server-v*']
   workflow_dispatch:
     inputs:
       desktop:
@@ -62,8 +66,9 @@ env:
 
 jobs:
   # What this run is. On la-gram's tag, the tag's version must be package.json's; on la-gram-git's,
-  # packages/la-gram-git/package.json's. On a push to main, a pre-release version (0.4.0-alpha) makes it
-  # the alpha. Everything else publishes nothing. kind is la-gram's release, cli la-gram-git's.
+  # packages/la-gram-git/package.json's; on the room server's, packages/rooms-server/package.json's. On a
+  # push to main, a pre-release version (0.4.0-alpha) makes it the alpha. Everything else publishes nothing.
+  # kind is la-gram's release, cli la-gram-git's and rooms-server the room server's.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -71,6 +76,8 @@ jobs:
       kind: ${{ steps.v.outputs.kind }}
       cli: ${{ steps.v.outputs.cli }}
       cli-version: ${{ steps.v.outputs.cli-version }}
+      rooms-server: ${{ steps.v.outputs.rooms-server }}
+      rooms-server-version: ${{ steps.v.outputs.rooms-server-version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,8 +90,10 @@ jobs:
         run: |
           VERSION="$(node -p 'require("./package.json").version')"
           CLI_VERSION="$(node -p 'require("./packages/la-gram-git/package.json").version')"
+          ROOMS_SERVER_VERSION="$(node -p 'require("./packages/rooms-server/package.json").version')"
           KIND=none
           CLI=none
+          ROOMS_SERVER=none
           case "$REF" in
             refs/tags/la-gram-git-v*)
               if ! [[ "$REF_NAME" =~ ^la-gram-git-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -96,6 +105,17 @@ jobs:
                 exit 1
               fi
               case "$CLI_VERSION" in *-*) CLI=prerelease ;; *) CLI=release ;; esac
+              ;;
+            refs/tags/rooms-server-v*)
+              if ! [[ "$REF_NAME" =~ ^rooms-server-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                echo "::error::$REF_NAME is not rooms-server-v<version>."
+                exit 1
+              fi
+              if [ "${REF_NAME#rooms-server-v}" != "$ROOMS_SERVER_VERSION" ]; then
+                echo "::error::The tag $REF_NAME says ${REF_NAME#rooms-server-v}; packages/rooms-server/package.json says $ROOMS_SERVER_VERSION."
+                exit 1
+              fi
+              case "$ROOMS_SERVER_VERSION" in *-*) ROOMS_SERVER=prerelease ;; *) ROOMS_SERVER=release ;; esac
               ;;
             refs/tags/*)
               if ! [[ "$REF_NAME" =~ ^la-gram-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
@@ -118,7 +138,9 @@ jobs:
           echo "kind=$KIND" >> "$GITHUB_OUTPUT"
           echo "cli=$CLI" >> "$GITHUB_OUTPUT"
           echo "cli-version=$CLI_VERSION" >> "$GITHUB_OUTPUT"
-          echo "la-gram $VERSION: $KIND; la-gram-git $CLI_VERSION: $CLI"
+          echo "rooms-server=$ROOMS_SERVER" >> "$GITHUB_OUTPUT"
+          echo "rooms-server-version=$ROOMS_SERVER_VERSION" >> "$GITHUB_OUTPUT"
+          echo "la-gram $VERSION: $KIND; la-gram-git $CLI_VERSION: $CLI; rooms-server $ROOMS_SERVER_VERSION: $ROOMS_SERVER"
 
   # Type check, and la-gram's unit and integration tests. The benchmarks are left out: they time the
   # machine they run on.
@@ -137,9 +159,9 @@ jobs:
       - run: npx vitest run --exclude '**/{*-bench,bench-*}.test.ts'
 
   # la-gram-git's package, as npm will have it: built, packed, installed and run. On la-gram-git's tag, the
-  # one file the npm and image jobs publish. Not on la-gram's tag.
+  # one file the npm and image jobs publish. Of the tags, on la-gram-git's only.
   package:
-    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,15 +192,15 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # la-gram's two packages for other apps, as npm will have them (Req 15.19, 25, 26): @linked.archi/la-gram-canvas,
-  # which draws a saved diagram in a host's page, and @linked.archi/la-gram-session, the workbench a host opens
-  # on its draft. Built with la-gram's version, which webpack.config.js writes into each manifest; packed; and
-  # installed into an empty project beside the kernel la-gram pins, from npm, as a host installs them: npm
-  # refuses a peer they name that the kernel is not. On la-gram's tag, the two files embedded-npm stages. Not on
-  # la-gram-git's tag.
+  # la-gram's three packages for other apps, as npm will have them (Req 15.19, 25, 26): @linked.archi/la-gram-canvas,
+  # which draws a saved diagram in a host's page, @linked.archi/la-gram-session, the workbench a host opens on
+  # its draft, and @linked.archi/rooms-client, with which a program joins a room (key design decision 166). Built
+  # with la-gram's version, which each build writes into the manifest; packed; and installed into an empty project
+  # beside the kernel la-gram pins, from npm, as a host installs them: npm refuses a peer they name that the
+  # kernel is not. On la-gram's tag, the three files embedded-npm stages. Of the tags, on la-gram's only.
   embedded:
     needs: version
-    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/tags/la-gram-v') }}
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -191,36 +213,38 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --prefer-offline
-      - run: npm run build:canvas && npm run build:session
+      - run: npm run build:canvas && npm run build:session && npm run build:rooms-client
       - run: |
           mkdir -p dist/npm
-          npm pack ./dist/canvas ./dist/session --pack-destination dist/npm
+          npm pack ./dist/canvas ./dist/session ./dist/rooms-client --pack-destination dist/npm
           KERNEL="$(node -p 'require("./package.json").dependencies["@linked.archi/kernel"]')"
           HOST="$RUNNER_TEMP/host"
           mkdir -p "$HOST" && cd "$HOST" && npm init --yes > /dev/null
           npm install --save-exact "@linked.archi/kernel@$KERNEL" \
             "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-canvas-$VERSION.tgz" \
-            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-session-$VERSION.tgz"
-          for NAME in la-gram-canvas la-gram-session; do
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-session-$VERSION.tgz" \
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-rooms-client-$VERSION.tgz"
+          for NAME in la-gram-canvas la-gram-session rooms-client; do
             test "$(node -p "require('./node_modules/@linked.archi/$NAME/package.json').version")" = "$VERSION"
             test -f "node_modules/@linked.archi/$NAME/LICENSE" && test -f "node_modules/@linked.archi/$NAME/NOTICE"
           done
           test -f node_modules/@linked.archi/la-gram-canvas/index.js
           test -f node_modules/@linked.archi/la-gram-session/site/index.html
+          test -f node_modules/@linked.archi/rooms-client/client/index.js
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: embedded
-          path: dist/npm/linked.archi-la-gram-*.tgz
+          path: dist/npm/*.tgz
           retention-days: 7
           if-no-files-found: error
 
   # The web app, as app.linked.archi/la-gram/ serves it. On a push to main, built for the alpha's
   # channel, which keeps its browser storage apart from the release's (src/storage-scope.ts).
   # webpack.config.js names the commit on the version's page from GitHub's GITHUB_SHA: the commit on a
-  # branch, none on a tag. Not on la-gram-git's tag.
+  # branch, none on a tag. Of the tags, on la-gram's only.
   web:
     needs: version
-    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/tags/la-gram-v') }}
     runs-on: ubuntu-latest
     env:
       LA_GRAM_CHANNEL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'alpha' || '' }}
@@ -247,12 +271,12 @@ jobs:
           if-no-files-found: error
 
   # The tests of rooms, tests/browser/rooms.spec.ts: two pages of the web app in the runner's Google Chrome,
-  # editing together through the room server. Each known fault of rooms has a test there that is marked
-  # it.fails, so this job also fails when a change repairs a fault and leaves its test marked. The rest of the
-  # browser suite runs only where someone runs it (DEVELOPING.md, "npm run test:browser"). Not on
-  # la-gram-git's tag.
+  # editing together through the room server. A test of a fault that rooms still have is marked it.fails, so
+  # this job also fails when a change repairs the fault and leaves its test marked. The rest of the browser
+  # suite runs only where someone runs it (DEVELOPING.md, "npm run test:browser"). Of the tags, on la-gram's
+  # only. A release of la-gram and the alpha wait for this job.
   rooms:
-    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/tags/la-gram-v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,11 +290,43 @@ jobs:
       - run: npm run build:web
       - run: npm run test:browser -- tests/browser/rooms.spec.ts
 
+  # The packages of the room server and the room client as npm will have them (key design decisions 163 and 166):
+  # built, packed, each installed in an empty project from npm, and used. Ana and Ben work in a room on the
+  # installed server with the installed client, and the server is stopped and started again in between
+  # (scripts/check-rooms-packages.mjs). Then they do the same on the server's image, built from the same packed
+  # file. On the room server's tag, this file is what rooms-server-npm and rooms-server-image publish (key design
+  # decision 169). Not on la-gram-git's tag.
+  rooms-packages:
+    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline
+      - run: npm run build:rooms-server && npm run build:rooms-client
+      - run: |
+          (cd packages/rooms-server && npm pack)
+          node scripts/check-rooms-packages.mjs --packed-server packages/rooms-server/linked.archi-rooms-server-*.tgz
+      - run: |
+          docker build --tag rooms-server packages/rooms-server
+          node scripts/check-rooms-packages.mjs --image rooms-server
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rooms-server
+          path: packages/rooms-server/linked.archi-rooms-server-*.tgz
+          retention-days: 7
+          if-no-files-found: error
+
   # The documentation, into dist/web/docs/, strictly: a broken link or anchor, a page left out of the
   # navigation, or a script the server's Content-Security-Policy would block fails here. In Python's own
-  # image, with the versions requirements-docs.txt pins. Not on la-gram-git's tag.
+  # image, with the versions requirements-docs.txt pins. Of the tags, on la-gram's only.
   docs:
-    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/tags/la-gram-v') }}
     runs-on: ubuntu-latest
     container: python:3.14.10-slim-trixie
     env:
@@ -371,9 +427,10 @@ jobs:
   # rule admits la-gram-v* tags only and whose required reviewer approves the release before it is
   # published: publishing is deploying, as app.linked.archi installs the latest release by itself.
   # A pre-release (-rc.1) is published as one, which the server never installs. After embedded too: la-gram is
-  # not released without its packages for other apps.
+  # not released without its packages for other apps. And after rooms and rooms-packages, which have used
+  # la-gram's window and the room client in a room.
   release:
-    needs: [version, test, web, docs, desktop, embedded]
+    needs: [version, test, web, rooms, docs, desktop, embedded, rooms-packages]
     if: needs.version.outputs.kind == 'release' || needs.version.outputs.kind == 'prerelease'
     runs-on: ubuntu-latest
     environment:
@@ -431,8 +488,8 @@ jobs:
           Each file's build record: `gh attestation verify <file> --repo linked-archi/la-gram`.
           NOTES
 
-  # la-gram's two packages on npm, on la-gram's tag, with its version (Req 15.19, key design decision 90): staged
-  # from the two files the embedded job packed, as job npm stages la-gram-git. npm's trusted publishing takes
+  # la-gram's three packages on npm, on la-gram's tag, with its version (Req 15.19, key design decision 90): staged
+  # from the three files the embedded job packed, as job npm stages la-gram-git. npm's trusted publishing takes
   # the run's OIDC token for this repository, this workflow and the environment production, needs no secret,
   # and keeps provenance with each package; each version is public once a maintainer approves it on npm, with
   # two-factor authentication. In the environment production, after the same jobs as release: both wait at
@@ -440,7 +497,7 @@ jobs:
   # staged once by hand (RELEASING.md), so this job holds no token. A pre-release (0.6.0-rc.1) goes under the
   # dist-tag next. Never for the alpha.
   embedded-npm:
-    needs: [version, test, web, docs, desktop, embedded]
+    needs: [version, test, web, rooms, docs, desktop, embedded, rooms-packages]
     if: needs.version.outputs.kind == 'release' || needs.version.outputs.kind == 'prerelease'
     runs-on: ubuntu-latest
     environment:
@@ -464,7 +521,7 @@ jobs:
       - run: npm install --global npm@11 # staging needs npm 11.15.0 or later
       - run: |
           case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
-          for NAME in la-gram-canvas la-gram-session; do
+          for NAME in la-gram-canvas la-gram-session rooms-client; do
             npm stage publish "./linked.archi-$NAME-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
           done
 
@@ -474,7 +531,7 @@ jobs:
   # main only. Named after the version and the commit (la-gram-web-0.3.0-alpha-1a2b3c4d5e6f.tar.gz): the
   # server keeps each in a folder of that name.
   alpha:
-    needs: [version, test, web, docs]
+    needs: [version, test, web, rooms, docs]
     if: needs.version.outputs.kind == 'alpha'
     runs-on: ubuntu-latest
     environment:
@@ -617,6 +674,107 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.cli-version }}
       IMAGE: ghcr.io/linked-archi/la-gram-git
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: |
+          case "$VERSION" in *-*) TAGS="$VERSION" ;; *) TAGS="$VERSION ${VERSION%%.*} latest" ;; esac
+          for TAG in $TAGS; do
+            docker buildx imagetools create --tag "$IMAGE:$TAG" "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          done
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+  # The room server on npm, on its tag, from the one file that rooms-packages packed and tried (key design
+  # decision 169): staged by npm's trusted publishing, as job npm stages la-gram-git, in an environment of its
+  # own, rooms-server. The environment admits rooms-server-v* tags only, and its required reviewer approves the
+  # run. The version is public once a maintainer approves it on npm, with two-factor authentication. The package
+  # exists on npm before its first release here, staged once by hand (RELEASING.md), so this job holds no token.
+  # A pre-release (0.2.0-rc.1) goes under the dist-tag next.
+  rooms-server-npm:
+    needs: [version, test, rooms-packages]
+    if: needs.version.outputs.rooms-server != 'none'
+    runs-on: ubuntu-latest
+    environment:
+      name: rooms-server
+      url: https://www.npmjs.com/package/@linked.archi/rooms-server/v/${{ needs.version.outputs.rooms-server-version }}
+    concurrency:
+      group: rooms-server-release
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm takes, and signs the provenance with
+    env:
+      VERSION: ${{ needs.version.outputs.rooms-server-version }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rooms-server
+      - run: npm install --global npm@11 # staging needs npm 11.15.0 or later
+      - run: |
+          case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
+          npm stage publish "./linked.archi-rooms-server-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
+
+  # The room server's image, from the same packed file, into ghcr.io/linked-archi/rooms-server: built on each
+  # platform's own runner, as job image builds la-gram-git's, and pushed as <version>-<arch> once a container of it
+  # is healthy. Two people have worked in a room on the image before, on amd64, in rooms-packages. That check needs
+  # npm ci, which would run the install scripts of la-gram's dependencies, and this job may write packages. After
+  # rooms-server-npm, so that the one approval here stages the package and releases the image.
+  rooms-server-image:
+    needs: [version, rooms-packages, rooms-server-npm]
+    if: needs.version.outputs.rooms-server != 'none'
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    permissions:
+      contents: read
+      packages: write # the image
+    env:
+      VERSION: ${{ needs.version.outputs.rooms-server-version }}
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ghcr.io/linked-archi/rooms-server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rooms-server
+          path: packages/rooms-server
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: |
+          docker build --build-arg VERSION="$VERSION" --tag "$IMAGE:$VERSION-$ARCH" packages/rooms-server
+          test "$(docker run --rm "$IMAGE:$VERSION-$ARCH" rooms-server --version)" = "$VERSION"
+          docker run --detach --name rooms --health-interval 1s "$IMAGE:$VERSION-$ARCH"
+          for _ in {1..30}; do
+            HEALTH="$(docker inspect --format '{{.State.Health.Status}}' rooms)"
+            if [ "$HEALTH" = healthy ]; then break; fi
+            sleep 1
+          done
+          docker logs rooms
+          test "$HEALTH" = healthy
+          docker push "$IMAGE:$VERSION-$ARCH"
+
+  # Each published tag names both platforms' images, as job image-tags does it for la-gram-git: the version; for a
+  # release, its major version and latest too.
+  rooms-server-image-tags:
+    needs: [version, rooms-server-image]
+    if: needs.version.outputs.rooms-server != 'none'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # the image's tags
+    env:
+      VERSION: ${{ needs.version.outputs.rooms-server-version }}
+      IMAGE: ghcr.io/linked-archi/rooms-server
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}

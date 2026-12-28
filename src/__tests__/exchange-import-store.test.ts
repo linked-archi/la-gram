@@ -48,10 +48,9 @@ describe('an exchange file imported', () => {
     const order: string[] = [];
     // A task queued as the metamodel's loading ends runs before the import's writing starts.
     app.components.eventBus.on('metamodel-loaded', () => setTimeout(() => order.push('the next task'), 0));
-    const batch = store.batch.bind(store);
-    vi.spyOn(store, 'batch').mockImplementation((fn) => {
-      order.push('the import');
-      return batch(fn);
+    // The file's statements are one change, and by far the largest: declaring the metamodel changes two statements.
+    store.subscribe((change) => {
+      if (change.added.length > 20) order.push('the import');
     });
 
     await app.importArchiMate(fixture('archimate-folders.xml'), 'archimate-folders.xml');

@@ -15,6 +15,7 @@ import { createApp, type App } from '../app.js';
 import { mountUi, type MountedUi } from '../ui/mount-ui.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { DiagramCanvas } from '../ui/canvas/diagram-canvas.js';
+import { NO_LOCKS, locksOf } from '../ui/locks.js';
 import type { DockviewApi } from 'dockview';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { startMerging } from '../git/merge-support.js';
@@ -533,11 +534,11 @@ describe('the views at once (Req 24)', () => {
 
   it('marks and locks what collaborators hold in every pane, a pane opened later too', async () => {
     ui.setCanvasMarkers('la-remote-selected', new Set([shared]));
-    ui.setLockedIris(new Set([shared]));
+    ui.setLocks(locksOf([{ user: { name: 'Ana' }, selection: [shared] }]));
     await ui.split('side-by-side');
     for (const p of ui.panes()) expect(marked(p.canvas, shared, 'la-remote-selected')).toBe(true);
     ui.setCanvasMarkers('la-remote-selected', new Set());
-    ui.setLockedIris(new Set());
+    ui.setLocks(NO_LOCKS);
     for (const p of ui.panes()) expect(marked(p.canvas, shared, 'la-remote-selected')).toBe(false);
   });
 

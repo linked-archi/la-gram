@@ -66,8 +66,8 @@ The restore is one step to undo, in a diagram — each tab has steps of its own:
 Undo takes the restore back while that diagram stays open. A catalog or a matrix takes no such step: with one
 in use that the checkpoint has, or with one in use and no diagram taking over, the restore cannot be
 undone — open a diagram first — and the steps a catalog in use had, its edits before the restore, go with
-it ([Catalog](catalog-and-matrix.md#catalog-undo)). Nor can it be undone in the one tab left on a view
-deleted elsewhere when no view was left: the view the checkpoint brings opens in it. The dialog says which
+it ([Catalog](catalog-and-matrix.md#catalog-undo)). Nor can it be undone while no view is open, which happens when
+a collaborator has deleted the model's last one: a view that the checkpoint brings opens then. The dialog says which
 before you choose. A pull, a conflict's side chosen and *Open this version* are undone the same way;
 *Open this version*'s dialog asks before the version is read, so with a catalog or a matrix in use it says
 only that it may not be undoable.
