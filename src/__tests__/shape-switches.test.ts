@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { createApp, type App } from '../app.js';
 import { findingsOf } from '../cli/models.js';
 
@@ -18,7 +19,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => {
   app.validation?.dispose();
-  app.components.store.dispose?.();
+  (app.components.store as ObservableRdfStore).dispose();
 });
 
 const found = () =>

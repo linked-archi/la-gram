@@ -83,9 +83,9 @@ describe('createApp', () => {
 <https://example.org/m${n}/model> a arch:Model${metamodels.map((m) => ` ; arch:modelConformsToMetamodel <${m}>`).join('')} .
 `;
     const app = await createApp({ assetMode: 'offline', validationDelayMs: 1e9 });
-    const loaded = () => app.metamodels.map((m) => m.metamodelIri).sort();
+    const loaded = () => app.loadedMetamodels().map((m) => m.metamodelIri).sort();
     expect(loaded()).toEqual([AM4]);
-    const am4Ontology = app.metamodels[0].graphsByRole.ontology ?? [];
+    const am4Ontology = app.loadedMetamodels()[0]!.graphsByRole.ontology ?? [];
     expect(am4Ontology.length).toBeGreaterThan(0);
     const inGraph = (graph: string) => app.components.store.getQuads(null, null, null, DataFactory.namedNode(graph) as never).length;
     const announced: Array<string | undefined> = [];

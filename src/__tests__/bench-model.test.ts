@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { createApp } from '../app.js';
 import type { ValidationResult } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { IRI, nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
+// @ts-expect-error — a build script, plain JavaScript without types.
 import { generateModel, NOT_PERMITTED_EVERY, UNNAMED_EVERY } from '../../scripts/bench-model.mjs';
 
 describe('the benchmark model', () => {

@@ -56,7 +56,7 @@ beforeAll(async () => {
   const { elementManager: e, relationshipManager: r, store } = app.components;
   billing = e.createElement(AM4 + 'ApplicationComponent', modelIri, { label: 'Billing' }).value;
   portal = e.createElement(AM4 + 'ApplicationComponent', modelIri, { label: 'Portal' }).value;
-  r.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: billing, targetIri: portal });
+  r.createQualifiedRelationship!({ typeIri: AM4 + 'Serving', sourceIri: billing, targetIri: portal });
   versions['base'] = app.saveModel('turtle').text;
   const label = store.getQuads(DataFactory.namedNode(billing) as never, DataFactory.namedNode(PREF_LABEL) as never, null);
   store.removeQuads(label);

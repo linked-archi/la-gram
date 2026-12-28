@@ -30,7 +30,6 @@ import type {
   ViewpointManager,
 } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import type {
-  Bounds,
   ElementManager,
   RelationshipManager,
   ViewInfo,
@@ -119,7 +118,8 @@ function buildComponents(overrides: Partial<AppComponents> = {}): AppComponents 
     graphsByRole: {},
     assets: [],
   };
-  const metamodelLoader: MetamodelLoader = {
+  // Only the methods that the App calls in these tests.
+  const metamodelLoader: Partial<MetamodelLoader> = {
     loadMetamodel: vi.fn(async (): Promise<MetamodelInfo> => metamodelInfo),
     loadMetamodelFromManifest: vi.fn(async (): Promise<LoadedMetamodel> => loadedMetamodel),
     loadBundledMetamodel: vi.fn(async (): Promise<LoadedMetamodel> => loadedMetamodel),
@@ -136,7 +136,7 @@ function buildComponents(overrides: Partial<AppComponents> = {}): AppComponents 
   };
   const elementManager: ElementManager = {
     createElement: vi.fn(
-      (_t: string, m: string, _p: Bounds) => namedNode(`${m}/elem-1`) as unknown as NamedNode,
+      (_t: string, m: string) => namedNode(`${m}/elem-1`) as unknown as NamedNode,
     ),
     updateProperty: vi.fn(),
     deleteElement: vi.fn(),
@@ -176,7 +176,7 @@ function buildComponents(overrides: Partial<AppComponents> = {}): AppComponents 
     serializer,
     store,
     validator,
-    metamodelLoader,
+    metamodelLoader: metamodelLoader as MetamodelLoader,
     paletteGenerator,
     viewpointManager,
     elementManager,

@@ -27,6 +27,7 @@ import { layOutDock } from '../ui/__tests__/dock-layout.js';
 import { rememberImageSize } from '../ui/canvas/rdf-renderer.js';
 import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
+import { resolveLimits } from '../ui/panels/graph-force.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
 import { deleteOverlayChange, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { ANNOTATIONS_OFF, NEW_OVERLAY } from '../ui/canvas/annotating.js';
@@ -1765,7 +1766,7 @@ describe('the workbench', () => {
       positions: () => placed,
       pause: () => undefined,
       setForceParams: () => undefined,
-      layoutStats: () => undefined,
+      layoutStats: () => ({ layout: 'force', drawnBy: 'force', limits: resolveLimits() }),
       drawing: () => ({ layout: 'force', positions: placed, zoom: 1, pan: { x: 0, y: 0 }, following: true, settled: true }),
       destroy: () => undefined,
     });
@@ -2094,7 +2095,7 @@ describe('the workbench', () => {
     // No Help menu of its own: it is all under the name.
     expect(bar.querySelector('[data-menu="help"]')).toBeNull();
 
-    const details = vi.fn(async () => undefined);
+    const details = vi.fn<NonNullable<Dialogs['details']>>(async () => undefined);
     script.dialogs.details = details;
     const open = async () => {
       brand.click();
@@ -3262,8 +3263,8 @@ describe('the workbench', () => {
     const upper = els.createElement(`${AM4}BusinessActor`, model, { label: 'Upper desk' }).value;
     views.addElementToView(view, lower, { x: 1200, y: 1200, width: 120, height: 55 });
     views.addElementToView(view, upper, { x: 1240, y: 1220, width: 120, height: 55 });
-    views.setNodeZOrder(view, views.getNode(view, upper)!.nodeIri, 2);
-    views.setNodeZOrder(view, views.getNode(view, lower)!.nodeIri, 1);
+    views.setNodeZOrder!(view, views.getNode(view, upper)!.nodeIri, 2);
+    views.setNodeZOrder!(view, views.getNode(view, lower)!.nodeIri, 1);
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     const zOf = (iri: string) => views.getNode(view, iri)?.zOrder;
     const press = (code: string, shiftKey = false) => {
@@ -3754,7 +3755,7 @@ describe('the workbench', () => {
         { sticky: true },
       ],
     ]);
-    const ns = app.session.modelIri.replace(/model$/, '');
+    const ns = app.session.modelIri!.replace(/model$/, '');
     const folderOf = (id: string) => app.components.store.getQuads(nn(`${ns}element/${id}`), nn(NAMESPACES.dcterms + 'isPartOf'), null).map((q) => q.object.value);
     expect([folderOf('a'), folderOf('b'), folderOf('c')]).toEqual([[`${ns}folder/people`], [], []]);
   });

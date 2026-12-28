@@ -139,7 +139,8 @@ export interface RdfPopupMenuEntry {
   imageUrl?: string;
   /** Extra text the search box matches. */
   search?: string;
-  action: (event: unknown, entry?: unknown) => void;
+  /** Runs when the entry is picked. diagram-js passes the event and the entry; an action needs neither. */
+  action: (event?: unknown, entry?: unknown) => void;
 }
 
 /** The map `getPopupMenuEntries` returns. */

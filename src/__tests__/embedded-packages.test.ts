@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import CopyWebpackPlugin from 'copy-webpack-plugin';
 import { expect, it } from 'vitest';
+// @ts-expect-error — the build's configuration, plain JavaScript without types.
 import configurations from '../../webpack.config.js';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
@@ -26,7 +27,7 @@ it.each([
   const config = configurations({ [env]: true }, { mode: 'production' });
   const patterns = config.plugins
     .filter((p: unknown) => p instanceof CopyWebpackPlugin)
-    .flatMap((p: CopyWebpackPlugin) => p.patterns) as Pattern[];
+    .flatMap((p: { patterns: Pattern[] }) => p.patterns) as Pattern[];
   const manifest = patterns.find((p) => typeof p.from === 'string' && p.from.endsWith(file));
   expect(manifest?.transform, `${file}, copied with la-gram's version`).toBeTypeOf('function');
   const built = JSON.parse(String(await manifest!.transform!(source, manifest!.from))) as Record<string, unknown>;

@@ -27,6 +27,7 @@ import {
   identifierOf,
   readExchangeModel,
   writeArchiMateExchange,
+  type ExportLeftOut,
   type ExportReport,
 } from '../archimate-exporter.js';
 import { schemaErrors } from './exchange-schema.js';
@@ -927,8 +928,8 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
   });
 
   it('is said by counts alone when nothing is left out', () => {
-    const report = { elementCount: 120, relationshipCount: 340, viewCount: 12, nodeCount: 0, connectionCount: 0, folderCount: 0 };
-    const none = {
+    const report = { elementCount: 120, relationshipCount: 340, viewCount: 12, nodeCount: 0, connectionCount: 0, folderCount: 0, annotationCount: 0 };
+    const none: ExportLeftOut = {
       elements: 0,
       relationships: 0,
       relationshipEnds: 0,
@@ -937,7 +938,10 @@ describe('what the format cannot hold (AX-16, AX-17)', () => {
       shapes: 0,
       views: 0,
       viewpoints: 0,
+      viewpointStatements: 0,
       multiplicities: 0,
+      currencies: 0,
+      highlights: 0,
     };
     expect(exportMessage({ ...report, leftOut: none }, 'shop.xml')).toBe('Exported 120 elements, 340 relationships and 12 views to shop.xml.');
     expect(exportMessage({ ...report, leftOut: { ...none, elements: 3 } }, 'shop.xml')).toBe(

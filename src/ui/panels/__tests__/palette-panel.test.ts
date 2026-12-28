@@ -573,8 +573,8 @@ describe('PalettePanel', () => {
 
   describe('the "Group by" axis selector', () => {
     const axes = [
-      { iri: 'ax:domain', label: 'Domain' },
-      { iri: 'ax:aspect', label: 'Aspect' },
+      { iri: 'ax:domain', label: 'Domain', groups: ['Business', 'Application'] },
+      { iri: 'ax:aspect', label: 'Aspect', groups: ['Active Structure', 'Behavior'] },
     ];
 
     it('is hidden unless the metamodel publishes more than one axis', async () => {

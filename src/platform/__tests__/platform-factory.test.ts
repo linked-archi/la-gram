@@ -10,9 +10,12 @@ const BRIDGE = {
   writeFile: async () => undefined,
 };
 
+/** The page's window, where the desktop preload puts its bridge. */
+const desktopWindow = window as unknown as { laGramDesktop?: typeof BRIDGE };
+
 describe('isElectronEnvironment', () => {
   afterEach(() => {
-    delete (window as Record<string, unknown>).laGramDesktop;
+    delete desktopWindow.laGramDesktop;
     // The real process back: the test runner's own messaging needs it.
     vi.unstubAllGlobals();
   });
@@ -22,7 +25,7 @@ describe('isElectronEnvironment', () => {
   });
 
   it('returns true when the desktop preload exposes its bridge', () => {
-    (window as Record<string, unknown>).laGramDesktop = BRIDGE;
+    desktopWindow.laGramDesktop = BRIDGE;
     expect(isElectronEnvironment()).toBe(true);
   });
 
@@ -34,7 +37,7 @@ describe('isElectronEnvironment', () => {
 
 describe('createPlatformService', () => {
   afterEach(() => {
-    delete (window as Record<string, unknown>).laGramDesktop;
+    delete desktopWindow.laGramDesktop;
   });
 
   it('returns WebPlatformService in a browser environment', async () => {
@@ -44,7 +47,7 @@ describe('createPlatformService', () => {
   });
 
   it('returns the desktop service when the bridge is there', async () => {
-    (window as Record<string, unknown>).laGramDesktop = BRIDGE;
+    desktopWindow.laGramDesktop = BRIDGE;
     const service = await createPlatformService();
     expect(service.isDesktop()).toBe(true);
   });

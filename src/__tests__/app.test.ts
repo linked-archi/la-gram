@@ -12,7 +12,7 @@ import { DataFactory } from 'n3';
 import type { Quad, NamedNode, Term } from '@rdfjs/types';
 import type { RdfStore, SparqlResult, TtlParser, TtlSerializer, ShaclValidator, PrefixMap, ValidationReport } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { LoadedMetamodel, MetamodelLoader, PaletteGenerator, ViewpointManager, MetamodelInfo, PaletteDefinition } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
-import type { ElementManager, RelationshipManager, ViewManager, Bounds, ViewInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
+import type { ElementManager, RelationshipManager, ViewManager, ViewInfo } from '@linked.archi/kernel/model-manager/interfaces.js';
 import type { RelationshipTypeInfo } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import { ModelOperations } from '@linked.archi/kernel/model-manager/model-operations.js';
 import { TtlFileIO } from '../import-export/ttl-file-io.js';
@@ -81,7 +81,7 @@ function stubPlatform(): PlatformService {
 
 function stubElementManager(): ElementManager {
   return {
-    createElement: vi.fn((_t: string, _m: string, _p: Bounds) =>
+    createElement: vi.fn((_t: string, _m: string) =>
       namedNode('urn:test:elem-1') as unknown as NamedNode),
     updateProperty: vi.fn(),
     deleteElement: vi.fn(),
@@ -98,12 +98,14 @@ function stubRelationshipManager(): RelationshipManager {
 }
 
 function stubViewManager(): ViewManager {
-  return {
+  // Only the methods that the App calls in these tests.
+  const stub: Partial<ViewManager> = {
     createView: vi.fn(() => namedNode('urn:test:view-1') as unknown as NamedNode),
     getViews: vi.fn((): ViewInfo[] => []),
     addElementToView: vi.fn(),
     removeElementFromView: vi.fn(),
   };
+  return stub as ViewManager;
 }
 
 const STUB_METAMODEL_INFO: MetamodelInfo = {
@@ -122,13 +124,15 @@ function stubLoadedMetamodel(): LoadedMetamodel {
 }
 
 function stubMetamodelLoader(): MetamodelLoader {
-  return {
+  // Only the methods that the App calls in these tests.
+  const stub: Partial<MetamodelLoader> = {
     loadMetamodel: vi.fn(async (): Promise<MetamodelInfo> => STUB_METAMODEL_INFO),
     loadMetamodelFromManifest: vi.fn(async (): Promise<LoadedMetamodel> => stubLoadedMetamodel()),
     loadBundledMetamodel: vi.fn(async (): Promise<LoadedMetamodel> => stubLoadedMetamodel()),
     loadShapes: vi.fn(async () => {}),
     resolveImports: vi.fn(async () => {}),
   };
+  return stub as MetamodelLoader;
 }
 
 function stubPaletteGenerator(): PaletteGenerator {
