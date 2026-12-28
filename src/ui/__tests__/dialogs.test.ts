@@ -398,4 +398,21 @@ describe('the toast', () => {
     expect(toast.querySelector('b')).toBeNull();
     expect(toast.querySelector('.la-toast-text')!.textContent).toBe('Committed abc12345 — https://github.com/acme/arch/commit/abc12345. See <b>it</b>, or ftp://x.');
   });
+
+  it('the wheel over a message scrolls the stack of messages, and leaves the zoom with Ctrl to the browser (Req 11.15)', () => {
+    domDialogs.toast('Imported 3 elements, 2 relationships, 1 view.', 'info', { sticky: true });
+    const stack = document.querySelector<HTMLElement>('.la-toasts')!;
+    /** Turns the wheel over the message. Returns where the stack is then, and whether the browser may still act on the event. */
+    const turn = (init: WheelEventInit) => {
+      stack.scrollTop = 100;
+      const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init });
+      toasts()[0].dispatchEvent(event);
+      return { top: stack.scrollTop, browserActs: !event.defaultPrevented };
+    };
+    expect(turn({ deltaY: -60 })).toEqual({ top: 40, browserActs: false });
+    expect(turn({ deltaY: 25 })).toEqual({ top: 125, browserActs: false });
+    expect(turn({ deltaY: -60, ctrlKey: true })).toEqual({ top: 100, browserActs: true });
+    // Three lines, as Firefox can report a turn of the wheel. The browser knows how tall a line is.
+    expect(turn({ deltaY: -3, deltaMode: WheelEvent.DOM_DELTA_LINE })).toEqual({ top: 100, browserActs: true });
+  });
 });

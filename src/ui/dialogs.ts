@@ -211,6 +211,19 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/**
+ * Scrolls the stack of messages by a turn of the wheel (Req 11.15). In some windows Chrome never scrolls the stack,
+ * although the wheel's events reach it and the wheel scrolls the rest of the window.
+ */
+function scrollMessages(event: WheelEvent): void {
+  // The browser zooms the page for the wheel with Ctrl, and for a pinch on a touchpad, which it reports the same way.
+  // A distance in lines or pages is also left to the browser, which knows how many pixels that is.
+  if (event.ctrlKey || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return;
+  // Otherwise the browser would scroll the stack a second time.
+  event.preventDefault();
+  (event.currentTarget as HTMLElement).scrollTop += event.deltaY;
+}
+
 /** Open a modal with a body and buttons; resolves with the button's value. */
 function modal<T>(
   title: string,
@@ -783,9 +796,10 @@ export const domDialogs: Dialogs = {
   },
 
   toast(message, level = 'info', options = {}) {
-    let host = document.querySelector('.la-toasts');
+    let host = document.querySelector<HTMLElement>('.la-toasts');
     if (!host) {
       host = el('div', { class: 'la-toasts', 'aria-live': 'polite' });
+      host.addEventListener('wheel', scrollMessages, { passive: false });
       document.body.append(host);
     }
     const text = el('span', { class: 'la-toast-text' });
