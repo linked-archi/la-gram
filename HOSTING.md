@@ -424,7 +424,7 @@ $ HOST=collab.example.org PORT=41236 DATA_DIR=/tmp/la-gram-docs-host npx @linked
 [rooms-server] This computer has no address collab.example.org, so the server does not start. Set HOST to 127.0.0.1 for this computer alone, or to 0.0.0.0 for every network interface.
 ```
 
-A server from before la-gram 0.8.0 listened on every network interface, and it took its port from
+A server from before la-gram 0.7.0 listened on every network interface, and it took its port from
 `HOCUSPOCUS_PORT` too. If others connect to your server without a proxy on the same machine, set `HOST` when you move
 to this version, or they no longer reach it.
 
@@ -645,6 +645,10 @@ lets anyone in:
   with its id.
 - The server logs each room's new address. An address with a room's old name opens no room, so give each
   room's new address to the people who used it.
+
+Everybody who uses the rooms needs la-gram 0.7.0 or later from then on. An earlier la-gram does not say that the
+server refuses it. It shows the room as connected, but nothing that somebody changes there reaches the others. So
+ask everybody to reload la-gram's page, or to update the desktop app, when you update the server.
 
 Here the server started on a folder in the earlier versions' layout, with the rooms *Acme online shop* and
 *acme-review*:

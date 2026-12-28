@@ -1,16 +1,17 @@
 # Releasing
 
-How la-gram, with its two packages for other apps, and la-gram-git are released: the GitHub workflow, job by
-job; how app.linked.archi installs what it publishes; the one-time setup; and the steps of each release. For
-maintainers, so kept with the code rather than in the documentation site.
+How la-gram and its three packages for other apps, la-gram-git, and the room server are released: the GitHub
+workflow, job by job; how app.linked.archi installs what it publishes; the one-time setup; and the steps of each
+release. For maintainers, so kept with the code rather than in the documentation site.
 
-One workflow, `.github/workflows/la-gram.yml`, tests every pull request and releases two products from
+One workflow, `.github/workflows/la-gram.yml`, tests every pull request and releases three products from
 their own tags:
 
 | Tag | Releases |
 |---|---|
 | `la-gram-git-v<version>`, the version in `packages/la-gram-git/package.json` | la-gram-git: the npm package and the container image |
-| `la-gram-v<version>`, the version in `package.json` | la-gram: the GitHub Release, with the desktop apps and the web app with its documentation, which app.linked.archi then installs; and its two packages for other apps on npm, with the same version ([The packages on npm](#the-packages-on-npm)) |
+| `rooms-server-v<version>`, the version in `packages/rooms-server/package.json` | the room server: the npm package and the container image ([The room server](#the-room-server)) |
+| `la-gram-v<version>`, the version in `package.json` | la-gram: the GitHub Release, with the desktop apps and the web app with its documentation, which app.linked.archi then installs; and its three packages for other apps on npm, with the same version ([The packages on npm](#the-packages-on-npm)) |
 
 Between releases, each push to `main` publishes the **alpha** — the next release as it is being made —
 which app.linked.archi installs at https://app.linked.archi/la-gram-alpha/ ([The alpha](#the-alpha)).
@@ -29,6 +30,7 @@ The excerpts below are copied from `.github/workflows/la-gram.yml`; `# …` mark
 | a push to `main` | the same, `web` built as the alpha; then `alpha`, while `package.json` says a pre-release |
 | a tag `la-gram-v*` | `version`, `test`, `embedded`, `web`, `rooms`, `rooms-packages`, `docs`, the five `desktop` jobs, then `release` and `embedded-npm` |
 | a tag `la-gram-git-v*` | `version`, `test`, `package`, then `npm`, the two `image` jobs and `image-tags` |
+| a tag `rooms-server-v*` | `version`, `test`, `rooms-packages`, then `rooms-server-npm`, the two `rooms-server-image` jobs and `rooms-server-image-tags` |
 | *Run workflow*, by hand | as a pull request; with *desktop* ticked, the five `desktop` jobs too |
 
 A push to any other branch, and any other tag, starts nothing.
@@ -38,7 +40,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['la-gram-v*', 'la-gram-git-v*']
+    tags: ['la-gram-v*', 'la-gram-git-v*', 'rooms-server-v*']
   workflow_dispatch:
     inputs:
       desktop:
@@ -76,10 +78,11 @@ The jobs every pull request runs. The `main` ruleset needs `test`, `web` and `do
 request merges.
 
 **`version`** says what the run is. On la-gram's tag, the tag's version must be `package.json`'s; on
-la-gram-git's, `packages/la-gram-git/package.json`'s; either way the run stops here when they differ,
-before anything is built. On a push to `main`, a pre-release version (`0.5.0-alpha`) makes it the alpha.
-Its outputs: `kind`, la-gram's (`release`, `prerelease`, `alpha` or `none`), and `cli`, la-gram-git's
-(`release`, `prerelease` or `none`).
+la-gram-git's, `packages/la-gram-git/package.json`'s; on the room server's,
+`packages/rooms-server/package.json`'s. The run stops here when they differ, before anything is built. On a
+push to `main`, a pre-release version (`0.5.0-alpha`) makes it the alpha. Its outputs say what is released:
+`kind` for la-gram (`release`, `prerelease`, `alpha` or `none`), `cli` for la-gram-git and `rooms-server` for the
+room server (each `release`, `prerelease` or `none`).
 
 ```yaml
           case "$REF" in
@@ -90,6 +93,10 @@ Its outputs: `kind`, la-gram's (`release`, `prerelease`, `alpha` or `none`), and
                 exit 1
               fi
               case "$CLI_VERSION" in *-*) CLI=prerelease ;; *) CLI=release ;; esac
+              ;;
+            refs/tags/rooms-server-v*)
+              # …
+              case "$ROOMS_SERVER_VERSION" in *-*) ROOMS_SERVER=prerelease ;; *) ROOMS_SERVER=release ;; esac
               ;;
             refs/tags/*)
               # …
@@ -117,7 +124,7 @@ not run in CI ([Testing](DEVELOPING.md#npm-run-testbrowser)).
       - run: npx vitest run --exclude '**/{*-bench,bench-*}.test.ts'
 ```
 
-**`package`** (never on `la-gram-v*`): la-gram-git as npm will have it. It builds, packs, installs the
+**`package`** (of the tags, on `la-gram-git-v*` only): la-gram-git as npm will have it. It builds, packs, installs the
 packed file globally, checks the installed version, and runs `check` on the smoke model and on the documentation's
 example model. Its artifact, `la-gram-git`, is the `.tgz`, kept a week, which `npm` and the image jobs
 publish.
@@ -139,28 +146,29 @@ The example model's check runs on la-gram-git's release tags too, on purpose: a 
 or findings change fails there until the example is brought up to date
 ([the example model](DEVELOPING.md#the-example-model)).
 
-**`embedded`** (never on `la-gram-git-v*`): la-gram's two packages for other apps as npm will have them —
-`@linked.archi/la-gram-canvas`, which draws a saved diagram in a host's page, and
-`@linked.archi/la-gram-session`, the workbench a host opens on its draft
-([Building](DEVELOPING.md#npm-run-buildcanvas)). It builds both with la-gram's version, which webpack writes
-into each manifest, and packs them. It then installs them into an empty project beside the kernel version
-la-gram pins, from npm, as a host installs them: npm refuses a peer they name that the kernel is not. Last, it
-checks each one's version, licence and notice, and its entry. Its artifact, `embedded`, is the two `.tgz`
-files, kept a week, which `embedded-npm` stages on la-gram's tag.
+**`embedded`** (of the tags, on `la-gram-v*` only): la-gram's three packages for other apps as npm will have
+them — `@linked.archi/la-gram-canvas`, which draws a saved diagram in a host's page,
+`@linked.archi/la-gram-session`, the workbench a host opens on its draft, and `@linked.archi/rooms-client`,
+with which a program joins a room ([Building](DEVELOPING.md#npm-run-buildcanvas)). It builds them with
+la-gram's version, which each build writes into the manifest, and packs them. It then installs them into an
+empty project beside the kernel version la-gram pins, from npm, as a host installs them: npm refuses a peer
+they name that the kernel is not. Last, it checks each one's version, licence and notice, and its entry. Its
+artifact, `embedded`, is the three `.tgz` files, kept a week, which `embedded-npm` stages on la-gram's tag.
 
 ```yaml
-      - run: npm run build:canvas && npm run build:session
+      - run: npm run build:canvas && npm run build:session && npm run build:rooms-client
       - run: |
           mkdir -p dist/npm
-          npm pack ./dist/canvas ./dist/session --pack-destination dist/npm
+          npm pack ./dist/canvas ./dist/session ./dist/rooms-client --pack-destination dist/npm
           KERNEL="$(node -p 'require("./package.json").dependencies["@linked.archi/kernel"]')"
           # …
           npm install --save-exact "@linked.archi/kernel@$KERNEL" \
             "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-canvas-$VERSION.tgz" \
-            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-session-$VERSION.tgz"
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-la-gram-session-$VERSION.tgz" \
+            "$GITHUB_WORKSPACE/dist/npm/linked.archi-rooms-client-$VERSION.tgz"
 ```
 
-**`web`** (never on `la-gram-git-v*`): the web app, `npm run build:web`. It checks that the build has its
+**`web`** (of the tags, on `la-gram-v*` only): the web app, `npm run build:web`. It checks that the build has its
 page, its icon, its WebAssembly and its version's page, and keeps `dist/web/` a week as its artifact. On a
 push to `main` it builds the alpha, `LA_GRAM_CHANNEL=alpha` ([The alpha](#the-alpha)). The version's page
 names the commit it was built from, from GitHub's `GITHUB_SHA`, and none on a tag.
@@ -179,11 +187,12 @@ names the commit it was built from, from GitHub's `GITHUB_SHA`, and none on a ta
           test -f "dist/web/v$VERSION/index.html"
 ```
 
-**`rooms`** (never on `la-gram-git-v*`): the tests of rooms, `tests/browser/rooms.spec.ts`, in the runner's
+**`rooms`** (of the tags, on `la-gram-v*` only): the tests of rooms, `tests/browser/rooms.spec.ts`, in the runner's
 Google Chrome. It builds the web app itself, so it does not wait for `web`, and runs that one file of the
-browser suite: two pages edit together through the room server, which each case starts on a free port. The
-tests there of known faults of rooms are marked `it.fails`, so the job also fails when a change repairs a
-fault and leaves its test marked ([Testing](DEVELOPING.md#npm-run-testbrowser)). No release job waits for it.
+browser suite: two pages edit together through the room server, which each case starts on a free port. A test
+of a fault that rooms still have is marked `it.fails`, so the job also fails when a change repairs the fault
+and leaves its test marked ([Testing](DEVELOPING.md#npm-run-testbrowser)). `release`, `embedded-npm` and
+`alpha` wait for this job.
 
 ```yaml
       - run: npm ci --prefer-offline
@@ -192,18 +201,27 @@ fault and leaves its test marked ([Testing](DEVELOPING.md#npm-run-testbrowser)).
 ```
 
 **`rooms-packages`** (never on `la-gram-git-v*`): the packages of rooms, `@linked.archi/rooms-server` and
-`@linked.archi/rooms-client`, as npm will have them. It builds both, and its script packs them, installs each packed
-file in an empty project, and uses them: Ana creates a room on the installed server with the installed client, Ben
-joins it, and what Ben makes while the server is stopped reaches Ana once it runs again
-([The rooms packages](DEVELOPING.md#the-rooms-packages)). No release job waits for it.
+`@linked.archi/rooms-client`, as npm will have them, and the room server's image. It builds both packages and packs
+the server. A script then installs the packed server and the client, each in an empty project, and uses them: Ana
+creates a room on the installed server with the installed client, Ben joins it, and what Ben makes while the server is
+stopped reaches Ana once it runs again ([The rooms packages](DEVELOPING.md#the-rooms-packages)). Last, the job builds
+the image from the same packed file, and Ana and Ben do the same on a container of it. So a fault in the `Dockerfile`
+shows on a pull request, not first in a release. Its artifact, `rooms-server`, is the server's `.tgz`, kept a week,
+which the jobs of [the room server](#the-room-server) publish on its tag. On la-gram's tag, `release` and
+`embedded-npm` wait for this job, because la-gram's release brings the client.
 
 ```yaml
       - run: npm ci --prefer-offline
       - run: npm run build:rooms-server && npm run build:rooms-client
-      - run: node scripts/check-rooms-packages.mjs
+      - run: |
+          (cd packages/rooms-server && npm pack)
+          node scripts/check-rooms-packages.mjs --packed-server packages/rooms-server/linked.archi-rooms-server-*.tgz
+      - run: |
+          docker build --tag rooms-server packages/rooms-server
+          node scripts/check-rooms-packages.mjs --image rooms-server
 ```
 
-**`docs`** (never on `la-gram-git-v*`): the documentation, `docs-site/` built by MkDocs and Material for MkDocs
+**`docs`** (of the tags, on `la-gram-v*` only): the documentation, `docs-site/` built by MkDocs and Material for MkDocs
 in Python's own image, `python:3.14.10-slim-trixie`, with exactly the versions `requirements-docs.txt`
 pins: `--no-deps` installs only what the file names, and `pip check` fails the job if a package needs one
 it does not. `mkdocs build --strict` fails on a broken link or anchor, a page left out of the navigation,
@@ -213,7 +231,7 @@ folder.
 
 ```yaml
   docs:
-    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/tags/la-gram-v') }}
     runs-on: ubuntu-latest
     container: python:3.14.10-slim-trixie
     # …
@@ -259,8 +277,8 @@ The apps are not signed by a developer: the first open of a downloaded copy asks
 
 ## The Release
 
-**`release`** (on `la-gram-v*`, after `test`, `embedded`, `web`, `docs` and the five `desktop` jobs) makes the
-GitHub Release *la-gram &lt;version&gt;*:
+**`release`** (on `la-gram-v*`, after `test`, `embedded`, `rooms`, `rooms-packages`, `web`, `docs` and the five
+`desktop` jobs) makes the GitHub Release *la-gram &lt;version&gt;*:
 
 - the five desktop apps;
 - the web app with its documentation as one file, `la-gram-web-<version>.tar.gz`, after checking that it
@@ -287,10 +305,11 @@ server never installs.
 
 ## The packages on npm
 
-**`embedded-npm`** (on `la-gram-v*`, after the same jobs as `release`) stages la-gram's two packages for other
-apps on npm, from the two files `embedded` packed. They are la-gram's own builds, its renderer and its
-workbench, so they carry its version: `@linked.archi/la-gram-session@0.6.0` is la-gram 0.6.0's workbench. Each
-names the kernel version la-gram pins, exactly, as its peer, so a host installs that kernel with them.
+**`embedded-npm`** (on `la-gram-v*`, after the same jobs as `release`) stages la-gram's three packages for other
+apps on npm, from the three files `embedded` packed. They are la-gram's own builds, its renderer, its workbench
+and the client with which its window joins a room, so they carry its version: `@linked.archi/la-gram-session@0.6.0`
+is la-gram 0.6.0's workbench. Each names the kernel version la-gram pins, exactly, as its peer, so a host installs
+that kernel with them.
 
 - **Staged, as la-gram-git is** ([npm](#npm)): by trusted publishing, `--access public`, with provenance; a
   pre-release (`la-gram-v0.6.0-rc.1`) under the dist-tag `next`, any other under `latest`. Each version is
@@ -299,11 +318,11 @@ names the kernel version la-gram pins, exactly, as its peer, so a host installs 
   review in GitHub admits both. Each package's trusted publisher names that environment.
 - **No secret:** each package exists on npm before its first release here, staged once by hand
   ([Before the first release](#before-the-first-release)).
-- **Never for the alpha:** a push to `main` builds and checks both packages, and publishes neither.
+- **Never for the alpha:** a push to `main` builds and checks all three packages, and publishes none.
 
 ```yaml
   embedded-npm:
-    needs: [version, test, web, docs, desktop, embedded]
+    needs: [version, test, web, rooms, docs, desktop, embedded, rooms-packages]
     if: needs.version.outputs.kind == 'release' || needs.version.outputs.kind == 'prerelease'
     # …
     environment:
@@ -315,7 +334,7 @@ names the kernel version la-gram pins, exactly, as its peer, so a host installs 
     # …
       - run: |
           case "$VERSION" in *-*) DIST_TAG=next ;; *) DIST_TAG=latest ;; esac
-          for NAME in la-gram-canvas la-gram-session; do
+          for NAME in la-gram-canvas la-gram-session rooms-client; do
             npm stage publish "./linked.archi-$NAME-$VERSION.tgz" --access public --tag "$DIST_TAG" --provenance
           done
 ```
@@ -439,6 +458,39 @@ smoke model, then pushes `ghcr.io/linked-archi/la-gram-git:<version>-<arch>` wit
           docker push "$IMAGE:$VERSION-$ARCH"
 ```
 
+## The room server
+
+The room server, `@linked.archi/rooms-server`, has a version and a tag of its own, `rooms-server-v*`. Three jobs
+release it as la-gram-git is released, from the one packed file that `rooms-packages` has used in a room:
+
+- **`rooms-server-npm`** (after `test` and `rooms-packages`) stages the file on npm, as [`npm`](#npm) does with
+  la-gram-git's: by trusted publishing, `--access public`, with provenance, a pre-release version (`0.2.0-rc.1`)
+  under the dist-tag `next` and any other under `latest`. It runs in the environment `rooms-server`, whose
+  deployment rule admits `rooms-server-v*` tags only and whose required reviewer approves it. It holds no secret:
+  the package exists on npm before its first release here, staged once by hand
+  ([Before the first release](#before-the-first-release)).
+- **`rooms-server-image`** (after `rooms-server-npm`, so that the one approval in GitHub stages the package and
+  releases the image) builds the image from the same file, a job per platform, each on its own runner. It starts
+  a container, and pushes `ghcr.io/linked-archi/rooms-server:<version>-<arch>` once the container is healthy.
+  Two people have worked in a room on the image before, on amd64, in `rooms-packages`. That check needs `npm ci`,
+  and a job that may write packages should not run the install scripts of la-gram's dependencies.
+- **`rooms-server-image-tags`**, after both, makes each published tag name both platforms: the version, and for a
+  release also its major version and `latest`.
+
+As with la-gram-git, a staged version rejected on npm leaves its image tags to delete by hand, in the
+organization's *Packages*.
+
+```yaml
+      - run: |
+          docker build --build-arg VERSION="$VERSION" --tag "$IMAGE:$VERSION-$ARCH" packages/rooms-server
+          test "$(docker run --rm "$IMAGE:$VERSION-$ARCH" rooms-server --version)" = "$VERSION"
+          docker run --detach --name rooms --health-interval 1s "$IMAGE:$VERSION-$ARCH"
+          # …
+          docker logs rooms
+          test "$HEALTH" = healthy
+          docker push "$IMAGE:$VERSION-$ARCH"
+```
+
 ## Before the first release
 
 Once, on GitHub, in the repository's *Settings*, by a maintainer:
@@ -447,10 +499,13 @@ Once, on GitHub, in the repository's *Settings*, by a maintainer:
    *Allow GitHub Actions to create and approve pull requests* cleared.
 2. **Environments:** `production`, with a required reviewer and the deployment tag pattern `la-gram-v*`
    only; `alpha`, the deployment branch `main` only; `la-gram-git`, with a required reviewer and the tag
-   pattern `la-gram-git-v*` only. With one maintainer, clear *Prevent self-review*.
+   pattern `la-gram-git-v*` only; `rooms-server`, with a required reviewer and the tag pattern
+   `rooms-server-v*` only. With one maintainer, clear *Prevent self-review*. Make each of them before the first
+   tag that needs it: GitHub makes an environment that a job names and that is missing, without a reviewer
+   ([Managing environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)).
 3. **Rules › Rulesets:** `main`, pull requests with the status checks `test`, `web` and `docs`, and no
-   force-push or deletion; `release tags`, the tags `la-gram-v*` and `la-gram-git-v*`, which only
-   maintainers may create, move or delete. Not `la-gram-alpha`, which the `alpha` job deletes and makes.
+   force-push or deletion; `release tags`, the tags `la-gram-v*`, `la-gram-git-v*` and `rooms-server-v*`, which
+   only maintainers may create, move or delete. Not `la-gram-alpha`, which the `alpha` job deletes and makes.
 4. **Advanced Security:** secret scanning and push protection.
 
 For la-gram on app.linked.archi: set the server up to install each release itself
@@ -481,8 +536,8 @@ again. Check with an anonymous pull, an empty Docker configuration standing in f
 `DOCKER_CONFIG="$(mktemp -d)" docker pull ghcr.io/linked-archi/la-gram-git:0`.
 (Done for 0.1.1's image, on 2026-12-02.)
 
-For la-gram's two packages, before their first release with la-gram, 0.6.0: trusted publishing is set up on a
-package npm has, so create each first, by staging the alpha's file by hand. From the last run on `main`,
+For la-gram-canvas and la-gram-session, before their first release with la-gram, 0.6.0: trusted publishing is set up
+on a package npm has, so create each first, by staging the alpha's file by hand. From the last run on `main`,
 download the artifact `embedded` (*Actions*, the run, *Artifacts*; or `gh run download <run-id> --name
 embedded`). Stage both from an npm session signed in as a maintainer of `@linked.archi`: staging a package
 npm does not have yet creates it, with a public placeholder version, `0.0.0-stage`. Then approve the staged
@@ -495,6 +550,26 @@ npm stage publish ./linked.archi-la-gram-session-0.6.0-alpha.tgz --access public
 
 Then, just before the release, set up each package's trusted publisher as la-gram-git's above, with the
 environment `production` in place of `la-gram-git`.
+
+For the room client and the room server, before their first release, with la-gram 0.7.0, the same: create each
+package by staging it once by hand, from the artifacts `embedded` and `rooms-server` of the last run on `main`:
+
+```bash
+gh run download <run-id> --name embedded
+gh run download <run-id> --name rooms-server
+npm stage publish ./linked.archi-rooms-client-0.7.0-alpha.tgz --access public --tag next
+npm stage publish ./linked.archi-rooms-server-0.1.0.tgz --access public --tag next
+```
+
+**Reject the staged server on npm; do not approve it.** Its version, `0.1.0`, is the one the workflow is to
+release, and npm publishes a version only once. A rejected version can be staged again
+([npm stage](https://docs.npmjs.com/cli/v11/commands/npm-stage/)). The client's file is an alpha, so it can be
+approved, under `next`, or rejected. Either way the packages exist.
+
+Then, just before the releases, set up both trusted publishers as la-gram-git's above: the client's with the
+environment `production`, the server's with the environment `rooms-server`. After the server's first image, make
+it public as la-gram-git's, and check it with `DOCKER_CONFIG="$(mktemp -d)" docker pull
+ghcr.io/linked-archi/rooms-server:0`.
 
 ## Each release
 
@@ -515,7 +590,7 @@ tagged, a pull request sets the next alpha's, `npm version 0.6.0-alpha --no-git-
    *Review deployments*, then approve; one review admits both. When it is done, *Releases* lists *la-gram
    0.5.0*; within five minutes, https://app.linked.archi/la-gram/, reloaded, says *Version 0.5.0* in *About
    la-gram*.
-4. Approve the two staged packages on npm, with two-factor authentication: each package's *Staged Packages*
+4. Approve the three staged packages on npm, with two-factor authentication: each package's *Staged Packages*
    tab on npmjs.com, *Approve*; or `npm stage list` for each one's id, then `npm stage approve <stage-id>`.
    Until then `npm install @linked.archi/la-gram-session@0.5.0` finds nothing.
 
@@ -526,10 +601,24 @@ with two-factor authentication: the package's *Staged Packages* tab on npmjs.com
 `npm stage list @linked.archi/la-gram-git` for its id, then `npm stage approve <stage-id>`. Until then
 `npm install @linked.archi/la-gram-git@0.2.0` finds nothing.
 
+For the room server, the same with its own version: `npm version 0.2.0 --no-git-tag-version` in
+`packages/rooms-server/`, a line for the version in the table
+[Which la-gram works with it](packages/rooms-server/README.md#which-la-gram-works-with-it), which a test asks for,
+the tag `rooms-server-v0.2.0`, and the approval of `rooms-server-npm` in the environment `rooms-server`, which
+stages the package and releases the image. Then approve the staged version on npm.
+
+**Release the room server before a la-gram that needs it.** A server and a la-gram work together when they speak
+the same protocol. app.linked.archi brings a new la-gram to everybody within five minutes, while a team updates its
+own server when it can. So a server that speaks a new protocol is released with the la-gram before the one that
+uses it. The first time is different: `rooms-server-v0.1.0` and `la-gram-v0.7.0` are tags on the same commit, and
+the server is released first.
+
 ```console
 $ node -p 'require("./package.json").version'
 0.5.0-alpha
 $ node -p 'require("./packages/la-gram-git/package.json").version'
+0.1.0
+$ node -p 'require("./packages/rooms-server/package.json").version'
 0.1.0
 ```
 
@@ -549,9 +638,10 @@ node -p 'require("./package.json").version'   # 0.5.0
 git tag -a la-gram-v0.5.0 -m "la-gram 0.5.0"
 git push origin la-gram-v0.5.0
 # Then approve release and embedded-npm in Actions (Review deployments, one review); app.linked.archi
-# installs la-gram within five minutes. Then approve the two staged packages on npm, with 2FA:
+# installs la-gram within five minutes. Then approve the three staged packages on npm, with 2FA:
 npm stage list @linked.archi/la-gram-canvas     # its stage id
 npm stage list @linked.archi/la-gram-session
+npm stage list @linked.archi/rooms-client
 npm stage approve <stage-id>                    # each; or npmjs.com › the package › Staged Packages › Approve
 
 # Then the next release's alpha, by a pull request:
@@ -579,6 +669,27 @@ git push origin la-gram-git-v0.2.0
 # Then approve the npm job in Actions (Review deployments): it stages the package and releases the image.
 # Then approve the staged version on npm, with 2FA:
 npm stage list @linked.archi/la-gram-git      # its stage id
+npm stage approve <stage-id>                  # or npmjs.com › the package › Staged Packages › Approve
+```
+
+**rooms-server 0.2.0**, whose version is its own, in `packages/rooms-server/package.json`:
+
+```bash
+git switch main && git pull && git switch -c release-rooms-server-0.2.0
+(cd packages/rooms-server && npm version 0.2.0 --no-git-tag-version)
+# Add the version to the table "Which la-gram works with it" in packages/rooms-server/README.md, then:
+npm run typecheck && npm test
+git commit -am "rooms-server 0.2.0"
+git push -u origin release-rooms-server-0.2.0
+gh pr create --base main --title "rooms-server 0.2.0" --body "rooms-server 0.2.0"
+
+# Merge the pull request when its checks pass, then:
+git switch main && git pull
+git tag -a rooms-server-v0.2.0 -m "rooms-server 0.2.0"
+git push origin rooms-server-v0.2.0
+# Then approve the rooms-server-npm job in Actions (Review deployments): it stages the package and releases the
+# image. Then approve the staged version on npm, with 2FA:
+npm stage list @linked.archi/rooms-server     # its stage id
 npm stage approve <stage-id>                  # or npmjs.com › the package › Staged Packages › Approve
 ```
 

@@ -62,7 +62,7 @@ describe('the release, in la-gram’s workflow', () => {
     expect(workflow).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n/m);
     for (const name of ['npm', 'image', 'image-tags']) expect(job(name)).toContain("if: needs.version.outputs.cli != 'none'");
     // The package job runs on la-gram-git's tag too: what it packs is what is published.
-    expect(job('package')).toContain("if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-v') }}");
+    expect(job('package')).toContain("if: ${{ !startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/tags/la-gram-git-v') }}");
   });
 
   it('builds the image from the file npm pack makes', () => {

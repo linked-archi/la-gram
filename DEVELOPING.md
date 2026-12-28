@@ -267,6 +267,9 @@ $ node packages/rooms-server/dist/rooms-server.js --version
 0.1.0
 ```
 
+The server has a version of its own, in `packages/rooms-server/package.json`, and is released on a tag of its own
+([The room server](RELEASING.md#the-room-server)).
+
 To work with a server while you develop, `npm run collab` starts it from the source, without a build
 ([Collaboration server](HOSTING.md#run-it)).
 
@@ -274,7 +277,8 @@ To work with a server while you develop, `npm run collab` starts it from the sou
 
 Builds the `@linked.archi/rooms-client` package into `dist/rooms-client/`
 ([the room client's output](#the-room-client)), with la-gram's version, as `build:canvas` does. Another program joins a
-room with it, and the package's [README](packages/rooms-client/README.md) says how.
+room with it, and the package's [README](packages/rooms-client/README.md) says how. Each la-gram release stages it on
+npm with that version ([The packages on npm](RELEASING.md#the-packages-on-npm)).
 
 ```console
 $ npm run build:rooms-client
@@ -644,7 +648,7 @@ $ env -u ELECTRON_RUN_AS_NODE npm run electron
 | [`npm run typecheck`](#npm-run-typecheck) | the TypeScript compiler, with no output | yes |
 | [`npm test`](#npm-test) | the unit and integration tests, in Vitest with jsdom | yes, without the benchmarks |
 | [`npm run test:browser`](#npm-run-testbrowser) | the browser suite, in Chrome against `dist/web`, and the desktop app's | the tests of rooms only |
-| [`node scripts/check-rooms-packages.mjs`](#the-rooms-packages) | the packages of the room server and the room client, packed, installed in empty projects and used | yes |
+| [`node scripts/check-rooms-packages.mjs`](#the-rooms-packages) | the packages of the room server and the room client, packed, installed in empty projects and used; or the server's image | yes, both |
 | [`npm run bench`](#npm-run-bench) | the benchmark, in Chrome | no |
 
 Before a pull request, run what CI runs:
@@ -845,7 +849,7 @@ The script also checks the types of the TypeScript examples in the client's
 [README](packages/rooms-client/README.md), each as a module of the project that the client is installed in. So write
 each example there with its imports.
 
-Build the packages first. CI's `rooms-packages` job runs the same three commands.
+Build the packages first:
 
 ```console
 $ npm run build:rooms-server && npm run build:rooms-client && node scripts/check-rooms-packages.mjs
@@ -863,8 +867,17 @@ $ npm run build:rooms-server && npm run build:rooms-client && node scripts/check
   12.9 s  The packages are as they should be.
 ```
 
-`--image <image>` does the same with the server in a container
-([The room server's container image](#the-room-servers-container-image)).
+An option names another server to check. The client is always the one that the script packs.
+
+| Option | The server that is checked |
+|---|---|
+| none | the one that the script packs, from `packages/rooms-server/` |
+| `--packed-server <file>` | a file that `npm pack` has made before |
+| `--image <image>` | a container of this image ([The room server's container image](#the-room-servers-container-image)) |
+
+CI's job `rooms-packages` packs the server, checks the packed file with `--packed-server`, builds the image from it, and
+checks the image with `--image`. A release of the server publishes this file on npm, and images that are built from it
+([The room server](RELEASING.md#the-room-server)).
 
 ### `npm run bench`
 
@@ -1191,9 +1204,9 @@ npm run build
 npm run test:browser
 ```
 
-Give `packages/la-gram-canvas` and `packages/la-gram-session` that version as their peer dependency, and
-commit the manifests and the lockfile together. A host takes both packages from la-gram's next release, with
-that kernel version; the workspace pins the same kernel, for the two-tool gate.
+Give `packages/la-gram-canvas`, `packages/la-gram-session` and `packages/rooms-client` that version as their peer
+dependency, and commit the manifests and the lockfile together. A host takes the packages from la-gram's next
+release, with that kernel version; the workspace pins the same kernel, for the two-tool gate.
 `kernel-package.test.ts` checks the pin — an exact version, resolved from `registry.npmjs.org`, the packages'
 peers the same — dependency identity and asset ownership.
 
