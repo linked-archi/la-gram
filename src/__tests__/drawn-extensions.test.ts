@@ -31,7 +31,7 @@ function violationsAbout(app: App, focus: readonly string[]): string[] {
   return engine
     .validate()
     .results.filter((r) => String(r.severity).endsWith('Violation'))
-    .map((r) => ({ node: typeof r.focusNode === 'string' ? r.focusNode : r.focusNode.value, message: r.message }))
+    .map((r) => ({ node: r.focusNode, message: r.message }))
     .filter((r) => wanted.has(r.node))
     .map((r) => `${r.node.split(/[#/]/).pop()}: ${r.message}`);
 }
@@ -73,7 +73,7 @@ describe('a governance process, drawn', () => {
     const gateway = make(AM4 + 'ApplicationComponent', 'Payments Gateway');
 
     const draw = (cls: string, source: string, target: string) =>
-      r.createQualifiedRelationship({ typeIri: AP + cls, sourceIri: source, targetIri: target, modelIri });
+      r.createQualifiedRelationship!({ typeIri: AP + cls, sourceIri: source, targetIri: target, modelIri });
     const drawn = [
       draw('HasActivity', process, submit),
       draw('HasActivity', process, review),
@@ -177,7 +177,7 @@ describe('a decision, opened and drawn', () => {
     expect(linksFrom(app, d + 'Route')).toEqual(['HasAlternative → Direct', 'HasIssue → Issue', 'HasSelectedOption → UseGateway']);
     expect(linksFrom(app, d + 'UseGateway')).toEqual(['AddsConcept → Gateway']);
 
-    const modifies = app.components.relationshipManager.createQualifiedRelationship({
+    const modifies = app.components.relationshipManager.createQualifiedRelationship!({
       typeIri: AD + 'ModifiesConcept',
       sourceIri: d + 'UseGateway',
       targetIri: d + 'Ledger',

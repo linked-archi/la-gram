@@ -18,7 +18,7 @@ const label = (s: string, value: string) => `<https://example.org/${s}> <${IRI.p
 const BASE = [`<${MODEL}> <${IRI.rdfType}> <${IRI.Model}> .`, label('a', 'A'), label('b', 'B')].sort();
 const change = (s: string, value: string, lines = BASE) => lines.map((l) => l.startsWith(`<https://example.org/${s}> `) ? label(s, value) : l).sort();
 const text = (lines: string[]) => lines.join('\n') + '\n';
-const fixtures: Array<Awaited<ReturnType<typeof setup>>> = [];
+const fixtures: Array<{ sync: GitSync }> = [];
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

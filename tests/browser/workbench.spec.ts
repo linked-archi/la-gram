@@ -3395,6 +3395,11 @@ describe('changing an element’s type', () => {
               : await blob.text();
           }
           return types;
+        }).catch((error: Error) => {
+          // la-gram wrote its copy in the middle of this reading. Chrome gives nothing of an item once the clipboard
+          // has changed, so the next attempt reads the copy.
+          if (error.message.includes('Clipboard data has changed')) return null;
+          throw error;
         });
         if (read) return read;
         await page.waitForTimeout(250);

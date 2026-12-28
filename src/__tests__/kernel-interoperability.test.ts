@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {expect,it} from 'vitest';
 import {conformanceFindings,runShopConformance} from '@linked.archi/kernel/conformance';
+import type {ObservableRdfStore} from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import {createApp} from '../app.js';
 import {findingsOf} from '../cli/models.js';
 const kernel=dirname(createRequire(import.meta.url).resolve('@linked.archi/kernel/package.json'));
@@ -24,7 +25,7 @@ it('passes the installed kernel conformance fixture through the modeller', async
     });
   } finally {
     app.validation?.dispose();
-    app.components.store.dispose?.();
+    (app.components.store as ObservableRdfStore).dispose();
   }
 }, 30_000);
 
@@ -38,5 +39,5 @@ it('opens canonical interchange RDF unchanged and retains view identity on a mod
     expect(app.components.viewManager.getViews()).toEqual(views);
     const result=app.saveModel('trig').text;
     expect(result).toContain('Modeller addition');expect(result).toContain('https://app.linked.archi/la-gram/');
-  }finally{app.validation?.dispose();app.components.store.dispose?.();}
+  }finally{app.validation?.dispose();(app.components.store as ObservableRdfStore).dispose();}
 },30000);

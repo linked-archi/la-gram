@@ -31,7 +31,7 @@ describe('the model contents index', () => {
     const actor = e.createElement(AM4 + 'BusinessActor', modelIri, { label: 'Clerk' }).value;
     const role = e.createElement(AM4 + 'Role', modelIri, { label: 'Agent' }).value;
     same();
-    const assigned = r.createQualifiedRelationship({ typeIri: AM4 + 'Assignment', sourceIri: actor, targetIri: role }).iri;
+    const assigned = r.createQualifiedRelationship!({ typeIri: AM4 + 'Assignment', sourceIri: actor, targetIri: role }).iri;
     same();
     // One concept as the tree lists it: its kind, name and type; a view is none.
     expect(index.concept(actor)).toMatchObject({ kind: 'element', summary: { label: 'Clerk', typeIri: AM4 + 'BusinessActor' } });

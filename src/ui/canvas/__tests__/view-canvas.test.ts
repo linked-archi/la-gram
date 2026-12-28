@@ -31,7 +31,7 @@ import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/eleme
 import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
-import { labelOf, modelNameOf, modelQuads, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { labelOf, modelNameOf, modelQuads, readModelContents, typeClosure } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { describeCanvasConcept } from '../canvas-model-readers.js';
 import { EventBus } from '../../event-bus.js';
 import { DiagramCanvas, OUTSIDE_VIEWPOINT_MARKER, SAME_CONCEPT_MARKER } from '../diagram-canvas.js';
@@ -606,7 +606,6 @@ describe('the canvas in view mode', () => {
   });
 
   describe('Draw relationships…: those the view does not draw, drawn later, those chosen (Req 10.29)', () => {
-    type Entries = Record<string, { label: string; action: () => void }>;
     /** A, B placed; C placed from the tree and its lines declined: A serves C, C serves B, A associated with that serving. */
     const scene = async () => {
       const ask = vi.fn(async () => false);
@@ -623,7 +622,7 @@ describe('the canvas in view mode', () => {
       expect(ask).toHaveBeenCalledTimes(1);
       const registry = f.service<{ get(id: string): unknown; getAll(): Array<{ waypoints?: unknown; businessObject?: { iri?: string } }> }>('elementRegistry');
       const placementOf = (iri: string) => registry.getAll().find((e) => !e.waypoints && e.businessObject?.iri === iri)!;
-      const menuOf = (target: unknown) => f.canvas.contextMenuProvider.getPopupMenuEntries(target) as Entries;
+      const menuOf = (target: unknown) => f.canvas.contextMenuProvider.getPopupMenuEntries(target);
       const select = (...iris: string[]) => f.service<{ select(e: unknown): void }>('selection').select(iris.map(placementOf));
       const links = () => f.views.getLinks(f.viewIri).map((l) => l.relationshipIri).sort();
       return { f, a, b, c, served, serving, onServed, asked, placementOf, menuOf, select, links };
@@ -635,14 +634,14 @@ describe('the canvas in view mode', () => {
       select(c);
       const entry = menuOf(placementOf(c))['draw-relationships'];
       expect(entry?.label).toBe('Draw relationships…');
-      entry!.action();
+      entry!.action(undefined);
       expect(asked).toEqual([['draw-relationships', c]]);
       // Related to nothing the view shows: not offered.
       select(alone);
       expect(menuOf(placementOf(alone))['draw-relationships']).toBeUndefined();
       // The empty canvas: the whole view's.
       const root = f.service<{ getRootElement(): unknown }>('canvas').getRootElement();
-      menuOf(root)['draw-relationships']!.action();
+      menuOf(root)['draw-relationships']!.action(undefined);
       expect(asked.at(-1)).toEqual(['draw-view-relationships', f.viewIri]);
     });
 
@@ -3079,7 +3078,8 @@ describe('figures: groups, shapes and notes', () => {
     expect(gfx(ellipse).querySelector('[data-figure="shape"] ellipse')).not.toBeNull();
     expect(gfx(note).querySelector('[data-figure="note"]')?.textContent).toBe('Ask the CFO');
     // No element behind them: the model tree has nothing of them.
-    expect(f.elements.getElement?.(group)).toBeFalsy();
+    const { elements, relationships, unclassified } = readModelContents(f.store, []);
+    expect([...elements, ...relationships, ...unclassified]).toEqual([]);
   });
 
   it('drawn on the canvas, one is written in the view in the same command: undo takes it back, redo the same one', () => {
@@ -3594,19 +3594,19 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     expect(Object.keys(pad)).toEqual(['delete', 'connect', 'open-view']);
     expect(pad['open-view']!.title).toBe('Open view');
     (pad['open-view']!.action as () => void)();
-    const menu = f.canvas.contextMenuProvider.getPopupMenuEntries(reference) as Record<string, { label: string; action: () => void }>;
+    const menu = f.canvas.contextMenuProvider.getPopupMenuEntries(reference);
     // Its menu renames its view, too (VC-2).
     expect(Object.keys(menu)).toEqual(['open-view', 'open-view-beside', 'open-view-in-new-tab', 'rename', 'delete']);
     expect(menu['open-view']!.label).toBe('Open view');
-    menu['open-view']!.action();
+    menu['open-view']!.action(undefined);
     expect(asked).toHaveLength(3);
     // *Open beside*: in the pane beside the pane in use, or a pane more (Req 24, WB-21).
     expect(menu['open-view-beside']!.label).toBe('Open beside');
-    menu['open-view-beside']!.action();
+    menu['open-view-beside']!.action(undefined);
     expect(asked[3]).toEqual({ nodeIri: node, viewIri: payments, beside: true });
     // *Open in a new tab*: a pane more, a tab among the pane in use's (WB-21).
     expect(menu['open-view-in-new-tab']!.label).toBe('Open in a new tab');
-    menu['open-view-in-new-tab']!.action();
+    menu['open-view-in-new-tab']!.action(undefined);
     expect(asked[4]).toEqual({ nodeIri: node, viewIri: payments, newTab: true });
     // A note has no Open view.
     const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'n', bounds: { x: 0, y: 700, width: 185, height: 80 } });
@@ -3808,7 +3808,7 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     f.views.addRelationshipToView(f.viewIri, serving);
     f.canvas.syncFromStore();
     const padOf = (iri: string) => f.canvas.contextPadProvider.getContextPadEntries(registryOf(f).get(iri) as never);
-    const menuOf = (iri: string) => f.canvas.contextMenuProvider.getPopupMenuEntries(registryOf(f).get(iri)) as Record<string, { label: string; action: () => void }>;
+    const menuOf = (iri: string) => f.canvas.contextMenuProvider.getPopupMenuEntries(registryOf(f).get(iri));
     expect(padOf(shop)['zoom-in']).toBeUndefined();
     // Payments refines Shop, with no reference to it drawn; another tool's Overview is what the line is refined into.
     const quadOf = (s: string, p: string, o: string) => DataFactory.quad(nn(s), nn(p), nn(o)) as never;
@@ -3843,7 +3843,7 @@ describe('a reference to another view, made and used on the canvas (Req 3.23)', 
     f.canvas.syncFromStore();
     (f.canvas.contextPadProvider.getContextPadEntries(registryOf(f).get(first) as never)['delete']!.action as () => void)();
     expect(presentedIn(f, payments)).toEqual([f.viewIri]);
-    (f.canvas.contextMenuProvider.getPopupMenuEntries(registryOf(f).get(second)) as Record<string, { action: () => void }>)['delete']!.action();
+    f.canvas.contextMenuProvider.getPopupMenuEntries(registryOf(f).get(second))['delete']!.action(undefined);
     expect(references(f)).toEqual([]);
     expect(presentedIn(f, payments)).toEqual([]);
     f.commandStack.undo();

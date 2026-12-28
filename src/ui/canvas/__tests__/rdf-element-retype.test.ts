@@ -19,8 +19,8 @@ const IRI = 'https://example.org/m/element-1';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
 const GROUPS: ElementGroup[] = [
-  { category: 'Business', elements: [{ iri: L + 'Actor', label: 'Actor' }, { iri: L + 'Role', label: 'Role' }] },
-  { category: 'Application', elements: [{ iri: L + 'Component', label: 'Component', definition: 'A software unit.' }] },
+  { category: 'Business', elements: [{ iri: L + 'Actor', label: 'Actor', isAbstract: false }, { iri: L + 'Role', label: 'Role', isAbstract: false }] },
+  { category: 'Application', elements: [{ iri: L + 'Component', label: 'Component', definition: 'A software unit.', isAbstract: false }] },
 ];
 
 describe('the element type menu', () => {
@@ -49,7 +49,7 @@ describe('the element type menu', () => {
     expect(provider.getPopupMenuEntries('connection')).toEqual({});
     const lone = new RdfElementReplaceMenuProvider(
       () => ({ shapeId: 's', currentTypeIri: L + 'Actor' }),
-      () => [{ category: 'Business', elements: [{ iri: L + 'Actor', label: 'Actor' }] }],
+      () => [{ category: 'Business', elements: [{ iri: L + 'Actor', label: 'Actor', isAbstract: false }] }],
       vi.fn(),
     );
     expect(lone.getPopupMenuEntries('shape')).toEqual({});
@@ -71,8 +71,14 @@ describe('the element type menu', () => {
       const menu = new RdfElementReplaceMenuProvider(
         (target) => (target === 'shape' ? { shapeId: 's', currentTypeIri: AM4 + 'BusinessActor' } : undefined),
         () => [
-          { category: 'Business', elements: [{ iri: AM4 + 'BusinessActor', label: 'Business Actor' }, { iri: AM4 + 'BusinessRole', label: 'Business Role' }] },
-          { category: 'Other', elements: [{ iri: AM3 + 'BusinessActor', label: 'Business Actor' }] },
+          {
+            category: 'Business',
+            elements: [
+              { iri: AM4 + 'BusinessActor', label: 'Business Actor', isAbstract: false },
+              { iri: AM4 + 'BusinessRole', label: 'Business Role', isAbstract: false },
+            ],
+          },
+          { category: 'Other', elements: [{ iri: AM3 + 'BusinessActor', label: 'Business Actor', isAbstract: false }] },
         ],
         vi.fn(),
         refresh,

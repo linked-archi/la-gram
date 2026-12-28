@@ -51,8 +51,8 @@ describe('the engine', () => {
     iri.role = e.createElement(AM4 + 'Role', modelIri, { label: 'Agent' }).value;
     iri.data = e.createElement(AM4 + 'DataObject', modelIri, { label: 'Order' }).value;
     iri.unnamed = e.createElement(AM4 + 'BusinessActor', modelIri).value; // a violation of the element shapes
-    iri.assigned = r.createQualifiedRelationship({ typeIri: AM4 + 'Assignment', sourceIri: iri.actor, targetIri: iri.role }).iri;
-    iri.bad = r.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: iri.data, targetIri: iri.actor }).iri;
+    iri.assigned = r.createQualifiedRelationship!({ typeIri: AM4 + 'Assignment', sourceIri: iri.actor, targetIri: iri.role }).iri;
+    iri.bad = r.createQualifiedRelationship!({ typeIri: AM4 + 'Serving', sourceIri: iri.data, targetIri: iri.actor }).iri;
     engine = new ValidationEngine();
     engine.setup((app as unknown as { validationSetup(s: Quad[]): never }).validationSetup(app.shapesGraph()));
     engine.load(encodeQuads(app.components.store.getQuads(null, null, null, defaultGraph() as never)));
@@ -128,7 +128,7 @@ describe('the engine’s own checks: the SPARQL-based constraints and the refere
     const { elementManager: e, relationshipManager: r } = app.components;
     actor = e.createElement(AM4 + 'BusinessActor', modelIri, { label: 'Clerk' }).value;
     role = e.createElement(AM4 + 'Role', modelIri, { label: 'Agent' }).value;
-    r.createQualifiedRelationship({ typeIri: AM4 + 'Assignment', sourceIri: actor, targetIri: role });
+    r.createQualifiedRelationship!({ typeIri: AM4 + 'Assignment', sourceIri: actor, targetIri: role });
     engine = new ValidationEngine();
     engine.setup((app as unknown as { validationSetup(s: Quad[]): never }).validationSetup(app.shapesGraph()));
     engine.load(encodeQuads(app.components.store.getQuads(null, null, null, defaultGraph() as never)));
@@ -193,7 +193,7 @@ describe('after an edit, only what it can change', () => {
     const role = element('Role', 'Agent');
     const data = element('DataObject', 'Order');
     const service = element('BusinessService', 'Claims');
-    r.createQualifiedRelationship({ typeIri: AM4 + 'Assignment', sourceIri: actor, targetIri: role });
+    r.createQualifiedRelationship!({ typeIri: AM4 + 'Assignment', sourceIri: actor, targetIri: role });
 
     const incremental = new ValidationEngine();
     const whole = new ValidationEngine();
@@ -219,16 +219,16 @@ describe('after an edit, only what it can change', () => {
 
     const unnamed = element('BusinessActor');
     expect(compare()).toBeTypeOf('number');
-    const bad = r.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: data, targetIri: actor }).iri;
+    const bad = r.createQualifiedRelationship!({ typeIri: AM4 + 'Serving', sourceIri: data, targetIri: actor }).iri;
     compare();
     e.updateProperty(unnamed, 'http://www.w3.org/2004/02/skos/core#prefLabel', literal('Named', 'en'));
     compare();
-    r.reconnectRelationship(bad, service, actor);
+    r.reconnectRelationship!(bad, service, actor);
     compare();
-    r.retypeRelationship(bad, AM4 + 'Assignment');
+    r.retypeRelationship!(bad, AM4 + 'Assignment');
     compare();
     // An element's type changed: the relationships to it are valid or not by it.
-    const serves = r.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: service, targetIri: actor }).iri;
+    const serves = r.createQualifiedRelationship!({ typeIri: AM4 + 'Serving', sourceIri: service, targetIri: actor }).iri;
     const before = findings(incremental.validate()).filter((f) => f.startsWith(serves));
     const rdfType = namedNode('http://www.w3.org/1999/02/22-rdf-syntax-ns#type');
     store.removeQuads([quad(namedNode(service), rdfType, namedNode(AM4 + 'BusinessService')) as unknown as Quad]);
