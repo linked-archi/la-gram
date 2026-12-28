@@ -27,6 +27,8 @@
     "experimentalDecorators": true,
     "useDefineForClassFields": false
   },
+  // With the unit tests, for the editor and `npm run typecheck`. The builds read `tsconfig.build.json`, which leaves
+  // them out.
   "include": ["src/**/*.ts", "tests/**/*.ts"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+  "exclude": ["node_modules", "dist"]
 }

@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { GitHubProvider } from '../providers/github.js';
 import { GitLabProvider } from '../providers/gitlab.js';
-import { fromBase64, toBase64, retryTime } from '../providers/provider.js';
+import { fromBase64, toBase64, retryTime, type GitHostProvider } from '../providers/provider.js';
 import { GitError, setDesktop } from '../errors.js';
 import { parseRepositoryLink } from '../link.js';
 import { fakeHost, unreachable } from './fake-host.js';
@@ -446,7 +446,7 @@ describe('merging (the Git collaboration plan)', () => {
 
   it('GitLab: the merge base of two commits; no merge commit', async () => {
     const host = fakeHost([{ method: 'GET', url: `${GL}/repository/merge_base?refs%5B%5D=aaa111&refs%5B%5D=bbb222`, body: { id: 'base000' } }]);
-    const provider = new GitLabProvider(gitlab, TOKEN, host.fetch);
+    const provider: GitHostProvider = new GitLabProvider(gitlab, TOKEN, host.fetch);
     expect(await provider.mergeBase('aaa111', 'bbb222')).toBe('base000');
     expect(provider.commitMerge).toBeUndefined();
   });

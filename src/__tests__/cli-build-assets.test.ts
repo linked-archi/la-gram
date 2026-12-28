@@ -10,6 +10,7 @@ import path from 'node:path';
 import webpack from 'webpack';
 import type { Compiler, Configuration } from 'webpack';
 import CopyWebpackPlugin from 'copy-webpack-plugin';
+// @ts-expect-error — the build's configuration, plain JavaScript without types.
 import configurations from '../../webpack.config.js';
 
 let root: string | undefined;
@@ -51,7 +52,8 @@ describe('the generated CLI package', () => {
     // Preserve the production output's boundary: dist/ before the fix, package/
     // after it. Never run any production plugin against the actual package tree.
     const output = { ...config.output, path: path.resolve(packaged, path.relative(originalPackage, config.output!.path!)) };
-    const copier = config.plugins!.find((plugin) => plugin instanceof CopyWebpackPlugin) as CopyWebpackPlugin;
+    // The plugin's own types declare `patterns` private.
+    const copier = config.plugins!.find((plugin) => plugin instanceof CopyWebpackPlugin) as unknown as { patterns: CopyWebpackPlugin.Pattern[] };
     const patterns = copier.patterns.map((pattern) => {
       if (typeof pattern === 'string' || typeof pattern.from !== 'string' || typeof pattern.to !== 'string') {
         throw new Error('Expected static CLI copy patterns');

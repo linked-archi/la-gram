@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { RdfContextPadProvider, type ContextPadElement } from '../rdf-context-pad-provider.js';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
+import { RdfContextPadProvider, type ContextPadElement, type StartConnectRequest } from '../rdf-context-pad-provider.js';
 import type { ElementManager, RelationshipManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import type { PaletteDefinition } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 
@@ -47,13 +47,13 @@ describe('RdfContextPadProvider', () => {
   let elementManager: ElementManager;
   let relationshipManager: RelationshipManager;
   let palette: PaletteDefinition;
-  let onStartConnect: ReturnType<typeof vi.fn>;
+  let onStartConnect: Mock<StartConnectRequest>;
 
   beforeEach(() => {
     elementManager = createMockElementManager();
     relationshipManager = createMockRelationshipManager();
     palette = createTestPalette();
-    onStartConnect = vi.fn();
+    onStartConnect = vi.fn<StartConnectRequest>();
     provider = new RdfContextPadProvider(
       elementManager,
       relationshipManager,

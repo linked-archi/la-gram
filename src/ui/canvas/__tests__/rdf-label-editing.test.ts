@@ -13,6 +13,9 @@ const { namedNode, literal, quad } = DataFactory;
 const IRI = 'https://example.org/m/element-1';
 const PREF_LABEL = 'http://www.w3.org/2004/02/skos/core#prefLabel';
 
+/** Returns the context of a rename, as the canvas gives it to the handler, which fills in the rest on the first execute. */
+const renaming = (element: RelabelContext['element'], label: string) => ({ element, label }) as RelabelContext & RdfChangeContext;
+
 function names(store: ObservableRdfStore): string[] {
   return store.getQuads(namedNode(IRI) as never, namedNode(PREF_LABEL) as never).map((q) => (q.object as { value: string }).value);
 }
@@ -35,7 +38,7 @@ describe('RelabelElementHandler', () => {
     };
     const handler = new RelabelElementHandler(store, writer);
     const shape = { id: IRI, businessObject: { iri: IRI, typeIri: 'x', kind: 'element' as const, label: 'Business Actor' } };
-    const context = { element: shape, label: 'Front desk clerk' } as RelabelContext & RdfChangeContext;
+    const context = renaming(shape, 'Front desk clerk');
 
     expect(handler.execute(context)).toEqual([shape]);
     expect(names(store)).toEqual(['Front desk clerk']);
@@ -106,7 +109,7 @@ describe('naming a relationship on its line', () => {
     };
     const handler = new RelabelElementHandler(store, writer);
     const drawn = line({ label: 'Serves orders', named: true });
-    const context = { element: drawn, label: '' } as RelabelContext & RdfChangeContext;
+    const context = renaming(drawn, '');
 
     handler.execute(context);
     expect(store.getQuads(namedNode(REL) as never, namedNode(PREF_LABEL) as never)).toHaveLength(0);
@@ -218,13 +221,13 @@ describe('a reference to another view: double-clicked it opens, F2 renames its v
     const second = reference({ labelText: 'See also' }, `${REF}-2`);
     const other = { ...reference({}, `${REF}-3`), businessObject: { ...reference({}, `${REF}-3`).businessObject, figure: { kind: 'reference' as const, view: `${VIEW}-other` }, label: 'Other' } };
     const handler = new RelabelElementHandler(store, writer, { filter: (fn) => [first, second, other].filter(fn) as never });
-    const context = { element: first, label: 'Payment flows' } as RelabelContext & RdfChangeContext;
+    const context = renaming(first, 'Payment flows');
 
     handler.execute(context);
     expect(written).toEqual([VIEW]);
     expect(store.getQuads(namedNode(VIEW) as never, namedNode(PREF_LABEL) as never).map((q) => q.object.value)).toEqual(['Payment flows']);
     expect([first, second, other].map((r) => r.businessObject.label)).toEqual(['Payment flows', 'Payment flows', 'Other']);
-    expect(second.businessObject.labelText).toBe('See also');
+    expect(second.businessObject).toMatchObject({ labelText: 'See also' });
 
     handler.revert(context);
     expect(store.getQuads(namedNode(VIEW) as never, namedNode(PREF_LABEL) as never).map((q) => q.object.value)).toEqual(['Payments']);

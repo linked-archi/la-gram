@@ -15,8 +15,8 @@ import { MemoryStorage } from './memory-storage.js';
 const TOKEN = 'glpat-SECRET-token-42';
 const MODEL = 'https://example.org/archimate4/m1/model';
 
-/** A repository in memory: files per branch, versions, commits. */
-class FakeRepository implements GitHostProvider {
+/** A repository in memory: files per branch, versions, commits. It has only the methods that saving calls. */
+class FakeRepository implements Partial<GitHostProvider> {
   readonly commits: FileChange[] = [];
   readonly files = new Map<string, GitFile>(); // `${branch}:${path}`
   conflictNext = false;
@@ -112,7 +112,7 @@ beforeEach(() => {
     provider: (link, token) => {
       repo.links.push(link);
       repo.tokens.push(token);
-      return repo;
+      return repo as Partial<GitHostProvider> as GitHostProvider;
     },
     now: () => new Date('2026-10-19T09:30:00Z'),
   };

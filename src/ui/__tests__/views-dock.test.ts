@@ -389,7 +389,7 @@ describe('<la-views>', () => {
     expect(root.activeElement).toBe(tab('b'));
     expect(stops()).toEqual(['-1 -1', '0 0', '-1 -1']);
     // B renamed: drawn again, it keeps the stop the arrow gave it, and the place has one.
-    views.setPane('b', { title: 'B renamed' });
+    views.setPane('b', { title: 'B renamed', view: undefined });
     expect(stops()).toEqual(['-1 -1', '0 0', '-1 -1']);
     key('b', 'End');
     expect(root.activeElement).toBe(tab('c'));

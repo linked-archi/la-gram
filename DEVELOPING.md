@@ -625,8 +625,10 @@ npm run build:rooms-server && node scripts/check-rooms-packages.mjs
 
 ### `npm run typecheck`
 
-`tsc --noEmit`: the whole project type-checked, nothing written. It prints nothing when all is well, and
-the errors with their files and lines when not.
+`tsc --noEmit`: the whole project type-checked, its tests included, nothing written. It prints nothing when
+all is well, and the errors with their files and lines when not. Vitest runs the tests without checking their
+types, so a wrong type in a unit test shows only here and in your editor. The builds read
+`tsconfig.build.json`, which is `tsconfig.json` without the unit tests.
 
 ```console
 $ npm run typecheck

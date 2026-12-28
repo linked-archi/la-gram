@@ -272,7 +272,7 @@ describe('CatalogView', () => {
         { predicate: CUSTOM_PROP, label: 'priority' },
       ];
       const rows: CatalogRow[] = [
-        { iri: 'ex:bp1', properties: new Map([[SKOS_PREF_LABEL, [lit('Alpha')]], [CUSTOM_PROP, [lit('high')]]]) },
+        { iri: 'ex:bp1', properties: new Map([[SKOS_PREF_LABEL, [lit('Alpha')]], [CUSTOM_PROP, [lit('high')]]]), custom: new Map() },
       ];
       const o = renderView({ typeFilter: TYPE_BP, _columns: cols, _rows: rows });
       expect(o).toContain('prefLabel');

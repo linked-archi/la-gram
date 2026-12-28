@@ -396,7 +396,7 @@ describe('DiagramCanvas', () => {
       );
 
       const written = vi
-        .mocked(elementManager.updateLayout)
+        .mocked(elementManager.updateLayout!)
         .mock.calls.map((call) => call[0] as string);
       expect(new Set(written)).toEqual(
         new Set(['https://example.org/model/e1', 'https://example.org/model/e2']),

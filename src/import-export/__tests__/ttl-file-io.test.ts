@@ -52,18 +52,18 @@ function mockPlatform(
 ) {
   return {
     readFile: vi
-      .fn<[path?: string], Promise<{ content: string; name: string }>>()
+      .fn<(path?: string) => Promise<{ content: string; name: string }>>()
       .mockResolvedValue(file),
     writeFile: vi
-      .fn<[content: string, suggestedName?: string], Promise<void>>()
+      .fn<(content: string, suggestedName?: string) => Promise<void>>()
       .mockResolvedValue(undefined),
     showOpenDialog: vi
-      .fn<[FileFilter[]?], Promise<string | null>>()
+      .fn<(filters?: FileFilter[]) => Promise<string | null>>()
       .mockResolvedValue(null),
     showSaveDialog: vi
-      .fn<[FileFilter[]?], Promise<string | null>>()
+      .fn<(filters?: FileFilter[]) => Promise<string | null>>()
       .mockResolvedValue(null),
-    isDesktop: vi.fn<[], boolean>().mockReturnValue(false),
+    isDesktop: vi.fn<() => boolean>().mockReturnValue(false),
   };
 }
 

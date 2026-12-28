@@ -98,7 +98,7 @@ describe('the provenance of edits', () => {
     expect(one(shop, DCT + 'modified')).toBe(shopChanged);
     tick(60);
     const node = store.getQuads(null, nn(NAMESPACES['arch-vis'] + 'archElement'), nn(shop), defaultGraph() as never)[0]!.subject.value;
-    app.components.viewManager.setAppearance(view, node, { fillColor: '#ffcc00' });
+    app.components.viewManager.setAppearance!(view, node, { fillColor: '#ffcc00' });
     expect(one(view, DCT + 'modified')).toBe(time(120));
     expect(one(shop, DCT + 'modified')).toBe(shopChanged);
     tick(60);

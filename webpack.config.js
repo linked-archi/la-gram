@@ -31,13 +31,27 @@ const sharedResolve = {
   },
 };
 
-const sharedModuleRules = [
-  { test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ },
+/** The TypeScript configuration of every build: `tsconfig.json` without the unit tests. */
+const configFile = path.resolve(__dirname, 'tsconfig.build.json');
+
+/** Returns the rules for the files of a build. `tsLoaderOptions` is added to the options of ts-loader. */
+const moduleRules = (tsLoaderOptions = {}) => [
+  { test: /\.ts$/, use: { loader: 'ts-loader', options: { configFile, allowTsInNodeModules: true, ...tsLoaderOptions } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ },
   { test: /\.wasm$/, type: 'asset/resource' },
   // A file's text, as a string: dockview's CSS, for the shell's shadow root, where the document's styles do not reach
   // (WB-DD-12).
   { resourceQuery: /raw/, type: 'asset/source' },
 ];
+
+const sharedModuleRules = moduleRules();
+
+/**
+ * The rules for the small programs: the desktop app's main process and its preload script, la-gram-git and the room
+ * server. ts-loader reads and checks only the files that go into them (`onlyCompileBundledFiles`). Otherwise it does so
+ * with all of la-gram for each target, and `npm run build`, which builds every target in one process, runs out of the
+ * 4 GB of memory that Node allows itself.
+ */
+const smallProgramRules = moduleRules({ onlyCompileBundledFiles: true });
 
 const sharedExperiments = { asyncWebAssembly: true };
 
@@ -207,9 +221,6 @@ const GENERATED_IN_PACKAGE = /^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$|NOTICE$)/;
  * - `import.meta.url` is left for Node to answer (`importMeta: false`), so that the program finds the files that are
  *   copied beside `dist/` from where it runs, such as the bundled metamodels in `assets/`.
  * - Each build replaces every generated file, so a metamodel that the kernel no longer has is gone from the package too.
- * - ts-loader reads and checks only the files that go into the program (`onlyCompileBundledFiles`). Otherwise it does so
- *   with all of la-gram for each target, and `npm run build`, which builds every target in one process, runs out of the
- *   4 GB of memory that Node allows itself.
  *
  * `copy` lists what goes into the package beside the licence and the notice.
  */
@@ -235,7 +246,7 @@ function nodeProgram({ name, target, entry, copy, plugins = [] }) {
     ],
     resolve: { ...sharedResolve },
     module: {
-      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true, onlyCompileBundledFiles: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ }],
+      rules: [...smallProgramRules],
       // Left for Node: `new URL(…, import.meta.url)` finds files beside the bundle; no worker runs in Node.
       parser: { javascript: { importMeta: false, url: false, worker: false } },
     },
@@ -269,7 +280,7 @@ export default (env, argv) => {
       module: {
         rules: [{
           test: /\.ts$/,
-          use: { loader: 'ts-loader', options: { compilerOptions: { declaration: false, declarationMap: false } } },
+          use: { loader: 'ts-loader', options: { configFile, compilerOptions: { declaration: false, declarationMap: false } } },
           exclude: /node_modules/,
         }],
       },
@@ -376,7 +387,7 @@ export default (env, argv) => {
       clean: { keep: /^(renderer\/|preload\.cjs)/ },
     },
     resolve: { ...sharedResolve },
-    module: { rules: [...sharedModuleRules] },
+    module: { rules: [...smallProgramRules] },
     experiments: { ...sharedExperiments },
     plugins: [
       // la-gram's version, for the About panel.
@@ -403,7 +414,7 @@ export default (env, argv) => {
       clean: false,
     },
     resolve: { ...sharedResolve },
-    module: { rules: [...sharedModuleRules] },
+    module: { rules: [...smallProgramRules] },
     devtool,
   };
 
