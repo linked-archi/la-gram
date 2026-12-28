@@ -25,9 +25,9 @@ The excerpts below are copied from `.github/workflows/la-gram.yml`; `# …` mark
 
 | Event | Jobs |
 |---|---|
-| a pull request | `version`, `test`, `package`, `embedded`, `web`, `docs` |
+| a pull request | `version`, `test`, `package`, `embedded`, `web`, `rooms`, `rooms-packages`, `docs` |
 | a push to `main` | the same, `web` built as the alpha; then `alpha`, while `package.json` says a pre-release |
-| a tag `la-gram-v*` | `version`, `test`, `embedded`, `web`, `docs`, the five `desktop` jobs, then `release` and `embedded-npm` |
+| a tag `la-gram-v*` | `version`, `test`, `embedded`, `web`, `rooms`, `rooms-packages`, `docs`, the five `desktop` jobs, then `release` and `embedded-npm` |
 | a tag `la-gram-git-v*` | `version`, `test`, `package`, then `npm`, the two `image` jobs and `image-tags` |
 | *Run workflow*, by hand | as a pull request; with *desktop* ticked, the five `desktop` jobs too |
 
@@ -189,6 +189,18 @@ fault and leaves its test marked ([Testing](DEVELOPING.md#npm-run-testbrowser)).
       - run: npm ci --prefer-offline
       - run: npm run build:web
       - run: npm run test:browser -- tests/browser/rooms.spec.ts
+```
+
+**`rooms-packages`** (never on `la-gram-git-v*`): the room server's package, `@linked.archi/rooms-server`, as npm will
+have it. It builds the package, and its script packs it, installs the packed file in an empty project, and uses it:
+Ana creates a room on the installed server, Ben joins it, and what Ben makes while the server is stopped reaches Ana
+once it runs again ([The rooms packages](DEVELOPING.md#the-rooms-packages)). No release job waits for
+it.
+
+```yaml
+      - run: npm ci --prefer-offline
+      - run: npm run build:rooms-server
+      - run: node scripts/check-rooms-packages.mjs
 ```
 
 **`docs`** (never on `la-gram-git-v*`): the documentation, `docs-site/` built by MkDocs and Material for MkDocs

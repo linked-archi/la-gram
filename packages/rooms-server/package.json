@@ -1,0 +1,43 @@
+{
+  "name": "@linked.archi/rooms-server",
+  "version": "0.1.0",
+  "description": "The server that holds the rooms in which several people edit one la-gram architecture model at the same time",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "rooms-server": "dist/rooms-server.js"
+  },
+  "files": [
+    "dist/",
+    "assets/",
+    "LICENSE",
+    "NOTICE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@hocuspocus/server": "4.11.0",
+    "n3": "2.13.12",
+    "oxigraph": "0.5.13",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/linked-archi/la-gram.git",
+    "directory": "packages/rooms-server"
+  },
+  "homepage": "https://github.com/linked-archi/la-gram/tree/main/packages/rooms-server",
+  "keywords": [
+    "architecture",
+    "archimate",
+    "rdf",
+    "collaboration",
+    "yjs",
+    "hocuspocus",
+    "la-gram",
+    "linked-archi"
+  ]
+}

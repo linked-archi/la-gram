@@ -48,7 +48,7 @@ describe('la-gram released on GitHub, installed by app.linked.archi itself', () 
     expect(npm).toContain(`if [ -n "$NPM_TOKEN" ]; then echo '//registry.npmjs.org/:_authToken=\${NPM_TOKEN}' > "$HOME/.npmrc"; fi`);
     expect(workflow).not.toContain('pull_request_target');
     expect(workflow).toMatch(/^permissions:\n {2}contents: read\n/m);
-    for (const name of ['version', 'test', 'package', 'embedded', 'web', 'docs', 'desktop']) expect(job(name)).not.toContain('permissions:');
+    for (const name of ['version', 'test', 'package', 'embedded', 'web', 'rooms', 'rooms-packages', 'docs', 'desktop']) expect(job(name)).not.toContain('permissions:');
     for (const name of ['release', 'alpha']) expect(job(name)).toMatch(/permissions:\n {6}contents: write/);
     for (const name of ['npm', 'embedded-npm', 'image', 'image-tags']) expect(job(name)).toMatch(/permissions:\n {6}contents: read\n/);
     for (const name of ['npm', 'embedded-npm']) expect(job(name)).toContain('id-token: write');
@@ -140,6 +140,14 @@ describe('la-gram’s packages for other apps, released with it, on its tag (Req
     expect(npm).not.toMatch(/^\s*npm publish /m);
     // No token: each package exists on npm before its first release here (RELEASING.md).
     expect(npm).not.toContain('secrets.');
+  });
+});
+
+describe('the room server’s package, checked on every run but la-gram-git’s tag', () => {
+  it('builds the package, then installs and uses it as its script does', () => {
+    const packages = job('rooms-packages');
+    expect(packages).toContain("if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}");
+    expect(packages).toContain('- run: npm run build:rooms-server\n      - run: node scripts/check-rooms-packages.mjs\n');
   });
 });
 

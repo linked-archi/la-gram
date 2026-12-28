@@ -1,6 +1,6 @@
 /**
- * The commands of the collaboration server, which work on its data folder while no server uses it (key design
- * decisions 140 and 143). `server/collab-server.mjs` runs one when it is given the command's name:
+ * The commands of the room server, which work on its data folder while no server uses it (key design decisions 140 and
+ * 143). `bin.ts` runs one when the program is given the command's name:
  *
  *   migrate                 moves the rooms of earlier versions of the server into folders, as the server does when
  *                           it starts
@@ -21,14 +21,13 @@ import { migrateRooms } from './migration.js';
 import { RoomWriter } from './room-snapshot.js';
 import { MODEL_NT, ROOM_JSON, RoomStorage, docOfLines, linesOf, linesOfNt } from './storage.js';
 
-/** What `node server/collab-server.mjs help` prints. */
+/** What `rooms-server help` prints. */
 export const USAGE = [
-  'Usage: node server/collab-server.mjs [command]',
-  '       npm run collab -- [command]',
+  'Usage: rooms-server [command]',
   '',
-  'With no command, it starts the collaboration server on the port PORT names, 1234 by default, with its rooms in',
-  'the folder DATA_DIR names, data/rooms in the checkout by default. A command works on DATA_DIR while no server',
-  'uses it:',
+  'With no command, it starts the server that holds the rooms in which several people edit one la-gram model.',
+  '',
+  'Commands that work on the folder with the rooms, while no server uses it:',
   '',
   '  migrate                 move the rooms of earlier versions of the server into folders, as the server does',
   '                          when it starts',
@@ -36,6 +35,19 @@ export const USAGE = [
   '  restore <id> <folder>   put a room back from a copy of its folder, as a new generation',
   '',
   'compact and restore are for a room that nobody has open.',
+  '',
+  'Other commands:',
+  '',
+  '  help                    print this text',
+  '  --version               print the version of rooms-server',
+  '',
+  'Environment variables:',
+  '',
+  '  PORT                    TCP port to listen on. Default: 1234',
+  '  HOST                    address to listen on. Default: 127.0.0.1, which only this computer reaches. 0.0.0.0 is',
+  '                          every network interface. The server checks nobody, so whoever reaches it can read and',
+  '                          change every room',
+  '  DATA_DIR                folder with the rooms. Default: data/rooms in the current folder',
 ].join('\n');
 
 /** Number of arguments of each command after its name. */

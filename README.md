@@ -47,7 +47,8 @@ Each links to its page in the documentation.
   exported; a view as SVG or PNG. [Files, import and export](https://app.linked.archi/la-gram/docs/guide/files/)
 - **Git** — open, pull and save on GitHub and GitLab, with a three-way merge, conflicts to choose, merge
   requests and optional auto-commit. [Git storage](https://app.linked.archi/la-gram/docs/guide/git/)
-- **Collaboration** — real-time rooms that share the model.
+- **Collaboration** — real-time rooms that share the model, on a server that you start with one command,
+  [`@linked.archi/rooms-server`](packages/rooms-server/README.md).
   [Collaboration](https://app.linked.archi/la-gram/docs/guide/collaboration/)
 - **In the browser or on the desktop** — the same app for macOS, Windows and Linux, offline, with everything
   bundled. [Desktop app](https://app.linked.archi/la-gram/docs/getting-started/desktop/)
@@ -103,8 +104,8 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 | Path | Holds |
 |---|---|
 | `src/` | the app: `app.ts` puts it together, `ui/` the workbench, `git/` Git storage, `cli/` la-gram-git |
-| `server/` | the collaboration server |
-| `packages/` | `la-gram-git`, and the embedded preview and editing session other apps build on (`la-gram-canvas`, `la-gram-session`, on npm with each la-gram release, under its version) |
+| `server/` | what starts the collaboration server from the source, for `npm run collab`; the server itself is in `src/rooms/server/` |
+| `packages/` | `la-gram-git`, the collaboration server (`rooms-server`), and the embedded preview and editing session other apps build on (`la-gram-canvas`, `la-gram-session`, on npm with each la-gram release, under its version) |
 | `ci/` | la-gram-git's CI templates for GitHub Actions and GitLab CI |
 | `docs-site/` | the documentation site's source (MkDocs) |
 | `tests/browser/` | the browser suite (Playwright) |

@@ -4033,7 +4033,7 @@ describe('collaboration: two pages, one room', () => {
   beforeAll(async () => {
     dataDir = await mkdtemp(path.join(tmpdir(), 'la-gram-rooms-'));
     collab = spawn(process.execPath, [path.join(PROJECT_ROOT, 'server/collab-server.mjs')], {
-      env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
+      env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     await new Promise<void>((resolve, reject) => {

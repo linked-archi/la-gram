@@ -19,8 +19,8 @@
  * - `src/rooms/client/room-connection.ts` creates and joins rooms, and uses no part of this window (key design
  *   decision 134). It keeps the store's default graph and the room's Y.Doc equal through `RdfYjsBinding`, whose
  *   header describes the document shape and the conflict rule. It publishes each client's name, colour, open view and
- *   selection through Yjs *awareness*. Hocuspocus is the transport. The server is in `src/rooms/server/`, and
- *   `server/collab-server.mjs` starts it.
+ *   selection through Yjs *awareness*. Hocuspocus is the transport. The server is in `src/rooms/server/`, and its
+ *   `bin.ts` starts it.
  * - This module is the window's part. It reads the room from the address bar, handles the toolbar's "Share", the
  *   room's menu and the indicator, reports the server's refusals, tells the others the person's name, and
  *   highlights and locks on this canvas what the others have selected, so that two people do not drag the same box.

@@ -149,7 +149,9 @@ The link opens the room `f6r2regwm7tmvgseslxbcqkivy` on `ws://localhost:1234`, w
 The collaboration server's WebSocket address, used when a room is joined, by [`room`](#room) or by
 *Share*.
 
-- **Default:** `ws://localhost:1234`, the address `npm run collab` listens on.
+- **Default:** `ws://localhost:1234`, the address of a
+  [collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) that runs
+  on your own computer with its default settings.
 - **On app.linked.archi** and any site served over HTTPS, use `wss://`. The site's
   Content-Security-Policy allows `wss:` connections only, and browsers refuse `ws://` from an HTTPS page.
   [Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls) says how to put the server behind TLS.

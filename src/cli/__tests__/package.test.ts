@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packagesImported } from '../../__tests__/package-imports.js';
 import { main } from '../main.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -20,39 +21,6 @@ const pkg = JSON.parse(read('packages/la-gram-git/package.json')) as {
   dependencies: Record<string, string>;
 };
 const la = JSON.parse(read('package.json')) as { dependencies: Record<string, string> };
-
-/**
- * The packages the tool's source imports, from `src/cli/bin.ts` along its
- * relative imports: what webpack leaves to Node, which the package must declare.
- * Type-only imports are erased, and so is a package of declarations alone
- * (`@rdfjs/types`); Node's own modules come with Node.
- */
-function packagesImported(entry: string): string[] {
-  const seen = new Set<string>();
-  const packages = new Set<string>();
-  const visit = (file: string) => {
-    if (seen.has(file)) return;
-    seen.add(file);
-    const text = readFileSync(file, 'utf8');
-    for (const m of text.matchAll(/^\s*(import|export)\s+(type\s+)?[^;]*?from\s+'([^']+)'|import\('([^']+)'\)/gm)) {
-      if (m[2]) continue;
-      const spec = (m[3] ?? m[4])!;
-      if (spec.startsWith('@linked.archi/kernel/')) visit(join(ROOT, 'node_modules/@linked.archi/kernel/src', spec.slice('@linked.archi/kernel/'.length).replace(/\.js$/, '.ts')));
-      else if (spec.startsWith('.')) visit(resolve(dirname(file), spec.replace(/\.js$/, '.ts')));
-      else if (!spec.startsWith('node:') && !['fs', 'path', 'url', 'os', 'child_process', 'util', 'crypto'].includes(spec)) {
-        packages.add(spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0]!);
-      }
-    }
-  };
-  visit(join(ROOT, entry));
-  return [...packages].filter((name) => !declarationsOnly(name)).sort();
-}
-
-/** A package with no code to run: no entry point, nothing but `.d.ts` files. */
-function declarationsOnly(name: string): boolean {
-  const meta = JSON.parse(read(`node_modules/${name}/package.json`)) as Record<string, unknown>;
-  return !meta['main'] && !meta['module'] && !meta['exports'] && !existsSync(join(ROOT, 'node_modules', name, 'index.js'));
-}
 
 describe("la-gram-git's package", () => {
   it('declares every package the tool imports, at the version la-gram uses', () => {

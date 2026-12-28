@@ -23,9 +23,8 @@
  *   GET /rooms/<id>.trig   the same revision as TriG, as its model.trig holds it
  *   GET /rooms/<id>.ttl    the same revision as Turtle
  *
- * `server/collab-server.mjs` starts it. The server and the kernel code it writes rooms with are TypeScript, which Node
- * runs from the source through module hooks (key design decision 69), so the server needs la-gram's development
- * dependencies: a checkout after `npm ci`.
+ * `bin.ts` starts it: as the program of the package `@linked.archi/rooms-server`, or from a checkout of la-gram (key
+ * design decision 163).
  */
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -77,15 +76,23 @@ const CREATED_WAIT_MS = 10_000;
 const RETRY_FIRST_MS = 1_000;
 /** Longest wait between two tries of a failed save, in milliseconds. */
 const RETRY_MAX_MS = 60_000;
-/** Start of every line that the server logs. The browser tests wait for its first line. */
-const LOG = '[la-gram collab]';
+/** Start of every line that the server logs. */
+export const LOG = '[rooms-server]';
+/**
+ * Address that the server listens on when it is given none. Only programs on the same computer reach it. The server
+ * checks nobody, so whoever starts it decides whether a network may reach it (key design decision 164).
+ */
+const THIS_COMPUTER = '127.0.0.1';
 const CORS = { 'Access-Control-Allow-Origin': '*' };
 
 /** Where a room server listens and keeps its rooms. */
 export interface RoomServerOptions {
   /** TCP port of the WebSocket and HTTP server. With 0, the system chooses a free port. */
   port: number;
-  /** Network interface to listen on. Every interface by default. */
+  /**
+   * Address of the network interface to listen on, or a host name that stands for one. By default `127.0.0.1`, which
+   * only this computer reaches. `0.0.0.0` stands for every interface.
+   */
   address?: string;
   /** Folder that holds the rooms' folders. The server creates it when it starts. */
   dataDir: string;
@@ -104,6 +111,8 @@ export interface RoomServerOptions {
 export interface RoomServer {
   /** TCP port the server listens on. */
   readonly port: number;
+  /** IP address the server listens on. `0.0.0.0` and `::` stand for every network interface. */
+  readonly address: string;
   /** Saves every room, closes the connections, and releases the data folder. */
   stop(): Promise<void>;
 }
@@ -231,7 +240,8 @@ function decoded(segment: string): string | undefined {
  * the server into folders (key design decision 143).
  *
  * Throws `DataFolderLockedError` if another process uses the data folder, and an error that says why if the rooms of
- * an earlier version cannot be moved or if the system reports that the port is in use.
+ * an earlier version cannot be moved, if the system reports that the port is in use, or if this computer does not have
+ * the address.
  */
 export async function startRoomServer(options: RoomServerOptions): Promise<RoomServer> {
   const { dataDir } = options;
@@ -461,9 +471,10 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     reply(response, 200, { 'Content-Type': 'text/turtle; charset=utf-8', ETag: etag }, await writer.write(lines, 'turtle'));
   };
 
+  const address = options.address ?? THIS_COMPUTER;
   const server = new Server({
     port: options.port,
-    ...(options.address ? { address: options.address } : {}),
+    address,
     quiet: true,
     stopOnSignals: options.stopOnSignals ?? true,
     // Save shortly after edits settle, and at least every 10 s during a burst.
@@ -606,17 +617,25 @@ export async function startRoomServer(options: RoomServerOptions): Promise<RoomS
     clearInterval(refresh);
     await lock.release();
     writer.dispose();
-    if (codeOf(err) !== 'EADDRINUSE') throw err;
-    throw new Error(
-      `Port ${options.port} is already in use, so the server does not start. Stop the program that uses it, or set ` +
-        'PORT to another port.',
-    );
+    const code = codeOf(err);
+    if (code === 'EADDRINUSE') {
+      throw new Error(
+        `Port ${options.port} is already in use, so the server does not start. Stop the program that uses it, or set ` +
+          'PORT to another port.',
+      );
+    }
+    // An IP address of another computer, or a name that stands for no address.
+    if (code === 'EADDRNOTAVAIL' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') {
+      throw new Error(
+        `This computer has no address ${address}, so the server does not start. Set HOST to 127.0.0.1 for this ` +
+          'computer alone, or to 0.0.0.0 for every network interface.',
+      );
+    }
+    throw err;
   }
-  const { port } = server.address;
-  // The browser tests wait for `ws://` in this line before they connect.
-  log(`ws://localhost:${port}  ·  rooms in ${dataDir}`);
   return {
-    port,
+    port: server.address.port,
+    address: server.address.address,
     stop: async () => {
       // Close the sockets as a process that ends would. Hocuspocus only tells each client that its room is closed,
       // and a client that is told so keeps its socket and waits. A client whose socket closes connects again by

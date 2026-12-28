@@ -194,6 +194,68 @@ function withLaGramVersion(content) {
   return `${JSON.stringify({ name, version, ...manifest }, null, 2)}\n`;
 }
 
+/** The files of a package that its build makes. Its own files, such as its README and its manifest, are not among them. */
+const GENERATED_IN_PACKAGE = /^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$|NOTICE$)/;
+
+/**
+ * The build of a program for Node that npm installs: la-gram-git and the room server. It makes one ES module,
+ * `dist/<name>.js`, in the program's folder in `packages/`. The npm package and the container image are made from that
+ * folder.
+ *
+ * - Every package that the program imports stays an import (`externals`), so that npm installs it, with its own licence,
+ *   as a dependency. The kernel's code goes into the bundle, because the kernel is published as TypeScript.
+ * - `import.meta.url` is left for Node to answer (`importMeta: false`), so that the program finds the files that are
+ *   copied beside `dist/` from where it runs, such as the bundled metamodels in `assets/`.
+ * - Each build replaces every generated file, so a metamodel that the kernel no longer has is gone from the package too.
+ * - ts-loader reads and checks only the files that go into the program (`onlyCompileBundledFiles`). Otherwise it does so
+ *   with all of la-gram for each target, and `npm run build`, which builds every target in one process, runs out of the
+ *   4 GB of memory that Node allows itself.
+ *
+ * `copy` lists what goes into the package beside the licence and the notice.
+ */
+function nodeProgram({ name, target, entry, copy, plugins = [] }) {
+  return {
+    name,
+    target,
+    entry,
+    experiments: { outputModule: true },
+    output: {
+      filename: `dist/${name}.js`,
+      chunkFilename: 'dist/[name].js',
+      path: path.resolve(__dirname, 'packages', name),
+      module: true,
+      chunkFormat: 'module',
+      library: { type: 'module' },
+      clean: { keep: (asset) => !GENERATED_IN_PACKAGE.test(asset) },
+    },
+    externalsType: 'module',
+    externals: [
+      ({ request }, callback) =>
+        request && !request.startsWith('@linked.archi/kernel') && !request.startsWith('.') && !path.isAbsolute(request) ? callback(null, request) : callback(),
+    ],
+    resolve: { ...sharedResolve },
+    module: {
+      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true, onlyCompileBundledFiles: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ }],
+      // Left for Node: `new URL(…, import.meta.url)` finds files beside the bundle; no worker runs in Node.
+      parser: { javascript: { importMeta: false, url: false, worker: false } },
+    },
+    plugins: [
+      new webpack.BannerPlugin({ banner: '#!/usr/bin/env node', raw: true, entryOnly: true }),
+      ...plugins,
+      new CopyWebpackPlugin({
+        patterns: [
+          ...copy,
+          // A file: a destination without an extension is taken for a folder (LICENSE/LICENSE).
+          { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
+          { from: path.resolve(__dirname, 'NOTICE'), to: 'NOTICE', toType: 'file' },
+        ],
+      }),
+    ],
+    optimization: { minimize: false },
+    devtool: 'source-map',
+  };
+}
+
 export default (env, argv) => {
   const devtool = argv.mode === 'development' ? 'eval-source-map' : 'source-map';
 
@@ -382,60 +444,28 @@ export default (env, argv) => {
     devtool,
   };
 
-  /**
-   * la-gram-git (Phase 3 of the Git collaboration plan): the command-line tool,
-   * an ES module for Node, into `packages/la-gram-git/` — the npm package and
-   * the container image are made from that folder. Every package it imports
-   * stays an import (`externals`), so each installs with its own licence as a
-   * dependency of the package; `import.meta.url` is left for Node to answer
-   * (`importMeta: false`), so the bundled metamodels (`assets/`) and the CI
-   * templates (`ci/`), copied beside `dist/`, are found from where it runs.
-   */
-  const laGramGitRoot = path.resolve(__dirname, 'packages/la-gram-git');
-  const laGramGitConfig = {
+  /** la-gram-git (Phase 3 of the Git collaboration plan): the command-line tool, with its CI templates (`ci/`). */
+  const laGramGitConfig = nodeProgram({
     name: 'la-gram-git',
     target: 'node20',
     entry: './src/cli/bin.ts',
-    experiments: { outputModule: true },
-    output: {
-      filename: 'dist/la-gram-git.js',
-      chunkFilename: 'dist/[name].js',
-      path: laGramGitRoot,
-      module: true,
-      chunkFormat: 'module',
-      library: { type: 'module' },
-      // The generated assets and CI templates are siblings of dist/, so they
-      // must be inside webpack's clean boundary too. Keep the package's source
-      // files (README, package.json, smoke models, etc.) outside that boundary.
-      clean: { keep: (asset) => !/^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$|NOTICE$)/.test(asset) },
-    },
-    externalsType: 'module',
-    externals: [
-      ({ request }, callback) =>
-        request && !request.startsWith('@linked.archi/kernel') && !request.startsWith('.') && !path.isAbsolute(request) ? callback(null, request) : callback(),
+    copy: [
+      { from: KERNEL_ASSETS, to: 'assets', globOptions: { ignore: ['**/.*'] } },
+      { from: path.resolve(__dirname, 'ci'), to: 'ci' },
     ],
-    resolve: { ...sharedResolve },
-    module: {
-      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ }],
-      // Left for Node: `new URL(…, import.meta.url)` finds files beside the bundle; no worker runs in Node.
-      parser: { javascript: { importMeta: false, url: false, worker: false } },
-    },
-    plugins: [
-      new webpack.BannerPlugin({ banner: '#!/usr/bin/env node', raw: true, entryOnly: true }),
-      buildFlags(),
-      new CopyWebpackPlugin({
-        patterns: [
-          { from: KERNEL_ASSETS, to: 'assets', globOptions: { ignore: ['**/.*'] } },
-          { from: path.resolve(__dirname, 'ci'), to: 'ci' },
-          // A file: a destination without an extension is taken for a folder (LICENSE/LICENSE).
-          { from: path.resolve(__dirname, 'LICENSE'), to: 'LICENSE', toType: 'file' },
-          { from: path.resolve(__dirname, 'NOTICE'), to: 'NOTICE', toType: 'file' },
-        ],
-      }),
-    ],
-    optimization: { minimize: false },
-    devtool: 'source-map',
-  };
+    plugins: [buildFlags()],
+  });
 
-  return [webConfig, electronMainConfig, electronPreloadConfig, electronRendererConfig, laGramGitConfig];
+  /**
+   * The server that holds collaboration rooms (key design decision 163). It writes each room's model with the prefixes
+   * of the model's metamodels, so it needs the kernel's Turtle files. It draws nothing, so the icons stay out.
+   */
+  const roomsServerConfig = nodeProgram({
+    name: 'rooms-server',
+    target: 'node22',
+    entry: './src/rooms/server/bin.ts',
+    copy: [{ from: KERNEL_ASSETS, to: 'assets', globOptions: { ignore: ['**/.*'] }, filter: (file) => file.endsWith('.ttl') }],
+  });
+
+  return [webConfig, electronMainConfig, electronPreloadConfig, electronRendererConfig, laGramGitConfig, roomsServerConfig];
 };

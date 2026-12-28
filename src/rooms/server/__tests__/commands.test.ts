@@ -1,8 +1,7 @@
 /**
  * Tests the commands that work on a data folder while no server uses it: `migrate`, `compact` and `restore` (key
- * design decisions 140 and 143). They run on folders on the disk, as `server/collab-server.mjs` runs them.
+ * design decisions 140 and 143). They run on folders on the disk, as the program `rooms-server` runs them.
  */
-import { spawn } from 'node:child_process';
 import { cp, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os, { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,6 +11,7 @@ import { GENERATION_ID, TRIPLES_MAP } from '../../protocol.js';
 import { USAGE, runCommand } from '../commands.js';
 import { LOCK_FILE } from '../data-lock.js';
 import { RoomStorage, linesOf, type RoomRecord } from '../storage.js';
+import { endPrograms, runProgram } from './program.js';
 
 const ID = 'shop-review-0001';
 const triple = (name: string) => `<https://example.org/${name}> <http://www.w3.org/2000/01/rdf-schema#label> "${name}"@en`;
@@ -22,6 +22,7 @@ const C = triple('c');
 const folders: string[] = [];
 
 afterEach(async () => {
+  endPrograms();
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
@@ -300,25 +301,13 @@ describe('the commands', () => {
     await expect(stat(dataDir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('run through server/collab-server.mjs, which ends with the command’s exit code', async () => {
+  it('run through the program, which ends with the command’s exit code', async () => {
     const dataDir = await newFolder();
     await roomWithHistory(dataDir);
-    const script = (...args: string[]) =>
-      new Promise<{ code: number | null; output: string }>((resolve) => {
-        const child = spawn(process.execPath, ['server/collab-server.mjs', ...args], {
-          env: { ...process.env, DATA_DIR: dataDir },
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        let output = '';
-        child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
-        child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
-        child.once('exit', (code) => resolve({ code, output }));
-      });
-
-    const compacted = await script('compact', ID);
+    const compacted = await runProgram({ DATA_DIR: dataDir }, 'compact', ID);
     expect(compacted.code).toBe(0);
     expect(compacted.output).toContain(`Room ${ID} ("Shop review") is compacted.`);
-    const unknown = await script('compress', ID);
+    const unknown = await runProgram({ DATA_DIR: dataDir }, 'compress', ID);
     expect(unknown.code).toBe(2);
     expect(unknown.output).toContain(USAGE);
   }, 90_000);
