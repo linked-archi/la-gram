@@ -26,7 +26,7 @@ function mockStore(result?: SparqlResult, error?: string): RdfStore {
     addQuads: vi.fn(),
     removeQuads: vi.fn(),
     getQuads: vi.fn(() => []),
-    query: vi.fn((sparql: string) => {
+    query: vi.fn((_sparql: string): SparqlResult => {
       if (error) throw new Error(error);
       return result ?? { type: 'bindings', results: [] };
     }),

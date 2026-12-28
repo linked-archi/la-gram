@@ -1,0 +1,6 @@
+{
+  // The configuration that webpack's ts-loader reads. ts-loader type-checks every file its configuration includes, and
+  // writes a declaration file for each into `dist/`, so the unit tests are left out here.
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "dist", "**/*.test.ts"]
+}

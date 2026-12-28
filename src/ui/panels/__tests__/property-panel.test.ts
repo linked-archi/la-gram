@@ -769,7 +769,7 @@ describe('PropertyPanel', () => {
         ...TABBED,
         { predicate: AM4 + 'serves', label: 'Serves', value: 'urn:e2', valueLabel: 'Clerk', readonly: true, isIri: true, custom: true, drawn: true },
         // To another concept, but drawn by no relationship class: a property.
-        { predicate: AD + 'relatedDecision', label: 'Related decision', value: 'urn:d2', valueLabel: 'Hosting', isIri: true, custom: true },
+        { predicate: AD + 'relatedDecision', label: 'Related decision', value: 'urn:d2', valueLabel: 'Hosting', readonly: false, isIri: true, custom: true },
       ];
       const analysis = {
         relationships: [{ iri: 'urn:r1', direction: 'out' as const, typeLabel: 'Serving', otherIri: 'urn:e2', otherLabel: 'Clerk' }],

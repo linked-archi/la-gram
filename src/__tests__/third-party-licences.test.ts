@@ -12,6 +12,7 @@ import {
   licenceOf,
   licencesText,
   packageRootOf,
+  // @ts-expect-error — a build script, plain JavaScript without types.
 } from '../../scripts/third-party-licences.mjs';
 import { THIRD_PARTY_LICENCES } from '../help-links.js';
 

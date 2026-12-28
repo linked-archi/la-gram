@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { WebPlatformService } from '../web-platform-service.js';
+
+/**
+ * Returns a spy on `document.createElement`. The spy takes its type from the function's last overload, which is
+ * Electron's, for its `<webview>` tag, so the type is given here.
+ */
+const spyOnCreateElement = () => vi.spyOn(document, 'createElement') as unknown as MockInstance<(tag: string) => HTMLElement>;
 
 describe('WebPlatformService', () => {
   let service: WebPlatformService;
@@ -34,7 +40,7 @@ describe('WebPlatformService', () => {
 
       // Mock the file input element
       const clickSpy = vi.fn();
-      vi.spyOn(document, 'createElement').mockReturnValue({
+      spyOnCreateElement().mockReturnValue({
         type: '',
         accept: '',
         files: [fakeFile],
@@ -69,7 +75,7 @@ describe('WebPlatformService', () => {
 
       // Mock createElement to return a trackable anchor
       const originalCreateElement = document.createElement.bind(document);
-      vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+      spyOnCreateElement().mockImplementation((tag: string) => {
         const el = originalCreateElement(tag);
         if (tag === 'a') {
           el.click = clickSpy;
@@ -94,7 +100,7 @@ describe('WebPlatformService', () => {
 
       let downloadAttr = '';
       const originalCreateElement = document.createElement.bind(document);
-      vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+      spyOnCreateElement().mockImplementation((tag: string) => {
         const el = originalCreateElement(tag);
         if (tag === 'a') {
           el.click = vi.fn();
@@ -123,7 +129,7 @@ describe('WebPlatformService', () => {
   describe('showOpenDialog', () => {
     it('returns file name on selection', async () => {
       const fakeFile = new File([''], 'chosen.ttl');
-      vi.spyOn(document, 'createElement').mockReturnValue({
+      spyOnCreateElement().mockReturnValue({
         type: '',
         accept: '',
         files: [fakeFile],
@@ -138,7 +144,7 @@ describe('WebPlatformService', () => {
     });
 
     it('returns null when no file is selected', async () => {
-      vi.spyOn(document, 'createElement').mockReturnValue({
+      spyOnCreateElement().mockReturnValue({
         type: '',
         accept: '',
         files: [],
@@ -155,7 +161,7 @@ describe('WebPlatformService', () => {
     it('sets accept attribute from filters', async () => {
       let acceptValue = '';
       const fakeFile = new File([''], 'test.ttl');
-      vi.spyOn(document, 'createElement').mockReturnValue({
+      spyOnCreateElement().mockReturnValue({
         type: '',
         set accept(v: string) {
           acceptValue = v;

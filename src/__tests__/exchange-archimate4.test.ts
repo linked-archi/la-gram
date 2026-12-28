@@ -119,7 +119,7 @@ describe('the profiles of a file of the ArchiMate 4 draft, in the model it is im
     expect(groupsOf(online)).toEqual(groupsOf(`${AM4}Process`));
     expect(palette.elementGroups.flatMap((g) => g.elements).find((e) => e.iri === online)?.label).toBe('Online order');
     // By the other way of grouping too: where a process is.
-    const aspect = palette.axes.find((axis) => axis.label === 'Aspect')!;
+    const aspect = palette.axes!.find((axis) => axis.label === 'Aspect')!;
     const byAspect = app.components.paletteGenerator.generatePalette(app.loadedMetamodel!.metamodelIri, { axisIri: aspect.iri });
     const aspectsOf = (iri: string) => byAspect.elementGroups.filter((g) => g.elements.some((e) => e.iri === iri)).map((g) => g.category);
     expect(aspectsOf(online)).toEqual(aspectsOf(`${AM4}Process`));

@@ -16,8 +16,8 @@ import { MemoryStorage } from './memory-storage.js';
 
 const TOKEN = 'glpat-OPEN-secret-7';
 
-/** A repository in memory: branch heads, files at commits; private when asked. */
-class FakeRepository implements GitHostProvider {
+/** A repository in memory: branch heads, files at commits; private when asked. It has only the methods that opening and saving call. */
+class FakeRepository implements Partial<GitHostProvider> {
   readonly heads = new Map<string, string>([
     ['main', 'mainhead1'],
     ['dev', 'devhead22'],
@@ -124,7 +124,7 @@ beforeEach(() => {
     bindings: new GitBindings(storage),
     provider: (_link, token) => {
       repo.token = token;
-      return repo;
+      return repo as Partial<GitHostProvider> as GitHostProvider;
     },
     confirmReplace: async (what) => {
       asked.push(`replace:${what}`);

@@ -32,7 +32,7 @@ beforeAll(async () => {
     iri[name] = elements.createElement(AM4 + type, modelIri).value;
   }
   const rel = (name: string, type: string, source: string, target: string) => {
-    iri[name] = relationships.createQualifiedRelationship({ typeIri: AM4 + type, sourceIri: iri[source], targetIri: iri[target] }).iri;
+    iri[name] = relationships.createQualifiedRelationship!({ typeIri: AM4 + type, sourceIri: iri[source], targetIri: iri[target] }).iri;
   };
   rel('assigned', 'Assignment', 'actor', 'role'); // permitted
   rel('servesBadly', 'Serving', 'data', 'actor'); // a data object serves nothing

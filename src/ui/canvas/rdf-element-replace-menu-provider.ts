@@ -20,7 +20,7 @@
 import type { ElementGroup, ElementTypeInfo } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import { assetUrl } from '../../bundled-assets.js';
 import { iconHref } from './notation-shapes.js';
-import type { RdfPopupMenuEntries, RdfPopupMenuEntry } from './rdf-replace-menu-provider.js';
+import type { RdfPopupMenuEntry } from './rdf-replace-menu-provider.js';
 import { rememberShowIris, sharedNames, showIris } from '../show-iris.js';
 
 /** Provider id the menu is registered and opened under. */
@@ -98,7 +98,7 @@ export class RdfElementReplaceMenuProvider {
   }
 
   /** One entry per loaded element type, grouped as in the palette; empty when there is no other type to choose. */
-  getPopupMenuEntries(target: unknown): RdfPopupMenuEntries {
+  getPopupMenuEntries(target: unknown): Record<string, GroupedEntry> {
     const context = this.resolve(target);
     if (!context) return {};
     const groups = this.groups().filter((g) => g.elements.length > 0);
@@ -115,7 +115,7 @@ export class RdfElementReplaceMenuProvider {
         entries[key] = this.entry(context, group, type, allIris || shared.has(type.label.toLowerCase()));
       }
     }
-    return entries as unknown as RdfPopupMenuEntries;
+    return entries;
   }
 
   private entry(context: ElementReplaceContext, group: ElementGroup, type: ElementTypeInfo, withIri: boolean): GroupedEntry {

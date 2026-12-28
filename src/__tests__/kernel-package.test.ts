@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { BUNDLED_ASSETS } from '@linked.archi/kernel/metamodel-manager/bundled-assets.js';
+// @ts-expect-error — the build's configuration, plain JavaScript without types.
 import configurations from '../../webpack.config.js';
 import CopyWebpackPlugin from 'copy-webpack-plugin';
 
@@ -31,7 +32,7 @@ it('pins the kernel to one exact version, installed from the public npm registry
 it('ships the kernel asset registry in every model-reading build (KM-7)', () => {
   for (const asset of BUNDLED_ASSETS) expect(existsSync(join(assets, asset.path)), asset.path).toBe(true);
   for (const config of configurations({}, { mode: 'production' }).filter((c: {name:string}) => ['web','electron-renderer','la-gram-git'].includes(c.name))) {
-    const patterns = config.plugins.filter((p: unknown) => p instanceof CopyWebpackPlugin).flatMap((p: CopyWebpackPlugin) => p.patterns);
+    const patterns = config.plugins.filter((p: unknown) => p instanceof CopyWebpackPlugin).flatMap((p: { patterns: unknown[] }) => p.patterns);
     expect(patterns.some((p: {from?:string;to?:string}) => p.from === assets && p.to === 'assets')).toBe(true);
   }
 });

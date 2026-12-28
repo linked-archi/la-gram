@@ -1297,7 +1297,7 @@ describe('applyExchangeModel against the bundled ArchiMate 3.2 metamodel', () =>
     expect(look('n-note')).toEqual({ fillColor: '#fff7b3' });
     // A line has no fill of its own.
     expect(parsed.views[0]!.connections[0]!.style).toBeUndefined();
-    expect(parsed.notRead.unread).toMatchObject({ 'fill-outside-style': 3, 'fill-beside-another': 2, '<fillColor> in <connection>': 1 });
+    expect(parsed.notRead!.unread).toMatchObject({ 'fill-outside-style': 3, 'fill-beside-another': 2, '<fillColor> in <connection>': 1 });
 
     const views = new OxigraphViewManager(store);
     const ns = 'https://example.org/archimate/filled/';

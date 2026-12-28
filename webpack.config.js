@@ -31,8 +31,11 @@ const sharedResolve = {
   },
 };
 
+/** The TypeScript configuration of every build: `tsconfig.json` without the unit tests. */
+const configFile = path.resolve(__dirname, 'tsconfig.build.json');
+
 const sharedModuleRules = [
-  { test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ },
+  { test: /\.ts$/, use: { loader: 'ts-loader', options: { configFile, allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ },
   { test: /\.wasm$/, type: 'asset/resource' },
   // A file's text, as a string: dockview's CSS, for the shell's shadow root, where the document's styles do not reach
   // (WB-DD-12).
@@ -207,7 +210,7 @@ export default (env, argv) => {
       module: {
         rules: [{
           test: /\.ts$/,
-          use: { loader: 'ts-loader', options: { compilerOptions: { declaration: false, declarationMap: false } } },
+          use: { loader: 'ts-loader', options: { configFile, compilerOptions: { declaration: false, declarationMap: false } } },
           exclude: /node_modules/,
         }],
       },
@@ -416,7 +419,7 @@ export default (env, argv) => {
     ],
     resolve: { ...sharedResolve },
     module: {
-      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ }],
+      rules: [{ test: /\.ts$/, use: { loader: 'ts-loader', options: { configFile, allowTsInNodeModules: true } }, exclude: /node_modules[\\/](?!@linked\.archi[\\/]kernel[\\/])/ }],
       // Left for Node: `new URL(…, import.meta.url)` finds files beside the bundle; no worker runs in Node.
       parser: { javascript: { importMeta: false, url: false, worker: false } },
     },

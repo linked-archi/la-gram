@@ -280,7 +280,7 @@ describe('a file of the ArchiMate 4 draft imported (AX4-3–AX4-12)', () => {
     expect(parsed.version).toBe('archimate3');
     // ArchiMate 3.2 has no place for how many there are at an end: not read, and counted as what nothing reads.
     expect(parsed.relationships.find((r) => r.id === 'id-assign')).not.toHaveProperty('sourceMultiplicity');
-    expect(Object.keys(parsed.notRead.unread).filter((name) => /Multiplicity|notation|label/.test(name))).toEqual([
+    expect(Object.keys(parsed.notRead!.unread).filter((name) => /Multiplicity|notation|label/.test(name))).toEqual([
       '<relationship sourceMultiplicity="…">',
       '<relationship targetMultiplicity="…">',
     ]);

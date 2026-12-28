@@ -109,7 +109,8 @@ describe('the flows with a configuration', () => {
     defaults: { repository: 'https://git.acme.example/arch/models', folder: 'architecture', message: 'arch: {action} {model}', branchPrefix: 'arch/' },
   };
 
-  const repo: GitHostProvider = {
+  /** The host, with only the methods that opening and saving call. */
+  const host: Partial<GitHostProvider> = {
     defaultBranch: async () => (requests.push('defaultBranch'), 'main'),
     branchHead: async (b) => (requests.push(`head:${b}`), 'h1'),
     readFile: async (ref, path) => (requests.push(`read:${ref}:${path}`), undefined),
@@ -121,6 +122,7 @@ describe('the flows with a configuration', () => {
       return { version: 'v1', commit: 'c1', branch: change.branch, webUrl: 'u' };
     },
   };
+  const repo = host as GitHostProvider;
 
   function dialogs(): Dialogs {
     return {
