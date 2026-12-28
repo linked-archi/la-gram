@@ -1893,6 +1893,89 @@ describe('opening a page whose "ws" is not the address of a server', () => {
   });
 });
 
+describe('a page on https:// whose browser does not let it connect to the server', () => {
+  /** The site that the pages are opened on. The test answers every request to it with the files of the build. */
+  const SITE = 'https://app.example.org';
+  const COLLAB = 'ws://collab.example.org';
+  /** What the page says when it is to use the server at `address`. */
+  const sentences = (address: string) => [
+    `The browser does not let this page connect to the collaboration server at ${address}.`,
+    'This page was opened over https://, so it needs a server whose address starts with wss://.',
+    'Name such a server with "ws" in the address of this page, as in ws=wss://collab.example.org.',
+  ];
+  type Dialog = Awaited<ReturnType<typeof readDialog>>;
+  /** What the page said that was to join a room on another computer, on a site without a security policy. */
+  let joining: Dialog;
+  /** What the page said at each *Share*, on a site with the security policy that HOSTING.md gives. */
+  const sharing: Dialog[] = [];
+  /** The toolbar's buttons for rooms after the last dialog, by page: whether *Share* is there, and the room's button. */
+  const buttons: Array<{ share: boolean; room: number }> = [];
+
+  /** Opens la-gram on the site, whose pages have the Content-Security-Policy `policy`, if it is given. */
+  async function openOnSite(query: string, policy?: string): Promise<Page> {
+    const session = await openSession();
+    sessions.push(session);
+    await session.context.route(`${SITE}/**`, async (route) => {
+      const response = await route.fetch({ url: `${web.baseUrl}${new URL(route.request().url()).pathname}` });
+      await route.fulfill({ response, headers: { ...response.headers(), ...(policy ? { 'content-security-policy': policy } : {}) } });
+    });
+    await session.page.goto(`${SITE}/index.html?assets=offline&${query}`, { waitUntil: 'load' });
+    await waitForAppReady(session.page);
+    return session.page;
+  }
+
+  /** Waits for the page's dialog, closes it, and returns what it said. */
+  async function readAndClose(page: Page): Promise<Dialog> {
+    const shown = page.locator('.la-dialog');
+    await shown.waitFor({ state: 'visible' });
+    const dialog = await readDialog(shown);
+    await shown.locator('.la-dialog-footer .la-button').click();
+    await shown.waitFor({ state: 'detached' });
+    return dialog;
+  }
+
+  const readButtons = async (page: Page) => ({ share: await page.locator(SHARE).isVisible(), room: await page.locator(ROOM).count() });
+
+  beforeAll(async () => {
+    const policy = /^default-src .+$/m.exec(await readFile(path.join(PROJECT_ROOT, 'HOSTING.md'), 'utf8'))![0];
+    await Promise.all([
+      (async () => {
+        const page = await openOnSite(`room=${newRoomId()}&ws=${COLLAB}&user=Ben`);
+        joining = await readAndClose(page);
+        buttons.push(await readButtons(page));
+      })(),
+      (async () => {
+        const page = await openOnSite('user=Ana', policy);
+        // Twice, because a person may try again, and the browser refuses the second time too.
+        for (const name of ['Web shop', 'Web shop, again']) {
+          await page.locator(SHARE).click();
+          await answerPrompt(page, name);
+          sharing.push(await readAndClose(page));
+        }
+        buttons.push(await readButtons(page));
+      })(),
+    ]);
+  }, 60_000);
+
+  afterAll(closePages, 60_000);
+
+  it('says so in a dialog when the page is to join a room', () => {
+    expect(joining).toEqual({ title: 'Cannot join the room', text: sentences(COLLAB), buttons: ['Close'] });
+  });
+
+  it('says so in a dialog at each “Share”', () => {
+    const dialog = { title: 'Cannot share the model', text: sentences('ws://localhost:1234'), buttons: ['Close'] };
+    expect(sharing).toEqual([dialog, dialog]);
+  });
+
+  it('leaves both pages outside a room', () => {
+    expect(buttons).toEqual([
+      { share: true, room: 0 },
+      { share: true, room: 0 },
+    ]);
+  });
+});
+
 describe('two rooms whose names differ only in a character that a file name cannot hold', () => {
   let server: RoomServer | undefined;
   /** The actor made in the room "Review One", and the actors that a page finds in the room "Review_One". */

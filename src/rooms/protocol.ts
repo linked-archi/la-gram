@@ -208,7 +208,10 @@ export interface RoomToken {
   generation?: string;
 }
 
-/** Codes of the reasons for which a server refuses a client (key design decision 137). */
+/**
+ * Codes of the reasons for which a client is refused (key design decision 137). A server refuses a client with one of
+ * them, except for `serverBlocked`, which comes from the browser.
+ */
 export const REFUSALS = {
   /** The server does not speak the client's protocol. The refusal lists the protocols that the server speaks. */
   protocol: 'protocol',
@@ -222,6 +225,8 @@ export const REFUSALS = {
   generation: 'generation',
   /** The server cannot read the room's files. Whoever runs the server has to look at them. */
   roomUnavailable: 'room-unavailable',
+  /** The browser does not let the page connect to the server, which never hears of the client. */
+  serverBlocked: 'server-blocked',
 } as const;
 
 /** One of `REFUSALS`. */

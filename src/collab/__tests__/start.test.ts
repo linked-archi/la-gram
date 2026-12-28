@@ -234,6 +234,9 @@ async function open(options: WindowOptions = {}): Promise<JoiningWindow> {
     get href() {
       return address;
     },
+    get protocol() {
+      return new URL(address).protocol;
+    },
     origin: 'http://localhost',
     pathname: '/',
   };
@@ -992,5 +995,59 @@ describe('a window whose address cannot lead to a room (key design decisions 146
     await eventually(() => expect(window.said).toEqual([['Cannot share the model', ...NO_SERVER].join('\n')]));
     expect(window.asked).toEqual([]);
     expect(window.collaboration.room()).toBeUndefined();
+  });
+});
+
+describe('a window whose browser does not let it connect to the server (key design decision 168)', () => {
+  const REASON = "Failed to construct 'WebSocket': The port 6000 is not allowed.";
+  const NEEDS_TLS = [
+    'The browser does not let this page connect to the collaboration server at ws://collab.example.org.',
+    'This page was opened over https://, so it needs a server whose address starts with wss://.',
+    'Name such a server with "ws" in the address of this page, as in ws=wss://collab.example.org.',
+  ];
+
+  /** Has the browser refuse every connection. */
+  const refuseAll = () =>
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        constructor() {
+          throw new DOMException(REASON, 'SecurityError');
+        }
+      },
+    );
+
+  it.each<[string, WindowOptions, string[]]>([
+    ['what kind of server a page on https:// needs', { address: 'https://localhost/', through: 'ws://collab.example.org' }, NEEDS_TLS],
+    [
+      'the reason of the browser on a page on http://',
+      { address: 'http://localhost/', through: 'ws://collab.example.org:6000' },
+      [`The browser does not let this page connect to ws://collab.example.org:6000. ${REASON}`],
+    ],
+    [
+      'the reason of the browser about a server with TLS',
+      { address: 'https://localhost/', through: 'wss://collab.example.org:6000' },
+      [`The browser does not let this page connect to wss://collab.example.org:6000. ${REASON}`],
+    ],
+  ])('says %s, and is outside the room', async (_what, options, sentences) => {
+    refuseAll();
+    const window = await open(options);
+    await eventually(() => expect(window.said).toEqual([['Cannot join the room', ...sentences].join('\n')]));
+    expect(window.covered()).toBe(false);
+    expect(window.collaboration.room()).toBeUndefined();
+    expect(window.indicator().status).toBe('off');
+  });
+
+  it('says so when the person shares the model, and keeps the model as it is', async () => {
+    refuseAll();
+    const window = await open({ room: null, address: 'https://localhost/', through: 'ws://collab.example.org' });
+    const model = linesOf(window.app.components.store as ObservableRdfStore);
+    window.answers.push('Web shop');
+    window.choose('share');
+    await eventually(() => expect(window.said).toEqual([['Cannot share the model', ...NEEDS_TLS].join('\n')]));
+    expect(window.collaboration.room()).toBeUndefined();
+    expect(window.indicator().status).toBe('off');
+    expect(window.address()).toBe('https://localhost/');
+    expect(linesOf(window.app.components.store as ObservableRdfStore)).toEqual(model);
   });
 });

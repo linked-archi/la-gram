@@ -857,6 +857,143 @@ describe('a client that the server refuses', () => {
   });
 });
 
+describe('a client whose browser does not let the page connect to the server (key design decision 168)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** What Chrome says on an `https:` page about a server on another computer whose address starts with `ws://`. */
+  const INSECURE = "Failed to construct 'WebSocket': An insecure WebSocket connection may not be initiated from a page loaded over HTTPS.";
+  const NOT_IN_POLICY =
+    "The site's Content-Security-Policy does not allow it. Whoever runs the site can add the server to connect-src.";
+
+  /** Gives the client a browser's page, on which no socket ever opens. */
+  function page() {
+    const target = new EventTarget();
+    const listeners = new Set<EventListener>();
+    vi.stubGlobal('addEventListener', (type: string, listener: EventListener) => {
+      listeners.add(listener);
+      target.addEventListener(type, listener);
+    });
+    vi.stubGlobal('removeEventListener', (type: string, listener: EventListener) => {
+      listeners.delete(listener);
+      target.removeEventListener(type, listener);
+    });
+    vi.stubGlobal(
+      'WebSocket',
+      class extends EventTarget {
+        close(): void {}
+      },
+    );
+    return {
+      /** The functions that listen to the page. */
+      listeners,
+      /** Tells the page that its policy has stopped a connection to `blockedURI`. `more` changes the event's fields. */
+      stop: (blockedURI: string, more: Record<string, string> = {}) =>
+        target.dispatchEvent(
+          Object.assign(new Event('securitypolicyviolation'), { disposition: 'enforce', effectiveDirective: 'connect-src', blockedURI, ...more }),
+        ),
+    };
+  }
+
+  it('leaves the room when the browser throws an error, says why once, and does not try again', async () => {
+    const tries: string[] = [];
+    vi.stubGlobal(
+      'WebSocket',
+      class {
+        constructor(address: string) {
+          tries.push(address);
+          throw new DOMException(INSECURE, 'SecurityError');
+        }
+      },
+    );
+    const ben = client();
+    ben.elements.createElement(TYPE, MODEL, { label: 'Kept' });
+    const kept = ben.keys();
+    ben.open('ws://collab.example.org', newRoomId(), INTENTS.join, 'Ben');
+    // The first tries are over by now. The client reports the refusal once the program has the connection.
+    const first = tries.length;
+    expect(first).toBeGreaterThan(0);
+    expect(ben.refusals).toEqual([]);
+    const refusal = { code: 'server-blocked', message: `The browser does not let this page connect to ws://collab.example.org. ${INSECURE}` };
+    await eventually(() => expect(ben.refusals).toEqual([refusal]));
+    // The provider would try again after a second.
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(tries).toHaveLength(first);
+    expect(ben.refusals).toHaveLength(1);
+    expect(ben.keys()).toEqual(kept);
+  });
+
+  it.each(['ws://localhost:1234/', 'http://localhost:1234/', 'ws'])(
+    'leaves the room when the policy of the page stops the connection, which the browser reports as one to "%s"',
+    async (blockedURI) => {
+      const { stop } = page();
+      const ben = client();
+      ben.open('ws://localhost:1234', newRoomId(), INTENTS.join, 'Ben');
+      stop(blockedURI);
+      const refusal = { code: 'server-blocked', message: `The browser does not let this page connect to ws://localhost:1234. ${NOT_IN_POLICY}` };
+      await eventually(() => expect(ben.refusals).toEqual([refusal]));
+    },
+  );
+
+  it('goes on trying when the policy stops something else, or only reports what it would stop', async () => {
+    const { stop } = page();
+    const ben = client();
+    ben.open('wss://collab.example.org/rooms', newRoomId(), INTENTS.join, 'Ben');
+    stop('https://meta.linked.archi/core');
+    stop('wss://collab.example.org/other');
+    stop('wss://collab.example.org/rooms', { effectiveDirective: 'img-src' });
+    stop('wss://collab.example.org/rooms', { disposition: 'report' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(ben.refusals).toEqual([]);
+    // The same event for the server itself, from a policy that is in force.
+    stop('wss://collab.example.org/rooms');
+    await eventually(() => expect(ben.refusals).toHaveLength(1));
+  });
+
+  it('listens to the page only until it leaves, and not at all when it cannot join', () => {
+    const { listeners } = page();
+    const ben = client();
+    expect(() => ben.open('ws://localhost:1234', 'web shop', INTENTS.join, 'Ben')).toThrow('"web shop" is not a room id.');
+    expect(listeners.size).toBe(0);
+    const connection = ben.open('ws://localhost:1234', newRoomId(), INTENTS.join, 'Ben');
+    expect(listeners.size).toBe(1);
+    connection.leave();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('stays in a room that it has been in, and comes back, whatever the browser refuses meanwhile', async () => {
+    const Real = WebSocket;
+    let refused = 0;
+    let refuses = false;
+    vi.stubGlobal(
+      'WebSocket',
+      class extends Real {
+        constructor(address: string) {
+          if (refuses) {
+            refused++;
+            throw new DOMException(INSECURE, 'SecurityError');
+          }
+          super(address);
+        }
+      },
+    );
+    const { server } = await serve();
+    const proxy = await proxyTo(server.port);
+    const ben = client();
+    ben.open(proxy.url, newRoomId(), INTENTS.create, 'Ben');
+    await eventually(() => expect(ben.saves).toHaveLength(1));
+
+    refuses = true;
+    proxy.cut();
+    await eventually(() => expect(refused).toBeGreaterThan(0));
+    ben.elements.createElement(TYPE, MODEL, { label: 'Made without a connection' });
+    refuses = false;
+    await eventually(() => expect(ben.saves.length).toBeGreaterThan(1));
+    expect(ben.refusals).toEqual([]);
+  });
+});
+
 describe('a client that loses its connection while it creates a room', () => {
   it('joins the room that it created when the server saved the room meanwhile', async () => {
     const held = heldSaves();
