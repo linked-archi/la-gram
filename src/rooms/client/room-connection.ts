@@ -379,6 +379,26 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     s.provider.awareness?.setLocalStateField('selection', presence.selection);
   };
 
+  /**
+   * Makes this client and the others see each other again as soon as this client has a new connection.
+   *
+   * Yjs awareness counts the changes of each client's presence, and takes a presence only if its count is higher than
+   * the last one it had from that client. When a connection ends, the server drops this client's presence and this
+   * client drops the others', but both keep the counts. At the next connection each sends what the other has had
+   * before, with the same counts, so neither takes it. A client would then be missing until its presence changes or is
+   * renewed, up to 18 seconds later, and in that time its selection would lock nothing (key design decision 158).
+   *
+   * So this client forgets the others' counts, and sends its own presence with a higher count.
+   */
+  const showAgain = (s: Session): void => {
+    const { awareness } = s.provider;
+    if (!awareness) return;
+    for (const client of [...awareness.meta.keys()]) {
+      if (client !== awareness.clientID) awareness.meta.delete(client);
+    }
+    awareness.setLocalState(awareness.getLocalState());
+  };
+
   const unsaved = (): boolean => {
     // The binding writes a change of the store into the document at the end of the run that made it. Until then the
     // change is in the store alone.
@@ -635,6 +655,7 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
           if (s.online && (s.unacknowledged > 0 || creating)) s.late = true;
         }
         s.online = next === WebSocketStatus.Connected;
+        if (s.online) showAgain(s);
         report(next === WebSocketStatus.Disconnected ? 'disconnected' : 'connecting');
         tell();
       },

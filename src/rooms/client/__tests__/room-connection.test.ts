@@ -522,6 +522,86 @@ describe('two clients that change the same thing at the same moment', () => {
   });
 });
 
+describe('who the clients in a room see when one of them loses its connection or leaves', () => {
+  const BILLING = 'urn:element/billing';
+
+  /**
+   * Waits until `check` passes, for up to 5 seconds. A client renews its presence 15 seconds after its last change at
+   * the earliest, and the others forget a client that they have heard nothing of for 30 seconds. A wait well below both
+   * passes only if a client is seen, or is no longer seen, because of what it did.
+   */
+  const soon = <T>(check: () => T | Promise<T>): Promise<T> => vi.waitFor(check, { timeout: 5_000, interval: 25 });
+
+  /**
+   * Starts a room with Ana, and with Ben, who has an element selected and is behind a proxy. Waits until they see each
+   * other.
+   */
+  async function anaAndBen() {
+    const { server, ana, anaRoom, room } = await sharedByAna();
+    const proxy = await proxyTo(server.port);
+    const ben = client();
+    const benRoom = ben.open(proxy.url, room, INTENTS.join, 'Ben', { presence: { viewIri: undefined, selection: [BILLING] } });
+    await ben.whenSynced();
+    /** The others that Ana or Ben sees, each with the element that this person has selected. */
+    const seenBy = (connection: RoomConnection) =>
+      connection.presence().filter((peer) => !peer.self).map((peer) => [peer.user.name, ...(peer.selection ?? [])].join(' has '));
+    await eventually(() => expect(seenBy(anaRoom)).toEqual([`Ben has ${BILLING}`]));
+    await eventually(() => expect(seenBy(benRoom)).toEqual(['Ana']));
+    /** Ends Ben's connection, which the server notices if `noticed` is true, and waits until Ben has another one. */
+    const loseConnection = async (noticed: boolean): Promise<void> => {
+      const before = ben.statuses.length;
+      proxy.cut();
+      if (noticed) proxy.notice();
+      await eventually(() => expect(ben.statuses.slice(before)).toContain('disconnected'));
+      if (noticed) await soon(() => expect(seenBy(anaRoom)).toEqual([]));
+      await eventually(() => expect(ben.statuses.at(-1)).toBe('connected'));
+    };
+    return { proxy, ana, anaRoom, benRoom, seenBy, loseConnection };
+  }
+
+  const LOSSES = [
+    ['noticed', true],
+    ['did not notice', false],
+  ] as const;
+
+  it.each(LOSSES)('see each other again as soon as the connection is back, if the server %s that it was lost', async (_, noticed) => {
+    const { anaRoom, benRoom, seenBy, loseConnection } = await anaAndBen();
+    await loseConnection(noticed);
+    await soon(() => expect(seenBy(anaRoom)).toEqual([`Ben has ${BILLING}`]));
+    await soon(() => expect(seenBy(benRoom)).toEqual(['Ana']));
+  });
+
+  it('go on seeing a client that has a new connection when the server notices that the one before was lost', async () => {
+    const { proxy, ana, anaRoom, seenBy, loseConnection } = await anaAndBen();
+    await loseConnection(false);
+    await eventually(() => expect(seenBy(anaRoom)).toEqual([`Ben has ${BILLING}`]));
+    proxy.notice();
+    // Once the server has answered a later message, it has handled the end of the connection too.
+    ana.elements.createElement(TYPE, MODEL, { label: 'Shipping' });
+    await eventually(() => expect(anaRoom.changes).not.toBe('waiting'));
+    expect(seenBy(anaRoom)).toEqual([`Ben has ${BILLING}`]);
+  });
+
+  it.each(LOSSES)('no longer see a client as soon as it leaves, if it lost its connection before and the server %s', async (_, noticed) => {
+    const { anaRoom, benRoom, seenBy, loseConnection } = await anaAndBen();
+    await loseConnection(noticed);
+    await eventually(() => expect(seenBy(anaRoom)).toEqual([`Ben has ${BILLING}`]));
+    benRoom.leave();
+    await soon(() => expect(seenBy(anaRoom)).toEqual([]));
+  });
+
+  it('no longer see a client whose last selections reach the server together with its leaving', async () => {
+    const { proxy, anaRoom, benRoom, seenBy } = await anaAndBen();
+    proxy.hold();
+    for (const element of ['urn:element/ledger', 'urn:element/archive', BILLING]) benRoom.publish({ viewIri: undefined, selection: [element] });
+    benRoom.leave();
+    // Ben's client writes its messages to the socket after this run.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    proxy.release();
+    await soon(() => expect(seenBy(anaRoom)).toEqual([]));
+  });
+});
+
 describe('a client’s unsaved changes', () => {
   it('are unsaved until the server reports them saved, a deletion alone included', async () => {
     const { files, saving, release } = heldSaves();

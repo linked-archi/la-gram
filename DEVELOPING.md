@@ -421,10 +421,10 @@ metamodel after the bundle changed, and keeps them while it did not. *About la-g
 
 la-gram's version, from `package.json`, and the main components it is built with, each with the version
 and licence its own package states, for *About la-gram*'s *Built with*. The desktop build adds Electron.
-From this build:
+`channel` is empty, except in the alpha, which is built with `LA_GRAM_CHANNEL=alpha`. From this build:
 
 ```text
-{version:"0.1.0",components:[{name:"diagram-js",version:"14.11.3",license:"MIT"},{name:"oxigraph",version:"0.5.11",license:"MIT OR Apache-2.0"},{name:"n3",version:"2.13.12",license:"MIT"},{name:"rdf-validate-shacl",version:"0.5.10",license:"MIT"},{name:"lit",version:"3.3.2",license:"BSD-3-Clause"},{name:"@codemirror/view",version:"6.39.17",license:"MIT"},{name:"cytoscape",version:"3.34.3",license:"MIT"},{name:"d3-force",version:"3.0.1",license:"ISC"},{name:"yjs",version:"13.6.33",license:"MIT"},{name:"@hocuspocus/provider",version:"4.7.0",license:"MIT"}]}
+{version:"0.7.0-alpha",channel:"",components:[{name:"diagram-js",version:"14.11.3",license:"MIT"},{name:"oxigraph",version:"0.5.13",license:"MIT OR Apache-2.0"},{name:"n3",version:"2.13.12",license:"MIT"},{name:"rdf-validate-shacl",version:"0.5.10",license:"MIT"},{name:"lit",version:"3.3.2",license:"BSD-3-Clause"},{name:"dockview",version:"8.11.1",license:"MIT"},{name:"@codemirror/view",version:"6.39.17",license:"MIT"},{name:"cytoscape",version:"3.34.3",license:"MIT"},{name:"d3-force",version:"3.0.1",license:"ISC"},{name:"yjs",version:"13.6.33",license:"MIT"},{name:"@hocuspocus/provider",version:"4.11.0",license:"MIT"}]}
 ```
 
 #### `--mode`
