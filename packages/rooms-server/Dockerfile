@@ -4,7 +4,7 @@
 #
 #   npm run build:rooms-server && (cd packages/rooms-server && npm pack)
 #   docker build --tag rooms-server packages/rooms-server
-#   node scripts/check-rooms-packages.mjs --image rooms-server
+#   npm run build:rooms-client && node scripts/check-rooms-packages.mjs --image rooms-server
 #
 # There is no ENTRYPOINT of its own, so a command is run by its name:
 # `docker run … rooms-server compact <id>`.

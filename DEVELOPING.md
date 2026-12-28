@@ -80,7 +80,7 @@ src/platform/                 @linked.archi/kernel/rdf-engine/  @linked.archi/ke
 | **Import/Export**, `src/import-export/` | the ArchiMate exchange import and export, and image export; complete RDF [model files](https://app.linked.archi/la-gram/docs/reference/file-formats/) are read and written by `@linked.archi/kernel/import-export/model-io.js` |
 | **UI**, `src/ui/` | Lit web components in an `<app-shell>`; `mount-ui.ts` wires each panel to the app: panels emit events, `mount-ui` acts on them. It shows, hides, folds and maximizes a panel through the `Workbench` (`workbench.ts`), by the panel's id, and hears its changes; how the panels are laid out is the shell's alone: one dock, made with dockview, which only `src/ui/dock/` imports. The shell's colours are CSS variables on `<app-shell>`, which the panels inherit: `--la-accent`, `--la-line`, `--la-surface`, `--la-tab-row`, `--la-tab-row-hover`, `--la-text`, `--la-text-muted`. The canvas is diagram-js, with la-gram's own modules for rendering, rules, modelling, the context pad, popup menus, label editing and line docking |
 | **Modules**, `src/modules.ts` | the parts that can be switched off; Git storage, `src/git/`, is loaded into a chunk of its own when it starts, and a build can leave it out |
-| **Collaboration**, `src/rooms/`, `src/collab/` | the store's model mirrored into a Yjs document: one entry for each unit of the model that the kernel's `rdf-engine/model-units.ts` finds, such as a node's bounds or a relationship's connection, so that two changes of one unit made at once end as one of them, and one entry for each other triple; presence (name, colour, open view, selection) over Hocuspocus. `src/rooms/client/` is the room client: it joins a room with a kernel store alone and imports nothing from the app. `src/rooms/server/` is the [server](HOSTING.md#collaboration-server). Its program is `bin.ts`: the command `rooms-server` of the npm package `@linked.archi/rooms-server`, and what `server/collab-server.mjs` starts from the source in a checkout. A client connects with a token that says whether it creates a room or joins one, and the server refuses it with a code when it cannot do that. `storage.ts` keeps each room in a folder named by its id, written so that a crash or a full disk leaves a whole revision, and the server tells every client which revision it saved, or that the save failed. From that, and from what the server has acknowledged, the room client says how far its own changes have got: saved, sent to the server, or waiting in the client. `collisions.ts` in the room client settles what two clients changed at the same moment: a deletion stands and takes what the other person did to the deleted thing with it, and a relationship's lines are drawn between the elements that it connects. One of the two clients does this, the one that receives the other's change while the server is not known to hold its own. The server therefore passes each change on by itself and to its sender too (Hocuspocus's `flushDelay: false`), so that a client reads from what comes back how far its own changes have got. The canvas writes one gesture as several changes of the store, a reconnection as six, so the room client sends everything that the store changes in one run of the program as one change (`gatherChanges` of `rdf-yjs-binding.ts`). The others then get a gesture whole, and the client that settles compares whole gestures. `room-snapshot.ts` writes each room's model as la-gram saves a model, and `data-lock.ts` keeps a second process off the data folder. `migration.ts` moves the rooms of earlier versions, which were files named after the room, into folders when the server starts, and `commands.ts` holds the commands that `rooms-server` runs on the data folder while no server uses it: `migrate`, `compact` and `restore`. `src/rooms/protocol.ts` holds what the client and the server must agree on, such as the names of the shared maps, the token and the messages, and is the one module that both of them import. `src/rooms/__tests__/room-boundary.test.ts` checks these imports, and that no other module declares the protocol's values again. `src/collab/start.ts` connects the room client to la-gram's window: the address bar, *Share*, the toolbar's indicator and the room's menu under it (*Room details…*, *Copy address*, *Leave the room*), the name that the others see for the person, the highlights on the canvas, and the locks. A lock is what another person in the room has selected. `src/ui/locks.ts` holds the one check that every action asks before it moves, resizes, deletes, re-routes or retypes something, with what the action takes along, and the sentence that refuses the action; `src/ui/canvas/canvas-locks.ts` puts the check into diagram-js's rules and drags, and `mount-ui.ts` asks it for what the window does outside the canvas. `room-model.ts` beside `start.ts` takes the room's model as it is when the window joins, loads the metamodels that the model declares, and follows what the others in the room change. `join-cover.ts` covers the window until it has the room's model. `room-state.ts` puts the state of the room and of the person's changes into the words that the indicator and *Room details…* show, and says when the room may lose changes of the window, which is when la-gram asks before the window closes or leaves the room. `collision-words.ts` writes the message for a person whose change was lost to a change that somebody else made at the same moment, and for a drag that the canvas ended because somebody else deleted what it held |
+| **Collaboration**, `src/rooms/`, `src/collab/` | the store's model mirrored into a Yjs document: one entry for each unit of the model that the kernel's `rdf-engine/model-units.ts` finds, such as a node's bounds or a relationship's connection, so that two changes of one unit made at once end as one of them, and one entry for each other triple; presence (name, colour, open view, selection) over Hocuspocus. `src/rooms/client/` is the room client: it joins a room with a kernel store alone and imports nothing from the app. Its `index.ts` is the module of the npm package `@linked.archi/rooms-client`, and la-gram's window takes rooms from that module alone, so that la-gram runs on what other programs get. `src/rooms/server/` is the [server](HOSTING.md#collaboration-server). Its program is `bin.ts`: the command `rooms-server` of the npm package `@linked.archi/rooms-server`, and what `server/collab-server.mjs` starts from the source in a checkout. A client connects with a token that says whether it creates a room or joins one, and the server refuses it with a code when it cannot do that. `storage.ts` keeps each room in a folder named by its id, written so that a crash or a full disk leaves a whole revision, and the server tells every client which revision it saved, or that the save failed. From that, and from what the server has acknowledged, the room client says how far its own changes have got: saved, sent to the server, or waiting in the client. `collisions.ts` in the room client settles what two clients changed at the same moment: a deletion stands and takes what the other person did to the deleted thing with it, and a relationship's lines are drawn between the elements that it connects. One of the two clients does this, the one that receives the other's change while the server is not known to hold its own. The server therefore passes each change on by itself and to its sender too (Hocuspocus's `flushDelay: false`), so that a client reads from what comes back how far its own changes have got. The canvas writes one gesture as several changes of the store, a reconnection as six, so the room client sends everything that the store changes in one run of the program as one change (`gatherChanges` of `rdf-yjs-binding.ts`). The others then get a gesture whole, and the client that settles compares whole gestures. `room-snapshot.ts` writes each room's model as la-gram saves a model, and `data-lock.ts` keeps a second process off the data folder. `migration.ts` moves the rooms of earlier versions, which were files named after the room, into folders when the server starts, and `commands.ts` holds the commands that `rooms-server` runs on the data folder while no server uses it: `migrate`, `compact` and `restore`. `src/rooms/protocol.ts` holds what the client and the server must agree on, such as the names of the shared maps, the token and the messages, and is the one module that both of them import. `src/rooms/__tests__/room-boundary.test.ts` checks these imports, and that no other module declares the protocol's values again. `src/collab/start.ts` connects the room client to la-gram's window: the address bar, *Share*, the toolbar's indicator and the room's menu under it (*Room details…*, *Copy address*, *Leave the room*), the name that the others see for the person, the highlights on the canvas, and the locks. A lock is what another person in the room has selected. `src/ui/locks.ts` holds the one check that every action asks before it moves, resizes, deletes, re-routes or retypes something, with what the action takes along, and the sentence that refuses the action; `src/ui/canvas/canvas-locks.ts` puts the check into diagram-js's rules and drags, and `mount-ui.ts` asks it for what the window does outside the canvas. `room-model.ts` beside `start.ts` takes the room's model as it is when the window joins, loads the metamodels that the model declares, and follows what the others in the room change. `join-cover.ts` covers the window until it has the room's model. `room-state.ts` puts the state of the room and of the person's changes into the words that the indicator and *Room details…* show, and says when the room may lose changes of the window, which is when la-gram asks before the window closes or leaves the room. `collision-words.ts` writes the message for a person whose change was lost to a change that somebody else made at the same moment, and for a drag that the canvas ended because somebody else deleted what it held |
 | **CLI**, `src/cli/` | [la-gram-git](https://app.linked.archi/la-gram/docs/reference/la-gram-git/): the same `createApp` in Node, offline, with validation inline, one app per file |
 | **Desktop**, `src/electron-main.ts`, `src/electron-preload.ts` | the Electron window, its `app://` scheme and policy, and the bridge ([Desktop app internals](https://app.linked.archi/la-gram/docs/reference/desktop/)) |
 
@@ -113,8 +113,8 @@ While the app runs, the browser's console has it, for looking around:
 ## Building
 
 The TypeScript source builds the web app, the desktop app (Electron), the la-gram-git command line, the room
-server and the embedded preview and editor. MkDocs builds the documentation site ([Writing the documentation](#writing-the-documentation)).
-Every command runs from the checkout's top folder.
+server, the room client and the embedded preview and editor. MkDocs builds the documentation site
+([Writing the documentation](#writing-the-documentation)). Every command runs from the checkout's top folder.
 
 ```sh
 npm ci                 # the dependencies, from package-lock.json
@@ -269,6 +269,25 @@ $ node packages/rooms-server/dist/rooms-server.js --version
 
 To work with a server while you develop, `npm run collab` starts it from the source, without a build
 ([Collaboration server](HOSTING.md#run-it)).
+
+#### `npm run build:rooms-client`
+
+Builds the `@linked.archi/rooms-client` package into `dist/rooms-client/`
+([the room client's output](#the-room-client)), with la-gram's version, as `build:canvas` does. Another program joins a
+room with it, and the package's [README](packages/rooms-client/README.md) says how.
+
+```console
+$ npm run build:rooms-client
+…
+The room client is in dist/rooms-client.
+$ npm pack ./dist/rooms-client --pack-destination dist
+…
+linked.archi-rooms-client-0.7.0-alpha.tgz
+```
+
+The TypeScript compiler makes the modules, not webpack, because the program that uses the client bundles them itself,
+and because the compiler makes the types too. What the package offers is what `src/rooms/client/index.ts` exports. A new
+name there is a promise to other programs, so give it a doc comment, and add it to the README.
 
 #### `npm run build:electron`
 
@@ -560,6 +579,25 @@ LICENSE		assets
 NOTICE		dist
 ```
 
+#### The room client
+
+`dist/rooms-client/`, cleaned on each build: the modules of `src/rooms/client/` and `src/rooms/protocol.ts` as ES
+modules, each with its types in a `.d.ts` file. Beside them are the manifest with la-gram's version, the README, the
+licence and the notice. The kernel, `n3` and Yjs stay imports. They are the package's peers, which npm installs with it
+in a program that does not have them.
+
+```console
+$ ls dist/rooms-client dist/rooms-client/client
+dist/rooms-client:
+LICENSE		README.md	package.json	protocol.js
+NOTICE		client		protocol.d.ts
+
+dist/rooms-client/client:
+collisions.d.ts		index.js		room-connection.d.ts
+collisions.js		rdf-yjs-binding.d.ts	room-connection.js
+index.d.ts		rdf-yjs-binding.js
+```
+
 ### Environment for Electron
 
 #### `ELECTRON_SKIP_BINARY_DOWNLOAD`
@@ -606,7 +644,7 @@ $ env -u ELECTRON_RUN_AS_NODE npm run electron
 | [`npm run typecheck`](#npm-run-typecheck) | the TypeScript compiler, with no output | yes |
 | [`npm test`](#npm-test) | the unit and integration tests, in Vitest with jsdom | yes, without the benchmarks |
 | [`npm run test:browser`](#npm-run-testbrowser) | the browser suite, in Chrome against `dist/web`, and the desktop app's | the tests of rooms only |
-| [`node scripts/check-rooms-packages.mjs`](#the-rooms-packages) | the room server's package, packed, installed in an empty project and used | yes |
+| [`node scripts/check-rooms-packages.mjs`](#the-rooms-packages) | the packages of the room server and the room client, packed, installed in empty projects and used | yes |
 | [`npm run bench`](#npm-run-bench) | the benchmark, in Chrome | no |
 
 Before a pull request, run what CI runs:
@@ -620,7 +658,7 @@ and, after a change to rooms, the tests of rooms as CI's `rooms` job runs them, 
 
 ```sh
 npm run build:web && npm run test:browser -- tests/browser/rooms.spec.ts
-npm run build:rooms-server && node scripts/check-rooms-packages.mjs
+npm run build:rooms-server && npm run build:rooms-client && node scripts/check-rooms-packages.mjs
 ```
 
 ### `npm run typecheck`
@@ -797,25 +835,32 @@ On macOS, the system's Chrome is
 
 ### The rooms packages
 
-`scripts/check-rooms-packages.mjs` checks the room server's package as npm gives it to others. It packs the
-package, installs the packed file in an empty project, and lets two people work in a room on the installed server.
-Ana creates the room with the component Billing, and Ben joins it. Then the script stops the server, Ben makes the
-component Ledger, and once the server runs again, Ana has Ledger too. Ana and Ben use the room client of the
-checkout. The packages that the server depends on come from the npm registry.
+`scripts/check-rooms-packages.mjs` checks the packages of the room server and the room client as npm gives them to
+others. It packs both, installs each packed file in an empty project, and lets two people work in a room on the
+installed server with the installed client. Ana creates the room with the component Billing, and Ben joins it. Then the
+script stops the server, Ben makes the component Ledger, and once the server runs again, Ana has Ledger too. The
+packages that the two depend on come from the npm registry.
 
-Build the package first. CI's `rooms-packages` job runs the same two commands.
+The script also checks the types of the TypeScript examples in the client's
+[README](packages/rooms-client/README.md), each as a module of the project that the client is installed in. So write
+each example there with its imports.
+
+Build the packages first. CI's `rooms-packages` job runs the same three commands.
 
 ```console
-$ npm run build:rooms-server && node scripts/check-rooms-packages.mjs
+$ npm run build:rooms-server && npm run build:rooms-client && node scripts/check-rooms-packages.mjs
 …
-   0.5 s  linked.archi-rooms-server-0.1.0.tgz: 53 files, 677 kB, unpacked 6149 kB
-   2.2 s  installed in an empty project
-   3.1 s  [rooms-server] 0.1.0, protocol 2: ws://localhost:61351, rooms in …/project/data/rooms
-   3.2 s  Ana is in a new room
+   0.4 s  linked.archi-rooms-client-0.7.0-alpha.tgz: 14 files, 54 kB, unpacked 191 kB
+   4.6 s  the client is installed in an empty project
+   5.9 s  the 6 examples in the client's README have the right types
+   6.2 s  linked.archi-rooms-server-0.1.0.tgz: 53 files, 678 kB, unpacked 6150 kB
+   7.6 s  the server is installed in an empty project
+   8.2 s  [rooms-server] 0.1.0, protocol 2: ws://localhost:60609, rooms in …/server/data/rooms
+   8.3 s  Ana is in a new room
 …
-   5.9 s  Ana has the Ledger that Ben made meanwhile
+  11.0 s  Ana has the Ledger that Ben made meanwhile
 …
-   7.8 s  The package is as it should be.
+  12.9 s  The packages are as they should be.
 ```
 
 `--image <image>` does the same with the server in a container
@@ -1673,8 +1718,8 @@ How to run the image is in the package's [README](packages/rooms-server/README.m
 yourself, from a la-gram checkout, after `npm ci`: build the package, pack it, and build the image from the packed
 file. `packages/rooms-server/.dockerignore` leaves out everything but `linked.archi-rooms-server-*.tgz`, so the image
 holds exactly what npm would install. The last command checks the image: it does with a container what it does with
-the installed package ([The rooms packages](#the-rooms-packages)), and starts the server again in a new container on
-the same volume.
+the installed server ([The rooms packages](#the-rooms-packages)), and starts the server again in a new container on
+the same volume. Ana and Ben use the room client's package here too, so it is built first.
 
 ```console
 $ npm run build:rooms-server && (cd packages/rooms-server && npm pack)
@@ -1690,12 +1735,13 @@ $ docker build --build-arg VERSION=0.1.0 -t rooms-server:docs-example packages/r
 …
 $ docker run --rm rooms-server:docs-example rooms-server --version
 0.1.0
-$ node scripts/check-rooms-packages.mjs --image rooms-server:docs-example
-   0.0 s  rooms-server:docs-example: a new volume for the rooms, mounted at /data
-   0.9 s  [rooms-server] 0.1.0, protocol 2: ws://localhost:1234, rooms in /data/rooms
-   5.9 s  the container is healthy
+$ npm run build:rooms-client && node scripts/check-rooms-packages.mjs --image rooms-server:docs-example
 …
-  11.0 s  The image is as it should be.
+   2.3 s  rooms-server:docs-example: a new volume for the rooms, mounted at /data
+   3.0 s  [rooms-server] 0.1.0, protocol 2: ws://localhost:1234, rooms in /data/rooms
+   8.0 s  the container is healthy
+…
+  13.0 s  The image is as it should be.
 ```
 
 The build arguments are those of [la-gram-git's image](#build-arguments), but `NODE_IMAGE` has to be an image of

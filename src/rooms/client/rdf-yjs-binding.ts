@@ -110,8 +110,8 @@
  * binding therefore normalises the properties that take one value (or one per
  * language): it keeps the greatest key and retracts the others, locally and in
  * the document. Every client applies the same rule to the same set, so they
- * converge without coordinating. (Selecting a concept also locks it for the
- * others — see `presence.ts` — which makes such races rare in the first place.)
+ * converge without coordinating. (In la-gram's window, what one person has
+ * selected is locked for the others, so such races are rare in the first place.)
  * A binding that settles reports the value that it retracts as a collision when
  * its own client wrote that value in flight.
  *

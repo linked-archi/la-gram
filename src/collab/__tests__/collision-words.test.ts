@@ -3,7 +3,7 @@
  * same moment, or deleted what the person was dragging (key design decision 159).
  */
 import { describe, expect, it } from 'vitest';
-import type { Collision, CollisionAct, CollisionSubject } from '../../rooms/client/collisions.js';
+import type { Collision, CollisionAct, CollisionSubject } from '../../rooms/client/index.js';
 import { collisionWords, dragWords } from '../collision-words.js';
 
 const concept = (label: string): CollisionSubject => ({ iri: `urn:test/${label}`, is: 'concept', label });

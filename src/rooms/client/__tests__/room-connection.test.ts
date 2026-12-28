@@ -11,18 +11,20 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DataFactory } from 'n3';
+import * as Y from 'yjs';
+import { HocuspocusProvider } from '@hocuspocus/provider';
 import { Server } from '@hocuspocus/server';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore, quadKey, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
-import { INTENTS, REFUSALS, ROOM_ID, type RoomIntent, type SaveFailure } from '../../protocol.js';
+import { INTENTS, PROTOCOL, REFUSALS, ROOM_ID, newRoomId, type RoomIntent, type SaveFailure } from '../../protocol.js';
 import { nodeFiles, type RoomFiles } from '../../server/files.js';
 import { startRoomServer, type RoomServer } from '../../server/server.js';
 import {
+  isServerUrl,
   joinRoom,
-  newRoomId,
   type RoomChanges,
   type RoomConnection,
   type RoomConnectionOptions,
@@ -241,6 +243,8 @@ describe('a room used without la-gram’s window', () => {
     const ben = client();
     ben.elements.createElement(TYPE, MODEL, { label: 'Replaced by the model of the room' });
     const benRoom = ben.open(url, room, INTENTS.join, 'Ben');
+    // The first status comes while joinRoom still runs, so a program cannot use the connection for it.
+    expect(ben.statuses).toEqual(['connecting']);
     expect(benRoom.name).toBeUndefined();
     expect(await ben.whenSynced()).toBe(true);
     expect(ben.keys()).toEqual(model);
@@ -360,6 +364,33 @@ describe('a room used without la-gram’s window', () => {
 
     benRoom.leave();
     await eventually(() => expect(anaRoom.presence().map((peer) => peer.user.name)).toEqual(['Ana']));
+  });
+
+  it('lists a client that has published only its name with no selection, and leaves out one without a name', async () => {
+    const { url, anaRoom, room } = await sharedByAna();
+    const others = () => anaRoom.presence().filter((peer) => !peer.self);
+    // la-gram joins like this. It publishes its view and its selection once it has the room's model.
+    client().open(url, room, INTENTS.join, 'Ben');
+    await eventually(() => expect(others()).toEqual([expect.objectContaining({ user: expect.objectContaining({ name: 'Ben' }), selection: [] })]));
+    expect(others()[0]).not.toHaveProperty('viewIri');
+
+    // A program that speaks the protocol by itself can publish anything.
+    const token = JSON.stringify({ protocol: PROTOCOL, intent: INTENTS.join });
+    const other = new HocuspocusProvider({ url, name: room, document: new Y.Doc(), token });
+    try {
+      const seen = () => anaRoom.presence().map((peer) => peer.user.name).sort();
+      other.awareness?.setLocalStateField('user', { name: 'Script' });
+      other.awareness?.setLocalStateField('selection', 'urn:element/billing');
+      await eventually(() => expect(seen()).toEqual(['Ana', 'Ben', 'Script']));
+      const script = others().find((peer) => peer.user.name === 'Script')!;
+      expect(script.selection).toEqual([]);
+      expect(script.user.color).toMatch(/^#[0-9a-f]{6}$/);
+
+      other.awareness?.setLocalStateField('user', null);
+      await eventually(() => expect(seen()).toEqual(['Ana', 'Ben']));
+    } finally {
+      other.destroy();
+    }
   });
 
   it('tells the others a client’s new name at once, and keeps the client’s colour', async () => {
@@ -544,7 +575,7 @@ describe('who the clients in a room see when one of them loses its connection or
     await ben.whenSynced();
     /** The others that Ana or Ben sees, each with the element that this person has selected. */
     const seenBy = (connection: RoomConnection) =>
-      connection.presence().filter((peer) => !peer.self).map((peer) => [peer.user.name, ...(peer.selection ?? [])].join(' has '));
+      connection.presence().filter((peer) => !peer.self).map((peer) => [peer.user.name, ...peer.selection].join(' has '));
     await eventually(() => expect(seenBy(anaRoom)).toEqual([`Ben has ${BILLING}`]));
     await eventually(() => expect(seenBy(benRoom)).toEqual(['Ana']));
     /** Ends Ben's connection, which the server notices if `noticed` is true, and waits until Ben has another one. */
@@ -796,6 +827,21 @@ describe('a client that the server refuses', () => {
   it('is not started for a room that is not a room id', () => {
     expect(() => client().open('ws://127.0.0.1:1', 'Review One', INTENTS.join, 'Ben')).toThrow('"Review One" is not a room id.');
   });
+
+  it.each(['localhost:1234', 'collab.example.org', 'https://collab.example.org', 'ws://', ''])(
+    'is not started for "%s", which cannot be the address of a server',
+    (address) => {
+      expect(isServerUrl(address)).toBe(false);
+      expect(() => client().open(address, newRoomId(), INTENTS.join, 'Ben')).toThrow(
+        `"${address}" is not the address of a room server. The address has to start with ws:// or wss://, as in ws://localhost:1234.`,
+      );
+    },
+  );
+
+  it.each(['ws://localhost:1234', 'ws://[::1]:1234', 'wss://collab.example.org', 'wss://example.org/rooms'])(
+    'takes %s as the address of a server',
+    (address) => expect(isServerUrl(address)).toBe(true),
+  );
 
   it('leaves a server that does not send the room message, as one of protocol 1 does, and changes nothing', async () => {
     bare = new Server({ port: 0, address: '127.0.0.1', quiet: true, stopOnSignals: false });

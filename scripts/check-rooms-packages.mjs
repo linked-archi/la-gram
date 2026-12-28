@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 /**
- * Checks the room server's package as npm gives it to others. Packs it, installs the packed file in an empty project,
- * and lets Ana and Ben work in a room on the installed server, with a restart of the server in between.
+ * Checks the packages of the room server and the room client as npm gives them to others. Packs both, installs each
+ * packed file in an empty project, and lets Ana and Ben work in a room on the installed server with the installed
+ * client. The server is started again in between.
  *
- *   npm run build:rooms-server && node scripts/check-rooms-packages.mjs
+ *   npm run build:rooms-server && npm run build:rooms-client && node scripts/check-rooms-packages.mjs
  *
  * CI runs it on every pull request (job `rooms-packages`). The dependencies come from the npm registry.
  *
@@ -13,21 +14,24 @@
  * at `/data`, and the server is started again in a new container, so the check fails if the image keeps the rooms
  * anywhere else (key design decision 165).
  *
- * Ana and Ben use the room client of the checkout. `server/typescript-hooks.mjs` lets Node load it from the source.
+ * The compiler also checks the examples in the client's README, against the installed client and with strict types. So
+ * an example that no longer fits the client fails here, and so does a type of the client that a program cannot find.
  */
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import module from 'node:module';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
+import ts from 'typescript';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const PACKAGE = path.join(ROOT, 'packages/rooms-server');
+const SERVER = path.join(ROOT, 'packages/rooms-server');
+const CLIENT = path.join(ROOT, 'dist/rooms-client');
 /** Longest wait for something to happen, in milliseconds. A CI runner is several times slower than a laptop. */
 const PATIENCE_MS = 60_000;
 
@@ -38,6 +42,9 @@ const say = (text) => console.log(`${((Date.now() - started) / 1000).toFixed(1).
 function check(condition, what) {
   if (!condition) throw new Error(`Not as expected: ${what}`);
 }
+
+/** Returns the version in the `package.json` of a folder. */
+const versionIn = (folder) => JSON.parse(readFileSync(path.join(folder, 'package.json'), 'utf8')).version;
 
 /** Waits until `test` returns true, and says so. */
 async function until(what, test) {
@@ -59,22 +66,33 @@ async function freePort() {
 }
 
 /**
- * Packs the package, and installs the packed file in an empty project in `folder`. Returns how to run the installed
- * program: `command` returns the command line for some words after `rooms-server`, and `listens` is what the server
- * says at the end of its first line.
+ * Packs a package, and installs the packed file in the empty project `folder/name`. Returns the project's folder, and in
+ * `files` the folder of the installed package.
  */
-async function installedPackage(folder, port) {
-  check(existsSync(path.join(PACKAGE, 'dist/rooms-server.js')), 'the server is built (npm run build:rooms-server)');
-  const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', folder], { cwd: PACKAGE });
-  const [{ filename, size, unpackedSize, entryCount }] = JSON.parse(stdout);
+async function installed(source, folder, name) {
+  const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', folder], { cwd: source });
+  const [{ name: packageName, filename, size, unpackedSize, entryCount }] = JSON.parse(stdout);
   const kilobytes = (bytes) => `${Math.round(bytes / 1000)} kB`;
   say(`${filename}: ${entryCount} files, ${kilobytes(size)}, unpacked ${kilobytes(unpackedSize)}`);
 
-  const project = path.join(folder, 'project');
+  const project = path.join(folder, name);
   await mkdir(project);
   await writeFile(path.join(project, 'package.json'), '{ "private": true }\n');
   await run('npm', ['install', '--no-audit', '--no-fund', path.join(folder, filename)], { cwd: project });
-  say('installed in an empty project');
+  say(`the ${name} is installed in an empty project`);
+  const files = path.join(project, 'node_modules', packageName);
+  // The Apache License asks for both with every copy.
+  for (const file of ['LICENSE', 'NOTICE']) check(existsSync(path.join(files, file)), `${packageName} brings the file ${file}`);
+  return { project, files };
+}
+
+/**
+ * Installs the server's package. Returns how to run the installed program: `command` returns the command line for some
+ * words after `rooms-server`, and `listens` is what the server says at the end of its first line.
+ */
+async function installedServer(folder, port) {
+  check(existsSync(path.join(SERVER, 'dist/rooms-server.js')), 'the server is built (npm run build:rooms-server)');
+  const { project } = await installed(SERVER, folder, 'server');
   // PORT is the one setting that the server gets. So it has to find its own folder for the rooms, data/rooms in the
   // folder where it is started, whatever this computer's shell sets.
   const env = { ...process.env, PORT: String(port) };
@@ -84,6 +102,61 @@ async function installedPackage(folder, port) {
     listens: `ws://localhost:${port}, rooms in ${path.join(await realpath(project), 'data/rooms')}`,
     cleanUp: async () => {},
   };
+}
+
+/**
+ * Installs the client's package. npm installs its peers with it: the kernel, n3 and Yjs. Returns a function that imports
+ * a module as a program in the client's project does.
+ */
+async function installedClient(folder) {
+  check(existsSync(path.join(CLIENT, 'package.json')), 'the client is built (npm run build:rooms-client)');
+  const { project, files } = await installed(CLIENT, folder, 'client');
+  const [version, laGram] = [versionIn(files), versionIn(ROOT)];
+  check(version === laGram, `the client has la-gram's version, ${laGram}, and not ${version}`);
+  // Two copies of Yjs in one program do not recognize each other's documents.
+  const { stdout } = await run('npm', ['ls', 'yjs', '--all', '--parseable'], { cwd: project });
+  const copies = new Set(stdout.trim().split('\n'));
+  check(copies.size === 1, `npm installs one copy of Yjs:\n${stdout}`);
+  await checkExamples(project, await readFile(path.join(files, 'README.md'), 'utf8'));
+
+  // Node finds a package from the folder of the module that imports it, so the import is in a module of the project.
+  // The kernel is published as TypeScript, which Node does not load from node_modules without the hooks.
+  const importer = path.join(project, 'importer.mjs');
+  await writeFile(importer, 'export const load = (name) => import(name);\n');
+  if (module.registerHooks) module.registerHooks(await import('../server/typescript-hooks.mjs'));
+  else module.register('../server/typescript-hooks.mjs', import.meta.url);
+  return (await import(pathToFileURL(importer))).load;
+}
+
+/**
+ * Checks the types of the TypeScript examples in the client's README. Each is a module of the project that the client is
+ * installed in, so the compiler reads the types of the installed client. Some of the examples are programs for Node.js,
+ * so the compiler also has the types of Node.js, from la-gram's own packages.
+ */
+async function checkExamples(project, readme) {
+  const examples = [...readme.matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code]) => code);
+  check(examples.length > 0, "the client's README has examples in TypeScript");
+  const files = examples.map((_, index) => path.join(project, `example-${index + 1}.ts`));
+  await Promise.all(files.map((file, index) => writeFile(file, examples[index])));
+  const { options } = ts.convertCompilerOptionsFromJson(
+    {
+      strict: true,
+      noEmit: true,
+      target: 'ES2022',
+      module: 'ESNext',
+      moduleResolution: 'bundler',
+      lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+      typeRoots: [path.join(ROOT, 'node_modules/@types')],
+      types: ['node'],
+    },
+    project,
+  );
+  // The declarations of oxigraph have errors of their own. What counts is the examples, the client and the kernel.
+  const others = /\/node_modules\/(?!@linked\.archi\/)/;
+  const errors = ts.getPreEmitDiagnostics(ts.createProgram(files, options)).filter(({ file }) => !others.test(file?.fileName ?? ''));
+  const host = { getCurrentDirectory: () => project, getCanonicalFileName: (name) => name, getNewLine: () => '\n' };
+  check(errors.length === 0, `the examples in the client's README have the right types:\n${ts.formatDiagnostics(errors, host)}`);
+  say(`the ${files.length} examples in the client's README have the right types`);
 }
 
 /** Returns how to run `rooms-server` in containers of an image, which share a volume for the rooms. See above. */
@@ -149,16 +222,16 @@ async function stop() {
   say('the server is stopped');
 }
 
-/** Lets Ana and Ben work in a room on the server, and returns the room's id. */
-async function workInARoom(server, port, version) {
-  if (module.registerHooks) module.registerHooks(await import('../server/typescript-hooks.mjs'));
-  else module.register('../server/typescript-hooks.mjs', import.meta.url);
-  const { joinRoom } = await import('../src/rooms/client/room-connection.ts');
-  const { INTENTS, PROTOCOL, newRoomId } = await import('../src/rooms/protocol.ts');
-  const { initOxigraph, OxigraphRdfStore } = await import('@linked.archi/kernel/rdf-engine/rdf-store.js');
-  const { ObservableRdfStore } = await import('@linked.archi/kernel/rdf-engine/observable-store.js');
-  const { OxigraphElementManager } = await import('@linked.archi/kernel/model-manager/element-manager.js');
-  const { DataFactory } = await import('n3');
+/**
+ * Lets Ana and Ben work in a room on the server, and returns the room's id. `load` imports a module of the project that
+ * the client is installed in.
+ */
+async function workInARoom(server, port, version, load) {
+  const { INTENTS, PROTOCOL, joinRoom, newRoomId } = await load('@linked.archi/rooms-client');
+  const { initOxigraph, OxigraphRdfStore } = await load('@linked.archi/kernel/rdf-engine/rdf-store.js');
+  const { ObservableRdfStore } = await load('@linked.archi/kernel/rdf-engine/observable-store.js');
+  const { OxigraphElementManager } = await load('@linked.archi/kernel/model-manager/element-manager.js');
+  const { DataFactory } = await load('n3');
   await initOxigraph();
 
   const { namedNode, quad, defaultGraph } = DataFactory;
@@ -234,15 +307,16 @@ let server;
 let failed = false;
 try {
   const port = await freePort();
-  server = values.image ? await containerImage(values.image, port) : await installedPackage(folder, port);
-  const { version } = JSON.parse(readFileSync(path.join(PACKAGE, 'package.json'), 'utf8'));
+  const load = await installedClient(folder);
+  server = values.image ? await containerImage(values.image, port) : await installedServer(folder, port);
+  const version = versionIn(SERVER);
   const printed = await runCommand(server, '--version');
   check(printed === version, `rooms-server --version prints ${version}, and not ${printed}`);
-  const room = await workInARoom(server, port, version);
+  const room = await workInARoom(server, port, version, load);
   const compacted = await runCommand(server, 'compact', room);
   check(compacted.includes(`Room ${room} ("Web shop") is compacted.`), `compact says that it compacted the room:\n${compacted}`);
   say(`rooms-server compact ${room}: done`);
-  say(values.image ? 'The image is as it should be.' : 'The package is as it should be.');
+  say(values.image ? 'The image is as it should be.' : 'The packages are as they should be.');
 } catch (err) {
   failed = true;
   console.error(err instanceof Error ? err.message : err);

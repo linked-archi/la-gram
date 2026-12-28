@@ -11,7 +11,7 @@
  * It only puts what the window knows into words. `start.ts` gathers what the window knows, and shows the words.
  */
 
-import type { Collision, CollisionSubject } from '../rooms/client/collisions.js';
+import type { Collision, CollisionSubject } from '../rooms/client/index.js';
 
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 

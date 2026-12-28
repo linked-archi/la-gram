@@ -207,9 +207,12 @@ docker run --detach --name rooms --restart unless-stopped \
 la-gram and the server work together when they speak the same protocol. The server prints its protocol's number
 when it starts.
 
-| rooms-server | Protocol | la-gram |
+| rooms-server | Protocol | la-gram and rooms-client |
 |---|---|---|
 | 0.1.0 | 2 | 0.8.0 and later |
+
+Other programs join a room with [`@linked.archi/rooms-client`](https://github.com/linked-archi/la-gram/tree/main/packages/rooms-client).
+It has la-gram's version number.
 
 A new protocol comes to the server one release of la-gram before la-gram uses it. If you update the server whenever
 a new la-gram comes out, everybody can always join.

@@ -38,16 +38,24 @@ import type { NamedNode } from '@rdfjs/types';
 import { ObservableRdfStore, type StoreChange } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
-import { INTENTS, MAX_ROOM_NAME, PROTOCOL, REFUSALS, isRoomId, isRoomName, type RoomIntent, type SaveFailure } from '../rooms/protocol.js';
 import {
+  INTENTS,
+  MAX_ROOM_NAME,
+  PROTOCOL,
+  REFUSALS,
+  isRoomId,
+  isRoomName,
+  isServerUrl,
   joinRoom,
   newRoomId,
   type OwnPresence,
   type PresenceState,
   type RoomConnection,
+  type RoomIntent,
   type RoomRefusal,
   type RoomStatus,
-} from '../rooms/client/room-connection.js';
+  type SaveFailure,
+} from '../rooms/client/index.js';
 import { domDialogs, type DetailBlock } from '../ui/dialogs.js';
 import { NO_LOCKS, locksOf } from '../ui/locks.js';
 import { collisionWords, dragWords, type DragLoss } from './collision-words.js';
@@ -55,7 +63,7 @@ import { coverWhileJoining, type JoinCover } from './join-cover.js';
 import { modelOfRoom } from './room-model.js';
 import { changesAtRisk, roomState, type RoomFacts, type RoomState } from './room-state.js';
 
-export type { PresenceState } from '../rooms/client/room-connection.js';
+export type { PresenceState } from '../rooms/client/index.js';
 
 /** Default collaboration server. */
 export const DEFAULT_COLLAB_SERVER = 'ws://localhost:1234';
@@ -67,6 +75,10 @@ export const REMOTE_SELECTION_MARKER = 'la-remote-selected';
 export interface CollaborationOptions {
   /** The room to join, from `?room=`. A value that is not a room id is reported, and nothing connects. */
   room?: string;
+  /**
+   * Address of the collaboration server, from `?ws=`. {@link DEFAULT_COLLAB_SERVER} if left out. An address that cannot
+   * be a server's is reported when the window is to join or to create a room, and nothing connects.
+   */
   serverUrl?: string;
   /**
    * The name that the others in a room see, from `?user=`. If left out, they see the name that the person has given
@@ -197,14 +209,11 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
   const onAwareness = () => {
     if (!connection) return;
     peers = [];
-    const others: Array<Partial<PresenceState>> = [];
+    const others: PresenceState[] = [];
     for (const peer of connection.presence()) {
       if (peer.self) continue;
-      // A client that is not la-gram may publish no name or no selection, so both are treated as optional.
-      const s: Partial<PresenceState> = peer;
-      if (!s.user) continue;
-      peers.push(s.user);
-      others.push(s);
+      peers.push(peer.user);
+      others.push(peer);
     }
     const locks = locksOf(others);
     const held = new Set(locks.selected.keys());
@@ -271,12 +280,27 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
     window.history.replaceState(null, '', url);
   };
 
+  /** Returns the title of the dialog that says why the window is not in a room that it was to create or to join. */
+  const titleOf = (intent: RoomIntent): string => (intent === INTENTS.create ? 'Cannot share the model' : 'Cannot join the room');
+
+  /**
+   * Returns whether `ws` in the page's address can be the address of a server. If it cannot, says so in a dialog. The
+   * window would otherwise wait for an answer from a server that it never asks (key design decision 166).
+   */
+  const hasServer = (intent: RoomIntent): boolean => {
+    if (isServerUrl(serverUrl)) return true;
+    void tell(titleOf(intent), [
+      `"${serverUrl}" is not the address of a collaboration server. The address has to start with ws:// or wss://, as in wss://collab.example.org.`,
+      'Check "ws" in the address of this page.',
+    ]);
+    return false;
+  };
+
   /**
    * Says once why the window is not in the room, and what to do (key design decision 146). A room that the server
    * replaced is not reported here, because the person has more than one way on from it ({@link offerWaysOn}).
    */
   const report = (refusal: RoomRefusal, intent: RoomIntent, id: string) => {
-    const title = intent === INTENTS.create ? 'Cannot share the model' : 'Cannot join the room';
     const newer = refusal.protocols?.length && refusal.protocols.every((p) => p > PROTOCOL);
     const lines: Record<string, string[]> = {
       [REFUSALS.protocol]: newer
@@ -299,7 +323,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
         'Whoever runs the server can find the reason in its log.',
       ],
     };
-    void tell(title, lines[refusal.code] ?? [refusal.message]);
+    void tell(titleOf(intent), lines[refusal.code] ?? [refusal.message]);
   };
 
   const start = (id: string, intent: RoomIntent, name?: string) => {
@@ -312,6 +336,7 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
       report({ code: REFUSALS.invalidRoom, message: `"${id}" is not a room id.` }, intent, id);
       return;
     }
+    if (!hasServer(intent)) return;
     roomId = id;
     roomName = name || undefined;
     roomExists = false;
@@ -485,11 +510,13 @@ export function startCollaboration(app: App, ui: MountedUi, options: Collaborati
    * create a room, which it does not when the person gives no name.
    */
   const share = async (): Promise<boolean> => {
+    // Checked before the name is asked for, so that nobody types one in vain.
+    if (!hasServer(INTENTS.create)) return false;
     const answer = await domDialogs.prompt('Share this model', 'Room name', app.session.modelLabel() || 'Model');
     const name = answer?.trim();
     if (!name) return false;
     if (!isRoomName(name)) {
-      await tell('Cannot share the model', [`A room's name has at most ${MAX_ROOM_NAME} characters.`]);
+      await tell(titleOf(INTENTS.create), [`A room's name has at most ${MAX_ROOM_NAME} characters.`]);
       return false;
     }
     create(name);

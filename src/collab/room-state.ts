@@ -7,8 +7,7 @@
  * This module only puts what the window knows into words. `start.ts` gathers what the window knows, and shows the words.
  */
 
-import type { RoomChanges } from '../rooms/client/room-connection.js';
-import type { SaveFailure } from '../rooms/protocol.js';
+import type { RoomChanges, SaveFailure } from '../rooms/client/index.js';
 
 /** What the window knows about the room that it is in. */
 export interface RoomFacts {

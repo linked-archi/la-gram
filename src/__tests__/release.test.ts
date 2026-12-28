@@ -143,11 +143,11 @@ describe('la-gram’s packages for other apps, released with it, on its tag (Req
   });
 });
 
-describe('the room server’s package, checked on every run but la-gram-git’s tag', () => {
-  it('builds the package, then installs and uses it as its script does', () => {
+describe('the packages of rooms, checked on every run but la-gram-git’s tag', () => {
+  it('builds the server and the client, then installs and uses both as the script does', () => {
     const packages = job('rooms-packages');
     expect(packages).toContain("if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}");
-    expect(packages).toContain('- run: npm run build:rooms-server\n      - run: node scripts/check-rooms-packages.mjs\n');
+    expect(packages).toContain('- run: npm run build:rooms-server && npm run build:rooms-client\n      - run: node scripts/check-rooms-packages.mjs\n');
   });
 });
 
