@@ -30,8 +30,13 @@ it('pins the kernel to one exact version, installed from the public npm registry
 
 it('ships the kernel asset registry in every model-reading build (KM-7)', () => {
   for (const asset of BUNDLED_ASSETS) expect(existsSync(join(assets, asset.path)), asset.path).toBe(true);
-  for (const config of configurations({}, { mode: 'production' }).filter((c: {name:string}) => ['web','electron-renderer','la-gram-git'].includes(c.name))) {
+  const builds = ['web', 'electron-renderer', 'la-gram-git', 'rooms-server'];
+  for (const config of configurations({}, { mode: 'production' }).filter((c: {name:string}) => builds.includes(c.name))) {
     const patterns = config.plugins.filter((p: unknown) => p instanceof CopyWebpackPlugin).flatMap((p: CopyWebpackPlugin) => p.patterns);
-    expect(patterns.some((p: {from?:string;to?:string}) => p.from === assets && p.to === 'assets')).toBe(true);
+    const copied = patterns.find((p: {from?:string;to?:string}) => p.from === assets && p.to === 'assets');
+    expect(copied, config.name).toBeDefined();
+    // The room server's build copies the Turtle files alone, without the icons. Every document of the registry is one.
+    const leftOut = BUNDLED_ASSETS.filter((asset) => copied.filter && !copied.filter(join(assets, asset.path)));
+    expect(leftOut, config.name).toEqual([]);
   }
 });

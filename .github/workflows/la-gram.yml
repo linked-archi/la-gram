@@ -2,7 +2,7 @@
 # release.
 #
 #   pull request, main        the tests, la-gram-git's package, la-gram's two packages for other apps, the
-#                             web app and its documentation
+#                             room server's package, the web app and its documentation
 #   main                      and, while package.json says a pre-release (0.4.0-alpha), the alpha: the
 #                             rolling pre-release la-gram-alpha, replaced on each push
 #   tag la-gram-v0.4.0        the desktop apps, and the GitHub Release "la-gram 0.4.0" with them, the web
@@ -265,6 +265,24 @@ jobs:
       - run: npm ci --prefer-offline
       - run: npm run build:web
       - run: npm run test:browser -- tests/browser/rooms.spec.ts
+
+  # The room server's package as npm will have it (key design decision 163): built, packed, installed in an
+  # empty project from npm, and used. Ana and Ben work in a room on the installed server, and it is stopped
+  # and started again in between (scripts/check-rooms-packages.mjs). Not on la-gram-git's tag.
+  rooms-packages:
+    if: ${{ !startsWith(github.ref, 'refs/tags/la-gram-git-v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --prefer-offline
+      - run: npm run build:rooms-server
+      - run: node scripts/check-rooms-packages.mjs
 
   # The documentation, into dist/web/docs/, strictly: a broken link or anchor, a page left out of the
   # navigation, or a script the server's Content-Security-Policy would block fails here. In Python's own

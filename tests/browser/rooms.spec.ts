@@ -106,7 +106,7 @@ async function freePort(): Promise<number> {
 /** Starts the room server on `port` with its rooms in `dataDir`, and waits until it accepts connections. */
 async function startRoomServer(dataDir: string, port: number): Promise<RoomServer> {
   const child = spawn(process.execPath, [path.join(PROJECT_ROOT, 'server/collab-server.mjs')], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: dataDir },
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
@@ -2649,10 +2649,10 @@ describe('a box that one person is dragging when another person deletes its elem
 // relies on.
 describe('the room server that these tests start', () => {
   it('starts on another port when another program has taken the port that was free', async () => {
-    // The other program listens on every address of the computer, as the room server does, so the two cannot share
-    // the port.
+    // The other program listens at 127.0.0.1, which is the address that these tests give the room server, so the two
+    // cannot share the port. If the other program listened on every address, macOS would let both start.
     const other = createServer();
-    await new Promise<void>((resolve) => other.listen(0, () => resolve()));
+    await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', () => resolve()));
     const taken = (other.address() as AddressInfo).port;
     const ports = [taken];
     let server: RoomServer | undefined;
