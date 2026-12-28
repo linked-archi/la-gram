@@ -1,0 +1,17 @@
+{
+  // Builds the modules of @linked.archi/rooms-client, with their types, into dist/rooms-client/. The package's module is
+  // src/rooms/client/index.ts, and the compiler follows its imports. The kernel, Yjs and the other packages stay imports.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../../src/rooms",
+    "outDir": "../../dist/rooms-client",
+    "noEmitOnError": true,
+    // The package has no TypeScript source that a map could point to.
+    "declarationMap": false,
+    "sourceMap": false,
+    // A type of Node.js or of a test library must not get into the client, which runs in a browser too.
+    "types": []
+  },
+  "files": ["../../src/rooms/client/index.ts"],
+  "include": []
+}

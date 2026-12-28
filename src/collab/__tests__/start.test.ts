@@ -3,7 +3,8 @@
  * decision 150), also when `model.nt` has a damaged line (140), and with the metamodels that the model declares (151).
  * Then what the room's menu does (153), the name that the others see (155), the state of the room that the window
  * shows (156), what la-gram asks before a window leaves a room or after the server has refused it (157), and what a
- * person is told whose change was lost to a change that somebody else made at the same moment (159).
+ * person is told whose change was lost to a change that somebody else made at the same moment (159). Last, what a window
+ * says when its address cannot lead to a room (146, 166).
  * The app, the connection and the collaboration server are the real ones. The toolbar, the canvas, the dialogs, the
  * clipboard and the address bar are stand-ins, so the tests need no DOM.
  *
@@ -957,5 +958,39 @@ describe('a window whose person changes what somebody else changes at the same m
 
     expect(ben.steps).toEqual(['followed']);
     expect(ben.reports).toEqual([]);
+  });
+});
+
+describe('a window whose address cannot lead to a room (key design decisions 146 and 166)', () => {
+  const NO_SERVER = [
+    '"localhost:1234" is not the address of a collaboration server. The address has to start with ws:// or wss://, as in wss://collab.example.org.',
+    'Check "ws" in the address of this page.',
+  ];
+
+  it.each<[string, WindowOptions, string[]]>([
+    [
+      'a room that is not a room id',
+      { room: 'acme-review', through: 'ws://localhost:1234' },
+      [
+        '"acme-review" is not a room\'s id. A room\'s id has 16 to 64 lowercase letters, digits and hyphens.',
+        'Check the address that you were given.',
+      ],
+    ],
+    ['a server without ws://', { through: 'localhost:1234' }, NO_SERVER],
+  ])('says what is wrong with %s, and joins nothing', async (_what, address, sentences) => {
+    const window = await open(address);
+    expect(window.said).toEqual([['Cannot join the room', ...sentences].join('\n')]);
+    expect(window.covered()).toBe(false);
+    expect(window.collaboration.room()).toBeUndefined();
+    expect(window.indicator().status).toBe('off');
+  });
+
+  it('says what is wrong with the server when the person chooses “Share”, before it asks for a name', async () => {
+    const window = await open({ room: null, through: 'localhost:1234' });
+    expect(window.said).toEqual([]);
+    window.choose('share');
+    await eventually(() => expect(window.said).toEqual([['Cannot share the model', ...NO_SERVER].join('\n')]));
+    expect(window.asked).toEqual([]);
+    expect(window.collaboration.room()).toBeUndefined();
   });
 });

@@ -157,6 +157,9 @@ The collaboration server's WebSocket address, used when a room is joined, by [`r
   [Hosting the web app](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-behind-tls) says how to put the server behind TLS.
 - The desktop app may connect to `ws:` and `wss:` addresses, but it reads no URL parameters: it always
   uses the default.
+- **A value that does not start with `ws://` or `wss://`**, such as `localhost:1234`, is reported in a dialog
+  when you join or share, and nothing connects
+  ([When a room cannot be joined](../guide/collaboration.md#cannot-join)).
 - *Leave the room* keeps the parameter in the address, so that *Share* creates the next room on the same
   server.
 

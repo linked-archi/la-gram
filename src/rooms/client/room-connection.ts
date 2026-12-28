@@ -64,13 +64,13 @@ const CREATOR_RETRY_MS = 1_000;
  */
 const SYNC = { step1: 0, update: 2 } as const;
 
-// A client that creates a room makes its id with this. It is part of the room client's API.
-export { newRoomId } from '../protocol.js';
-
-/** The presence information that a client publishes about itself to the others in the room. */
+/** What a client says about itself to the others in the room. */
 export interface PresenceState {
+  /** The name of the client's person, and the colour in which the others show this person. */
   user: { name: string; color: string };
+  /** IRI of the view that the client has open. Left out when no view is open. */
   viewIri?: string;
+  /** IRIs of the concepts that the client has selected. Empty until the client has published a selection. */
   selection: string[];
 }
 
@@ -145,7 +145,7 @@ export interface RoomRefusal extends Refusal {
 export interface RoomConnectionOptions {
   /** Address of the collaboration server, starting with `ws://` or `wss://`. */
   serverUrl: string;
-  /** Id of the room. {@link newRoomId} makes one for a room to create. */
+  /** Id of the room. `newRoomId` makes one for a room to create. */
   room: string;
   /**
    * `create` makes a new room with the id and puts the store's model in it. `join` joins a room that has been
@@ -166,7 +166,10 @@ export interface RoomConnectionOptions {
    * remote change. If left out, the binding uses the built-in rules.
    */
   singleValued?: () => SingleValued;
-  /** Called when the connection to the server changes state. */
+  /**
+   * Called when the connection to the server changes state. The first call, with `connecting`, comes while
+   * {@link joinRoom} still runs. Every other callback comes after it has returned.
+   */
   onStatus?: (status: RoomStatus) => void;
   /** Called each time the server accepts the client, with what the room is. */
   onRoom?: (room: RoomInfo) => void;
@@ -197,6 +200,8 @@ export interface RoomConnectionOptions {
    * Called after a change made by other clients has been applied to the store. `change` also holds what this client
    * wrote to settle that change with changes of its own (see `onCollisions`).
    *
+   * It is also called when the store takes the room's model, before `onSynced`. `by` is empty then.
+   *
    * @param by The names that the people who made the change have shown in the room, each name once. A person whom this
    *   client never saw in the room has no name, so the list can be empty.
    */
@@ -213,7 +218,10 @@ export interface RoomConnectionOptions {
   onCollisions?: (collisions: readonly Collision[], by: readonly string[]) => void;
   /** Called when the presence of any client in the room changes, including this client's own. */
   onPresence?: () => void;
-  /** Longest wait for the server's `room` message after a sync, in milliseconds. `ROOM_MESSAGE_TIMEOUT_MS` by default. */
+  /**
+   * Longest wait for the server to say which room this is, after a sync, in milliseconds. 10,000 by default
+   * ({@link ROOM_MESSAGE_TIMEOUT_MS}).
+   */
   roomMessageTimeout?: number;
 }
 
@@ -233,7 +241,10 @@ export interface RoomConnection {
    * its colour. Does nothing after {@link leave}.
    */
   setUserName(userName: string): void;
-  /** Returns the presence of every client in the room, including this one. Returns an empty list after {@link leave}. */
+  /**
+   * Returns the presence of every client in the room, including this one. A client that does not say its name is left
+   * out. Returns an empty list after {@link leave}.
+   */
   presence(): RoomPeer[];
   /**
    * Returns whether the store holds changes made in this client that the server has not reported saved. A room that
@@ -292,6 +303,36 @@ function vectorOf(doc: Y.Doc): StateVector {
   return Object.fromEntries([...Y.decodeStateVector(Y.encodeStateVector(doc))].map(([client, clock]) => [String(client), clock]));
 }
 
+/**
+ * Returns what a client says about itself, from its Yjs awareness state, or `undefined` if it does not say its name.
+ *
+ * Awareness passes on whatever a client publishes, so each part is checked here. A client also publishes its name
+ * before the rest: la-gram publishes its view and its selection only once it has the room's model.
+ */
+function readPresence(state: Record<string, unknown> | undefined): PresenceState | undefined {
+  const user = state?.user as Partial<Record<'name' | 'color', unknown>> | null | undefined;
+  if (typeof user?.name !== 'string') return undefined;
+  return {
+    user: { name: user.name, color: typeof user.color === 'string' ? user.color : PEER_COLORS[0]! },
+    ...(typeof state?.viewIri === 'string' ? { viewIri: state.viewIri } : {}),
+    selection: Array.isArray(state?.selection) ? state.selection.filter((iri) => typeof iri === 'string') : [],
+  };
+}
+
+/**
+ * Returns whether a room server can have this address, which is a URL that starts with `ws://` or `wss://`.
+ *
+ * Newer browsers and Node.js also open a WebSocket at an `https://` address. Older browsers do not, so such an address
+ * does not count as a server's.
+ */
+export function isServerUrl(address: string): boolean {
+  try {
+    return ['ws:', 'wss:'].includes(new URL(address).protocol);
+  } catch {
+    return false;
+  }
+}
+
 const CODES: readonly string[] = Object.values(REFUSALS);
 
 /** Reads the reason that the server gave for refusing the client. */
@@ -324,6 +365,9 @@ function readJson(text: string): Record<string, unknown> | undefined {
  * room is applied to `store`.
  *
  * A store can follow only one room at a time, so the caller must leave the previous room first.
+ *
+ * Throws if `options.room` is not a room id (`isRoomId`), or if `options.serverUrl` cannot be a server's address
+ * ({@link isServerUrl}).
  */
 export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptions): RoomConnection {
   const timeout = options.roomMessageTimeout ?? ROOM_MESSAGE_TIMEOUT_MS;
@@ -693,8 +737,8 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
     s.provider.awareness?.on('change', ({ added, updated }: { added: number[]; updated: number[] }) => {
       const states = s.provider.awareness?.getStates();
       for (const client of [...added, ...updated]) {
-        const name = (states?.get(client) as Partial<PresenceState> | undefined)?.user?.name;
-        if (typeof name === 'string' && name !== '') s.names.set(client, name);
+        const name = readPresence(states?.get(client))?.user.name;
+        if (name) s.names.set(client, name);
       }
     });
   };
@@ -702,6 +746,12 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
   if (!isRoomId(options.room)) {
     // The server refuses such an id too. Refusing it here keeps the client from connecting at all.
     throw new Error(`"${options.room}" is not a room id.`);
+  }
+  if (!isServerUrl(options.serverUrl)) {
+    // The provider would try such an address again and again, and report nothing.
+    throw new Error(
+      `"${options.serverUrl}" is not the address of a room server. The address has to start with ws:// or wss://, as in ws://localhost:1234.`,
+    );
   }
   open();
 
@@ -725,11 +775,10 @@ export function joinRoom(store: ObservableRdfStore, options: RoomConnectionOptio
       const awareness = session.provider.awareness;
       // After leaving, the old awareness object still lists the other clients, so return an empty list explicitly.
       if (left || !awareness) return [];
-      return [...awareness.getStates()].map(([clientId, state]) => ({
-        ...(state as PresenceState),
-        clientId,
-        self: clientId === awareness.clientID,
-      }));
+      return [...awareness.getStates()].flatMap(([clientId, state]) => {
+        const presence = readPresence(state);
+        return presence ? [{ ...presence, clientId, self: clientId === awareness.clientID }] : [];
+      });
     },
     unsaved,
     get changes() {

@@ -6,6 +6,7 @@ import HtmlWebpackPlugin from 'html-webpack-plugin';
 import CopyWebpackPlugin from 'copy-webpack-plugin';
 import { createHash } from 'crypto';
 import { readdirSync, readFileSync } from 'fs';
+import { withLaGramVersion } from './scripts/la-gram-version.mjs';
 import { ThirdPartyLicencesPlugin } from './scripts/third-party-licences.mjs';
 import { VersionPagePlugin } from './scripts/version-page.mjs';
 
@@ -197,16 +198,6 @@ const bundledAssetsPlugin = (svgOnly = false) =>
       { from: path.resolve(__dirname, 'src/icons/favicon.ico'), to: 'favicon.ico' },
     ],
   });
-
-/**
- * A package for other apps as la-gram releases it, with la-gram's version (Req 15.19, key design decision 90):
- * its manifest in packages/ leaves the version to la-gram's package.json, which this writes in, after the name.
- */
-function withLaGramVersion(content) {
-  const { version } = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf8'));
-  const { name, ...manifest } = JSON.parse(content.toString());
-  return `${JSON.stringify({ name, version, ...manifest }, null, 2)}\n`;
-}
 
 /** The files of a package that its build makes. Its own files, such as its README and its manifest, are not among them. */
 const GENERATED_IN_PACKAGE = /^(?:(?:dist|assets|ci)(?:\/|$)|LICENSE$|NOTICE$)/;

@@ -191,15 +191,15 @@ fault and leaves its test marked ([Testing](DEVELOPING.md#npm-run-testbrowser)).
       - run: npm run test:browser -- tests/browser/rooms.spec.ts
 ```
 
-**`rooms-packages`** (never on `la-gram-git-v*`): the room server's package, `@linked.archi/rooms-server`, as npm will
-have it. It builds the package, and its script packs it, installs the packed file in an empty project, and uses it:
-Ana creates a room on the installed server, Ben joins it, and what Ben makes while the server is stopped reaches Ana
-once it runs again ([The rooms packages](DEVELOPING.md#the-rooms-packages)). No release job waits for
-it.
+**`rooms-packages`** (never on `la-gram-git-v*`): the packages of rooms, `@linked.archi/rooms-server` and
+`@linked.archi/rooms-client`, as npm will have them. It builds both, and its script packs them, installs each packed
+file in an empty project, and uses them: Ana creates a room on the installed server with the installed client, Ben
+joins it, and what Ben makes while the server is stopped reaches Ana once it runs again
+([The rooms packages](DEVELOPING.md#the-rooms-packages)). No release job waits for it.
 
 ```yaml
       - run: npm ci --prefer-offline
-      - run: npm run build:rooms-server
+      - run: npm run build:rooms-server && npm run build:rooms-client
       - run: node scripts/check-rooms-packages.mjs
 ```
 

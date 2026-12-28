@@ -1856,6 +1856,43 @@ describe('joining a room on a server that does not answer', () => {
   });
 });
 
+describe('opening a page whose "ws" is not the address of a server', () => {
+  let dialog: Awaited<ReturnType<typeof readDialog>>;
+  /** Whether the toolbar shows the button *Share*, which is there only outside a room, once the dialog is closed. */
+  let outside = false;
+  /** Number of covers over the window then. */
+  let covers = -1;
+
+  beforeAll(async () => {
+    const { page } = await openPage(`room=${newRoomId()}&ws=localhost:1234&user=Ben`);
+    const shown = page.locator('.la-dialog');
+    await shown.waitFor({ state: 'visible' });
+    dialog = await readDialog(shown);
+    await shown.locator('.la-dialog-footer .la-button').click();
+    await shown.waitFor({ state: 'detached' });
+    outside = (await page.locator(SHARE).isVisible()) && (await page.locator(ROOM).count()) === 0;
+    covers = await page.locator('.la-busy').count();
+  }, 60_000);
+
+  afterAll(closePages, 60_000);
+
+  it('says so in a dialog, instead of waiting for an answer', () => {
+    expect(dialog).toEqual({
+      title: 'Cannot join the room',
+      text: [
+        '"localhost:1234" is not the address of a collaboration server. The address has to start with ws:// or wss://, as in wss://collab.example.org.',
+        'Check "ws" in the address of this page.',
+      ],
+      buttons: ['Close'],
+    });
+  });
+
+  it('leaves the page outside a room, with nothing over it', () => {
+    expect(outside).toBe(true);
+    expect(covers).toBe(0);
+  });
+});
+
 describe('two rooms whose names differ only in a character that a file name cannot hold', () => {
   let server: RoomServer | undefined;
   /** The actor made in the room "Review One", and the actors that a page finds in the room "Review_One". */

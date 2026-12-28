@@ -9,6 +9,8 @@ reaches everyone in it at once (Yjs, over a Hocuspocus server). Each sees the ot
 open, and what they have selected. A room has a name, which people see, and an id, which its address
 carries. A room needs a collaboration server, `ws://localhost:1234` unless `?ws=` says otherwise;
 [Collaboration server](https://github.com/linked-archi/la-gram/blob/main/HOSTING.md#collaboration-server) says how to run one.
+Another program, such as a script that imports an inventory, can take part in a room too, with
+[`@linked.archi/rooms-client`](https://github.com/linked-archi/la-gram/tree/main/packages/rooms-client).
 
 !!! warning "Rooms have no authentication"
 
@@ -147,6 +149,7 @@ la-gram says why in a dialog, and the indicator goes back to *Share*:
 | *Cannot join the room* | *The server at … has no room with the id …* | check the address; its `ws` must name the server that the room is on. An address from an earlier version of la-gram no longer opens the room ([below](#earlier-versions)) |
 | *Cannot join the room* | *"acme-review" is not a room's id. A room's id has 16 to 64 lowercase letters, digits and hyphens.* | check the address. An address that names a room by its name, as `?room=acme-review`, is from an earlier version of la-gram ([below](#earlier-versions)) |
 | *Cannot join the room* | *The server at … cannot read the room's files.* | whoever runs the server finds the reason in its log |
+| *Cannot join the room*, or *Cannot share the model* | *"localhost:1234" is not the address of a collaboration server. The address has to start with ws:// or wss://, as in wss://collab.example.org.* | correct [`ws`](../reference/url-parameters.md#ws) in the address of the page, here to `ws=ws://localhost:1234` |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is older than this la-gram, or is not la-gram's.* | whoever runs the server updates it |
 | *Cannot join the room*, or *Cannot share the model* | *The collaboration server at … is newer than this la-gram.* | reload the page, or update la-gram |
 | *Cannot share the model* | *A room with the id … exists already.* | choose *Share* again, which creates a room with another id |

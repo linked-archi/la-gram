@@ -318,7 +318,8 @@ others in the room ([Collaboration](https://app.linked.archi/la-gram/docs/guide/
 [Hocuspocus](https://tiptap.dev/docs/hocuspocus/introduction) WebSocket server whose documents are RDF
 models. It is the npm package [`@linked.archi/rooms-server`](packages/rooms-server/README.md), and a container
 image made from that package. Its source is `src/rooms/server/` in la-gram's repository. Whoever wants rooms runs a
-server of their own.
+server of their own. Programs other than la-gram join its rooms with
+[`@linked.archi/rooms-client`](packages/rooms-client/README.md).
 
 > [!WARNING]
 > **No authentication: run it only where you trust everyone who can reach it**
