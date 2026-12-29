@@ -258,29 +258,16 @@ const edits: Record<string, Edit> = {
   takeOffBox({ views }, tab, r) {
     const box = r.pick(views.getNodes(tab.view));
     if (!box) return undefined;
-    return () => {
-      const ending = views.getLinks(tab.view).filter(({ sourceNodeIri, targetNodeIri }) => sourceNodeIri === box.nodeIri || targetNodeIri === box.nodeIri);
-      views.removeElementFromView(tab.view, box.nodeIri);
-      // TODO: remove the rest of this function once the kernel takes a relationship out of a diagram when its last
-      // lines go with a box at which several of them end. Until then the kernel leaves the relationship in the diagram.
-      const drawn = new Set(views.getLinks(tab.view).map(({ relationshipIri }) => relationshipIri));
-      for (const { relationshipIri } of ending) if (!drawn.has(relationshipIri)) views.removeMember(tab.view, relationshipIri);
-    };
+    return () => views.removeElementFromView(tab.view, box.nodeIri);
   },
   takeOffLine({ views }, tab, r) {
     const line = r.pick(views.getLinks(tab.view));
     return line && (() => views.removeRelationshipFromView(tab.view, line.linkIri));
   },
-  deleteElement({ store, elements, views }, tab, r) {
+  deleteElement({ elements, views }, tab, r) {
     const box = r.pick(views.getNodes(tab.view));
     if (!box) return undefined;
-    return () => {
-      // TODO: remove these two lines once the kernel's deletion of an element takes out what is drawn inside the
-      // element's boxes. Until then the deletion leaves `arch-vis:inNode` statements that lead to no box.
-      const itsBoxes = store.getQuads(null, T.archElement, nn(box.elementIri), MODEL_GRAPH).map(({ subject }) => subject as NamedNode);
-      store.removeQuads(itsBoxes.flatMap((node) => store.getQuads(null, T.inNode, node, MODEL_GRAPH)));
-      elements.deleteElement(box.elementIri);
-    };
+    return () => elements.deleteElement(box.elementIri);
   },
   deleteRelationship({ relationships, views }, tab, r) {
     const line = r.pick(views.getLinks(tab.view));

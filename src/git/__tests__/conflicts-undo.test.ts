@@ -21,6 +21,7 @@ import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/eleme
 import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { deleteOverlayChange, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { quadsOfSnapshot, type MergeResult } from '@linked.archi/kernel/model-manager/model-merge.js';
 import { snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
 import { IRI, langLiteral, nn, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
@@ -367,6 +368,114 @@ describe('the Conflicts tab after Undo and Redo (Req 18.19)', () => {
       expect(await state()).toEqual([['Customer portal'], [], 'Delete it', 'open']);
       await redo();
       expect(await state()).toEqual([[], [], 'Delete it', 'Delete it']);
+    });
+
+    it.each([
+      { changed: BILLING, other: PORTAL, kept: 'Billing and dunning' },
+      { changed: PORTAL, other: BILLING, kept: 'Customer portal' },
+    ])('leaves the flows out when Delete it is changed to Keep it for one element only: $kept', async ({ changed, other, kept }) => {
+      const m = await merged();
+      const state = async () => [components(), flows(), await choiceOf(m, changed), await choiceOf(m, other)];
+      await press(m, BILLING, 'Delete it');
+      await press(m, PORTAL, 'Delete it');
+
+      // The other element is still deleted, so a flow would come back without one of its ends.
+      await press(m, changed, 'Keep it');
+      expect(await state()).toEqual([[kept], [], 'Keep it', 'Delete it']);
+      await undo();
+      expect(await state()).toEqual([[], [], 'Delete it', 'Delete it']);
+      // Redo of Keep it gives what the merge left of this element, so its row asks again.
+      await redo();
+      expect(await state()).toEqual([[kept], [], 'open', 'Delete it']);
+
+      // The flows come back with the second end.
+      await press(m, changed, 'Keep it');
+      await press(m, other, 'Keep it');
+      expect(await state()).toEqual([['Billing and dunning', 'Customer portal'], ['Invoices', 'Payments'], 'Keep it', 'Keep it']);
+    });
+  });
+
+  describe('Ana names Billing "Billing and dunning", and Ben deletes it', () => {
+    const merged = () => merge(version(base, rename(BILLING, 'Billing and dunning')), version(base, removeElement(BILLING)));
+
+    it('keeps the choice Keep it when a flow of Billing is deleted afterwards', async () => {
+      const m = await merged();
+      await press(m, BILLING, 'Delete it');
+      await press(m, BILLING, 'Keep it');
+      ui.diagramCanvas.recordChange(() => app.components.relationshipManager.deleteRelationship(INVOICES));
+      expect([components(), flows(), await choiceOf(m, BILLING)]).toEqual([['Billing and dunning', 'Portal'], ['Payments'], 'Keep it']);
+    });
+
+    it('opens the row when Billing is made again under another name after Delete it', async () => {
+      const m = await merged();
+      await press(m, BILLING, 'Delete it');
+      ui.diagramCanvas.recordChange(() => {
+        app.components.elementManager.createElement(COMPONENT, app.session.modelIri!, { iri: BILLING, label: 'Dunning' });
+      });
+      expect([components(), flows(), await choiceOf(m, BILLING)]).toEqual([['Dunning', 'Portal'], [], 'open']);
+    });
+
+    it('opens the row when Undo of Delete it brings back Billing without its flows', async () => {
+      const m = await merged();
+      const state = async () => [components(), flows(), await choiceOf(m, BILLING)];
+      expect(await state()).toEqual([['Billing and dunning', 'Portal'], ['Invoices', 'Payments'], 'open']);
+      await press(m, BILLING, 'Delete it');
+      expect(await state()).toEqual([['Portal'], [], 'Delete it']);
+
+      // Somebody else in the room deletes Portal. Both flows ended there, so Undo leaves them out.
+      app.components.elementManager.deleteElement(PORTAL);
+      await undo();
+      expect(await state()).toEqual([['Billing and dunning'], [], 'open']);
+
+      await redo();
+      expect(await state()).toEqual([[], [], 'Delete it']);
+      await undo();
+      await press(m, BILLING, 'Delete it');
+      expect(await state()).toEqual([[], [], 'Delete it']);
+    });
+  });
+
+  describe('Ana deletes the overlay Team workshop, and Ben moves two notes of the overlay Board into it', () => {
+    it('opens the row when Undo of Delete it brings back the overlay without one of the notes', async () => {
+      const views = new OxigraphViewManager(drafts);
+      const diagram = app.session.activeViewIri!;
+      let workshop = '';
+      let board = '';
+      let notes: string[] = [];
+      const from = version(base, () => {
+        const overlays = ['Team workshop', 'Board'].map((name) => {
+          const { iri, add } = newOverlayChange(drafts, app.session.modelIri!, name);
+          drafts.addQuads(add);
+          return iri;
+        });
+        [workshop, board] = overlays as [string, string];
+        const bounds = { x: 100, y: 100, width: 120, height: 60 };
+        notes = ['Ask the board', 'Budget'].map((text) => views.addFigure(diagram, { kind: 'note', text, bounds, overlay: board }));
+      });
+      const deleteWorkshop: Edit = () => {
+        const { remove: gone, add } = deleteOverlayChange(drafts, views, workshop);
+        drafts.removeQuads(gone);
+        drafts.addQuads(add);
+      };
+      const m = await merge(version(from, deleteWorkshop), version(from, () => views.setOverlay(diagram, notes, workshop)), from);
+      const store = app.components.store;
+      const state = async () => [
+        overlaysOf(store).map(({ name }) => name),
+        notes.flatMap((note) => store.getQuads(nn(note), nn(IRI.inOverlay)).map(({ object }) => object.value)),
+        await choiceOf(m, workshop),
+      ];
+      expect(await state()).toEqual([['Board', 'Team workshop'], [workshop, workshop], 'open']);
+      // Delete it puts the notes back where Ben took them from.
+      await press(m, workshop, 'Delete it');
+      expect(await state()).toEqual([['Board'], [board, board], 'Delete it']);
+
+      // Somebody else in the room deletes the first note, so Undo brings back the overlay with the second one alone.
+      app.components.viewManager.removeElementFromView(diagram, notes[0]!);
+      await undo();
+      expect(await state()).toEqual([['Board', 'Team workshop'], [workshop], 'open']);
+      // Redo deletes the overlay again. Only the second note is in Board, unlike after the choice.
+      await redo();
+      expect(await state()).toEqual([['Board'], [board], 'Delete it']);
     });
   });
 
