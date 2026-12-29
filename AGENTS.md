@@ -6,7 +6,6 @@
 | `DEVELOPING.md` | building and testing la-gram, its bundled assets, and how the documentation site is written and built (*Writing the documentation*) |
 | `RELEASING.md`, `HOSTING.md` | releasing la-gram and its packages; hosting the web app and the collaboration server |
 | `docs-site/` | the documentation site's source |
-| `docs/` | the broader Linked.Archi tool specification and the Git collaboration specification |
 | `src/**/__tests__/`, `tests/browser/` | the tests, which are its executable specification (Vitest, Playwright) |
 
 ## Principles and conventions
