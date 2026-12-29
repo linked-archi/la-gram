@@ -215,6 +215,7 @@ import type {
   PropertyHeading,
   AppearanceChangeDetail,
   LookScopeChangeDetail,
+  HighlightOverlayDetail,
   HighlightToggleDetail,
   ConceptLookChangeDetail,
   ContextNameChangeDetail,
@@ -908,7 +909,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           { confirmLabel: 'Change type', details: request.notPermitted },
         ),
       confirmDrawRelationships: (question: DrawRelationshipsQuestion) => confirmDrawRelationships(question),
-      onContextAction: (action, iri) => onCanvasContextAction(action, iri),
+      onContextAction: (action, iri, overlay) => onCanvasContextAction(action, iri, overlay),
       canMoveToFolder: () => hasFolders(modelContents()),
       onToolChanged: (tool) => {
         if (canvas === diagramCanvas) canvasToolbar.activeTool = tool ?? undefined;
@@ -1503,11 +1504,17 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    */
   let lookScope: 'context' | 'every' | 'overlay' | undefined;
   /**
+   * The overlay that the scope bar's *Highlight in* is about: the one chosen in its list, or the one whose highlight was
+   * just changed there. `undefined` for the default, which the canvas works out. Forgotten with {@link lookScope}, and
+   * when another overlay is chosen in *Draw in*, which the default follows (Req 3.53).
+   */
+  let lookOverlay: string | undefined;
+  /**
    * The look of what is selected on the canvas, in that scope — with what the model has for the Style row (core-vis
    * 0.11): its style sets, and, where the selected draw one element or relationship, its name and its own look.
    */
   const selectedLook = (): AppearanceSelection | undefined => {
-    const selection = diagramCanvas.selectedAppearance(lookScope);
+    const selection = diagramCanvas.selectedAppearance(lookScope, lookOverlay);
     const style = selection?.style;
     const modelIri = session.modelIri;
     if (!selection || !style || !modelIri) return selection;
@@ -1566,6 +1573,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       // Its look in the view, for what is selected on the canvas — not a concept picked in the tree.
       // Another selection: the tabs' scope back to its default.
       lookScope = undefined;
+      lookOverlay = undefined;
       propertyPanel.appearance = iri && options.fromCanvas && !options.theView ? selectedLook() : undefined;
       propertyPanel.heading = iri ? headingFor(iri) : undefined;
       propertyPanel.analysis = iri ? analysisFor(iri) : undefined;
@@ -1817,7 +1825,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   // ── The canvas's right-click menu: what the rest of the app does ─────
-  const onCanvasContextAction = (action: CanvasContextAction, iri: string): void => {
+  const onCanvasContextAction = (action: CanvasContextAction, iri: string, overlay?: string): void => {
     switch (action) {
       case 'export-svg':
       case 'export-png':
@@ -1829,9 +1837,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       case 'copy-png':
         copyView(action === 'copy-svg' ? 'svg' : 'png');
         return;
-      // A figure, with the figures selected with it, into the annotations or out of them (AL-10). Made an annotation
-      // while they are hidden, it would vanish: they are shown first, as choosing an overlay shows them.
+      // A figure, with the figures selected with it, into the annotations, out of them (AL-10), or into another overlay
+      // (Req 3.53). In an overlay that is hidden, it would vanish: that overlay is shown first, as choosing it shows it.
       case 'make-annotation':
+      case 'move-annotation':
       case 'make-diagram': {
         const selected = diagramCanvas.selectedIris();
         const iris = selected.includes(iri) ? selected : [iri];
@@ -1839,12 +1848,18 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           diagramCanvas.makePartOfDiagram(iris);
           return;
         }
+        if (action === 'move-annotation') {
+          if (!overlay) return;
+          showOverlay(overlay);
+          diagramCanvas.moveAnnotations(iris, overlay);
+          return;
+        }
         showOverlay(diagramCanvas.overlayForAnnotations());
         diagramCanvas.makeAnnotations(iris);
         return;
       }
       // What is selected highlighted (AL-5): drawn only while the annotations are, so they are shown first — and its
-      // highlights taken away, those of the overlays drawn.
+      // highlight taken away, in the one overlay that the entry names.
       case 'highlight':
         showOverlay(diagramCanvas.overlayForAnnotations());
         diagramCanvas.highlightSelected();
@@ -2885,6 +2900,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     applySeen();
     // Nobody draws into what is hidden: back to the diagram (AL-1).
     if (drawIn && !(drawIn === NEW_OVERLAY ? annotationsOn() : shownOverlays().includes(drawIn))) drawInto(undefined);
+    // The Appearance tab shows a highlight only while its overlay is shown.
+    const { overlay } = propertyPanel.appearance ?? {};
+    if (overlay && !shownOverlays().includes(overlay.iri)) followOverlays();
+    else if (propertyPanel.appearance) propertyPanel.appearance = selectedLook();
   };
   /**
    * Shows the overlay that something is about to be put in, so that nobody adds what they cannot see. Without an
@@ -2919,7 +2938,19 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // Choosing an overlay shows it, since nobody draws on what is hidden.
     if (target) showOverlay(target);
   };
-  const onDrawIn = (event: Event): void => drawInto((event as CustomEvent<{ target: string }>).detail?.target || undefined);
+  /**
+   * Puts the Appearance tab back on the overlay that the canvas works out, after a choice that changes which one that
+   * is (Req 3.53). A tab that shows the look under the highlight goes on showing it.
+   */
+  const followOverlays = (): void => {
+    lookOverlay = undefined;
+    if (lookScope === 'overlay') lookScope = undefined;
+    if (propertyPanel.appearance) propertyPanel.appearance = selectedLook();
+  };
+  const onDrawIn = (event: Event): void => {
+    drawInto((event as CustomEvent<{ target: string }>).detail?.target || undefined);
+    followOverlays();
+  };
   canvasToolbar.addEventListener('draw-in', onDrawIn);
 
   /**
@@ -2944,6 +2975,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const change = newOverlayChange(store, modelIri, String(values['name']));
     changeProperties(modelIri, () => applyChange(change));
     drawInto(change.iri);
+    followOverlays();
   };
   canvasToolbar.addEventListener('new-overlay', () => void newOverlay());
 
@@ -3133,6 +3165,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         changes,
       );
       lookScope = 'overlay';
+      lookOverlay = detail.overlay;
       propertyPanel.appearance = selectedLook();
       return;
     }
@@ -3183,9 +3216,23 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       diagramCanvas.removeSelectedHighlights(detail.overlay);
       lookScope = undefined;
     }
+    // The tab stays on this overlay, also where another one highlights the same thing.
+    lookOverlay = detail.overlay;
     propertyPanel.appearance = selectedLook();
   };
   propertyPanel.addEventListener('highlight-toggle', onHighlightToggle);
+
+  // Another overlay chosen in the list of *Highlight in* (Req 3.53): shown, as choosing one in *Draw in* shows it, and
+  // the tab on its highlight if it has one here, else on the look under it.
+  const onHighlightOverlay = (event: Event): void => {
+    const overlay = (event as CustomEvent<HighlightOverlayDetail>).detail?.overlay;
+    if (!overlay) return;
+    showOverlay(overlay);
+    lookScope = undefined;
+    lookOverlay = overlay;
+    propertyPanel.appearance = selectedLook();
+  };
+  propertyPanel.addEventListener('highlight-overlay', onHighlightOverlay);
 
   // The Label tab: what the selected elements' labels say, in the presentation context chosen or in every one.
   const onLabelExpressionChange = (event: Event): void => {
@@ -6623,6 +6670,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // Another audience: the tabs' scope back to its default; the names and pictures by presentation marked; the
     // tree's pictures for it.
     lookScope = undefined;
+    lookOverlay = undefined;
     modelExplorer.requestUpdate();
     if (propertyPanel.appearance) propertyPanel.appearance = selectedLook();
     propertyPanel.reload();
@@ -6773,6 +6821,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('appearance-change', onAppearanceChange);
     propertyPanel.removeEventListener('look-scope-change', onLookScopeChange);
     propertyPanel.removeEventListener('highlight-toggle', onHighlightToggle);
+    propertyPanel.removeEventListener('highlight-overlay', onHighlightOverlay);
     propertyPanel.removeEventListener('label-expression-change', onLabelExpressionChange);
     propertyPanel.removeEventListener('context-name-change', onContextNameChange);
     propertyPanel.removeEventListener('context-picture-change', onContextPictureChange);

@@ -467,6 +467,11 @@ With one of the diagram's selected, the bar over the Appearance, Figure and Imag
 Annotations** — the overlay's name — ticked while it is highlighted. Tick it to highlight what is selected, as
 *Highlight* in the right-click menu does; untick it to take the highlight away.
 
+In a model with [several overlays](canvas.md#several-overlays), a list beside the box names the overlay, because each
+one can highlight the same thing. It opens on the overlay whose highlight *Remove highlight* would take away: the one
+that *Draw in* names, if it highlights what is selected, else the one on top. Choose another overlay in the list to
+see, change, give or take away its highlight. If that overlay is hidden, it is shown.
+
 While it is highlighted, the Appearance tab sets the highlight, and says *A highlight in Annotations*: each value
 set is the highlight's, a field left empty is what it is drawn with under the highlight, and *Reset all* takes the
 highlight away. A highlight sets no figure and no picture: the Figure and Image tabs say so. **Edit its own

@@ -15,9 +15,9 @@
  * and offers no action on them (Req 3.50).
  */
 
-import { describe, it, expect, beforeAll, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, afterAll, vi } from 'vitest';
 import { DataFactory } from 'n3';
-import type { NamedNode } from '@rdfjs/types';
+import type { NamedNode, Quad } from '@rdfjs/types';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
@@ -348,7 +348,7 @@ function mountPlain() {
 
   const container = document.createElement('div');
   document.body.appendChild(container);
-  const actions: Array<[string, string]> = [];
+  const actions: string[][] = [];
   const notices: string[] = [];
   const canvas = new DiagramCanvas({
     container,
@@ -361,7 +361,7 @@ function mountPlain() {
     rdfStore: store,
     viewManager: views,
     changeStore: store,
-    onContextAction: (action, iri) => actions.push([action, iri]),
+    onContextAction: (action, iri, ...overlay) => actions.push([action, iri, ...(overlay as string[])]),
     onNotice: (message) => notices.push(message),
     describeElement: (iri) => {
       const types = store.getQuads(nn(iri), nn(NAMESPACES.rdf + 'type')).map((q) => q.object.value);
@@ -692,7 +692,7 @@ describe('making highlights', () => {
 
     // What is highlighted already keeps its highlight; the rest is given one.
     select(f, f.servingLine, f.shopNode);
-    expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight', remove: true });
+    expect(f.canvas.highlightChoices()).toEqual({ highlight: 'Highlight', remove: 'Remove highlight' });
     f.canvas.highlightSelected();
     expect(highlightOf(f, f.servingLine)).toEqual({ [overlay!.iri]: { lineColor: '#d93025', lineWidth: 4 } });
     expect(highlightOf(f, f.shopNode)).toEqual({ [overlay!.iri]: { fillColor: '#fce8e6', lineColor: '#d93025' } });
@@ -733,7 +733,7 @@ describe('making highlights', () => {
     expect(pad(f.diagramNoteLine)['highlight']?.title).toBe('Highlight');
   });
 
-  it('takes away the highlights of the overlays drawn, as one step — a hidden overlay keeps its own; with several, names the overlay (AL-5)', () => {
+  it('takes away the highlight of one overlay, as one step: the one that the entry or the Appearance tab names (AL-5)', () => {
     const f = mountPlain();
     for (const name of ['Board', 'Workshop']) f.store.addQuads(newOverlayChange(f.store, f.modelIri, name).add);
     const [board, workshop] = overlaysOf(f.store);
@@ -763,9 +763,10 @@ describe('making highlights', () => {
     expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {})).toEqual([board!.iri]);
     f.commandStack.undo();
     select(f, f.paymentsNode);
+    expect(f.canvas.highlightChoices()).toEqual({ remove: 'Remove highlight in Workshop' });
     f.canvas.removeSelectedHighlights();
-    expect(highlightOf(f, f.paymentsNode)).toBeUndefined();
-    expect(look(f, f.paymentsNode).fillColor).toBeUndefined();
+    expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {})).toEqual([board!.iri]);
+    expect(look(f, f.paymentsNode).fillColor).toBe('#e6f4ea');
     f.commandStack.undo();
     expect(Object.keys(highlightOf(f, f.paymentsNode) ?? {}).sort()).toEqual([board!.iri, workshop!.iri].sort());
   });
@@ -1082,7 +1083,7 @@ describe('several overlays (Req 3.51)', () => {
     // The Appearance tab offers the overlay that the model has, because the other one cannot be edited.
     select(f, f.shopNode);
     expect(f.canvas.selectedAppearance()?.overlay?.iri).toBe(f.board);
-    expect(f.canvas.highlightChoices()).toEqual({ remove: true });
+    expect(f.canvas.highlightChoices()).toEqual({ remove: 'Remove highlight' });
     f.canvas.removeSelectedHighlights();
     expect([highlightedBy(f, f.shopNode), shop()]).toEqual([[], undefined]);
     select(f, f.paymentsNode);
@@ -1103,6 +1104,260 @@ describe('several overlays (Req 3.51)', () => {
     const [made] = overlaysOf(f.store);
     expect([made?.name, f.views.getNode(f.viewIri, f.diagramNote)?.overlay === made?.iri]).toEqual(['Annotations', true]);
     expect(above(f, [f.diagramNote], [note])).toBe(true);
+  });
+
+  describe('Highlight and Remove highlight act on one overlay, and name it (Req 3.53)', () => {
+    const [BOARD, TEAM] = ['Board, January', 'Team workshop'];
+    const highlight = (f: Mounted, node: string, overlay: string) => {
+      f.views.setOverlayAppearance(f.viewIri, node, overlay, { fillColor: GREEN });
+      f.canvas.syncFromStore();
+    };
+
+    it('takes away the highlight that is seen first while Draw in is on Diagram, and leaves the one under it', () => {
+      const f = mountTwo();
+      select(f, f.paymentsNode);
+      expect(f.canvas.highlightChoices()).toEqual({ remove: `Remove highlight in ${BOARD}` });
+      expect(f.menuOn(f.paymentsNode).find((action) => action.id === 'remove-highlight')?.label).toBe(`Remove highlight in ${BOARD}`);
+      f.canvas.removeSelectedHighlights();
+      expect([highlightedBy(f, f.paymentsNode), fill(f)]).toEqual([[f.workshop], GREEN]);
+      expect(f.canvas.highlightChoices()).toEqual({ remove: `Remove highlight in ${TEAM}` });
+      f.canvas.removeSelectedHighlights();
+      expect([highlightedBy(f, f.paymentsNode), f.canvas.highlightChoices()]).toEqual([[], { highlight: `Highlight in ${BOARD}` }]);
+      f.commandStack.undo();
+      f.commandStack.undo();
+      expect(highlightedBy(f, f.paymentsNode)).toEqual([f.board, f.workshop].sort());
+    });
+
+    it('acts on the overlay chosen in Draw in, else on the one on top', () => {
+      const f = mountTwo();
+      f.canvas.setDrawingInto(f.workshop);
+      select(f, f.paymentsNode);
+      expect(f.canvas.highlightChoices()).toEqual({ remove: `Remove highlight in ${TEAM}` });
+      f.canvas.removeSelectedHighlights();
+      expect([highlightedBy(f, f.paymentsNode), fill(f)]).toEqual([[f.board], RED]);
+      // The chosen one does not highlight it now. It can give its own, and the other one's can be taken away.
+      expect(f.canvas.highlightChoices()).toEqual({ highlight: `Highlight in ${TEAM}`, remove: `Remove highlight in ${BOARD}` });
+      f.canvas.highlightSelected();
+      expect(highlightedBy(f, f.paymentsNode)).toEqual([f.board, f.workshop].sort());
+      expect(f.canvas.highlightChoices()).toEqual({ remove: `Remove highlight in ${TEAM}` });
+    });
+
+    it('leaves the highlight of a hidden overlay alone', () => {
+      const f = mountTwo();
+      f.canvas.setAnnotationsShown(true, true, [f.board]);
+      select(f, f.paymentsNode);
+      expect(f.canvas.highlightChoices()).toEqual({ remove: `Remove highlight in ${TEAM}` });
+      f.canvas.removeSelectedHighlights();
+      expect(highlightedBy(f, f.paymentsNode)).toEqual([f.board]);
+    });
+
+    it('acts on each of several that are selected, in the one overlay', () => {
+      const f = mountTwo();
+      highlight(f, f.shopNode, f.workshop);
+      select(f, f.shopNode, f.paymentsNode);
+      expect(f.canvas.highlightChoices()).toEqual({ remove: `Remove highlight in ${BOARD}` });
+      f.canvas.removeSelectedHighlights();
+      expect([highlightedBy(f, f.shopNode), highlightedBy(f, f.paymentsNode)]).toEqual([[f.workshop], [f.workshop]]);
+      f.canvas.removeSelectedHighlights();
+      expect([highlightedBy(f, f.shopNode), highlightedBy(f, f.paymentsNode)]).toEqual([[], []]);
+      // One step for both.
+      f.commandStack.undo();
+      expect([highlightedBy(f, f.shopNode), highlightedBy(f, f.paymentsNode)]).toEqual([[f.workshop], [f.workshop]]);
+      // Only what the chosen overlay does not highlight yet is given a highlight.
+      f.canvas.setDrawingInto(f.board);
+      f.views.setOverlayAppearance(f.viewIri, f.shopNode, f.board, { fillColor: GREEN });
+      f.canvas.syncFromStore();
+      expect(f.canvas.highlightChoices().highlight).toBe(`Highlight in ${BOARD}`);
+      f.canvas.highlightSelected();
+      expect(f.views.getNode(f.viewIri, f.shopNode)?.overlayAppearances?.[f.board]?.fillColor).toBe(GREEN);
+      expect(f.views.getNode(f.viewIri, f.paymentsNode)?.overlayAppearances?.[f.board]?.fillColor).toBe(RED);
+    });
+
+    it('takes away a highlight whose overlay is not in the model after those that are, and gives it no name', () => {
+      const f = mountTwo();
+      const third = newOverlay(f, 'Zoning');
+      loseOverlay(f, f.workshop);
+      select(f, f.paymentsNode);
+      expect(f.canvas.highlightChoices()).toEqual({ remove: `Remove highlight in ${BOARD}` });
+      f.canvas.removeSelectedHighlights();
+      expect([highlightedBy(f, f.paymentsNode), f.canvas.highlightChoices()]).toEqual([[f.workshop], { remove: 'Remove highlight' }]);
+      f.canvas.removeSelectedHighlights();
+      expect(highlightedBy(f, f.paymentsNode)).toEqual([]);
+      // A choice in *Draw in* that the model does not have any more counts as *Diagram*.
+      highlight(f, f.shopNode, third);
+      f.canvas.setDrawingInto(f.workshop);
+      select(f, f.shopNode);
+      expect(f.canvas.highlightChoices()).toEqual({ remove: 'Remove highlight in Zoning' });
+    });
+
+    it('changes the entry on the pad when another overlay is chosen in Draw in', () => {
+      const f = mountTwo();
+      highlight(f, f.shopNode, f.board);
+      select(f, f.shopNode);
+      const shown = () => {
+        const { entries } = f.service<{ _current: { entries: Record<string, { title: string }> } }>('contextPad')._current;
+        return [entries['highlight']?.title, entries['remove-highlight']?.title];
+      };
+      expect(shown()).toEqual([undefined, `Remove highlight in ${BOARD}`]);
+      f.canvas.setDrawingInto(f.workshop);
+      expect(shown()).toEqual([`Highlight in ${TEAM}`, undefined]);
+      f.canvas.setDrawingInto(undefined);
+      expect(shown()).toEqual([undefined, `Remove highlight in ${BOARD}`]);
+    });
+
+    it('opens the Appearance tab on the overlay that Remove highlight names, and on another one when asked', () => {
+      const f = mountTwo();
+      select(f, f.paymentsNode);
+      const tab = (scope?: 'every' | 'overlay', overlay?: string) => {
+        const { scope: opened, overlay: about, own } = f.canvas.selectedAppearance(scope, overlay)!;
+        return [opened, about?.name, about?.highlighted ?? false, own.fillColor];
+      };
+      expect(f.canvas.selectedAppearance()!.overlays).toEqual([{ iri: f.board, name: BOARD }, { iri: f.workshop, name: TEAM }]);
+      expect(tab()).toEqual(['overlay', BOARD, true, RED]);
+      expect(tab(undefined, f.workshop)).toEqual(['overlay', TEAM, true, GREEN]);
+      expect(tab('every', f.workshop)).toEqual(['every', TEAM, true, undefined]);
+      f.canvas.setDrawingInto(f.workshop);
+      expect(tab()).toEqual(['overlay', TEAM, true, GREEN]);
+      expect(tab(undefined, f.board)).toEqual(['overlay', BOARD, true, RED]);
+      // An overlay that does not highlight it: the look under the highlights.
+      const third = newOverlay(f, 'Zoning');
+      f.canvas.syncFromStore();
+      expect(tab(undefined, third)).toEqual(['every', 'Zoning', false, undefined]);
+      // One that the model does not have is not taken.
+      loseOverlay(f, third);
+      expect(tab(undefined, third)).toEqual(['overlay', TEAM, true, GREEN]);
+      // Nothing highlighted: the one that *Highlight* names.
+      select(f, f.shopNode);
+      expect(tab()).toEqual(['every', TEAM, false, undefined]);
+      // One overlay left in the model: no list.
+      loseOverlay(f, f.workshop);
+      expect(f.canvas.selectedAppearance()!.overlays).toBeUndefined();
+    });
+  });
+
+  describe('Move to ‹name› (Req 3.53)', () => {
+    const overlayOf = (f: Mounted, iri: string) =>
+      [...f.views.getNodes(f.viewIri).map((n) => [n.nodeIri, n.overlay]), ...f.views.getLinks(f.viewIri).map((l) => [l.linkIri, l.overlay])].find(([key]) => key === iri)?.[1];
+    const moves = (f: Mounted, iri: string) => f.menuOn(iri).filter((action) => action.id.startsWith('move-annotation'));
+    const labels = (f: Mounted, iri: string) => moves(f, iri).map((action) => action.label);
+    const JOINED = 'a line joins it to an annotation that is not selected. Select both, or delete the line.';
+
+    it('moves a note with its line to the other overlay, as one step', () => {
+      const f = mountTwo();
+      expect(labels(f, f.boardNote)).toEqual(['Move to Team workshop']);
+      const ids = f.menuOn(f.boardNote).map((action) => action.id);
+      expect(ids.indexOf('make-diagram')).toBe(ids.indexOf('move-annotation-0') + 1);
+      moves(f, f.boardNote)[0]!.run();
+      expect(f.actions.at(-1)).toEqual(['move-annotation', f.boardNote, f.workshop]);
+      const statements = f.store.getQuads(null, null, null).length;
+      f.canvas.moveAnnotations([f.boardNote], f.workshop);
+      expect([f.boardNote, f.boardLine].map((iri) => overlayOf(f, iri))).toEqual([f.workshop, f.workshop]);
+      expect(f.store.getQuads(null, null, null)).toHaveLength(statements);
+      expect([f.drawnOf(f.boardNote)?.businessObject?.overlay, f.drawnOf(f.boardLine)?.businessObject?.overlay]).toEqual([f.workshop, f.workshop]);
+      expect([labels(f, f.boardNote), f.notices]).toEqual([['Move to Board, January'], []]);
+      f.commandStack.undo();
+      expect([f.boardNote, f.boardLine].map((iri) => overlayOf(f, iri))).toEqual([f.board, f.board]);
+      f.commandStack.redo();
+      expect([f.boardNote, f.boardLine].map((iri) => overlayOf(f, iri))).toEqual([f.workshop, f.workshop]);
+    });
+
+    it('moves two notes that a line joins together only, and says why one alone stays', () => {
+      const f = mountTwo();
+      const other = f.views.addFigure(f.viewIri, { kind: 'note', text: 'From April', bounds: { x: 400, y: 200, width: 140, height: 40 }, overlay: f.board });
+      const between = f.views.addConnector(f.viewIri, { sourceNodeIri: f.boardNote, targetNodeIri: other })!;
+      const third = f.views.addFigure(f.viewIri, { kind: 'note', text: 'From May', bounds: { x: 400, y: 280, width: 140, height: 40 }, overlay: f.board });
+      f.canvas.syncFromStore();
+      const places = () => [f.boardNote, other, between, f.boardLine, third].map((iri) => overlayOf(f, iri) === f.board);
+      f.canvas.moveAnnotations([f.boardNote], f.workshop);
+      expect([places(), f.notices]).toEqual([[true, true, true, true, true], [`It stays where it is: ${JOINED}`]]);
+      // One of two is joined to a note that is not selected, so both stay.
+      f.canvas.moveAnnotations([other, third], f.workshop);
+      expect([places(), f.notices.at(-1)]).toEqual([
+        [true, true, true, true, true],
+        'They stay where they are: a line joins one of them to an annotation that is not selected. Select that one as well, or delete the line.',
+      ]);
+      select(f, f.boardNote, other);
+      expect(labels(f, f.boardNote)).toEqual(['Move to Team workshop']);
+      f.canvas.moveAnnotations([f.boardNote, other], f.workshop);
+      expect([places(), f.notices.length]).toEqual([[false, false, false, false, true], 2]);
+      f.commandStack.undo();
+      expect(places()).toEqual([true, true, true, true, true]);
+    });
+
+    it('moves what is inside a group with it, and leaves a group that holds an element where it is', () => {
+      const f = mountTwo();
+      const group = f.views.addFigure(f.viewIri, { kind: 'group', text: 'Options', bounds: { x: 600, y: 300, width: 200, height: 120 }, overlay: f.board });
+      const inside = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Buy', bounds: { x: 620, y: 340, width: 100, height: 40 }, parentIri: group, overlay: f.board });
+      f.canvas.syncFromStore();
+      f.canvas.moveAnnotations([group], f.workshop);
+      expect([overlayOf(f, group), overlayOf(f, inside)]).toEqual([f.workshop, f.workshop]);
+      expect((f.drawnOf(inside) as { parent?: Drawn }).parent).toBe(f.drawnOf(group));
+      // Another tool can write an element into a group of an overlay.
+      f.store.addQuads(f.store.getQuads(null, null, nn(group)).filter((q) => q.subject.value === inside).map(({ predicate, object, graph }) => ({ termType: 'Quad', value: '', subject: nn(f.shopNode), predicate, object, graph }) as Quad));
+      f.canvas.syncFromStore();
+      f.canvas.moveAnnotations([group], f.board);
+      expect([overlayOf(f, group), f.notices]).toEqual([f.workshop, ['It stays where it is: it holds an element or a view reference, which are the diagram’s.']]);
+    });
+
+    it('moves an annotation whose own overlay is not in the model, to any that is', () => {
+      const f = mountTwo();
+      loseOverlay(f, f.workshop);
+      expect(labels(f, f.teamNote)).toEqual(['Move to Board, January']);
+      f.canvas.moveAnnotations([f.teamNote], f.board);
+      expect([overlayOf(f, f.teamNote), hasLooseAnnotations(f.store)]).toEqual([f.board, true]);
+      select(f, f.paymentsNode);
+      f.canvas.removeSelectedHighlights(f.workshop);
+      expect(hasLooseAnnotations(f.store)).toBe(false);
+      // An overlay that is gone by the time it is chosen takes nothing, and neither does the one that the note is in. No
+      // notice says that a line is the reason.
+      f.canvas.moveAnnotations([f.teamNote], f.workshop);
+      f.canvas.moveAnnotations([f.teamNote], f.board);
+      expect([overlayOf(f, f.teamNote), f.notices]).toEqual([f.board, []]);
+    });
+
+    it('is offered for annotations alone, while the model has another overlay and the module is on', () => {
+      const f = mountTwo();
+      expect([labels(f, f.diagramNote), labels(f, f.shopNode), labels(f, f.boardLine)]).toEqual([[], [], []]);
+      // Selected together with a note of the diagram, which stays in the diagram.
+      select(f, f.diagramNote, f.boardNote);
+      expect(labels(f, f.diagramNote)).toEqual(['Move to Team workshop']);
+      f.canvas.moveAnnotations([f.diagramNote, f.boardNote], f.workshop);
+      expect([overlayOf(f, f.diagramNote), overlayOf(f, f.boardNote)]).toEqual([undefined, f.workshop]);
+      f.commandStack.undo();
+      // Notes of both overlays: either can take all of them.
+      select(f, f.teamNote, f.boardNote);
+      expect(labels(f, f.teamNote)).toEqual(['Move to Board, January', 'Move to Team workshop']);
+      f.canvas.moveAnnotations([f.teamNote, f.boardNote], f.workshop);
+      expect([overlayOf(f, f.teamNote), overlayOf(f, f.boardNote)]).toEqual([f.workshop, f.workshop]);
+      f.canvas.setAnnotating(false);
+      f.canvas.moveAnnotations([f.teamNote], f.board);
+      expect(overlayOf(f, f.teamNote)).toBe(f.workshop);
+      f.canvas.setAnnotating(true);
+      loseOverlay(f, f.board);
+      expect(labels(f, f.teamNote)).toEqual([]);
+    });
+
+    it('is one entry that opens a list when there are four other overlays or more', async () => {
+      const f = mountTwo();
+      newOverlay(f, 'Sprint 10');
+      newOverlay(f, 'Sprint 2');
+      expect(labels(f, f.boardNote)).toEqual(['Move to Sprint 2', 'Move to Sprint 10', 'Move to Team workshop']);
+      newOverlay(f, 'Zoning');
+      expect(moves(f, f.boardNote).map((action) => [action.id, action.label])).toEqual([['move-annotation', 'Move to…']]);
+      const popup = f.service<{ isOpen(): boolean; close(): void }>('popupMenu');
+      expect(popup.isOpen()).toBe(false);
+      moves(f, f.boardNote)[0]!.run();
+      await vi.waitFor(() => expect(popup.isOpen()).toBe(true));
+      popup.close();
+      const list = f.canvas.moveAnnotationMenuProvider.getPopupMenuEntries(f.drawnOf(f.boardNote)) as Record<string, { label: string; action(): void }>;
+      expect(Object.values(list).map((entry) => entry.label)).toEqual(['Move to Sprint 2', 'Move to Sprint 10', 'Move to Team workshop', 'Move to Zoning']);
+      Object.values(list)[2]!.action();
+      expect(f.actions.at(-1)).toEqual(['move-annotation', f.boardNote, f.workshop]);
+      // With notes of two overlays selected, the list has the overlay of each as well.
+      select(f, f.boardNote, f.teamNote);
+      const both = f.canvas.moveAnnotationMenuProvider.getPopupMenuEntries(f.drawnOf(f.boardNote)) as typeof list;
+      expect(Object.values(both).map((entry) => entry.label)).toEqual(['Move to Board, January', 'Move to Sprint 2', 'Move to Sprint 10', 'Move to Team workshop', 'Move to Zoning']);
+    });
   });
 });
 

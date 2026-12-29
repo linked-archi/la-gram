@@ -15,6 +15,9 @@ import type { RdfPopupMenuEntries } from './rdf-replace-menu-provider.js';
 /** Provider id the menu is registered and opened under — also the popup's CSS class. */
 export const CONTEXT_MENU_ID = 'la-context-menu';
 
+/** Provider id of the list of overlays that *Move to…* opens, laid out as the right-click menu is (Req 3.53). */
+export const MOVE_ANNOTATION_MENU_ID = 'la-move-annotation-menu';
+
 /** Class on every entry, so the menu can be styled and found in tests. */
 export const CONTEXT_MENU_ENTRY_CLASS = 'la-context-entry';
 

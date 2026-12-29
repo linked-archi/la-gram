@@ -75,7 +75,9 @@ not:
 |---|---|---|
 | Some notes are drawn and others are not | the overlay of the others is hidden | click ▾ beside the *Annotations* switch, and tick the overlay |
 | A highlight has another colour than the one you gave it | an overlay above it highlights the same element | clear the tick of the upper overlay, which is the one nearer to the top of the list in ▾. To put the other one on top, [rename one of them](guide/models-and-views.md#model-settings-annotations), because the list is in order of name |
-| The *Annotations* switch hides a note, but no tick does | the overlay of the note is not in the model any more | choose *Make part of the diagram* in the note's right-click menu. For a highlight, choose *Remove highlight* |
+| The *Annotations* switch hides a note, but no tick does | the overlay of the note is not in the model any more | choose *Move to ‹name›* or *Make part of the diagram* in the note's right-click menu. For a highlight, choose *Remove highlight* |
+| *Move to ‹name›* leaves the note where it is | a line joins the note to an annotation that is not selected, and no line can join annotations of two overlays | select both, and choose *Move to ‹name›* again. Or delete the line |
+| After *Remove highlight*, the element is still highlighted | another overlay highlights it as well. Its highlight was under the one that you removed | choose *Remove highlight* again. The entry names the overlay |
 | After a merge, the model does not open: *Undefined prefix "mo:"* | Git merged the file as text. One branch had deleted the model's last overlay, and another branch still used it | set up [la-gram's merge driver](reference/la-gram-git.md#init-merge-driver), and merge again |
 | After a move to another namespace, hidden notes are shown | the overlays have new IRIs, and this browser remembers hidden overlays by IRI | hide the overlays again |
 

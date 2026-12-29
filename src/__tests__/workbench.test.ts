@@ -4783,13 +4783,13 @@ describe('annotations over a diagram (AL-3)', () => {
     ui.propertyPanel.dispatchEvent(new CustomEvent('highlight-toggle', { detail: { on: true, overlay: workshop }, bubbles: true, composed: true }));
     expect([ticked(), views.getNode(view, node)?.overlayAppearances?.[workshop]?.fillColor]).toEqual([[true, 'Sprint 10', 'Team workshop'], '#fce8e6']);
 
-    // So does the scope of that tab, when the highlight itself is edited.
-    await ui.propertyPanel.updateComplete;
-    expect(ui.propertyPanel.appearance?.overlay?.iri).toBe(workshop);
+    // Hidden, the highlight is not shown in that tab any more. The tab's list of overlays shows it again (Req 3.53).
+    const tab = () => [ui.propertyPanel.appearance?.scope, ui.propertyPanel.appearance?.overlay?.name];
+    expect(tab()).toEqual(['overlay', 'Team workshop']);
     await tick(workshop);
-    expect(ticked()).toEqual([true, 'Sprint 10']);
-    ui.propertyPanel.dispatchEvent(new CustomEvent('look-scope-change', { detail: { everyContext: false, overlay: true }, bubbles: true, composed: true }));
-    expect(ticked()).toEqual([true, 'Sprint 10', 'Team workshop']);
+    expect([ticked(), tab()]).toEqual([[true, 'Sprint 10'], ['every', 'Sprint 10']]);
+    ui.propertyPanel.dispatchEvent(new CustomEvent('highlight-overlay', { detail: { overlay: workshop }, bubbles: true, composed: true }));
+    expect([ticked(), tab()]).toEqual([[true, 'Sprint 10', 'Team workshop'], ['overlay', 'Team workshop']]);
 
     // The overlays shown are deleted by a collaborator. The one left is hidden, so the switch is off, and pressing it
     // shows that one.

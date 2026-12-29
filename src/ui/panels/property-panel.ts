@@ -403,6 +403,11 @@ export interface HighlightToggleDetail {
   overlay: string;
 }
 
+/** Another overlay chosen in the list of the scope bar's *Highlight in* (`highlight-overlay`, Req 3.53), by its IRI. */
+export interface HighlightOverlayDetail {
+  overlay: string;
+}
+
 /** The Image tab's keys: what a picture, where it is and how it is drawn are in a style. */
 const IMAGE_SCOPE_KEYS: AppearanceKey[] = ['image', 'imagePosition', 'iconSymbol', 'useElementPicture', 'renderingMode', 'shapeType'];
 
@@ -2119,6 +2124,18 @@ export class PropertyPanel extends LitElement {
       display: inline-flex;
       align-items: center;
       gap: 6px;
+    }
+
+    /* Keeps the list on the same line as its box when the scope bar wraps. */
+    .look-highlight-in {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .look-overlay {
+      max-width: 200px;
+      font: inherit;
     }
 
     .look-edit {
@@ -4641,9 +4658,10 @@ export class PropertyPanel extends LitElement {
           </label>`
         : nothing}
       ${selection.overlay
-        ? html`<label class="look-highlight" title="A look drawn over this one only while the annotations are shown">
+        ? html`<span class="look-highlight-in"><label class="look-highlight" title="A look drawn over this one only while the annotations are shown">
               <input
                 type="checkbox"
+                aria-label=${`Highlight in ${selection.overlay.name}`}
                 .checked=${live(!!selection.overlay.highlighted)}
                 @change=${(e: Event) =>
                   this.dispatchEvent(
@@ -4654,8 +4672,27 @@ export class PropertyPanel extends LitElement {
                     }),
                   )}
               />
-              Highlight in ${selection.overlay.name}
+              ${selection.overlays ? 'Highlight in' : `Highlight in ${selection.overlay.name}`}
             </label>
+            ${selection.overlays
+              ? html`<select
+                  class="look-overlay"
+                  aria-label="Highlight in"
+                  title="The annotations whose highlight this is"
+                  @change=${(e: Event) =>
+                    this.dispatchEvent(
+                      new CustomEvent<HighlightOverlayDetail>('highlight-overlay', {
+                        detail: { overlay: (e.target as HTMLSelectElement).value },
+                        bubbles: true,
+                        composed: true,
+                      }),
+                    )}
+                >
+                  ${selection.overlays.map(
+                    ({ iri, name }) => html`<option value=${iri} .selected=${live(iri === selection.overlay!.iri)}>${name}</option>`,
+                  )}
+                </select>`
+              : nothing}</span>
             ${selection.overlay.highlighted
               ? html`<button
                   type="button"

@@ -131,8 +131,8 @@ export interface PadMenuSupport {
 
 /** The pad's way to *Highlight* and *Remove highlight* (AL-5): what is offered for the element, and doing it. */
 export interface HighlightSupport {
-  /** *Highlight*'s title where it is offered — naming the overlay where the model has several — and whether *Remove highlight* is. */
-  choices(element: ContextPadElement): { highlight?: string; remove?: boolean };
+  /** The titles of *Highlight* and *Remove highlight*, each where it is offered. They name the overlay if the model has several. */
+  choices(element: ContextPadElement): { highlight?: string; remove?: string };
   run(element: ContextPadElement, remove: boolean): void;
 }
 
@@ -358,7 +358,7 @@ export class RdfContextPadProvider {
     } else if (remove) {
       entries['remove-highlight'] = {
         group: 'edit',
-        title: 'Remove highlight',
+        title: remove,
         className: 'context-pad-remove-highlight',
         action: () => support.run(element, true),
       };

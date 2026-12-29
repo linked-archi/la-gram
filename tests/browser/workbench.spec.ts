@@ -5439,6 +5439,89 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     findings.push('annotations: New… → another overlay; Rename or delete… → renamed and deleted in Model settings, by the keyboard as well, one Undo: ok');
   }, 90_000);
 
+  it('Move to ‹name› takes a note to a hidden overlay, which is shown, or opens a list of four; the list beside Highlight in changes the highlight of the overlay chosen; Remove highlight names the one it removes (Req 3.53)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ids = await annotate(page);
+    const note = page.locator(`.djs-shape[data-element-id="${ids.note}"]`);
+    const portal = page.locator(`[data-element-iri="${ids.portal}"]`);
+    const fill = () => portal.locator('.la-shape-body').getAttribute('fill');
+    const menu = page.locator('.djs-popup.la-context-menu');
+    const drawIn = page.locator('canvas-toolbar select[data-action="draw-in"]');
+    const chosen = () => drawIn.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent?.trim());
+    const overlayOfNote = () =>
+      page.evaluate((iri) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const overlay = app.components.viewManager.getNode(app.session.activeViewIri, iri)?.overlay;
+        return (window as any).__LA_GRAM_UI__.canvasToolbar.overlays.find((o: { iri: string }) => o.iri === overlay)?.name as string | undefined;
+      }, ids.note);
+    const newOverlay = async (name: string) => {
+      await drawIn.selectOption({ label: 'New…' });
+      const dialog = page.locator('.la-dialog');
+      await dialog.locator('input[name="name"]').fill(name);
+      await page.keyboard.press('Enter');
+      await dialog.waitFor({ state: 'detached' });
+      await until(async () => (await chosen()) === name, `Draw in on ${name}`);
+    };
+    /** Clears or gives the tick of an overlay in the menu beside the switch. */
+    const tick = async (name: string) => {
+      await page.locator('canvas-toolbar button[data-action="overlays-menu"]').click();
+      await page.locator('canvas-toolbar .overlays-menu button', { hasText: name }).click();
+      await page.keyboard.press('Escape');
+    };
+    /** Right-clicks the middle of a shape, and returns the labels of the menu's entries that match. */
+    const rightClick = async (shape: typeof note, wanted: RegExp) => {
+      const at = (await shape.boundingBox())!;
+      await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2, { button: 'right' });
+      await menu.waitFor({ state: 'visible' });
+      return (await menu.locator('.entry').allInnerTexts()).map((label) => label.trim()).filter((label) => wanted.test(label));
+    };
+
+    await newOverlay('Team workshop');
+    // Portal is highlighted by Board. With *Team workshop* chosen in *Draw in*, it can have a second highlight.
+    expect(await rightClick(portal, /ighlight/)).toEqual(['Highlight in Team workshop', 'Remove highlight in Board']);
+    await menu.locator('.entry', { hasText: 'Highlight in Team workshop' }).click();
+    const list = page.locator('property-panel .look-overlay');
+    await page.locator('property-panel .vtab[data-tab="appearance"]').click();
+    await list.waitFor({ state: 'visible' });
+    const inTab = () => list.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent?.trim());
+    const box = page.locator('property-panel .look-highlight input');
+    expect([await inTab(), await box.isChecked()]).toEqual(['Team workshop', true]);
+    await session.screenshot('workbench-annotations-highlight-list');
+    await list.selectOption({ label: 'Board' });
+    expect(await box.isChecked()).toBe(true);
+    await box.uncheck();
+    expect([await inTab(), await box.isChecked()]).toEqual(['Board', false]);
+    expect(await rightClick(portal, /ighlight/)).toEqual(['Remove highlight in Team workshop']);
+    await menu.locator('.entry', { hasText: 'Remove highlight in Team workshop' }).click();
+    await until(async () => (await fill()) !== '#fce8e6', 'Portal without a highlight');
+
+    // The note is moved to an overlay that is hidden, which is shown again.
+    await tick('Team workshop');
+    expect(await chosen()).toBe('Diagram');
+    expect(await rightClick(note, /Move to|Make part/)).toEqual(['Move to Team workshop', 'Make part of the diagram']);
+    await session.screenshot('workbench-annotations-move');
+    await menu.locator('.entry', { hasText: 'Move to Team workshop' }).click();
+    await until(async () => (await overlayOfNote()) === 'Team workshop', 'the note in the other overlay');
+    await note.waitFor({ state: 'visible' });
+
+    // With four other overlays, one entry opens the list, where the menu was.
+    for (const name of ['Sprint 2', 'Sprint 10', 'Zoning']) await newOverlay(name);
+    expect(await rightClick(note, /Move to/)).toEqual(['Move to…']);
+    await menu.locator('.entry', { hasText: 'Move to…' }).click();
+    const moves = page.locator('.djs-popup.la-move-annotation-menu');
+    await moves.waitFor({ state: 'visible' });
+    expect((await moves.locator('.entry').allInnerTexts()).map((label) => label.trim())).toEqual(['Move to Board', 'Move to Sprint 2', 'Move to Sprint 10', 'Move to Zoning']);
+    await session.screenshot('workbench-annotations-move-list');
+    await moves.locator('.entry', { hasText: 'Move to Sprint 10' }).click();
+    await until(async () => (await overlayOfNote()) === 'Sprint 10', 'the note in the overlay from the list');
+    await moves.waitFor({ state: 'detached' });
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await overlayOfNote()) === 'Team workshop', 'the note back');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('annotations: Move to ‹name› → a note in another overlay, shown again; Move to… → a list of four; Highlight in → a list of the overlays in the Appearance tab; Remove highlight names its overlay: ok');
+  }, 90_000);
+
   it('with ?annotations=off or the saved choice off, a model opened with the page is never drawn with its annotations; a deployment can switch the Annotations module off for its users; where a deployment makes the module unavailable, no notice mentions annotations (Req 3.50)', async () => {
     const annotating = (page: Page) => page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.annotatingOn() as boolean);
     const drawInOf = (page: Page) => page.locator('canvas-toolbar select[data-action="draw-in"]');

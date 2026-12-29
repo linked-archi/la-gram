@@ -42,6 +42,9 @@ export const NEW_OVERLAY = 'urn:la-gram:new-overlay';
 /** The value of *New…* in *Draw in*. It is no place to draw in: choosing it makes another overlay. */
 export const ANOTHER_OVERLAY = 'urn:la-gram:another-overlay';
 
+/** Number of other overlays up to which the right-click menu has an entry *Move to ‹name›* for each (Req 3.53). */
+export const FEW_OVERLAYS = 3;
+
 /** The name of the overlay la-gram makes. */
 export const ANNOTATIONS_NAME = 'Annotations';
 
