@@ -202,6 +202,57 @@ describe('CanvasToolbar', () => {
     expect(annotations()).toBeNull();
   });
 
+  it('has a menu beside the Annotations switch with a tick for each overlay, only while the model has several (Req 3.51)', async () => {
+    await mount();
+    const [board, workshop] = ['https://example.org/m/overlay/1', 'https://example.org/m/overlay/2'];
+    const toggle = () => root().querySelector<HTMLButtonElement>('button[data-action="overlays-menu"]');
+    const annotations = () => root().querySelector<HTMLButtonElement>('button[data-switch="annotations"]')!;
+    const items = () => Array.from(root().querySelectorAll<HTMLButtonElement>('.overlays-menu [role="menuitemcheckbox"]'));
+    const listed = () => items().map((item) => [item.querySelector('span:last-child')!.textContent, item.getAttribute('aria-checked')]);
+    toolbar.hasAnnotations = true;
+    toolbar.overlays = [{ iri: board, name: 'Board', shown: true }];
+    await toolbar.updateComplete;
+    // The switch does all that one overlay needs.
+    expect(toggle()).toBeNull();
+
+    toolbar.overlays = [{ iri: board, name: 'Board', shown: true }, { iri: workshop, name: 'Workshop', shown: false }];
+    await toolbar.updateComplete;
+    expect([toggle()?.getAttribute('aria-expanded'), items().length]).toEqual(['false', 0]);
+    expect(annotations().title).toBe('Annotations — 1 of 2 shown. Press to hide them; ▾ shows and hides each');
+    toggle()!.click();
+    await toolbar.updateComplete;
+    expect(toggle()!.getAttribute('aria-expanded')).toBe('true');
+    expect(listed()).toEqual([['Board', 'true'], ['Workshop', 'false']]);
+
+    // Each item asks for its other state. The host decides, and the menu stays open to change another one.
+    const asked: unknown[] = [];
+    document.body.addEventListener('overlay-shown', (event) => asked.push((event as CustomEvent).detail));
+    items()[1]!.click();
+    items()[0]!.click();
+    expect(asked).toEqual([{ overlay: workshop, shown: true }, { overlay: board, shown: false }]);
+    toolbar.overlays = [{ iri: board, name: 'Board', shown: false }, { iri: workshop, name: 'Workshop', shown: false }];
+    toolbar.annotations = false;
+    await toolbar.updateComplete;
+    expect(listed()).toEqual([['Board', 'false'], ['Workshop', 'false']]);
+    expect(annotations().title).toBe('Annotations — 0 of 2 shown. Press to show them; ▾ shows and hides each');
+
+    // Another menu closes this one.
+    root().querySelector<HTMLButtonElement>('button[data-action="arrange-menu"]')!.click();
+    await toolbar.updateComplete;
+    expect([toolbar.overlaysMenuOpen, items().length]).toEqual([false, 0]);
+
+    // Only one overlay is left while the menu is open. The menu is not open again when there are two.
+    toggle()!.click();
+    await toolbar.updateComplete;
+    const both = toolbar.overlays;
+    toolbar.overlays = both.slice(0, 1);
+    await toolbar.updateComplete;
+    expect(toggle()).toBeNull();
+    toolbar.overlays = both;
+    await toolbar.updateComplete;
+    expect([toggle()?.getAttribute('aria-expanded'), items().length]).toEqual(['false', 0]);
+  });
+
   it('has Draw in before the Annotations switch, also while the model has no overlay: Diagram, or the overlays, the one chosen tinted (AL-1)', async () => {
     await mount();
     const select = () => root().querySelector<HTMLSelectElement>('select[data-action="draw-in"]')!;

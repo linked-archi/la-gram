@@ -8,6 +8,9 @@
  * the making of them: a note and a line drawn where *Draw in* says, the model's overlay made with the first; a drag
  * dropped into its own layer only; a figure moved into the annotations and out by the right-click menu.
  *
+ * Several overlays: the order they are drawn in, each hidden by itself, an annotation whose overlay is not in the model,
+ * and undo and redo of what is hidden (Req 3.51).
+ *
  * The tests also cover the *Annotations* module switched off. The canvas then draws no annotation and no highlight,
  * and offers no action on them (Req 3.50).
  */
@@ -26,10 +29,10 @@ import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
 import { labelOf, modelNameOf, modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import { newOverlayChange, overlaysOf, renameOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import { newNamedStyleChange, newStyleSetChange } from '@linked.archi/kernel/model-manager/style-sets.js';
 import type { ContextMenuAction } from '../rdf-context-menu-provider.js';
-import { NEW_OVERLAY } from '../annotating.js';
+import { NEW_OVERLAY, hasLooseAnnotations } from '../annotating.js';
 import { HIGHLIGHTER } from '../../figure-bar.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { EventBus } from '../../event-bus.js';
@@ -928,6 +931,235 @@ describe('making highlights', () => {
     expect([made?.bounds.width, made?.bounds.height]).toEqual([160, 28]);
     f.commandStack.undo();
     expect([f.newNodes(before), overlaysOf(f.store)]).toEqual([[], []]);
+  });
+});
+
+describe('several overlays (Req 3.51)', () => {
+  type Mounted = ReturnType<typeof mountPlain>;
+  const [RED, GREEN] = ['#fce8e6', '#e6f4ea'];
+  const newOverlay = (f: Mounted, name: string): string => {
+    const change = newOverlayChange(f.store, f.modelIri, name);
+    f.store.addQuads(change.add);
+    return change.iri;
+  };
+  /** Two overlays with overlapping notes, a line from the note of *Board*, and Payments highlighted by both. */
+  const mountTwo = () => {
+    const f = mountPlain();
+    // The one that comes second by name is made first, so that the order of making is not the order expected.
+    const workshop = newOverlay(f, 'Team workshop');
+    const board = newOverlay(f, 'Board, January');
+    const note = (text: string, overlay: string, x: number) =>
+      f.views.addFigure(f.viewIri, { kind: 'note', text, bounds: { x, y: 120, width: 140, height: 40 }, overlay });
+    const boardNote = note('New provider from March', board, 400);
+    const teamNote = note('Who owns the refunds?', workshop, 420);
+    const boardLine = f.views.addConnector(f.viewIri, { sourceNodeIri: boardNote, targetNodeIri: f.paymentsNode })!;
+    f.views.setOverlayAppearance(f.viewIri, f.paymentsNode, board, { fillColor: RED, lineColor: '#d93025' });
+    f.views.setOverlayAppearance(f.viewIri, f.paymentsNode, workshop, { fillColor: GREEN, lineColor: '#188038' });
+    f.canvas.syncFromStore();
+    return { ...f, board, workshop, boardNote, teamNote, boardLine };
+  };
+  const keyOf = (drawn: Drawn) => drawn.businessObject?.linkIri ?? drawn.businessObject?.nodeIri ?? drawn.businessObject?.iri;
+  /** Checks whether each of `upper` is drawn above each of `lower`. */
+  const above = (f: Mounted, upper: string[], lower: string[]) => {
+    const order = (f.root().children ?? []).map(keyOf);
+    const at = (iris: string[]) => iris.map((iri) => order.indexOf(iri));
+    return at(lower).every((i) => i >= 0) && Math.min(...at(upper)) > Math.max(...at(lower));
+  };
+  const fill = (f: Mounted) => f.drawnOf(f.paymentsNode)?.businessObject?.appearance?.fillColor;
+  const select = (f: Mounted, ...iris: string[]) =>
+    f.service<{ select(elements: unknown): void }>('selection').select(iris.map((iri) => f.drawnOf(iri)));
+  const highlightedBy = (f: Mounted, node: string) => Object.keys(f.views.getNode(f.viewIri, node)?.overlayAppearances ?? {}).sort();
+  /** Removes the statements about an overlay and leaves what is in it, as a merge without the merge driver can. */
+  const loseOverlay = (f: Mounted, overlay: string) => {
+    f.store.removeQuads(f.store.getQuads(nn(overlay), null, null));
+    f.canvas.syncFromStore();
+  };
+
+  it('draws the first one by name on top, with its lines and its highlight, and follows a new name', () => {
+    const f = mountTwo();
+    expect(above(f, [f.boardNote, f.boardLine], [f.teamNote])).toBe(true);
+    expect(above(f, [f.teamNote], [f.servingLine])).toBe(true);
+    expect(fill(f)).toBe(RED);
+
+    // *Bring to front* moves the lower note within its own overlay only.
+    select(f, f.teamNote);
+    f.canvas.reorderSelection('front');
+    expect(above(f, [f.boardNote, f.boardLine], [f.teamNote])).toBe(true);
+
+    // A collaborator gives the other one a name that comes first. The canvas draws both in their new order.
+    const renamed = renameOverlayChange(f.store, f.workshop, 'A workshop');
+    f.store.removeQuads(renamed.remove);
+    f.store.addQuads(renamed.add);
+    f.canvas.syncFromStore();
+    expect(above(f, [f.teamNote], [f.boardNote, f.boardLine])).toBe(true);
+    expect(fill(f)).toBe(GREEN);
+
+    // A figure that is added now goes above all of the lower overlay as well.
+    f.canvas.setDrawingInto(f.workshop);
+    const before = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('note', undefined, event), { x: 700, y: 100 });
+    expect(above(f, [f.newNodes(before)[0]!.nodeIri], [f.boardNote, f.boardLine])).toBe(true);
+    f.canvas.setDrawingInto(f.board);
+    const then = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('note', undefined, event), { x: 720, y: 100 });
+    expect(above(f, [f.teamNote], [f.newNodes(then)[0]!.nodeIri])).toBe(true);
+  });
+
+  it('leaves out the hidden ones only, their highlights included', () => {
+    const f = mountTwo();
+    const drawn = () => [Boolean(f.drawnOf(f.boardNote)), Boolean(f.drawnOf(f.boardLine)), Boolean(f.drawnOf(f.teamNote)), fill(f)];
+    expect([drawn(), f.canvas.annotationsShown()]).toEqual([[true, true, true, RED], true]);
+    f.canvas.setAnnotationsShown(true, true, [f.board]);
+    expect([drawn(), f.canvas.annotationsShown()]).toEqual([[false, false, true, GREEN], false]);
+    expect(f.canvas.toSvg()).not.toContain('New provider');
+    f.canvas.setAnnotationsShown(true, true, [f.workshop]);
+    expect(drawn()).toEqual([true, true, false, RED]);
+    f.canvas.setAnnotationsShown(false, true, [f.workshop]);
+    expect(drawn()).toEqual([false, false, false, undefined]);
+    // An overlay of another model that is hidden changes nothing here.
+    f.canvas.setAnnotationsShown(true, true, ['https://example.org/other/overlay/1']);
+    expect([drawn(), f.canvas.annotationsShown()]).toEqual([[true, true, true, RED], true]);
+    // A canvas that is not visible keeps its drawing until it is next synced.
+    f.canvas.setAnnotationsShown(true, false, [f.board]);
+    expect(Boolean(f.drawnOf(f.boardNote))).toBe(true);
+    f.canvas.syncFromStore();
+    expect(drawn()).toEqual([false, false, true, GREEN]);
+  });
+
+  it('makes an annotation and a highlight in the first overlay that is shown while Draw in is on Diagram', () => {
+    const f = mountTwo();
+    const label = () => f.menuOn(f.diagramNote).find((action) => action.id === 'make-annotation')?.label;
+    select(f, f.shopNode);
+    expect([f.canvas.overlayForAnnotations(), label(), f.canvas.highlightChoices().highlight]).toEqual([
+      f.board, 'Make an annotation in Board, January', 'Highlight in Board, January',
+    ]);
+    f.canvas.setAnnotationsShown(true, true, [f.board]);
+    select(f, f.shopNode);
+    expect([f.canvas.overlayForAnnotations(), label(), f.canvas.highlightChoices().highlight]).toEqual([
+      f.workshop, 'Make an annotation in Team workshop', 'Highlight in Team workshop',
+    ]);
+    expect(f.canvas.selectedAppearance()?.overlay?.iri).toBe(f.workshop);
+    f.canvas.highlightSelected();
+    expect(highlightedBy(f, f.shopNode)).toEqual([f.workshop]);
+    f.canvas.makeAnnotations([f.diagramNote]);
+    expect(f.views.getNode(f.viewIri, f.diagramNote)?.overlay).toBe(f.workshop);
+    // The first of all while none is shown, and the one chosen in *Draw in* whatever is shown.
+    f.canvas.setAnnotationsShown(false, true, [f.board]);
+    expect(f.canvas.overlayForAnnotations()).toBe(f.board);
+    f.canvas.setAnnotationsShown(true);
+    f.canvas.setDrawingInto(f.workshop);
+    expect(f.canvas.overlayForAnnotations()).toBe(f.workshop);
+  });
+
+  it('gives a highlight in the overlay that the Appearance tab names, also to a box that another one highlights', () => {
+    const f = mountTwo();
+    f.views.setOverlayAppearance(f.viewIri, f.shopNode, f.board, { fillColor: RED });
+    f.canvas.syncFromStore();
+    select(f, f.shopNode);
+    f.canvas.highlightSelected();
+    expect(highlightedBy(f, f.shopNode)).toEqual([f.board]);
+    f.canvas.highlightSelected(f.workshop);
+    expect(highlightedBy(f, f.shopNode)).toEqual([f.board, f.workshop].sort());
+  });
+
+  it('draws an annotation and a highlight whose overlay is not in the model while the switch is on, and lets a person repair both', () => {
+    const f = mountTwo();
+    f.views.setOverlayAppearance(f.viewIri, f.shopNode, f.workshop, { fillColor: GREEN });
+    expect(hasLooseAnnotations(f.store)).toBe(false);
+    loseOverlay(f, f.workshop);
+    const shop = () => f.drawnOf(f.shopNode)?.businessObject?.appearance?.fillColor;
+    expect(hasLooseAnnotations(f.store)).toBe(true);
+    // Drawn above the diagram, and below the overlay that the model has.
+    expect(above(f, [f.boardNote, f.boardLine], [f.teamNote])).toBe(true);
+    expect(above(f, [f.teamNote], [f.servingLine])).toBe(true);
+    expect([shop(), fill(f)]).toEqual([GREEN, RED]);
+    f.canvas.setAnnotationsShown(true, true, [f.board]);
+    expect([Boolean(f.drawnOf(f.teamNote)), shop(), fill(f)]).toEqual([true, GREEN, GREEN]);
+    f.canvas.setAnnotationsShown(false);
+    expect([Boolean(f.drawnOf(f.teamNote)), shop(), fill(f)]).toEqual([false, undefined, undefined]);
+    f.canvas.setAnnotationsShown(true);
+
+    // The Appearance tab offers the overlay that the model has, because the other one cannot be edited.
+    select(f, f.shopNode);
+    expect(f.canvas.selectedAppearance()?.overlay?.iri).toBe(f.board);
+    expect(f.canvas.highlightChoices()).toEqual({ remove: true });
+    f.canvas.removeSelectedHighlights();
+    expect([highlightedBy(f, f.shopNode), shop()]).toEqual([[], undefined]);
+    select(f, f.paymentsNode);
+    f.canvas.removeSelectedHighlights(f.workshop);
+    expect(f.menuOn(f.teamNote).map((action) => action.id)).toContain('make-diagram');
+    f.canvas.makePartOfDiagram([f.teamNote]);
+    expect([f.views.getNode(f.viewIri, f.teamNote)?.overlay, Boolean(f.drawnOf(f.teamNote))]).toEqual([undefined, true]);
+    expect(hasLooseAnnotations(f.store)).toBe(false);
+  });
+
+  it('gives what a new annotation needs when the only overlay is not in the model: a new overlay', () => {
+    const f = mountPlain();
+    const gone = newOverlay(f, 'Board');
+    const note = f.views.addFigure(f.viewIri, { kind: 'note', text: 'Ask Finance', bounds: { x: 420, y: 120, width: 140, height: 40 }, overlay: gone });
+    loseOverlay(f, gone);
+    expect([Boolean(f.drawnOf(note)), f.canvas.overlayForAnnotations(), overlaysOf(f.store)]).toEqual([true, undefined, []]);
+    f.canvas.makeAnnotations([f.diagramNote]);
+    const [made] = overlaysOf(f.store);
+    expect([made?.name, f.views.getNode(f.viewIri, f.diagramNote)?.overlay === made?.iri]).toEqual(['Annotations', true]);
+    expect(above(f, [f.diagramNote], [note])).toBe(true);
+  });
+});
+
+describe.each([
+  ['the Annotations switch', ({ canvas }: { canvas: DiagramCanvas; overlay: string }, hidden: boolean) => canvas.setAnnotationsShown(!hidden)],
+  ['the tick of their overlay', ({ canvas, overlay }, hidden) => canvas.setAnnotationsShown(true, true, hidden ? [overlay] : [])],
+  ['the Annotations module', ({ canvas }, hidden) => canvas.setAnnotating(!hidden)],
+])('undo and redo while annotations are hidden by %s (Req 3.51)', (_by, hide) => {
+  /** Mounts the plain model with one note drawn into a new overlay. */
+  const mountNote = () => {
+    const f = mountPlain();
+    f.canvas.setDrawingInto(NEW_OVERLAY);
+    const before = f.views.getNodes(f.viewIri).map((n) => n.nodeIri);
+    f.drop((event) => f.canvas.startCreateFigure('note', undefined, event), { x: 700, y: 100 });
+    const note = f.newNodes(before)[0]!.nodeIri;
+    const inModel = () => f.views.getNode(f.viewIri, note);
+    const modeling = f.service<{ moveElements(shapes: unknown[], delta: { x: number; y: number }): void; removeElements(shapes: unknown[]): void }>('modeling');
+    return { ...f, overlay: overlaysOf(f.store)[0]!.iri, note, inModel, modeling, drawn: () => Boolean(f.drawnOf(note)) };
+  };
+
+  it('puts a note back in the model without drawing it, and draws it when it is shown again', () => {
+    const f = mountNote();
+    f.commandStack.undo();
+    expect([f.inModel(), f.drawn()]).toEqual([undefined, false]);
+    hide(f, true);
+    f.commandStack.redo();
+    expect([Boolean(f.inModel()), f.drawn()]).toEqual([true, false]);
+    hide(f, false);
+    expect(f.drawn()).toBe(true);
+  });
+
+  it('moves a note in the model that was moved before it was hidden', () => {
+    const f = mountNote();
+    const start = f.inModel()!.bounds.x;
+    f.modeling.moveElements([f.drawnOf(f.note)], { x: 50, y: 0 });
+    f.commandStack.undo();
+    hide(f, true);
+    f.commandStack.redo();
+    expect([f.inModel()!.bounds.x, f.drawn()]).toEqual([start + 50, false]);
+    f.commandStack.undo();
+    expect([f.inModel()!.bounds.x, f.drawn()]).toEqual([start, false]);
+    hide(f, false);
+    expect((f.drawnOf(f.note) as unknown as { x: number }).x).toBe(start);
+  });
+
+  it('deletes a note again that was deleted before it was hidden, and brings it back', () => {
+    const f = mountNote();
+    f.modeling.removeElements([f.drawnOf(f.note)]);
+    expect(f.inModel()).toBeUndefined();
+    f.commandStack.undo();
+    hide(f, true);
+    f.commandStack.redo();
+    expect([f.inModel(), f.drawn()]).toEqual([undefined, false]);
+    hide(f, false);
+    expect(f.drawn()).toBe(false);
+    f.commandStack.undo();
+    expect([Boolean(f.inModel()), f.drawn(), overlaysOf(f.store).length]).toEqual([true, true, 1]);
   });
 });
 

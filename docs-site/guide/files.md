@@ -661,7 +661,9 @@ in the empty canvas's right-click menu, save the open diagram as a picture, name
 The picture is the diagram as the canvas draws it: with its [annotations](canvas.md#annotations) while they are
 shown, without them while they are hidden. For a view that has any, la-gram says which: *Exported the view as PNG,
 with its annotations.* or *Exported the view as PNG, without its annotations, which are hidden.* To have both
-pictures, export twice, once with the *Annotations* switch off. While the *Annotations* module is off
+pictures, export twice, once with the *Annotations* switch off. In a model with
+[several overlays](canvas.md#several-overlays), la-gram names those that have something in the view: *Exported the
+view as PNG, with the annotations "Board", without "Team workshop", which is hidden.* While the *Annotations* module is off
 ([Switching annotations off](canvas.md#switching-annotations-off)), the picture shows the diagram alone, and
 la-gram says nothing about annotations.
 

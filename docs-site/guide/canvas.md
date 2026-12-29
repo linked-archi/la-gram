@@ -31,7 +31,7 @@ picture named in its tooltip. A switch that is on is shown pressed, in blue.
 | Switch | Picture | Does |
 |---|---|---|
 | *Relationship names* | "Tx" over a line between two ends | shows relationships' names on their lines ([Relationship names](#relationship-names)) |
-| *Annotations* | a sticky note with a turned corner over a box; only while the model has annotations | shows or hides the notes, shapes, lines and highlights drawn over the diagram ([Annotations](#annotations)) |
+| *Annotations* | a sticky note with a turned corner over a box; only while the model has annotations | shows or hides the notes, shapes, lines and highlights drawn over the diagram ([Annotations](#annotations)). In a model with several overlays, ▾ beside it shows and hides each ([Several overlays](#several-overlays)) |
 | *Notation only* | a box and a paint drop, struck through while it is on | draws the notation without the look set in the view ([Notation only](appearance.md#notation-only)) |
 | *Shapes* | a square, a circle and a triangle, with ▸ | opens the row of groups, notes, shapes and *Picture…*, and shows ▾ while it is open ([Shapes](#shapes)) |
 
@@ -517,6 +517,11 @@ format having nothing to draw over one, and leaves the highlights out
 - **Arranging.** [*Arrange view*](#arrange-view) and [*Arrange relationships*](#arrange-relationships) move and
   route the diagram alone, whether annotations are shown or not: an annotation stays where it is, and is in no
   line's way. A line from one to an element that moved is drawn straight.
+- **An annotation whose overlay is missing.** A merge without
+  [la-gram's merge driver](../reference/la-gram-git.md#init-merge-driver), or another tool, can leave an annotation
+  or a highlight whose overlay is not in the model any more. la-gram draws it while the *Annotations* switch is on,
+  so that you can repair it: choose *Make part of the diagram* for a note, a group or a shape, and *Remove
+  highlight* for a highlight.
 
 1. Open the [core-vis overlay example](https://meta.linked.archi/examples/overlay-example.ttl) in la-gram:
    `https://app.linked.archi/la-gram/?model=https://meta.linked.archi/examples/overlay-example.ttl`.
@@ -525,6 +530,41 @@ format having nothing to draw over one, and leaves the highlights out
    is red and heavier.
 3. Click *Annotations* above the canvas: the diagram is left as it is without them — Billing in its own blue,
    Ledger, the line between them, and the diagram's own note, *Nightly, by file.*, with its line to that line.
+
+### Several overlays {#several-overlays}
+
+A model can have several overlays, for example one for the board and one for a team workshop. la-gram makes the
+first overlay itself. It opens and draws a model that has more, and shows and hides each of them.
+
+With two overlays or more, there is a ▾ beside the *Annotations* switch. It lists the overlays, with a tick for each
+one that is shown:
+
+| You do this | What is shown |
+|---|---|
+| Clear a tick | that overlay is hidden, and the others stay as they are |
+| Clear the last tick | nothing, and the switch is off. Press the switch to show that overlay again |
+| Tick an overlay while none is shown | that overlay alone |
+| Press the switch while it is on | nothing |
+| Press the switch while it is off | the overlays that were shown before. If there are none, all of them |
+
+The list stays open while you change the ticks. Press ++esc++ or click elsewhere to close it. Your choice holds for
+every open view. This browser remembers it, and the model does not change, so your collaborators choose for
+themselves.
+
+- **Order.** The list is in order of name (`skos:prefLabel`), and the overlay at the top of the list is drawn on top.
+  *Sprint 2* comes before *Sprint 10*. Each overlay is like a sheet of its own: all its notes, shapes and lines are
+  above those of the overlays below it, and [*Bring to front*](#order) moves an annotation within its own overlay
+  only. If two overlays highlight the same element, you see the colours of the upper one. Hide it to see the colours
+  of the other.
+- **What you add is always shown.** If you choose a hidden overlay in *Draw in*, or paste a note into a hidden
+  overlay, la-gram ticks that overlay. If you clear the tick of the overlay that you draw into, *Draw in* goes back
+  to *Diagram*.
+- **Exports and copies** draw the overlays that are shown, and name them
+  ([Export view as SVG or PNG](files.md#export-svg-png)).
+
+1. Open a model with two overlays, and click ▾ beside the *Annotations* switch.
+2. Clear one tick: the notes and the highlights of that overlay are hidden, and those of the other are still drawn.
+3. Press the *Annotations* switch twice: everything is hidden, and then the one overlay is shown again.
 
 ### Making annotations {#making-annotations}
 
@@ -539,17 +579,18 @@ diagram.
 - **An element or a relationship** added while an overlay is chosen is part of the diagram, as ever.
 - **A line from an annotation** is an annotation whatever is chosen, as is a line to one. No line joins
   annotations of two overlays.
-- **Choosing an overlay shows the annotations**, if they were hidden; hiding them with the *Annotations* switch
+- **Choosing an overlay shows it**, if it was hidden; hiding it, with the *Annotations* switch or with its tick,
   goes back to *Diagram*.
 - **Into the annotations and out.** A group's, a note's or a shape's right-click menu has *Make an annotation*,
   or, for an annotation, *Make part of the diagram*: it goes with what is inside it and the lines from it, in one
   step. A group holding an element or a view reference stays part of the diagram, and la-gram says why. If the
   annotations are hidden, making one shows them. With several overlays, the entry says which: *Make an annotation
-  in Board*.
+  in Board*. That is the overlay *Draw in* names, else the first one that is shown.
 - **Properties** says what it is: *Note · annotation*.
 - **Copy and paste.** An annotation pasted into the model it was copied from is an annotation of the same
-  overlay, in any view. Pasted into another model, or while the *Annotations* module is
-  [off](#switching-annotations-off), it is part of the diagram ([Copy and paste](#copy-and-paste)).
+  overlay, in any view. If that overlay is hidden, it is shown. Pasted into another model, or while the
+  *Annotations* module is [off](#switching-annotations-off), it is part of the diagram
+  ([Copy and paste](#copy-and-paste)).
 
 1. In a model with no annotations, choose *Annotations* in *Draw in* above the canvas.
 2. Click *Shapes*, and drag **Note** onto an element of the diagram. Double-click it and type "Ask about cost".
@@ -564,8 +605,8 @@ Select one or several, and choose *Highlight* in the right-click menu or on the 
 pale red fill and a red outline, a line turns red and heavier — 3, or one more than it is drawn with. Once it is
 highlighted, the same place has *Remove highlight*.
 
-- **Where it goes.** Into the overlay *Draw in* names, else the model's first — or *Annotations*, made with it in
-  the same step: undo takes both away. With several overlays, the entry says which: *Highlight in Board*.
+- **Where it goes.** Into the overlay *Draw in* names, else the first one that is shown — or *Annotations*, made with
+  it in the same step: undo takes both away. With several overlays, the entry says which: *Highlight in Board*.
 - **Shown first.** If the annotations are hidden, highlighting shows them: a highlight is drawn only while they
   are.
 - **Its look**, in the Properties tab's *Appearance*: *Highlight in Annotations* is ticked while it is

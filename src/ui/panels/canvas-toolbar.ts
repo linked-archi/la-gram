@@ -11,6 +11,13 @@ import { FIT_TO_TEXT_ACTIONS } from '../canvas/fit-to-text-actions.js';
 import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 import { ANNOTATIONS_NAME, NEW_OVERLAY, type DrawingTarget } from '../canvas/annotating.js';
 
+/** One of the model's overlays, as the menu of the *Annotations* switch lists it. */
+export interface OverlayTick {
+  iri: string;
+  name: string;
+  shown: boolean;
+}
+
 /**
  * Emitted when a figure's button is pressed or clicked: the start of a gesture
  * that draws it on the canvas, as the palette's entries start an element's.
@@ -365,6 +372,27 @@ export class CanvasToolbar extends LitElement {
       white-space: nowrap;
     }
 
+    /* The menu of the Annotations switch. The switch is near the end of the row, so the menu opens to the left. */
+    .menu .tick {
+      width: 12px;
+      flex: none;
+    }
+
+    .menu.overlays-menu {
+      left: auto;
+      right: 0;
+      max-width: 280px;
+    }
+
+    .menu.overlays-menu button[aria-checked='true'] {
+      font-weight: inherit;
+    }
+
+    .menu.overlays-menu button span:last-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
     /* The way Fit to text's button uses, and what the match buttons match to, in their menus. */
     .menu button[aria-checked='true'] {
       font-weight: 600;
@@ -545,6 +573,14 @@ export class CanvasToolbar extends LitElement {
   @property({ type: Boolean, attribute: false })
   hasAnnotations = false;
 
+  /** The model's overlays, the one drawn on top first. With two or more, the switch has a menu with a tick for each. */
+  @property({ attribute: false })
+  overlays: OverlayTick[] = [];
+
+  /** Whether the menu of the *Annotations* switch is open. */
+  @property({ type: Boolean, attribute: false })
+  overlaysMenuOpen = false;
+
   /** Where what is drawn goes (*Draw in*; AL-1): `''` for the diagram, else one of {@link drawingTargets}. */
   @property({ attribute: false })
   drawingInto = '';
@@ -596,6 +632,9 @@ export class CanvasToolbar extends LitElement {
   /** Whether the *Order* menu is open (DO-3): enabled while an element or a figure is selected (`arrangeSelected`). */
   @property({ type: Boolean, attribute: false })
   orderMenuOpen = false;
+
+  /** Whether the switch had its ▾ at the last update. The ▾ takes room in the row, which is then measured again. */
+  private _several = false;
 
   /** How many of {@link FOLDS} the toolbar has taken to keep to one row (Req 15.15). */
   @state() private _fold = 0;
@@ -677,16 +716,18 @@ export class CanvasToolbar extends LitElement {
     this.orderMenuOpen = false;
     this.fitMenuOpen = false;
     this.matchMenuOpen = false;
+    this.overlaysMenuOpen = false;
   };
 
   /** One menu open at a time: `menu` opened, or closed if it was open, and the others closed. */
-  private _toggleMenu(menu: 'arrange' | 'lineShape' | 'order' | 'fit' | 'match'): void {
+  private _toggleMenu(menu: 'arrange' | 'lineShape' | 'order' | 'fit' | 'match' | 'overlays'): void {
     const open = !this[`${menu}MenuOpen`];
     this.arrangeMenuOpen = false;
     this.lineShapeMenuOpen = false;
     this.orderMenuOpen = false;
     this.fitMenuOpen = false;
     this.matchMenuOpen = false;
+    this.overlaysMenuOpen = false;
     this[`${menu}MenuOpen`] = open;
   }
 
@@ -694,16 +735,20 @@ export class CanvasToolbar extends LitElement {
   override willUpdate(changed: Map<string, unknown>): void {
     if (changed.has('linesSelected') && this.linesSelected === 0) this.lineShapeMenuOpen = false;
     if (changed.has('arrangeSelected') && this.arrangeSelected === 0) this.orderMenuOpen = false;
+    // The same for the menu of the *Annotations* switch when the model no longer has several overlays.
+    if (this.overlays.length < 2) this.overlaysMenuOpen = false;
   }
 
   override updated(changed: Map<string, unknown>): void {
     // The toolbar shows *Draw in* only while the *Annotations* module is on, and the *Annotations* switch only while
     // the module is on and the model has an overlay. When either of the two changes, measure the row again, because
     // a different set of buttons then fits in one row (Req 15.15, Req 3.50).
-    if (changed.has('annotating') || changed.has('hasAnnotations')) void this.fit();
-    const menus = ['arrangeMenuOpen', 'lineShapeMenuOpen', 'orderMenuOpen', 'fitMenuOpen', 'matchMenuOpen'];
+    const several = this.overlays.length > 1;
+    if (changed.has('annotating') || changed.has('hasAnnotations') || several !== this._several) void this.fit();
+    this._several = several;
+    const menus = ['arrangeMenuOpen', 'lineShapeMenuOpen', 'orderMenuOpen', 'fitMenuOpen', 'matchMenuOpen', 'overlaysMenuOpen'];
     if (!menus.some((menu) => changed.has(menu))) return;
-    if (this.arrangeMenuOpen || this.lineShapeMenuOpen || this.orderMenuOpen || this.fitMenuOpen || this.matchMenuOpen) {
+    if (this.arrangeMenuOpen || this.lineShapeMenuOpen || this.orderMenuOpen || this.fitMenuOpen || this.matchMenuOpen || this.overlaysMenuOpen) {
       document.addEventListener('pointerdown', this.closeMenu, true);
       document.addEventListener('keydown', this.closeMenu, true);
     } else {
@@ -932,6 +977,58 @@ export class CanvasToolbar extends LitElement {
         composed: true,
       }),
     );
+  }
+
+  /** The *Annotations* switch and, with two overlays or more, the menu that shows and hides each. */
+  private _annotationsSwitch() {
+    const several = this.overlays.length > 1;
+    const shown = this.overlays.filter((overlay) => overlay.shown).length;
+    const says = several
+      ? `Annotations — ${shown === this.overlays.length ? 'all' : `${shown} of ${this.overlays.length}`} shown. Press to ${shown > 0 ? 'hide' : 'show'} them; ▾ shows and hides each`
+      : 'Annotations — show the notes, shapes, lines and highlights drawn over the diagram to present it';
+    const button = html`<button
+      type="button"
+      class="switch"
+      data-switch="annotations"
+      title=${says}
+      aria-label="Annotations"
+      aria-pressed=${this.annotations ? 'true' : 'false'}
+      @click=${() => this._onAnnotationsClick()}
+    >
+      ${SWITCH_GLYPHS.annotations}
+    </button>`;
+    if (!several) return button;
+    const emit = (type: string, detail?: unknown) => this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
+    return html`<span class="arrange">
+      ${button}
+      <button
+        type="button"
+        class="menu-toggle"
+        data-action="overlays-menu"
+        title="Show and hide each"
+        aria-label="Annotations to show"
+        aria-haspopup="menu"
+        aria-expanded=${this.overlaysMenuOpen ? 'true' : 'false'}
+        @click=${() => this._toggleMenu('overlays')}
+      >
+        ▾
+      </button>
+      ${this.overlaysMenuOpen
+        ? html`<div class="menu overlays-menu" role="menu" aria-label="Annotations to show">
+            ${this.overlays.map(
+              (overlay) => html`<button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked=${overlay.shown ? 'true' : 'false'}
+                data-overlay=${overlay.iri}
+                @click=${() => emit('overlay-shown', { overlay: overlay.iri, shown: !overlay.shown })}
+              >
+                <span class="tick" aria-hidden="true">${overlay.shown ? '✓' : ''}</span><span>${overlay.name}</span>
+              </button>`,
+            )}
+          </div>`
+        : nothing}
+    </span>`;
   }
 
   /** The "Annotations" switch flipped: `annotations` with `{ shown }`. */
@@ -1249,19 +1346,7 @@ export class CanvasToolbar extends LitElement {
               </select>
             </label>`
           : nothing}
-        ${this.annotating && this.hasAnnotations
-          ? html`<button
-              type="button"
-              class="switch"
-              data-switch="annotations"
-              title="Annotations — show the notes, shapes, lines and highlights drawn over the diagram to present it"
-              aria-label="Annotations"
-              aria-pressed=${this.annotations ? 'true' : 'false'}
-              @click=${() => this._onAnnotationsClick()}
-            >
-              ${SWITCH_GLYPHS.annotations}
-            </button>`
-          : nothing}
+        ${this.annotating && this.hasAnnotations ? this._annotationsSwitch() : nothing}
         <button
           type="button"
           class="switch"

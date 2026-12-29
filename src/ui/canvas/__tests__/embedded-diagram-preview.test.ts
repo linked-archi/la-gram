@@ -123,3 +123,30 @@ it('draws the diagram alone unless the host names overlays, then those alone, th
   expect(board1.markup.toLowerCase()).toContain('#fce8e6');
   host.remove();
 });
+
+it('draws the first overlay by name on top, whatever order the host names them in (Req 3.51)', () => {
+  const store = new ObservableRdfStore(base);
+  const elements = new OxigraphElementManager(store);
+  const views = new OxigraphViewManager(store);
+  const { modelIri, viewIri } = new ModelSession(store, elements, views).newModel({ label: 'Preview' });
+  const element = elements.createElement(`${AM4}ApplicationComponent`, modelIri, { label: 'CRM' });
+  const node = views.addElementToView(viewIri, element.value, { x: 40, y: 40, width: 120, height: 55 });
+  const host = document.createElement('div');
+  document.body.append(host);
+  const overlays = ['Sprint 10', 'Sprint 2'].map((name, i) => {
+    const made = newOverlayChange(store, modelIri, name);
+    store.addQuads(made.add);
+    views.addFigure(viewIri, { kind: 'note', text: `Note of ${name}`, bounds: { x: 200, y: 40, width: 160, height: 40 }, overlay: made.iri });
+    views.setOverlayAppearance(viewIri, node, made.iri, { fillColor: ['#fce8e6', '#e6f4ea'][i]! });
+    return made.iri;
+  });
+  const drawn = (named: string[]) => {
+    const svg = renderDiagramPreview(host, { store, modelIri, viewIri, palette, label: 'Preview', overlays: named });
+    const text = svg.textContent ?? '';
+    return [text.indexOf('Note of Sprint 2') > text.indexOf('Note of Sprint 10'), svg.outerHTML.toLowerCase().includes('#e6f4ea')];
+  };
+  // The note painted last is on top, and its overlay's highlight is the one that is seen.
+  expect(drawn(overlays)).toEqual([true, true]);
+  expect(drawn([...overlays].reverse())).toEqual([true, true]);
+  host.remove();
+});

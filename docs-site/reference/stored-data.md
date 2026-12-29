@@ -93,10 +93,11 @@ from them, then removes them.
 | `la-gram:canvas-relationship-names` | *Relationship names*, on the canvas toolbar |
 | `la-gram:canvas-notation-only` | *Notation only*, on the canvas toolbar |
 | `la-gram:canvas-annotations` | *Annotations*, on the canvas toolbar |
+| `la-gram:canvas-annotations-hidden` | the overlays whose tick you cleared in ▾ beside *Annotations*: a JSON array of their IRIs, the last 200 ([Several overlays](../guide/canvas.md#several-overlays)) |
 | `la-gram:canvas-figures` | whether the *Shapes* row is open |
 | `la-gram:picker-show-iris` | *Show IRIs*, in the type pickers |
 
-Each is off until you switch it on.
+*Annotations* is on, and no overlay is hidden, until you change it. Each of the others is off until you switch it on.
 
 ## Panel choices {#panel-choices}
 

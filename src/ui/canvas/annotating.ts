@@ -5,13 +5,14 @@
  * none.
  */
 
+import type { NamedNode } from '@rdfjs/types';
 import { DataFactory } from 'n3';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { sortByDrawingOrder } from '@linked.archi/kernel/model-manager';
 import type { Appearance } from '@linked.archi/kernel/model-manager/appearance.js';
 import type { ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
-import { isOverlay, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
+import { isOverlay, newOverlayChange, overlaysOf, type OverlayInfo } from '@linked.archi/kernel/model-manager/overlays.js';
 import { IRI, T, nn, numberOf, triple } from '@linked.archi/kernel/model-manager/vocabulary.js';
 
 /**
@@ -48,6 +49,33 @@ export const ANNOTATIONS_NAME = 'Annotations';
 export const ANNOTATIONS_OFF =
   'This model has annotations, but they are not drawn because the Annotations module is off. To see them, switch on Annotations in File › Settings… › Modules.';
 
+/** The graph that holds the model. Metamodels are in named graphs. */
+const MODEL_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
+
+/**
+ * Compares two names in the same way in every browser, whatever its language, because everybody has to see the same
+ * overlay on top. Numbers in names are compared as numbers, so *Sprint 2* comes before *Sprint 10*.
+ */
+const BY_NAME = new Intl.Collator('en', { numeric: true });
+
+/**
+ * Returns the overlays of a model in the order in which la-gram lists and draws them: by name, and by IRI where two have
+ * the same name. The first one is drawn on top (Req 3.51).
+ */
+export function overlaysInOrder(store: RdfStore): OverlayInfo[] {
+  return overlaysOf(store).sort((a, b) => BY_NAME.compare(a.name, b.name) || (a.iri < b.iri ? -1 : a.iri > b.iri ? 1 : 0));
+}
+
+/**
+ * Checks whether the model has an annotation or a highlight whose overlay is not in the model. A merge in Git without
+ * la-gram's merge driver can leave one, and so can another tool. It is drawn while the *Annotations* switch is on, so
+ * that a person sees it and can repair it (Req 3.51).
+ */
+export function hasLooseAnnotations(store: RdfStore): boolean {
+  const named = new Set(store.getQuads(null, T.inOverlay, null, MODEL_GRAPH).map(({ object }) => object.value));
+  return [...named].some((overlay) => !isOverlay(store, overlay));
+}
+
 /** One of the places drawing can go, as the chooser lists it. */
 export interface DrawingTarget {
   /** An overlay's IRI, or {@link NEW_OVERLAY}. */
@@ -60,7 +88,7 @@ export interface DrawingTarget {
  * first annotation makes.
  */
 export function drawingTargetsOf(store: RdfStore): DrawingTarget[] {
-  const overlays = overlaysOf(store);
+  const overlays = overlaysInOrder(store);
   if (overlays.length === 0) return [{ value: NEW_OVERLAY, label: ANNOTATIONS_NAME }];
   return overlays.map((overlay) => ({ value: overlay.iri, label: overlay.name }));
 }
@@ -71,10 +99,8 @@ export function drawingTargetsOf(store: RdfStore): DrawingTarget[] {
  * change, makes it in the same step as what it draws. `undefined` for the diagram.
  */
 export function overlayToDrawIn(store: RdfStore, modelIri: string | undefined, target: string | undefined): string | undefined {
-  if (!target) return undefined;
-  if (target !== NEW_OVERLAY && isOverlay(store, target)) return target;
-  const [first] = overlaysOf(store);
-  if (first) return first.iri;
+  const known = overlayToName(store, target);
+  if (known !== NEW_OVERLAY) return known;
   const made = newOverlayChange(store, modelIri, ANNOTATIONS_NAME, { fallback: ANNOTATIONS_NAME });
   store.addQuads(made.add);
   return made.iri;
@@ -83,11 +109,19 @@ export function overlayToDrawIn(store: RdfStore, modelIri: string | undefined, t
 /**
  * The overlay a figure or a line would go into now, without making one: as {@link overlayToDrawIn}, but
  * `NEW_OVERLAY` where the model has none yet. `undefined` for the diagram.
+ *
+ * @param drawn Checks whether an overlay is drawn now. Where `target` is no overlay of the model, the first overlay
+ *   that is drawn is taken, so that what is added joins what the person sees. If none is drawn, it is the first of all.
  */
-export function overlayToName(store: RdfStore, target: string | undefined): string | undefined {
+export function overlayToName(
+  store: RdfStore,
+  target: string | undefined,
+  drawn: (overlay: string) => boolean = () => true,
+): string | undefined {
   if (!target) return undefined;
   if (target !== NEW_OVERLAY && isOverlay(store, target)) return target;
-  return overlaysOf(store)[0]?.iri ?? NEW_OVERLAY;
+  const overlays = overlaysInOrder(store);
+  return (overlays.find((overlay) => drawn(overlay.iri)) ?? overlays[0])?.iri ?? NEW_OVERLAY;
 }
 
 /**

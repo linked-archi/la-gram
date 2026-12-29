@@ -69,6 +69,8 @@ export interface CanvasClipboardHost {
   toPaste?(fragment: ClipboardFragment): ClipboardFragment;
   /** Pasted placements in front of what they overlap (drawing order, DO-4): called inside {@link record}. */
   placeInFront?(nodes: readonly string[]): void;
+  /** Called after a paste with the nodes that it made, before they are selected. */
+  pasted?(nodes: readonly string[]): void;
   /** Select these placements (nodes and links). */
   selectPlacements(iris: readonly string[]): void;
   /** Remove what is selected from the view, as *Delete from view* does. */
@@ -308,6 +310,8 @@ export class CanvasClipboard {
       if (result) this.host.placeInFront?.(result.nodes);
     });
     if (!result) return undefined;
+    // Before the selection, because only what is drawn can be selected.
+    this.host.pasted?.(result.nodes);
     this.host.selectPlacements([...result.nodes, ...result.links]);
     const { message, warning } = pasteMessage(result);
     if (!quiet || warning) this.host.notice(message, warning ? 'warning' : 'info');

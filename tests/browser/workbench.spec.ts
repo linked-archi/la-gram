@@ -5293,6 +5293,91 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     findings.push('annotations: switched off in Settings › Modules → diagrams drawn without annotations, no action offered, notice shown, choice kept after a reload; switched on → drawn again: ok');
   }, 90_000);
 
+  it('with several overlays, the menu beside the Annotations switch shows and hides each and stays open; the first by name is drawn on top; the browser remembers what is hidden, and the canvas toolbar keeps to one row (Req 3.51)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ids = await annotate(page);
+    const switchButton = page.locator('canvas-toolbar button[data-switch="annotations"]');
+    const toggle = page.locator('canvas-toolbar button[data-action="overlays-menu"]');
+    const menu = page.locator('canvas-toolbar .overlays-menu');
+    const item = (name: string) => menu.locator('button', { hasText: name });
+    const ticks = () => menu.locator('button').evaluateAll((all) => all.map((b) => [b.lastElementChild?.textContent, b.getAttribute('aria-checked')]));
+    const note = page.locator(`.djs-shape[data-element-id="${ids.note}"]`);
+    const fill = () => page.locator(`[data-element-iri="${ids.portal}"] .la-shape-body`).getAttribute('fill');
+    await switchButton.waitFor({ state: 'visible' });
+    expect(await toggle.count()).toBe(0);
+
+    // A second overlay, with a note that covers the note of the first one, and another highlight of Portal.
+    const second = await page.evaluate(({ portalNode }) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const views = app.components.viewManager;
+      const v = app.session.activeViewIri;
+      const overlay = 'https://example.org/model/overlay/a-workshop';
+      const term = (value: string) => ({ termType: 'NamedNode', value });
+      const graph = { termType: 'DefaultGraph', value: '' };
+      app.components.store.addQuads([
+        { termType: 'Quad', value: '', subject: term(overlay), predicate: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), object: term('https://meta.linked.archi/core-vis#Overlay'), graph },
+        {
+          termType: 'Quad', value: '', subject: term(overlay), predicate: term('http://www.w3.org/2004/02/skos/core#prefLabel'),
+          object: { termType: 'Literal', value: 'Team workshop', language: 'en', datatype: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#langString') }, graph,
+        },
+      ]);
+      const made = views.addFigure(v, { kind: 'note', text: 'Who owns this?', bounds: { x: 250, y: 215, width: 160, height: 60 }, overlay });
+      views.setOverlayAppearance(v, portalNode, overlay, { fillColor: '#e6f4ea' });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { note: made as string, overlay };
+    }, ids);
+    const teamNote = page.locator(`.djs-shape[data-element-id="${second.note}"]`);
+    await toggle.waitFor({ state: 'visible' });
+    /** Returns the text of the note that is painted at the middle of both notes. */
+    const onTop = async () => {
+      const box = (await note.boundingBox())!;
+      return page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.djs-shape')?.getAttribute('data-element-id'), { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    };
+    expect([await onTop(), await fill()]).toEqual([ids.note, '#fce8e6']);
+
+    // Each tick shows or hides its overlay at once, and the menu stays open.
+    await toggle.click();
+    expect(await ticks()).toEqual([['Board', 'true'], ['Team workshop', 'true']]);
+    await session.screenshot('workbench-annotations-several');
+    await item('Board').click();
+    await note.waitFor({ state: 'detached' });
+    expect([await ticks(), await teamNote.count(), await fill()]).toEqual([[['Board', 'false'], ['Team workshop', 'true']], 1, '#e6f4ea']);
+    await item('Team workshop').click();
+    await teamNote.waitFor({ state: 'detached' });
+    expect([await switchButton.getAttribute('aria-pressed'), await menu.count()]).toEqual(['false', 1]);
+    await item('Board').click();
+    await note.waitFor({ state: 'visible' });
+    expect([await ticks(), await fill()]).toEqual([[['Board', 'true'], ['Team workshop', 'false']], '#fce8e6']);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'detached' });
+    const kept = () => page.evaluate(() => [localStorage.getItem('la-gram:canvas-annotations'), JSON.parse(localStorage.getItem('la-gram:canvas-annotations-hidden') ?? '[]')]);
+    expect(await kept()).toEqual(['true', [second.overlay]]);
+
+    // The ▾ takes room in the row, also in a narrow window. The menu opens inside the window.
+    const size = page.viewportSize()!;
+    for (const width of [1280, 768, 390]) {
+      await resizeWindow(page, width, 900);
+      await until(
+        () =>
+          page.evaluate(() => {
+            const items = [...document.querySelector('canvas-toolbar')!.shadowRoot!.querySelector('.toolbar')!.children];
+            return items.at(-1)!.getBoundingClientRect().top < items[0]!.getBoundingClientRect().bottom;
+          }),
+        `the canvas toolbar on one row at ${width} px`,
+      );
+      await toggle.click();
+      const box = (await menu.boundingBox())!;
+      expect([width, box.x >= 0, box.x + box.width <= width]).toEqual([width, true, true]);
+      if (width === 390) await session.screenshot('workbench-annotations-several-narrow');
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached' });
+    }
+    await resizeWindow(page, size.width, size.height);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('annotations: several overlays → a tick for each in the menu beside the switch, which stays open; the first by name on top; one row at 1280, 768 and 390 px: ok');
+  }, 90_000);
+
   it('with ?annotations=off or the saved choice off, a model opened with the page is never drawn with its annotations; a deployment can switch the Annotations module off for its users; where a deployment makes the module unavailable, no notice mentions annotations (Req 3.50)', async () => {
     const annotating = (page: Page) => page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.annotatingOn() as boolean);
     const drawInOf = (page: Page) => page.locator('canvas-toolbar select[data-action="draw-in"]');
