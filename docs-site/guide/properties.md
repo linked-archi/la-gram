@@ -460,8 +460,8 @@ value's bin is: while the pointer is over the row or the row is in use (on a tou
 | a link | pick a concept or view, or type an address and press ++enter++ or choose *Add* — leaving the field adds nothing |
 | a choice, *true* or *false* | choose it |
 
-The property moves up into the list, and the focus goes on to the next suggestion. *Add* with nothing in the value
-puts the focus there.
+The property moves up into the list, and the focus goes on to the next suggestion, unless you have clicked into
+another field. *Add* with nothing in the value puts the focus there.
 
 1. Select a second actor, open *Properties*, and open *Suggested for Business Actor*.
 2. In *See also*, type `https://example.org/wiki/clerk`, and choose *Add*: *See also* is listed, linking to the

@@ -10,7 +10,6 @@
  */
 
 import { css, html, nothing, type TemplateResult } from 'lit';
-import { live } from 'lit/directives/live.js';
 import {
   colourAlpha,
   cssColour,
@@ -23,6 +22,7 @@ import {
   type AppearanceChanges,
   type AppearanceKey,
 } from '@linked.archi/kernel/model-manager/appearance.js';
+import { keepTyped } from './typed-text.js';
 
 /** The line widths offered. */
 const LINE_WIDTHS: ReadonlyArray<[number, string]> = [
@@ -212,7 +212,7 @@ export function renderLookFields(options: LookFieldsOptions): TemplateResult {
       html`<input
           type="color"
           aria-label=${label}
-          .value=${live(hexColour(shown(key)) ?? '#000000')}
+          .value=${keepTyped(hexColour(shown(key)) ?? '#000000')}
           @change=${(e: Event) => change({ [key]: withAlpha((e.target as HTMLInputElement).value, colourAlpha(shown(key))) })}
         /><input
           class="colour-code"
@@ -222,7 +222,7 @@ export function renderLookFields(options: LookFieldsOptions): TemplateResult {
           aria-label=${`${label} code`}
           title=${COLOUR_CODE_HINT}
           placeholder="#rrggbb"
-          .value=${live(colourCode(shown(key)))}
+          .value=${keepTyped(colourCode(shown(key)))}
           @paste=${(e: ClipboardEvent) => pasteColour(e, key, shown(key), change)}
           @change=${(e: Event) => typeColour(e.target as HTMLInputElement, key, shown(key), change)}
           @keydown=${(e: KeyboardEvent) => {
@@ -240,7 +240,7 @@ export function renderLookFields(options: LookFieldsOptions): TemplateResult {
           max="100"
           step="5"
           aria-label=${label}
-          .value=${live(String(Math.round(colourAlpha(shown(key)) * 100)))}
+          .value=${keepTyped(String(Math.round(colourAlpha(shown(key)) * 100)))}
           @change=${(e: Event) => {
             const percent = Math.min(100, Math.max(0, Number((e.target as HTMLInputElement).value) || 0));
             change({ [key]: withAlpha(hexColour(shown(key)) ?? '#000000', percent / 100) });
@@ -363,7 +363,7 @@ export function renderLookFields(options: LookFieldsOptions): TemplateResult {
               list="font-names"
               aria-label="Font"
               placeholder="Default"
-              .value=${live(own.fontName ?? '')}
+              .value=${keepTyped(own.fontName ?? '')}
               @change=${(e: Event) => change({ fontName: (e.target as HTMLInputElement).value.trim() || null })}
             /><datalist id="font-names">${FONT_NAMES.map((name) => html`<option value=${name}></option>`)}</datalist>
             <input
@@ -371,7 +371,7 @@ export function renderLookFields(options: LookFieldsOptions): TemplateResult {
               min="4"
               max="96"
               aria-label="Font size"
-              .value=${live(String(shown('fontSize') ?? ''))}
+              .value=${keepTyped(String(shown('fontSize') ?? ''))}
               @change=${(e: Event) => {
                 const size = Math.round(Number((e.target as HTMLInputElement).value));
                 change({ fontSize: size >= 1 ? size : null });

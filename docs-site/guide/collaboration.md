@@ -337,6 +337,28 @@ ex:OneOwnerShape a sh:NodeShape ;
 With shapes like these loaded, two people giving an element an owner at once both see the same owner
 afterwards, and one English name.
 
+### Changes while you type {#while-you-type}
+
+Others can change the model while you type in the *Properties* tab. The field that you type in keeps your
+text, and the list around it stays as it is. When you leave the field, your text is saved, and the list
+shows what the others have changed.
+
+If somebody has changed or deleted the same value by then, the result depends on the property:
+
+| Property | When you leave the field |
+|---|---|
+| takes one value, such as a name in one language or a colour | your text replaces the other person's value |
+| takes several values, such as a definition or a custom property | both values are listed; delete the one that you do not want |
+| was deleted | it is listed again, with your text |
+
+If somebody deletes the element itself, your text goes with it.
+
+1. With Ana in the room, select "Web shop", click into *Definition*, and type "Where customers ". Stay in the
+   field.
+2. Ana renames "Web shop" to "Online shop". Your field keeps its text, and *Name* above it still says "Web shop".
+3. Type "place their orders." and click outside the field. *Definition* has the whole sentence, and *Name* says
+   "Online shop".
+
 ### Something deleted while you change it {#deleted-meanwhile}
 
 A deletion stands. If one person deletes something while another changes it, it stays deleted, and what

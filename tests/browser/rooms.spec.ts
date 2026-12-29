@@ -1143,6 +1143,163 @@ describe('Undo of a rename, after another editor has renamed the same element', 
   });
 });
 
+describe('typing in the property panel while another editor changes the model', () => {
+  const DEFINITION = 'http://www.w3.org/2004/02/skos/core#definition';
+  const NOTE = 'http://www.w3.org/2004/02/skos/core#note';
+  const OTHER_NAME = 'http://www.w3.org/2004/02/skos/core#altLabel';
+  const CUSTOM = 'https://schema.org/additionalProperty';
+  let server: RoomServer | undefined;
+  /** What both pages hold after each edit of Ana's, Ana's page first. */
+  const saved = {} as Record<'definition' | 'note' | 'otherName' | 'name' | 'moved' | 'renamed', string[][]>;
+  /** The fill in which Ana's page draws the element after she has typed a colour. */
+  let fill = '';
+
+  /** Returns the values that a page's model holds of a property, sorted. */
+  const valuesOf = (page: Page, iri: string, property: string): Promise<string[]> =>
+    page.evaluate(
+      ([subject, predicate]) =>
+        (window as any).__LA_GRAM_APP__.components.store
+          .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: predicate })
+          .filter((q: any) => q.graph.termType === 'DefaultGraph')
+          .map((q: any) => q.object.value as string)
+          .sort(),
+      [iri, property],
+    );
+  /** Returns an element's custom properties in a page's model, each as its name and its value, sorted. */
+  const customOf = async (page: Page, iri: string): Promise<string[]> => {
+    const pairs = await valuesOf(page, iri, CUSTOM);
+    const says = (pair: string) => Promise.all(['name', 'value'].map((what) => valuesOf(page, pair, `https://schema.org/${what}`)));
+    return (await Promise.all(pairs.map(async (pair) => (await says(pair)).flat().join(': ')))).sort();
+  };
+  /** Has the page's app do what its property panel asks for with an event. */
+  const ask = (page: Page, event: string, detail: Record<string, string>): Promise<void> =>
+    page.evaluate(([name, asked]) => void document.querySelector('property-panel')!.dispatchEvent(new CustomEvent(name, { detail: asked })), [event, detail] as const);
+  /** Gives a property of an element the value `value` through the page's model, without the canvas and the panel. */
+  const set = (page: Page, elementIri: string, property: string, value: string): Promise<void> =>
+    page.evaluate((detail) => (window as any).__LA_GRAM_APP__.components.eventBus.emit('property-edited', detail), { elementIri, property, value });
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Typing', 'Ana');
+    const ben = await join(server, room, 'Ben');
+    const marker = await dropActor(ana, 600, 400);
+    const actor = await dropActor(ana, 300, 200);
+    await rename(ana, actor, 'Clerk');
+    await set(ana, actor, NOTE, 'Asked for');
+    await ask(ana, 'property-add', { elementIri: actor, predicate: CUSTOM, customName: 'Area', value: 'North' });
+    await ask(ana, 'property-add', { elementIri: actor, predicate: CUSTOM, customName: 'Owner', value: 'Sales' });
+    await delivered(ana, ben, marker);
+    const both = async (property: string) => {
+      await delivered(ana, ben, marker);
+      return [await valuesOf(ana, actor, property), await valuesOf(ben, actor, property)];
+    };
+    const bothCustom = async () => {
+      await delivered(ana, ben, marker);
+      return [await customOf(ana, actor), await customOf(ben, actor)];
+    };
+    /** Has Ben change the model. Ana's panel reads the element again 250 ms after the last change that reaches her. */
+    const benChanges = async (change: () => Promise<void> = async () => undefined) => {
+      await change();
+      await delivered(ben, ana, marker);
+      await ana.waitForTimeout(600);
+    };
+    const panel = ana.locator('property-panel');
+    const openTab = (tab: string) => panel.locator(`.vtab[data-tab="${tab}"]`).click();
+    await ana.locator(shapeOf(actor)).click();
+
+    // Ben changes another element in the middle of Ana's sentence.
+    await openTab('info');
+    await panel.locator('textarea.property-value').click();
+    await ana.keyboard.type('Serves customers ');
+    await benChanges();
+    await ana.keyboard.type('at the counter.');
+    await ana.keyboard.press('Tab');
+    saved.definition = await both(DEFINITION);
+
+    // Ben renames the same element while Ana types its name.
+    const name = panel.locator('input.property-value').first();
+    await name.click({ clickCount: 3 });
+    await ana.keyboard.type('Shop ');
+    await benChanges(() => set(ben, actor, PREF_LABEL, 'Cashier'));
+    await ana.keyboard.type('clerk');
+    await ana.keyboard.press('Enter');
+    saved.name = await both(PREF_LABEL);
+
+    // The cursor is in the note, and Ana has not typed yet. Ben adds a property that the list has above the note.
+    await openTab('properties');
+    await panel.locator(`li[data-predicate="${NOTE}"] input.property-value`).click();
+    await ana.keyboard.press('End');
+    await benChanges(() => set(ben, actor, OTHER_NAME, 'Teller'));
+    await ana.keyboard.type(' by Ana');
+    await ana.keyboard.press('Tab');
+    saved.note = await both(NOTE);
+    saved.otherName = await both(OTHER_NAME);
+
+    // The cursor is in a custom property's value. Ben renames the one below it, which the list then has above it.
+    const area = panel.locator('li.property-row', { hasText: 'Area' });
+    await area.locator('input.property-value').click();
+    await ana.keyboard.press('End');
+    await benChanges(() => ask(ben, 'property-rename', { elementIri: actor, name: 'Owner', to: 'Agent' }));
+    await ana.keyboard.type(' side');
+    await ana.keyboard.press('Tab');
+    saved.moved = await bothCustom();
+
+    // Ana types a new name for that property. Ben renames the one above it, which the list then has below it.
+    await area.locator('button.field-name').click();
+    await area.locator('input.rename-custom').click({ clickCount: 3 });
+    await ana.keyboard.type('Reg');
+    await benChanges(() => ask(ben, 'property-rename', { elementIri: actor, name: 'Agent', to: 'Zone' }));
+    await ana.keyboard.type('ion');
+    await ana.keyboard.press('Enter');
+    saved.renamed = await bothCustom();
+
+    await openTab('appearance');
+    await panel.locator('.appearance-field[data-field="fillColor"] input.colour-code').click({ clickCount: 3 });
+    await ana.keyboard.type('#1a73');
+    await benChanges();
+    await ana.keyboard.type('e8');
+    await ana.keyboard.press('Enter');
+    await ana.waitForTimeout(600);
+    fill = (await ana.locator(`${shapeOf(actor)} .la-shape-body`).getAttribute('fill')) ?? '';
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('saves the whole text when the other editor changes another element in the meantime', () => {
+    expect(saved.definition).toEqual([['Serves customers at the counter.'], ['Serves customers at the counter.']]);
+  });
+
+  it('saves one name, the typed one, when the other editor renames the element in the meantime', () => {
+    expect(saved.name).toEqual([['Shop clerk'], ['Shop clerk']]);
+  });
+
+  it('writes to the property with the cursor when the other editor adds one above it', () => {
+    expect(saved.note).toEqual([['Asked for by Ana'], ['Asked for by Ana']]);
+    expect(saved.otherName).toEqual([['Teller'], ['Teller']]);
+  });
+
+  it('keeps the cursor in a value when the other editor changes the order of the properties', () => {
+    expect(saved.moved).toEqual([
+      ['Agent: Sales', 'Area: North side'],
+      ['Agent: Sales', 'Area: North side'],
+    ]);
+  });
+
+  it('gives a custom property the whole name when the other editor changes the order of the properties', () => {
+    expect(saved.renamed).toEqual([
+      ['Region: North side', 'Zone: Sales'],
+      ['Region: North side', 'Zone: Sales'],
+    ]);
+  });
+
+  it('sets the colour whose code was typed when the other editor changes the model in the meantime', () => {
+    expect(fill).toBe('#1a73e8');
+  });
+});
+
 describe('joining a room whose model has an element that no view shows', () => {
   let server: RoomServer | undefined;
   /** The room's model on the server before Ben joins and after. */
