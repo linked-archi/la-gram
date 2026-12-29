@@ -137,7 +137,15 @@ and each is drawn as you first open its tab.
 A concept you show — double-clicked in the model tree, a finding in the Validation tab, a query's result, a link in
 the RDF panel or the Properties tab — is selected in the view in use when that view shows it. Else a tab whose
 diagram shows it is put in use, looked for as a view's tab is; else the first diagram that shows it, by name, opens
-in a new tab.
+in a new tab. The diagram scrolls to the concept when it is out of sight. In a diagram shown smaller than 25 %, the
+concept is shown in the middle at 100 %.
+
+A diagram opens with all of it in sight: in the middle, and never larger than 100 %. A diagram that has room at 100 %
+opens with its shapes as far from the top left corner as they were placed. All of it stays in sight when a panel is
+hidden, when the view is split or shown in [full screen](#full-screen), and when the window changes its size, until you
+zoom, scroll or change the diagram. Selecting something does not end that. *Zoom to fit*, in the
+[right-click menu](canvas.md#right-click-menu) of the empty canvas, shows all of the diagram again, and keeps it in
+sight in the same way.
 
 A diagram of 500 shapes and lines or more takes a moment to draw: a spinner and its name — *Opening
 Landscape (2,941 shapes)…* — show until it is drawn, as it opens, and as its tab is first opened once a model's tabs

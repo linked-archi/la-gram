@@ -9055,3 +9055,317 @@ describe('pictures on a diagram (Req 3.49)', () => {
     findings.push('pictures: dropped, pasted and chosen; a large one made smaller to fit; undone a step each: ok');
   }, 90_000);
 });
+
+describe('a diagram opens with all of it in sight (Req 24.17)', () => {
+  let page: Page;
+  /** The views and elements that the tests use. */
+  let ids: Record<'plan' | 'other' | 'small' | 'empty' | 'long' | 'west' | 'middle' | 'corner' | 'far', string>;
+
+  /** What the diagram in use shows, in diagram coordinates, and the space around the diagram in pixels of the screen. */
+  interface Shown {
+    view: string;
+    pane: string;
+    scale: number;
+    x: number;
+    y: number;
+    margins: { left: number; top: number; right: number; bottom: number };
+  }
+  const shown = () =>
+    page.evaluate((): Shown => {
+      const canvas = (window as any).__LA_GRAM_UI__.diagramCanvas;
+      const v = canvas.getDiagram().get('canvas').viewbox();
+      const px = (length: number) => Math.round(length * v.scale);
+      return {
+        view: canvas.currentView(),
+        pane: `${Math.round(v.outer.width)} × ${Math.round(v.outer.height)}`,
+        scale: v.scale,
+        x: v.x,
+        y: v.y,
+        margins: {
+          left: px(v.inner.x - v.x),
+          top: px(v.inner.y - v.y),
+          right: px(v.x + v.width - v.inner.x - v.inner.width),
+          bottom: px(v.y + v.height - v.inner.y - v.inner.height),
+        },
+      };
+    });
+  /** Whether all of the diagram is in sight, in the middle, with the 24 px kept free around it. */
+  const isWhole = ({ margins: m }: Shown) =>
+    Math.min(m.left, m.top, m.right, m.bottom) >= 23 && Math.abs(m.left - m.right) <= 2 && Math.abs(m.top - m.bottom) <= 2;
+  const place = ({ scale, x, y }: Shown) => [scale.toFixed(4), x.toFixed(1), y.toFixed(1)];
+
+  /**
+   * Opens a view and waits until it is drawn: in the tab in use, as a link does; in a new tab; or in the tab that shows
+   * it already.
+   */
+  const open = async (view: string, where: 'link' | 'new tab' | 'its tab' = 'link') => {
+    await page.evaluate(([how, iri]) => {
+      const ui = (window as any).__LA_GRAM_UI__;
+      if (how === 'link') return ui.runCommand({ command: 'open-view', value: iri });
+      return how === 'new tab' ? ui.openInNewTab(iri) : ui.openInPlace(iri);
+    }, [where, view]);
+    await until(async () => (await shown()).view === view, 'the view drawn');
+    await frames();
+  };
+  /** Lets the page lay out and draw: a canvas has its new size two to four frames after a change of the window. */
+  const frames = () =>
+    page.evaluate(() => new Promise<void>((resolve) => {
+      let left = 8;
+      const next = () => (left-- > 0 ? requestAnimationFrame(next) : resolve());
+      next();
+    }));
+  /** Shows or hides the Model panel with its button, and waits until the canvas has another size. */
+  const toggleModelPanel = async () => {
+    const before = (await shown()).pane;
+    await page.locator('app-toolbar button[data-command="toggle-explorer"]').click();
+    await until(async () => (await shown()).pane !== before, 'the canvas in another size');
+    await frames();
+  };
+  const shape = (iri: string) => page.locator(`.la-diagram-host:visible .djs-shape[data-element-id="${iri}"]`);
+  const run = (command: string) => page.evaluate((c) => (window as any).__LA_GRAM_UI__.runCommand({ command: c }), command);
+  const zoomToFit = async () => {
+    const host = (await page.locator('.la-diagram-host:visible').boundingBox())!;
+    await page.mouse.click(host.x + 6, host.y + 6, { button: 'right' });
+    const menu = page.locator('.djs-popup.la-context-menu');
+    await menu.waitFor({ state: 'visible' });
+    await menu.locator('.entry[data-id="zoom-fit"]').click();
+    await menu.waitFor({ state: 'hidden' });
+    await frames();
+  };
+
+  beforeAll(async () => {
+    ({ page } = await openPage());
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    ids = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const small = app.session.activeViewIri;
+      const [plan, other, empty, long] = ['Plan', 'Other', 'Empty', 'Long'].map((label) => app.session.createView('Diagram', { label, open: false }));
+      const make = (label: string, places: Array<[string, number, number]>) => {
+        const iri = app.components.elementManager.createElement(AM4 + 'ApplicationComponent', app.session.modelIri, { label }).value;
+        for (const [view, x, y] of places) app.components.viewManager.addElementToView(view, iri, { x, y, width: 160, height: 80 });
+        return iri;
+      };
+      // Plan reaches from -300, -200 to 1660, 880: cut on every side at its origin. Long is shown at about 10 %.
+      const west = make('West', [[plan, -300, -200], [other, 0, 0], [small, 100, 80], [long, 0, 0]]);
+      const middle = make('Middle', [[plan, 600, 300], [long, 4000, 0]]);
+      const corner = make('Corner', [[plan, 1500, -200]]);
+      const far = make('Far', [[plan, 1500, 800], [other, 200, 2400], [long, 9000, 0]]);
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return { plan, other, small, empty, long, west, middle, corner, far };
+    });
+  }, 120_000);
+
+  it('opens a large diagram whole in the middle, and a small or an empty one at its origin at 100 %', async () => {
+    await open(ids.plan, 'new tab');
+    const plan = await shown();
+    expect(plan.margins).toSatisfy(() => isWhole(plan));
+    expect(plan.scale).toBeLessThan(1);
+    for (const view of [ids.small, ids.empty]) {
+      await open(view);
+      expect(place(await shown())).toEqual(['1.0000', '0.0', '0.0']);
+    }
+  });
+
+  it('opens a link’s diagram whole whatever the zoom before it, and goes back to a diagram as it was left', async () => {
+    await open(ids.plan);
+    const host = (await page.locator('.la-diagram-host:visible').boundingBox())!;
+    await page.mouse.move(host.x + host.width / 2, host.y + host.height / 2);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -240);
+    await page.keyboard.up('Control');
+    await frames();
+    const zoomed = await shown();
+    expect(isWhole(zoomed)).toBe(false);
+    await open(ids.other);
+    const other = await shown();
+    expect(other.margins).toSatisfy(() => isWhole(other));
+
+    await run('view-back');
+    await until(async () => (await shown()).view === ids.plan, 'Plan again');
+    await frames();
+    expect(place(await shown())).toEqual(place(zoomed));
+    // Forward to the one that was not moved, in a pane that is wider by now: whole again in the new size.
+    await toggleModelPanel();
+    await run('view-forward');
+    await until(async () => (await shown()).view === ids.other, 'Other again');
+    await frames();
+    const again = await shown();
+    expect(again.pane).not.toBe(other.pane);
+    expect(again.margins).toSatisfy(() => isWhole(again));
+    await toggleModelPanel();
+  });
+
+  it('keeps it whole in full screen and with a panel hidden, also after an element was clicked', async () => {
+    await open(ids.plan);
+    await zoomToFit();
+    const before = await shown();
+    await shape(ids.middle).click();
+    expect(place(await shown())).toEqual(place(before));
+    const tab = (await panes(page)).find((p) => p.inUse)!.id;
+    await fullScreenButton(page, tab).click();
+    await until(async () => (await shown()).pane !== before.pane, 'the diagram in full screen');
+    await frames();
+    const full = await shown();
+    expect(full.scale).toBeGreaterThan(before.scale);
+    expect(full.margins).toSatisfy(() => isWhole(full));
+    await fullScreenButton(page, tab).click();
+    await until(async () => (await shown()).pane === before.pane, 'the panels back');
+    await frames();
+    expect(place(await shown())).toEqual(place(before));
+    await toggleModelPanel();
+    const wider = await shown();
+    expect(wider.margins).toSatisfy(() => isWhole(wider));
+    await toggleModelPanel();
+  });
+
+  it('leaves it where it is once the person has scrolled or changed it, until Zoom to fit', async () => {
+    const host = (await page.locator('.la-diagram-host:visible').boundingBox())!;
+    await page.mouse.move(host.x + host.width / 2, host.y + host.height / 2);
+    await page.mouse.wheel(0, 100);
+    await frames();
+    const scrolled = await shown();
+    await toggleModelPanel();
+    expect(place(await shown())).toEqual(place(scrolled));
+
+    await zoomToFit();
+    const fitted = await shown();
+    expect(fitted.margins).toSatisfy(() => isWhole(fitted));
+    // An element dragged: the canvas has not been moved, and the diagram is not fitted again.
+    const box = (await shape(ids.middle).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, y + 10, { steps: 4 });
+    await page.mouse.move(x + 40, y + 20, { steps: 4 });
+    await page.mouse.up();
+    // diagram-js ignores a click within 400 ms of the end of a drag.
+    await page.waitForTimeout(450);
+    await toggleModelPanel();
+    expect(place(await shown())).toEqual(place(fitted));
+
+    await zoomToFit();
+    await toggleModelPanel();
+    const again = await shown();
+    expect(again.margins).toSatisfy(() => isWhole(again));
+    await toggleModelPanel();
+  });
+
+  it('does not move while a name is typed on the canvas, whose text box would close', async () => {
+    const size = page.viewportSize()!;
+    const before = await shown();
+    await shape(ids.middle).dblclick();
+    const box = page.locator('.djs-direct-editing-content');
+    await box.waitFor({ state: 'visible' });
+    await page.setViewportSize({ width: size.width, height: size.height - 150 });
+    await until(async () => (await shown()).pane !== before.pane, 'the canvas lower');
+    await frames();
+    expect(await box.isVisible()).toBe(true);
+    expect(place(await shown())).toEqual(place(before));
+    await page.keyboard.press('Escape');
+    await box.waitFor({ state: 'hidden' });
+    await page.setViewportSize(size);
+    await until(async () => (await shown()).pane === before.pane, 'the canvas as high as before');
+    await frames();
+  });
+
+  it('does not move for a concept that is in sight, and moves for one that the find bar covers', async () => {
+    const before = await shown();
+    await page.locator(`model-explorer .row[data-iri="${ids.west}"]`).first().click();
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), ids.far);
+    await until(async () => page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectedIris().includes(iri), ids.far), 'Far selected');
+    expect(place(await shown())).toEqual(place(before));
+
+    await shape(ids.middle).click();
+    await page.keyboard.press('ControlOrMeta+f');
+    const bar = page.locator('.la-diagram-host:visible > find-bar');
+    await bar.waitFor({ state: 'visible' });
+    // West is at the top left, beside the bar, and Corner at the top right, under it.
+    for (const name of ['Middle', 'West']) {
+      await bar.locator('input').fill(name);
+      const iri = name === 'West' ? ids.west : ids.middle;
+      await until(async () => page.evaluate((x) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectedIris().join() === x, iri), `${name} found`);
+      expect(place(await shown())).toEqual(place(before));
+    }
+    await bar.locator('input').fill('Corner');
+    const under = async () => {
+      const [a, b] = [(await shape(ids.corner).boundingBox())!, (await bar.boundingBox())!];
+      return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    };
+    await until(async () => page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectedIris().includes(iri), ids.corner), 'Corner found');
+    expect(await under()).toBe(false);
+    await page.keyboard.press('Escape');
+    await bar.waitFor({ state: 'hidden' });
+  });
+
+  it('shows a concept in the middle at 100 % when the diagram is shown smaller than 25 %', async () => {
+    await open(ids.long);
+    const long = await shown();
+    expect(long.scale).toBeLessThan(0.25);
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.selectConcept(iri), ids.middle);
+    await until(async () => (await shown()).scale === 1, 'the diagram at 100 %');
+    const host = (await page.locator('.la-diagram-host:visible').boundingBox())!;
+    const body = (await shape(ids.middle).locator('.la-shape-body').first().boundingBox())!;
+    expect(Math.abs(body.x + body.width / 2 - host.x - host.width / 2)).toBeLessThan(4);
+    expect(Math.abs(body.y + body.height / 2 - host.y - host.height / 2)).toBeLessThan(4);
+  });
+
+  it('fits a diagram again that was changed while its tab was hidden, and when its annotations are hidden and shown', async () => {
+    const note = await page.evaluate((view) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const term = (value: string) => ({ termType: 'NamedNode', value });
+      const overlay = 'https://example.org/model/overlay/board';
+      const type = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+      app.components.store.addQuads([
+        { termType: 'Quad', value: '', subject: term(overlay), predicate: term(type), object: term('https://meta.linked.archi/core-vis#Overlay'), graph: { termType: 'DefaultGraph', value: '' } },
+      ]);
+      const iri = app.components.viewManager.addFigure(view, { kind: 'note', text: 'Far below', bounds: { x: 200, y: 3000, width: 140, height: 50 }, overlay });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      return iri as string;
+    }, ids.small);
+    // Small has been open in the model's first tab since the start, and that tab is hidden.
+    await open(ids.small, 'its tab');
+    await until(async () => (await shape(note).count()) === 1, 'the note drawn');
+    const withNote = await shown();
+    expect(withNote.margins).toSatisfy(() => isWhole(withNote));
+    const button = page.locator('canvas-toolbar button[data-switch="annotations"]');
+    await button.click();
+    await until(async () => (await shape(note).count()) === 0, 'the note hidden');
+    expect(place(await shown())).toEqual(['1.0000', '0.0', '0.0']);
+    await button.click();
+    await until(async () => (await shape(note).count()) === 1, 'the note shown');
+    expect(place(await shown())).toEqual(place(withNote));
+  });
+
+  it('keeps the zoom and scroll of a diagram whose model moves to another namespace', async () => {
+    await open(ids.plan);
+    const host = (await page.locator('.la-diagram-host:visible').boundingBox())!;
+    await page.mouse.move(host.x + host.width / 2, host.y + host.height / 2);
+    await page.mouse.wheel(0, 100);
+    await frames();
+    const before = await shown();
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.setModelNamespace('https://example.org/moved/'));
+    await until(async () => (await shown()).view.startsWith('https://example.org/moved/'), 'the view under its new IRI');
+    await frames();
+    expect(place(await shown())).toEqual(place(before));
+  });
+
+  it('shows a model whole that la-gram lays out as it opens', async () => {
+    await page.evaluate(async () => {
+      const AM4 = 'https://meta.linked.archi/archimate4/onto#';
+      const parts = Array.from({ length: 24 }, (_, i) => `<https://example.org/chain/p${i}> a arch:Element, arch:ModelConcept, <${AM4}ApplicationComponent> ; arch:inModel <https://example.org/chain/m> ; skos:prefLabel "Part ${i}"@en .`);
+      const flows = Array.from({ length: 23 }, (_, i) => `<https://example.org/chain/f${i}> a arch:QualifiedRelationship, arch:ModelConcept, <${AM4}Flow> ; arch:inModel <https://example.org/chain/m> ; arch:source <https://example.org/chain/p${i}> ; arch:target <https://example.org/chain/p${i + 1}> .`);
+      const text = ['@prefix arch: <https://meta.linked.archi/core#> .', '@prefix skos: <http://www.w3.org/2004/02/skos/core#> .', '<https://example.org/chain/m> a arch:Model ; skos:prefLabel "Chain"@en .', ...parts, ...flows].join('\n');
+      await (window as any).__LA_GRAM_UI__.openModelText(text, 'chain.ttl');
+    });
+    // Laid out by ELK, a chain is much wider than the grid that it is first drawn in.
+    await until(async () => {
+      const s = await shown();
+      return (await page.locator('.la-diagram-host:visible .djs-shape').count()) >= 24 && s.scale < 0.4;
+    }, 'the chain laid out');
+    await frames();
+    const laidOut = await shown();
+    expect(laidOut.margins).toSatisfy(() => isWhole(laidOut));
+    findings.push('a diagram opens whole: at once, by a link, in full screen, laid out; kept until moved or changed: ok');
+  });
+});

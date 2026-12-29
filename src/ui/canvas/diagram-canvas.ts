@@ -245,6 +245,7 @@ import { rdfAutoResizeModule } from './rdf-auto-resize.js';
 import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasClipboardOptions } from './canvas-clipboard.js';
 import { CLIPBOARD_MIME, type ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isMacPlatform, keyCombo } from '../help.js';
+import { areaToShow, type Area } from './fit-view.js';
 import { inFront, isOrderedShape, lineIndex, overlayOfEnds, placeKey, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
 import type { FigurePreset } from '../figure-bar.js';
 import {
@@ -411,6 +412,8 @@ export interface DiagramCanvasOptions {
   onContextAction?: (action: CanvasContextAction, iri: string) => void;
   /** The search found anew after the diagram changed (Req 23.5): what the find bar shows. */
   onSearchUpdated?: (state: CanvasSearchState) => void;
+  /** Returns the rectangle on the screen that the find bar takes, or `undefined` while it is not shown. */
+  findBarArea?: () => Area | undefined;
   /**
    * Whether the model has folders to file concepts in: the right-click menu
    * then offers *Move to folder…* — and, on one of several selected, moving
@@ -912,6 +915,22 @@ interface DjsServices {
 }
 
 /**
+ * Smallest scale at which a selected concept is still easy to find on the diagram. When the diagram is shown smaller
+ * than this, going to a concept shows it at 100 % (Req 24.17).
+ */
+const FINDABLE_SCALE = 0.25;
+
+/** Returns the box around a shape, or around a line's points. */
+function boundsOf(element: DjsShape): Area {
+  const points = (element as unknown as { waypoints?: Array<{ x: number; y: number }> }).waypoints;
+  if (!points) return { x: element.x ?? 0, y: element.y ?? 0, width: element.width ?? 0, height: element.height ?? 0 };
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/**
  * Main canvas wrapper that runs diagram-js with the custom RDF modules.
  */
 export class DiagramCanvas {
@@ -935,6 +954,7 @@ export class DiagramCanvas {
   private drawQuestion: { shape: DjsShape; relationships: RelationshipInfo[]; again?: boolean } | undefined;
   private onContextAction?: (action: CanvasContextAction, iri: string) => void;
   private onSearchUpdated?: (state: CanvasSearchState) => void;
+  private findBarArea?: () => Area | undefined;
   private canMoveToFolder?: () => boolean;
   /** Where the right-click menu was opened, for the menus it opens in turn. */
   private contextMenuAt: { x: number; y: number } | undefined;
@@ -1142,6 +1162,7 @@ export class DiagramCanvas {
     this.confirmDrawRelationships = options.confirmDrawRelationships;
     this.onContextAction = options.onContextAction;
     this.onSearchUpdated = options.onSearchUpdated;
+    this.findBarArea = options.findBarArea;
     this.canMoveToFolder = options.canMoveToFolder;
     if (options.clipboard) this.clipboard = new CanvasClipboard(this.clipboardHost(), options.clipboard);
 
@@ -1543,13 +1564,7 @@ export class DiagramCanvas {
       typeLabel: (typeIri) =>
         this.notationStyles.labelFor(typeIri) ?? this.paletteDefinition.relationshipTypes.find((t) => t.iri === typeIri)?.label,
       select: (shapes) => this.services()?.selection.select(shapes),
-      reveal: (shape) => {
-        try {
-          this.services()?.canvas.scrollToElement(shape, { top: 80, bottom: 80, left: 80, right: 80 });
-        } catch {
-          /* jsdom has no layout */
-        }
-      },
+      reveal: (shape) => this.bringIntoSight(shape as unknown as DjsShape, this.findBarArea?.()),
       mark: (shape, marker, on) => {
         const canvas = this.services()?.canvas;
         if (!canvas || !this.services()?.elementRegistry.get(shape.id)) return;
@@ -1846,10 +1861,12 @@ export class DiagramCanvas {
     this.catalogIri = undefined;
     if (viewIri && viewIri === this.viewIri && viewIri === this.drawnThisTask) {
       this.drawFromStore();
+      this.fitAgain();
       return;
     }
+    const another = viewIri !== this.viewIri;
     // Another view: the format painter put down, its look the last view's.
-    if (viewIri !== this.viewIri) this.stopFormatPainter();
+    if (another) this.stopFormatPainter();
     this.viewIri = viewIri;
     this.clearDiagram();
     if (viewIri && this.viewManager) this.drawFromStore();
@@ -1862,6 +1879,105 @@ export class DiagramCanvas {
     });
     // No view: nothing to find any more.
     if (!viewIri) this.searchAgain();
+    // A view that this canvas did not show before opens with all of it in sight (Req 24.17). A view that is drawn again
+    // keeps its zoom and scroll, unless all of it is still kept in sight.
+    if (viewIri) {
+      if (another) this.fitWhole();
+      else this.fitAgain();
+    }
+  }
+
+  /**
+   * Follows the open view to the IRI that it has after the model has moved to another namespace, so that
+   * {@link showView} draws the same view again and keeps its zoom and scroll.
+   */
+  viewMoved(viewIri: string | undefined): void {
+    this.viewIri = viewIri;
+  }
+
+  /**
+   * Whether all of the diagram is kept in sight, which it is until the person moves it or changes it (Req 24.17, key
+   * design decision 171).
+   */
+  private wholeInSight = false;
+  /** Whether the canvas is being moved by {@link fitWhole}, and not by the person. */
+  private fitting = false;
+
+  /**
+   * Shows all of the diagram, and keeps it in sight when the canvas changes its size, until the person zooms, scrolls
+   * or changes the diagram.
+   */
+  fitWhole(): void {
+    this.wholeInSight = true;
+    const canvas = this.service<{ viewbox(box?: unknown): { inner: Area; outer: { width: number; height: number } } }>('canvas');
+    if (!canvas) return;
+    this.fitting = true;
+    try {
+      const { inner, outer } = canvas.viewbox();
+      const area = areaToShow(inner, outer);
+      if (area) canvas.viewbox(area);
+    } catch {
+      /* jsdom has no layout */
+    } finally {
+      this.fitting = false;
+    }
+  }
+
+  /**
+   * Shows all of the diagram again if it is still kept in sight. Does nothing while a name is typed on the canvas,
+   * because its text box closes when the canvas moves.
+   */
+  fitAgain(): void {
+    if (!this.wholeInSight || this.service<{ isActive(): boolean }>('directEditing')?.isActive()) return;
+    this.fitWhole();
+  }
+
+  /** Whether all of the diagram is still kept in sight. */
+  fitsWhole(): boolean {
+    return this.wholeInSight;
+  }
+
+  /**
+   * Brings a drawn concept into sight.
+   *
+   * - In a diagram shown smaller than {@link FINDABLE_SCALE}, the concept is put in the middle at 100 %.
+   * - In a diagram that is kept whole, nothing moves if the concept is in sight.
+   * - Otherwise the canvas scrolls to it, as far as is needed to have 80 px around it.
+   *
+   * @param covered Rectangle on the screen of something that lies over the canvas. A concept under it is not in sight.
+   */
+  private bringIntoSight(element: DjsShape, covered?: Area): void {
+    const canvas = this.service<{
+      getContainer(): HTMLElement;
+      viewbox(box?: unknown): { x: number; y: number; width: number; height: number; scale: number; outer: { width: number; height: number } };
+      scrollToElement(element: unknown, padding?: unknown): void;
+    }>('canvas');
+    if (!canvas) return;
+    try {
+      const seen = canvas.viewbox();
+      const box = boundsOf(element);
+      if (seen.scale < FINDABLE_SCALE && seen.outer.width > 0 && seen.outer.height > 0) {
+        const { width, height } = seen.outer;
+        canvas.viewbox({ x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height });
+        return;
+      }
+      if (this.wholeInSight) {
+        const inSight = box.x >= seen.x && box.y >= seen.y && box.x + box.width <= seen.x + seen.width && box.y + box.height <= seen.y + seen.height;
+        const host = canvas.getContainer().getBoundingClientRect();
+        const left = host.left + (box.x - seen.x) * seen.scale;
+        const top = host.top + (box.y - seen.y) * seen.scale;
+        const under =
+          covered !== undefined &&
+          left < covered.x + covered.width &&
+          covered.x < left + box.width * seen.scale &&
+          top < covered.y + covered.height &&
+          covered.y < top + box.height * seen.scale;
+        if (inSight && !under) return;
+      }
+      canvas.scrollToElement(element, { top: 80, bottom: 80, left: 80, right: 80 });
+    } catch {
+      /* jsdom has no layout */
+    }
   }
 
   /**
@@ -2787,11 +2903,7 @@ export class DiagramCanvas {
     const element = this.shapeOf(iri) ?? this.findConnection(iri);
     if (!services || !element) return false;
     services.selection.select(placed.length > 1 ? placed : lines.length > 1 ? lines : element);
-    try {
-      services.canvas.scrollToElement(element, { top: 80, bottom: 80, left: 80, right: 80 });
-    } catch {
-      /* jsdom has no layout; selecting is what matters */
-    }
+    this.bringIntoSight(element);
     return true;
   }
 
@@ -3596,6 +3708,7 @@ export class DiagramCanvas {
     if (same) return;
     this.overlaysDrawn = next;
     if (redraw) this.syncFromStore();
+    if (redraw) this.fitAgain();
   }
 
   /**
@@ -5554,7 +5667,7 @@ export class DiagramCanvas {
         id: 'zoom-fit',
         label: 'Zoom to fit',
         section: 'view',
-        run: () => this.service<{ zoom(value: string, center?: string): unknown }>('canvas')?.zoom('fit-viewport', 'auto'),
+        run: () => this.fitWhole(),
       },
     );
     if (this.onContextAction) {
@@ -7017,6 +7130,16 @@ export class DiagramCanvas {
     const services = this.services();
     if (!services) return;
     const djs = services.eventBus;
+
+    // All of the diagram stays in sight until the person moves it or changes it (Req 24.17). Selecting something does
+    // neither, so a diagram in which an element was clicked still grows with full screen.
+    djs.on('canvas.viewbox.changing', () => {
+      if (!this.fitting) this.wholeInSight = false;
+    });
+    djs.on('commandStack.changed', (event: { trigger?: string }) => {
+      if (event?.trigger !== 'clear') this.wholeInSight = false;
+    });
+    djs.on('canvas.resized', () => this.fitAgain());
 
     djs.on('connection.added', (event: { element: DjsShape }) => {
       if (event.element.id !== event.element.businessObject?.iri) this.otherwiseNamed.add(event.element);

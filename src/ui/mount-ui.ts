@@ -872,6 +872,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       onSearchUpdated: (state) => {
         if (canvas === diagramCanvas) showCanvasSearch(state);
       },
+      findBarArea: () => (canvasFind.hidden ? undefined : canvasFind.getBoundingClientRect()),
       elementManager,
       relationshipManager,
       paletteDefinition: currentPalette,
@@ -3698,7 +3699,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const bringUp = (p: Pane): Promise<void> => {
     if (!panes.includes(p) || !p.viewIri) return Promise.resolve();
     if (!p.drawn) return (p.drawing ??= drawUnderLoader(p).finally(() => (p.drawing = undefined)));
-    if (p.stale) refreshPane(p);
+    if (p.stale) {
+      refreshPane(p);
+      // What changed while the tab was hidden can be out of sight in a diagram that is still kept whole (Req 24.17).
+      p.canvas.fitAgain();
+    }
     p.canvas.showKeptMarkers();
     return Promise.resolve();
   };
@@ -4548,6 +4553,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (result.engine !== 'elk' || session.activeViewIri !== viewIri) return gridNote(result);
     applyViewLayout(viewManager, viewIri, result);
     diagramCanvas.syncFromStore();
+    diagramCanvas.fitAgain();
     return '';
   };
   /** *Arrange view…* (Req 21.11): the open diagram, or what is selected, laid out as asked — one step to undo. */
@@ -6162,7 +6168,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   // ── Back and forward between views (the history is declared with the toolbar) ──
   const placeOnCanvas = (): ViewPlace => {
-    const viewbox = diagramCanvas.viewport();
+    // A diagram that is still shown whole is shown whole again on Back, in the size that the pane has by then.
+    const viewbox = diagramCanvas.fitsWhole() ? undefined : diagramCanvas.viewport();
     return { ...(viewbox ? { viewbox } : {}), selection: diagramCanvas.selectedIris() };
   };
   /** Back or Forward: leave the open view where it is, and open the visit's view as it was left. */
@@ -6271,12 +6278,16 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     viewList?.close(false);
     // Once the model's view has opened, which the session says after this.
     queueMicrotask(() => void settlePanes(!sameModel));
+    const movedIri = (iri: string | undefined): string | undefined =>
+      iri && previousNamespace && namespaceShown && iri.startsWith(previousNamespace)
+        ? namespaceShown + iri.slice(previousNamespace.length)
+        : iri;
+    // Tell the canvases the new IRIs first. Otherwise each would take its view for another one, and fit it to its pane
+    // instead of keeping its zoom and scroll (Req 24.17).
+    if (sameModel) for (const p of panes) p.canvas.viewMoved(movedIri(p.canvas.currentView()));
     for (const p of [...panes]) {
       if (p === pane) continue;
-      const moved =
-        p.viewIri && previousNamespace && namespaceShown && p.viewIri.startsWith(previousNamespace)
-          ? namespaceShown + p.viewIri.slice(previousNamespace.length)
-          : p.viewIri;
+      const moved = movedIri(p.viewIri);
       if (sameModel && moved && viewManager.getView?.(moved)) showInPane(p, moved);
       else closePane(p);
     }

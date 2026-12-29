@@ -2765,6 +2765,62 @@ describe('a box that one person is dragging when another person deletes its elem
   });
 });
 
+// A diagram that nobody has moved is kept whole in its pane (Req 24.17). What somebody else changes must not move it
+// under the eyes of the person who is reading it.
+describe('a diagram that a person reads while another person moves a box out of its sight', () => {
+  let server: RoomServer | undefined;
+  /** What Ben's canvas shows (x, y, scale) as the page opens and after Ana's move, and where the box is by then. */
+  const result = { opened: [] as number[], after: [] as number[], place: '', fits: false };
+
+  const shown = (page: Page) =>
+    page.evaluate(() => {
+      const { x, y, scale } = (window as any).__LA_GRAM_UI__.diagramCanvas.getDiagram().get('canvas').viewbox();
+      return [x, y, scale] as number[];
+    });
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Read along', 'Ana');
+    const near = await dropActor(ana, 300, 200);
+    const marker = await dropActor(ana, 500, 200);
+    await selectNothing(ana);
+    /** Puts the box of the element `iri` at `x`, `y` in Ana's model, which the room sends on. */
+    const put = (iri: string, x: number, y: number) =>
+      ana.evaluate(([element, left, top]) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        app.components.viewManager.updateNodeBounds(app.session.activeViewIri, element, { x: left, y: top, width: 120, height: 55 });
+        app.components.eventBus.emit('model-changed', { origin: 'test' });
+      }, [iri, x, y] as const);
+    await put(marker, 2400, 1500);
+
+    const ben = await join(server, room, 'Ben');
+    await delivered(ana, ben, marker);
+    result.opened = await shown(ben);
+    result.fits = await ben.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.fitsWhole());
+
+    await put(near, -900, 100);
+    await delivered(ana, ben, marker);
+    await until(async () => (await position(ben, near)) === '-900,100', 'the move to reach Ben');
+    result.place = await position(ben, near);
+    result.after = await shown(ben);
+  }, 120_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('opens whole, smaller than 100 %', () => {
+    expect(result.fits).toBe(true);
+    expect(result.opened[2]).toBeLessThan(1);
+  });
+
+  it('stays where it is', () => {
+    expect(result.place).toBe('-900,100');
+    expect(result.after).toEqual(result.opened);
+  });
+});
+
 // This case is not about a fault of rooms. It tests how these tests start the room server, which every case above
 // relies on.
 describe('the room server that these tests start', () => {
