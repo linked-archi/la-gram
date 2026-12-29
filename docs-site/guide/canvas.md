@@ -520,8 +520,8 @@ format having nothing to draw over one, and leaves the highlights out
 - **An annotation whose overlay is missing.** A merge without
   [la-gram's merge driver](../reference/la-gram-git.md#init-merge-driver), or another tool, can leave an annotation
   or a highlight whose overlay is not in the model any more. la-gram draws it while the *Annotations* switch is on,
-  so that you can repair it: choose *Make part of the diagram* for a note, a group or a shape, and *Remove
-  highlight* for a highlight.
+  so that you can repair it. For a note, a group or a shape, choose *Move to ‹name›* or *Make part of the diagram*.
+  For a highlight, choose *Remove highlight*.
 
 1. Open the [core-vis overlay example](https://meta.linked.archi/examples/overlay-example.ttl) in la-gram:
    `https://app.linked.archi/la-gram/?model=https://meta.linked.archi/examples/overlay-example.ttl`.
@@ -561,7 +561,7 @@ themselves.
   above those of the overlays below it, and [*Bring to front*](#order) moves an annotation within its own overlay
   only. If two overlays highlight the same element, you see the colours of the upper one. Hide it to see the colours
   of the other. To change the order, rename an overlay: *1 Board* comes before *2 Workshop*.
-- **What you add is always shown.** If you choose a hidden overlay in *Draw in*, or paste a note into a hidden
+- **What you add is always shown.** If you choose a hidden overlay in *Draw in*, or paste or move a note into a hidden
   overlay, la-gram ticks that overlay. If you clear the tick of the overlay that you draw into, *Draw in* goes back
   to *Diagram*.
 - **Exports and copies** draw the overlays that are shown, and name them
@@ -572,6 +572,8 @@ themselves.
 3. Click ▾ beside the *Annotations* switch, and clear the tick of *Team workshop*: its note is hidden, and the other
    annotations are still drawn.
 4. Press the *Annotations* switch twice: everything is hidden, and then the other annotations are shown again.
+5. Right-click one of them, and choose *Move to Team workshop*. la-gram ticks *Team workshop* again, because the note is
+   in it now.
 
 ### Making annotations {#making-annotations}
 
@@ -596,6 +598,10 @@ diagram.
   step. A group holding an element or a view reference stays part of the diagram, and la-gram says why. If the
   annotations are hidden, making one shows them. With several overlays, the entry says which: *Make an annotation
   in Board*. That is the overlay *Draw in* names, else the first one that is shown.
+- **To another overlay.** In a model with several overlays, an annotation's right-click menu has *Move
+  to ‹name›* for each of the others, or *Move to…* with a list if there are four or more. The annotation goes with what
+  is inside it and the lines from it, in one step. With several selected, all of them go. If a line joins one of them to
+  an annotation that is not selected, all of them stay, and la-gram says why: select that one as well, or delete the line.
 - **Properties** says what it is: *Note · annotation*. In a model with several overlays, it says which one as well:
   *Note · annotation in Team workshop*.
 - **Copy and paste.** An annotation pasted into the model it was copied from is an annotation of the same
@@ -614,19 +620,24 @@ A **highlight** marks an element's box, a relationship's line, a group, a note, 
 them, while the annotations are shown: a look laid over its own, value by value, the same in every presentation.
 Select one or several, and choose *Highlight* in the right-click menu or on the pad (a red box): a box gets a
 pale red fill and a red outline, a line turns red and heavier — 3, or one more than it is drawn with. Once it is
-highlighted, the same place has *Remove highlight*.
+highlighted, the same place has *Remove highlight*. With several overlays, each can highlight the same thing, and both
+entries name the overlay that they act on: *Highlight in Board*, *Remove highlight in Board*.
 
 - **Where it goes.** Into the overlay *Draw in* names, else the first one that is shown — or *Annotations*, made with
-  it in the same step: undo takes both away. With several overlays, the entry says which: *Highlight in Board*.
+  it in the same step: undo takes both away. While *Draw in* is on *Diagram*, *Highlight* is not offered for what an
+  overlay that is shown highlights already. To highlight it in another overlay as well, choose that one in *Draw in*.
 - **Shown first.** If the annotations are hidden, highlighting shows them: a highlight is drawn only while they
   are.
 - **Its look**, in the Properties tab's *Appearance*: *Highlight in Annotations* is ticked while it is
   highlighted, and every colour, line and font there is the highlight's ([A highlight](appearance.md#highlight)).
-  Tick the box to highlight, untick it to take the highlight away; *Edit its own look* for the look under it. A
-  highlight may take one of the model's styles, in *Style*: highlights of different kinds, one style each.
+  Tick the box to highlight, untick it to take the highlight away; *Edit its own look* for the look under it. With
+  several overlays, a list beside the box says whose highlight it is. A highlight may take one of the model's styles,
+  in *Style*: highlights of different kinds, one style each.
 - **What has none.** An annotation: its own look is the overlay's already. With several selected, those
   highlighted already keep theirs.
-- **Remove highlight** takes away what the overlays shown lay over it; an overlay hidden keeps its own.
+- **Remove highlight** takes away the highlight of one overlay: the one that *Draw in* names, if it highlights what is
+  selected, else the one on top, whose colours you see. The highlight of the next overlay is then drawn, and the entry
+  names that one. An overlay hidden keeps its own.
 - **Notation only** draws the notation with the highlights over it; the format painter gives a look and never a
   highlight, and what it paints keeps its own ([Format painter](appearance.md#format-painter)).
 
@@ -649,7 +660,7 @@ the module is off, la-gram draws every diagram without annotations and offers no
   switched on again, the annotations are drawn again, shown or hidden as the *Annotations* switch was left.
 - **Nothing for annotations is offered.** The canvas toolbar has neither *Draw in* nor the *Annotations* switch.
   The [Shapes](#shapes) row has no highlighter, so *Picture…* comes after the note. The pad and the right-click
-  menu have no *Highlight*, *Remove highlight*, *Make an annotation* or *Make part of the diagram*, and the
+  menu have no *Highlight*, *Remove highlight*, *Make an annotation*, *Move to ‹name›* or *Make part of the diagram*, and the
   Appearance tab has no *Highlight in ‹name›*. Everything you draw becomes part of the diagram. So does every
   note, group, shape and line you paste: one that was copied as an annotation while annotations were on is pasted
   as part of the diagram. A note, a group or a shape that was an annotation is still drawn in front of what it
@@ -1268,10 +1279,10 @@ Right-click on the canvas for what applies to what is under the pointer.
 | an element | *Rename* (F2), *Change type…*, *Cut*, *Copy*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Duplicate*, *Highlight* or *Remove highlight* ([Highlights](#highlights)), *Append…*, *Draw relationships…* (while the view does not draw some of its relationships with what it shows: [Draw them later](#draw-relationships-later)), *Fit to text*, *Fit width to text*, *Fit height to text* ([Fit to text](#fit-to-text)), *Bring to front*, *Bring forward*, *Send backward*, *Send to back* ([Order](#order)), *Zoom in: …* (for each view refining it), *Move to folder…* (when the model has folders), *Properties*, *Show in model tree*, *Show history*, *Show relationship graph*, *Ask about this element…*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a relationship | *Rename* (F2), *Move name back to its place* (when its name was moved), *Change relationship type…*, *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Highlight* or *Remove highlight*, *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Zoom in: …* (for each view refining it), *Move to folder…*, *Properties*, *Show in model tree*, *Show history* (not for a derived relationship the model does not state), *Show source*, *Show target*, *Copy IRI*, *Delete from view*, *Delete from model…* |
 | a [line from a figure](#lines-from-figures) | *Highlight* or *Remove highlight* (one of the diagram's), *Straight*, *Right angles*, *Horizontal first*, *Vertical first* ([Line shape](#line-shape)), *Properties*, *Copy IRI*, *Delete from view* |
-| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Make an annotation* or *Make part of the diagram* ([Making annotations](#making-annotations)), *Highlight* or *Remove highlight* (one of the diagram's), the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
+| a group, a note or a shape | *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Make an annotation*, or *Move to ‹name›* (with several overlays) and *Make part of the diagram* ([Making annotations](#making-annotations)), *Highlight* or *Remove highlight* (one of the diagram's), the three [Fit to text](#fit-to-text) entries (when it has text), the four [Order](#order) entries, *Properties*, *Copy IRI*, *Delete from view* |
 | a view reference | *Open view*, *Open beside* ([Several views at once](models-and-views.md#split-view)), *Open in a new tab* ([Open a view](models-and-views.md#open-a-view)), *Rename* (F2: the view's name), *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Draw relationships…* (as for an element), the three [Fit to text](#fit-to-text) entries, the four [Order](#order) entries, *Properties*, *Show in model tree*, *Show history* and *Copy IRI* — the view's — *Delete from view*, *Delete view from model…* ([View references](#view-references)) |
 | the empty canvas (the open view) | *Rename view…*, *Set viewpoint…*, *Duplicate view*, *Arrange view…*, *Arrange relationships…*, *Align to grid…*, *Sizes…*, *Draw relationships…* ([Draw them later](#draw-relationships-later)), *Paste*, *Paste as copies*, *Paste as references* (once something is copied), *Select all*, *Zoom to fit*, *View properties*, *Show in model tree*, *Show history*, *Copy IRI*, *Copy view as PNG*, *Copy view as SVG*, *Export view as SVG*, *Export view as PNG*, *Delete view…* |
-| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder, and *Make annotations* or *Make part of the diagram*; and, whatever is selected, *Highlight* or *Remove highlight* for all of it; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
+| one of several selected | elements: *Cut*, *Copy*, the three pastes (once something is copied), *Duplicate*, *Move 2 elements to folder…* when the model has folders, *Draw relationships…* (while the view does not draw some of theirs), the three [Fit to text](#fit-to-text) entries and the four [Order](#order) entries, for every one selected; groups, notes and shapes: the same, but for the folder, and *Make annotations*, *Move to ‹name›* or *Make part of the diagram*; and, whatever is selected, *Highlight* or *Remove highlight* for all of it; relationships: the three pastes (once something is copied), *Move 2 relationships to folder…* when the model has folders, and the four line shapes, for every selected line; lines from figures: the four line shapes |
 
 What the entries do beyond the canvas:
 

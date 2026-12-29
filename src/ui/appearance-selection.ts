@@ -228,11 +228,14 @@ export interface AppearanceSelection {
   scope?: 'context' | 'every' | 'overlay';
   /**
    * The annotations, the third scope (AL-5), offered where every one selected is the diagram's: the overlay whose
-   * highlight the scope `overlay` edits — the one highlighting the first one, else the one drawing goes to, which may
-   * be the one a first annotation makes (`urn:la-gram:new-overlay`) — its name, and whether it highlights the first
-   * one, drawn: the state of the scope bar's *Highlight in ‹name›*.
+   * highlight the scope `overlay` edits — the one chosen in {@link overlays}, else the one that *Remove highlight*
+   * names, else the one that *Highlight* names, which may be the one a first annotation makes
+   * (`urn:la-gram:new-overlay`) — its name, and whether it highlights the first one, drawn: the state of the scope
+   * bar's *Highlight in ‹name›*.
    */
   overlay?: { iri: string; name: string; highlighted?: boolean };
+  /** The model's overlays, the one drawn on top first, for the list of *Highlight in*. Left out if there is only one. */
+  overlays?: Array<{ iri: string; name: string }>;
   /** Every one selected is drawing ({@link isDrawing}): the first one's looks by presentation, for the tab's foot. */
   byPresentation?: LooksByPresentation;
   /**

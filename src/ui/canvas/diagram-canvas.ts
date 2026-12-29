@@ -206,7 +206,7 @@ import { conceptIriOf, isViewReference, viewClassOf } from './view-reference.js'
 import { RdfZoomMenuProvider, ZOOM_MENU_ID } from './zoom-in.js';
 import { RdfElementReplaceMenuProvider, ELEMENT_REPLACE_MENU_ID } from './rdf-element-replace-menu-provider.js';
 import { RETYPE_ELEMENT_COMMAND, RetypeElementHandler, type RetypeElementContext } from './rdf-element-retype.js';
-import { RdfContextMenuProvider, CONTEXT_MENU_ID, type ContextMenuAction } from './rdf-context-menu-provider.js';
+import { RdfContextMenuProvider, CONTEXT_MENU_ID, MOVE_ANNOTATION_MENU_ID, type ContextMenuAction } from './rdf-context-menu-provider.js';
 import {
   rdfModelingModule,
   RDF_CHANGE_COMMAND,
@@ -272,6 +272,7 @@ import {
 } from '../pictures.js';
 import {
   ANNOTATIONS_NAME,
+  FEW_OVERLAYS,
   HIGHLIGHT_BOX,
   HIGHLIGHT_LINE_COLOUR,
   NEW_OVERLAY,
@@ -431,7 +432,7 @@ export interface DiagramCanvasOptions {
    * the concept's properties, reveal it in the model tree, show its relationship
    * graph, ask the questions about it, copy its IRI.
    */
-  onContextAction?: (action: CanvasContextAction, iri: string) => void;
+  onContextAction?: (action: CanvasContextAction, iri: string, overlay?: string) => void;
   /** The search found anew after the diagram changed (Req 23.5): what the find bar shows. */
   onSearchUpdated?: (state: CanvasSearchState) => void;
   /** Returns the rectangle on the screen that the find bar takes, or `undefined` while it is not shown. */
@@ -491,8 +492,10 @@ export type CanvasContextAction =
   // annotations first, so that what is made one stays in sight.
   | 'make-annotation'
   | 'make-diagram'
-  // What is selected highlighted, or its highlights taken away (AL-5): the host shows the annotations first, a
-  // highlight being drawn only while they are.
+  // An annotation, with the annotations selected with it, into another overlay, which the host shows first (Req 3.53).
+  | 'move-annotation'
+  // What is selected highlighted, or its highlight in one overlay taken away (AL-5): the host shows the annotations
+  // first, a highlight being drawn only while they are.
   | 'highlight'
   | 'remove-highlight';
 
@@ -987,7 +990,7 @@ export class DiagramCanvas {
   private confirmDrawRelationships?: (question: DrawRelationshipsQuestion) => Promise<boolean>;
   /** A placement from the tree whose relationships are to be asked about once its command is done (Req 10.28). */
   private drawQuestion: { shape: DjsShape; relationships: RelationshipInfo[]; again?: boolean } | undefined;
-  private onContextAction?: (action: CanvasContextAction, iri: string) => void;
+  private onContextAction?: (action: CanvasContextAction, iri: string, overlay?: string) => void;
   private onSearchUpdated?: (state: CanvasSearchState) => void;
   private findBarArea?: () => Area | undefined;
   private canMoveToFolder?: () => boolean;
@@ -1061,10 +1064,13 @@ export class DiagramCanvas {
    * give the same value, such as the fill, the first one's is drawn (Req 3.51).
    */
   private overlaysOver(sources: Pick<LookSources, 'overlayAppearances'>): string[] {
+    return this.topFirst(Object.keys(sources.overlayAppearances ?? {}).filter(this.draws));
+  }
+
+  /** Returns the overlays in the order in which they are drawn, the one on top first. */
+  private topFirst(overlays: readonly string[]): string[] {
     const height = (overlay: string) => this.overlayHeights.get(overlay) ?? 0;
-    return Object.keys(sources.overlayAppearances ?? {})
-      .filter(this.draws)
-      .sort((a, b) => height(b) - height(a) || (a < b ? -1 : 1));
+    return [...overlays].sort((a, b) => height(b) - height(a) || (a < b ? -1 : 1));
   }
 
   /**
@@ -1125,6 +1131,8 @@ export class DiagramCanvas {
   readonly pairConnectMenuProvider: RdfPairConnectMenuProvider;
   readonly elementReplaceMenuProvider: RdfElementReplaceMenuProvider;
   readonly contextMenuProvider: RdfContextMenuProvider;
+  /** The list of overlays that *Move to…* opens (Req 3.53). */
+  readonly moveAnnotationMenuProvider: RdfContextMenuProvider;
   readonly appendMenuProvider: RdfAppendMenuProvider;
   /** The append's second step: which relationship, when several are permitted. */
   readonly appendRelationshipMenuProvider: RdfAppendRelationshipMenuProvider;
@@ -1290,6 +1298,10 @@ export class DiagramCanvas {
 
     this.contextMenuProvider = new RdfContextMenuProvider(
       (target) => this.contextMenuActions(target),
+      () => this.services()?.popupMenu.close(),
+    );
+    this.moveAnnotationMenuProvider = new RdfContextMenuProvider(
+      (target) => this.moveActions(this.menuFigures(target as DjsShape)),
       () => this.services()?.popupMenu.close(),
     );
 
@@ -3340,8 +3352,12 @@ export class DiagramCanvas {
    * or link and what it is, the first one's own look and what it is drawn
    * with where it sets nothing, and the fields every one of them has.
    * `undefined` with nothing drawn selected, or no view open.
+   *
+   * @param overlay The overlay chosen in the tab's list of overlays. Without one, and for one that the model does not
+   *   have, the tab opens on the overlay that *Remove highlight* takes a highlight from, else on the one that
+   *   *Highlight* gives one in.
    */
-  selectedAppearance(scope?: 'context' | 'every' | 'overlay'): AppearanceSelection | undefined {
+  selectedAppearance(scope?: 'context' | 'every' | 'overlay', overlay?: string): AppearanceSelection | undefined {
     const viewIri = this.viewIri;
     if (!viewIri || !this.viewManager) return undefined;
     const selected = this.service<{ get(): DjsShape[] }>('selection')?.get() ?? [];
@@ -3350,15 +3366,15 @@ export class DiagramCanvas {
       .filter((d): d is DrawnLook => d !== undefined);
     const first = described[0];
     if (!first) return undefined;
-    // The annotations, a scope beside the presentations (AL-5), for what is the diagram's: its highlight in the overlay
-    // that highlights the first one, else the one that *Highlight* puts one in. An overlay that is not in the model
-    // cannot be edited, so a highlight of such an overlay does not count here. An annotation has no highlight: its own
-    // look is the overlay's.
+    // The annotations, a scope beside the presentations (AL-5), for what is the diagram's: its highlight in one overlay.
+    // An overlay that is not in the model cannot be edited, so a highlight of such an overlay does not count here. An
+    // annotation has no highlight: its own look is the overlay's.
     const store = this.changeStore;
     const highlightOverlay =
       this.annotating && store && this.viewManager.setOverlayAppearance && described.every((d) => !d.annotation)
-        ? (Object.keys(first.highlights ?? {}).find((overlay) => isOverlay(store, overlay)) ??
-          overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws))
+        ? overlay && isOverlay(store, overlay)
+          ? overlay
+          : (this.overlayToClear((over) => isOverlay(store, over)) ?? overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws))
         : undefined;
     // With a presentation chosen, the look edited is its own — or the look for every presentation: by default its own
     // when the first one has one, or has no look at all for every presentation (core-vis 0.7: a style per context).
@@ -3460,10 +3476,8 @@ export class DiagramCanvas {
       ...(concepts.size === 1 && first.concept && inScope !== 'overlay' ? { concept: first.concept } : {}),
       look: Object.fromEntries(fields.filter((key) => inScopeLook[key] !== undefined).map((key) => [key, inScopeLook[key]])) as Appearance,
     };
-    const overlayName =
-      highlightOverlay && store
-        ? (overlaysOf(store).find((overlay) => overlay.iri === highlightOverlay)?.name ?? ANNOTATIONS_NAME)
-        : undefined;
+    const overlays = highlightOverlay && store ? overlaysInOrder(store).map(({ iri, name }) => ({ iri, name })) : [];
+    const overlayName = highlightOverlay ? (overlays.find(({ iri }) => iri === highlightOverlay)?.name ?? ANNOTATIONS_NAME) : undefined;
     return {
       targets: described.map((d) => d.target),
       own: ownOf(first),
@@ -3475,6 +3489,7 @@ export class DiagramCanvas {
       ...(highlightOverlay && overlayName
         ? { overlay: { iri: highlightOverlay, name: overlayName, ...(highlighted ? { highlighted: true } : {}) } }
         : {}),
+      ...(overlays.length > 1 ? { overlays } : {}),
       ...(context && this.notationStyles.activePresentationContextLabel ? { contextLabel: this.notationStyles.activePresentationContextLabel } : {}),
       ...(drawing && first.byPresentation ? { byPresentation: first.byPresentation } : {}),
       ...(contextLook ? { contextLook: true as const } : {}),
@@ -3823,7 +3838,11 @@ export class DiagramCanvas {
    */
   setDrawingInto(target: string | undefined): void {
     // While the *Annotations* module is off, ignore the target, so that new items go into the diagram (Req 3.50).
-    this.drawingInto = this.annotating ? target : undefined;
+    const next = this.annotating ? target : undefined;
+    if (next === this.drawingInto) return;
+    this.drawingInto = next;
+    // The pad names the overlay that *Highlight* and *Remove highlight* act on, which follows this choice (Req 3.53).
+    this.reopenContextPad();
   }
 
   /** Where what is drawn now goes: see {@link setDrawingInto}. */
@@ -3858,12 +3877,6 @@ export class DiagramCanvas {
     if (figures.length === 0) return;
     const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws);
     // Asked of the kernel where the overlay is there to ask about; of what the canvas holds where it is still to make.
-    const holdsDiagram = (shape: DjsShape): boolean =>
-      (shape.children ?? []).some((child) => {
-        const inside = child as DjsShape;
-        if (inside.waypoints) return false;
-        return inside.businessObject?.kind !== 'figure' || isViewReference(inside) || holdsDiagram(inside);
-      });
     const can = (shape: DjsShape): boolean => {
       if (!target || target === NEW_OVERLAY) return !holdsDiagram(shape);
       const moved = viewManager.setOverlayQuads!(viewIri, this.nodeKeyOf(shape) ?? '', target);
@@ -3887,6 +3900,39 @@ export class DiagramCanvas {
       refused.length === 1 && figures.length === 1
         ? `It stays part of the diagram: it ${why}.`
         : `${refused.length} of them stay part of the diagram: each ${why}.`,
+      'warning',
+    );
+  }
+
+  /**
+   * *Move to ‹name›* (Req 3.53): moves the annotations among `iris` from their overlay into another one, as one undoable
+   * step. What is drawn inside them and the lines that end on them go along. An annotation whose own overlay is not in
+   * the model can be moved as well.
+   *
+   * A line cannot join annotations of two overlays. If a line joins one of them to an annotation that is not among
+   * them, nothing is moved, and the notice says why.
+   */
+  moveAnnotations(iris: readonly string[], overlay: string): void {
+    const store = this.changeStore;
+    const viewIri = this.viewIri;
+    const viewManager = this.viewManager;
+    if (!this.annotating || !store || !viewIri || !viewManager?.setOverlay || !viewManager.setOverlayQuads) return;
+    const moving = this.figuresAmong(iris).filter((shape) => shape.businessObject?.overlay && shape.businessObject.overlay !== overlay);
+    const nodes = moving.map((shape) => this.nodeKeyOf(shape)).filter((node): node is string => Boolean(node));
+    if (nodes.length === 0 || !isOverlay(store, overlay)) return;
+    const { added, removed } = viewManager.setOverlayQuads(viewIri, nodes, overlay);
+    if (added.length + removed.length > 0) {
+      this.recordChange(() => viewManager.setOverlay!(viewIri, nodes, overlay));
+      return;
+    }
+    const one = nodes.length === 1;
+    const stays = one ? 'It stays where it is' : 'They stay where they are';
+    this.onNotice?.(
+      moving.some(holdsDiagram)
+        ? `${stays}: ${one ? 'it' : 'one of them'} holds an element or a view reference, which are the diagram’s.`
+        : one
+          ? `${stays}: a line joins it to an annotation that is not selected. Select both, or delete the line.`
+          : `${stays}: a line joins one of them to an annotation that is not selected. Select that one as well, or delete the line.`,
       'warning',
     );
   }
@@ -3934,6 +3980,36 @@ export class DiagramCanvas {
     return line ? viewManager.getLinks(viewIri).find((link) => link.linkIri === key) : viewManager.getNode(viewIri, key);
   }
 
+  /** Returns the overlay chosen in *Draw in*, or `undefined` for the diagram and for an overlay that is still to be made. */
+  private chosenOverlay(): string | undefined {
+    const chosen = this.drawingInto;
+    return chosen && this.changeStore && isOverlay(this.changeStore, chosen) ? chosen : undefined;
+  }
+
+  /**
+   * Checks whether what `key` is — a node, or a link (`line`) — has the highlight that *Highlight* would give it. For an
+   * `overlay`, that is a highlight in this overlay. Without one, *Diagram* is chosen in *Draw in*, and any highlight that
+   * is drawn counts, so that nobody gives a second one without having said where (Req 3.53).
+   */
+  private isHighlighted(key: string, line: boolean, overlay: string | undefined): boolean {
+    const over = this.highlightsOver(key, line);
+    return overlay ? over.includes(overlay) : over.length > 0;
+  }
+
+  /**
+   * Returns the overlay whose highlight *Remove highlight* takes away from what is selected: the one chosen in *Draw in*
+   * if it highlights one of them, else the one drawn on top of those that do, whose highlight is the one that is seen
+   * (Req 3.53). Returns `undefined` if none is highlighted by an overlay that is drawn.
+   *
+   * @param counts Leaves out the overlays for which it returns `false`.
+   */
+  private overlayToClear(counts: (overlay: string) => boolean = () => true): string | undefined {
+    const over = new Set(this.highlightable().flatMap(({ shape, key }) => this.highlightsOver(key, Boolean(shape.waypoints))));
+    const chosen = this.chosenOverlay();
+    if (chosen && over.has(chosen)) return chosen;
+    return this.topFirst([...over].filter(counts))[0];
+  }
+
   /** The overlays drawn that highlight what `key` is — a node, or a link (`line`) — the one on top first. */
   private highlightsOver(key: string, line: boolean): string[] {
     const sources = this.lookSourcesOf(key, line);
@@ -3941,30 +4017,35 @@ export class DiagramCanvas {
   }
 
   /**
-   * The right-click menu's and the pad's *Highlight* and *Remove highlight*, for what is selected (AL-5): *Highlight*
-   * where one of them is not highlighted by an overlay drawn — naming the overlay where the model has several —
-   * *Remove highlight* where one is.
+   * Returns the labels of *Highlight* and *Remove highlight* for what is selected, each where it is offered (AL-5), for
+   * the right-click menu and the pad. Each acts on one overlay, and names it if the model has several (Req 3.53).
+   *
+   * - *Highlight* is offered if one of them does not have the highlight that it gives ({@link isHighlighted}).
+   * - *Remove highlight* is offered if one of them is highlighted by an overlay that is drawn.
    */
-  highlightChoices(): { highlight?: string; remove?: boolean } {
+  highlightChoices(): { highlight?: string; remove?: string } {
     const store = this.changeStore;
     const viewManager = this.viewManager;
     if (!this.annotating || !store || !viewManager?.setOverlayAppearance) return {};
     const targets = this.highlightable();
-    const highlighted = targets.filter(({ shape, key }) => this.highlightsOver(key, Boolean(shape.waypoints)).length > 0).length;
-    const choices: { highlight?: string; remove?: boolean } = {};
-    if (highlighted < targets.length) {
-      const overlays = overlaysOf(store);
-      const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws);
-      const named = overlays.length > 1 ? overlays.find((overlay) => overlay.iri === target)?.name : undefined;
-      choices.highlight = named ? `Highlight in ${named}` : 'Highlight';
-    }
-    if (highlighted > 0) choices.remove = true;
-    return choices;
+    const overlays = overlaysOf(store);
+    const inOverlay = (words: string, iri: string | undefined): string => {
+      const name = overlays.length > 1 ? overlays.find((overlay) => overlay.iri === iri)?.name : undefined;
+      return name ? `${words} in ${name}` : words;
+    };
+    const chosen = this.chosenOverlay();
+    const clearing = this.overlayToClear();
+    return {
+      ...(targets.some(({ shape, key }) => !this.isHighlighted(key, Boolean(shape.waypoints), chosen))
+        ? { highlight: inOverlay('Highlight', overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws)) }
+        : {}),
+      ...(clearing ? { remove: inOverlay('Remove highlight', clearing) } : {}),
+    };
   }
 
   /**
-   * *Highlight* (AL-5): what is selected of the diagram and not yet highlighted given a highlight in the overlay
-   * drawing goes to — else the first that is drawn, else one made in the same step (AL-15) — as one undoable step. A box —
+   * *Highlight* (AL-5): what is selected of the diagram and does not have it yet ({@link isHighlighted}) given a highlight
+   * in the overlay drawing goes to — else the first that is drawn, else one made in the same step (AL-15) — as one undoable step. A box —
    * an element's placement, a figure — takes a pale red fill and a red outline; a line, red and heavier. The host
    * shows the annotations first: a highlight is drawn only while they are. `overlay`, the Appearance tab's *Highlight
    * in ‹name›*: the one it names.
@@ -3976,7 +4057,7 @@ export class DiagramCanvas {
     if (!this.annotating || !store || !viewIri || !viewManager?.setOverlayAppearance) return;
     const target = overlayToName(store, overlay ?? this.drawingInto ?? NEW_OVERLAY, this.draws);
     const looks = this.highlightable()
-      .filter(({ shape, key }) => !this.highlightsOver(key, Boolean(shape.waypoints)).some((over) => !overlay || over === overlay))
+      .filter(({ shape, key }) => !this.isHighlighted(key, Boolean(shape.waypoints), overlay ?? this.chosenOverlay()))
       .map(({ shape, key }) => {
         if (!shape.waypoints) return { key, look: HIGHLIGHT_BOX };
         // A line heavier than it is drawn now: its own width for the presentation chosen, else its default.
@@ -3992,22 +4073,23 @@ export class DiagramCanvas {
   }
 
   /**
-   * *Remove highlight* (AL-5): what each overlay drawn lays over what is selected taken away, as one undoable step —
-   * an overlay hidden keeps its own. `overlay`, the Appearance tab's *Highlight in ‹name›* cleared: that one's alone.
+   * *Remove highlight* (AL-5): takes away what one overlay lays over what is selected, as one undoable step. The other
+   * overlays keep their highlights, shown or hidden (Req 3.53).
+   *
+   * @param overlay The overlay whose *Highlight in ‹name›* was cleared in the Appearance tab. Without it, the overlay that
+   *   the menu entry names ({@link overlayToClear}).
    */
   removeSelectedHighlights(overlay?: string): void {
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
     if (!viewIri || !viewManager?.setOverlayAppearance) return;
     const cleared = Object.fromEntries(STYLE_KEYS.map((key) => [key, null])) as AppearanceChanges;
-    const removing = this.highlightable().flatMap(({ shape, key }) =>
-      this.highlightsOver(key, Boolean(shape.waypoints))
-        .filter((over) => !overlay || over === overlay)
-        .map((over) => ({ key, over })),
-    );
-    if (removing.length === 0) return;
+    const clearing = overlay ?? this.overlayToClear();
+    if (!clearing) return;
+    const highlighted = this.highlightable().filter(({ shape, key }) => this.isHighlighted(key, Boolean(shape.waypoints), clearing));
+    if (highlighted.length === 0) return;
     this.recordChange(() => {
-      for (const { key, over } of removing) viewManager.setOverlayAppearance!(viewIri, key, over, cleared);
+      for (const { key } of highlighted) viewManager.setOverlayAppearance!(viewIri, key, clearing, cleared);
     });
   }
 
@@ -4035,7 +4117,7 @@ export class DiagramCanvas {
     const { highlight, remove } = this.highlightChoices();
     return [
       ...(highlight ? [{ id: 'highlight', label: highlight, section: 'edit' as const, run: () => this.onContextAction?.('highlight', iri) }] : []),
-      ...(remove ? [{ id: 'remove-highlight', label: 'Remove highlight', section: 'edit' as const, run: () => this.onContextAction?.('remove-highlight', iri) }] : []),
+      ...(remove ? [{ id: 'remove-highlight', label: remove, section: 'edit' as const, run: () => this.onContextAction?.('remove-highlight', iri) }] : []),
     ];
   }
 
@@ -4046,10 +4128,36 @@ export class DiagramCanvas {
       .filter((shape): shape is DjsShape => Boolean(shape && !shape.waypoints && shape.businessObject?.kind === 'figure' && !isViewReference(shape)));
   }
 
+  /** The figures that a right-click menu opened on `element` acts on: those selected with it, else it alone. */
+  private menuFigures(element: DjsShape): DjsShape[] {
+    const alike = this.selectedAlike(element);
+    return alike.length > 1 ? alike : [element];
+  }
+
   /**
-   * The right-click menu's *Make an annotation* and *Make part of the diagram* for `figures`, the one right-clicked
-   * with those selected with it (AL-10): each offered where one of them can be moved that way. Where the model has
-   * several overlays, the entry names the one it puts them in.
+   * Returns an action for each overlay that the annotations among `figures` can be moved to (Req 3.53), in the order in
+   * which the overlays are drawn. That is every overlay but their own. If they are in several, it is every overlay.
+   */
+  private moveActions(figures: readonly DjsShape[]): ContextMenuAction[] {
+    const store = this.changeStore;
+    const from = new Set(figures.map((shape) => shape.businessObject?.overlay).filter((overlay) => overlay !== undefined));
+    const iri = figures[0]?.businessObject?.iri;
+    if (!store || !iri || from.size === 0) return [];
+    return overlaysInOrder(store)
+      .filter((overlay) => from.size > 1 || !from.has(overlay.iri))
+      .map((overlay, index) => ({
+        id: `move-annotation-${index}`,
+        label: `Move to ${overlay.name}`,
+        section: 'edit',
+        run: () => this.onContextAction?.('move-annotation', iri, overlay.iri),
+      }));
+  }
+
+  /**
+   * The right-click menu's *Make an annotation*, *Move to ‹name›* and *Make part of the diagram* for `figures`, the one
+   * right-clicked with those selected with it (AL-10): each offered where one of them can be moved that way. Where the
+   * model has several overlays, *Make an annotation* names the one it puts them in. *Move to ‹name›* is an entry for each
+   * other overlay, or, with more than {@link FEW_OVERLAYS} of them, one entry *Move to…* that opens their list.
    */
   private annotationMenuActions(figures: readonly DjsShape[], iri: string): ContextMenuAction[] {
     const store = this.changeStore;
@@ -4069,6 +4177,9 @@ export class DiagramCanvas {
       });
     }
     if (movable.length > ofDiagram) {
+      const moves = this.moveActions(movable);
+      if (moves.length <= FEW_OVERLAYS) actions.push(...moves);
+      else actions.push({ id: 'move-annotation', label: 'Move to…', section: 'edit', run: () => void setTimeout(() => this.openMoveMenu(iri), 0) });
       actions.push({ id: 'make-diagram', label: 'Make part of the diagram', section: 'edit', run: () => this.onContextAction?.('make-diagram', iri) });
     }
     return actions;
@@ -5460,6 +5571,12 @@ export class DiagramCanvas {
     }
     this.contextMenuAt = at;
     services.popupMenu.open(element, CONTEXT_MENU_ID, at, { width: 240 });
+  }
+
+  /** Opens the list of the overlays that the annotation `iri` can be moved to, where the right-click menu was. */
+  private openMoveMenu(iri: string): void {
+    const element = this.shapeOfNode(iri);
+    if (element) this.services()?.popupMenu.open(element, MOVE_ANNOTATION_MENU_ID, this.contextMenuAt ?? { x: 0, y: 0 }, { width: 240 });
   }
 
   /** The element-type menu on a shape, at a point on the page (the right-click menu's "Change type…"). */
@@ -7062,6 +7179,7 @@ export class DiagramCanvas {
     );
     services.popupMenu.registerProvider(ELEMENT_REPLACE_MENU_ID, this.elementReplaceMenuProvider);
     services.popupMenu.registerProvider(CONTEXT_MENU_ID, this.contextMenuProvider);
+    services.popupMenu.registerProvider(MOVE_ANNOTATION_MENU_ID, this.moveAnnotationMenuProvider);
     services.commandStack.registerHandler(RETYPE_ELEMENT_COMMAND, RetypeElementHandler);
     services.commandStack.registerHandler(IN_ONE_STEP_COMMAND, InOneStepHandler);
     services.popupMenu.registerProvider(APPEND_TARGET_MENU_ID, this.appendMenuProvider);
@@ -8461,6 +8579,18 @@ export class DiagramCanvas {
       if (key) this.relationships.delete(key);
     });
   }
+}
+
+/**
+ * Checks whether something of the diagram is drawn inside a figure, at any depth: an element or a view reference. Such a
+ * figure cannot be in an overlay.
+ */
+function holdsDiagram(shape: DjsShape): boolean {
+  return (shape.children ?? []).some((child) => {
+    const inside = child as DjsShape;
+    if (inside.waypoints) return false;
+    return inside.businessObject?.kind !== 'figure' || isViewReference(inside) || holdsDiagram(inside);
+  });
 }
 
 /** Project a diagram-js shape onto the public {@link CanvasElement} shape. */
