@@ -274,7 +274,12 @@ function modal<T>(
       // Enter on another button of the footer is left to the browser, which presses that button: whoever moved the
       // focus there means that answer, not the primary one.
       const onAnotherAnswer = e.target instanceof HTMLButtonElement && footer.contains(e.target) && !e.target.classList.contains('primary');
-      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer) {
+      // Enter on a button inside a control of its own, such as a list's button that deletes a row, also presses that
+      // button. The control is a web component, so the event's target is the component, and its path begins with the
+      // button.
+      const inner = e.composedPath()[0];
+      const onControlButton = inner !== e.target && inner instanceof HTMLButtonElement;
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer && !onControlButton) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();

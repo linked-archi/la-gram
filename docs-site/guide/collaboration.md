@@ -355,6 +355,10 @@ Only what belongs to the deleted thing goes. The model keeps an element or a rel
 person made on a view that was deleted at that moment, and it keeps a new name of an element that was
 only taken off a view.
 
+An [overlay](canvas.md#several-overlays) that somebody deletes goes with everything that you made in it at that moment:
+a note, a highlight, a new name. A note that was somewhere else before, and that you moved into the overlay at that
+moment, is kept. It goes back to where it was, which is another overlay or the diagram.
+
 ### Your change was lost {#lost-changes}
 
 One of the two windows puts the model right: the one whose change reaches the server last, which after a
@@ -367,13 +371,16 @@ ordinary change, and so does a person whose change was lost when the other windo
 | somebody deleted what you changed | *Ana deleted "Web shop" while you renamed it.* |
 | somebody took off a view what you changed there | *Ana removed "Web shop" from "Deployment" while you moved it.* |
 | somebody deleted the view that you changed | *Ana deleted the diagram "Deployment" while you changed it.* |
+| somebody deleted the overlay that you changed | *Ana deleted the annotations "Team workshop" while you changed them.* |
+| the same, and you had moved something into it | *Ana deleted the annotations "Team workshop" while you changed them. What you moved there is back where it was.* |
 | both of you moved a box, and yours is not kept | *Ana moved "Web shop" at the same moment. It is where Ana put it.* |
 | both of you resized a box | *Ana resized "Web shop" at the same moment. It has the size that Ana gave it.* |
 | both of you gave it a name | *Ana renamed "Web store" at the same moment. It has the name that Ana gave it.* |
+| both of you renamed an overlay | *Ana renamed the annotations "Team workshop" at the same moment. They have the name that Ana gave them.* |
 | both of you changed it in another way, such as a line's bends | *Ana changed the relationship from "Orders" to "Billing" at the same moment. It is as Ana left it.* |
 | you drew a line for a relationship that was reconnected, on a diagram that does not show its new end | *Ana changed the relationship from "Orders" to "Billing" at the same moment. Your line for it was removed, because its diagram does not show what it connects now.* |
 
-The first three end with what you did: *renamed it*, *moved it*, *resized it*, *added it to a diagram*,
+The messages about something deleted say what you did: *renamed it*, *moved it*, *resized it*, *added it to a diagram*,
 *connected a relationship to it*, or *changed it* for anything else. A relationship without a name is named
 by its two ends. A person whom your window never saw in the room is *Somebody*.
 

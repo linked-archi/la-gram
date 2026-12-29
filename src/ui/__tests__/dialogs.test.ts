@@ -102,6 +102,28 @@ describe('the form dialog', () => {
   });
 });
 
+describe('Enter in a control of its own', () => {
+  it('presses the control’s button that has the focus, and otherwise the dialog’s primary button', async () => {
+    let outcome: unknown = 'open';
+    const host = document.createElement('div');
+    const inside = host.attachShadow({ mode: 'open' });
+    const [button, input] = [document.createElement('button'), document.createElement('input')];
+    inside.append(button, input);
+    void domDialogs
+      .form('Settings', [{ name: 'list', label: 'List', type: 'custom', element: () => Object.assign(host, { value: 'edited' }) }])
+      .then((values) => (outcome = values));
+    const enter = async (from: HTMLElement) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true });
+      from.dispatchEvent(event);
+      await Promise.resolve();
+      return event.defaultPrevented;
+    };
+    // The browser presses the button, because the dialog leaves the key to it.
+    expect([await enter(button), outcome]).toEqual([false, 'open']);
+    expect([await enter(input), outcome]).toEqual([true, { list: 'edited' }]);
+  });
+});
+
 describe('a form of several parts, as tabs', () => {
   const parts = [
     { name: 'metamodels', label: 'Metamodels', type: 'section' as const, hint: 'Which the menu offers.' },

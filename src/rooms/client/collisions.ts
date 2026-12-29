@@ -17,6 +17,8 @@
  *   relationship two classes. For a relationship, the store is asked without the other relationships that were
  *   deleted, so that none of them keeps a plain triple for another. Whatever of its answers the store still holds is
  *   removed.
+ *   When an overlay is deleted, what the other side made in it goes with it. A note that was somewhere else before and
+ *   that the other side moved into the overlay goes back to where it was, because the deletion was never about it.
  * - **Of two values, the one that was kept stands.** Yjs keeps one client's value of a unit, and the binding keeps one
  *   value of a property that takes a single value. Nothing more is written. If the value of this client was lost,
  *   its person is told.
@@ -25,9 +27,9 @@
  * - **A route goes with the reconnection that wrote it.** When a change of a relationship's ends is lost, the routes
  *   that were written with it go back to what they were before.
  *
- * Only a view, a concept of the model, a relationship, a box and a line are settled as deleted things. A resource
- * that only belongs to one of them, such as a style, goes with its owner. So two people who change two parts of one
- * style at the same moment both keep their part.
+ * Only a view, an overlay, a concept of the model, a relationship, a box and a line are settled as deleted things. A
+ * resource that only belongs to one of them, such as a style, goes with its owner. So two people who change two parts
+ * of one style at the same moment both keep their part.
  */
 
 import { DataFactory, Store as N3Store } from 'n3';
@@ -38,6 +40,7 @@ import { unitKey, unitOfKey } from '@linked.archi/kernel/rdf-engine/model-units.
 import { collectElementQuads, collectRelationshipQuads } from '@linked.archi/kernel/model-manager/cascade.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { deleteOverlayChange, isOverlay } from '@linked.archi/kernel/model-manager/overlays.js';
 import { BOUNDS_PREDICATES, IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { groupLines } from '../protocol.js';
 
@@ -81,7 +84,7 @@ export interface RemoteChange {
 }
 
 /** What a thing of a collision is. A box and a line are on one diagram, and show an element or a relationship. */
-export type CollisionSubjectKind = 'view' | 'concept' | 'relationship' | 'box' | 'line';
+export type CollisionSubjectKind = 'view' | 'overlay' | 'concept' | 'relationship' | 'box' | 'line';
 
 /** The thing that two changes collided on. */
 export interface CollisionSubject {
@@ -123,12 +126,19 @@ export interface Collision {
   did: CollisionAct;
   /** For `overwritten`, what the change that was kept did to the thing. */
   kept?: CollisionAct;
+  /**
+   * For an overlay that the other side deleted, whether something that the lost change had moved into the overlay is
+   * back where it was.
+   */
+  movedBack?: boolean;
 }
 
 /** What {@link settle} found, and what {@link carryOut} has to write. */
 export interface Settlement {
   /** The triples that are left of deleted things. */
   remove: Quad[];
+  /** The triples that put things back in the overlay that they were in, before they were moved into a deleted one. */
+  putBack: Quad[];
   /** The routes that go back to what they were, by the key of their entry of `groups`, each with the lines to hold. */
   routes: Map<string, readonly string[]>;
   /** The relationships whose lines have to be attached to their ends again. */
@@ -181,6 +191,20 @@ function withoutSubjects(store: RdfStore, gone: ReadonlySet<string>): RdfStore {
   };
 }
 
+/** Returns a read view of `store` in which the model does not have the triples of `gone`. */
+function withoutQuads(store: RdfStore, gone: readonly Quad[]): RdfStore {
+  if (gone.length === 0) return store;
+  const keys = new Set(gone.map(quadKey));
+  return {
+    getQuads: (subject, predicate, object, graph) =>
+      store.getQuads(subject, predicate, object, graph).filter((q) => q.graph.termType !== 'DefaultGraph' || !keys.has(quadKey(q))),
+    addQuads: refuse,
+    removeQuads: refuse,
+    query: refuse,
+    update: refuse,
+  };
+}
+
 /** Returns the store's reading and writing alone, so that a manager made over it keeps nothing of what it read. */
 function plain(store: RdfStore): RdfStore {
   return {
@@ -223,7 +247,7 @@ function subjectsOf(quads: readonly Quad[]): Set<string> {
 }
 
 /** The kinds of thing, in the order in which they are settled: a thing comes before what can belong to it. */
-const KINDS: readonly CollisionSubjectKind[] = ['view', 'concept', 'relationship', 'box', 'line'];
+const KINDS: readonly CollisionSubjectKind[] = ['view', 'overlay', 'concept', 'relationship', 'box', 'line'];
 
 /**
  * Reads what the things of a model are and what they are called.
@@ -242,6 +266,7 @@ function reader(model: RdfStore, nameOf: (iri: string | undefined) => string) {
     const isA = (type: string) => said.some((q) => q.predicate.value === IRI.rdfType && q.object.value === type);
     if (says(IRI.visView)) return isA(IRI.Link) ? 'line' : 'box';
     if (isA(IRI.View)) return 'view';
+    if (isA(IRI.Overlay)) return 'overlay';
     if (says(IRI.source) || says(IRI.target) || says(IRI.reifies)) return 'relationship';
     if (says(IRI.inModel)) return 'concept';
     return undefined;
@@ -256,7 +281,7 @@ function reader(model: RdfStore, nameOf: (iri: string | undefined) => string) {
       const viewKind = types.includes(IRI.Catalog) ? 'Catalog' : types.includes(IRI.Matrix) ? 'Matrix' : 'Diagram';
       return { iri, is: kind, label: nameOf(iri), viewKind };
     }
-    if (kind === 'concept') return { iri, is: kind, label: nameOf(iri) };
+    if (kind === 'concept' || kind === 'overlay') return { iri, is: kind, label: nameOf(iri) };
     const relationship = kind === 'line' ? objectOf(iri, IRI.archRelationship) : kind === 'relationship' ? iri : undefined;
     const ends: Pick<CollisionSubject, 'ends'> = relationship
       ? { ends: [nameOf(objectOf(relationship, IRI.source)), nameOf(objectOf(relationship, IRI.target))] }
@@ -316,7 +341,7 @@ export function settle(
   remote: RemoteChange,
   entryNow: (key: string) => string | undefined,
 ): Settlement {
-  const settlement: Settlement = { remove: [], routes: new Map(), refresh: [], collisions: [] };
+  const settlement: Settlement = { remove: [], putBack: [], routes: new Map(), refresh: [], collisions: [] };
 
   // What this client wrote in flight. Of several changes to one entry, the first says what the entry held before, and
   // the last what this client gave it.
@@ -366,14 +391,14 @@ export function settle(
   /**
    * Returns whether `side` deleted the thing: the store holds none of the statements that a thing of its kind has for as
    * long as it is in the model, and the side removed one of them. A change of the thing removes none of them. A box
-   * and a line name their view, and the others their model. A view or a relationship that names no model is known by
-   * its type or by its ends.
+   * and a line name their view, and the others their model. An overlay names no model, so it is known by its type. A
+   * view or a relationship that names no model is known by its type or by its ends.
    */
   const deletedBy = (side: Side, iri: string, kind: CollisionSubjectKind): boolean => {
     const said = about(iri);
     const stating = (...predicates: string[]) => said.filter((q) => predicates.includes(q.predicate.value));
     let anchors = kind === 'box' || kind === 'line' ? stating(IRI.visView) : stating(IRI.inModel);
-    if (anchors.length === 0 && kind === 'view') anchors = stating(IRI.rdfType);
+    if (anchors.length === 0 && (kind === 'view' || kind === 'overlay')) anchors = stating(IRI.rdfType);
     if (anchors.length === 0 && kind === 'relationship') anchors = stating(IRI.source, IRI.target);
     return anchors.length > 0 && !anchors.some(has) && anchors.some((q) => side.removed.has(quadKey(q)));
   };
@@ -394,12 +419,19 @@ export function settle(
    * leaves that triple for the other. When both were deleted and the other side changed both, each would keep the
    * triple for the other, and it would stay.
    *
+   * For an overlay, the whole model is asked without what the other side moved into it ({@link movedInto}). The
+   * statements that say so are part of the answer.
+   *
    * @param deletedToo The relationships that one side deleted.
    */
-  const belongingTo = (iri: string, kind: CollisionSubjectKind, deletedToo: ReadonlySet<string>): Quad[] => {
+  const belongingTo = (iri: string, kind: CollisionSubjectKind, deletedToo: ReadonlySet<string>, moved: readonly Quad[]): Quad[] => {
     const view = kind === 'box' || kind === 'line' ? objectOf(iri, IRI.visView) : undefined;
     let quads: Quad[];
     if (kind === 'view') quads = views.collectViewQuads(iri);
+    else if (kind === 'overlay') {
+      const before = withoutQuads(whole, moved);
+      quads = [...moved, ...deleteOverlayChange(before, new OxigraphViewManager(before), iri).remove];
+    }
     else if (kind === 'concept') quads = [...collectElementQuads(whole, iri), ...collectElementQuads(store, iri)];
     else if (kind === 'relationship') {
       const others = new Set(deletedToo);
@@ -414,8 +446,30 @@ export function settle(
   };
 
   /**
+   * Returns the statements by which a side moved a note, a shape, a group or a line into an overlay at the moment when
+   * the other side deleted the overlay. The store no longer has such a statement if the side then moved the thing out
+   * again. What the side made in the overlay is not among them, unless the side moved it out again.
+   */
+  const movedInto = (overlay: string, changes: readonly Pick<RemoteChange, 'added'>[]): Quad[] =>
+    changes.flatMap(({ added }) => {
+      const made = new Set(added.filter((q) => q.predicate.value === IRI.visView).map((q) => q.subject.value));
+      return added.filter((q) => q.predicate.value === IRI.inOverlay && q.object.value === overlay && !(made.has(q.subject.value) && has(q)));
+    });
+
+  /**
+   * Returns the statement that puts a thing back in the overlay that it was in before a side moved it. Returns
+   * `undefined` if the thing was part of the diagram, or if the model no longer has that overlay.
+   */
+  const placeBefore = (thing: string, changes: readonly Pick<RemoteChange, 'removed'>[]): Quad | undefined =>
+    changes
+      .flatMap(({ removed }) => removed)
+      .filter((q) => q.subject.value === thing && q.predicate.value === IRI.inOverlay && isOverlay(store, q.object.value))
+      .at(-1);
+
+  /**
    * Returns the thing that a message names for a deleted box or line: the element or the relationship that it showed, if
-   * the same side deleted that too, else its view, if the side deleted the view, else the box or the line itself.
+   * the same side deleted that too, else its view, if the side deleted the view, else the overlay that it was in, if the
+   * side deleted the overlay, else the box or the line itself.
    */
   const named = (side: Side, iri: string, kind: CollisionSubjectKind): { iri: string; kind: CollisionSubjectKind } => {
     if (kind !== 'box' && kind !== 'line') return { iri, kind };
@@ -424,6 +478,8 @@ export function settle(
     if (shown && shownKind && deletedBy(side, shown, shownKind)) return { iri: shown, kind: shownKind };
     const view = objectOf(iri, IRI.visView);
     if (view && kindOf(view) === 'view' && deletedBy(side, view, 'view')) return { iri: view, kind: 'view' };
+    const overlay = about(iri).find((q) => q.predicate.value === IRI.inOverlay && deletedBy(side, q.object.value, 'overlay'))?.object.value;
+    if (overlay) return { iri: overlay, kind: 'overlay' };
     return { iri, kind };
   };
 
@@ -439,6 +495,11 @@ export function settle(
    */
   const ownActOn = (thing: { iri: string; kind: CollisionSubjectKind }, left: readonly Quad[]): CollisionAct => {
     if (thing.kind === 'view') return 'changed';
+    if (thing.kind === 'overlay') {
+      // Its name alone says what was done. Anything else was done to what is in it.
+      const lost = left.filter(changedByOwn);
+      return lost.every((q) => q.subject.value === thing.iri && q.predicate.value === IRI.prefLabel) ? 'renamed' : 'changed';
+    }
     const acts = new Set<CollisionAct>();
     /** Returns whether this client made, in flight, the unit of this kind that `subject` has. */
     const made = (kind: 'connection' | 'ends', subject: string) => {
@@ -480,8 +541,12 @@ export function settle(
     told.add(key);
     settlement.collisions.push(collision);
   };
+  /** Returns whether a view draws a thing, once the triples that were found so far are removed. */
+  const isDrawn = (iri: string) => store.getQuads(nn(iri), nn(IRI.visView), null, MODEL).some((q) => !removing.has(quadKey(q)));
   for (const thing of deleted) {
-    const left = belongingTo(thing.iri, thing.kind, deletedRelationships).filter(has);
+    const changes = thing.side === other ? inFlight : [remote];
+    const moved = thing.kind === 'overlay' ? movedInto(thing.iri, changes) : [];
+    const left = belongingTo(thing.iri, thing.kind, deletedRelationships, moved).filter(has);
     const fresh = left.filter((q) => !removing.has(quadKey(q)));
     // Nothing is left that an earlier thing does not take with it.
     if (fresh.length === 0) continue;
@@ -492,6 +557,9 @@ export function settle(
       removing.add(quadKey(q));
       settlement.remove.push(q);
     }
+    // A thing that was moved into a deleted overlay goes back, unless something else that was deleted takes it along.
+    const kept = moved.filter(has).map((q) => q.subject.value).filter(isDrawn);
+    settlement.putBack.push(...kept.flatMap((iri) => placeBefore(iri, changes) ?? []));
     // What this client had left there can be an entry that it only wrote again. Then its person has lost nothing.
     if (thing.side === other && !left.some(changedByOwn)) continue;
     const what = named(thing.side, thing.iri, thing.kind);
@@ -500,6 +568,7 @@ export function settle(
       kind: 'deleted',
       what: describe(what.iri, what.kind),
       did: thing.side === other ? ownActOn(what, left) : 'changed',
+      ...(kept.length > 0 ? { movedBack: true } : {}),
     });
   }
 
@@ -624,6 +693,7 @@ export function carryOut(
     store.withoutStamps(() =>
       store.batch(() => {
         if (settlement.remove.length > 0) store.removeQuads(settlement.remove);
+        if (settlement.putBack.length > 0) store.addQuads(settlement.putBack);
         for (const [key, lines] of settlement.routes) {
           const wanted = new Set(lines);
           const held = linesNow(key);

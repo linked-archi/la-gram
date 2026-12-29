@@ -52,6 +52,7 @@ function nameOf(what: CollisionSubject): string {
     const kind = what.viewKind === 'Catalog' ? 'catalog' : what.viewKind === 'Matrix' ? 'matrix' : 'diagram';
     return name ? `the ${kind} ${name}` : `a ${kind} without a name`;
   }
+  if (what.is === 'overlay') return name ? `the annotations ${name}` : 'annotations without a name';
   if (what.is === 'relationship' || what.is === 'line') {
     if (name) return `the relationship ${name}`;
     const [from, to] = what.ends ?? ['', ''];
@@ -59,6 +60,9 @@ function nameOf(what: CollisionSubject): string {
   }
   return name ?? 'something without a name';
 }
+
+/** Returns whether a message speaks of the thing in the plural: it names an overlay by what is in it, *the annotations*. */
+const isPlural = (what: CollisionSubject): boolean => what.is === 'overlay';
 
 /** Returns whether the thing of a collision is on one diagram: a box or a line, which is taken off its diagram. */
 const onDiagram = (what: CollisionSubject): boolean => what.is === 'box' || what.is === 'line';
@@ -69,9 +73,10 @@ const diagramOf = (what: CollisionSubject): string => (what.view ? `"${what.view
 /** Returns what the person had done to the thing, as the end of the sentence *… while you …*. */
 function didTo(collision: Collision): string {
   const isRelationship = collision.what.is === 'relationship' || collision.what.is === 'line';
+  const it = isPlural(collision.what) ? 'them' : 'it';
   switch (collision.did) {
     case 'renamed':
-      return 'renamed it';
+      return `renamed ${it}`;
     case 'moved':
       return 'moved it';
     case 'resized':
@@ -82,7 +87,7 @@ function didTo(collision: Collision): string {
       // The person drew a line: for a relationship its own line, and for anything else a line to it.
       return isRelationship ? 'added it to a diagram' : 'connected a relationship to it';
     default:
-      return 'changed it';
+      return `changed ${it}`;
   }
 }
 
@@ -91,14 +96,18 @@ function sentenceFor(collision: Collision, who: Who): string {
   const name = nameOf(collision.what);
   if (collision.kind === 'deleted') {
     const done = onDiagram(collision.what) ? `removed ${name} from ${diagramOf(collision.what)}` : `deleted ${name}`;
-    return `${who.first} ${done} while you ${didTo(collision)}.`;
+    const back = collision.movedBack ? ' What you moved there is back where it was.' : '';
+    return `${who.first} ${done} while you ${didTo(collision)}.${back}`;
   }
   if (collision.did === 'connected') {
     return `${who.first} changed ${name} at the same moment. Your line for it was removed, because its diagram does not show what it connects now.`;
   }
   if (collision.kept === 'moved') return `${who.first} moved ${name} at the same moment. It is where ${who.again} put it.`;
   if (collision.kept === 'resized') return `${who.first} resized ${name} at the same moment. It has the size that ${who.again} gave it.`;
-  if (collision.kept === 'renamed') return `${who.first} renamed ${name} at the same moment. It has the name that ${who.again} gave it.`;
+  if (collision.kept === 'renamed') {
+    const has = isPlural(collision.what) ? `They have the name that ${who.again} gave them.` : `It has the name that ${who.again} gave it.`;
+    return `${who.first} renamed ${name} at the same moment. ${has}`;
+  }
   return `${who.first} changed ${name} at the same moment. It is as ${who.again} left it.`;
 }
 
@@ -106,7 +115,8 @@ function sentenceFor(collision: Collision, who: Who): string {
 function entryFor(collision: Collision): string {
   const name = nameOf(collision.what);
   if (collision.kind === 'deleted') {
-    return onDiagram(collision.what) ? `${name} (removed from ${diagramOf(collision.what)})` : `${name} (deleted)`;
+    if (onDiagram(collision.what)) return `${name} (removed from ${diagramOf(collision.what)})`;
+    return `${name} (deleted${collision.movedBack ? '; what you moved there is back where it was' : ''})`;
   }
   const kept = collision.did !== 'connected' && (collision.kept === 'moved' || collision.kept === 'resized' || collision.kept === 'renamed');
   return `${name} (${kept ? collision.kept : 'changed'})`;

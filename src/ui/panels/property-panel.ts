@@ -335,6 +335,8 @@ export interface PropertyHeading {
    * says *Note · annotation*.
    */
   annotation?: string;
+  /** Whether the heading also says the name of the overlay, *Note · annotation in Board*: the model has several. */
+  annotationNamed?: boolean;
   /** A line drawn from a figure — a note's to what it is about: no relationship, nothing to edit. */
   line?: { from: string; to: string };
   /**
@@ -3025,7 +3027,7 @@ export class PropertyPanel extends LitElement {
       <div class="panel-header">
         <span
           >${h?.kind ?? 'Properties'}${h?.annotation
-            ? html`<span class="annotation" title=${`Drawn over the diagram to present it, not part of it: in ${h.annotation}`}> · annotation</span>`
+            ? html`<span class="annotation" title=${`Drawn over the diagram to present it, not part of it: in ${h.annotation}`}> · annotation${h.annotationNamed ? ` in ${h.annotation}` : ''}</span>`
             : nothing}</span
         >
         ${h?.typeLabel ? html`<span class="type-chip" title=${h.typeIri ?? ''}>${h.typeLabel}</span>` : nothing}

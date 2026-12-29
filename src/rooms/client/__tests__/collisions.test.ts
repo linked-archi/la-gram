@@ -11,6 +11,7 @@ import { DataFactory } from 'n3';
 import type { NamedNode, Term } from '@rdfjs/types';
 import type { RdfDiff } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { deleteOverlayChange, newOverlayChange, overlaysOf, renameOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import { Relay, missingReferences, sayCollision, type RelayClient } from './relay.js';
 
@@ -427,6 +428,276 @@ describe('a deletion and an edit made at the same moment', () => {
       expect(reportsOf(other)).toEqual([]);
       expect(reportsOf(settler)).toEqual([[report, report]]);
     });
+  });
+});
+
+describe('an overlay that one person deletes while another person uses it', () => {
+  const NOTE = { width: 100, height: 40 };
+
+  /**
+   * Adds two overlays to the model of {@link world}, both drawn on Overview: Board, with a note and a line from the note
+   * to Portal, and Workshop, with a note. A third note is part of the diagram. Every client has them.
+   */
+  function annotated(ids: readonly [number, number]) {
+    const w = world(ids[0], ids[1]);
+    const overlay = (name: string) => {
+      const made = newOverlayChange(w.a.store, MODEL, name);
+      w.a.store.addQuads(made.add);
+      return made.iri;
+    };
+    const [board, workshop] = [overlay('Board'), overlay('Workshop')];
+    const note = (text: string, x: number, target?: string) =>
+      w.a.views.addFigure(w.overview, { kind: 'note', text, bounds: { x, y: 300, ...NOTE }, ...(target ? { overlay: target } : {}) });
+    const boardNote = note('For the board', 0, board);
+    const teamNote = note('For the team', 200, workshop);
+    const plainNote = note('Of the diagram', 600);
+    w.a.views.addConnector(w.overview, { sourceNodeIri: boardNote, targetNodeIri: w.a.views.getNode(w.overview, w.portal)!.nodeIri });
+    w.room.drain();
+    return { ...w, board, workshop, boardNote, teamNote, plainNote };
+  }
+  type Annotated = ReturnType<typeof annotated>;
+
+  /** Writes a change that a function of the kernel returned. */
+  const write = (c: RelayClient, { remove, add }: { remove: Parameters<typeof c.store.removeQuads>[0]; add: Parameters<typeof c.store.addQuads>[0] }) => {
+    c.store.removeQuads(remove);
+    c.store.addQuads(add);
+  };
+  const remove = (w: Annotated, c: RelayClient, overlay: string) => write(c, deleteOverlayChange(c.store, c.views, overlay));
+  /** Draws a note in Workshop as B, and returns the note's IRI. */
+  const drawNote = (w: Annotated) =>
+    w.b.views.addFigure(w.overview, { kind: 'note', text: 'Ask Finance', bounds: { x: 400, y: 300, ...NOTE }, overlay: w.workshop });
+  const connect = (w: Annotated, sourceNodeIri: string, targetNodeIri: string) => void w.b.views.addConnector(w.overview, { sourceNodeIri, targetNodeIri });
+
+  /**
+   * Returns the overlays of a client's model and what Overview draws of them: each note, each line from a note, and
+   * each highlight, with the name of the overlay that it is in, or *diagram*.
+   */
+  function drawnBy(w: Annotated, c: RelayClient): string[] {
+    const overlays = new Map(overlaysOf(c.store).map(({ iri, name }) => [iri, name]));
+    const place = (overlay: string | undefined) => (overlay ? (overlays.get(overlay) ?? 'an overlay that is gone') : 'diagram');
+    const nodes = c.views.getNodes(w.overview);
+    const text = (iri: string) => nodes.find((n) => n.nodeIri === iri)?.figure?.text ?? 'a box';
+    return [
+      [...overlays.values()].sort().join(' and '),
+      ...nodes.filter((n) => n.figure).map((n) => `${n.figure!.text} in ${place(n.overlay)}`).sort(),
+      ...c.views.getLinks(w.overview).filter((l) => l.relationshipIri !== w.flow).map((l) => `line from ${text(l.sourceNodeIri)} in ${place(l.overlay)}`).sort(),
+      ...nodes.flatMap((n) => Object.keys(n.overlayAppearances ?? {}).map((o) => `highlight in ${place(o)}`)),
+    ];
+  }
+  /** What is left when only Workshop and what was in it are gone. */
+  const WITHOUT_WORKSHOP = ['Board', 'For the board in Board', 'Of the diagram in diagram', 'line from For the board in Board'];
+
+  /** What B does to the overlay that A deletes, the overlay's name for B, and what the report says of B's change. */
+  const uses: Record<string, { make: (w: Annotated) => void; name?: string; did?: 'renamed' | 'changed'; movedBack?: boolean }> = {
+    'draws a note in it': { make: (w) => void drawNote(w) },
+    'draws a note in it, with a line to Portal': {
+      make: (w) => connect(w, drawNote(w), w.b.views.getNode(w.overview, w.portal)!.nodeIri),
+    },
+    'highlights Portal in it': {
+      make: (w) => w.b.views.setOverlayAppearance(w.overview, w.b.views.getNode(w.overview, w.portal)!.nodeIri, w.workshop, { fillColor: '#e6f4ea' }),
+    },
+    'moves its note on the diagram': { make: (w) => w.b.views.updateNodeBounds(w.overview, w.teamNote, { x: 200, y: 500, ...NOTE }) },
+    'renames it': { make: (w) => write(w.b, renameOverlayChange(w.b.store, w.workshop, 'Workshop in March')), name: 'Workshop in March', did: 'renamed' },
+    'renames it and draws a note in it': {
+      make: (w) => {
+        write(w.b, renameOverlayChange(w.b.store, w.workshop, 'Workshop in March'));
+        drawNote(w);
+      },
+      name: 'Workshop in March',
+    },
+    'moves the note of Board into it': { make: (w) => w.b.views.setOverlay(w.overview, w.boardNote, w.workshop), movedBack: true },
+    'makes the note of the diagram an annotation in it': { make: (w) => w.b.views.setOverlay(w.overview, w.plainNote, w.workshop), movedBack: true },
+    'moves the note of Board into it, and joins it to a new note': {
+      make: (w) => {
+        w.b.views.setOverlay(w.overview, w.boardNote, w.workshop);
+        connect(w, drawNote(w), w.boardNote);
+      },
+      movedBack: true,
+    },
+  };
+
+  describe.each(Object.entries(uses))('while the other person %s', (_, { make, name = 'Workshop', did = 'changed', movedBack }) => {
+    it.each(WAYS)('deletes it with everything made in it, and gives back what was moved into it, when $said', ({ first, ids }) => {
+      const w = annotated(ids);
+      change(w.a, () => remove(w, w.a, w.workshop));
+      change(w.b, () => make(w));
+
+      deliver(w, first === 'deletion' ? w.a : w.b);
+
+      expect(w.a.keys()).toEqual(w.b.keys());
+      expect(drawnBy(w, w.a)).toEqual(WITHOUT_WORKSHOP);
+      expect(w.a.keys().filter((key) => key.includes(w.workshop))).toEqual([]);
+      expect(missingReferences(w.a.store)).toEqual([]);
+      // The client that settles reports it: B when the server took the deletion first, and otherwise A.
+      const [settles, other] = first === 'deletion' ? [w.b, w.a] : [w.a, w.b];
+      const reported = settles.reports.flatMap((report) => report.collisions);
+      expect(reported.map(sayCollision)).toEqual([first === 'deletion' ? `own deleted overlay "${name}", ${did}` : `other deleted overlay "${name}", changed`]);
+      expect(reported[0]!.movedBack).toBe(movedBack);
+      expect(other.reports).toEqual([]);
+    });
+  });
+
+  it.each(WAYS)('deletes its note although the other person moved the note to Board, when $said', ({ first, ids }) => {
+    const w = annotated(ids);
+    change(w.a, () => remove(w, w.a, w.workshop));
+    change(w.b, () => w.b.views.setOverlay(w.overview, w.teamNote, w.board));
+
+    deliver(w, first === 'deletion' ? w.a : w.b);
+
+    expect(w.a.keys()).toEqual(w.b.keys());
+    expect(drawnBy(w, w.a)).toEqual(WITHOUT_WORKSHOP);
+    expect(missingReferences(w.a.store)).toEqual([]);
+    const reported = [...w.a.reports, ...w.b.reports].flatMap((report) => report.collisions.map(sayCollision));
+    expect(reported).toEqual([`${first === 'deletion' ? 'own' : 'other'} deleted overlay "Workshop", changed`]);
+  });
+
+  it.each(WAYS)('gives nothing back to an overlay that is gone too, and no note that is deleted, when $said', ({ first, ids }) => {
+    for (const alsoDeletes of ['the note', 'Board'] as const) {
+      const w = annotated(ids);
+      change(w.a, () => {
+        if (alsoDeletes === 'Board') remove(w, w.a, w.board);
+        else w.a.store.removeQuads(w.a.views.collectNodeQuads(w.overview, w.boardNote));
+        remove(w, w.a, w.workshop);
+      });
+      change(w.b, () => w.b.views.setOverlay(w.overview, w.boardNote, w.workshop));
+
+      deliver(w, first === 'deletion' ? w.a : w.b);
+
+      expect(w.a.keys()).toEqual(w.b.keys());
+      expect(drawnBy(w, w.a)).toEqual([alsoDeletes === 'Board' ? '' : 'Board', 'Of the diagram in diagram']);
+      expect(w.a.keys().filter((key) => key.includes(w.boardNote) || key.includes(w.workshop))).toEqual([]);
+      expect([...w.a.reports, ...w.b.reports].flatMap((report) => report.collisions).filter((c) => c.movedBack)).toEqual([]);
+    }
+  });
+
+  it.each(WAYS)('gives back a note that the other person made in one change and moved in the next, when $said', ({ first, ids }) => {
+    const w = annotated(ids);
+    change(w.a, () => remove(w, w.a, w.workshop));
+    let made = '';
+    change(w.b, () => {
+      made = w.b.views.addFigure(w.overview, { kind: 'note', text: 'Written on the train', bounds: { x: 0, y: 500, ...NOTE }, overlay: w.board });
+    });
+    change(w.b, () => w.b.views.setOverlay(w.overview, made, w.workshop));
+
+    // The server takes the changes of B one at a time.
+    if (first === 'deletion') w.room.pass(w.a);
+    w.room.drain();
+
+    expect(w.a.keys()).toEqual(w.b.keys());
+    expect(drawnBy(w, w.b)).toContain('Written on the train in Board');
+    expect(w.b.keys().filter((key) => key.includes(w.workshop))).toEqual([]);
+  });
+
+  describe('when the other person changes the same note twice', () => {
+    /** B moves the note of Board into Workshop, and then does `next`. */
+    const twice = (ways: (typeof WAYS)[number], next: (w: Annotated) => void) => {
+      const w = annotated(ways.ids);
+      change(w.a, () => remove(w, w.a, w.workshop));
+      change(w.b, () => w.b.views.setOverlay(w.overview, w.boardNote, w.workshop));
+      change(w.b, () => next(w));
+      if (ways.first === 'deletion') w.room.pass(w.a);
+      w.room.drain();
+      expect(w.a.keys()).toEqual(w.b.keys());
+      expect(w.b.keys().filter((key) => key.includes(w.workshop))).toEqual([]);
+      return drawnBy(w, w.b);
+    };
+
+    it.each(WAYS)('leaves a note in the diagram that was moved out of the overlay again, when $said', (way) => {
+      const out = (w: Annotated) => {
+        w.b.views.setOverlay(w.overview, w.boardNote, undefined);
+        // Something is left in the overlay, so there is something to settle.
+        drawNote(w);
+      };
+      expect(twice(way, out)).toEqual([
+        'Board',
+        'For the board in diagram',
+        'Of the diagram in diagram',
+        'line from For the board in diagram',
+      ]);
+    });
+
+    it.each(WAYS)('leaves a new note in the diagram that was made in the overlay and moved out of it, when $said', ({ first, ids }) => {
+      const w = annotated(ids);
+      change(w.a, () => remove(w, w.a, w.workshop));
+      let note = '';
+      change(w.b, () => void (note = drawNote(w)));
+      change(w.b, () => {
+        w.b.views.setOverlay(w.overview, note, undefined);
+        // Something is left in the overlay, so there is something to settle.
+        drawNote(w);
+      });
+
+      if (first === 'deletion') w.room.pass(w.a);
+      w.room.drain();
+
+      expect(w.a.keys()).toEqual(w.b.keys());
+      expect(w.b.keys().filter((key) => key.includes(w.workshop))).toEqual([]);
+      expect(w.b.views.getNode(w.overview, note)).toBeDefined();
+      expect(drawnBy(w, w.b).filter((said) => said.endsWith('in diagram'))).toHaveLength(2);
+    });
+
+    it.each(WAYS)('makes a note part of the diagram whose earlier overlay the person deleted, when $said', (way) => {
+      expect(twice(way, (w) => remove(w, w.b, w.board))).toEqual([
+        '',
+        'For the board in diagram',
+        'Of the diagram in diagram',
+        'line from For the board in diagram',
+      ]);
+    });
+  });
+
+  it.each(WAYS)('deletes a line that the other person drew over to a new note in it, and leaves nothing of the line, when $said', ({ first, ids }) => {
+    const w = annotated(ids);
+    const line = w.b.views.getLinks(w.overview).find((l) => l.sourceNodeIri === w.boardNote)!.linkIri;
+    change(w.a, () => remove(w, w.a, w.workshop));
+    change(w.b, () => w.b.views.reconnectConnector(w.overview, line, { sourceNodeIri: drawNote(w), targetNodeIri: w.b.views.getNode(w.overview, w.portal)!.nodeIri }));
+
+    deliver(w, first === 'deletion' ? w.a : w.b);
+
+    expect(w.a.keys()).toEqual(w.b.keys());
+    expect(w.a.keys().filter((key) => key.includes(line) || key.includes(w.workshop))).toEqual([]);
+    expect(drawnBy(w, w.a)).toEqual(['Board', 'For the board in Board', 'Of the diagram in diagram']);
+  });
+
+  it('names the diagram when it is deleted together with the overlay', () => {
+    const w = annotated([5, 9]);
+    change(w.a, () => {
+      remove(w, w.a, w.workshop);
+      w.a.views.deleteView(w.overview);
+    });
+    change(w.b, () => void drawNote(w));
+
+    deliver(w, w.a);
+
+    expect(w.a.keys()).toEqual(w.b.keys());
+    expect(w.b.keys().filter((key) => key.includes(w.overview) || key.includes(w.workshop))).toEqual([]);
+    expect(w.b.reports.flatMap((report) => report.collisions.map(sayCollision))).toEqual(['own deleted view "Overview", changed']);
+  });
+
+  it('tells nobody about an overlay that nobody else used', () => {
+    const w = annotated([5, 9]);
+    change(w.a, () => remove(w, w.a, w.workshop));
+    change(w.b, () => w.b.views.updateNodeBounds(w.overview, w.boardNote, { x: 0, y: 500, ...NOTE }));
+
+    deliver(w, w.a);
+
+    expect(w.a.keys()).toEqual(w.b.keys());
+    expect(drawnBy(w, w.a)).toEqual(WITHOUT_WORKSHOP);
+    expect([...w.a.reports, ...w.b.reports]).toEqual([]);
+  });
+
+  it.each(WAYS)('keeps one of two names given at the same moment, and tells the person whose client settles it if their name was lost, when $said', ({ first, ids }) => {
+    const w = annotated(ids);
+    change(w.a, () => write(w.a, renameOverlayChange(w.a.store, w.workshop, 'Workshop of Ana')));
+    change(w.b, () => write(w.b, renameOverlayChange(w.b.store, w.workshop, 'Workshop of Ben')));
+
+    deliver(w, first === 'deletion' ? w.a : w.b);
+
+    expect(w.a.keys()).toEqual(w.b.keys());
+    // Of two names, the binding keeps the one that sorts last, whichever client it is from.
+    expect(overlaysOf(w.a.store).map(({ name }) => name)).toEqual(['Board', 'Workshop of Ben']);
+    const told = (c: RelayClient) => c.reports.flatMap((report) => report.collisions.map(sayCollision));
+    expect([told(w.a), told(w.b)]).toEqual([first === 'edit' ? ['own overwritten overlay "Workshop of Ben", renamed, kept renamed'] : [], []]);
   });
 });
 

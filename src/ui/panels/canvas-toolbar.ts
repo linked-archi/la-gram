@@ -9,7 +9,7 @@ import { LINE_SHAPES, type LineShape } from '../../layout/line-shapes.js';
 import { DRAWING_ORDER_ACTIONS } from '../canvas/drawing-order-actions.js';
 import { FIT_TO_TEXT_ACTIONS } from '../canvas/fit-to-text-actions.js';
 import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
-import { ANNOTATIONS_NAME, NEW_OVERLAY, type DrawingTarget } from '../canvas/annotating.js';
+import { ANNOTATIONS_NAME, ANOTHER_OVERLAY, NEW_OVERLAY, type DrawingTarget } from '../canvas/annotating.js';
 
 /** One of the model's overlays, as the menu of the *Annotations* switch lists it. */
 export interface OverlayTick {
@@ -260,7 +260,7 @@ function quickButtons(reference: SizeReference, grid: GridSettings, fit: SizeDim
  * draws the notation without the look set in the view (each off by default; the host remembers them). Pressed is on.
  * Between them, *Draw in*, a list of where a note, a shape, a group or a line from one goes once drawn (decision 13
  * of the annotation layer; AL-1): *Diagram*, or one of the model's overlays — *Annotations* where it has none, made
- * with the first annotation. Not kept: the host starts every model on *Diagram*. Tinted as a sticky note while an
+ * with the first annotation. Its last entry, *New…*, asks for another overlay (`new-overlay`; Req 3.52). Not kept: the host starts every model on *Diagram*. Tinted as a sticky note while an
  * overlay is chosen. Beside it, while the model has an overlay (`hasAnnotations`), *Annotations*, which shows or
  * hides what is drawn over the diagram to present it — notes, shapes, the lines from them and highlights (AL-3; on by
  * default, the host remembers it). A model nobody annotates has no such switch. While la-gram's *Annotations* module
@@ -580,6 +580,13 @@ export class CanvasToolbar extends LitElement {
   /** Whether the menu of the *Annotations* switch is open. */
   @property({ type: Boolean, attribute: false })
   overlaysMenuOpen = false;
+
+  /**
+   * Whether the menu of the *Annotations* switch ends with *Rename or delete…*. The host clears it where there is no
+   * *Model settings* dialog to open.
+   */
+  @property({ type: Boolean, attribute: false })
+  managesOverlays = true;
 
   /** Where what is drawn goes (*Draw in*; AL-1): `''` for the diagram, else one of {@link drawingTargets}. */
   @property({ attribute: false })
@@ -979,7 +986,10 @@ export class CanvasToolbar extends LitElement {
     );
   }
 
-  /** The *Annotations* switch and, with two overlays or more, the menu that shows and hides each. */
+  /**
+   * The *Annotations* switch and, with two overlays or more, the menu that shows and hides each. The menu's last entry,
+   * *Rename or delete…*, asks the host for the list of the overlays: `manage-overlays` (Req 3.52).
+   */
   private _annotationsSwitch() {
     const several = this.overlays.length > 1;
     const shown = this.overlays.filter((overlay) => overlay.shown).length;
@@ -1026,6 +1036,20 @@ export class CanvasToolbar extends LitElement {
                 <span class="tick" aria-hidden="true">${overlay.shown ? '✓' : ''}</span><span>${overlay.name}</span>
               </button>`,
             )}
+            ${this.managesOverlays
+              ? html`<hr />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-menu="manage-overlays"
+                    @click=${() => {
+                      this.overlaysMenuOpen = false;
+                      emit('manage-overlays');
+                    }}
+                  >
+                    <span class="tick" aria-hidden="true"></span><span>Rename or delete…</span>
+                  </button>`
+              : nothing}
           </div>`
         : nothing}
     </span>`;
@@ -1042,8 +1066,17 @@ export class CanvasToolbar extends LitElement {
     );
   }
 
-  /** Another place chosen in *Draw in*: `draw-in` with `{ target }`, `''` for the diagram. */
-  private _onDrawIn(target: string): void {
+  /**
+   * Another place chosen in *Draw in*: `draw-in` with `{ target }`, `''` for the diagram. *New…* is no place, so the
+   * list goes back to the place that was chosen, and `new-overlay` asks the host to make another overlay (Req 3.52).
+   */
+  private _onDrawIn(select: HTMLSelectElement): void {
+    const target = select.value;
+    if (target === ANOTHER_OVERLAY) {
+      select.value = this.drawingInto;
+      this.dispatchEvent(new CustomEvent('new-overlay', { bubbles: true, composed: true }));
+      return;
+    }
     this.dispatchEvent(new CustomEvent<{ target: string }>('draw-in', { detail: { target }, bubbles: true, composed: true }));
   }
 
@@ -1337,12 +1370,13 @@ export class CanvasToolbar extends LitElement {
                 data-action="draw-in"
                 aria-label="Draw in"
                 class=${this.drawingInto ? 'annotating' : ''}
-                @change=${(event: Event) => this._onDrawIn((event.target as HTMLSelectElement).value)}
+                @change=${(event: Event) => this._onDrawIn(event.target as HTMLSelectElement)}
               >
                 <option value="" .selected=${!this.drawingInto}>Diagram</option>
                 ${this.drawingTargets.map(
                   (target) => html`<option value=${target.value} .selected=${target.value === this.drawingInto}>${target.label}</option>`,
                 )}
+                <option value=${ANOTHER_OVERLAY}>New…</option>
               </select>
             </label>`
           : nothing}

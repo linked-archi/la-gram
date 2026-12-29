@@ -534,7 +534,8 @@ format having nothing to draw over one, and leaves the highlights out
 ### Several overlays {#several-overlays}
 
 A model can have several overlays, for example one for the board and one for a team workshop. la-gram makes the
-first overlay itself. It opens and draws a model that has more, and shows and hides each of them.
+first overlay itself, with the first annotation. For another one, choose *New…*, the last entry of *Draw in*, and give
+it a name ([Making annotations](#making-annotations)).
 
 With two overlays or more, there is a ▾ beside the *Annotations* switch. It lists the overlays, with a tick for each
 one that is shown:
@@ -551,31 +552,40 @@ The list stays open while you change the ticks. Press ++esc++ or click elsewhere
 every open view. This browser remembers it, and the model does not change, so your collaborators choose for
 themselves.
 
+*Rename or delete…*, at the end of the list, opens the overlays in
+[*Model settings*](models-and-views.md#model-settings-annotations). The page that a workspace opens for editing has no
+*Model settings*, so the list ends with the ticks there.
+
 - **Order.** The list is in order of name (`skos:prefLabel`), and the overlay at the top of the list is drawn on top.
   *Sprint 2* comes before *Sprint 10*. Each overlay is like a sheet of its own: all its notes, shapes and lines are
   above those of the overlays below it, and [*Bring to front*](#order) moves an annotation within its own overlay
   only. If two overlays highlight the same element, you see the colours of the upper one. Hide it to see the colours
-  of the other.
+  of the other. To change the order, rename an overlay: *1 Board* comes before *2 Workshop*.
 - **What you add is always shown.** If you choose a hidden overlay in *Draw in*, or paste a note into a hidden
   overlay, la-gram ticks that overlay. If you clear the tick of the overlay that you draw into, *Draw in* goes back
   to *Diagram*.
 - **Exports and copies** draw the overlays that are shown, and name them
   ([Export view as SVG or PNG](files.md#export-svg-png)).
 
-1. Open a model with two overlays, and click ▾ beside the *Annotations* switch.
-2. Clear one tick: the notes and the highlights of that overlay are hidden, and those of the other are still drawn.
-3. Press the *Annotations* switch twice: everything is hidden, and then the one overlay is shown again.
+1. In a model with annotations, choose *New…* in *Draw in*. Type "Team workshop", and choose *Create*.
+2. Draw a note. It is in *Team workshop*, which *Draw in* names now.
+3. Click ▾ beside the *Annotations* switch, and clear the tick of *Team workshop*: its note is hidden, and the other
+   annotations are still drawn.
+4. Press the *Annotations* switch twice: everything is hidden, and then the other annotations are shown again.
 
 ### Making annotations {#making-annotations}
 
 *Draw in*, a pencil and a list on the canvas toolbar, says where what is drawn goes: **Diagram**, or one of the
-model's overlays — *Annotations* in a model that has none yet. Every model opens on *Diagram*; the choice is not
-remembered. While an overlay is chosen, the list is yellow, and a group, a note or a shape from the
+model's overlays — *Annotations* in a model that has none yet. *New…* makes another overlay. Every model opens on
+*Diagram*; the choice is not remembered. While an overlay is chosen, the list is yellow, and a group, a note or a shape from the
 [Shapes](#shapes) row, and a [line from one of them](#lines-from-figures), are annotations, drawn above the
 diagram.
 
 - **The first annotation makes the overlay**, named *Annotations*, in the same step: undo takes both away. A model
   nobody annotates has none.
+- **New…** asks for a name and makes an overlay with it at once, as one step to undo. *Draw in* then names that
+  overlay. The name must be one that no other overlay of the model has; capitals make no difference. An overlay can stay
+  empty until you need it.
 - **An element or a relationship** added while an overlay is chosen is part of the diagram, as ever.
 - **A line from an annotation** is an annotation whatever is chosen, as is a line to one. No line joins
   annotations of two overlays.
@@ -586,7 +596,8 @@ diagram.
   step. A group holding an element or a view reference stays part of the diagram, and la-gram says why. If the
   annotations are hidden, making one shows them. With several overlays, the entry says which: *Make an annotation
   in Board*. That is the overlay *Draw in* names, else the first one that is shown.
-- **Properties** says what it is: *Note · annotation*.
+- **Properties** says what it is: *Note · annotation*. In a model with several overlays, it says which one as well:
+  *Note · annotation in Team workshop*.
 - **Copy and paste.** An annotation pasted into the model it was copied from is an annotation of the same
   overlay, in any view. If that overlay is hidden, it is shown. Pasted into another model, or while the
   *Annotations* module is [off](#switching-annotations-off), it is part of the diagram
