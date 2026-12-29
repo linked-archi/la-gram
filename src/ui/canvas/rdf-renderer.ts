@@ -541,16 +541,49 @@ export const RENDER_CLASSES = {
   image: 'la-shape-image',
 } as const;
 
-/** Pictures' own sizes, by address: known, not loaded (`null`), or loading. */
-const imageSizes = new Map<string, { width: number; height: number } | null | 'loading'>();
+/** A picture's own size, in pixels. */
+interface ImageSize {
+  width: number;
+  height: number;
+}
+
+/** Pictures' own sizes by address: known, not loaded (`null`), or being loaded. Every canvas of the page shares them. */
+const imageSizes = new Map<string, ImageSize | null | Promise<ImageSize | null>>();
 
 /**
  * Say what a picture's own size is — what loading it in a browser finds out —
  * or that it does not load (`null`): for tests, which load nothing.
  */
-export function rememberImageSize(href: string, size: { width: number; height: number } | null): void {
+export function rememberImageSize(href: string, size: ImageSize | null): void {
   imageSizes.set(href, size);
 }
+
+/**
+ * Returns the size of the picture at `href`, or a promise of it while the picture is loading. The first call for an
+ * address starts to load the picture. Returns `null` for a picture that does not load.
+ */
+function imageSizeAt(href: string): ImageSize | null | Promise<ImageSize | null> {
+  const known = imageSizes.get(href);
+  if (known !== undefined) return known;
+  if (typeof Image === 'undefined') return null; // outside a browser there is nothing to load it with
+  const loading = new Promise<ImageSize | null>((resolve) => {
+    const picture = new Image();
+    picture.onload = () => resolve({ width: picture.naturalWidth, height: picture.naturalHeight });
+    picture.onerror = () => resolve(null);
+    picture.src = href;
+  }).then((size) => {
+    imageSizes.set(href, size);
+    return size;
+  });
+  imageSizes.set(href, loading);
+  return loading;
+}
+
+/**
+ * Addresses that {@link RdfRenderer.whenLoaded} has waited for in vain and that are still loading. No other drawing of
+ * the page waits for them. Otherwise one server that does not answer would hold up every drawing.
+ */
+const overdue = new Set<string>();
 
 /**
  * Where a picture is drawn in `area` at `position`: at its own `size`, made
@@ -777,10 +810,11 @@ export class RdfRenderer extends BaseRenderer {
 
   /** Where an element is redrawn once a picture drawn in it has loaded. */
   private readonly bus: { fire(event: string, payload: unknown): unknown } | undefined;
-  /** What was drawn without its picture, by the picture's address: redrawn once it loads. */
-  private waitingForImage = new Map<string, Set<RenderableElement>>();
-  /** What was drawn as its icon before its glyph was read, by the glyph's address: redrawn once it is. */
-  private waitingForGlyphs = new Map<string, Set<RenderableElement>>();
+  /**
+   * The elements drawn without a picture or a glyph that is still loading, by the promise of it. `href` is its address,
+   * and `drawn` resolves once the elements have been drawn again.
+   */
+  private readonly waiting = new Map<Promise<unknown>, { href: string; elements: Set<RenderableElement>; drawn: Promise<void> }>();
 
   constructor(eventBus: unknown, notationStyles: NotationStyleRegistry, renderOptions: RenderOptions) {
     // BaseRenderer's constructor wires the render.* listeners.
@@ -1155,25 +1189,10 @@ export class RdfRenderer extends BaseRenderer {
   }
 
   /** A picture's own size when known; else it is loaded, and `element` redrawn when it has. */
-  private imageSizeOf(href: string, element: RenderableElement): { width: number; height: number } | undefined {
-    const known = imageSizes.get(href);
-    if (known && known !== 'loading') return known;
-    if (known === null) return undefined;
-    const waiting = this.waitingForImage.get(href) ?? new Set<RenderableElement>();
-    waiting.add(element);
-    this.waitingForImage.set(href, waiting);
-    if (known === 'loading' || typeof Image === 'undefined') return undefined;
-    imageSizes.set(href, 'loading');
-    const picture = new Image();
-    const done = (size: { width: number; height: number } | null) => {
-      imageSizes.set(href, size);
-      const drawn = this.waitingForImage.get(href) ?? new Set();
-      this.waitingForImage.delete(href);
-      if (size) for (const each of drawn) this.bus?.fire('element.changed', { element: each });
-    };
-    picture.onload = () => done({ width: picture.naturalWidth, height: picture.naturalHeight });
-    picture.onerror = () => done(null);
-    picture.src = href;
+  private imageSizeOf(href: string, element: RenderableElement): ImageSize | undefined {
+    const size = imageSizeAt(href);
+    if (!(size instanceof Promise)) return size ?? undefined;
+    this.redrawAfter(size, href, element);
     return undefined;
   }
 
@@ -1184,18 +1203,49 @@ export class RdfRenderer extends BaseRenderer {
   private readGlyph(element: RenderableElement, href: string): ReadGlyph | undefined {
     const known = glyphAt(href);
     if (!(known instanceof Promise)) return known ?? undefined;
-    let waiting = this.waitingForGlyphs.get(href);
-    if (!waiting) {
-      waiting = new Set<RenderableElement>();
-      this.waitingForGlyphs.set(href, waiting);
-      void known.then((glyph) => {
-        const drawn = this.waitingForGlyphs.get(href) ?? new Set<RenderableElement>();
-        this.waitingForGlyphs.delete(href);
-        if (glyph) for (const each of drawn) this.bus?.fire('element.changed', { element: each });
-      });
-    }
-    waiting.add(element);
+    this.redrawAfter(known, href, element);
     return undefined;
+  }
+
+  /**
+   * Redraws `element` once `loading`, the picture or glyph at `href`, has loaded. Does nothing when it could not be
+   * loaded.
+   *
+   * Each canvas waits for itself, because the pictures and glyphs are loaded once for the page: another canvas may have
+   * started to load this one.
+   */
+  private redrawAfter(loading: Promise<unknown>, href: string, element: RenderableElement): void {
+    const waiting = this.waiting.get(loading);
+    if (waiting) {
+      waiting.elements.add(element);
+      return;
+    }
+    const elements = new Set([element]);
+    const drawn = loading.then((loaded) => {
+      this.waiting.delete(loading);
+      if (loaded) for (const each of elements) this.bus?.fire('element.changed', { element: each });
+    });
+    this.waiting.set(loading, { href, elements, drawn });
+  }
+
+  /**
+   * Resolves once the glyphs, pictures and published line ends of the drawing have been loaded and drawn. What cannot be
+   * loaded stays as it is drawn now, and so does what takes longer than `limit` milliseconds.
+   */
+  async whenLoaded(limit: number): Promise<void> {
+    const lineEnds = [...this.symbols].flatMap(([href, symbol]) => (symbol instanceof Promise ? [{ href, drawn: symbol }] : []));
+    const loads = [...lineEnds, ...this.waiting.values()].filter(({ href }) => !overdue.has(href));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), limit);
+    });
+    const ended = await Promise.race([Promise.all(loads.map(({ drawn }) => drawn)), late]).finally(() => clearTimeout(timer));
+    if (ended !== 'late') return;
+    for (const { href, drawn } of loads) {
+      overdue.add(href);
+      const settled = () => overdue.delete(href);
+      drawn.then(settled, settled);
+    }
   }
 
   /**

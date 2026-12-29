@@ -7148,6 +7148,41 @@ describe('the views at once', () => {
     findings.push('views at once: a model’s panes put back when it is opened again after a reload, each on its view: ok');
   }, 120_000);
 
+  it('draws a picture in every place that shows it, when it is chosen and when the model is opened again (Req 24.7)', async () => {
+    const { session, page } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    // One view in two places.
+    const webShop = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const COMPONENT = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
+      const iri = app.components.elementManager.createElement(COMPONENT, app.session.modelIri, { label: 'Web Shop' }).value as string;
+      app.components.viewManager.addElementToView(app.session.activeViewIri, iri, { x: 40, y: 80, width: 200, height: 100 });
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+      (window as any).__LA_GRAM_UI__.split('side-by-side');
+      return iri;
+    });
+    const drawn = async (selector: string) =>
+      (await Promise.all((await panes(page)).map((p) => page.locator(`${paneSelector(p.id)} ${selector}`).count()))).join();
+    await until(async () => (await drawn(SHAPE)) === '1,1', 'the view drawn in both places');
+
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16" fill="#1a73e8"/></svg>';
+    const panel = page.locator('property-panel');
+    await page.evaluate((iri) => (window as any).__LA_GRAM_UI__.diagramCanvas.selectIris([iri]), webShop);
+    await panel.locator('.vtab[data-tab="image"]').click();
+    await panel.locator('.image-file').setInputFiles({ name: 'blue.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+    await until(async () => (await drawn('.la-shape-image')) === '1,1', 'the picture in both places');
+
+    const saved = await page.evaluate(() => (window as any).__LA_GRAM_APP__.saveModel());
+    const leave = (dialog: Dialog) => void dialog.accept();
+    page.on('dialog', leave);
+    await page.reload();
+    await waitForAppReady(page);
+    page.off('dialog', leave);
+    await page.evaluate((file) => (window as any).__LA_GRAM_APP__.openModel(file.text, file.fileName), saved);
+    await until(async () => (await drawn('.la-shape-image')) === '1,1', 'the picture in both places again');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  }, 120_000);
+
   it('brings a tab not open up to date as it opens: a name changed in the other tab shows there; brought back after a reload, drawn as it opens (Req 24.14)', async () => {
     const { page } = await openPage();
     await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });

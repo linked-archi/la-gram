@@ -4,7 +4,9 @@
  * The read-only preview a host mounts (Req 25): it draws the saved view, and gives back the SVG it mounted, for a host
  * that writes the drawing out, as rdf2docs does while it writes a site.
  */
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { N3TtlParser } from '@linked.archi/kernel/rdf-engine/ttl-parser.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
@@ -17,7 +19,9 @@ import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-man
 import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
 import { newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
-import { renderDiagramPreview } from '../embedded-diagram-preview.js';
+import { renderCompleteDiagramPreview, renderDiagramPreview } from '../embedded-diagram-preview.js';
+import { forgetGlyphInsides } from '../glyph-insides.js';
+import { RENDER_CLASSES } from '../rdf-renderer.js';
 
 installJsdomSvgSupport();
 
@@ -149,4 +153,220 @@ it('draws the first overlay by name on top, whatever order the host names them i
   expect(drawn(overlays)).toEqual([true, true]);
   expect(drawn([...overlays].reverse())).toEqual([true, true]);
   host.remove();
+});
+
+describe('a complete drawing (Req 25.3)', () => {
+  const ASSETS = 'https://example.org/assets/';
+  /** What a drawing has once everything in it has been loaded, and what it has before. */
+  const COMPLETE = { iconFilledIn: true, picture: true, lineEnds: ['published', 'published'] };
+  const AT_ONCE = { iconFilledIn: false, picture: false, lineEnds: ['built-in', 'built-in'] };
+
+  let host: HTMLElement;
+  let pictures = 0;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.append(host);
+  });
+
+  afterEach(() => {
+    host.remove();
+    forgetGlyphInsides();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * Answers everything that the drawings load. `fetch` gets the kernel's icons and line ends, and `Image` a picture of
+   * 40 by 20 pixels. `found` says whether there is a file at an address, or promises to say so later.
+   */
+  function serve(found: (address: string) => boolean | Promise<boolean> = () => true): void {
+    const file = (address: string) => readFileSync(join('node_modules/@linked.archi/kernel/assets', address.slice(ASSETS.length)), 'utf8');
+    vi.stubGlobal('fetch', async (address: string) => {
+      const ok = await found(address);
+      return { ok, text: async () => (ok ? file(address) : '') };
+    });
+    vi.stubGlobal(
+      'Image',
+      class {
+        naturalWidth = 40;
+        naturalHeight = 20;
+        onload?: () => void;
+        onerror?: () => void;
+        set src(address: string) {
+          void Promise.resolve(found(address)).then((ok) => (ok ? this.onload?.() : this.onerror?.()));
+        }
+      },
+    );
+  }
+
+  /** An answer that is given when `give` is called. */
+  function answerLater(): { answer: Promise<boolean>; give: (found: boolean) => void } {
+    let give!: (found: boolean) => void;
+    const answer = new Promise<boolean>((resolve) => (give = resolve));
+    return { answer, give };
+  }
+
+  /**
+   * A view with everything that has to be loaded: an actor drawn as its icon, a role with a picture in its box, and
+   * between them an assignment, which has a decoration at each end. `newPicture` gives the role a picture that no
+   * drawing has loaded yet, and returns its address.
+   */
+  function diagram() {
+    const store = new ObservableRdfStore(base);
+    const elements = new OxigraphElementManager(store);
+    const views = new OxigraphViewManager(store);
+    const { modelIri, viewIri } = new ModelSession(store, elements, views).newModel({ label: 'Preview' });
+    const sourceIri = elements.createElement(`${AM4}BusinessActor`, modelIri, { label: 'Purchasing' }).value;
+    const targetIri = elements.createElement(`${AM4}Role`, modelIri, { label: 'Buyer' }).value;
+    const actor = views.addElementToView(viewIri, sourceIri, { x: 40, y: 40, width: 60, height: 60 });
+    const role = views.addElementToView(viewIri, targetIri, { x: 340, y: 40, width: 120, height: 55 });
+    const newPicture = () => {
+      const address = `https://example.org/pictures/${++pictures}.png`;
+      views.setAppearance(viewIri, role, { image: address });
+      return address;
+    };
+    views.setAppearance(viewIri, actor, { renderingMode: 'IconCentric' });
+    newPicture();
+    const assignment = new OxigraphRelationshipManager(store).createQualifiedRelationship({ typeIri: `${AM4}Assignment`, sourceIri, targetIri });
+    views.addRelationshipToView(viewIri, assignment.iri);
+    const options = { store, modelIri, viewIri, palette, label: 'Preview', resolveAsset: (path: string) => `${ASSETS}${path}` };
+    return { options, newPicture };
+  }
+
+  const loadedIn = (svg: SVGElement) => ({
+    iconFilledIn: svg.querySelector(`.${RENDER_CLASSES.iconInsides}`) !== null,
+    picture: svg.querySelector(`.${RENDER_CLASSES.image}`) !== null,
+    lineEnds: [...svg.querySelectorAll('marker')].map((marker) => marker.getAttribute('data-source')),
+  });
+
+  const shown = () => host.querySelector('la-gram-diagram-preview')?.shadowRoot;
+
+  it('has the filled icons, the pictures and the published line ends, which a drawing made at once lacks', async () => {
+    serve();
+    const atOnce = renderDiagramPreview(host, diagram().options);
+    expect(loadedIn(atOnce)).toEqual(AT_ONCE);
+    forgetGlyphInsides();
+
+    const svg = await renderCompleteDiagramPreview(host, diagram().options);
+
+    expect(loadedIn(svg)).toEqual(COMPLETE);
+    expect(svg.getAttribute('aria-label')).toBe('Preview');
+    expect([...shown()!.children]).toEqual([svg]);
+  });
+
+  it('is complete as well when the host asks for several drawings at a time', async () => {
+    serve();
+    const { options } = diagram();
+    const hosts = [host, host.cloneNode() as HTMLElement, host.cloneNode() as HTMLElement];
+    document.body.append(...hosts);
+    const drawings = await Promise.all(hosts.map((each) => renderCompleteDiagramPreview(each, options)));
+    hosts.forEach((each) => each.remove());
+    expect(drawings.map(loadedIn)).toEqual([COMPLETE, COMPLETE, COMPLETE]);
+  });
+
+  it('is the same whichever part of it arrives first', async () => {
+    const drawings: string[] = [];
+    const { options, newPicture } = diagram();
+    const orders: Array<[last: RegExp, before: typeof COMPLETE]> = [
+      [/actor\.svg$/, { ...COMPLETE, iconFilledIn: false }],
+      [/pictures/, { ...COMPLETE, picture: false }],
+      [/markers/, { ...COMPLETE, lineEnds: AT_ONCE.lineEnds }],
+    ];
+    for (const [last, before] of orders) {
+      const { answer, give } = answerLater();
+      serve((address) => !last.test(address) || answer);
+      const picture = newPicture();
+      const drawing = renderCompleteDiagramPreview(host, options);
+      await vi.waitFor(() => expect(loadedIn(shown()!.querySelector('svg')!)).toEqual(before));
+      give(true);
+      const svg = await drawing;
+      expect(loadedIn(svg)).toEqual(COMPLETE);
+      drawings.push(svg.outerHTML.replaceAll(picture, 'picture'));
+      forgetGlyphInsides();
+    }
+    expect(new Set(drawings).size).toBe(1);
+  });
+
+  it('looks like a drawing made at once when nothing can be loaded, and is no error', async () => {
+    serve(() => false);
+    const { options } = diagram();
+    const svg = await renderCompleteDiagramPreview(host, options);
+    expect(loadedIn(svg)).toEqual(AT_ONCE);
+    expect(svg.outerHTML).toBe(renderDiagramPreview(host, options).outerHTML);
+  });
+
+  it('keeps an icon that the browser cannot show, as a drawing made at once does', async () => {
+    const { answer, give } = answerLater();
+    serve(() => answer);
+    const drawing = renderCompleteDiagramPreview(host, diagram().options);
+    const icon = shown()!.querySelector(`.${RENDER_CLASSES.icon}`)!;
+    icon.dispatchEvent(new Event('error'));
+    give(false);
+    expect((await drawing).querySelectorAll(`.${RENDER_CLASSES.icon}`)).toHaveLength(1);
+  });
+
+  it('waits 10 seconds at most, and the next one does not wait for the same files until they arrive', async () => {
+    vi.useFakeTimers();
+    const { answer, give } = answerLater();
+    serve(() => answer);
+    const { options } = diagram();
+    let finished = false;
+    const drawing = renderCompleteDiagramPreview(host, options).finally(() => (finished = true));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(finished).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(finished).toBe(true);
+    expect(loadedIn(await drawing)).toEqual(AT_ONCE);
+
+    // No time passes here, so a drawing that waited would never be finished.
+    expect(loadedIn(await renderCompleteDiagramPreview(host, options))).toEqual(AT_ONCE);
+
+    // The files arrive after all. The next drawing waits for its line ends again, which each drawing loads for itself.
+    give(true);
+    await vi.advanceTimersByTimeAsync(0);
+    const lineEnds = answerLater();
+    serve(() => lineEnds.answer);
+    const next = renderCompleteDiagramPreview(host, options);
+    await vi.advanceTimersByTimeAsync(5_000);
+    lineEnds.give(true);
+    expect(loadedIn(await next)).toEqual(COMPLETE);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not take the place of a drawing that the host asked for later', async () => {
+    const { answer, give } = answerLater();
+    const slow = diagram();
+    const slowPicture = slow.newPicture();
+    serve((address) => address !== slowPicture || answer);
+    const earlier = renderCompleteDiagramPreview(host, slow.options);
+    const later = await renderCompleteDiagramPreview(host, diagram().options);
+    give(true);
+    expect(loadedIn(await earlier)).toEqual(COMPLETE);
+    expect(host.children).toHaveLength(1);
+    expect([...shown()!.children]).toEqual([later]);
+  });
+
+  it('is refused for a view that is not a diagram, and leaves the host empty', async () => {
+    serve();
+    const { options } = diagram();
+    await expect(renderCompleteDiagramPreview(host, { ...options, viewIri: options.modelIri })).rejects.toThrow('not a diagram');
+    expect(host.children).toHaveLength(0);
+  });
+
+  it('is refused when it cannot be drawn again with what has been loaded, and leaves the host empty', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    serve();
+    const { options } = diagram();
+    let drawn = false;
+    const resolveAsset = (path: string) => {
+      if (drawn) throw new Error('No assets any more.');
+      return options.resolveAsset(path);
+    };
+    const drawing = renderCompleteDiagramPreview(host, { ...options, resolveAsset });
+    drawn = true;
+    await expect(drawing).rejects.toThrow('No assets any more.');
+    expect(host.children).toHaveLength(0);
+  });
 });
