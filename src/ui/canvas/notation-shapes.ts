@@ -133,6 +133,11 @@ function isCustom(shape: ShapeRef): shape is CustomShape {
 /** A vertex list in shape-local coordinates, or `null` for a non-polygon. */
 type Vertices = Array<[number, number]>;
 
+/** Horizontal distance between the top and the bottom end of a parallelogram's slanted sides. */
+function parallelogramSkew(width: number): number {
+  return width * 0.2;
+}
+
 /**
  * Vertices of the polygonal core shapes, in shape-local coordinates.
  *
@@ -179,7 +184,7 @@ function polygonVertices(type: ShapeType, w: number, h: number): Vertices | null
       ];
 
     case 'Parallelogram': {
-      const skew = Math.min(w * 0.2, w / 2);
+      const skew = parallelogramSkew(w);
       return [
         [skew, 0],
         [w, 0],
@@ -362,6 +367,18 @@ export interface ShapeLayout {
   maxLabelLines?: number;
   /** The label shares the content box with the badge — a band of it — so keeps clear of it. */
   labelBesideBadge?: boolean;
+  /** The slanted sides that the label has to stay between. Set for a parallelogram only. */
+  slant?: Slant;
+}
+
+/**
+ * The slanted sides of a parallelogram. At its top, the left side is `skew` to the right of the shape's left edge. At
+ * its bottom, the right side is `skew` to the left of the shape's right edge.
+ */
+export interface Slant {
+  skew: number;
+  /** Height of the whole shape, which can be more than the height of the area that the label is laid out in. */
+  height: number;
 }
 
 /**
@@ -374,7 +391,9 @@ export function shapeLayout(shape: ShapeRef, width: number, height: number): Sha
   const w = size(width, NOTATION_DEFAULTS.width);
   const h = size(height, NOTATION_DEFAULTS.height);
   const whole = clampBox({ x: 0, y: 0, width: w, height: h });
-  if (!isCustom(shape)) return { content: whole, label: whole };
+  if (!isCustom(shape)) {
+    return { content: whole, label: whole, ...(shape === 'Parallelogram' ? { slant: { skew: parallelogramSkew(w), height: h } } : {}) };
+  }
 
   const drawn = drawCustomShape(shape, w, h);
   const content = drawn?.content ? clampBox(drawn.content) : whole;
@@ -903,6 +922,8 @@ export function labelLayout(
     position?: 'top' | 'middle' | 'bottom';
     /** The label's own font (a CSS `font`), when not la-gram's: the lines are measured in it ({@link wrapLabel}). */
     font?: string;
+    /** The slanted sides of the shape. The lines are wrapped so that they stay between them. Inside the shape only. */
+    slant?: Slant;
   } = {},
 ): LabelLayout {
   const w = size(width, NOTATION_DEFAULTS.width);
@@ -928,7 +949,34 @@ export function labelLayout(
       ? Math.max(w - NOTATION_DEFAULTS.badgeSize - 2 * pad, w * 0.5)
       : Math.max(w - 2 * pad, w * 0.5);
   const maxLines = options.maxLines ?? (options.outside ? NOTATION_DEFAULTS.maxLabelLines : labelLinesHeld(h, fontSize, options.badgePlacement));
-  const { lines, truncated } = wrapLines(label, available, fontSize, maxLines, options.font);
+  /** Returns the vertical centre of a block of lines inside the shape. */
+  const centreOf = (block: number): number => {
+    if (options.badgePlacement === 'Center') return h - pad - block / 2;
+    if (options.badgePlacement === 'BottomCenter' || options.position === 'top') return pad + block / 2;
+    return options.position === 'bottom' ? h - pad - block / 2 : h / 2;
+  };
+
+  let { lines, truncated } = wrapLines(label, available, fontSize, maxLines, options.font);
+  if (options.slant && !options.outside) {
+    const { skew, height } = options.slant;
+    // The more lines there are, the closer the first and the last come to a slanted side, and the less room each has.
+    // So look for the smallest number of lines that holds the label in the room which that number leaves. The room is
+    // tight, so la-gram's own font is measured as well. The estimate would break words that fit.
+    const font = options.font ?? `${fontSize}px ${NOTATION_DEFAULTS.fontFamily}`;
+    for (let count = 1; count <= maxLines; count++) {
+      const block = Math.min(count * lineHeight, h);
+      const top = Math.max(0, centreOf(block) - block / 2);
+      const left = skew * (1 - top / height) + pad;
+      const right = w - (skew * Math.min(height, top + block)) / height - pad;
+      if (aligned) {
+        band.left = Math.max(badgeLeft ? 2 * pad + NOTATION_DEFAULTS.badgeSize : pad, left);
+        band.right = Math.min(badgeRight ? w - 2 * pad - NOTATION_DEFAULTS.badgeSize : w - pad, right);
+      }
+      const room = aligned ? band.right - band.left : Math.min(available, 2 * Math.min(w / 2 - left, right - w / 2));
+      ({ lines, truncated } = wrapLines(label, room, fontSize, maxLines, font));
+      if (lines.length <= count) break;
+    }
+  }
   const block = lines.length * lineHeight;
 
   if (options.outside) {
@@ -939,22 +987,9 @@ export function labelLayout(
     return { lines, x: round(w / 2), y, lineHeight, truncated };
   }
 
-  let centreY: number;
-  if (options.badgePlacement === 'Center') {
-    centreY = h - pad - block / 2;
-  } else if (options.badgePlacement === 'BottomCenter') {
-    centreY = pad + block / 2;
-  } else if (options.position === 'top') {
-    centreY = pad + block / 2;
-  } else if (options.position === 'bottom') {
-    centreY = h - pad - block / 2;
-  } else {
-    centreY = h / 2;
-  }
-
   // Baseline of the first line: shift the block up by half its height, then
   // down by the ascent of one line.
-  const y = round(centreY - block / 2 + fontSize * 0.85);
+  const y = round(centreOf(block) - block / 2 + fontSize * 0.85);
   // Aligned, the lines start — or end — at the edge of the band they were wrapped to.
   if (aligned && options.align === 'left') return { lines, x: round(band.left), y, lineHeight, anchor: 'start', truncated };
   if (aligned && options.align === 'right') return { lines, x: round(band.right), y, lineHeight, anchor: 'end', truncated };

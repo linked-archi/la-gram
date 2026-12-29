@@ -278,6 +278,10 @@ describe('shapeLayout', () => {
     expect(shapeLayout(undefined, 120, 55)).toEqual({ content: whole, label: whole });
   });
 
+  it('gives the slanted sides of a parallelogram, a fifth of its width, and of no other shape', () => {
+    expect(shapeLayout('Parallelogram', 150, 60).slant).toEqual({ skew: 30, height: 60 });
+    expect(SHAPE_TYPES.filter((type) => shapeLayout(type, 150, 60).slant)).toEqual(['Parallelogram']);
+  });
 });
 
 describe('badgeBox', () => {
@@ -441,6 +445,51 @@ describe('labelLayout', () => {
     const tall = labelLayout(long, 120, 120);
     expect(tall.truncated).toBe(false);
     expect(tall.lines.join(' ')).toBe(long);
+  });
+
+  describe('between the slanted sides of a parallelogram', () => {
+    const [width, height] = [150, 60];
+    const { slant } = shapeLayout('Parallelogram', width, height);
+    // Without a browser, a line is as wide as the estimate says: 0.55 of the font size for each character.
+    const widthOf = (line: string) => line.length * 11 * 0.55;
+    /** The distance from a line to the nearest slanted side. It is negative if the line runs over the side. */
+    const clearances = (layout: ReturnType<typeof labelLayout>, h = height) =>
+      layout.lines.map((line, i) => {
+        const top = layout.y - 11 * 0.85 + i * layout.lineHeight;
+        const bottom = top + layout.lineHeight;
+        const left = layout.anchor === 'start' ? layout.x : layout.anchor === 'end' ? layout.x - widthOf(line) : layout.x - widthOf(line) / 2;
+        return Math.min(left - slant!.skew * (1 - top / h), width - (slant!.skew * bottom) / h - (left + widthOf(line)));
+      });
+
+    it('wraps a name that is as wide as the box, because the shape is narrower than its box', () => {
+      const name = 'Dinosaur that roars now';
+      const box = labelLayout(name, width, height);
+      expect(box.lines).toEqual([name]);
+      expect(Math.min(...clearances(box))).toBeLessThan(0);
+      const inside = labelLayout(name, width, height, { slant });
+      expect(inside.lines).toEqual(['Dinosaur that', 'roars now']);
+      expect(inside.truncated).toBe(false);
+    });
+
+    it.each([
+      ['in the middle', {}],
+      ['at the top', { position: 'top' }],
+      ['at the bottom', { position: 'bottom' }],
+      ['from the left', { align: 'left' }],
+      ['to the right', { align: 'right' }],
+      ['from the left, at the bottom', { align: 'left', position: 'bottom' }],
+      ['beside a badge', { badgePlacement: 'TopRight' }],
+      ['above a badge', { badgePlacement: 'BottomCenter' }],
+    ] as const)('keeps every line 3 px or more from the sides, %s', (_where, options) => {
+      for (const name of ['Snow globe', 'Dinosaur that roars now', 'A bicycle with a bell, a basket and seven gears for Emma']) {
+        const layout = labelLayout(name, width, height, { slant, ...options });
+        expect(Math.min(...clearances(layout))).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it('leaves a short name where it is in a rectangle', () => {
+      expect(labelLayout('Snow globe', width, height, { slant })).toEqual(labelLayout('Snow globe', width, height));
+    });
   });
 
   it('under the shape or under its icon, the most is three lines, however tall the shape', () => {
