@@ -198,6 +198,18 @@ renderDiagramPreview(container, {
 The preview draws the diagram alone unless `overlays` names the model's overlays whose annotations and highlights
 go over it, by IRI; the kernel's `overlaysOf(store)` lists a model's.
 
+`renderDiagramPreview` draws at once, so the drawing lacks what the page has not loaded yet: icons are not filled in,
+and pictures inside boxes are missing. Line ends always have la-gram's built-in shapes instead of the published ones. A
+host that writes the drawing out, or shows it once and does not draw it again, uses `renderCompleteDiagramPreview`
+with the same arguments:
+
+```ts
+const svg = await renderCompleteDiagramPreview(container, options);
+```
+
+It returns the drawing once all of these have been loaded. The preview is empty until then. What cannot be loaded, or
+takes longer than 10 seconds, is as `renderDiagramPreview` draws it.
+
 #### `npm run build:session`
 
 Builds the `@linked.archi/la-gram-session` package into `dist/session/`, with la-gram's version, as

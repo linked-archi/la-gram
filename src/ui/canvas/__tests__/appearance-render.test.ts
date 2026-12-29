@@ -5,7 +5,7 @@
  * look set on them in the view (the Appearance tab) — over their notation's,
  * unless the canvas draws the notation alone.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { VisualStyle } from '@linked.archi/kernel/metamodel-manager/notation.js';
 import type { ElementTypeInfo } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import { effectiveRenderingMode } from '@linked.archi/kernel/metamodel-manager/notation.js';
@@ -28,6 +28,7 @@ let harness: RenderHarness | undefined;
 afterEach(() => {
   harness?.destroy();
   harness = undefined;
+  vi.unstubAllGlobals();
 });
 
 function boot(options?: RenderOptions): RenderHarness {
@@ -462,6 +463,37 @@ describe('a picture drawn in a node (the Image tab)', () => {
     harness!.destroy();
     rememberImageSize('https://example.org/missing.png', null);
     expect(image(drawElement({ image: 'https://example.org/missing.png' }))).toBeNull();
+  });
+
+  it('in every element that has it, on every canvas, once it has loaded', async () => {
+    let load!: () => void;
+    vi.stubGlobal(
+      'Image',
+      class {
+        naturalWidth = 40;
+        naturalHeight = 20;
+        onload?: () => void;
+        set src(_address: string) {
+          load = () => this.onload?.();
+        }
+      },
+    );
+    const appearance = { image: 'https://example.org/on-two-canvases.png' };
+    // The second canvas asks for the picture while the first one is loading it.
+    const canvases = [1, 2].map(() => {
+      drawElement(appearance);
+      harness!.drawShape(
+        { iri: 'https://example.org/model/e2', typeIri: TYPE_IRI, kind: 'element', label: 'Billing', named: true, appearance },
+        { y: 100, width: 160, height: 80 },
+      );
+      return harness!;
+    });
+    const pictures = () => canvases.map(({ container }) => [...container.querySelectorAll(`.${RENDER_CLASSES.image}`)].map(boxOf));
+    expect(pictures()).toEqual([[], []]);
+    load();
+    const loaded = [3, 3, 40, 20];
+    await vi.waitFor(() => expect(pictures()).toEqual([[loaded, loaded], [loaded, loaded]]));
+    canvases[0]!.destroy();
   });
 
   it('as the figure: a placement’s own icon drawn as its notation’s glyph would be — as it is, not in the icon colour', () => {
