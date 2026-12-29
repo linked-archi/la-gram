@@ -1004,8 +1004,10 @@ may be anywhere in a name: "pay" finds "Payments" and "Card payment", and "appli
 every application component.
 
 Every match is outlined in orange. The current one has the stronger outline: it is selected, so the
-Properties tab shows it, and scrolled into view. The matches go from top to bottom, and left to right
-across a row.
+Properties tab shows it, and scrolled into view. A diagram that still
+[shows all of it](models-and-views.md#open-a-view) moves only when the find bar covers the match. In a
+diagram shown smaller than 25 %, the match is shown in the middle at 100 %. The matches go from top to
+bottom, and left to right across a row.
 
 | In the find bar | Does |
 |---|---|
@@ -1228,6 +1230,7 @@ What the entries do beyond the canvas:
 | *Show source*, *Show target* | selects the relationship's end, opening a view that shows it if this one does not |
 | *Zoom in: …* | opens the view that refines it ([Zoom in](#zoom-in)); ++alt+left++ comes back |
 | *Delete view from model…* | on a view reference: deletes its view, as [Delete a view](models-and-views.md#delete-a-view) |
+| *Zoom to fit* | shows all of the diagram, in the middle and never larger than 100 %, and keeps it in sight until you zoom, scroll or change it ([Open a view](models-and-views.md#open-a-view)) |
 | *Copy view as PNG*, *Copy view as SVG* | puts the diagram on the clipboard, to paste into a document, a slide or a drawing, as [File › Export view › Copy as PNG](files.md#copy-view) |
 | *Export view as SVG*, *Export view as PNG* | as [File › Export view](files.md#export-svg-png) |
 
