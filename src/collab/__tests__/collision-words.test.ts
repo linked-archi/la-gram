@@ -28,6 +28,7 @@ const line = (label: string, ends: [string, string], on = 'Overview'): Collision
   view: on,
 });
 
+const overlay = (label: string): CollisionSubject => ({ iri: 'urn:test:overlay', is: 'overlay', label });
 /** A change of the person that was lost because somebody deleted the thing. */
 const deleted = (what: CollisionSubject, did: CollisionAct): Collision => ({ lost: 'own', kind: 'deleted', what, did });
 /** A change of the person that was lost because somebody else's value was kept. */
@@ -64,6 +65,13 @@ describe('collisionWords', () => {
     [deleted(view('Applications', 'Catalog'), 'changed'), 'Ana deleted the catalog "Applications" while you changed it.'],
     [deleted(view('Who serves whom', 'Matrix'), 'changed'), 'Ana deleted the matrix "Who serves whom" while you changed it.'],
     [deleted(view(''), 'changed'), 'Ana deleted a diagram without a name while you changed it.'],
+    [deleted(overlay('Workshop'), 'changed'), 'Ana deleted the annotations "Workshop" while you changed them.'],
+    [deleted(overlay('Workshop'), 'renamed'), 'Ana deleted the annotations "Workshop" while you renamed them.'],
+    [deleted(overlay(''), 'changed'), 'Ana deleted annotations without a name while you changed them.'],
+    [
+      { ...deleted(overlay('Workshop'), 'changed'), movedBack: true },
+      'Ana deleted the annotations "Workshop" while you changed them. What you moved there is back where it was.',
+    ],
     [deleted(box('Billing'), 'moved'), 'Ana removed "Billing" from "Overview" while you moved it.'],
     [deleted(box('Billing', ''), 'connected'), 'Ana removed "Billing" from its diagram while you connected a relationship to it.'],
     [
@@ -78,6 +86,10 @@ describe('collisionWords', () => {
     [overwritten(box('Billing'), 'moved', 'moved'), 'Ana moved "Billing" at the same moment. It is where Ana put it.'],
     [overwritten(box('Billing'), 'moved', 'resized'), 'Ana resized "Billing" at the same moment. It has the size that Ana gave it.'],
     [overwritten(concept('Invoicing'), 'renamed', 'renamed'), 'Ana renamed "Invoicing" at the same moment. It has the name that Ana gave it.'],
+    [
+      overwritten(overlay('Workshop'), 'renamed', 'renamed'),
+      'Ana renamed the annotations "Workshop" at the same moment. They have the name that Ana gave them.',
+    ],
     [overwritten(relationship('pays'), 'changed', 'changed'), 'Ana changed the relationship "pays" at the same moment. It is as Ana left it.'],
     [
       overwritten(relationship('pays'), 'connected', 'changed'),
@@ -112,6 +124,18 @@ describe('collisionWords', () => {
       'Ana changed 6 things at the same moment as you, and your changes to them were lost: "Billing" (deleted), ' +
         '"CRM" (removed from "Overview"), the relationship "pays" (deleted), "Portal" (moved), ' +
         'something without a name (deleted), and the relationship from "Billing" to "CRM" (changed).',
+    );
+  });
+
+  it('says in the list as well that what was moved into deleted annotations is back', () => {
+    const gone = { ...deleted(overlay('Workshop'), 'changed'), movedBack: true };
+    expect(collisionWords([gone, deleted(overlay('Board'), 'renamed')], ['Ana'], false)).toBe(
+      'Ana changed 2 things at the same moment as you, and your changes to them were lost: the annotations "Board" (deleted) and ' +
+        'the annotations "Workshop" (deleted; what you moved there is back where it was).',
+    );
+    expect(collisionWords([gone], ['Ana'], true)).toBe(
+      'While you were offline, Ana changed something that you changed too, and your change to it was lost: ' +
+        'the annotations "Workshop" (deleted; what you moved there is back where it was).',
     );
   });
 

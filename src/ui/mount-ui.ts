@@ -57,6 +57,8 @@ import {
 } from '@linked.archi/kernel/model-manager/style-sets.js';
 import { stylesBasedOn } from '@linked.archi/kernel/model-manager/style-values.js';
 import './panels/style-sets-editor.js';
+import './panels/overlays-editor.js';
+import { overlayNamedTwice, overlaysEditOf, type OverlaysEdit } from './panels/overlays-editor.js';
 import './panels/own-definitions-list.js';
 import { definitionsCount, definitionsText } from './panels/own-definitions-list.js';
 import { ownDefinitions } from './own-definitions.js';
@@ -65,8 +67,8 @@ import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
 import { annotationsSeen, annotationsSwitched, overlayTicked, overlaysSeen, rememberAnnotationsSeen, type AnnotationsSeen } from './annotations-shown.js';
-import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
-import { ANNOTATIONS_OFF, NEW_OVERLAY, drawingTargetsOf, hasLooseAnnotations, overlayToDrawIn, overlaysInOrder } from './canvas/annotating.js';
+import { deleteOverlayChange, newOverlayChange, overlaysOf, renameOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
+import { ANNOTATIONS_OFF, NEW_OVERLAY, drawingTargetsOf, hasLooseAnnotations, overlayHolds, overlayToDrawIn, overlaysInOrder, sameOverlayName } from './canvas/annotating.js';
 import { figureBarOpen, rememberFigureBarOpen } from './figure-bar.js';
 import {
   KIND_FOLDER_NAMES,
@@ -1353,9 +1355,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /** What an annotation's heading says beside its kind (AL-1): the name of its overlay; nothing for the diagram's. */
-  const annotationOf = (overlay: string | undefined): Pick<PropertyHeading, 'annotation'> => {
+  const annotationOf = (overlay: string | undefined): Pick<PropertyHeading, 'annotation' | 'annotationNamed'> => {
     if (!overlay) return {};
-    return { annotation: overlaysOf(store).find((o) => o.iri === overlay)?.name ?? localNameOf(overlay) };
+    const overlays = overlaysOf(store);
+    return { annotation: overlays.find((o) => o.iri === overlay)?.name ?? localNameOf(overlay), annotationNamed: overlays.length > 1 };
   };
   const headingFor = (iri: string): PropertyHeading => {
     // A line drawn from a figure: what it joins.
@@ -2899,6 +2902,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     see(overlayTicked(seen, overlayIris(), overlay, shown));
   };
   canvasToolbar.addEventListener('overlay-shown', onOverlayShown);
+  // The workspace's editing session has no *Model settings*, which is where overlays are renamed and deleted (Req 3.52).
+  canvasToolbar.managesOverlays = !options.editingSession;
+  canvasToolbar.addEventListener('manage-overlays', () => void editModelSettings('annotations.list'));
 
   // Where drawing goes (decision 13; AL-1): the diagram, or an overlay — the model's, or, where it has none, the one
   // its first annotation makes. Told to every pane; not kept, so that every model opens on the diagram.
@@ -2915,6 +2921,31 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
   const onDrawIn = (event: Event): void => drawInto((event as CustomEvent<{ target: string }>).detail?.target || undefined);
   canvasToolbar.addEventListener('draw-in', onDrawIn);
+
+  /**
+   * Asks for a name and makes another overlay with it, as one undoable step. What is drawn next goes into it. The
+   * overlay is made at once, also if nothing is drawn in it later (Req 3.52).
+   */
+  const newOverlay = async (): Promise<void> => {
+    const values = await dialogs.form(
+      'New annotations',
+      [{ name: 'name', label: 'Name', value: '', hint: 'What they are for, such as a meeting or a review. They are shown and hidden by this name.' }],
+      {
+        confirmLabel: 'Create',
+        validate: ({ name }) => {
+          if (!String(name).trim()) return 'The annotations need a name.';
+          const same = overlaysInOrder(store).find((overlay) => sameOverlayName(overlay.name, String(name)));
+          return same ? `The model has annotations named "${same.name}" already. Choose them in Draw in, or give another name.` : null;
+        },
+      },
+    );
+    const modelIri = session.modelIri;
+    if (!values || !modelIri) return;
+    const change = newOverlayChange(store, modelIri, String(values['name']));
+    changeProperties(modelIri, () => applyChange(change));
+    drawInto(change.iri);
+  };
+  canvasToolbar.addEventListener('new-overlay', () => void newOverlay());
 
   // The switch is offered while the model has an overlay, or an annotation whose overlay is gone. A model that nobody
   // annotates has nothing to show or hide (AL-3).
@@ -5737,10 +5768,47 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * Name, namespace and prefix of the model, in one dialog; after them, what the modules show of it (Git), then what
-   * the model defines for itself (Req 2.29).
+   * Renames and deletes the model's overlays as the list in *Model settings* says, as one undoable step (Req 3.52).
+   *
+   * If an overlay to delete holds something, the person is asked first. In a room, nothing is deleted while somebody
+   * else has something of these overlays selected. When nothing is deleted for one of these reasons, the overlays are
+   * still renamed.
    */
-  const editModelSettings = async (): Promise<void> => {
+  const applyOverlays = async (edit: OverlaysEdit): Promise<void> => {
+    const modelIri = session.modelIri;
+    if (!modelIri) return;
+    const marked = overlaysInOrder(store).filter(({ iri }) => edit.deleted.includes(iri));
+    const holding = marked.filter(({ members, highlights }) => members + highlights > 0);
+    const refused = () => lockRefuses(heldAmongDeleted(locksOfOthers, marked.flatMap(({ iri }) => deleteOverlayChange(store, viewManager, iri).remove)));
+    const confirmed = () =>
+      dialogs.confirm(
+        'Delete annotations',
+        `Delete ${listed(holding.map(({ name }) => `"${name}"`))} with everything in ${holding.length === 1 ? 'it' : 'them'}? The diagrams stay as they are.`,
+        { confirmLabel: 'Delete', danger: true, details: holding.map((overlay) => `${overlay.name}: ${overlayHolds(store, overlay)}`) },
+      );
+    // Somebody can select something while the question is open, so the locks are read again after it.
+    const deletes = !refused() && (holding.length === 0 || ((await confirmed()) && !refused()));
+    const change: OverlaysEdit = { renamed: { ...edit.renamed }, deleted: deletes ? marked.map(({ iri }) => iri) : [] };
+    // An overlay that stays keeps its name, so another one cannot be given that name.
+    for (let clash = overlayNamedTwice(overlaysInOrder(store), change); clash; clash = overlayNamedTwice(overlaysInOrder(store), change)) {
+      delete change.renamed[clash.iri];
+      dialogs.toast(`The model still has annotations named "${clash.name}", so no others were given that name.`, 'warning');
+    }
+    const renamed = Object.entries(change.renamed);
+    if (renamed.length === 0 && change.deleted.length === 0) return;
+    changeProperties(modelIri, () => {
+      for (const [iri, name] of renamed) applyChange(renameOverlayChange(store, iri, name));
+      for (const iri of change.deleted) applyChange(deleteOverlayChange(store, viewManager, iri));
+    });
+  };
+
+  /**
+   * Name, namespace and prefix of the model, in one dialog; after them, what the modules show of it (Git), the model's
+   * overlays to rename and delete (Req 3.52), then what the model defines for itself (Req 2.29).
+   *
+   * @param focusField The name of the field to show first. If the dialog does not have it, it opens as usual.
+   */
+  const editModelSettings = async (focusField?: string): Promise<void> => {
     const current = session.namespace();
     if (!current) return;
     const modelIri = session.modelIri;
@@ -5772,6 +5840,28 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           },
         ]
       : [];
+    const overlays = annotating ? overlaysInOrder(store) : [];
+    const overlayFields: FormField[] =
+      overlays.length > 0
+        ? [
+            {
+              name: 'annotations',
+              label: 'Annotations',
+              type: 'section',
+              hint: 'The notes, shapes, lines and highlights drawn over the diagrams to present them. The first in the list is drawn on top.',
+            },
+            {
+              name: 'annotations.list',
+              label: 'The model’s annotations',
+              type: 'custom',
+              element: () => {
+                const list = document.createElement('overlays-editor');
+                list.overlays = overlays.map((overlay) => ({ iri: overlay.iri, name: overlay.name, holds: overlayHolds(store, overlay) }));
+                return list;
+              },
+            },
+          ]
+        : [];
     const values = await dialogs.form(
       'Model settings',
       [
@@ -5791,15 +5881,26 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           hint: 'Otherwise only IRIs minted from now on use it.',
         },
         ...shown.map((field) => (field.type === 'section' || field.type === 'group' ? field : { ...field, readOnly: true })),
+        ...overlayFields,
         ...ownDefinitionFields,
       ],
       {
         confirmLabel: 'Apply',
-        validate: (v) =>
-          String(v['label']) ? app.namespaceProblem(String(v['namespace']), String(v['prefix'])) : 'The model needs a name.',
+        ...(focusField ? { focusField } : {}),
+        validate: (v) => {
+          if (!String(v['label'])) return 'The model needs a name.';
+          const edit = overlaysEditOf(v['annotations.list']);
+          if (edit && Object.values(edit.renamed).includes('')) return 'The annotations need a name.';
+          const clash = edit && overlayNamedTwice(overlays, edit);
+          if (clash) return `The model has annotations named "${clash.name}" already. Give another name.`;
+          return app.namespaceProblem(String(v['namespace']), String(v['prefix']));
+        },
       },
     );
     if (!values) return;
+    // Before the model moves to another namespace. That begins the undo history again, and gives the overlays new IRIs.
+    const edit = overlaysEditOf(values['annotations.list']);
+    if (edit) await applyOverlays(edit);
     const label = String(values['label']);
     const namespace = ensureNamespace(String(values['namespace']));
     const prefix = String(values['prefix']);

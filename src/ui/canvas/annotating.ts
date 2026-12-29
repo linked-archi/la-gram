@@ -2,7 +2,7 @@
  * Where what is drawn goes (decision 13 of the annotation layer; AL-1, AL-15): the diagram, or one of the model's
  * overlays (core-vis 0.13), chosen on the canvas toolbar. A model with no overlay offers one by name, *Annotations*,
  * made with the first annotation in the same undoable step — never before, so that a model nobody annotates holds
- * none.
+ * none. *New…* makes another overlay with a name of its own (Req 3.52).
  */
 
 import type { NamedNode } from '@rdfjs/types';
@@ -39,6 +39,9 @@ export const HIGHLIGHTER_LOOK: Readonly<Appearance> = { fillColor: '#ffeb3b66', 
 /** The overlay a model with none is offered: made with the first annotation drawn into it. */
 export const NEW_OVERLAY = 'urn:la-gram:new-overlay';
 
+/** The value of *New…* in *Draw in*. It is no place to draw in: choosing it makes another overlay. */
+export const ANOTHER_OVERLAY = 'urn:la-gram:another-overlay';
+
 /** The name of the overlay la-gram makes. */
 export const ANNOTATIONS_NAME = 'Annotations';
 
@@ -64,6 +67,30 @@ const BY_NAME = new Intl.Collator('en', { numeric: true });
  */
 export function overlaysInOrder(store: RdfStore): OverlayInfo[] {
   return overlaysOf(store).sort((a, b) => BY_NAME.compare(a.name, b.name) || (a.iri < b.iri ? -1 : a.iri > b.iri ? 1 : 0));
+}
+
+/** Checks whether two overlays would have the same name to a person: spaces around it and capitals make no difference. */
+export function sameOverlayName(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/**
+ * Returns what an overlay holds, in words, such as *8 annotations and 2 highlights in 3 diagrams*. Returns
+ * *nothing yet* for an empty overlay.
+ */
+export function overlayHolds(store: RdfStore, { iri, members, highlights }: OverlayInfo): string {
+  const count = (n: number, word: string) => (n === 0 ? [] : [`${n} ${word}${n === 1 ? '' : 's'}`]);
+  const parts = [...count(members, 'annotation'), ...count(highlights, 'highlight')];
+  if (parts.length === 0) return 'nothing yet';
+  const views = new Set<string>();
+  for (const { subject } of store.getQuads(null, T.inOverlay, nn(iri), MODEL_GRAPH)) {
+    // A highlight is in the view of the box or the line that it is laid over.
+    const laidOver = store.getQuads(subject as NamedNode, T.styleFor, null, MODEL_GRAPH).map((q) => q.object as NamedNode);
+    for (const drawn of [subject as NamedNode, ...laidOver]) {
+      for (const { object } of store.getQuads(drawn, T.visView, null, MODEL_GRAPH)) views.add(object.value);
+    }
+  }
+  return `${parts.join(' and ')} in ${count(views.size, 'diagram').join('') || 'no diagram'}`;
 }
 
 /**

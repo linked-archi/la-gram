@@ -5301,7 +5301,7 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     const toggle = page.locator('canvas-toolbar button[data-action="overlays-menu"]');
     const menu = page.locator('canvas-toolbar .overlays-menu');
     const item = (name: string) => menu.locator('button', { hasText: name });
-    const ticks = () => menu.locator('button').evaluateAll((all) => all.map((b) => [b.lastElementChild?.textContent, b.getAttribute('aria-checked')]));
+    const ticks = () => menu.locator('button[data-overlay]').evaluateAll((all) => all.map((b) => [b.lastElementChild?.textContent, b.getAttribute('aria-checked')]));
     const note = page.locator(`.djs-shape[data-element-id="${ids.note}"]`);
     const fill = () => page.locator(`[data-element-iri="${ids.portal}"] .la-shape-body`).getAttribute('fill');
     await switchButton.waitFor({ state: 'visible' });
@@ -5376,6 +5376,67 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     await resizeWindow(page, size.width, size.height);
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('annotations: several overlays → a tick for each in the menu beside the switch, which stays open; the first by name on top; one row at 1280, 768 and 390 px: ok');
+  }, 90_000);
+
+  it('New… in Draw in makes another overlay, which Rename or delete… renames and deletes in Model settings, by the keyboard as well; one Undo brings all of it back (Req 3.52)', async () => {
+    const { page, session } = await openPage();
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    const ids = await annotate(page);
+    const drawIn = page.locator('canvas-toolbar select[data-action="draw-in"]');
+    const chosen = () => drawIn.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.textContent?.trim());
+    const choices = () => drawIn.evaluate((s: HTMLSelectElement) => [...s.options].map((o) => o.textContent?.trim()));
+    const dialog = page.locator('.la-dialog');
+    const notes = () => page.locator('.djs-shape', { hasText: 'Ask about cost' }).count();
+    const fill = () => page.locator(`[data-element-iri="${ids.portal}"] .la-shape-body`).getAttribute('fill');
+    await page.locator('canvas-toolbar button[data-switch="annotations"]').waitFor({ state: 'visible' });
+
+    // The name is typed at once, because its field has the focus. A name of the model's annotations is refused.
+    await drawIn.selectOption({ label: 'New…' });
+    await dialog.waitFor({ state: 'visible' });
+    expect(await chosen()).toBe('Diagram');
+    await page.keyboard.type('Board');
+    await page.keyboard.press('Enter');
+    await dialog.locator('.la-dialog-error', { hasText: 'The model has annotations named "Board" already.' }).waitFor({ state: 'visible' });
+    await session.screenshot('workbench-annotations-new');
+    await dialog.locator('input[name="name"]').fill('Team workshop');
+    await page.keyboard.press('Enter');
+    await dialog.waitFor({ state: 'detached' });
+    await until(async () => (await chosen()) === 'Team workshop', 'Draw in on the new overlay');
+    expect(await choices()).toEqual(['Diagram', 'Board', 'Team workshop', 'New…']);
+
+    // *Rename or delete…* opens *Model settings* with the cursor in the first name.
+    await page.locator('canvas-toolbar button[data-action="overlays-menu"]').click();
+    await page.locator('canvas-toolbar .overlays-menu button', { hasText: 'Rename or delete…' }).click();
+    const rows = dialog.locator('overlays-editor .row');
+    await rows.nth(1).waitFor({ state: 'visible' });
+    const focused = () => page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.getAttribute('aria-label'));
+    await until(async () => (await focused()) === 'Name of Board', 'the cursor in the first name');
+    expect(await rows.locator('.holds').allInnerTexts()).toEqual(['1 annotation and 1 highlight in 1 diagram', 'nothing yet']);
+    // Enter on × presses ×. It does not apply the dialog.
+    await page.keyboard.press('Tab');
+    expect(await focused()).toBe('Delete Board');
+    await page.keyboard.press('Enter');
+    await rows.nth(0).locator('button', { hasText: 'Keep' }).waitFor({ state: 'visible' });
+    await rows.nth(1).locator('input').fill('Workshop in March');
+    await session.screenshot('workbench-annotations-model-settings');
+    expect([await notes(), await fill()]).toEqual([1, '#fce8e6']);
+    await dialog.locator('.la-dialog-footer button.primary').click();
+
+    const question = page.locator('.la-dialog', { hasText: 'Delete "Board" with everything in it?' });
+    await question.waitFor({ state: 'visible' });
+    expect(await question.innerText()).toContain('Board: 1 annotation and 1 highlight in 1 diagram');
+    await session.screenshot('workbench-annotations-delete');
+    await question.locator('button', { hasText: 'Delete' }).click();
+    await until(async () => (await notes()) === 0, 'the note gone');
+    expect(await choices()).toEqual(['Diagram', 'Workshop in March', 'New…']);
+    expect([await chosen(), (await fill()) === '#fce8e6']).toEqual(['Workshop in March', false]);
+    expect(await page.locator(`[data-element-iri="${ids.portal}"]`).count()).toBeGreaterThan(0);
+
+    await page.evaluate(() => (window as any).__LA_GRAM_UI__.runCommand({ command: 'undo' }));
+    await until(async () => (await notes()) === 1, 'the note back');
+    expect([await choices(), await fill()]).toEqual([['Diagram', 'Board', 'Team workshop', 'New…'], '#fce8e6']);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('annotations: New… → another overlay; Rename or delete… → renamed and deleted in Model settings, by the keyboard as well, one Undo: ok');
   }, 90_000);
 
   it('with ?annotations=off or the saved choice off, a model opened with the page is never drawn with its annotations; a deployment can switch the Annotations module off for its users; where a deployment makes the module unavailable, no notice mentions annotations (Req 3.50)', async () => {
@@ -8818,7 +8879,7 @@ describe('annotations over a diagram (AL-2, AL-3, AL-5)', () => {
     const box = async (id: string) => (await page.locator(`.djs-shape[data-element-id="${id}"]`).boundingBox())!;
     const drawIn = page.locator('canvas-toolbar select[data-action="draw-in"]');
     // A model nobody annotates: Draw in offers the diagram, and the overlay its first annotation makes; no switch.
-    expect(await drawIn.evaluate((s: HTMLSelectElement) => [...s.options].map((o) => o.textContent?.trim()))).toEqual(['Diagram', 'Annotations']);
+    expect(await drawIn.evaluate((s: HTMLSelectElement) => [...s.options].map((o) => o.textContent?.trim()))).toEqual(['Diagram', 'Annotations', 'New…']);
     expect(await page.locator('canvas-toolbar button[data-switch="annotations"]').count()).toBe(0);
     await drawIn.selectOption({ label: 'Annotations' });
     expect(await drawIn.evaluate((s: HTMLSelectElement) => s.classList.contains('annotating'))).toBe(true);

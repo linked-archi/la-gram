@@ -44,7 +44,8 @@ settings*; so do *File › Model settings…* and *Model settings…* on the mod
 | *Prefix* | **`m`** | the prefix that stands for the namespace in Turtle (`m:model`), and begins the prefix of each kind (`me:` for elements, `mv:` for views): starts with a letter, then letters, digits, `-` and `_`; not one that already stands for another namespace, such as `am4` or `skos` |
 | *Move the model's existing IRIs into the new namespace* | **on** | on, every IRI in the old namespace moves to the new one, keeping the rest of its name, those in the triple a relationship reifies (`rdf:reifies`) too; off, only IRIs minted from now on use it |
 
-*Apply* makes the change, as one step that undo takes back, and a message says how many IRIs moved. In a
+*Apply* makes the change, and a message says how many IRIs moved. Undo does not take back a move to another
+namespace, nor anything that you did before the move. In a
 collaboration room, moving the namespace asks first: it renames the IRIs for everyone in the room. For a
 model saved to Git, it asks too, in *Model saved to Git*: the model stays bound to its file, and *Save to
 Git* commits the move there ([Moving the model to another namespace](git.md#namespace)).
@@ -58,7 +59,7 @@ Turtle.
 
 ### Git {#model-settings-git}
 
-With [Git storage](git.md) on, *Model settings* ends with a *Git* part: where the model is kept, and the
+With [Git storage](git.md) on, *Model settings* has a *Git* part: where the model is kept, and the
 account your edits are recorded under. Its fields can be selected and copied, not changed; *Apply* leaves
 them as they are.
 
@@ -71,6 +72,32 @@ them as they are.
 2. Click the model's name in the toolbar.
 3. Under *Git*, select the *Address*, copy it, and send it to a colleague: *Open from Git…* opens the same
    file from it.
+
+### Annotations {#model-settings-annotations}
+
+For a model that has [annotations](canvas.md#annotations), *Model settings* has an *Annotations* part, which lists the
+model's overlays in the order they are drawn in, the one on top first. It is there while the *Annotations* module is on.
+*Rename or delete…*, in ▾ beside the *Annotations* switch, opens the dialog at this list when the model has
+[several overlays](canvas.md#several-overlays).
+
+| In the row of an overlay | What it does |
+|---|---|
+| its name | renames the overlay. The name must not be empty, nor one that another overlay has; capitals make no difference |
+| *8 annotations and 2 highlights in 3 diagrams* | says what the overlay holds, or *nothing yet* |
+| × | marks the overlay to be deleted with everything in it. *Keep* takes the mark away |
+
+Nothing changes until you choose *Apply*, which renames and deletes everything as one step to undo. If an overlay that
+you delete holds something, la-gram asks first, in *Delete annotations*. If you choose *Cancel* there, the overlay stays,
+and the new names are still given. The elements and the relationships of your diagrams are not touched.
+
+In a [collaboration room](collaboration.md), la-gram deletes nothing while somebody else has something in one of these
+overlays selected, and says who.
+
+1. Click the model's name in the toolbar.
+2. Under *Annotations*, change *Annotations* to "Board, 14 January".
+3. Click × beside *Team workshop*, choose *Apply*, and then *Delete*.
+
+If you also move the model to another namespace in the same *Apply*, you cannot undo the deletion.
 
 ### Definitions {#model-settings-definitions}
 

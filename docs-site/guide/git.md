@@ -492,6 +492,10 @@ A relationship whose two ends were deleted, one on each side, belongs to two con
 you keep both ends. After *Delete it* for both, *Keep it* for one brings back that end alone, and *Keep it* for
 the other brings back the second end with the relationship.
 
+An [overlay](canvas.md#several-overlays) that one side deleted and the other side used is one conflict. *Delete it*
+deletes what the other side made in the overlay as well. A note that the other side moved into the overlay goes back to
+where it was. *Keep it* brings the overlay back with everything that was in it, as the other side left it.
+
 1. Open the *Conflicts* tab.
 2. For the name of "Web shop", choose *Take theirs*.
 3. Save to Git: the merge is committed.

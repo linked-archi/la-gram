@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { CanvasToolbar, type ToolbarToolDetail } from '../canvas-toolbar.js';
 import { CANVAS_TOOLS, toolFromManagerName } from '../../canvas/canvas-tools.js';
-import { NEW_OVERLAY } from '../../canvas/annotating.js';
+import { ANOTHER_OVERLAY, NEW_OVERLAY } from '../../canvas/annotating.js';
 import { FIGURE_CHOICES } from '../../figure-bar.js';
 
 let toolbar: CanvasToolbar;
@@ -253,6 +253,26 @@ describe('CanvasToolbar', () => {
     expect([toggle()?.getAttribute('aria-expanded'), items().length]).toEqual(['false', 0]);
   });
 
+  it('ends the menu of the Annotations switch with Rename or delete…, unless the host has no dialog for it (Req 3.52)', async () => {
+    await mount();
+    toolbar.hasAnnotations = true;
+    toolbar.overlays = ['Board', 'Workshop'].map((name) => ({ iri: `https://example.org/m/overlay/${name}`, name, shown: true }));
+    toolbar.overlaysMenuOpen = true;
+    await toolbar.updateComplete;
+    const last = () => [...root().querySelectorAll<HTMLButtonElement>('.overlays-menu button')].at(-1)!;
+    let asked = 0;
+    document.body.addEventListener('manage-overlays', () => (asked += 1));
+    expect([last().dataset['menu'], last().getAttribute('role')]).toEqual(['manage-overlays', 'menuitem']);
+    last().click();
+    await toolbar.updateComplete;
+    expect([asked, toolbar.overlaysMenuOpen]).toEqual([1, false]);
+
+    toolbar.managesOverlays = false;
+    toolbar.overlaysMenuOpen = true;
+    await toolbar.updateComplete;
+    expect([last().dataset['overlay'], root().querySelector('.overlays-menu hr')]).toEqual(['https://example.org/m/overlay/Workshop', null]);
+  });
+
   it('has Draw in before the Annotations switch, also while the model has no overlay: Diagram, or the overlays, the one chosen tinted (AL-1)', async () => {
     await mount();
     const select = () => root().querySelector<HTMLSelectElement>('select[data-action="draw-in"]')!;
@@ -263,6 +283,7 @@ describe('CanvasToolbar', () => {
     expect(options()).toEqual([
       ['', 'Diagram', true],
       [NEW_OVERLAY, 'Annotations', false],
+      [ANOTHER_OVERLAY, 'New…', false],
     ]);
     expect(select().classList.contains('annotating')).toBe(false);
     toolbar.hasAnnotations = true;
@@ -287,8 +308,15 @@ describe('CanvasToolbar', () => {
       ['', 'Diagram', false],
       ['https://example.org/m/overlay/1', 'Board', false],
       ['https://example.org/m/overlay/2', 'Workshop', true],
+      [ANOTHER_OVERLAY, 'New…', false],
     ]);
     expect(select().classList.contains('annotating')).toBe(true);
+    // *New…* asks for another overlay. It is no place to draw in, so the one chosen stays chosen (Req 3.52).
+    let another = 0;
+    document.body.addEventListener('new-overlay', () => (another += 1));
+    select().value = ANOTHER_OVERLAY;
+    select().dispatchEvent(new Event('change'));
+    expect([another, asked, select().value]).toEqual([1, [NEW_OVERLAY], 'https://example.org/m/overlay/2']);
     toolbar.drawingInto = '';
     await toolbar.updateComplete;
     expect([select().value, select().classList.contains('annotating')]).toEqual(['', false]);
@@ -653,7 +681,7 @@ describe('CanvasToolbar', () => {
       expect(toolbar.folds).toEqual(['align', 'sizes', 'lines', 'draw-in']);
       const label = root().querySelector('.draw-in')!;
       expect(label.classList.contains('narrow')).toBe(true);
-      expect([...label.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['Diagram', 'Annotations']);
+      expect([...label.querySelectorAll('option')].map((option) => option.textContent)).toEqual(['Diagram', 'Annotations', 'New…']);
       expect(inRow('.draw-in')).toBe(true);
     });
 
