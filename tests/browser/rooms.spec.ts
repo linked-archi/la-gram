@@ -1300,6 +1300,140 @@ describe('typing in the property panel while another editor changes the model', 
   });
 });
 
+describe('typing in a catalog’s cell while another editor changes the model', () => {
+  const COUNT = 'https://example.org/ns#count';
+  let server: RoomServer | undefined;
+  /** The values that both pages hold after each edit of Ana's, Ana's page first. */
+  const saved = {} as Record<'moved' | 'renamed' | 'deleted' | 'catalogDeleted', string[][]>;
+  /** The names in the first column of Ana's catalog: while the cell is open, and once it is closed. */
+  const shown = {} as Record<'open' | 'closed', string[]>;
+  /** What Ana's catalog says after Ben has deleted the element whose cell she was typing in. */
+  let notice = '';
+  /** Whether Ana's page still has the catalog in a tab after Ben has deleted it. */
+  let isStillOpen = true;
+
+  /** Returns the values that a page's model holds of a property, sorted. */
+  const valuesOf = (page: Page, iri: string, property: string): Promise<string[]> =>
+    page.evaluate(
+      ([subject, predicate]) =>
+        (window as any).__LA_GRAM_APP__.components.store
+          .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: predicate })
+          .filter((q: any) => q.graph.termType === 'DefaultGraph')
+          .map((q: any) => q.object.value as string)
+          .sort(),
+      [iri, property],
+    );
+  /** Gives a property of an element the value `value` through the page's model, without the catalog. */
+  const set = (page: Page, elementIri: string, property: string, value: string): Promise<void> =>
+    page.evaluate((detail) => (window as any).__LA_GRAM_APP__.components.eventBus.emit('property-edited', detail), { elementIri, property, value });
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Catalog', 'Ana');
+    const ben = await join(server, room, 'Ben');
+    const marker = await dropActor(ana, 600, 400);
+    // A catalog of three elements, which Ana opens in the place of the diagram.
+    const { catalogIri, payments, shop, zebra } = await ana.evaluate(async (type) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const { elementManager, eventBus, viewManager } = app.components;
+      const catalogIri = app.session.createView('Catalog', { label: 'People', open: false }) as string;
+      const [payments, shop, zebra] = ['Payments', 'Shop', 'Zebra'].map((label) => {
+        const iri = elementManager.createElement(type, app.session.modelIri, { label }).value as string;
+        viewManager.addMember(catalogIri, iri);
+        return iri;
+      }) as [string, string, string];
+      eventBus.emit('model-changed', { origin: 'test' });
+      await (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: catalogIri });
+      return { catalogIri, payments, shop, zebra };
+    }, BUSINESS_ACTOR);
+    for (const [iri, count] of [[payments, '3'], [shop, '7'], [zebra, '5']] as const) await set(ana, iri, COUNT, count);
+    await delivered(ana, ben, marker);
+
+    const catalog = ana.locator('catalog-view:visible');
+    const cell = async (name: string, column: string) =>
+      catalog.locator('tbody tr', { hasText: name }).locator('td').nth((await catalog.locator('th').allInnerTexts()).indexOf(column));
+    const names = () => catalog.locator('tbody tr td:first-child').allInnerTexts();
+    /** Has Ana double-click a cell and type over its text. */
+    const type = async (name: string, column: string, text: string) => {
+      await (await cell(name, column)).dblclick();
+      await catalog.locator('.cell-input').waitFor({ state: 'visible' });
+      await ana.keyboard.press('ControlOrMeta+a');
+      await ana.keyboard.type(text);
+    };
+    /** Has Ben change the model, and waits until Ana's page has the change and has had the time to draw it. */
+    const benChanges = async (change: () => Promise<void>) => {
+      await change();
+      await delivered(ben, ana, marker);
+      await ana.waitForTimeout(400);
+    };
+    const both = async (iri: string, property: string) => {
+      await delivered(ana, ben, marker);
+      return [await valuesOf(ana, iri, property), await valuesOf(ben, iri, property)];
+    };
+
+    // Ben puts another row above Ana's, and a column before hers.
+    await type('Shop', 'count', '12');
+    await benChanges(async () => {
+      await set(ben, zebra, PREF_LABEL, 'Alpha');
+      await set(ben, payments, 'https://example.org/ns#area', 'North');
+    });
+    shown.open = await names();
+    await ana.keyboard.type('34');
+    await ana.keyboard.press('Enter');
+    saved.moved = await both(shop, COUNT);
+    shown.closed = await names();
+
+    // Ben renames the element while Ana types its name.
+    await type('Shop', 'prefLabel', 'Web ');
+    await benChanges(() => set(ben, shop, PREF_LABEL, 'Store'));
+    await ana.keyboard.type('shop');
+    await ana.keyboard.press('Enter');
+    saved.renamed = await both(shop, PREF_LABEL);
+
+    // Ben deletes the element whose count Ana types.
+    await type('Payments', 'count', '99');
+    await benChanges(() => ben.evaluate((iri) => void (window as any).__LA_GRAM_APP__.components.elementManager.deleteElement(iri), payments));
+    notice = (await catalog.locator('.catalog-notice').allInnerTexts()).join();
+    await ana.keyboard.type('9');
+    await ana.keyboard.press('Enter');
+    saved.deleted = await both(payments, COUNT);
+
+    // Ben deletes the catalog in which Ana types.
+    await type('Web shop', 'count', '56');
+    await benChanges(() => ben.evaluate((iri) => void (window as any).__LA_GRAM_APP__.session.deleteView(iri), catalogIri));
+    isStillOpen = await catalog.isVisible();
+    saved.catalogDeleted = await both(shop, COUNT);
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('saves the whole text to its own element when the other editor moves the row and the column', () => {
+    expect(saved.moved).toEqual([['1234'], ['1234']]);
+  });
+
+  it('shows the other editor’s changes once the cell is closed', () => {
+    expect(shown.open).toEqual(['Payments', 'Shop', 'Zebra']);
+    expect(shown.closed).toEqual(['Alpha', 'Payments', 'Shop']);
+  });
+
+  it('saves one name, the typed one, when the other editor renames the element in the meantime', () => {
+    expect(saved.renamed).toEqual([['Web shop'], ['Web shop']]);
+  });
+
+  it('writes nothing about an element that the other editor has deleted, and says so', () => {
+    expect(saved.deleted).toEqual([[], []]);
+    expect(notice).toBe('“99” was not written, because “Payments” has been deleted.');
+  });
+
+  it('saves the text when the other editor deletes the catalog', () => {
+    expect(isStillOpen).toBe(false);
+    expect(saved.catalogDeleted).toEqual([['56'], ['56']]);
+  });
+});
+
 describe('joining a room whose model has an element that no view shows', () => {
   let server: RoomServer | undefined;
   /** The room's model on the server before Ben joins and after. */

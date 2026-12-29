@@ -6,8 +6,8 @@
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import type { Dialog, Page } from 'playwright';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import type { Dialog, Locator, Page } from 'playwright';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -4355,6 +4355,184 @@ describe('two selected elements, and catalog and matrix views', () => {
     await page.keyboard.press('Control+z');
     await until(async () => (await cost())[0] === '4711', 'the custom property’s edit undone');
     findings.push('catalog: Ctrl+Z and Ctrl+Y in its tab undo and redo its edits, Ctrl+Z in a cell is the cell’s; a custom property’s column by its name: ok');
+  });
+});
+
+describe('text typed in a catalog’s cell, which is left by a click in the table (Req 12.7)', () => {
+  const SKOS = 'http://www.w3.org/2004/02/skos/core#';
+  const COUNT = 'https://example.org/ns#count';
+  let page: Page;
+  let session: BrowserSession;
+  let catalog: Locator;
+  /** The IRIs of the three elements in the catalog, by the name that each has when a test starts. */
+  let iris: Record<string, string>;
+
+  beforeAll(async () => {
+    ({ page, session } = await openPage());
+    iris = await page.evaluate(async (type) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const { elementManager, viewManager } = app.components;
+      const view = app.session.createView('Catalog', { label: 'People', open: false });
+      const made = ['Payments', 'Shop', 'Zebra'].map((label) => {
+        const iri = elementManager.createElement(type, app.session.modelIri, { label }).value as string;
+        viewManager.addMember(view, iri);
+        return [label, iri];
+      });
+      await (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: view });
+      return { ...Object.fromEntries(made), view };
+    }, BUSINESS_ACTOR);
+    catalog = page.locator(paneSelector((await panes(page)).find((p) => p.inUse)!.id)).locator('catalog-view');
+    await catalog.waitFor({ state: 'visible' });
+  }, 120_000);
+
+  /** The names in the first column, from the top. */
+  const names = () =>
+    catalog.evaluate((el) => [...el.shadowRoot!.querySelectorAll('tbody tr')].map((row) => row.querySelector('td')!.innerText.trim()));
+
+  beforeEach(async () => {
+    await page.evaluate(({ Payments, Shop, Zebra, view }) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      app.components.store.update(`PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+        PREFIX arch: <https://meta.linked.archi/core#>
+        PREFIX x: <https://example.org/ns#>
+        DELETE { ?e ?p ?o } WHERE { VALUES ?e { <${Payments}> <${Shop}> <${Zebra}> } VALUES ?p { skos:prefLabel skos:definition x:count } ?e ?p ?o } ;
+        INSERT DATA {
+          <${Payments}> skos:prefLabel "Payments"@en ; x:count 3 ; arch:inView <${view}> .
+          <${Shop}> skos:prefLabel "Shop"@en ; x:count 7 ; arch:inView <${view}> .
+          <${Zebra}> skos:prefLabel "Zebra"@en ; x:count 5 ; arch:inView <${view}> .
+        }`);
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+    }, iris as Record<'Payments' | 'Shop' | 'Zebra' | 'view', string>);
+    await until(async () => (await names()).join() === 'Payments,Shop,Zebra', 'the three elements as they were');
+  });
+
+  const cell = async (name: string, column: string) =>
+    catalog.locator('tbody tr', { hasText: name }).locator('td').nth((await catalog.locator('th').allInnerTexts()).indexOf(column));
+  const valuesOf = (name: string, property: string) =>
+    page.evaluate(
+      ([subject, predicate]) =>
+        (window as any).__LA_GRAM_APP__.components.store
+          .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: predicate })
+          .map((q: any) => q.object.value as string)
+          .sort() as string[],
+      [iris[name]!, property],
+    );
+  /** The text in the cell that is being edited, or `undefined` if no cell has the cursor. */
+  const typedIn = () =>
+    catalog.evaluate((el) => {
+      const field = el.shadowRoot!.activeElement;
+      return field?.classList.contains('cell-input') ? (field as HTMLInputElement).value : undefined;
+    });
+  /** Opens a cell, and types a text in place of the one that is there. */
+  const typeIn = async (name: string, column: string, text: string) => {
+    await (await cell(name, column)).dblclick();
+    await until(async () => (await typedIn()) !== undefined, 'the cell to open');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(text);
+  };
+  /** Double-clicks as a person does, with time between the two presses. The mouse stays where the first press was. */
+  const doubleClick = async (on: Locator) => {
+    const box = (await on.boundingBox())!;
+    await page.mouse.move(box.x + 15, box.y + box.height / 2);
+    for (const clickCount of [1, 2]) {
+      await page.mouse.down({ clickCount });
+      await page.waitForTimeout(40);
+      await page.mouse.up({ clickCount });
+      await page.waitForTimeout(150);
+    }
+  };
+
+  it('is saved, and the cell that was double-clicked opens, although the new name sorts the rows again', async () => {
+    await typeIn('Payments', 'prefLabel', 'Zulu');
+    await doubleClick(await cell('Shop', 'prefLabel'));
+    expect(await names()).toEqual(['', 'Zebra', 'Zulu']);
+    expect(await typedIn()).toBe('Shop');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Store');
+    await page.keyboard.press('Enter');
+    await until(async () => (await names()).includes('Store'), 'the second name');
+    expect(await names()).toEqual(['Store', 'Zebra', 'Zulu']);
+    expect(await valuesOf('Shop', `${SKOS}prefLabel`)).toEqual(['Store']);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('is saved, and the cell that was double-clicked opens, although the row above it gets its long text back', async () => {
+    // The open cell shows the text on one line. The closed one has a line for each part of it.
+    const long = 'Takes the payment of a customer who has ordered something, and says so to the shop. '.repeat(4).trim();
+    await page.evaluate(({ iri, text, others }) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      app.components.store.update(`PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+        INSERT DATA { <${iri}> skos:definition "${text}"@en . ${others.map((other) => `<${other}> skos:definition "Short."@en .`).join(' ')} }`);
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+    }, { iri: iris['Payments']!, text: long, others: [iris['Shop']!, iris['Zebra']!] });
+    await until(async () => (await catalog.locator('th').allInnerTexts()).includes('definition'), 'the column of the definitions');
+    await (await cell('Payments', 'definition')).dblclick();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Then it is done.');
+    await doubleClick(await cell('Shop', 'definition'));
+    expect(await typedIn()).toBe('Short.');
+    expect(await catalog.evaluate((el) => el.shadowRoot!.activeElement!.closest('tr')!.querySelector('td')!.innerText.trim())).toBe('Shop');
+    await page.keyboard.press('Escape');
+    expect(await valuesOf('Payments', `${SKOS}definition`)).toEqual([`${long} Then it is done.`]);
+  });
+
+  it('is saved by a click on another row or on its ✕, which selects or takes out the element of that row', async () => {
+    const selected = () => catalog.evaluate((el) => (el as unknown as { selectedIri: string }).selectedIri);
+    await typeIn('Payments', 'prefLabel', 'Zulu');
+    await (await cell('Shop', 'count')).click({ delay: 60 });
+    await until(async () => (await names()).join() === 'Shop,Zebra,Zulu', 'the new order');
+    await until(async () => (await selected()) === iris['Shop'], 'the shop selected');
+
+    await typeIn('Shop', 'prefLabel', 'Zoo');
+    await catalog.locator('tbody tr', { hasText: 'Zebra' }).locator('td.row-actions button').click({ delay: 60 });
+    await until(async () => (await names()).length === 2, 'one element fewer');
+    expect(await names()).toEqual(['Zoo', 'Zulu']);
+  });
+
+  it('is saved by the Tab key, and the cursor goes to the ✕ of the same element and stays there', async () => {
+    await typeIn('Payments', 'prefLabel', 'Zulu');
+    await page.keyboard.press('Tab');
+    await until(async () => (await names()).join() === 'Shop,Zebra,Zulu', 'the new order');
+    /** What has the cursor, and the name in its row. */
+    const cursor = () =>
+      catalog.evaluate((el) => {
+        const field = el.shadowRoot!.activeElement;
+        return [field?.tagName, field?.closest('tr')?.querySelector('td')!.innerText.trim()];
+      });
+    expect(await cursor()).toEqual(['BUTTON', 'Zulu']);
+    // The catalog is so low now that it shows only the end of its table.
+    const scrolled = () => catalog.evaluate((el) => el.scrollTop);
+    await catalog.evaluate((el) => {
+      (el as HTMLElement).style.maxHeight = '40px';
+      el.scrollTop = el.scrollHeight;
+    });
+    const end = await scrolled();
+    expect(end).toBeGreaterThan(0);
+    // Somebody else renames the element, and its row moves to the top. What is in sight does not move with it.
+    await page.evaluate((iri) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      app.components.store.update(`PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+        DELETE DATA { <${iri}> skos:prefLabel "Zulu"@en } ; INSERT DATA { <${iri}> skos:prefLabel "Alpha"@en }`);
+      app.components.eventBus.emit('model-changed', { origin: 'remote' });
+    }, iris['Payments']!);
+    await until(async () => (await names()).join() === 'Alpha,Shop,Zebra', 'the row at the top');
+    expect(await cursor()).toEqual(['BUTTON', 'Alpha']);
+    expect(await scrolled()).toBe(end);
+    await catalog.evaluate((el) => ((el as HTMLElement).style.maxHeight = ''));
+  });
+
+  it('is not written if it is refused, and the message stays while the cell that was double-clicked is open', async () => {
+    await typeIn('Payments', 'count', 'twelve');
+    await doubleClick(await cell('Zebra', 'count'));
+    expect(await typedIn()).toBe('5');
+    expect(await catalog.locator('.catalog-notice').innerText()).toBe('“twelve” is not a valid integer: nothing was written.');
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('99');
+    await page.keyboard.press('Enter');
+    await until(async () => (await valuesOf('Zebra', COUNT))[0] === '99', 'the second count');
+    expect(await valuesOf('Payments', COUNT)).toEqual(['3']);
+    expect(await catalog.locator('.catalog-notice').count()).toBe(0);
+    expect(session.diagnostics.pageErrors).toEqual([]);
   });
 });
 

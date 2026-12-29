@@ -4,7 +4,7 @@
  * A catalog's cells edited in place (Req 12.6), end to end: the real `createApp()` mounted by the real `mountUi()`, a
  * catalog opened in a tab, its cells double-clicked, typed in and left as a modeller does, and the model as the store
  * then holds it; each change made in the catalog a step to undo in its tab, and a custom property a column of its
- * name (Req 12.5).
+ * name (Req 12.5). The last part has somebody else change the model while a cell is open (Req 12.7).
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
@@ -84,8 +84,14 @@ const cellOf = (view: CatalogView, name: string, column: string): HTMLElement =>
   const row = [...root.querySelectorAll('tbody tr')].find((tr) => tr.querySelector('td')!.textContent!.includes(name))!;
   return row.querySelectorAll('td')[index] as HTMLElement;
 };
+/** Sends what a browser sends for a double-click: two presses with their clicks, and then `dblclick`. */
+const doubleClick = (cell: HTMLElement): void => {
+  const send = (type: string, detail: number) => cell.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, detail }));
+  for (const detail of [1, 2]) for (const type of ['mousedown', 'mouseup', 'click']) send(type, detail);
+  send('dblclick', 2);
+};
 const opened = async (view: CatalogView, cell: HTMLElement): Promise<HTMLInputElement | null> => {
-  cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  doubleClick(cell);
   await view.updateComplete;
   return view.shadowRoot!.querySelector<HTMLInputElement>('.cell-input');
 };
@@ -95,7 +101,7 @@ const type = (input: HTMLInputElement, text: string) => {
 };
 const press = (input: HTMLInputElement, key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
 /** The input left: a click elsewhere, or — in Chrome — the input taken away while it has the focus. */
-const leave = (input: HTMLInputElement) => input.dispatchEvent(new FocusEvent('blur'));
+const leave = (input: HTMLInputElement) => input.blur();
 const pressPane = (element: Element) => element.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
 /** A cell double-clicked, typed in, and Enter pressed. */
 const edit = async (view: CatalogView, name: string, column: string, text: string) => {
@@ -404,5 +410,125 @@ describe('a catalog’s changes, steps to undo in its tab (Req 12.6)', () => {
     // Not taken back across the change: the edit before it stays, as the change does.
     expect(tier()).toEqual(['silver^^xsd:string']);
     expect(valuesOf(iris[0]!, `${EX}note`)).toEqual(['merged^^xsd:string']);
+  });
+});
+
+describe('a catalog’s cell that is open while somebody else changes the model (Req 12.7)', () => {
+  const integer = (value: string) => literal(value, namedNode(NAMESPACES.xsd + 'integer'));
+  /** Has somebody else change the model. The application hears only that it has changed. */
+  const change = async (apply: () => void) => {
+    apply();
+    app.components.eventBus.emit('model-changed', { origin: 'remote' });
+    await settled();
+  };
+  /** Gives a property these values, in place of the ones that it has. */
+  const setValues = (iri: string, predicate: string, ...values: Array<ReturnType<typeof literal>>) => {
+    const { store } = app.components;
+    store.removeQuads(store.getQuads(namedNode(iri) as unknown as NamedNode, namedNode(predicate) as unknown as NamedNode));
+    store.addQuads(values.map((value) => quad(namedNode(iri), namedNode(predicate), value) as unknown as Quad));
+  };
+  /** Double-clicks a cell and types a text in it. The cell stays open. */
+  const typeIn = async (view: CatalogView, name: string, column: string, text: string): Promise<HTMLInputElement> => {
+    const input = (await opened(view, cellOf(view, name, column)))!;
+    type(input, text);
+    return input;
+  };
+  const openCell = (view: CatalogView) => view.shadowRoot!.querySelector<HTMLInputElement>('.cell-input');
+  const enter = async (view: CatalogView, input: HTMLInputElement) => {
+    press(input, 'Enter');
+    await view.updateComplete;
+  };
+
+  it('saves the text to its own element, also when the rows have another order by then', async () => {
+    const { view, iris } = await catalogOf([
+      { label: 'Billing', more: [[`${EX}count`, integer('1')]] },
+      { label: 'Checkout', more: [[`${EX}count`, integer('2')]] },
+      { label: 'Delivery', more: [[`${EX}count`, integer('3')]] },
+    ]);
+    const [billing, checkout, delivery] = iris as [string, string, string];
+    const input = await typeIn(view, 'Checkout', 'count', '12');
+    await change(() => setValues(delivery, SKOS_PREF_LABEL, literal('Accounts', 'en')));
+    await change(() => setValues(billing, `${EX}count`, integer('10')));
+    expect(openCell(view)).toBe(input);
+    type(input, '1234');
+    await enter(view, input);
+    expect([billing, checkout, delivery].map((iri) => valuesOf(iri, `${EX}count`))).toEqual([['10^^xsd:integer'], ['1234^^xsd:integer'], ['3^^xsd:integer']]);
+    expect([...view.shadowRoot!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td')!.textContent!.trim())).toEqual(['Accounts', 'Billing', 'Checkout']);
+  });
+
+  it('leaves the cell open when the application shows the same catalog again', async () => {
+    const { view, catalog } = await catalogOf([{ label: 'Depository', more: [[`${EX}count`, integer('7')]] }]);
+    const input = await typeIn(view, 'Depository', 'count', '12');
+    // The application announces the open view again when it takes over the model of a room.
+    app.components.eventBus.emit('view-opened', { viewIri: catalog });
+    await settled();
+    await view.updateComplete;
+    expect(openCell(view)).toBe(input);
+    expect(input.value).toBe('12');
+    press(input, 'Escape');
+    await view.updateComplete;
+  });
+
+  it('replaces the value that somebody else has given, if the property takes one, and otherwise keeps both', async () => {
+    const { view, iris } = await catalogOf([{ label: 'Till', more: [[`${EX}count`, integer('7')]] }]);
+    const [till] = iris as [string];
+    let input = await typeIn(view, 'Till', 'prefLabel', 'Cash desk');
+    await change(() => setValues(till, SKOS_PREF_LABEL, literal('Checkout', 'en')));
+    await enter(view, input);
+    expect(valuesOf(till, SKOS_PREF_LABEL)).toEqual(['Cash desk@en']);
+
+    input = await typeIn(view, 'Cash desk', 'count', '12');
+    await change(() => setValues(till, `${EX}count`, integer('8')));
+    await enter(view, input);
+    expect(valuesOf(till, `${EX}count`)).toEqual(['12^^xsd:integer', '8^^xsd:integer']);
+    expect([...cellOf(view, 'Cash desk', 'count').querySelectorAll('div')].map((value) => value.textContent!.trim()).sort()).toEqual(['12', '8']);
+  });
+
+  it('adds a custom property again that somebody else has deleted', async () => {
+    const { store } = app.components;
+    const { view, iris } = await catalogOf([{ label: 'Payroll', more: [] }]);
+    const [payroll] = iris as [string];
+    const pair = addCustomProperty(store, payroll, 'Cost center', '4711');
+    await change(() => undefined);
+    await view.updateComplete;
+    const input = await typeIn(view, 'Payroll', 'Cost center', '4712');
+    await change(() => {
+      store.removeQuads(store.getQuads(namedNode(pair) as unknown as NamedNode));
+      store.removeQuads(store.getQuads(null, null, namedNode(pair) as unknown as NamedNode));
+    });
+    expect(customPropertiesOf(store, payroll)).toEqual([]);
+    await enter(view, input);
+    expect(customPropertiesOf(store, payroll).map((p) => [p.name, p.values])).toEqual([['Cost center', [{ value: '4712' }]]]);
+  });
+
+  it('leaves nothing of an element that somebody else has deleted, and says that the text was not written', async () => {
+    const { view, iris } = await catalogOf([
+      { label: 'Kiosk', more: [[`${EX}count`, integer('7')]] },
+      { label: 'Museum', more: [[`${EX}count`, integer('8')]] },
+    ]);
+    const [kiosk] = iris as [string];
+    await typeIn(view, 'Kiosk', 'count', '12');
+    await change(() => app.components.elementManager.deleteElement(kiosk));
+    await view.updateComplete;
+    expect(openCell(view)).toBeNull();
+    expect(app.components.store.getQuads(namedNode(kiosk) as unknown as NamedNode)).toEqual([]);
+    expect(view.shadowRoot!.querySelector('.catalog-notice')!.textContent!.trim()).toBe('“12” was not written, because “Kiosk” has been deleted.');
+  });
+
+  it.each<[string, boolean]>([
+    ['its tab closes', true],
+    ['another view opens in the only tab', false],
+  ])('saves the text when somebody else deletes the catalog: %s', async (_what, withAnotherTab) => {
+    const { view, iris, catalog } = await catalogOf([{ label: 'Harbour', more: [[`${EX}count`, integer('7')]] }]);
+    const catalogPane = inUse();
+    if (withAnotherTab) {
+      await ui.openInNewTab(app.components.viewManager.getViews().find((v) => v.type === 'Diagram')!.iri);
+      ui.usePane(ui.panes().findIndex((p) => p.id === catalogPane.id));
+    }
+    await typeIn(view, 'Harbour', 'count', '12');
+    await change(() => app.components.viewManager.deleteView(catalog));
+    expect(ui.panes().some((p) => p.viewIri === catalog)).toBe(false);
+    expect(ui.panes().some((p) => p.id === catalogPane.id)).toBe(!withAnotherTab);
+    expect(valuesOf(iris[0]!, `${EX}count`)).toEqual(['12^^xsd:integer']);
   });
 });

@@ -35,6 +35,11 @@ unchanged, or emptied: a value is removed in the Properties tab. A cell with **s
 two languages among them, or with a **link** to another resource is changed in the Properties tab;
 double-clicked, the catalog says so.
 
+A cell stays open until you leave it, also while you work in another window. Until then, the table stays as it
+is, even if somebody else in the room changes the model. It shows what has changed once the cell is closed. If
+somebody has changed the same value in the meantime, the same rules apply as in the Properties tab
+([Changes while you type](collaboration.md#while-you-type)).
+
 A custom property's value is replaced as the Properties tab replaces it: as text, in its language, and an
 amount keeps its currency. In an empty cell of its column, the value typed is a custom property of that name
 added to the element, written as the column's values are: in their language, or an amount in their

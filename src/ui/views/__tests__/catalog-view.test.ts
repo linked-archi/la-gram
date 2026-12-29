@@ -47,6 +47,13 @@ function makeQuad(s: string, p: string, o: string): Quad {
   } as unknown as Quad;
 }
 
+/** Sends what a browser sends for a double-click: two presses with their clicks, and then `dblclick`. */
+function doubleClick(cell: HTMLElement): void {
+  const send = (type: string, detail: number) => cell.dispatchEvent(new MouseEvent(type, { bubbles: true, composed: true, detail }));
+  for (const detail of [1, 2]) for (const type of ['mousedown', 'mouseup', 'click']) send(type, detail);
+  send('dblclick', 2);
+}
+
 const TYPE_BP = 'https://example.org/BusinessProcess';
 const TYPE_APP = 'https://example.org/ApplicationComponent';
 const CUSTOM_PROP = 'https://example.org/priority';
@@ -497,7 +504,7 @@ describe('a cell edited in place (Req 12.6)', () => {
   };
   /** Double-clicked: the cell's input, where it is edited in place. */
   const opened = async (view: CatalogView, cell: HTMLElement): Promise<HTMLInputElement | null> => {
-    cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    doubleClick(cell);
     await view.updateComplete;
     return view.shadowRoot!.querySelector<HTMLInputElement>('.cell-input');
   };
@@ -507,7 +514,7 @@ describe('a cell edited in place (Req 12.6)', () => {
   };
   const press = (input: HTMLInputElement, key: string) => input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
   /** The input left: a click elsewhere, or — in Chrome — the input taken away while it has the focus. */
-  const leave = (input: HTMLInputElement) => input.dispatchEvent(new FocusEvent('blur'));
+  const leave = (input: HTMLInputElement) => input.blur();
   const notice = (view: CatalogView) => view.shadowRoot!.querySelector('.catalog-notice')?.textContent?.trim() ?? '';
   const open = (view: CatalogView) => view.shadowRoot!.querySelector('.cell-input');
 
@@ -729,7 +736,7 @@ describe('a custom property’s column, headed by its name (Req 12.5, 12.6)', ()
       return row.querySelectorAll('td')[headers(view).indexOf(column)] as HTMLTableCellElement;
     };
     const edit = async (view: CatalogView, name: string, column: string, text: string) => {
-      cellOf(view, name, column).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      doubleClick(cellOf(view, name, column));
       await view.updateComplete;
       const input = view.shadowRoot!.querySelector<HTMLInputElement>('.cell-input')!;
       input.value = text;
@@ -775,7 +782,7 @@ describe('a custom property’s column, headed by its name (Req 12.5, 12.6)', ()
       const { view, edits } = await mounted((await withCustom()).store);
       const owner = cellOf(view, 'Payments', 'Owner');
       expect(owner.title).toBe('Several values: change them in Properties.');
-      owner.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      doubleClick(owner);
       await view.updateComplete;
       expect(view.shadowRoot!.querySelector('.cell-input')).toBeNull();
       expect(notice(view)).toBe('Several values: change them in Properties.');
