@@ -163,7 +163,8 @@ font, where it is drawn. A [view reference](#view-references) opens its view whe
 ++f2++ to rename the view.
 
 A name is drawn on as many lines as its box holds, and at least three. When it is longer, the last line
-shown ends in "…": make the box taller, or [fit it to its text](#fit-to-text).
+shown ends in "…": make the box taller, or [fit it to its text](#fit-to-text). In a parallelogram,
+the lines stay between the slanted sides.
 
 1. Double-click "Gift wrapping".
 2. Type "Gift wrap service", and press ++enter++.

@@ -425,6 +425,27 @@ describe('shape types through the renderer', () => {
   });
 });
 
+describe('a name in a parallelogram', () => {
+  const NAME = 'Dinosaur that roars now';
+  const linesOf = (shape: SVGElement) => [...shape.querySelectorAll(`.${RENDER_CLASSES.label} tspan`)].map((line) => line.textContent);
+  const size = { width: 150, height: 60 };
+
+  it('is wrapped between the slanted sides, for an element', () => {
+    expect(linesOf(drawWithStyle({ shapeType: 'Rectangle' }, { label: NAME, ...size }))).toEqual([NAME]);
+    harness?.destroy();
+    expect(linesOf(drawWithStyle({ shapeType: 'Parallelogram' }, { label: NAME, ...size }))).toEqual(['Dinosaur that', 'roars now']);
+  });
+
+  it('is wrapped between the slanted sides, for a shape drawn from the toolbar', () => {
+    harness = createRenderHarness(paletteWith([]));
+    const shape = harness.drawShape(
+      { iri: 'https://example.org/model/s1', typeIri: '', kind: 'figure', label: NAME, figure: { kind: 'shape', shapeType: 'Parallelogram' } },
+      size,
+    );
+    expect(linesOf(shape)).toEqual(['Dinosaur that', 'roars now']);
+  });
+});
+
 describe('icon placements through the renderer', () => {
   function badgePosition(placement: IconPlacement): string {
     harness?.destroy();

@@ -144,6 +144,7 @@ import {
   SHAPE_TYPES,
   strokeDashArray,
   type Box,
+  type Slant,
   svgEl,
   type SvgAttrs,
   type DecorationEnd,
@@ -717,6 +718,7 @@ interface LabelOptions {
   font?: TextFont;
   align?: TextAlignment;
   position?: TextPosition;
+  slant?: Slant;
 }
 
 /** A figure's text in a group's tab or a note: wrapped to its area, on at most `maxLines`. */
@@ -910,6 +912,7 @@ export class RdfRenderer extends BaseRenderer {
       badgePlacement: layout.label === layout.content || layout.labelBesideBadge ? badgePlacement : undefined,
       maxLines: layout.maxLabelLines,
       font,
+      ...(layout.slant ? { slant: layout.slant } : {}),
       ...(look.textAlignment ? { align: look.textAlignment } : {}),
       ...(look.textPosition ? { position: look.textPosition } : {}),
     };
@@ -1024,6 +1027,7 @@ export class RdfRenderer extends BaseRenderer {
       options: {
         font,
         ...(layout.maxLabelLines ? { maxLines: layout.maxLabelLines } : {}),
+        ...(layout.slant ? { slant: layout.slant } : {}),
         ...(figure.textAlignment ? { align: figure.textAlignment } : {}),
         ...(figure.textPosition ? { position: figure.textPosition } : {}),
       },
@@ -1511,6 +1515,7 @@ export class RdfRenderer extends BaseRenderer {
       ...(css ? { font: css } : {}),
       ...(options.align ? { align: options.align } : {}),
       ...(options.position ? { position: options.position } : {}),
+      ...(options.slant ? { slant: options.slant } : {}),
     });
   }
 
