@@ -2,10 +2,10 @@ import { createRequire } from 'node:module';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import webpack from 'webpack';
-import HtmlWebpackPlugin from 'html-webpack-plugin';
 import CopyWebpackPlugin from 'copy-webpack-plugin';
 import { createHash } from 'crypto';
 import { readdirSync, readFileSync } from 'fs';
+import { AppPagePlugin } from './scripts/app-page.mjs';
 import { withLaGramVersion } from './scripts/la-gram-version.mjs';
 import { ThirdPartyLicencesPlugin } from './scripts/third-party-licences.mjs';
 import { VersionPagePlugin } from './scripts/version-page.mjs';
@@ -326,10 +326,7 @@ export default (env, argv) => {
     module: { rules: [...sharedModuleRules] },
     experiments: { ...sharedExperiments },
     plugins: [
-      new HtmlWebpackPlugin({
-        template: './src/index.html',
-        title: 'la-gram — Semantic Modeller for Enterprise and IT Architecture',
-      }),
+      new AppPagePlugin(),
       bundledAssetsPlugin(),
       buildFlags(),
       ...deploymentConfig(),
@@ -349,7 +346,7 @@ export default (env, argv) => {
       output: { ...webConfig.output, path: path.resolve(__dirname, 'dist/session/site'), clean: true },
       devtool: false,
       plugins: [
-        new HtmlWebpackPlugin({ template: './src/index.html', title: 'la-gram editing session' }),
+        new AppPagePlugin(),
         bundledAssetsPlugin(true),
         buildFlags(),
         new ThirdPartyLicencesPlugin(),
@@ -433,10 +430,7 @@ export default (env, argv) => {
     module: { rules: [...sharedModuleRules] },
     experiments: { ...sharedExperiments },
     plugins: [
-      new HtmlWebpackPlugin({
-        template: './src/index.html',
-        title: 'la-gram — Semantic Modeller for Enterprise and IT Architecture',
-      }),
+      new AppPagePlugin(),
       bundledAssetsPlugin(),
       buildFlags({ desktop: true }),
       ...deploymentConfig(),

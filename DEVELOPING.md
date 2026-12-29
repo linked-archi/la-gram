@@ -528,7 +528,7 @@ writes the documentation:
 
 | File | Is |
 |---|---|
-| `index.html` | the page |
+| `index.html` | the page: `src/index.html` with the tag that loads the app's script, which `scripts/app-page.mjs` adds |
 | `bundle.<8 hex>.js` and chunks `<name>.<8 hex>.js` | the app, named by content; `git.<8 hex>.js` is Git storage |
 | `<hex>.wasm` | Oxigraph, the RDF store |
 | `*.map` | source maps, shipped |
