@@ -6,10 +6,10 @@ import type { Quad, Term } from '@rdfjs/types';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import { hasLabel, labelOf, modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
-import { addCustomProperty } from '@linked.archi/kernel/model-manager/custom-properties.js';
+import { addCustomProperty, type CustomProperty } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import { curieOf } from '@linked.archi/kernel/model-manager/property-catalog.js';
 import { propertyShapes } from '../../property-shapes.js';
-import { listedName, readCatalog, readTypeTable, type CatalogColumn, type CatalogContents } from '../catalog-rows.js';
+import { columnNames, listedName, readCatalog, readTypeTable, type CatalogColumn, type CatalogContents } from '../catalog-rows.js';
 
 const M = 'https://example.org/m/';
 const X = 'https://example.org/ns#';
@@ -91,6 +91,47 @@ describe('the headings of a catalog (Req 12.5)', () => {
   it('tell a custom property from the values of another column in one language or currency', async () => {
     const contents = await catalogOf(component('shop'), { custom: { shop: ['Name [nl]', 'Cost', 'Cost [EUR]', 'Size [GB]'] } });
     expect(headingsOf(contents)).toEqual([['Name', 'Cost', 'Cost [EUR] (custom property)', 'Name [nl] (custom property)', 'Size [GB]']]);
+  });
+
+  it('tell a custom property from a property of a vocabulary that has the same name as its prefixed name', async () => {
+    const contents = await catalogOf(component('shop', '; dcterms:type "app"'), { custom: { shop: ['dcterms:type', 'dcterms:creator'] } });
+    expect(headingsOf(contents)).toEqual([['Name', 'dcterms:creator', 'dcterms:type', 'dcterms:type (custom property)']]);
+  });
+
+  it('each stand for one column, whatever the properties are called', () => {
+    // Names that look like the headings of other columns.
+    const NAMES = [
+      ...['Cost', 'cost', 'Cost [EUR]', 'Cost [nl] [EUR]', 'Cost (custom property)'],
+      ...['Name', 'name [NL]', 'Name (custom property)', 'Name (custom property) [nl]'],
+      ...['x:one', 'X:Two', 'x:one [nl]', 'x:one (custom property)'],
+      ...['', 'Unnamed property', 'Unnamed property [EUR]'],
+    ];
+    const quads = parse('m:shop a x:Component ; skos:prefLabel "Shop"@en ; x:one 1 ; x:two 2 .');
+    // An exported file writes a language or a currency after a heading.
+    const MARKS = ['', ' [nl]', ' [EUR]'];
+
+    const clashes: string[] = [];
+    /** Names the columns of an element that has x:one and x:two, under these names, and these custom properties. */
+    const check = (one: string, two: string, ...custom: string[]): void => {
+      const pairs = custom.map((name) => ({ name }) as CustomProperty);
+      const names = columnNames(quads, new Set([`${M}shop`]), undefined, () => pairs, {
+        nameOf: (iri) => ({ [`${X}one`]: one, [`${X}two`]: two })[iri] || undefined,
+        curieOf: (iri) => curieOf(iri, { x: X }),
+      });
+      const properties = [`${NAMESPACES.skos}prefLabel`, `${X}one`, `${X}two`];
+      const headings = [...properties.map(names.headingOf), ...custom.map(names.customHeadingOf)];
+      const written = headings.flatMap((heading) => MARKS.map((mark) => heading + mark));
+      if (new Set(written).size < written.length) clashes.push(`${[one, two, ...custom].join(' | ')}: ${headings.join(', ')}`);
+    };
+    for (const a of NAMES) {
+      for (const b of NAMES) {
+        for (const c of NAMES) {
+          check(a, b, c);
+          if (b !== c) check(a, a, b, c);
+        }
+      }
+    }
+    expect(clashes).toEqual([]);
   });
 
   it('name a property by its IRI where it has no prefix', async () => {

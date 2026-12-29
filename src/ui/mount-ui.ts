@@ -860,11 +860,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const newPaneId = (): string => `pane-${globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10)}`;
 
   /** Returns what the catalogs name their columns and values from: the same as the Properties tab (Req 12.5). */
-  const catalogNaming = (): CatalogNaming => ({
-    shapesOf: propertyShapes(store, app.shapesGraph(), propertyPanel.nameOf),
-    nameOf: propertyPanel.nameOf,
-    curieOf: (iri) => curieOf(iri, app.modelIO.collectPrefixes(session.modelIri)),
-  });
+  const catalogNaming = (): CatalogNaming => {
+    let prefixes: ReturnType<typeof app.modelIO.collectPrefixes> | undefined;
+    return {
+      shapesOf: propertyShapes(store, app.shapesGraph(), propertyPanel.nameOf),
+      nameOf: propertyPanel.nameOf,
+      curieOf: (iri) => curieOf(iri, (prefixes ??= app.modelIO.collectPrefixes(session.modelIri))),
+    };
+  };
 
   const makePane = (id = newPaneId()): Pane => {
     const element = document.createElement('div');

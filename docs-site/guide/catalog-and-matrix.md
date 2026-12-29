@@ -59,8 +59,9 @@ tables of a catalog, and a heading stands for one property:
 | a custom property without a name | *Unnamed property* |
 | a custom property that is called *IRI*, *Type*, *Name*, *Definition* or *Identifier* | its name with an addition: *Name (custom property)*. *Name* alone is always the element's own name |
 
-A custom property called *Name [nl]* gets the same addition, because a [CSV file](#export-csv) has the Dutch names
-under that heading.
+A custom property gets the same addition if its name could be read as another column. *Name [nl]* is such a name,
+because a [CSV file](#export-csv) has the Dutch names under that heading. `dcterms:type` is another, if the catalog has a
+column for that property.
 
 ### Undo {#catalog-undo}
 

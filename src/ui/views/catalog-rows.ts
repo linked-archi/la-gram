@@ -42,6 +42,12 @@ const RESERVED_HEADINGS: ReadonlyMap<string, string | undefined> = new Map([
   ['identifier', NAMESPACES.dcterms + 'identifier'],
 ]);
 
+/** The heading of the custom properties that have no name. */
+const UNNAMED = 'Unnamed property';
+
+/** What a custom property's heading has after the name if the name alone could be read as another column. */
+const CUSTOM_ADDITION = ' (custom property)';
+
 /** A custom property's value in a catalog's cell (Req 12.5): its pair, and what it says — nothing, for a pair with no value. */
 export interface CatalogCustomValue {
   /** The pair's IRI. */
@@ -220,10 +226,12 @@ function withoutMark(heading: string): string {
  * - A property is called what the Properties tab calls it for the catalog's `elements`. If the tab uses two names for it,
  *   because the shapes of two types name it differently, the property has the name that its vocabulary gives it.
  * - A property of a vocabulary that would share its heading with another column is headed by its prefixed name, such as
- *   `dcterms:type`. A custom property keeps its name.
- * - A custom property called *Name*, for example, is headed *Name (custom property)*, because *Name* always means the
- *   element's name ({@link RESERVED_HEADINGS}). So is one called *Name [nl]*, because an exported file has the Dutch
- *   names under that heading.
+ *   `dcterms:type`.
+ * - A custom property keeps its name, unless the name could be read as another column. Then it is headed, for example,
+ *   *Name (custom property)*. This holds for the names that always mean something else ({@link RESERVED_HEADINGS}),
+ *   for the prefixed names of the catalog's properties, and for a name such as *Name [nl]*, because an exported file has
+ *   the Dutch names under that heading. It also holds for a name that ends with *(custom property)* itself, so that the
+ *   addition can always be taken off again.
  */
 export function columnNames(
   quads: Quad[],
@@ -269,22 +277,27 @@ export function columnNames(
   const customNames = new Set<string>();
   if (customOf) for (const iri of elements) for (const pair of customOf(iri)) customNames.add(pair.name);
 
-  const wanted = new Set([...RESERVED_HEADINGS.keys(), ...[...headings.values(), ...customNames].map(comparable)]);
-  /** Whether a heading always means something else, or means the values of another column in one language or currency. */
+  const prefixedNameOf = (predicate: string): string => curieOf?.(predicate) ?? predicate;
+  const prefixedNames = new Set([...headings.keys()].map((predicate) => comparable(prefixedNameOf(predicate))));
+  const wanted = new Set([...headings.values(), ...customNames].map(comparable));
+  /** Whether a heading, in the form that {@link comparable} gives it, has a meaning of its own in every catalog. */
+  const isReserved = (word: string): boolean =>
+    RESERVED_HEADINGS.has(word) || word === comparable(UNNAMED) || word.endsWith(CUSTOM_ADDITION) || prefixedNames.has(word);
+  /** Whether a heading means something else, or means the values of another column in one language or currency. */
   const isTaken = (heading: string): boolean => {
     const word = comparable(heading);
     const unmarked = withoutMark(word);
-    return RESERVED_HEADINGS.has(word) || (unmarked !== word && wanted.has(unmarked));
+    return isReserved(word) || (unmarked !== word && (isReserved(unmarked) || wanted.has(unmarked)));
   };
   const customHeadingOf = (name: string): string => {
-    const heading = name || 'Unnamed property';
-    return isTaken(heading) ? `${heading} (custom property)` : heading;
+    if (!name) return UNNAMED;
+    return isTaken(name) ? name + CUSTOM_ADDITION : name;
   };
   const uses = countOf([...headings.values(), ...[...customNames].map(customHeadingOf)].map(comparable));
   for (const [predicate, heading] of headings) {
     const word = comparable(heading);
     const isFree = RESERVED_HEADINGS.get(word) === predicate || (!isTaken(heading) && uses.get(word) === 1);
-    if (!isFree) headings.set(predicate, curieOf?.(predicate) ?? predicate);
+    if (!isFree) headings.set(predicate, prefixedNameOf(predicate));
   }
 
   return {
