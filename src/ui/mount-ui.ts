@@ -981,6 +981,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       stale: false,
       drawing: undefined,
       dispose: () => {
+        // The tab can close while a cell is being edited, for example because somebody else deletes the catalog.
+        catalog.saveEdit();
         resize?.disconnect();
         element.removeEventListener('pointerdown', onPress, true);
         element.removeEventListener('focusin', onPress);
@@ -3706,6 +3708,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const showActiveView = (): void => {
     const viewIri = openViewIri();
     const kind = kindOfView(viewIri);
+    // Another view takes the place of a catalog, for example because somebody else has deleted the catalog.
+    if (catalogView.viewIri !== viewIri) catalogView.saveEdit();
     pane.viewIri = viewIri;
     setActiveCanvasView(kind);
     showOnCanvas(diagramCanvas, kind, viewIri);

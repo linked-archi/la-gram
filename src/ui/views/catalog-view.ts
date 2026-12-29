@@ -24,6 +24,15 @@
  * Text its datatype does not admit is refused, with a message. A cell holding
  * several values or a link is changed in Properties.
  *
+ * The table can move in two situations, and neither may lead what somebody types
+ * to the wrong place (Req 12.7):
+ *
+ * - Somebody else changes the model while a cell is open. The table stays as it
+ *   is until the cell is closed, so that the cell keeps the cursor and the text.
+ * - A cell is closed by a click elsewhere in the table. A new name sorts its row
+ *   elsewhere, and a long text takes more lines. The click and the double-click
+ *   still reach the row and the cell that the mouse was pressed on first.
+ *
  * Each change it asks for, and each element added to the catalog or taken out
  * of it, is a step to undo on the catalog's tab (Req 12.6): `mount-ui` records
  * the edits, and `record` the changes to its membership.
@@ -31,12 +40,15 @@
 
 import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
-import type { Quad, Term } from '@rdfjs/types';
+import { repeat } from 'lit/directives/repeat.js';
+import { DataFactory } from 'n3';
+import type { NamedNode, Quad, Term } from '@rdfjs/types';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { selectLocalizedLiteral } from '@linked.archi/kernel/rdf-engine/localized-text.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
 import {
   CUSTOM_PROPERTY,
   customPropertiesOf,
@@ -55,6 +67,11 @@ const RDF_TYPE = NAMESPACES.rdf + 'type';
 const SKOS_PREF_LABEL = NAMESPACES.skos + 'prefLabel';
 const SKOS_DEFINITION = NAMESPACES.skos + 'definition';
 const XSD_STRING = NAMESPACES.xsd + 'string';
+
+const MODEL_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
+
+/** Number of pixels that two presses of the mouse at the same place can be apart. Those of a double-click are closer. */
+const SAME_PLACE = 10;
 
 /** A custom property's value in a catalog's cell (Req 12.5): its pair, and what it says — nothing, for a pair with no value. */
 export interface CatalogCustomValue {
@@ -446,6 +463,9 @@ function pairValueOf(said: CustomPropertyValue): PairValue {
 
 /** A cell as it is edited in place (Req 12.6): the text it starts with, why a text typed is not written, and what asks for it to be. */
 interface CellEdit {
+  /** The element of the cell's row, and its name. */
+  iri: string;
+  name: string;
   text: string;
   refused(text: string): string;
   detail(text: string): CatalogEditDetail;
@@ -453,12 +473,14 @@ interface CellEdit {
 
 /** How a cell is edited in place (Req 12.6), or why it is not: a property's (`cellEditing`) or a custom property's (`customCellEditing`). */
 function cellEditOf(row: CatalogRow, col: CatalogColumn, addedAs: AddedAs): CellEdit | { reason: string } {
+  const element = { iri: row.iri, name: rowName(row) };
   const customName = col.customName;
   if (customName !== undefined) {
     const editing = customCellEditing(row.custom.get(col.predicate) ?? [], addedAs as CustomWritten | undefined);
     if (!editing.editable) return { reason: editing.reason };
     const custom = { elementIri: row.iri, predicate: CUSTOM_PROPERTY, customName };
     return {
+      ...element,
       text: editing.text,
       refused: (text) => refusal(text),
       detail: (value) => {
@@ -472,6 +494,7 @@ function cellEditOf(row: CatalogRow, col: CatalogColumn, addedAs: AddedAs): Cell
   if (!editing.editable) return { reason: editing.reason };
   const previous = editing.previous;
   return {
+    ...element,
     text: editing.text,
     refused: (text) => refusal(text, editing.as),
     detail: (value) => ({
@@ -482,6 +505,21 @@ function cellEditOf(row: CatalogRow, col: CatalogColumn, addedAs: AddedAs): Cell
       ...editing.as,
     }),
   };
+}
+
+/** Identifies a cell by its row's element and its column. */
+function cellKeyOf(row: CatalogRow, col: CatalogColumn): string {
+  return `${row.iri}|${col.predicate}`;
+}
+
+/** Returns the element under the mouse. `target` would be the catalog itself, because the table is in its shadow root. */
+function under(e: MouseEvent): Element {
+  return e.composedPath()[0] as Element;
+}
+
+/** Returns the key of the cell under the mouse, or `undefined` if there is none, or if that cell is being edited. */
+function cellUnder(e: MouseEvent): string | undefined {
+  return under(e).closest<HTMLElement>('[data-cell]')?.dataset.cell;
 }
 
 // ── Lit Component ───────────────────────────────────────────────────────
@@ -691,6 +729,24 @@ export class CatalogView extends LitElement {
   @state()
   private _notice = '';
 
+  /** Whether a text has been refused since the mouse was last pressed. */
+  private _justRefused = false;
+
+  /** Whether the model has changed since the table was read. This can be so only while a cell is being edited. */
+  private _isBehind = false;
+
+  /** The first press of the last click or double-click in the catalog: its place, and the cell that was there, if any. */
+  private _firstPress?: { x: number; y: number; cell?: string };
+
+  /** Set while the mouse button is down on a row. The table is not drawn again until `released`. */
+  private _held?: { released: Promise<void>; release(): void };
+
+  constructor() {
+    super();
+    this.addEventListener('mousedown', this._onPress);
+    this.addEventListener('dblclick', this._onDoubleClick);
+  }
+
   override willUpdate(changedProperties: Map<string, unknown>): void {
     if (changedProperties.has('viewIri') || changedProperties.has('typeFilter')) {
       // Another catalog: an edit begun in the last one, and what it said, are not this one's (Req 12.6).
@@ -706,9 +762,39 @@ export class CatalogView extends LitElement {
     }
   }
 
-  /** Re-read the store: after a change to the model. */
+  /**
+   * Reads the model again, after a change to it. While a cell is being edited, the table stays as it is, and is read
+   * again when the cell is closed. Otherwise the cell could move away from the cursor, and its text would be cut off
+   * (Req 12.7).
+   */
   refresh(): void {
-    this._rebuildTable();
+    const edit = this._editing;
+    if (!edit) this._rebuildTable();
+    else if (!this._closeIfDeleted(edit)) this._isBehind = true;
+  }
+
+  /**
+   * Saves the text in the cell that is being edited, and closes the cell, as leaving it does. Call it before the catalog
+   * is taken off the page or shows another view, because not every browser says then that the cursor has left the cell.
+   */
+  saveEdit(): void {
+    this._commitEdit(true);
+  }
+
+  /** Waits until the mouse button is up, so that the click reaches the row that the mouse was pressed on (Req 12.7). */
+  protected override scheduleUpdate(): void | Promise<unknown> {
+    return this._held ? this._held.released.then(() => super.scheduleUpdate()) : super.scheduleUpdate();
+  }
+
+  /**
+   * Gives the cursor back to a button whose row was moved in the page. Chrome takes the cursor out of an element that
+   * is moved.
+   */
+  protected override update(changedProperties: Map<string, unknown>): void {
+    const focused = this.shadowRoot?.activeElement;
+    super.update(changedProperties);
+    const wasMoved = focused?.isConnected && this.shadowRoot?.activeElement !== focused;
+    if (wasMoved) (focused as HTMLElement).focus({ preventScroll: true });
   }
 
   override updated(changedProperties: Map<string, unknown>): void {
@@ -721,6 +807,7 @@ export class CatalogView extends LitElement {
   }
 
   private _rebuildTable(): void {
+    this._isBehind = false;
     const store = this.rdfStore;
     if (store && this.viewIri) {
       // The model's statements, not the metamodels' (Req 12.5).
@@ -767,24 +854,103 @@ export class CatalogView extends LitElement {
     );
   }
 
-  /** A cell double-clicked: edited in place where it can be, else what says why not (Req 12.6). */
-  private _startEdit(iri: string, predicate: string, edit: CellEdit | { reason: string }): void {
+  /** The tables shown: one for each type, or the one of `typeFilter`. */
+  private get _tables(): Array<{ columns: CatalogColumn[]; rows: CatalogRow[]; addedAs: Map<string, AddedAs> }> {
+    return this.viewIri ? this._groups : [{ columns: this._columns, rows: this._rows, addedAs: this._addedAs }];
+  }
+
+  /** Whether the catalog still lists an element. The row that is clicked may be about to go. */
+  private _lists(iri: string): boolean {
+    return this._tables.some(({ rows }) => rows.some((row) => row.iri === iri));
+  }
+
+  /**
+   * Remembers which cell the mouse is pressed on, and holds the table still until the button is up. This press may take
+   * the cursor out of a cell, which is then closed, and the rows below it move (Req 12.7).
+   */
+  private readonly _onPress = (e: MouseEvent): void => {
+    // The second press of a double-click can be on another cell, because the table has moved since the first.
+    if (e.detail < 2) {
+      this._firstPress = { x: e.clientX, y: e.clientY, cell: cellUnder(e) };
+      this._justRefused = false;
+    }
+    // On a Mac, a press with Ctrl opens the browser's menu, and no release may follow.
+    const isClick = e.button === 0 && !e.ctrlKey;
+    if (isClick && under(e).closest('tbody') && !this._held) this._hold();
+  };
+
+  /** Holds the table still until the mouse button is up and the click is over. */
+  private _hold(): void {
+    const listening = new AbortController();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve)).then(() => {
+      listening.abort();
+      this._held = undefined;
+    });
+    this._held = { released, release };
+    // The browser sends `click` right after `mouseup`. When the press becomes a drag, for example of selected text, it
+    // sends `pointercancel` instead.
+    for (const type of ['mouseup', 'pointercancel']) {
+      globalThis.addEventListener(type, () => setTimeout(release), { capture: true, signal: listening.signal });
+    }
+  }
+
+  /** Selects the element of a row. The second click of a double-click can be on another row, so it selects nothing. */
+  private _onClick(e: MouseEvent, iri: string): void {
+    if (e.detail < 2 && this._lists(iri)) this._onRowClick(iri);
+  }
+
+  /** Opens the cell that was under the first press of a double-click (Req 12.7), or says why it is not edited in place. */
+  private readonly _onDoubleClick = (e: MouseEvent): void => {
+    // The click is over. The table can be drawn, so that the cell gets the cursor at once.
+    this._held?.release();
+    const first = this._firstPress;
+    // If the catalog did not get the first press, `_firstPress` belongs to an earlier click at another place.
+    const isFirst = first && Math.hypot(e.clientX - first.x, e.clientY - first.y) <= SAME_PLACE;
+    const key = isFirst ? first.cell : cellUnder(e);
+    if (key === undefined) return;
+    for (const { rows, columns, addedAs } of this._tables) {
+      for (const row of rows) {
+        const col = columns.find((c) => cellKeyOf(row, c) === key);
+        if (col) return this._startEdit(key, cellEditOf(row, col, addedAs.get(col.predicate)));
+      }
+    }
+  };
+
+  /** Edits a cell in place where it can be, and otherwise says why not (Req 12.6). */
+  private _startEdit(key: string, edit: CellEdit | { reason: string }): void {
     if ('reason' in edit) {
       this._notice = edit.reason;
       return;
     }
-    this._editingCell = `${iri}|${predicate}`;
+    this._editingCell = key;
     this._editValue = edit.text;
     this._editing = edit;
     this._refused = false;
-    this._notice = '';
+    // This double-click may have closed another cell, whose text was refused. What was said about it stays.
+    if (!this._justRefused) this._notice = '';
   }
 
-  /** The edit ended, whatever it wrote. */
+  /** Closes the cell being edited, whatever was written, and shows what has changed in the model in the meantime. */
   private _endEdit(): void {
     this._editingCell = '';
     this._editing = undefined;
     this._refused = false;
+    if (this._isBehind) this._rebuildTable();
+  }
+
+  /**
+   * Closes the cell being edited if its element is no longer in the model, because somebody else has deleted it. A text
+   * that was typed is not written, and the catalog says so. Returns whether the cell was closed.
+   */
+  private _closeIfDeleted(edit: CellEdit): boolean {
+    const isInModel = (this.rdfStore?.getQuads(nn(edit.iri), nn(RDF_TYPE), null, MODEL_GRAPH) ?? []).length > 0;
+    if (isInModel) return false;
+    const text = this._editValue;
+    this._isBehind = true;
+    this._endEdit();
+    if (text !== edit.text) this._notice = `“${text}” was not written, because “${edit.name}” has been deleted.`;
+    return true;
   }
 
   /**
@@ -794,7 +960,7 @@ export class CatalogView extends LitElement {
    */
   private _commitEdit(left = false): void {
     const editing = this._editing;
-    if (!editing) return;
+    if (!editing || this._closeIfDeleted(editing)) return;
     const text = this._editValue;
     if (text === editing.text) {
       this._endEdit();
@@ -803,6 +969,7 @@ export class CatalogView extends LitElement {
     const refused = editing.refused(text);
     if (refused) {
       this._notice = refused;
+      this._justRefused = true;
       if (left) this._endEdit();
       else this._refused = true;
       return;
@@ -826,7 +993,7 @@ export class CatalogView extends LitElement {
   }
 
   private _renderCell(row: CatalogRow, col: CatalogColumn, addedAs?: AddedAs) {
-    const cellKey = `${row.iri}|${col.predicate}`;
+    const cellKey = cellKeyOf(row, col);
 
     if (this._editingCell === cellKey) {
       return html`
@@ -841,6 +1008,8 @@ export class CatalogView extends LitElement {
               this._refused = false;
             }}
             @blur=${(e: FocusEvent) => {
+              // The cursor stays in the input when only the browser's window loses the focus. The typing can go on after that.
+              if (e.target === this.shadowRoot?.activeElement) return;
               // Not an input an earlier edit left, blurred as this one takes the focus.
               if (e.target === this.renderRoot.querySelector('.cell-input')) this._commitEdit(true);
             }}
@@ -856,7 +1025,7 @@ export class CatalogView extends LitElement {
         ? (row.custom.get(col.predicate) ?? []).map(({ said }) => html`<div>${shownCustomValue(said)}</div>`)
         : (row.properties.get(col.predicate) ?? []).map((value) => html`<div>${shownValue(value)}</div>`);
     return html`
-      <td title=${'reason' in edit ? edit.reason : nothing} @dblclick=${() => this._startEdit(row.iri, col.predicate, edit)}>
+      <td title=${'reason' in edit ? edit.reason : nothing} data-cell=${cellKey}>
         ${shown}
       </td>
     `;
@@ -881,7 +1050,7 @@ export class CatalogView extends LitElement {
   /** Take an element out of the catalog (its membership; the element stays in the model): a step to undo (Req 12.6). */
   private _remove(iri: string): void {
     const views = this.viewManager;
-    if (!views?.removeMember || !this.mayRemove(iri)) return;
+    if (!views?.removeMember || !this._lists(iri) || !this.mayRemove(iri)) return;
     const viewIri = this.viewIri;
     this.record(() => views.removeMember!(viewIri, iri));
     this._membersChanged();
@@ -904,7 +1073,9 @@ export class CatalogView extends LitElement {
       ${this._renderNotice()}
       ${this._groups.length === 0
         ? html`<div class="empty-message">This catalog lists no elements yet. Add the elements of a type.</div>`
-        : this._groups.map(
+        : repeat(
+            this._groups,
+            (group) => group.typeIri,
             (group) => html`
               <div class="type-header">${this.typeLabelOf(group.typeIri)} (${group.rows.length})</div>
               <table>
@@ -915,9 +1086,11 @@ export class CatalogView extends LitElement {
                   </tr>
                 </thead>
                 <tbody>
-                  ${group.rows.map(
+                  ${repeat(
+                    group.rows,
+                    (row) => row.iri,
                     (row) => html`
-                      <tr class=${this.selectedIri === row.iri ? 'selected' : ''} @click=${() => this._onRowClick(row.iri)}>
+                      <tr class=${this.selectedIri === row.iri ? 'selected' : ''} @click=${(e: MouseEvent) => this._onClick(e, row.iri)}>
                         ${group.columns.map((col) => this._renderCell(row, col, group.addedAs.get(col.predicate)))}
                         <td class="row-actions">
                           ${this.viewManager?.removeMember
@@ -973,7 +1146,7 @@ export class CatalogView extends LitElement {
             (row) => html`
               <tr
                 class=${this.selectedIri === row.iri ? 'selected' : ''}
-                @click=${() => this._onRowClick(row.iri)}
+                @click=${(e: MouseEvent) => this._onClick(e, row.iri)}
               >
                 ${this._columns.map((col) => this._renderCell(row, col, this._addedAs?.get(col.predicate)))}
               </tr>

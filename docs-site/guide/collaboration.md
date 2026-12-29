@@ -339,9 +339,10 @@ afterwards, and one English name.
 
 ### Changes while you type {#while-you-type}
 
-Others can change the model while you type in the *Properties* tab. The field that you type in keeps your
-text, and the list around it stays as it is. When you leave the field, your text is saved, and the list
-shows what the others have changed.
+Others can change the model while you type in the *Properties* tab or in a cell of a
+[catalog](catalog-and-matrix.md#catalog). The field that you type in keeps your text, and the list or table
+around it stays as it is. When you leave the field, your text is saved, and the list or table shows what the
+others have changed.
 
 If somebody has changed or deleted the same value by then, the result depends on the property:
 
@@ -351,7 +352,9 @@ If somebody has changed or deleted the same value by then, the result depends on
 | takes several values, such as a definition or a custom property | both values are listed; delete the one that you do not want |
 | was deleted | it is listed again, with your text |
 
-If somebody deletes the element itself, your text goes with it.
+If somebody deletes the element itself, your text goes with it. In a catalog, the cell closes, and a message
+says that the text was not written. If somebody deletes the catalog, the text that you have typed so far is
+saved.
 
 1. With Ana in the room, select "Web shop", click into *Definition*, and type "Where customers ". Stay in the
    field.
