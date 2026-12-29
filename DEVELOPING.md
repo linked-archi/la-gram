@@ -1,6 +1,6 @@
 # Developing la-gram
 
-How la-gram is built, tested and documented, and where its specifications are: for whoever changes la-gram,
+How la-gram is built, tested and documented: for whoever changes la-gram,
 so kept with the code rather than in the [documentation site](https://app.linked.archi/la-gram/docs/),
 which is for people who use it. Releasing is in [RELEASING.md](RELEASING.md), hosting in
 [HOSTING.md](HOSTING.md).
@@ -37,8 +37,7 @@ which is for people who use it. Releasing is in [RELEASING.md](RELEASING.md), ho
   - [The logo](#the-logo)
   - [What the site leaves out](#what-the-site-leaves-out)
   - [Upgrading the toolchain](#upgrading-the-toolchain)
-- [Specifications](#specifications)
-  - [In the repository](#in-the-repository)
+- [Documents in the repository](#documents-in-the-repository)
   - [Reading them in order](#reading-them-in-order)
 - [la-gram-git's container image](#la-gram-gits-container-image)
   - [Building it](#building-it)
@@ -57,7 +56,7 @@ viewpoints, validation and the model questions all come from the metamodel docum
 | [Testing and benchmarks](#testing-and-benchmarks) | the type check, unit tests, browser suite and benchmarks |
 | [Bundled metamodels and icons](#bundled-metamodels-and-icons) | updating the kernel’s pinned semantic assets, and rendering the icons |
 | [Writing the documentation](#writing-the-documentation) | the documentation site: its toolchain, rules and example model |
-| [Specifications](#specifications) | the requirements, design and conventions, and how current each is |
+| [Documents in the repository](#documents-in-the-repository) | the documents kept with the code, and how current each is |
 | [la-gram-git's container image](#la-gram-gits-container-image) | building la-gram-git's image yourself |
 | [The room server's container image](#the-room-servers-container-image) | building the room server's image yourself, and checking it |
 
@@ -1637,18 +1636,13 @@ not run hooks yet: the hook's functions would run as a pass over the built site 
 validation and strictness are to be checked against MkDocs'. It has its own search, so `plugins:
 [search]` is the setting to look at again.
 
-## Specifications
+## Documents in the repository
 
-These are la-gram's engineering documents: they say what la-gram is meant to do and why it is built as
-it is. They live in the repository, beside the code, and are not part of the documentation site. Where one of
-them and the site disagree, the site follows the code; the notes below say where each stands.
-
-### In the repository
+These documents are kept with the code and are not part of the documentation site. Where one of them and
+the site disagree, the site follows the code. The *Status* column says how current each document is.
 
 | Document | What it is | Status |
 |---|---|---|
-| [`docs/git-collaboration-spec.md`](docs/git-collaboration-spec.md) | the specification of Git-native collaboration on models | ahead of the code: the clean filter (C3), the commit-graph sidecar (C6), SPARQL at any commit (C7) and a room bound to a branch (C8) are not built. Of its Git plumbing, the merge driver is ([`init merge-driver`](https://app.linked.archi/la-gram/docs/reference/la-gram-git/#init-merge-driver)); what la-gram does with Git is in [Git storage](https://app.linked.archi/la-gram/docs/guide/git/) |
-| [`docs/git-collaboration/reference/`](https://github.com/linked-archi/la-gram/tree/main/docs/git-collaboration/reference) | Python prototypes of the merge, the semantic diff and the commit objects, written for that specification | prototypes, not la-gram's code |
 | [`README.md`](README.md) | the repository's front page: what la-gram is, where to try it and read about it, and how to start working on it | current, in brief; this file, `RELEASING.md` and `HOSTING.md` give the detail |
 | [`packages/la-gram-git/README.md`](packages/la-gram-git/README.md) | la-gram-git's README, as npm shows it | current; [la-gram-git command line](https://app.linked.archi/la-gram/docs/reference/la-gram-git/) adds the environment variables and aliases it leaves out |
 | [`packages/rooms-server/README.md`](packages/rooms-server/README.md) | the room server's README, as npm shows it | current; [HOSTING.md](HOSTING.md#collaboration-server) adds a room's files, the HTTP interface and what happens when a save fails |

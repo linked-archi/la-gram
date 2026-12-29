@@ -96,7 +96,7 @@ npm run typecheck && npm test
 For whoever changes, releases or hosts la-gram, kept with the code:
 
 - [DEVELOPING.md](DEVELOPING.md) — the architecture, building, testing and benchmarks, the bundled
-  metamodels, writing the documentation, the specifications;
+  metamodels, writing the documentation;
 - [RELEASING.md](RELEASING.md) — releasing la-gram, la-gram-git and the collaboration server, and how
   app.linked.archi installs la-gram;
 - [HOSTING.md](HOSTING.md) — hosting the web app and running the collaboration server.
@@ -111,7 +111,6 @@ For whoever changes, releases or hosts la-gram, kept with the code:
 | `ci/` | la-gram-git's CI templates for GitHub Actions and GitLab CI |
 | `docs-site/` | the documentation site's source (MkDocs) |
 | `tests/browser/` | the browser suite (Playwright) |
-| `docs/` | the Git collaboration specification |
 
 ## Licence
 
