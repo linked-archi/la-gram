@@ -484,8 +484,13 @@ version before either change, a deleted concept kept. A choice can be changed, a
 step, in a diagram ([as a restore is](history.md#restore)). Undo takes a choice back: the conflict shows the
 choice it had before, or is open again, and the tab counts it until you choose once more. Redo brings the
 choice back. The exception is *Keep it*, which leaves the model as the merge did: where undo or redo would
-bring *Keep it* back, the conflict is open instead, for you to choose once more. A click on what a conflict
-is about shows it.
+bring *Keep it* back, the conflict is open instead, for you to choose once more. If undo brings back only a
+part of what *Delete it* deleted, because somebody else has deleted the rest since, the conflict is open too.
+A click on what a conflict is about shows it.
+
+A relationship whose two ends were deleted, one on each side, belongs to two conflicts. It stays only while
+you keep both ends. After *Delete it* for both, *Keep it* for one brings back that end alone, and *Keep it* for
+the other brings back the second end with the relationship.
 
 1. Open the *Conflicts* tab.
 2. For the name of "Web shop", choose *Take theirs*.

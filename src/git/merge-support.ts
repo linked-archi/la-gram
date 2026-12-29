@@ -189,22 +189,42 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
    * If the model has another mix of the conflict's lines, or says something else about the conflict
    * ({@link saysSomethingElse}), the conflict stays as it is. It also stays if both sides have the same own lines,
    * because the model cannot tell the two sides apart then.
+   *
+   * The version in which a concept is deleted does not need the exact lines, because somebody else can delete more
+   * between a choice and its Undo:
+   *
+   * - A row that shows *Delete it* opens as soon as the model has a part of what was deleted. Undo of *Delete it*
+   *   brings back Billing without its flow to Portal, for example, if Portal is gone by then. The row must not say that
+   *   Billing is deleted.
+   * - The model has that version when it has nothing of what was deleted.
    */
   const followModel = (entry: Shown): boolean => {
-    const { held, options } = entry.conflict;
+    const { held, options, deletedBy } = entry.conflict;
     const own = (lines: readonly string[]) => lines.filter((line) => entry.own.has(line));
     const now = new Set([...entry.own].filter(inModel));
     if (hasExactly(now, own(entry.current))) return false;
+    const deleted = deletedBy !== undefined && [...now].every((line) => options[deletedBy].includes(line));
+    const partBack = deletedBy !== undefined && entry.picked === deletedBy && !deleted;
     const asMerged = hasExactly(now, own(held));
-    const sides = (['ours', 'theirs'] as const).filter((s) => hasExactly(now, own(options[s])));
+    const sides = (['ours', 'theirs'] as const).filter((s) => hasExactly(now, own(options[s])) || (deleted && s === deletedBy));
     const side = asMerged || sides.length !== 1 ? undefined : sides[0];
-    if ((!asMerged && !side) || saysSomethingElse(entry)) return false;
+    if (!partBack && ((!asMerged && !side) || saysSomethingElse(entry))) return false;
     const picked = side && entry.everPicked.has(side) ? side : undefined;
     const redraw = picked !== entry.picked;
     entry.current = side ? options[side] : held;
     entry.picked = picked;
     return redraw;
   };
+
+  /**
+   * Checks whether the answer to another conflict took a line out of the model. Such a line is in that conflict's
+   * `held` and not in the version that stands for the conflict now.
+   *
+   * For example, Ana deleted Billing and Ben deleted Portal, and *Delete it* is chosen for both. The flow between the
+   * two is a line of both conflicts. *Keep it* for Billing must not bring the flow back while Portal is deleted.
+   */
+  const takenByAnother = (line: string, entry: Shown): boolean =>
+    (shown?.entries ?? []).some((other) => other !== entry && other.conflict.held.includes(line) && !other.current.includes(line));
 
   /**
    * Returns the model as it will be once `removed` is taken out of the store and `added` is put in, as the kernel's
@@ -297,7 +317,7 @@ export function startMerging(app: App, ui: MountedUi): { support: MergeSupport; 
     const keep = new Set(chosen);
     const before = new Set(entry.current);
     let removed = entry.current.filter((line) => !keep.has(line));
-    let added = chosen.filter((line) => !before.has(line));
+    let added = chosen.filter((line) => !before.has(line) && !takenByAnother(line, entry));
     if (entry.conflict.shared?.length) {
       // The kernel answers which shared triples to add and which to remove once this answer is applied. It is asked
       // before the store changes, so that each of those triples is written at most once in the step, and only where

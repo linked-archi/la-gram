@@ -407,14 +407,8 @@ function deletedWith(model: RdfStore, views: OxigraphViewManager, iri: string, k
   const view = model.getQuads(nn(iri), T.visView, null, MODEL)[0]?.object.value;
   let quads: Quad[];
   if (kind === 'view') quads = views.collectViewQuads(iri);
-  else if (kind === 'concept') {
-    // What is drawn inside a box of the element is inside nothing once the box is gone.
-    // TODO: remove `drawnInside` once the kernel's deletion of an element gives these statements too. It gives them
-    // when a box is taken off a diagram, and leaves them when the element is deleted.
-    const boxes = model.getQuads(null, T.archElement, nn(iri), MODEL).map(({ subject }) => subject as NamedNode);
-    const drawnInside = boxes.flatMap((box) => model.getQuads(null, T.inNode, box, MODEL));
-    quads = [...collectElementQuads(model, iri), ...drawnInside];
-  } else if (kind === 'relationship') quads = collectRelationshipQuads(model, iri);
+  else if (kind === 'concept') quads = collectElementQuads(model, iri);
+  else if (kind === 'relationship') quads = collectRelationshipQuads(model, iri);
   else if (!view) quads = [];
   else quads = kind === 'box' ? views.collectNodeQuads(view, iri) : views.collectLinkQuads(view, iri);
   return quads.filter((quad) => quad.graph.termType === 'DefaultGraph');
