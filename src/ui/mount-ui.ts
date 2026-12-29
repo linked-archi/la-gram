@@ -102,7 +102,8 @@ import {
 } from './arrange-settings.js';
 import { REFERENCE_WORDS, type ArrangeDialog, type ArrangeQuickAction } from './panels/canvas-toolbar.js';
 import { FIT_LIMIT, type Alignment, type GridAxis, type SizeDimension, type SizeReference } from '../layout/arrange-geometry.js';
-import { gridNote, layoutView, loadedBands, type ArrangeDeps } from './arrange-view.js';
+import { gridNote, layOutInTurn, layoutView, loadedBands, type ArrangeDeps } from './arrange-view.js';
+import { hasSize, unplacedDiagrams } from '../layout/unplaced.js';
 import { applyViewLayout } from '../layout/view-layout.js';
 import { layout as layOut } from '../layout/layout-service.js';
 import { withRouterRoutes, withViewRouterRoutes } from '../layout/reroute.js';
@@ -111,7 +112,7 @@ import type { DrawingOrderChange } from '@linked.archi/kernel/model-manager';
 import { unchangedMessage } from './canvas/drawing-order-actions.js';
 import { withNeighbourBands } from '../layout/bands.js';
 import { workerEngine } from '../layout/elk-engine.js';
-import { DEFAULT_LAYOUT_OPTIONS, type LayoutDirection, type LayoutInput, type LayoutSpacing } from '../layout/layout-types.js';
+import { DEFAULT_LAYOUT_OPTIONS, type LayoutDirection, type LayoutInput, type LayoutResult, type LayoutSpacing } from '../layout/layout-types.js';
 import { relationshipClassOf as relationshipClassIn } from '@linked.archi/kernel/model-manager/cascade.js';
 import {
   listQuestions,
@@ -147,7 +148,7 @@ import { aboutBlocks, BUILD, downloadBlocks, isMacPlatform, runtimeOf, shortcutB
 import { isElectronEnvironment } from '../platform/platform-factory.js';
 import { desktopBridge, isDesktopMenuCommand } from '../platform/desktop-bridge.js';
 import type { ModelEventHandler } from './event-bus.js';
-import { BusyIndicator, type Loader, type LoaderOptions } from './busy.js';
+import { BusyIndicator, nextPaint, type Loader, type LoaderOptions } from './busy.js';
 import { noViewNotice } from './no-view.js';
 import { NO_LOCKS, heldAmongDeleted, refusal, whoHas, type Held, type Locks } from './locks.js';
 import { LaViews, SESSION_VIEWS_KEY, type FullScreenRequest, type PaneSide, type ViewListRequest } from './dock/views.js';
@@ -269,6 +270,7 @@ import {
   type DrawRelationshipsQuestion,
   type RetypeElementRequest,
   takenByDiagram,
+  FIGURE_SIZES,
 } from './canvas/diagram-canvas.js';
 import { canvasLabelSource, describeCanvasConcept } from './canvas/canvas-model-readers.js';
 import { buildClassClosure, type ClassClosure } from './canvas/relationship-resolution.js';
@@ -451,6 +453,13 @@ export interface MountedUi {
    * changes, or is shared in a room. `false` when the user says no.
    */
   confirmReplace(what: string): Promise<boolean>;
+  /**
+   * Lays out the diagrams that the model just opened gives no positions for (Req 21.9), as part of opening it.
+   *
+   * @param opened What opening the model returned.
+   * @returns What was laid out, to say after opening. An empty string if nothing was.
+   */
+  layOutOpened(opened: { autoPlaced: number }): Promise<string>;
   /** Open a model file's text as File › Open does — the model replaced — and say what it did. */
   openModelText(text: string, fileName: string): Promise<void>;
   /** Run work under the loader, saying what is opening (Req 11.13): shown and painted first, gone after. */
@@ -4544,17 +4553,61 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     return withRouterRoutes(result, nodes, input.edges.map((e) => ({ id: e.id, source: e.source, target: e.target })));
   };
   /**
-   * A model opened with no geometry — placed in the grid by the session — laid out by ELK (Req 21.9): written as
-   * part of the load, not as a step to undo. What la-gram says when the grid stays.
+   * Lays out what the model just opened gives no positions for (Req 21.9): the first diagram, if the session has placed
+   * the elements on it because no view had a shape, and every diagram whose shapes have no position. It is part of
+   * opening the model. So there is no step to undo, no change to save, and no date of modification.
+   *
+   * @returns What was laid out, to say after opening. An empty string if nothing was.
    */
-  const layoutLoaded = async (viewIri: string | undefined): Promise<string> => {
-    if (!viewIri) return '';
-    const result = withViewRouterRoutes(viewManager, viewIri, await layoutView(layoutDeps(), viewIri, arrangeSettings()));
-    if (result.engine !== 'elk' || session.activeViewIri !== viewIri) return gridNote(result);
-    applyViewLayout(viewManager, viewIri, result);
-    diagramCanvas.syncFromStore();
-    diagramCanvas.fitAgain();
-    return '';
+  const layOutOpened = async ({ autoPlaced }: { autoPlaced: number }): Promise<string> => {
+    const open = session.activeViewIri;
+    if (autoPlaced && open) {
+      const result = await layoutView(layoutDeps(), open, arrangeSettings());
+      // The session's own grid stays when the layout gives a grid as well.
+      if (result.engine !== 'grid' && session.activeViewIri === open) writeOpenedLayout(open, result);
+      const note = gridNote(result.reason);
+      return `${autoPlaced} elements laid out${note ? ` (${note})` : ''}`;
+    }
+    // The open diagram first, because it is on the screen.
+    const unplaced = unplacedDiagrams(store, viewManager).sort((a, b) => Number(b === open) - Number(a === open));
+    if (unplaced.length === 0) return '';
+    const total = unplaced.length.toLocaleString('en');
+    const loader = busy.show(`Laying out ${plural(unplaced.length, 'diagram')}…`);
+    let painted = performance.now();
+    try {
+      return await layOutInTurn(
+        unplaced,
+        async (viewIri, timeoutMs) => {
+          const sizeOfNode = (node: NodeInfo) =>
+            hasSize(store, node) ? node.bounds : node.figure ? FIGURE_SIZES[node.figure.kind] : sizeOf(node.elementIri);
+          const result = await layoutView(layoutDeps(), viewIri, arrangeSettings(), { sizeOf: sizeOfNode, timeoutMs });
+          // Another model can have been opened while ELK was at work.
+          if (!viewManager.getView(viewIri)) return undefined;
+          writeOpenedLayout(viewIri, result);
+          return result;
+        },
+        async (turn) => {
+          if (unplaced.length === 1) return;
+          loader.say(`Laying out ${turn.toLocaleString('en')} of ${total} diagrams…`);
+          // Writing the results holds the page, so let the browser paint now and then.
+          if (performance.now() - painted < 200) return;
+          await nextPaint();
+          painted = performance.now();
+        },
+      );
+    } finally {
+      loader.close();
+    }
+  };
+  /** Writes the layout of a diagram of the model just opened, and shows it in the panes that have drawn the diagram. */
+  const writeOpenedLayout = (viewIri: string, result: LayoutResult): void => {
+    const routed = withViewRouterRoutes(viewManager, viewIri, result);
+    app.withoutStamps(() => applyViewLayout(viewManager, viewIri, routed));
+    for (const p of panes) {
+      if (p.viewIri !== viewIri || p.kind !== 'diagram' || !p.drawn) continue;
+      p.canvas.syncFromStore();
+      p.canvas.fitAgain();
+    }
   };
   /** *Arrange view…* (Req 21.11): the open diagram, or what is selected, laid out as asked — one step to undo. */
   const arrangeView = async (): Promise<void> => {
@@ -4634,12 +4687,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const only = values.scope === 'selection' ? new Set(selected) : undefined;
     if (diagramCanvas.lockRefusesMoving(only)) return;
     // ELK places the elements; the lines are routed as *Arrange relationships* routes them (Req 22.2).
-    const result = withViewRouterRoutes(viewManager, viewIri, await layoutView(layoutDeps(), viewIri, chosen, only));
+    const result = withViewRouterRoutes(viewManager, viewIri, await layoutView(layoutDeps(), viewIri, chosen, only ? { only } : {}));
     if (session.activeViewIri !== viewIri) return;
     if (diagramCanvas.lockRefusesMoving(result.bounds.keys())) return;
     diagramCanvas.recordChange(() => applyViewLayout(viewManager, viewIri, result));
     const [placed, routed] = [result.bounds.size, result.routes.size];
-    const note = gridNote(result);
+    const note = gridNote(result.reason);
     dialogs.toast(
       `Arranged ${placed} element${placed === 1 ? '' : 's'}` +
         (routed > 0 ? ` and ${routed} relationship${routed === 1 ? '' : 's'}` : '') +
@@ -5626,15 +5679,15 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
 
   /** Open a model file's text as File › Open does, and say what it did — under the loader (Req 11.13). */
   const openModelText = async (text: string, fileName: string): Promise<void> => {
-    let gridOnly = '';
+    let laidOut = '';
     const opened = await busy.while(`Opening ${fileName}…`, async () => {
       const result = await app.openModel(text, fileName);
-      gridOnly = result.autoPlaced ? await layoutLoaded(session.activeViewIri) : '';
+      laidOut = await layOutOpened(result);
       return result;
     });
     report(
       `Opened ${fileName}: ${opened.quadCount} triples` +
-        (opened.autoPlaced ? `, ${opened.autoPlaced} elements laid out${gridOnly ? ` (${gridOnly})` : ''}` : '') +
+        (laidOut ? `, ${laidOut}` : '') +
         (opened.migration.renamed + opened.migration.relationships + opened.migration.placements > 0
           ? ', older vocabulary migrated'
           : '') +
@@ -5795,7 +5848,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           const result = await busy
             .while(`Importing ${file.name}…`, async () => {
               const imported = await app.importArchiMate(file.text, file.name);
-              if (imported.autoPlaced) await layoutLoaded(imported.viewIri);
+              await layOutOpened(imported);
               return imported;
             })
             .catch((err: unknown) => {
@@ -6745,6 +6798,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     dialogs,
     report,
     confirmReplace: guardUnsaved,
+    layOutOpened,
     openModelText,
     busy: (message, work) => busy.while(message, work),
     cover: (message, options) => busy.show(message, options),

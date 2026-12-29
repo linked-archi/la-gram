@@ -74,7 +74,7 @@ async function bootstrap(): Promise<void> {
       const name = modelUrl.split(/[/?#]/).filter(Boolean).pop() ?? 'model.ttl';
       const text = await response.text();
       // Under the loader, as File › Open (Req 11.13).
-      await ui.busy(`Opening ${name}…`, () => app.openModel(text, name));
+      await ui.busy(`Opening ${name}…`, async () => ui.layOutOpened(await app.openModel(text, name)));
     } catch (err: unknown) {
       console.error(`[la-gram] Could not open ${modelUrl}`, err);
     }

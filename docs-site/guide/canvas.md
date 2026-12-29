@@ -770,7 +770,11 @@ choices is placed the same, to the pixel.
     message says why: *Arranged 2100 elements; too many elements for the layered layout: placed in a
     grid.*
 
-A model opened with no diagram geometry, and a diagram made with [*Render as new
+In a diagram in which no relationship joins two elements, the elements are placed in rows, about as wide for
+their height as a screen. With *Group by band*, each band starts a new row. With *Right* or *Left* the elements are
+placed in columns.
+
+A diagram that is opened [without positions](files.md#no-positions), and one made with [*Render as new
 view*](sparql.md#render-as-new-view), are laid out the same way, with the choices last made here.
 
 ## Tidy a diagram {#tidy-a-diagram}

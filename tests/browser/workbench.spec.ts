@@ -9369,3 +9369,186 @@ describe('a diagram opens with all of it in sight (Req 24.17)', () => {
     findings.push('a diagram opens whole: at once, by a link, in full screen, laid out; kept until moved or changed: ok');
   });
 });
+
+describe('a model whose diagrams have no positions (Req 21.9, 21.14)', () => {
+  let page: Page;
+  const NS = 'https://example.org/unplaced/';
+  const PREFIXES = [
+    `@prefix e: <${NS}> .`,
+    '@prefix arch: <https://meta.linked.archi/core#> .',
+    '@prefix v: <https://meta.linked.archi/core-vis#> .',
+    '@prefix skos: <http://www.w3.org/2004/02/skos/core#> .',
+    '@prefix am: <https://meta.linked.archi/archimate4/onto#> .',
+  ];
+  const at = (x: number, y: number) => ` ; v:bounds-x ${x}.0 ; v:bounds-y ${y}.0 ; v:bounds-w 120.0 ; v:bounds-h 55.0`;
+  const diagram = (id: string, label: string) => `e:${id} a arch:View, arch:Diagram ; arch:inModel e:model ; skos:prefLabel "${label}"@en .`;
+  /** An element and its shape in a view. `place` holds the triples of its position. */
+  const element = (view: string, id: string, place = '') =>
+    `e:${id} a arch:Element, arch:ModelConcept, am:ApplicationComponent ; arch:inModel e:model ; arch:inView e:${view} ; skos:prefLabel "${id}"@en . ` +
+    `e:node-${id} a v:ArchNode ; v:view e:${view} ; v:archElement e:${id}${place} .`;
+  /** A flow between two elements and its line in a view. */
+  const flow = (view: string, id: string, from: string, to: string) =>
+    `e:${id} a arch:QualifiedRelationship, arch:ModelConcept, am:Flow ; arch:inModel e:model ; arch:inView e:${view} ; arch:source e:${from} ; arch:target e:${to} . ` +
+    `e:line-${id} a v:Link ; v:view e:${view} ; v:archRelationship e:${id} ; v:source e:node-${from} ; v:target e:node-${to} .`;
+  /**
+   * Three diagrams. *Joined* has five elements in a tree and *Loose* has thirty that no line joins, all without a
+   * position. *Arranged* has one element with a position and one without.
+   */
+  const MODEL_TEXT = [
+    ...PREFIXES,
+    'e:model a arch:Model ; skos:prefLabel "Unplaced"@en .',
+    diagram('joined', 'Joined'),
+    diagram('loose', 'Loose'),
+    diagram('arranged', 'Arranged'),
+    ...['a', 'b', 'c', 'd', 'f'].map((id) => element('joined', id)),
+    ...[['a', 'b'], ['a', 'c'], ['b', 'd'], ['b', 'f']].map(([from, to]) => flow('joined', `${from}-${to}`, from!, to!)),
+    ...Array.from({ length: 30 }, (_, i) => element('loose', `part-${i}`)),
+    element('arranged', 'kept', at(300, 200)),
+    element('arranged', 'bare'),
+  ].join('\n');
+
+  interface Box {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }
+  /** The boxes of a view's shapes in the model, by the IRI of the shape. */
+  const boxes = (on: Page, view: string) =>
+    on.evaluate((iri) => {
+      const nodes = (window as any).__LA_GRAM_APP__.components.viewManager.getNodes(iri) as Array<{ nodeIri: string; bounds: Box }>;
+      return Object.fromEntries(nodes.map((n) => [n.nodeIri, n.bounds])) as Record<string, Box>;
+    }, NS + view);
+  const overlapping = (drawn: Record<string, Box>) => {
+    const all = Object.values(drawn);
+    return all.some((a, i) => all.some((b, j) => i < j && a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height));
+  };
+  /** The boxes as the canvas in use draws them, and whether all of the diagram is in sight. */
+  const drawn = (on: Page) =>
+    on.evaluate(() => {
+      const canvas = (window as any).__LA_GRAM_UI__.diagramCanvas;
+      const { x, y, width, height, inner, scale } = canvas.getDiagram().get('canvas').viewbox();
+      const shapes = canvas.getDiagram().get('elementRegistry').getAll().filter((s: any) => s.parent && !s.waypoints) as Box[];
+      return {
+        view: canvas.currentView() as string,
+        scale: scale as number,
+        places: new Set(shapes.map((s) => `${s.x},${s.y}`)).size,
+        whole: inner.x >= x && inner.y >= y && inner.x + inner.width <= x + width && inner.y + inner.height <= y + height,
+      };
+    });
+  const openText = (on: Page, text: string) => on.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'unplaced.ttl') as Promise<void>, text);
+  const lastToast = (on: Page) => on.locator('.la-toasts .la-toast-text').last().innerText();
+  const openView = async (on: Page, view: string) => {
+    await on.evaluate((iri) => (window as any).__LA_GRAM_UI__.openInPlace(iri), NS + view);
+    await until(async () => (await drawn(on)).view === NS + view, `${view} drawn`);
+  };
+
+  beforeAll(async () => {
+    ({ page } = await openPage());
+    await page.locator(PALETTE_ACTOR).waitFor({ state: 'visible', timeout: 30_000 });
+    await openText(page, MODEL_TEXT);
+  }, 120_000);
+
+  it('lays out each of them as the model opens, and says how many', async () => {
+    expect(await lastToast(page)).toMatch(/^Opened unplaced\.ttl: \d+ triples, 2 diagrams laid out\.$/);
+    for (const [view, count] of [['joined', 5], ['loose', 30]] as const) {
+      const placed = await boxes(page, view);
+      expect(Object.keys(placed)).toHaveLength(count);
+      expect(overlapping(placed)).toBe(false);
+      await openView(page, view);
+      await until(async () => (await drawn(page)).whole, `${view} in sight`);
+      expect((await drawn(page)).places).toBe(count);
+    }
+  });
+
+  it('places elements that no line joins in rows that can be read, and not in one long row', async () => {
+    const all = Object.values(await boxes(page, 'loose'));
+    expect(new Set(all.map((b) => b.y)).size).toBeGreaterThan(2);
+    await openView(page, 'loose');
+    expect((await drawn(page)).scale).toBeGreaterThan(0.5);
+  });
+
+  it('leaves a diagram as it is in which one shape has a position', async () => {
+    const placed = await boxes(page, 'arranged');
+    expect(placed[`${NS}node-kept`]).toEqual({ x: 300, y: 200, width: 120, height: 55 });
+    expect(placed[`${NS}node-bare`]).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it('counts as part of opening: nothing to save or to undo, and no concept is dated as modified', async () => {
+    await openView(page, 'joined');
+    const before = await boxes(page, 'joined');
+    const state = await page.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const modified = { termType: 'NamedNode', value: 'http://purl.org/dc/terms/modified' };
+      // The model is the default graph. The metamodels beside it have dates of their own.
+      const dated = app.components.store.getQuads(null, modified).filter((q: any) => q.graph.termType === 'DefaultGraph');
+      return { dirty: app.isDirty() as boolean, dated: dated.map((q: any) => q.subject.value) as string[] };
+    });
+    expect(state).toEqual({ dirty: false, dated: [] });
+    await page.locator('.la-diagram-host:visible').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await boxes(page, 'joined')).toEqual(before);
+  });
+
+  it('saves the positions with the model, and does not lay it out again', async () => {
+    const before = { joined: await boxes(page, 'joined'), loose: await boxes(page, 'loose') };
+    const saved = await page.evaluate(() => (window as any).__LA_GRAM_APP__.saveModel() as { text: string; fileName: string });
+    await page.evaluate(({ text, fileName }) => (window as any).__LA_GRAM_UI__.openModelText(text, fileName), saved);
+    expect(await lastToast(page)).toMatch(/^Opened .*: \d+ triples\.$/);
+    expect({ joined: await boxes(page, 'joined'), loose: await boxes(page, 'loose') }).toEqual(before);
+  });
+
+  it('arranges a diagram without lines in rows too, with Arrange view…', async () => {
+    await openView(page, 'loose');
+    await page.evaluate((view) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      for (const [i, n] of app.components.viewManager.getNodes(view).entries()) {
+        app.components.viewManager.updateNodeBounds(view, n.nodeIri, { ...n.bounds, x: 200 + 5 * i, y: 100 + 5 * i });
+      }
+      app.components.eventBus.emit('model-changed', { origin: 'test' });
+    }, `${NS}loose`);
+    expect(overlapping(await boxes(page, 'loose'))).toBe(true);
+    await page.locator('canvas-toolbar button[data-action="arrange-view"]').click();
+    const dialog = page.locator('.la-dialog');
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.locator('.la-button.primary').click();
+    await until(async () => !overlapping(await boxes(page, 'loose')), 'the layout', 30_000);
+    const all = Object.values(await boxes(page, 'loose'));
+    expect(new Set(all.map((b) => b.y)).size).toBeGreaterThan(2);
+    // The drawing stays where its top left was.
+    expect([Math.min(...all.map((b) => b.x)), Math.min(...all.map((b) => b.y))]).toEqual([200, 100]);
+  });
+
+  it('lays out a model that the page opens from its address too, one without any shape as well', async () => {
+    const plain = [
+      ...PREFIXES,
+      'e:model a arch:Model ; skos:prefLabel "Chain"@en .',
+      ...Array.from({ length: 5 }, (_, i) => `e:p${i} a arch:Element, arch:ModelConcept, am:ApplicationComponent ; arch:inModel e:model ; skos:prefLabel "Part ${i}"@en .`),
+      ...Array.from({ length: 4 }, (_, i) => `e:r${i} a arch:QualifiedRelationship, arch:ModelConcept, am:Flow ; arch:inModel e:model ; arch:source e:p${i} ; arch:target e:p${i + 1} .`),
+    ].join('\n');
+    const openWithPage = async (text: string) => {
+      const session = await openSession();
+      sessions.push(session);
+      await session.page.route('**/with-page.ttl', (route) => route.fulfill({ status: 200, contentType: 'text/turtle', body: text }));
+      await session.page.goto(`${server.baseUrl}/index.html?model=with-page.ttl`, { waitUntil: 'load' });
+      await waitForAppReady(session.page);
+      return session.page;
+    };
+    const unplaced = await openWithPage(MODEL_TEXT);
+    await until(async () => {
+      const all = await boxes(unplaced, 'loose');
+      return Object.keys(all).length === 30 && !overlapping(all);
+    }, 'the diagrams laid out');
+    expect(overlapping(await boxes(unplaced, 'joined'))).toBe(false);
+
+    // Five elements in a chain are under each other, and in the session's grid beside each other.
+    const chain = await openWithPage(plain);
+    await until(async () => (await drawn(chain)).places === 5, 'the chain drawn');
+    await until(async () => chain.evaluate(() => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const ys = app.components.viewManager.getNodes(app.session.activeViewIri).map((n: any) => n.bounds.y);
+      return new Set(ys).size === 5;
+    }), 'the chain laid out');
+    findings.push('diagrams without positions: laid out on opening, by a link too, in rows without lines, saved: ok');
+  }, 90_000);
+});

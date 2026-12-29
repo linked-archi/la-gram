@@ -8,7 +8,7 @@ import type { ElkExtendedEdge, ElkNode, LayoutOptions as ElkOptions } from 'elkj
 import type { LayoutEdge, LayoutInput, LayoutNode, LayoutOptions, LayoutSpacing } from './layout-types.js';
 
 /** Between nodes, and between the layered layout's layers (Req 21.7). */
-const SPACING: Record<LayoutSpacing, { node: number; layer: number }> = {
+export const SPACING: Record<LayoutSpacing, { node: number; layer: number }> = {
   compact: { node: 30, layer: 50 },
   normal: { node: 50, layer: 80 },
   roomy: { node: 80, layer: 120 },
