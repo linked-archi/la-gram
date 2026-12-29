@@ -348,6 +348,8 @@ describe('PropertyPanel', () => {
         _shapes: new Map(),
         _pickedPredicate: '',
         _newValue: '',
+        // Nothing in the page has the cursor.
+        getRootNode: () => ({ activeElement: null }),
         dispatchEvent: vi.fn(),
         catalog: undefined,
         _shownIris: new Set(),
@@ -464,7 +466,9 @@ describe('PropertyPanel', () => {
         '_heldShapes',
         '_withChoices',
         '_multiple',
-        '_renderGroup',
+        '_rowsOf',
+        '_renderRows',
+        '_keyOf',
         '_sharedProperties',
         '_renderSharedTab',
         '_renderDifferingRow',
@@ -1380,7 +1384,8 @@ describe('PropertyPanel', () => {
         const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
         // Which of its pair's values: the one the row shows.
         const shown = { pair: `${E}/property/b`, pairValue: { value: 'Team A' } };
-        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team C', ...shown, previous: 'Team A' });
+        // And its name, in case somebody else has deleted the property by the time the value is written.
+        expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team C', ...shown, previous: 'Team A', customName: 'Owner' });
         ctx._remove(teamA);
         expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: 'Team A', ...shown });
         // A value proposed in a language is added as plain text all the same.
@@ -1430,6 +1435,7 @@ describe('PropertyPanel', () => {
           pair: `${E}/property/s`,
           pairValue: { value: 'Toerist', language: 'nl' },
           previous: 'Toerist',
+          customName: 'Segment',
         });
         ctx._remove(rows[1]!);
         expect(detail()).toEqual({ elementIri: E, predicate: CUSTOM, value: '450.50', pair: `${E}/property/p`, pairValue: { value: '450.50', currency: 'EUR' } });
@@ -1456,7 +1462,7 @@ describe('PropertyPanel', () => {
         }
         expect(events()).toHaveLength(0);
         ctx._renameCustom(owner, field('  Steward '));
-        expect(events().map((e: CustomEvent) => e.detail)).toEqual([{ elementIri: E, name: 'Owner', to: 'Steward' }]);
+        expect(events().map((e: CustomEvent) => e.detail)).toEqual([{ elementIri: E, name: 'Owner', to: 'Steward', pair: `${E}/property/b` }]);
         // What the App does with it, then listed again: both values by the new name, the same pairs, still shown.
         renameCustomProperty(ctx.rdfStore, E, 'Owner', 'Steward');
         ctx._loadProperties();
@@ -1490,7 +1496,7 @@ describe('PropertyPanel', () => {
         const detail = () => (ctx.dispatchEvent.mock.calls.at(-1)[0] as CustomEvent).detail;
         ctx._acrossModel = key;
         ctx._renameCustom(owner, { value: 'Steward' });
-        expect(detail()).toEqual({ elementIri: E, name: 'Owner', to: 'Steward', everywhere: true });
+        expect(detail()).toEqual({ elementIri: E, name: 'Owner', to: 'Steward', everywhere: true, pair: `${E}/property/b` });
         // Back to *Only here* once renamed.
         expect(ctx._acrossModel).toBe('');
       });

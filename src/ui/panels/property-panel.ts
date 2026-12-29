@@ -43,6 +43,7 @@ import type { PairValue } from '../custom-property-values.js';
 import { isOwnClass, typesAbove } from '../own-definitions.js';
 import { HIDDEN_FIELDS } from '../concept-properties.js';
 import { lookFieldStyles, renderLookFields, renderLookPreview } from './look-fields.js';
+import { Typing, keepTyped } from './typed-text.js';
 import { modelNameOf } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { shapesOfModel } from '@linked.archi/kernel/rdf-engine/model-shapes.js';
@@ -206,7 +207,10 @@ export interface PropertyEditDetail {
   isIri?: boolean;
   /** The new literal's datatype, from the property's SHACL shape. */
   datatype?: string;
-  /** The value it replaces, as shown; absent or empty when there was none. */
+  /**
+   * The value it replaces, as shown; absent or empty when there was none. Somebody else may have changed or removed that
+   * value while the new one was typed (Req 3.54).
+   */
   previous?: string;
   /** That value's language tag, so a name in another language stays. */
   previousLanguage?: string;
@@ -214,7 +218,10 @@ export interface PropertyEditDetail {
   pair?: string;
   /** Which of the pair's values is replaced, where it may have several: the one the row shows (the kernel's KD-42). */
   pairValue?: PairValue;
-  /** Several selected (Req 3.34): the custom property's name, whose value `previous` is replaced on each of them. */
+  /**
+   * The custom property's name. With several selected, its value `previous` is replaced on each of them (Req 3.34). With
+   * one, the name is there to add the property again, if somebody else has deleted it while its value was typed.
+   */
   customName?: string;
   /** Several selected (Req 3.34): every one of them, `elementIri` the first; the value is replaced on each. */
   elementIris?: string[];
@@ -258,6 +265,12 @@ export interface PropertySetDetail {
   customName?: string;
 }
 
+/** A row of a list, with the key by which Lit's `repeat` knows it again. */
+interface ListRow {
+  key: unknown;
+  draw: () => TemplateResult;
+}
+
 /** A property of several concepts selected (Req 3.34), as the Properties tab lists it. */
 interface SharedProperty {
   key: string;
@@ -281,6 +294,8 @@ export interface PropertyRenameDetail {
   name: string;
   to: string;
   everywhere?: boolean;
+  /** The pair in whose row the new name was typed. Somebody else may have renamed the property meanwhile (Req 3.54). */
+  pair?: string;
 }
 
 /**
@@ -861,6 +876,38 @@ function typedValue(text: string): TypedOption | undefined {
 function rowKey(entry: PropertyEntry): string {
   const several = entry.pairIndex !== undefined ? ` ${entry.language ?? ''} ${entry.currency ?? ''} ${entry.value}` : '';
   return `${entry.predicate} ${entry.pair ? `${entry.pair}${several}` : entry.value}`;
+}
+
+/**
+ * Returns a key for each row, for Lit's `repeat`. A row with the same key as before stays in the page, with the cursor
+ * in it, however many rows come or go above it (Req 3.54). A row gets the key that the same value of the same property
+ * has in `before`. If there is none, the value is new, and the row gets the key of a value of that property that is
+ * gone: that is what an edit looks like. Any other row gets a key of its own. A custom property is known by its pair,
+ * so a row also keeps its key when the property is renamed.
+ */
+export function rowKeys(entries: readonly PropertyEntry[], before: ReadonlyMap<PropertyEntry, symbol>): Map<PropertyEntry, symbol> {
+  // Two rows that agree in all of this are values of one property, and only the value tells them apart.
+  const propertyOf = (e: PropertyEntry) => [e.subject ?? '', e.pair ?? e.predicate, e.language ?? ''].join('\n');
+  const free = new Map<string, Array<{ value: string; key: symbol }>>();
+  for (const [entry, key] of before) {
+    const rows = free.get(propertyOf(entry)) ?? [];
+    rows.push({ value: entry.value, key });
+    free.set(propertyOf(entry), rows);
+  }
+  const kept = new Map<PropertyEntry, symbol>();
+  const keep = (entry: PropertyEntry, matches: (value: string) => boolean): void => {
+    const rows = free.get(propertyOf(entry)) ?? [];
+    const at = rows.findIndex(({ value }) => matches(value));
+    if (at >= 0) kept.set(entry, rows.splice(at, 1)[0]!.key);
+  };
+  for (const entry of entries) keep(entry, (value) => value === entry.value);
+  for (const entry of entries) if (!kept.has(entry)) keep(entry, () => true);
+  return new Map(entries.map((entry) => [entry, kept.get(entry) ?? Symbol()]));
+}
+
+/** Names the look that the tabs *Appearance*, *Label*, *Figure* and *Image* edit: whose it is, and for which presentation or overlay. */
+function lookEdited(selection: AppearanceSelection | undefined): string {
+  return [selection?.scope, selection?.context, selection?.overlay?.iri, ...(selection?.targets ?? []).map((t) => t.iri)].join('\n');
 }
 
 /** Which of its pair's values a custom property's row shows. */
@@ -2594,11 +2641,26 @@ export class PropertyPanel extends LitElement {
   @state()
   private _entries: PropertyEntry[] = [];
 
+  /** The key of each row of {@link _entries} ({@link rowKeys}). */
+  private _rowKeys: ReadonlyMap<PropertyEntry, symbol> = new Map();
+
+  /** Whether the concept is to be read again, which waits while somebody types in a field ({@link _loadProperties}). */
+  private _readLater = false;
+
+  /**
+   * Tells which field of the panel somebody is typing in (Req 3.54). Three groups of fields are saved together: a custom
+   * property's new name with the choices under it, a suggested value with its language, and a further value with its
+   * language.
+   */
+  private readonly _typing = new Typing(this, '.custom-property, .suggested-row, .add-value-row');
+
   /** Its provenance, shown read-only on the information tab (Req 9.16). */
   @state()
   private _provenance: ConceptProvenance = { other: [] };
 
   override willUpdate(changedProperties: Map<string, unknown>): void {
+    const typedIn = this._typing?.field;
+    if (typedIn && this._standsForAnother(typedIn, changedProperties)) this._typing.discard();
     if (changedProperties.has('selectedIri')) {
       this._shownIris = new Set();
       this._acrossModel = '';
@@ -2626,6 +2688,7 @@ export class PropertyPanel extends LitElement {
       }
     }
     if (
+      this._readLater ||
       changedProperties.has('selectedIri') ||
       changedProperties.has('selectedIris') ||
       changedProperties.has('rdfStore') ||
@@ -2633,6 +2696,30 @@ export class PropertyPanel extends LitElement {
     ) {
       this._loadProperties();
     }
+  }
+
+  /**
+   * Whether a field stands for something else after an update: for another concept or, in the tabs that edit how a thing
+   * is drawn, for another look. Text that is being typed in the field was not meant for that.
+   */
+  private _standsForAnother(field: HTMLElement, changed: Map<string, unknown>): boolean {
+    const before = <T>(name: string, now: T): T => (changed.has(name) ? (changed.get(name) as T) : now);
+    if (before('selectedIri', this.selectedIri) !== this.selectedIri) return true;
+    const selected = new Set([this.selectedIri, ...(before('selectedIris', this.selectedIris) ?? [])]);
+    if (this.selectedIris.some((iri) => !selected.has(iri))) return true;
+    const tab = field.closest<HTMLElement>('.pane')?.dataset.tab;
+    return tab !== 'info' && tab !== 'properties' && lookEdited(before('appearance', this.appearance)) !== lookEdited(this.appearance);
+  }
+
+  /**
+   * Draws the panel. A browser takes the cursor out of a field that is moved in the page, as when a property's values
+   * change their order. The field gets the cursor back (Req 3.54).
+   */
+  protected override update(changedProperties: Map<string, unknown>): void {
+    const focused = this.shadowRoot?.activeElement;
+    super.update(changedProperties);
+    const wasMoved = focused?.isConnected && this.shadowRoot?.activeElement !== focused;
+    if (wasMoved) (focused as HTMLElement).focus({ preventScroll: true });
   }
 
   /** Re-read the selected concept after the model changed elsewhere. */
@@ -2687,8 +2774,14 @@ export class PropertyPanel extends LitElement {
   /** The statements of the shapes the model holds of its own ({@link _modelShapes}), read once each time the concept is. */
   private _ownShapes?: Quad[];
 
-  /** Query the RDF store for the selected element's properties. */
+  /**
+   * Query the RDF store for the selected element's properties. While somebody types in one of the panel's fields, the
+   * rows stay as they are: the row with the cursor would be gone, for example, if somebody else deleted its property.
+   * The concept is read once the typing has ended (Req 3.54).
+   */
   private _loadProperties(): void {
+    this._readLater = this._typing?.field !== undefined;
+    if (this._readLater) return;
     this._readAt = this._writes;
     this._suggestions = undefined;
     this._ownShapes = undefined;
@@ -2703,6 +2796,7 @@ export class PropertyPanel extends LitElement {
     }
 
     this._entries = this._readEntries(this.selectedIri, true);
+    this._rowKeys = rowKeys(this._entries, this._rowKeys ?? new Map());
     // Several selected (Req 3.34): the others' added properties too, for the Properties tab.
     this._others = this._multiple()
       ? this.selectedIris
@@ -2831,7 +2925,7 @@ export class PropertyPanel extends LitElement {
     const emptied = newValue.trim() === '';
     if (emptied && DEFAULT_FIELDS.includes(entry.predicate) && entry.emptied !== 'blank') {
       // Emptying the definition removes it, and a figure's text, which then draws nothing; a name cannot be emptied,
-      // and the field shows the name again (the value bindings are `live`).
+      // and the field shows the name again when it is drawn ({@link keepTyped}).
       if ((entry.predicate === SKOS_DEFINITION || entry.emptied === 'removed') && entry.value !== '') this._remove(entry);
       else this.requestUpdate();
       return;
@@ -2854,7 +2948,7 @@ export class PropertyPanel extends LitElement {
         pair: entry.pair,
         pairValue: pairValueOf(entry),
         previous: entry.value,
-        ...(this._multiple() && entry.customName !== undefined ? { customName: entry.customName } : {}),
+        ...(entry.customName !== undefined ? { customName: entry.customName } : {}),
       });
       this._loadProperties();
       return;
@@ -2911,6 +3005,8 @@ export class PropertyPanel extends LitElement {
   }
 
   private _emit<T>(name: string, detail: T): void {
+    // The event saves what was typed. The cursor may still be in the field, as after Enter.
+    this._typing?.end();
     // Several selected (Req 3.34): a property changed on the first is changed on each.
     const own = (detail as { elementIri?: string }).elementIri === this.selectedIri;
     const each = this._multiple() && own && ['property-add', 'property-edit', 'property-remove', 'property-set'].includes(name);
@@ -3107,6 +3203,7 @@ export class PropertyPanel extends LitElement {
    * reaching the button, would press it and open the row again.
    */
   private _stopAdding(): void {
+    this._typing?.end();
     this._adding = false;
     this._pickedPredicate = '';
     this._newValue = '';
@@ -3460,8 +3557,8 @@ export class PropertyPanel extends LitElement {
   /**
    * A custom property's name, as a field (Req 3.29); a property to make it (Req 3.35); and — when others in the model
    * have it too — where to rename or convert it: *Only here*, at first, or *Across the model (n)*. Enter, or focus
-   * leaving the three, renames it; Esc puts the name back. The field is not bound `live`, so a choice made after typing
-   * keeps what was typed.
+   * leaving the three, renames it; Esc puts the name back. The field takes the name only when that changes, so a choice
+   * made after typing keeps what was typed.
    */
   private _renderRename(entry: PropertyEntry) {
     const name = entry.customName ?? '';
@@ -3491,6 +3588,7 @@ export class PropertyPanel extends LitElement {
             } else if (e.key === 'Escape') {
               e.stopPropagation();
               input.value = name;
+              this._typing?.end();
             }
           }}
         />
@@ -3683,6 +3781,7 @@ export class PropertyPanel extends LitElement {
     if (!this.selectedIri || !listed) return;
     if (named === '' || named === name) {
       input.value = name;
+      this._typing?.end();
       return;
     }
     const everywhere = this._acrossModel === rowKey(entry);
@@ -3693,6 +3792,7 @@ export class PropertyPanel extends LitElement {
       name,
       to: named,
       ...(everywhere ? { everywhere: true } : {}),
+      ...(entry.pair ? { pair: entry.pair } : {}),
     });
     this._loadProperties();
   }
@@ -4328,7 +4428,7 @@ export class PropertyPanel extends LitElement {
           rows="4"
           aria-label="Label expression"
           placeholder=${choices.inherited ?? '{name}'}
-          .value=${live(text ?? '')}
+          .value=${keepTyped(text ?? '')}
           @change=${(e: Event) => change({ expression: (e.target as HTMLTextAreaElement).value || null, everyContext })}
         ></textarea>
         ${choices.inherited !== undefined && !own
@@ -4422,7 +4522,7 @@ export class PropertyPanel extends LitElement {
               class="property-value"
               aria-label=${`Name for ${context.label}`}
               placeholder="Its own name"
-              .value=${live(nameFor(context.iri))}
+              .value=${keepTyped(nameFor(context.iri))}
               @change=${(e: Event) =>
                 this.dispatchEvent(
                   new CustomEvent<ContextNameChangeDetail>('context-name-change', {
@@ -4473,7 +4573,7 @@ export class PropertyPanel extends LitElement {
             type="url"
             aria-label=${`Picture for ${label}`}
             placeholder=${context ? 'Its picture for every presentation' : 'https://… or data:image/…'}
-            .value=${live(current ?? '')}
+            .value=${keepTyped(current ?? '')}
             @change=${(e: Event) => {
               const typed = (e.target as HTMLInputElement).value.trim();
               if (typed && !imageUri(typed)) {
@@ -4855,7 +4955,7 @@ export class PropertyPanel extends LitElement {
             type="url"
             aria-label=${`Picture for ${context.label}`}
             placeholder="Its picture for every presentation"
-            .value=${live(current ?? '')}
+            .value=${keepTyped(current ?? '')}
             @change=${(e: Event) => {
               const typed = (e.target as HTMLInputElement).value.trim();
               if (typed && !imageUri(typed)) {
@@ -5058,7 +5158,7 @@ export class PropertyPanel extends LitElement {
                 type="url"
                 placeholder="https://… or data:image/…"
                 aria-label="Picture address"
-                .value=${live(current ?? '')}
+                .value=${keepTyped(current ?? '')}
                 @change=${(e: Event) => setAddress(e.target as HTMLInputElement)}
               />
             </span>
@@ -5270,7 +5370,7 @@ export class PropertyPanel extends LitElement {
       case 'textarea':
         return html`<textarea
           class="property-value"
-          .value=${live(entry.value)}
+          .value=${keepTyped(entry.value)}
           placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
           ?readonly=${entry.readonly}
           @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLTextAreaElement).value)}
@@ -5279,7 +5379,7 @@ export class PropertyPanel extends LitElement {
         return html`<input
           class="property-value ${entry.inherited ? 'inherited' : ''}"
           type=${this._inputType(entry)}
-          .value=${live(entry.value)}
+          .value=${keepTyped(entry.value)}
           placeholder=${entry.value ? '' : (entry.placeholder ?? DEFAULT_FIELD_PLACEHOLDER[entry.predicate] ?? '')}
           ?readonly=${entry.readonly}
           @change=${(e: Event) => this._onPropertyChange(entry, (e.target as HTMLInputElement).value)}
@@ -5302,21 +5402,33 @@ export class PropertyPanel extends LitElement {
       else groups.push([entry]);
     }
     return html`<ul class="property-list compact">
-      ${groups.map((values) => this._renderGroup(values))}
+      ${this._renderRows(groups.flatMap((values) => this._rowsOf(values)))}
     </ul>`;
   }
 
+  /** The key of a value's row ({@link rowKeys}). */
+  private _keyOf(entry: PropertyEntry): unknown {
+    return this._rowKeys?.get(entry) ?? rowKey(entry);
+  }
+
+  /** Draws the rows of a list. A row that was in the list before stays in the page, with the cursor in it (Req 3.54). */
+  private _renderRows(rows: readonly ListRow[]) {
+    return repeat(rows, (row) => row.key, (row) => row.draw());
+  }
+
   /** One property's values: a row, or a group with *+ Add a value* ({@link _renderPropertyList}). */
-  private _renderGroup(values: PropertyEntry[]) {
+  private _rowsOf(values: PropertyEntry[]): ListRow[] {
     const first = values[0]!;
-    if (values.length === 1 && this._addingValueTo !== entryKey(first)) return this._renderPropertyRow(first, true);
-    const more = this._takesAnotherValue(first, values.length);
-    return html`${values.map((entry, i) =>
-      this._renderPropertyRow(entry, i === 0, {
-        count: values.length,
-        place: i === 0 ? 'first' : i === values.length - 1 && !more ? 'last' : 'middle',
-      }),
-    )}${more ? this._renderAddValueRow(first) : nothing}`;
+    const alone = values.length === 1 && this._addingValueTo !== entryKey(first);
+    const more = !alone && this._takesAnotherValue(first, values.length);
+    const rows = values.map((entry, i): ListRow => {
+      const place = i === 0 ? 'first' : i === values.length - 1 && !more ? 'last' : 'middle';
+      return {
+        key: this._keyOf(entry),
+        draw: () => this._renderPropertyRow(entry, i === 0, alone ? undefined : { count: values.length, place }),
+      };
+    });
+    return more ? [...rows, { key: `add ${entryKey(first)}`, draw: () => this._renderAddValueRow(first) }] : rows;
   }
 
   /**
@@ -5369,7 +5481,9 @@ export class PropertyPanel extends LitElement {
       ${all.length > 0 ? this._renderListBar(all.length, listed.length) : nothing}
       ${listed.length > 0
         ? html`<ul class="property-list compact">
-            ${listed.map((p) => (p.same ? this._renderGroup(p.values) : this._renderDifferingRow(p, n)))}
+            ${this._renderRows(
+              listed.flatMap((p) => (p.same ? this._rowsOf(p.values) : [{ key: p.key, draw: () => this._renderDifferingRow(p, n) }])),
+            )}
           </ul>`
         : html`<div class="muted no-properties">
             ${filtering && all.length > 0 ? `No property matches “${this._filter.trim()}”.` : 'None of them has a property yet.'}
@@ -5404,6 +5518,7 @@ export class PropertyPanel extends LitElement {
           placeholder=${`Differs: ${note}`}
           aria-label=${`${entry.label}, on every one`}
           title=${title}
+          .value=${keepTyped('')}
           @change=${(e: Event) => set((e.target as HTMLInputElement).value)}
         />`;
     return html`<li class="property-row compact-row differing-row" data-kind="field" data-predicate=${entry.predicate} data-key=${p.key}>
@@ -5572,6 +5687,7 @@ export class PropertyPanel extends LitElement {
    * done, as {@link _stopAdding} says.
    */
   private _stopAddingValue(predicate: string): void {
+    this._typing?.end();
     this._addingValueTo = '';
     this._newValue = '';
     setTimeout(() => {
@@ -5900,9 +6016,10 @@ export class PropertyPanel extends LitElement {
               >`
             : nothing}
           ${suggested.length > 0
-            ? // Keyed: a row's value field is its property's, not reused for the next one once a value moves up.
+            ? // Keyed: a row's value field is its property's, not reused for the next one once a value moves up — and its
+              // concept's, so that text typed for one is not there for another (Req 3.54).
               html`<ul class="property-list compact suggested-list">
-                ${repeat(suggested, suggestionKey, (s) => this._renderSuggestedRow(s, type))}
+                ${repeat(suggested, (s) => `${this.selectedIri} ${suggestionKey(s)}`, (s) => this._renderSuggestedRow(s, type))}
               </ul>`
             : nothing}`,
       )}
@@ -6041,7 +6158,8 @@ export class PropertyPanel extends LitElement {
 
   /**
    * Add a suggestion's value; focus goes on to the suggestion that takes its place, once the property has moved up
-   * into the list — or, none left, to *+ Add property*.
+   * into the list — or, none left, to *+ Add property*. It stays where it is if somebody has left the row by a click
+   * into another field: what they type next is meant for that one (Req 3.54).
    */
   private _addSuggested(predicate: string, value: string, link?: NamedOption, proposal?: ProposedValue): void {
     if (value === '') return;
@@ -6053,6 +6171,9 @@ export class PropertyPanel extends LitElement {
     this._emitAdd(predicate, value, link, proposal, language);
     setTimeout(() => {
       void this.updateComplete.then(() => {
+        // The row that had the cursor is gone, so the cursor is nowhere, unless somebody has put it somewhere else.
+        const { activeElement } = this.getRootNode() as Document | ShadowRoot;
+        if (activeElement && activeElement !== document.body) return;
         const next =
           this.renderRoot.querySelectorAll<HTMLElement>('.suggested-row .suggested-value')[index] ??
           this.renderRoot.querySelector<HTMLElement>('.add-property');
@@ -6140,7 +6261,8 @@ export class PropertyPanel extends LitElement {
                     ${this._renderFigureText()}`
                 : active === 'info'
             ? html`<ul class="property-list">
-                ${this._renderDerivation()} ${this._renderId()} ${leading.map((entry) => this._renderEntry(entry))}
+                ${this._renderDerivation()} ${this._renderId()}
+                ${this._renderRows(leading.map((entry) => ({ key: this._keyOf(entry), draw: () => this._renderEntry(entry) })))}
                 ${this._renderReferencedFrom()} ${this.heading?.reference ? this._renderReference(this.heading.reference) : nothing}
                 ${this._renderContextNames()} ${this._renderProvenance()}
               </ul>`

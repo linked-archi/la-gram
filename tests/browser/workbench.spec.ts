@@ -6665,6 +6665,138 @@ describe('the Appearance tab', () => {
   });
 });
 
+describe('text typed in the property panel right after another edit (Req 3.54)', () => {
+  let page: Page;
+  let session: BrowserSession;
+
+  beforeAll(async () => {
+    ({ page, session } = await openPage());
+  }, 120_000);
+
+  const SKOS = 'http://www.w3.org/2004/02/skos/core#';
+  const valuesOf = (iri: string, property: string) =>
+    page.evaluate(
+      ([subject, predicate]) =>
+        (window as any).__LA_GRAM_APP__.components.store
+          .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: predicate })
+          .map((q: any) => q.object.value as string)
+          .sort() as string[],
+      [iri, SKOS + property],
+    );
+  /** Makes an element at `y` of the open diagram, with values of the SKOS properties named, and selects it. */
+  const selectNew = (label: string, y: number, values: Array<[property: string, value: string]> = []) =>
+    page.evaluate(
+      ({ label, y, values, namespace }) => {
+        const app = (window as any).__LA_GRAM_APP__;
+        const ui = (window as any).__LA_GRAM_UI__;
+        const type = 'https://meta.linked.archi/archimate4/onto#ApplicationComponent';
+        const iri = app.components.elementManager.createElement(type, app.session.modelIri, { label }).value as string;
+        app.components.viewManager.addElementToView(app.session.activeViewIri, iri, { x: 300, y, width: 160, height: 80 });
+        app.components.eventBus.emit('model-changed', { origin: 'test' });
+        ui.diagramCanvas.selectIris([iri]);
+        for (const [property, value] of values) {
+          const detail = { elementIri: iri, predicate: namespace + property, value, language: 'en' };
+          ui.propertyPanel.dispatchEvent(new CustomEvent('property-add', { detail }));
+        }
+        return iri;
+      },
+      { label, y, values, namespace: SKOS },
+    );
+
+  /** Returns a function that waits for the next validation to end and for the panel to be drawn with its findings. */
+  const nextValidation = async (): Promise<() => Promise<void>> => {
+    await page.evaluate(() => ((window as any).__findings = document.querySelector('property-panel')!.findings));
+    return async () => {
+      await until(() => page.evaluate(() => document.querySelector('property-panel')!.findings !== (window as any).__findings), 'the validation to end');
+      await page.evaluate(() => document.querySelector('property-panel')!.updateComplete);
+    };
+  };
+
+  it('is saved whole, although the end of the validation draws the panel again in the meantime', async () => {
+    const elementValidated = await nextValidation();
+    const iri = await selectNew('Till', 200);
+    await elementValidated();
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="info"]').click();
+    const name = panel.locator('input.property-value').first();
+    await until(async () => (await name.inputValue()) === 'Till', 'the element’s name');
+    const nameValidated = await nextValidation();
+    await name.fill('Shop till');
+    await panel.locator('textarea.property-value').click();
+    await page.keyboard.type('Takes payments ');
+    await nameValidated();
+    await page.keyboard.type('at the counter.');
+    await page.keyboard.press('Tab');
+    await until(async () => (await valuesOf(iri, 'definition')).length > 0, 'the definition');
+    expect(await valuesOf(iri, 'definition')).toEqual(['Takes payments at the counter.']);
+    expect(await valuesOf(iri, 'prefLabel')).toEqual(['Shop till']);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+
+  it('goes into the value that was clicked, although the edit before it changes the order of the values', async () => {
+    const iri = await selectNew('Desk', 360, [
+      ['altLabel', 'Blue desk'],
+      ['altLabel', 'Red desk'],
+    ]);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    const further = panel.locator(`li[data-predicate="${SKOS}altLabel"] input.property-value`);
+    await until(async () => (await further.count()) === 2, 'the two further names');
+    // The list has the values in alphabetical order. The click ends the edit of the first one, which moves down.
+    await further.nth(0).fill('Teal desk');
+    await further.nth(1).click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' 2');
+    await page.keyboard.press('Tab');
+    await until(async () => (await valuesOf(iri, 'altLabel')).some((value) => value.endsWith(' 2')), 'the second edit');
+    expect(await valuesOf(iri, 'altLabel')).toEqual(['Red desk 2', 'Teal desk']);
+  });
+
+  it('goes on in a value that Enter has saved, although the value moves down the list', async () => {
+    const iri = await selectNew('Shelf', 840, [
+      ['altLabel', 'Blue shelf'],
+      ['altLabel', 'Red shelf'],
+    ]);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    const further = panel.locator(`li[data-predicate="${SKOS}altLabel"] input.property-value`);
+    await until(async () => (await further.count()) === 2 && (await further.nth(0).inputValue()) === 'Blue shelf', 'the two further names');
+    await further.nth(0).fill('Teal shelf');
+    await page.keyboard.press('Enter');
+    await until(async () => (await further.nth(1).inputValue()) === 'Teal shelf', 'the value to move down');
+    await page.keyboard.type(' 2');
+    await page.keyboard.press('Enter');
+    await until(async () => (await further.nth(1).inputValue()) === 'Teal shelf 2', 'the second edit');
+    expect(await valuesOf(iri, 'altLabel')).toEqual(['Red shelf', 'Teal shelf 2']);
+  });
+
+  it('goes into the field that was clicked, also when a suggested property has been filled in before', async () => {
+    await page.evaluate(() => (document.querySelector('property-panel')!.suggestions = true));
+    // The next element gets the properties of this one as suggestions.
+    await selectNew('Kiosk', 520, [
+      ['altLabel', 'Booth'],
+      ['example', 'The one at the station'],
+    ]);
+    const iri = await selectNew('Stall', 680, [['note', 'Asked for']]);
+    const panel = page.locator('property-panel');
+    await panel.locator('.vtab[data-tab="properties"]').click();
+    await panel.locator('details[data-fold="suggested"] summary').click();
+    await panel.locator(`.suggested-row[data-key="${SKOS}altLabel"] input`).first().click();
+    await page.keyboard.type('Stand');
+    // The click ends the edit, and the property moves up into the list.
+    await panel.locator(`li[data-predicate="${SKOS}note"] input.property-value`).click();
+    await until(async () => (await valuesOf(iri, 'altLabel')).length > 0, 'the suggested property');
+    await page.waitForTimeout(200);
+    await page.keyboard.press('End');
+    await page.keyboard.type(' twice');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(200);
+    expect(await valuesOf(iri, 'altLabel')).toEqual(['Stand']);
+    expect(await valuesOf(iri, 'note')).toEqual(['Asked for twice']);
+    expect(await valuesOf(iri, 'example')).toEqual([]);
+  });
+});
+
 describe('copy and paste on the canvas', () => {
   it('copies two elements, pastes the same ones into another view, duplicates and pastes as copies, undoes, and cuts from the view — keys and the right-click menu', async () => {
     const { page } = await openPage();

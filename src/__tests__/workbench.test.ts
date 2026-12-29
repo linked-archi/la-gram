@@ -2015,6 +2015,100 @@ describe('the workbench', () => {
     els.deleteElement(placed);
   });
 
+  describe('a value that somebody else has changed since its edit began (Req 3.54)', () => {
+    const PREF_LABEL = NAMESPACES.skos + 'prefLabel';
+    const DEFINITION = NAMESPACES.skos + 'definition';
+    const CUSTOM = NAMESPACES.schema + 'additionalProperty';
+    const literal = (value: string, language?: string) => DataFactory.literal(value, language);
+    const actor = (label: string) => {
+      const iri = app.components.elementManager.createElement(`${AM4}BusinessActor`, app.session.modelIri!, { label }).value;
+      onTestFinished(() => app.components.elementManager.deleteElement(iri));
+      return iri;
+    };
+    /** The values of a property as somebody else has left them: only these. */
+    const leave = (iri: string, predicate: string, ...values: Array<ReturnType<typeof literal>>) => {
+      const store = app.components.store;
+      store.removeQuads(store.getQuads(nn(iri), nn(predicate)));
+      store.addQuads(values.map((value) => DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(predicate), value) as never));
+    };
+    const valuesOf = (iri: string, predicate: string) =>
+      app.components.store
+        .getQuads(nn(iri), nn(predicate))
+        .map((q) => [q.object.value, (q.object as { language?: string }).language ?? ''].join('@'))
+        .sort();
+    const edit = (detail: Record<string, unknown>) => ui.propertyPanel.dispatchEvent(new CustomEvent('property-edit', { detail }));
+
+    it('replaces the value that the property has now, if it takes one: a name in one language, or as the metamodel says', () => {
+      const iri = actor('Clerk');
+      leave(iri, PREF_LABEL, literal('Cashier', 'en'), literal('Kassier', 'nl'));
+      edit({ elementIri: iri, predicate: PREF_LABEL, value: 'Shop clerk', language: 'en', previous: 'Clerk', previousLanguage: 'en' });
+      expect(valuesOf(iri, PREF_LABEL)).toEqual(['Kassier@nl', 'Shop clerk@en']);
+      // A name that somebody else gave it, where there was none.
+      edit({ elementIri: iri, predicate: PREF_LABEL, value: 'Teller', language: 'en' });
+      expect(valuesOf(iri, PREF_LABEL)).toEqual(['Kassier@nl', 'Teller@en']);
+
+      // Core allows a concept one owner (`sh:maxCount 1`), whatever its language.
+      const owner = NAMESPACES.arch + 'conceptOwner';
+      leave(iri, owner, literal('Bo', 'nl'));
+      edit({ elementIri: iri, predicate: owner, value: 'Ana Silva', previous: 'Ana' });
+      expect(valuesOf(iri, owner)).toEqual(['Ana Silva@']);
+    });
+
+    it('keeps the text of both, if the property takes several values, and undoes only its own', async () => {
+      const iri = actor('Clerk');
+      leave(iri, DEFINITION, literal('Works at the till.', 'en'));
+      edit({ elementIri: iri, predicate: DEFINITION, value: 'Serves customers.', language: 'en', previous: 'Serves.', previousLanguage: 'en' });
+      expect(valuesOf(iri, DEFINITION)).toEqual(['Serves customers.@en', 'Works at the till.@en']);
+      await ui.runCommand({ command: 'undo' });
+      expect(valuesOf(iri, DEFINITION)).toEqual(['Works at the till.@en']);
+      // Only the value that was edited is replaced, when it is still there.
+      edit({ elementIri: iri, predicate: DEFINITION, value: 'Works in the shop.', language: 'en', previous: 'Works at the till.', previousLanguage: 'en' });
+      expect(valuesOf(iri, DEFINITION)).toEqual(['Works in the shop.@en']);
+    });
+
+    it('adds a custom property again that has been deleted, and keeps both values of one that has been changed', () => {
+      const store = app.components.store;
+      const iri = actor('Clerk');
+      const custom = () => customPropertiesOf(store, iri).map((p) => [p.name, p.values.map((v) => [v.value, v.currency ?? ''].join(' ').trim()).sort()]);
+      const rate = addCustomProperty(store, iri, 'Day rate', '12.50', undefined, undefined, 'EUR');
+      const sayRate = { elementIri: iri, predicate: CUSTOM, pair: rate, pairValue: { value: '12.50', currency: 'EUR' }, previous: '12.50', customName: 'Day rate' };
+      store.removeQuads(store.getQuads(nn(iri), nn(CUSTOM)));
+      store.removeQuads(store.getQuads(nn(rate)));
+      edit({ ...sayRate, value: '14.00' });
+      expect(custom()).toEqual([['Day rate', ['14.00 EUR']]]);
+      // Nothing is written to the node of the deleted property, which the element does not refer to any more.
+      expect(store.getQuads(nn(rate))).toEqual([]);
+
+      const note = addCustomProperty(store, iri, 'Note', 'Changed by Bo');
+      edit({ elementIri: iri, predicate: CUSTOM, value: 'Typed by Ana', pair: note, pairValue: { value: 'First' }, previous: 'First', customName: 'Note' });
+      expect(custom()[1]).toEqual(['Note', ['Changed by Bo', 'Typed by Ana']]);
+    });
+
+    it('gives a custom property the typed name, also when somebody else has given it another one', () => {
+      const store = app.components.store;
+      const iri = actor('Clerk');
+      const pair = addCustomProperty(store, iri, 'Boss', 'Ana');
+      addCustomProperty(store, iri, 'Note', 'First');
+      const names = () => customPropertiesOf(store, iri).map((p) => p.name).sort();
+      const rename = (detail: Record<string, unknown>) => ui.propertyPanel.dispatchEvent(new CustomEvent('property-rename', { detail: { elementIri: iri, ...detail } }));
+      rename({ name: 'Owner', to: 'Lead', pair });
+      expect(names()).toEqual(['Lead', 'Note']);
+      // Deleted in the meantime: there is nothing to rename.
+      rename({ name: 'Owner', to: 'Chief', pair: `${iri}/property/gone` });
+      expect(names()).toEqual(['Lead', 'Note']);
+    });
+
+    it('is renamed once from the tree, also when somebody else renames it while the dialog is open', async () => {
+      const iri = actor('Clerk');
+      vi.mocked(script.dialogs.prompt).mockImplementationOnce(async () => {
+        leave(iri, PREF_LABEL, literal('Cashier', 'en'));
+        return 'Shop clerk';
+      });
+      ui.modelExplorer.dispatchEvent(new CustomEvent('explorer-action', { detail: { action: 'rename', iri, kind: 'element' } }));
+      await vi.waitFor(() => expect(valuesOf(iri, PREF_LABEL)).toEqual(['Shop clerk@en']));
+    });
+  });
+
   it('commits versions, compares them and restores one, undoably', async () => {
     const els = app.components.elementManager;
     const store = app.components.store;

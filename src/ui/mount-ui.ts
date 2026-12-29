@@ -32,6 +32,7 @@ import type { ValidationResult } from '@linked.archi/kernel/rdf-engine/interface
 import { ObservableRdfStore } from '@linked.archi/kernel/rdf-engine/observable-store.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { DEFAULT_MODEL_BASE, ensureNamespace, modelIriIn } from '@linked.archi/kernel/rdf-engine/iri.js';
+import { languageOf } from '@linked.archi/kernel/rdf-engine/single-valued.js';
 import type { RelationshipInfo, ViewKind } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { MemoryVersionStore, VersionHistory, createVersionStore, quadsOf } from '@linked.archi/kernel/model-manager/version-history.js';
 import { scopedName } from '../storage-scope.js';
@@ -2048,6 +2049,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
+   * Returns the values that an edited value replaces: the value that was there when the edit began. Somebody else may
+   * have changed it since. A property that takes one value, such as a name in one language, then loses the value that it
+   * has now. Any other property loses nothing, so it keeps the text of both people (Req 3.54).
+   */
+  const replacedBy = (term: Term, iri: string, d: PropertyEditDetail): Quad[] => {
+    // An empty value counts too: the text of a view reference can be written empty.
+    const edited = d.previous !== undefined ? valuesOf(iri, d.predicate, d.previous, d.previousLanguage) : [];
+    if (edited.length > 0) return edited;
+    const limit = app.singleValued().limitOf(d.predicate, () => allValuesOf(iri, NAMESPACES.rdf + 'type').map((q) => q.object.value));
+    if (!limit) return [];
+    return allValuesOf(iri, d.predicate).filter((q) => limit !== 'one-per-language' || languageOf(q.object) === languageOf(term));
+  };
+
+  /**
    * Replace one value of a property — only it: the name in another language stays; on each selected (Req 3.34). On the
    * pane in use's canvas, or on `on`, a catalog's (Req 12.6).
    */
@@ -2057,7 +2072,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
         // The value the row shows, where its pair has several (the kernel's KD-42).
         if (d.pair && !d.elementIris) {
-          setCustomPropertyValue(store, d.pair, d.value, d.pairValue);
+          if (d.customName === undefined || customPropertiesOf(store, iri).some((p) => p.iri === d.pair)) {
+            setCustomPropertyValue(store, d.pair, d.value, d.pairValue);
+          } else {
+            // Somebody else has deleted the property since the edit began. It is added again, so that the text is not lost.
+            const { language, currency } = d.pairValue ?? {};
+            store.addQuads(customPropertyQuads(store, iri, d.customName, d.value, definedPropertyId(store, d.customName), language, currency));
+          }
           continue;
         }
         if (d.customName !== undefined) {
@@ -2066,10 +2087,10 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           }
           continue;
         }
-        // The value edited — an empty one too, a view reference's text written empty.
-        const replaced = d.previous !== undefined ? valuesOf(iri, d.predicate, d.previous, d.previousLanguage) : [];
+        const term = termFor(d);
+        const replaced = replacedBy(term, iri, d);
         if (replaced.length > 0) store.removeQuads(replaced);
-        store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), termFor(d) as never) as unknown as Quad]);
+        store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), term as never) as unknown as Quad]);
       }
     }, on);
   };
@@ -2103,9 +2124,11 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    */
   const onPropertyRename = (e: Event): void => {
     const d = (e as CustomEvent<PropertyRenameDetail>).detail;
+    // The name that the property has now: somebody else may have renamed it while the new name was typed (Req 3.54).
+    const name = customPropertiesOf(store, d.elementIri).find((p) => p.iri === d.pair)?.name ?? d.name;
     const { removed, added } = d.everywhere
       ? customPropertyRenameInModel(store, d.name, d.to)
-      : customPropertyRename(store, d.elementIri, d.name, d.to);
+      : customPropertyRename(store, d.elementIri, name, d.to);
     if (removed.length === 0 && added.length === 0) return;
     changeProperties(d.elementIri, () => {
       if (removed.length > 0) store.removeQuads(removed);
