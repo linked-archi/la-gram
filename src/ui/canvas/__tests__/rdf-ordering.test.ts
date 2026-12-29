@@ -1,7 +1,7 @@
 /**
  * What is drawn above what (`rdf-ordering.ts`): lines above shapes; shapes in their drawing order (core-vis 0.10),
  * where they are added, moved and re-sorted; a new placement in front of what it overlaps (DO-4); annotations — what is
- * in an overlay (core-vis 0.13) — above the diagram's shapes and lines (AL-2).
+ * in an overlay (core-vis 0.13) — above the diagram's shapes and lines (AL-2), and one overlay above another (Req 3.51).
  */
 
 import { describe, it, expect } from 'vitest';
@@ -116,5 +116,45 @@ describe('annotations above the diagram (AL-2)', () => {
     // Under n1, which it overlaps: to the front of the annotations, not over `a`'s 4.
     expect([...inFront(nodes, new Set(['new-note']))]).toEqual([['new-note', 3]]);
     expect([...inFront(nodes, new Set(['new-placement']))]).toEqual([['new-placement', 5]]);
+  });
+});
+
+describe('several overlays (Req 3.51)', () => {
+  const [UPPER, LOWER, GONE] = ['upper', 'lower', 'gone'];
+  const heights = new Map([[UPPER, 2], [LOWER, 1]]);
+  const figure = (nodeIri: string, overlay: string, zOrder?: number) => ({
+    id: nodeIri,
+    businessObject: { iri: nodeIri, nodeIri, kind: 'figure', overlay, ...(zOrder ? { zOrder } : {}) },
+  });
+  const lineOf = (id: string, overlay: string) => ({ id, waypoints: [], businessObject: { iri: id, kind: 'connector', overlay } });
+
+  it('sorts each overlay with its lines above all of a lower one, whatever the drawing orders are', () => {
+    const parent = {
+      children: [
+        lineOf('upper line', UPPER),
+        figure('upper note', UPPER),
+        lineOf('lower line', LOWER),
+        figure('lower note', LOWER, 9),
+        figure('note without an overlay in the model', GONE, 99),
+        line('l1'),
+        shape('a'),
+      ],
+    };
+    sortShapes(parent, heights);
+    // An annotation whose overlay is not in the model is above the diagram and below every overlay.
+    expect(parent.children.map((child) => child.id)).toEqual([
+      'a', 'l1', 'note without an overlay in the model', 'lower note', 'lower line', 'upper note', 'upper line',
+    ]);
+    expect(sortShapes(parent, heights)).toEqual([]);
+  });
+
+  it('adds a shape and a line at the end of the part of their own overlay', () => {
+    const parent = { children: [shape('a'), line('l1'), figure('m', LOWER), lineOf('n', LOWER), figure('o', UPPER), lineOf('p', UPPER)] };
+    expect(shapeIndex(parent, figure('z', LOWER, 5), heights)).toBe(3);
+    expect(shapeIndex(parent, figure('b', LOWER), heights)).toBe(2);
+    expect(shapeIndex(parent, figure('z', UPPER, 5), heights)).toBe(5);
+    expect(lineIndex(parent, lineOf('z', LOWER), heights)).toBe(4);
+    expect(lineIndex(parent, lineOf('z', UPPER), heights)).toBeUndefined();
+    expect(lineIndex(parent, line('l2'), heights)).toBe(2);
   });
 });

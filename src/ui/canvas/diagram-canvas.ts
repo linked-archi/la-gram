@@ -246,7 +246,18 @@ import { CanvasClipboard, fromTextField, type CanvasClipboardHost, type CanvasCl
 import { CLIPBOARD_MIME, type ClipboardFragment } from '@linked.archi/kernel/model-manager/clipboard.js';
 import { isMacPlatform, keyCombo } from '../help.js';
 import { areaToShow, type Area } from './fit-view.js';
-import { inFront, isOrderedShape, lineIndex, overlayOfEnds, placeKey, rdfOrderingModule, shapeIndex, sortShapes } from './rdf-ordering.js';
+import {
+  inFront,
+  isOrderedShape,
+  lineIndex,
+  overlayOfEnds,
+  placeKey,
+  rdfOrderingModule,
+  shapeIndex,
+  sortShapes,
+  type OverlayHeights,
+  type RdfOrdering,
+} from './rdf-ordering.js';
 import type { FigurePreset } from '../figure-bar.js';
 import {
   PICTURE_LOOK,
@@ -268,6 +279,7 @@ import {
   highlightLineWidth,
   overlayToDrawIn,
   overlayToName,
+  overlaysInOrder,
 } from './annotating.js';
 import { isOverlay, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
@@ -367,6 +379,11 @@ export interface DiagramCanvasOptions {
    */
   onNotice?: (message: string, level: 'info' | 'warning') => void;
   /**
+   * Called with the IRIs of the overlays into which a paste has just put annotations. The host shows those that are
+   * hidden, because what is added must not be hidden (Req 3.51).
+   */
+  onPastedInto?: (overlays: readonly string[]) => void;
+  /**
    * The name that la-gram shows for something that somebody else in the room has selected, as the model tree lists
    * it. The sentence that refuses an action names what is held with it (Req 7.9). Without this function, the canvas
    * names an element or a relationship by the name that the model gives it, and names nothing else.
@@ -386,6 +403,11 @@ export interface DiagramCanvasOptions {
    * made for a canvas gesture be recorded once and undone/redone exactly.
    */
   changeStore?: ObservableRdfStore;
+  /**
+   * Returns the IRIs of the model's overlays, the one drawn on top first. A canvas with a {@link changeStore} reads
+   * them there and needs no function. Without either, the overlays are drawn in the order of their IRIs.
+   */
+  overlayOrder?: () => readonly string[];
   /** Type, label and icon of a model concept, for drawing a view from the store. */
   describeElement?: (iri: string) => ConceptDescription | undefined;
   /**
@@ -644,6 +666,17 @@ export function takenByDiagram(event: Event): boolean {
 
 /** The empty set of overlays, which is what the canvas draws while the *Annotations* module is off (Req 3.50). */
 const NO_OVERLAYS: ReadonlySet<string> = new Set();
+
+/** The overlays that a canvas draws: all of them, all but those that a person has hidden, or those that a host names. */
+type OverlaysDrawn = 'all' | { allBut: ReadonlySet<string> } | ReadonlySet<string>;
+
+/** Checks whether two choices of overlays to draw are the same. */
+function sameOverlays(a: OverlaysDrawn, b: OverlaysDrawn): boolean {
+  if (a === 'all' || b === 'all') return a === b;
+  if ('allBut' in a !== 'allBut' in b) return false;
+  const [one, other] = ['allBut' in a ? a.allBut : a, 'allBut' in b ? b.allBut : b];
+  return one.size === other.size && [...one].every((overlay) => other.has(overlay));
+}
 
 /** Tracks an element on the canvas. */
 export interface CanvasElement {
@@ -943,9 +976,11 @@ export class DiagramCanvas {
   private rdfStore?: RelationshipTripleStore;
   private onToolChanged?: (tool: CanvasTool | null) => void;
   private onNotice?: (message: string, level: 'info' | 'warning') => void;
+  private onPastedInto?: (overlays: readonly string[]) => void;
   private nameOfHeld?: (iri: string) => string | undefined;
   private viewManager?: ViewManager;
   private changeStore?: ObservableRdfStore;
+  private readonly overlayOrder: () => readonly string[];
   private describeElement?: (iri: string) => ConceptDescription | undefined;
   private confirmDeleteFromModel?: (request: DeleteFromModelRequest) => boolean | Promise<boolean>;
   private confirmRetypeElement?: (request: RetypeElementRequest) => boolean | Promise<boolean>;
@@ -967,7 +1002,7 @@ export class DiagramCanvas {
    * preview's `overlays`, AL-8). One not drawn is not on the canvas at all, so nothing that acts on what is drawn —
    * selection, search, *Fit*, an export — meets it; its highlights are not laid over their diagram elements.
    */
-  private overlaysDrawn: 'all' | ReadonlySet<string> = 'all';
+  private overlaysDrawn: OverlaysDrawn = 'all';
 
   /**
    * Whether la-gram's *Annotations* module is on, which is the default (Req 3.50).
@@ -986,8 +1021,27 @@ export class DiagramCanvas {
    * Returns the overlays to draw now. These are the overlays chosen by the *Annotations* switch or by the host, or
    * no overlay at all while the *Annotations* module is off (Req 3.50).
    */
-  private overlaysToDraw(): 'all' | ReadonlySet<string> {
+  private overlaysToDraw(): OverlaysDrawn {
     return this.annotating ? this.overlaysDrawn : NO_OVERLAYS;
+  }
+
+  /**
+   * Checks whether an overlay is drawn now. The answer is also yes for an overlay that is not in the model, unless a
+   * host names the overlays to draw. Otherwise nobody would see that the model has such an annotation (Req 3.51).
+   */
+  private readonly draws = (overlay: string): boolean => {
+    const drawn = this.overlaysToDraw();
+    return drawn === 'all' || ('allBut' in drawn ? !drawn.allBut.has(overlay) : drawn.has(overlay));
+  };
+
+  /** How high each overlay is drawn. The canvas reads this again each time it draws from the store. */
+  private overlayHeights: OverlayHeights = new Map();
+
+  private readOverlayHeights(): void {
+    const overlays = this.overlayOrder();
+    this.overlayHeights = new Map(overlays.map((overlay, i) => [overlay, overlays.length - i]));
+    const ordering = this.service<RdfOrdering>('rdfOrdering');
+    if (ordering) ordering.heights = this.overlayHeights;
   }
 
   /**
@@ -999,18 +1053,18 @@ export class DiagramCanvas {
 
   /** What of a view's nodes and lines is drawn: the diagram's, and what is in an overlay drawn. */
   private drawable<T extends { overlay?: string }>(all: readonly T[]): T[] {
-    const drawn = this.overlaysToDraw();
-    return drawn === 'all' ? [...all] : all.filter((one) => !one.overlay || drawn.has(one.overlay));
+    return all.filter((one) => !one.overlay || this.draws(one.overlay));
   }
 
   /**
-   * The overlays drawn over a diagram element: those drawn that lay a style over it, in the order of their IRIs. The
-   * first build has one overlay a model; the order among several is AL-11's.
+   * Returns the overlays that are drawn and lay a style over a diagram element, the one on top first. Where two of them
+   * give the same value, such as the fill, the first one's is drawn (Req 3.51).
    */
   private overlaysOver(sources: Pick<LookSources, 'overlayAppearances'>): string[] {
-    const drawn = this.overlaysToDraw();
-    const over = Object.keys(sources.overlayAppearances ?? {});
-    return (drawn === 'all' ? over : over.filter((overlay) => drawn.has(overlay))).sort();
+    const height = (overlay: string) => this.overlayHeights.get(overlay) ?? 0;
+    return Object.keys(sources.overlayAppearances ?? {})
+      .filter(this.draws)
+      .sort((a, b) => height(b) - height(a) || (a < b ? -1 : 1));
   }
 
   /**
@@ -1152,10 +1206,13 @@ export class DiagramCanvas {
     this.rdfStore = options.rdfStore;
     this.onToolChanged = options.onToolChanged;
     this.onNotice = options.onNotice;
+    this.onPastedInto = options.onPastedInto;
     this.nameOfHeld = options.nameOfHeld;
     this.renderOptions.resolveAsset = options.resolveAsset;
     this.viewManager = options.viewManager;
     this.changeStore = options.changeStore;
+    this.overlayOrder =
+      options.overlayOrder ?? (() => (options.changeStore ? overlaysInOrder(options.changeStore).map((overlay) => overlay.iri) : []));
     this.describeElement = options.describeElement;
     this.confirmDeleteFromModel = options.confirmDeleteFromModel;
     this.confirmRetypeElement = options.confirmRetypeElement;
@@ -1389,9 +1446,15 @@ export class DiagramCanvas {
       // While the *Annotations* module is off, la-gram offers nothing for annotations, and everything that is drawn
       // or pasted becomes part of the diagram. A copied annotation is therefore pasted as part of the diagram, in
       // front of every node of the open view (Req 3.50). The *Annotations* switch is different. It only hides the
-      // annotations, so a paste that is made while they are hidden still adds an annotation to its overlay.
+      // annotations, so a paste that is made while they are hidden still adds an annotation to its overlay, which is
+      // then shown (`pasted`).
       toPaste: (fragment) => (this.annotating ? fragment : asPartOfDiagram(fragment, this.nodesOfOpenView())),
       placeInFront: (nodes) => this.placeInFront(nodes),
+      pasted: (nodes) => {
+        const fresh = new Set(nodes);
+        const into = this.nodesOfOpenView().flatMap((node) => (node.overlay && fresh.has(node.nodeIri) ? [node.overlay] : []));
+        if (into.length > 0) this.onPastedInto?.([...new Set(into)]);
+      },
       selectPlacements: (iris) => this.selectPlacements(iris),
       removeSelectionFromView: () => this.service<{ trigger(action: string): unknown }>('editorActions')?.trigger('removeSelection'),
       refusesRemoval: () => this.lockRefusesRemovingSelection(),
@@ -2287,6 +2350,7 @@ export class DiagramCanvas {
     const services = this.services();
     const viewIri = this.viewIri;
     if (!services || !viewIri || !this.viewManager) return;
+    this.readOverlayHeights();
 
     // What is drawn: with annotations hidden, nothing in an overlay — a line from an annotation is in its overlay too
     // (core-vis-shapes 0.9.0), so no line is left without an end (AL-3).
@@ -2511,7 +2575,7 @@ export class DiagramCanvas {
       else delete object.zOrder;
       if (shape.parent) parents.add(shape.parent as DjsShape);
     }
-    const moved = [...parents].flatMap((parent) => sortShapes(parent as never) as unknown as DjsShape[]);
+    const moved = [...parents].flatMap((parent) => sortShapes(parent as never, this.overlayHeights) as unknown as DjsShape[]);
     if (moved.length > 0) services.eventBus.fire('elements.changed', { elements: moved });
   }
 
@@ -3107,7 +3171,7 @@ export class DiagramCanvas {
 
     // In its drawing order, under the lines already drawn (rdf-ordering.ts): added without a command, so placed here.
     const container = this.containerFor(parentNodeIri);
-    services.canvas.addShape(shape, container, shapeIndex(container, shape));
+    services.canvas.addShape(shape, container, shapeIndex(container, shape, this.overlayHeights));
     if (container !== services.canvas.getRootElement()) this.containersToRedraw.add(container);
     if (this.viewpointFilter && typeIri && !this.viewpointFilter(typeIri)) {
       services.canvas.addMarker(shape, OUTSIDE_VIEWPOINT_MARKER);
@@ -3197,7 +3261,7 @@ export class DiagramCanvas {
           ...(node.overlay ? { overlay: node.overlay } : {}),
         },
       });
-      services.canvas.addShape(shape, container, shapeIndex(container, shape));
+      services.canvas.addShape(shape, container, shapeIndex(container, shape, this.overlayHeights));
       if (container !== services.canvas.getRootElement()) this.containersToRedraw.add(container);
       return;
     }
@@ -3287,12 +3351,14 @@ export class DiagramCanvas {
     const first = described[0];
     if (!first) return undefined;
     // The annotations, a scope beside the presentations (AL-5), for what is the diagram's: its highlight in the overlay
-    // that highlights the first one, else the one drawing goes to — the model's first, or the one a first annotation
-    // makes. An annotation has no highlight: its own look is the overlay's.
+    // that highlights the first one, else the one that *Highlight* puts one in. An overlay that is not in the model
+    // cannot be edited, so a highlight of such an overlay does not count here. An annotation has no highlight: its own
+    // look is the overlay's.
     const store = this.changeStore;
     const highlightOverlay =
       this.annotating && store && this.viewManager.setOverlayAppearance && described.every((d) => !d.annotation)
-        ? (Object.keys(first.highlights ?? {})[0] ?? overlayToName(store, this.drawingInto ?? NEW_OVERLAY))
+        ? (Object.keys(first.highlights ?? {}).find((overlay) => isOverlay(store, overlay)) ??
+          overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws))
         : undefined;
     // With a presentation chosen, the look edited is its own — or the look for every presentation: by default its own
     // when the first one has one, or has no look at all for every presentation (core-vis 0.7: a style per context).
@@ -3692,9 +3758,13 @@ export class DiagramCanvas {
    * and lines — or leave it out (the canvas toolbar's *Annotations* switch, on by default; AL-3). Only the drawing
    * changes: the model keeps them either way. A canvas not shown now passes `redraw` false and draws it when it is
    * next synced.
+   *
+   * @param hidden The overlays that are left out while the switch is on, by IRI (Req 3.51). An IRI that is not in the
+   *   model has no effect, so the caller can give all that a person has ever hidden.
    */
-  setAnnotationsShown(shown: boolean, redraw = true): void {
-    this.setOverlaysShown(shown ? 'all' : [], redraw);
+  setAnnotationsShown(shown: boolean, redraw = true, hidden: Iterable<string> = []): void {
+    const allBut = new Set(hidden);
+    this.drawOverlays(!shown ? NO_OVERLAYS : allBut.size > 0 ? { allBut } : 'all', redraw);
   }
 
   /**
@@ -3702,21 +3772,23 @@ export class DiagramCanvas {
    * embeds the canvas names (AL-8). As {@link setAnnotationsShown}, only the drawing changes.
    */
   setOverlaysShown(overlays: 'all' | readonly string[], redraw = true): void {
-    const next = overlays === 'all' ? 'all' : new Set(overlays);
-    const now = this.overlaysDrawn;
-    const same = next === 'all' || now === 'all' ? next === now : next.size === now.size && [...next].every((overlay) => now.has(overlay));
-    if (same) return;
+    this.drawOverlays(overlays === 'all' ? 'all' : new Set(overlays), redraw);
+  }
+
+  private drawOverlays(next: OverlaysDrawn, redraw: boolean): void {
+    if (sameOverlays(next, this.overlaysDrawn)) return;
     this.overlaysDrawn = next;
     if (redraw) this.syncFromStore();
     if (redraw) this.fitAgain();
   }
 
   /**
-   * Returns whether the canvas draws the annotations and highlights of every overlay. It does when both the
-   * *Annotations* switch and the *Annotations* module are on.
+   * Returns whether the canvas draws the annotations and highlights of every overlay of the model. It does when the
+   * *Annotations* switch and the *Annotations* module are on and no overlay is hidden by itself.
    */
   annotationsShown(): boolean {
-    return this.overlaysToDraw() === 'all';
+    const drawn = this.overlaysToDraw();
+    return drawn === 'all' || ('allBut' in drawn && this.overlayOrder().every(this.draws));
   }
 
   /**
@@ -3760,8 +3832,19 @@ export class DiagramCanvas {
   }
 
   /**
+   * Returns the overlay that *Make an annotation* and *Highlight* put something in now. This is the overlay that
+   * drawing goes to, else the first one that is drawn, else the first one of the model (Req 3.51). Returns `undefined`
+   * if the model has no overlay yet.
+   */
+  overlayForAnnotations(): string | undefined {
+    const store = this.changeStore;
+    const target = store ? overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws) : undefined;
+    return target === NEW_OVERLAY ? undefined : target;
+  }
+
+  /**
    * *Make an annotation* (AL-10): the figures among `iris` that are the diagram's put in the overlay drawing goes
-   * to — else the model's first, else one made in the same step (AL-15) — with what is drawn inside them and the
+   * to — else the first that is drawn, else one made in the same step (AL-15) — with what is drawn inside them and the
    * lines that end on them, as one undoable step. One that holds an element's placement or a view's reference, which
    * are the diagram's, or that a line joins to another overlay's annotation, stays, and the notice says why. A
    * reference is the diagram's and is left as it is.
@@ -3773,7 +3856,7 @@ export class DiagramCanvas {
     if (!this.annotating || !store || !viewIri || !viewManager?.setOverlay || !viewManager.setOverlayQuads) return;
     const figures = this.figuresAmong(iris).filter((shape) => !shape.businessObject?.overlay);
     if (figures.length === 0) return;
-    const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY);
+    const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws);
     // Asked of the kernel where the overlay is there to ask about; of what the canvas holds where it is still to make.
     const holdsDiagram = (shape: DjsShape): boolean =>
       (shape.children ?? []).some((child) => {
@@ -3851,7 +3934,7 @@ export class DiagramCanvas {
     return line ? viewManager.getLinks(viewIri).find((link) => link.linkIri === key) : viewManager.getNode(viewIri, key);
   }
 
-  /** The overlays drawn that highlight what `key` is — a node, or a link (`line`) — by IRI. */
+  /** The overlays drawn that highlight what `key` is — a node, or a link (`line`) — the one on top first. */
   private highlightsOver(key: string, line: boolean): string[] {
     const sources = this.lookSourcesOf(key, line);
     return sources ? this.overlaysOver(sources) : [];
@@ -3871,7 +3954,7 @@ export class DiagramCanvas {
     const choices: { highlight?: string; remove?: boolean } = {};
     if (highlighted < targets.length) {
       const overlays = overlaysOf(store);
-      const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY);
+      const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws);
       const named = overlays.length > 1 ? overlays.find((overlay) => overlay.iri === target)?.name : undefined;
       choices.highlight = named ? `Highlight in ${named}` : 'Highlight';
     }
@@ -3881,7 +3964,7 @@ export class DiagramCanvas {
 
   /**
    * *Highlight* (AL-5): what is selected of the diagram and not yet highlighted given a highlight in the overlay
-   * drawing goes to — else the model's first, else one made in the same step (AL-15) — as one undoable step. A box —
+   * drawing goes to — else the first that is drawn, else one made in the same step (AL-15) — as one undoable step. A box —
    * an element's placement, a figure — takes a pale red fill and a red outline; a line, red and heavier. The host
    * shows the annotations first: a highlight is drawn only while they are. `overlay`, the Appearance tab's *Highlight
    * in ‹name›*: the one it names.
@@ -3891,8 +3974,9 @@ export class DiagramCanvas {
     const viewIri = this.viewIri;
     const viewManager = this.viewManager;
     if (!this.annotating || !store || !viewIri || !viewManager?.setOverlayAppearance) return;
+    const target = overlayToName(store, overlay ?? this.drawingInto ?? NEW_OVERLAY, this.draws);
     const looks = this.highlightable()
-      .filter(({ shape, key }) => this.highlightsOver(key, Boolean(shape.waypoints)).length === 0)
+      .filter(({ shape, key }) => !this.highlightsOver(key, Boolean(shape.waypoints)).some((over) => !overlay || over === overlay))
       .map(({ shape, key }) => {
         if (!shape.waypoints) return { key, look: HIGHLIGHT_BOX };
         // A line heavier than it is drawn now: its own width for the presentation chosen, else its default.
@@ -3901,7 +3985,7 @@ export class DiagramCanvas {
       });
     if (looks.length === 0) return;
     this.recordChange(() => {
-      const into = overlayToDrawIn(store, this.modelIri, overlay ?? this.drawingInto ?? NEW_OVERLAY);
+      const into = overlayToDrawIn(store, this.modelIri, target);
       if (!into) return;
       for (const { key, look } of looks) viewManager.setOverlayAppearance!(viewIri, key, into, look);
     });
@@ -3975,7 +4059,7 @@ export class DiagramCanvas {
     const ofDiagram = movable.filter((shape) => !shape.businessObject?.overlay).length;
     if (ofDiagram > 0) {
       const overlays = overlaysOf(store);
-      const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY);
+      const target = overlayToName(store, this.drawingInto ?? NEW_OVERLAY, this.draws);
       const named = overlays.length > 1 ? overlays.find((overlay) => overlay.iri === target)?.name : undefined;
       actions.push({
         id: 'make-annotation',
@@ -4618,7 +4702,7 @@ export class DiagramCanvas {
     if (labelOffset) businessObject.labelOffset = labelOffset;
     // Under the annotations, which are above every line of the diagram (rdf-ordering.ts).
     const root = services.canvas.getRootElement() as DjsShape;
-    services.canvas.addConnection(connection, root, lineIndex(root as never, connection as never));
+    services.canvas.addConnection(connection, root, lineIndex(root as never, connection as never, this.overlayHeights));
     this.applyKeptMarkers(connection);
   }
 
@@ -4748,7 +4832,7 @@ export class DiagramCanvas {
     if (labelOffset) businessObject.labelOffset = labelOffset;
     // In its run: the annotations' lines last, the diagram's under the annotations (rdf-ordering.ts).
     const root = services.canvas.getRootElement() as DjsShape;
-    services.canvas.addConnection(connection, root, lineIndex(root as never, connection as never));
+    services.canvas.addConnection(connection, root, lineIndex(root as never, connection as never, this.overlayHeights));
     this.applyKeptMarkers(connection);
   }
 
@@ -6143,7 +6227,7 @@ export class DiagramCanvas {
     if (at >= 0) previous!.children!.splice(at, 1);
     // In its drawing order, before the first line, as a moved shape goes (rdf-ordering.ts).
     const children = (container.children ??= []);
-    children.splice(shapeIndex(container, shape) ?? children.length, 0, shape);
+    children.splice(shapeIndex(container, shape, this.overlayHeights) ?? children.length, 0, shape);
     shape.parent = container;
     services.eventBus.fire('elements.changed', { elements: [shape, ...(previous ? [previous] : []), container] });
   }

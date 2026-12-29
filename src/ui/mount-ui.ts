@@ -64,9 +64,9 @@ import { appearanceOfFigure, type AppearanceSelection } from './appearance-selec
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
-import { annotationsShown, rememberAnnotationsShown } from './annotations-shown.js';
+import { annotationsSeen, annotationsSwitched, overlayTicked, overlaysSeen, rememberAnnotationsSeen, type AnnotationsSeen } from './annotations-shown.js';
 import { overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
-import { ANNOTATIONS_OFF, NEW_OVERLAY, drawingTargetsOf, overlayToDrawIn } from './canvas/annotating.js';
+import { ANNOTATIONS_OFF, NEW_OVERLAY, drawingTargetsOf, hasLooseAnnotations, overlayToDrawIn, overlaysInOrder } from './canvas/annotating.js';
 import { figureBarOpen, rememberFigureBarOpen } from './figure-bar.js';
 import {
   KIND_FOLDER_NAMES,
@@ -297,6 +297,11 @@ const VALIDATION_LIMITS = [100_000, 200_000, 500_000, 1_000_000];
 /** The page's title with a model open: its name, marked "•" while it has unsaved changes. */
 export function modelTitle(modelName: string, dirty: boolean): string {
   return `${dirty ? '• ' : ''}${modelName.trim() || 'Untitled model'} — la-gram`;
+}
+
+/** Joins words as a sentence lists them, such as "a, b and c". */
+function listed(words: readonly string[]): string {
+  return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 }
 
 /** Empty palette used until a metamodel is loaded. */
@@ -907,6 +912,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         if (canvas === diagramCanvas) canvasToolbar.activeTool = tool ?? undefined;
       },
       onNotice: (message, level) => dialogs.toast(message, level),
+      onPastedInto: (overlays) => overlays.forEach((overlay) => showOverlay(overlay)),
       nameOfHeld: (iri) => heldName(iri),
       // Copy and paste on the canvas: where a copy comes from, its Turtle's prefixes, and what to do with
       // elements of types no loaded metamodel defines, pasted from another model.
@@ -1758,10 +1764,24 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // While the *Annotations* module is off, a picture of a view never has annotations, so an export and a copy say
     // nothing about them (Req 3.50).
     if (!viewIri || !annotating) return '';
-    const annotated = (drawn: { overlay?: string; overlayAppearances?: Record<string, unknown> }) =>
-      Boolean(drawn.overlay) || Object.keys(drawn.overlayAppearances ?? {}).length > 0;
-    if (!viewManager.getNodes(viewIri).some(annotated) && !viewManager.getLinks(viewIri).some(annotated)) return '';
-    return diagramCanvas.annotationsShown() ? ', with its annotations' : ', without its annotations, which are hidden';
+    const inView = new Set(
+      [...viewManager.getNodes(viewIri), ...viewManager.getLinks(viewIri)].flatMap(({ overlay, overlayAppearances }) => [
+        ...(overlay ? [overlay] : []),
+        ...Object.keys(overlayAppearances ?? {}),
+      ]),
+    );
+    if (inView.size === 0) return '';
+    const overlays = overlaysInOrder(store);
+    const here = overlays.filter(({ iri }) => inView.has(iri));
+    const hidden = here.filter(({ iri }) => !shownOverlays().includes(iri));
+    // An annotation whose overlay is not in the model has no name to say. It is drawn while the switch is on.
+    const loose = inView.size > here.length;
+    if (!annotationsOn() || (hidden.length === here.length && !loose)) return ', without its annotations, which are hidden';
+    if (overlays.length < 2 || here.length === 0) return ', with its annotations';
+    const names = (some: typeof here): string => listed(some.map(({ name }) => `"${name}"`));
+    const drawn = here.filter((overlay) => !hidden.includes(overlay));
+    const without = hidden.length > 0 ? `, without ${names(hidden)}, which ${hidden.length === 1 ? 'is' : 'are'} hidden` : '';
+    return `${drawn.length > 0 ? `, with the annotations ${names(drawn)}` : ', with its annotations'}${without}`;
   };
 
   /**
@@ -1816,20 +1836,14 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           diagramCanvas.makePartOfDiagram(iris);
           return;
         }
-        if (!canvasToolbar.annotations) {
-          rememberAnnotationsShown(true);
-          showAnnotations(true);
-        }
+        showOverlay(diagramCanvas.overlayForAnnotations());
         diagramCanvas.makeAnnotations(iris);
         return;
       }
       // What is selected highlighted (AL-5): drawn only while the annotations are, so they are shown first — and its
       // highlights taken away, those of the overlays drawn.
       case 'highlight':
-        if (!canvasToolbar.annotations) {
-          rememberAnnotationsShown(true);
-          showAnnotations(true);
-        }
+        showOverlay(diagramCanvas.overlayForAnnotations());
         diagramCanvas.highlightSelected();
         return;
       case 'remove-highlight':
@@ -2836,23 +2850,55 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // Annotations — what the model's overlays draw over a diagram to present it, and the highlights they lay over it:
   // shown unless switched off, remembered per browser (AL-3). The panes shown are drawn again now, the others when
   // next shown (VT-DD-12).
-  const showAnnotations = (shown: boolean): void => {
-    canvasToolbar.annotations = shown;
+  // With several overlays, each is shown and hidden by itself as well (Req 3.51).
+  let seen: AnnotationsSeen = annotationsSeen();
+  const overlayIris = (): string[] => overlaysInOrder(store).map(({ iri }) => iri);
+  /** Returns the model's overlays that are drawn, by IRI. */
+  const shownOverlays = (): string[] => overlaysSeen(seen, overlayIris());
+  /**
+   * Returns whether the switch is on. It is off as well while every overlay of the model is hidden by itself, which
+   * happens when somebody deletes the only one that was shown.
+   */
+  const annotationsOn = (): boolean => seen.on && (overlayIris().length === 0 || shownOverlays().length > 0);
+  /** Tells the toolbar and every pane which overlays are shown. */
+  const applySeen = (): void => {
+    const on = annotationsOn();
+    const overlays = overlaysInOrder(store);
+    const shown = new Set(shownOverlays());
+    canvasToolbar.annotations = on;
+    canvasToolbar.overlays = overlays.map(({ iri, name }) => ({ iri, name, shown: shown.has(iri) }));
+    canvasToolbar.hasAnnotations = overlays.length > 0 || hasLooseAnnotations(store);
     for (const p of panes) {
       const now = p.drawn && p.kind === 'diagram' && (p === pane || views.isShown(p.id));
-      p.canvas.setAnnotationsShown(shown, now);
+      p.canvas.setAnnotationsShown(on, now, seen.hidden);
       if (p.drawn && !now) p.stale = true;
     }
   };
-  showAnnotations(annotationsShown());
-  const onAnnotations = (event: Event): void => {
-    const shown = (event as CustomEvent<{ shown: boolean }>).detail?.shown === true;
-    rememberAnnotationsShown(shown);
-    showAnnotations(shown);
+  /** Shows and hides overlays as a person chose, and remembers it in this browser. */
+  const see = (next: AnnotationsSeen): void => {
+    if (next.on === seen.on && next.hidden === seen.hidden) return;
+    seen = next;
+    rememberAnnotationsSeen(seen);
+    applySeen();
     // Nobody draws into what is hidden: back to the diagram (AL-1).
-    if (!shown) drawInto(undefined);
+    if (drawIn && !(drawIn === NEW_OVERLAY ? annotationsOn() : shownOverlays().includes(drawIn))) drawInto(undefined);
   };
+  /**
+   * Shows the overlay that something is about to be put in, so that nobody adds what they cannot see. Without an
+   * overlay, or for {@link NEW_OVERLAY}, the overlay is still to be made, and turning the switch on is enough.
+   */
+  const showOverlay = (overlay: string | undefined): void => {
+    const overlays = overlayIris();
+    see(overlay && overlays.includes(overlay) ? overlayTicked(seen, overlays, overlay, true) : { ...seen, on: true });
+  };
+  const onAnnotations = (event: Event): void =>
+    see(annotationsSwitched(seen, overlayIris(), (event as CustomEvent<{ shown: boolean }>).detail?.shown === true));
   canvasToolbar.addEventListener('annotations', onAnnotations);
+  const onOverlayShown = (event: Event): void => {
+    const { overlay, shown } = (event as CustomEvent<{ overlay: string; shown: boolean }>).detail;
+    see(overlayTicked(seen, overlayIris(), overlay, shown));
+  };
+  canvasToolbar.addEventListener('overlay-shown', onOverlayShown);
 
   // Where drawing goes (decision 13; AL-1): the diagram, or an overlay — the model's, or, where it has none, the one
   // its first annotation makes. Told to every pane; not kept, so that every model opens on the diagram.
@@ -2864,22 +2910,20 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     drawIn = target;
     canvasToolbar.drawingInto = target ?? '';
     for (const p of panes) p.canvas.setDrawingInto(target);
-    // Choosing an overlay shows the annotations, since nobody draws on what is hidden.
-    if (target && !canvasToolbar.annotations) {
-      rememberAnnotationsShown(true);
-      showAnnotations(true);
-    }
+    // Choosing an overlay shows it, since nobody draws on what is hidden.
+    if (target) showOverlay(target);
   };
   const onDrawIn = (event: Event): void => drawInto((event as CustomEvent<{ target: string }>).detail?.target || undefined);
   canvasToolbar.addEventListener('draw-in', onDrawIn);
 
-  // The switch only while the model has an overlay: a model nobody annotates has nothing to show or hide (AL-3). The
-  // chooser lists the model's overlays, and keeps to what the model has: the overlay just made by the first
+  // The switch is offered while the model has an overlay, or an annotation whose overlay is gone. A model that nobody
+  // annotates has nothing to show or hide (AL-3).
+  // The chooser lists the model's overlays, and keeps to what the model has: the overlay just made by the first
   // annotation — or put back by a redo, or by a collaborator — chosen in place of the one to make; the one chosen
   // undone, or deleted, the one to make again where none is left, else the diagram.
   const showAnnotationControls = (): void => {
-    const overlays = overlaysOf(store);
-    canvasToolbar.hasAnnotations = overlays.length > 0;
+    const overlays = overlaysInOrder(store);
+    applySeen();
     canvasToolbar.drawingTargets = drawingTargetsOf(store);
     if (drawIn === NEW_OVERLAY && overlays.length > 0) drawInto(overlays[0]!.iri);
     else if (drawIn && drawIn !== NEW_OVERLAY && !overlays.some((overlay) => overlay.iri === drawIn)) {
@@ -2922,7 +2966,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   // because a collaborator may add the model's first annotation.
   const sayAnnotationsOff = (): void => {
     if (annotating || annotationsSaid || !annotationsOffered) return;
-    if (overlaysOf(store).every((overlay) => overlay.members + overlay.highlights === 0)) return;
+    if (overlaysOf(store).every((overlay) => overlay.members + overlay.highlights === 0) && !hasLooseAnnotations(store)) return;
     annotationsSaid = true;
     dialogs.toast(ANNOTATIONS_OFF, 'info');
   };
@@ -3089,10 +3133,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   const onLookScopeChange = (event: Event): void => {
     const detail = (event as CustomEvent<LookScopeChangeDetail>).detail;
     lookScope = detail?.overlay ? 'overlay' : detail?.everyContext ? 'every' : 'context';
-    if (lookScope === 'overlay' && !canvasToolbar.annotations) {
-      rememberAnnotationsShown(true);
-      showAnnotations(true);
-    }
+    if (lookScope === 'overlay') showOverlay(propertyPanel.appearance?.overlay?.iri);
     propertyPanel.appearance = selectedLook();
   };
   propertyPanel.addEventListener('look-scope-change', onLookScopeChange);
@@ -3104,10 +3145,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     const detail = (event as CustomEvent<HighlightToggleDetail>).detail;
     if (!detail?.overlay) return;
     if (detail.on) {
-      if (!canvasToolbar.annotations) {
-        rememberAnnotationsShown(true);
-        showAnnotations(true);
-      }
+      showOverlay(detail.overlay);
       diagramCanvas.highlightSelected(detail.overlay);
       lookScope = 'overlay';
     } else {
@@ -3867,7 +3905,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     next.canvas.setRelationshipNamesShown(canvasToolbar.relationshipNames);
     next.canvas.setNotationOnly(canvasToolbar.notationOnly);
     next.canvas.setAnnotating(annotating, false);
-    next.canvas.setAnnotationsShown(canvasToolbar.annotations, false);
+    next.canvas.setAnnotationsShown(annotationsOn(), false, seen.hidden);
     next.canvas.setDrawingInto(drawIn);
     next.canvas.setLocks(locksOfOthers);
     if (heldByOthers.marker) next.canvas.setMarkers(heldByOthers.marker, heldByOthers.iris);
@@ -6641,6 +6679,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     propertyPanel.removeEventListener('concept-look-change', onConceptLookChange);
     canvasToolbar.removeEventListener('notation-only', onNotationOnly);
     canvasToolbar.removeEventListener('annotations', onAnnotations);
+    canvasToolbar.removeEventListener('overlay-shown', onOverlayShown);
     canvasToolbar.removeEventListener('draw-in', onDrawIn);
     canvasToolbar.removeEventListener('format-painter', onFormatPainter);
     canvasToolbar.removeEventListener('arrange-view', onArrangeView);

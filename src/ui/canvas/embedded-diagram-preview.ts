@@ -6,6 +6,7 @@ import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-man
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { DiagramPreviewOptions, renderDiagramPreview as RenderDiagramPreview } from '../../../packages/la-gram-canvas/index.js';
 import { EventBus } from '../event-bus.js';
+import { overlaysInOrder } from './annotating.js';
 import { canvasLabelSource, describeCanvasConcept } from './canvas-model-readers.js';
 import { DiagramCanvas } from './diagram-canvas.js';
 
@@ -50,6 +51,7 @@ class LaGramDiagramPreview extends HTMLElement {
         resolveAsset: options.resolveAsset,
         describeElement: describe,
         keyboardBindTo: null,
+        overlayOrder: () => overlaysInOrder(store).map((overlay) => overlay.iri),
       });
       const io = new ModelIO(store);
       let prefixes: ReturnType<ModelIO['collectPrefixes']> | undefined;

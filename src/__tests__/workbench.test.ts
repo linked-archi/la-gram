@@ -4596,12 +4596,12 @@ describe('annotations over a diagram (AL-3)', () => {
     expect(await paste()).toEqual({ ...asDiagram, note: [overlay.iri, true], lines: [[overlay.iri, true]], groups: [overlay.iri, overlay.iri], fill: '#fce8e6' });
     await unpaste();
     // The *Annotations* switch only hides the annotations. While the module is on and the switch is off, the same copy
-    // is still pasted into the overlay, where the canvas does not draw it.
+    // is still pasted into the overlay, and the overlay is then shown, so that nobody adds what they cannot see.
     toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: false }, bubbles: true, composed: true }));
     expect([ui.diagramCanvas.annotatingOn(), ui.diagramCanvas.annotationsShown(), drawn(note)]).toEqual([true, false, false]);
-    expect(await paste()).toEqual({ ...asDiagram, note: [overlay.iri, false], lines: [[overlay.iri, false]], groups: [overlay.iri, overlay.iri], groupsDrawn: [false, false] });
+    expect(await paste()).toEqual({ ...asDiagram, note: [overlay.iri, true], lines: [[overlay.iri, true]], groups: [overlay.iri, overlay.iri], fill: '#fce8e6' });
+    expect([toolbar.annotations, localStorage.getItem('la-gram:canvas-annotations')]).toEqual([true, 'true']);
     await unpaste();
-    toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown: true }, bubbles: true, composed: true }));
     expect(drawn(note)).toBe(true);
 
     // Restore the starting state for the tests that follow: one tab, one view and no overlay.
@@ -4617,5 +4617,220 @@ describe('annotations over a diagram (AL-3)', () => {
     app.components.eventBus.emit('model-changed', { origin: 'test' });
     await toolbar.updateComplete;
     expect([overlaysOf(store), toolbar.hasAnnotations, ui.panes().length, toolbar.annotating]).toEqual([[], false, 1, true]);
+  });
+
+  it('shows and hides each of several overlays: a tick for each, shared by every tab, and what is added is always shown (Req 3.51)', async () => {
+    const store = app.components.store;
+    const views = app.components.viewManager;
+    const view = app.session.activeViewIri!;
+    const model = app.session.modelIri!;
+    const toolbar = ui.canvasToolbar;
+    const canvas = ui.diagramCanvas;
+    const diagram = <T,>(name: string) => (ui.diagramCanvas.getDiagram() as unknown as { get(n: string): T }).get(name);
+    const registry = () => diagram<{ get(id: string): unknown }>('elementRegistry');
+    const drawn = (iri: string) => Boolean(registry().get(iri));
+    const menuOn = (iri: string) => ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(registry().get(iri)) as Record<string, { action: () => void }>;
+    const changed = async (origin = 'test') => {
+      app.components.eventBus.emit('model-changed', { origin });
+      await toolbar.updateComplete;
+    };
+    const press = async (shown: boolean) => {
+      toolbar.dispatchEvent(new CustomEvent('annotations', { detail: { shown }, bubbles: true, composed: true }));
+      await toolbar.updateComplete;
+    };
+    const chooseDrawIn = (target: string) => toolbar.dispatchEvent(new CustomEvent('draw-in', { detail: { target }, bubbles: true, composed: true }));
+    /** Presses an item of the menu beside the switch, which stays open. */
+    const tick = async (iri: string) => {
+      if (!toolbar.overlaysMenuOpen) toolbar.shadowRoot!.querySelector<HTMLButtonElement>('button[data-action="overlays-menu"]')!.click();
+      await toolbar.updateComplete;
+      toolbar.shadowRoot!.querySelector<HTMLButtonElement>(`button[data-overlay="${iri}"]`)!.click();
+      await toolbar.updateComplete;
+      expect(toolbar.overlaysMenuOpen).toBe(true);
+    };
+    const ticked = () => [toolbar.annotations, ...toolbar.overlays.filter((overlay) => overlay.shown).map((overlay) => overlay.name)];
+    const kept = () => JSON.parse(localStorage.getItem('la-gram:canvas-annotations-hidden') ?? '[]') as string[];
+    const toast = vi.mocked(script.dialogs.toast);
+    /** Exports the open view as SVG, and returns what la-gram says about it. */
+    const exportSays = async (): Promise<string> => {
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async () => {
+        const body = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+        return { ok: true, blob: async () => ({ type: 'image/svg+xml', arrayBuffer: async () => body.buffer }) };
+      }) as unknown as typeof fetch;
+      try {
+        await ui.runCommand({ command: 'export-svg' });
+        return toast.mock.calls.at(-1)![0];
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+    };
+    const statements = modelQuads(store).length;
+
+    const overlay = (name: string) => {
+      const made = newOverlayChange(store, model, name);
+      store.addQuads(made.add);
+      return made.iri;
+    };
+    const [workshop, sprint10, board] = [overlay('Team workshop'), overlay('Sprint 10'), overlay('Board')];
+    const bounds = { x: 100, y: 5200, width: 185, height: 80 };
+    const noteIn = (text: string, x: number, target?: string) =>
+      views.addFigure!(view, { kind: 'note', text, bounds: { ...bounds, x }, ...(target ? { overlay: target } : {}) });
+    const boardNote = noteIn('For the board', 100, board);
+    const teamNote = noteIn('For the team', 400, workshop);
+    const plain = noteIn('Of the diagram', 700);
+    const element = app.components.elementManager.createElement(`${AM4}ApplicationComponent`, model, { label: 'Marked' }).value;
+    const node = views.addElementToView(view, element, { x: 1000, y: 5200, width: 160, height: 80 });
+    views.setOverlayAppearance!(view, node, board, { fillColor: '#fce8e6' });
+    await changed();
+    // Listed by name, in the menu and in *Draw in*. All are shown.
+    expect(toolbar.overlays.map((o) => [o.iri, o.name, o.shown])).toEqual([[board, 'Board', true], [sprint10, 'Sprint 10', true], [workshop, 'Team workshop', true]]);
+    expect(toolbar.drawingTargets.map((target) => target.label)).toEqual(['Board', 'Sprint 10', 'Team workshop']);
+    // An overlay that holds nothing in this view is not named.
+    expect(await exportSays()).toBe('Exported the view as SVG, with the annotations "Board" and "Team workshop".');
+
+    // One hidden, for the tab that is open and for one that opens now. The browser remembers it, and the model has
+    // nothing of it.
+    const before = modelQuads(store).length;
+    await tick(board);
+    expect([ticked(), drawn(boardNote), drawn(teamNote), kept()]).toEqual([[true, 'Sprint 10', 'Team workshop'], false, true, [board]]);
+    expect(modelQuads(store).length).toBe(before);
+    expect(await exportSays()).toBe('Exported the view as SVG, with the annotations "Team workshop", without "Board", which is hidden.');
+    const second = app.session.createView('Diagram', { label: 'Second for overlays', open: false });
+    const there = views.addFigure!(second, { kind: 'note', text: 'Also for the board', bounds, overlay: board });
+    await changed();
+    await ui.openInNewTab(second);
+    expect(drawn(there)).toBe(false);
+    // A tab that is not on the screen is drawn again when it is next shown, and only when what is shown has changed.
+    ui.usePane(0);
+    ui.usePane(1);
+    await changed();
+    expect(ui.panes().map((p) => p.stale)).toEqual([true, false]);
+    ui.usePane(0);
+    ui.usePane(1);
+    ui.selectConcept(undefined);
+    expect(ui.panes().map((p) => p.stale)).toEqual([false, false]);
+    await tick(board);
+    expect([drawn(there), ui.panes().map((p) => p.stale)]).toEqual([true, [true, false]]);
+    ui.usePane(0);
+    expect(drawn(boardNote)).toBe(true);
+    ui.closeOtherPanes();
+    views.deleteView(second);
+    app.components.eventBus.emit('views-changed', {});
+
+    // The switch hides all, and brings back those that were shown. The last tick cleared is the switch turned off.
+    await tick(sprint10);
+    await press(false);
+    expect([ticked(), drawn(boardNote), drawn(teamNote)]).toEqual([[false], false, false]);
+    expect(await exportSays()).toBe('Exported the view as SVG, without its annotations, which are hidden.');
+    await press(true);
+    expect(ticked()).toEqual([true, 'Board', 'Team workshop']);
+    await tick(board);
+    await tick(workshop);
+    expect([ticked(), localStorage.getItem('la-gram:canvas-annotations')]).toEqual([[false], 'false']);
+    // One ticked while none is shown: that one alone.
+    await tick(board);
+    expect(ticked()).toEqual([true, 'Board']);
+
+    // *Draw in*: an overlay chosen is shown, and hidden again it is not drawn into any more. Hiding another one
+    // changes nothing.
+    chooseDrawIn(workshop);
+    expect([ticked(), canvas.drawingTarget()]).toEqual([[true, 'Board', 'Team workshop'], workshop]);
+    await tick(board);
+    expect(canvas.drawingTarget()).toBe(workshop);
+    await tick(board);
+    await tick(workshop);
+    expect([ticked(), canvas.drawingTarget(), toolbar.drawingInto]).toEqual([[true, 'Board'], undefined, '']);
+
+    // *Make an annotation* and *Highlight* go to the first one shown. With none shown, the first of all is shown.
+    await tick(workshop);
+    await tick(board);
+    menuOn(plain)['make-annotation']!.action();
+    expect([views.getNode(view, plain)?.overlay, ticked()]).toEqual([workshop, [true, 'Team workshop']]);
+    menuOn(plain)['make-diagram']!.action();
+    await press(false);
+    menuOn(plain)['make-annotation']!.action();
+    expect([views.getNode(view, plain)?.overlay, ticked(), drawn(plain)]).toEqual([board, [true, 'Board'], true]);
+    menuOn(plain)['make-diagram']!.action();
+    await tick(workshop);
+    await tick(board);
+    expect(ticked()).toEqual([true, 'Team workshop']);
+
+    // A box that a hidden overlay highlights: duplicating it does not show that overlay. A note of it pasted does.
+    const count = views.getNodes(view).length;
+    canvas.selectIris([element]);
+    menuOn(element)['duplicate']!.action();
+    await vi.waitFor(() => expect(views.getNodes(view).length).toBe(count + 1));
+    expect([ticked(), views.getNodes(view).filter((n) => n.overlayAppearances?.[board]).length]).toEqual([[true, 'Team workshop'], 2]);
+    await ui.runCommand({ command: 'undo' });
+    await tick(board);
+    diagram<{ select(shape: unknown): void }>('selection').select(registry().get(boardNote));
+    menuOn(boardNote)['copy']!.action();
+    await tick(board);
+    expect(ticked()).toEqual([true, 'Team workshop']);
+    const root = diagram<{ getRootElement(): unknown }>('canvas').getRootElement();
+    (ui.diagramCanvas.contextMenuProvider.getPopupMenuEntries(root) as Record<string, { action: () => void }>)['paste']!.action();
+    await vi.waitFor(() => expect(views.getNodes(view).length).toBe(count + 1));
+    expect([ticked(), drawn(boardNote)]).toEqual([[true, 'Board', 'Team workshop'], true]);
+    // What was pasted is selected, which is possible only for something that is drawn.
+    expect(diagram<{ get(): Array<{ businessObject?: { overlay?: string } }> }>('selection').get().map((s) => s.businessObject?.overlay)).toEqual([board]);
+    await ui.runCommand({ command: 'undo' });
+
+    // The box *Highlight* of the Appearance tab names an overlay, which is then shown.
+    await tick(board);
+    await tick(sprint10);
+    await tick(workshop);
+    canvas.selectIris([element]);
+    ui.propertyPanel.dispatchEvent(new CustomEvent('highlight-toggle', { detail: { on: true, overlay: workshop }, bubbles: true, composed: true }));
+    expect([ticked(), views.getNode(view, node)?.overlayAppearances?.[workshop]?.fillColor]).toEqual([[true, 'Sprint 10', 'Team workshop'], '#fce8e6']);
+
+    // So does the scope of that tab, when the highlight itself is edited.
+    await ui.propertyPanel.updateComplete;
+    expect(ui.propertyPanel.appearance?.overlay?.iri).toBe(workshop);
+    await tick(workshop);
+    expect(ticked()).toEqual([true, 'Sprint 10']);
+    ui.propertyPanel.dispatchEvent(new CustomEvent('look-scope-change', { detail: { everyContext: false, overlay: true }, bubbles: true, composed: true }));
+    expect(ticked()).toEqual([true, 'Sprint 10', 'Team workshop']);
+
+    // The overlays shown are deleted by a collaborator. The one left is hidden, so the switch is off, and pressing it
+    // shows that one.
+    for (const iri of [sprint10, workshop]) store.removeQuads(deleteOverlayChange(store, views, iri).remove);
+    await changed('remote');
+    expect([ticked(), drawn(boardNote), drawn(plain)]).toEqual([[false], false, true]);
+    await press(true);
+    expect([ticked(), drawn(boardNote)]).toEqual([[true, 'Board'], true]);
+    // One overlay in the model: the words that need no name.
+    expect(await exportSays()).toBe('Exported the view as SVG, with its annotations.');
+
+    // The statements about the last overlay are gone, and its note is still there, as a merge can leave it. The note
+    // is drawn, and the switch hides it.
+    store.removeQuads(store.getQuads(nn(board), null, null));
+    await changed('remote');
+    expect([overlaysOf(store), toolbar.hasAnnotations, toolbar.annotations, drawn(boardNote)]).toEqual([[], true, true, true]);
+    expect(await exportSays()).toBe('Exported the view as SVG, with its annotations.');
+    await press(false);
+    expect(drawn(boardNote)).toBe(false);
+    expect(await exportSays()).toBe('Exported the view as SVG, without its annotations, which are hidden.');
+    await press(true);
+    // While the *Annotations* module is off, the notice says that the model has annotations.
+    const said = toast.mock.calls.length;
+    app.components.eventBus.emit('model-loaded', { modelIri: model });
+    ui.setAnnotations(false);
+    expect(toast.mock.calls.slice(said).map((call) => call[0])).toEqual([ANNOTATIONS_OFF]);
+    ui.setAnnotations(true);
+    canvas.selectIris([element]);
+    menuOn(element)['remove-highlight']!.action();
+    menuOn(boardNote)['make-diagram']!.action();
+    await changed();
+    expect([views.getNode(view, boardNote)?.overlay, drawn(boardNote), toolbar.hasAnnotations]).toEqual([undefined, true, false]);
+
+    // Restore the starting state for the tests that follow.
+    canvas.selectIris([]);
+    ui.selectConcept(undefined);
+    app.components.elementManager.deleteElement(element);
+    for (const iri of [boardNote, plain]) store.removeQuads(views.collectNodeQuads!(view, iri));
+    localStorage.removeItem('la-gram:canvas-annotations-hidden');
+    await changed();
+    expect([overlaysOf(store), modelQuads(store).length]).toEqual([[], statements]);
+    expect(teamNote).toBeTruthy();
   });
 });

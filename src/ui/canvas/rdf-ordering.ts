@@ -18,9 +18,12 @@
  *
  * **Annotations above the diagram** (core-vis 0.13's overlays; AL-2). A figure in an overlay, and a line from one, is
  * drawn over the diagram to present it: above every shape and every line of the diagram, wherever it is put. So a
- * parent's children are kept in four runs, one after the other — the diagram's shapes, its lines, then the
- * annotations' shapes and their lines — each in the order above. An annotation is nested only in an annotation's
+ * parent's children are kept in runs, one after the other — the diagram's shapes, its lines, then the shapes and the
+ * lines of each overlay — each in the order above. An annotation is nested only in an annotation's
  * group (core-vis-shapes 0.9.0), so a container holds one run of shapes.
+ *
+ * **One overlay above another** (Req 3.51). Each overlay is like a sheet of its own: all of an upper one, its lines
+ * included, is drawn above all of a lower one. The canvas says how high each is ({@link OverlayHeights}).
  */
 
 import OrderingProvider from 'diagram-js/lib/features/ordering/OrderingProvider.js';
@@ -49,16 +52,24 @@ function isLine(element: Ordered): boolean {
 }
 
 /**
- * Which run of its parent's children an element is drawn in, the lowest first: the diagram's shapes (0), its lines
- * (1), the annotations' shapes (2), their lines (3).
+ * How high each overlay is drawn, by its IRI: 1 for the lowest. An overlay that is not in the model has no height, and
+ * is drawn below the others and above the diagram.
  */
-function runOf(element: Ordered): number {
-  return (isLine(element) ? 1 : 0) + (element.businessObject?.overlay ? 2 : 0);
+export type OverlayHeights = ReadonlyMap<string, number>;
+const NO_HEIGHTS: OverlayHeights = new Map();
+
+/**
+ * Which run of its parent's children an element is drawn in, the lowest first: the diagram's shapes (0), its lines
+ * (1), then for each overlay its shapes and its lines, so that no overlay is drawn between the parts of another.
+ */
+function runOf(element: Ordered, heights: OverlayHeights): number {
+  const overlay = element.businessObject?.overlay;
+  return (isLine(element) ? 1 : 0) + (overlay ? 2 + 2 * (heights.get(overlay) ?? 0) : 0);
 }
 
 /** Where a run ends among `children`: the index of the first child of a later run, `undefined` when none is. */
-function runEnd(children: readonly Ordered[], run: number): number | undefined {
-  const end = children.findIndex((child) => runOf(child) > run);
+function runEnd(children: readonly Ordered[], run: number, heights: OverlayHeights): number | undefined {
+  const end = children.findIndex((child) => runOf(child, heights) > run);
   return end < 0 ? undefined : end;
 }
 
@@ -81,16 +92,16 @@ export function compareShapes(a: Ordered, b: Ordered): number {
 
 /**
  * Where a shape goes among a parent's children: among the shapes of its run in drawing order, before the first child
- * of a later run — the diagram's shapes before every line, an annotation's after the diagram's lines — `undefined`,
+ * of a later run — the diagram's shapes before every line, an annotation's before its overlay's lines — `undefined`,
  * last, when it goes after everything. The shape itself, when it is there already, is not counted.
  */
-export function shapeIndex(parent: Ordered, shape?: Ordered): number | undefined {
+export function shapeIndex(parent: Ordered, shape?: Ordered, heights: OverlayHeights = NO_HEIGHTS): number | undefined {
   const others = (parent.children ?? []).filter((child) => child !== shape);
-  const run = shape ? runOf(shape) : 0;
-  const end = runEnd(others, run);
+  const run = shape ? runOf(shape, heights) : 0;
+  const end = runEnd(others, run, heights);
   if (shape && isOrderedShape(shape)) {
     for (let i = 0; i < (end ?? others.length); i++) {
-      if (runOf(others[i]) === run && isOrderedShape(others[i]) && compareShapes(shape, others[i]) < 0) return i;
+      if (runOf(others[i], heights) === run && isOrderedShape(others[i]) && compareShapes(shape, others[i]) < 0) return i;
     }
   }
   return end;
@@ -98,10 +109,10 @@ export function shapeIndex(parent: Ordered, shape?: Ordered): number | undefined
 
 /**
  * Where a line goes among the root's children: after the lines of its run, before the annotations above them — a line
- * of the diagram before the first annotation, an annotation's line last (`undefined`).
+ * of the diagram before the first annotation, a line of the highest overlay last (`undefined`).
  */
-export function lineIndex(root: Ordered, line: Ordered): number | undefined {
-  return runEnd((root.children ?? []).filter((child) => child !== line), runOf(line));
+export function lineIndex(root: Ordered, line: Ordered, heights: OverlayHeights = NO_HEIGHTS): number | undefined {
+  return runEnd((root.children ?? []).filter((child) => child !== line), runOf(line, heights), heights);
 }
 
 /**
@@ -118,10 +129,15 @@ export function overlayOfEnds(line: Ordered, source?: Ordered, target?: Ordered)
  * A parent's children put back in their runs, and each run's shapes in drawing order, in the places shapes held in
  * it — lines where they were in theirs. Returns what moved, to re-stack; nothing when all was in order.
  */
-export function sortShapes(parent: Ordered): Ordered[] {
+export function sortShapes(parent: Ordered, heights: OverlayHeights = NO_HEIGHTS): Ordered[] {
   const children = parent.children ?? [];
-  const runs: Ordered[][] = [[], [], [], []];
-  for (const child of children) runs[runOf(child)].push(child);
+  const byRun = new Map<number, Ordered[]>();
+  for (const child of children) {
+    const run = runOf(child, heights);
+    if (!byRun.has(run)) byRun.set(run, []);
+    byRun.get(run)!.push(child);
+  }
+  const runs = [...byRun.keys()].sort((a, b) => a - b).map((run) => byRun.get(run)!);
   for (const run of runs) {
     const slots: number[] = [];
     const shapes: Ordered[] = [];
@@ -189,6 +205,9 @@ export class RdfOrdering extends OrderingProvider {
 
   private readonly canvas: { getRootElement(): Ordered };
 
+  /** How high each overlay is drawn. The canvas sets this each time it draws from the store. */
+  heights: OverlayHeights = NO_HEIGHTS;
+
   constructor(eventBus: unknown, canvas: { getRootElement(): Ordered }) {
     super(eventBus as never);
     this.canvas = canvas;
@@ -205,11 +224,11 @@ export class RdfOrdering extends OrderingProvider {
     const ordered = element as Ordered;
     if (isLine(ordered)) {
       const root = this.canvas.getRootElement();
-      return { parent: root, index: lineIndex(root, ordered) } as never;
+      return { parent: root, index: lineIndex(root, ordered, this.heights) } as never;
     }
     const parent = newParent as Ordered | undefined;
     if (!parent) return undefined as never;
-    return { parent, index: shapeIndex(parent, ordered) } as never;
+    return { parent, index: shapeIndex(parent, ordered, this.heights) } as never;
   }
 }
 

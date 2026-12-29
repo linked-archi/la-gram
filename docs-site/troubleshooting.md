@@ -68,6 +68,26 @@ A diagram is drawn without the notes, shapes and highlights that its model has o
    Click it.
 4. **The model has no annotations.** The canvas toolbar has *Draw in* but no *Annotations* switch.
 
+In a model with [several overlays](guide/canvas.md#several-overlays), some annotations can be drawn while others are
+not:
+
+| What you see | Why | What to do |
+|---|---|---|
+| Some notes are drawn and others are not | the overlay of the others is hidden | click ▾ beside the *Annotations* switch, and tick the overlay |
+| A highlight has another colour than the one you gave it | an overlay above it highlights the same element | clear the tick of the upper overlay, which is the one nearer to the top of the list in ▾ |
+| The *Annotations* switch hides a note, but no tick does | the overlay of the note is not in the model any more | choose *Make part of the diagram* in the note's right-click menu. For a highlight, choose *Remove highlight* |
+| After a move to another namespace, hidden notes are shown | the overlays have new IRIs, and this browser remembers hidden overlays by IRI | hide the overlays again |
+
+This query, for the *SPARQL Query* tab, lists the annotations and highlights whose overlay is not in the model:
+
+```sparql
+PREFIX arch-vis: <https://meta.linked.archi/core-vis#>
+SELECT ?thing ?overlay WHERE {
+  ?thing arch-vis:inOverlay ?overlay .
+  FILTER NOT EXISTS { ?overlay a arch-vis:Overlay }
+}
+```
+
 ## Python for `npm run dev` {#python-for-npm-run-dev}
 
 `npm run dev`, `npm start` and `npm run serve` serve `dist/web` with `python3 -m http.server`: without
