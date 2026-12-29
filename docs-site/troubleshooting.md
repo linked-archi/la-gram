@@ -228,6 +228,19 @@ To get back to an earlier state, use a History checkpoint ([History](guide/histo
 2. Rename it again, double-click *Who is who* in the model tree, and click ← to come back: ++ctrl+z++ does nothing,
    since the tab's undo history started again when another view opened in it.
 
+## A CSV file opens in a single column {#csv-single-column}
+
+The spreadsheet program shows each row of an [exported catalog](guide/catalog-and-matrix.md#export-csv) in its first
+column, with the commas or the semicolons in the text. It expects another separator than the file has. Excel takes the
+separator from the regional settings of your computer: a semicolon in most of Europe, a comma elsewhere.
+
+1. Open the catalog in la-gram, and click *Export CSV…* again.
+2. In *Separator*, choose the other one: *Semicolon (;)* if the file has commas, *Comma (,)* if it has semicolons.
+3. Click *Export*, and open the new file. la-gram proposes the same separator the next time.
+
+To keep the file that you have, import it into the spreadsheet program instead of opening it with a double-click. The
+import lets you choose the separator.
+
 ## Files in the desktop app {#files-in-the-desktop-app}
 
 The desktop app opens and saves files the way the web app does: *File › Open…*, *Import* and
@@ -268,6 +281,8 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **Shared uploads.** Files uploaded with *Metamodels › Upload metamodel or asset files…* are kept in your
   browser only, not shared with a collaboration room ([Kept](guide/metamodels.md#upload-kept)).
 - **A file with several models.** A file holds one model.
+- **Reading a CSV file.** A catalog is saved as a CSV file ([Export as CSV](guide/catalog-and-matrix.md#export-csv)),
+  but what you change in the spreadsheet cannot be read back into the model.
 - **Everything an ArchiMate exchange file holds.** The import does not read the property definitions of a file
   in ArchiMate 2.1's form; a model does not keep a file's catalogs and matrices, what a viewpoint the file
   defines says beyond its names, documentation, purpose and allowed types, or metadata other than Dublin Core's,

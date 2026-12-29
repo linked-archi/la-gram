@@ -124,11 +124,11 @@ describe('a catalog’s cell edited in place (Req 12.6)', () => {
   it('left with nothing changed, or by Escape, leaves the model as it was', async () => {
     const { view } = await catalogOf([{ label: 'Web shop', more: [[`${EX}tier`, literal('gold')]] }]);
     const before = written();
-    leave((await opened(view, cellOf(view, 'Web shop', 'tier')))!);
+    leave((await opened(view, cellOf(view, 'Web shop', 'Tier')))!);
     await view.updateComplete;
-    leave((await opened(view, cellOf(view, 'Web shop', 'prefLabel')))!);
+    leave((await opened(view, cellOf(view, 'Web shop', 'Name')))!);
     await view.updateComplete;
-    const input = (await opened(view, cellOf(view, 'Web shop', 'tier')))!;
+    const input = (await opened(view, cellOf(view, 'Web shop', 'Tier')))!;
     type(input, 'silver');
     press(input, 'Escape');
     // As Chrome does: the input, taken away with the focus, is blurred.
@@ -142,8 +142,8 @@ describe('a catalog’s cell edited in place (Req 12.6)', () => {
       { label: 'Shop', more: [[SKOS_PREF_LABEL, literal('Winkel', 'nl')], [`${EX}tag`, literal('alpha')], [`${EX}tag`, literal('beta')]] },
     ]);
     const before = written();
-    expect(await opened(view, cellOf(view, 'Shop', 'prefLabel'))).toBeNull();
-    expect(await opened(view, cellOf(view, 'Shop', 'tag'))).toBeNull();
+    expect(await opened(view, cellOf(view, 'Shop', 'Name'))).toBeNull();
+    expect(await opened(view, cellOf(view, 'Shop', 'Tag'))).toBeNull();
     expect(written()).toEqual(before);
     expect(valuesOf(iris[0]!, SKOS_PREF_LABEL)).toEqual(['Shop@en', 'Winkel@nl']);
     expect(valuesOf(iris[0]!, `${EX}tag`)).toEqual(['alpha^^xsd:string', 'beta^^xsd:string']);
@@ -154,14 +154,14 @@ describe('a catalog’s cell edited in place (Req 12.6)', () => {
       { label: 'Payments', more: [[`${EX}count`, literal('7', namedNode(NAMESPACES.xsd + 'integer'))]] },
     ]);
     const [payments] = iris as [string];
-    let input = (await opened(view, cellOf(view, 'Payments', 'count')))!;
+    let input = (await opened(view, cellOf(view, 'Payments', 'Count')))!;
     type(input, 'twelve');
     press(input, 'Enter');
     leave(input);
     await view.updateComplete;
     expect(valuesOf(payments, `${EX}count`)).toEqual(['7^^xsd:integer']);
 
-    input = (await opened(view, cellOf(view, 'Payments', 'count')))!;
+    input = (await opened(view, cellOf(view, 'Payments', 'Count')))!;
     type(input, '12');
     press(input, 'Enter');
     await view.updateComplete;
@@ -172,7 +172,7 @@ describe('a catalog’s cell edited in place (Req 12.6)', () => {
     app.components.store.addQuads([quad(namedNode(payments), namedNode(SKOS_PREF_LABEL), literal('Betaling', 'nl')) as unknown as Quad]);
     view.refresh();
     await view.updateComplete;
-    input = (await opened(view, cellOf(view, 'Betaling', 'prefLabel')))!;
+    input = (await opened(view, cellOf(view, 'Betaling', 'Name')))!;
     type(input, 'Betalingen');
     press(input, 'Enter');
     await view.updateComplete;
@@ -182,7 +182,7 @@ describe('a catalog’s cell edited in place (Req 12.6)', () => {
   it('does not edit a link in place', async () => {
     const { view, iris } = await catalogOf([{ label: 'Ledger', more: [[`${EX}status`, namedNode('https://example.org/ref#active')]] }]);
     const before = written();
-    expect(await opened(view, cellOf(view, 'Ledger', 'status'))).toBeNull();
+    expect(await opened(view, cellOf(view, 'Ledger', 'Status'))).toBeNull();
     expect(written()).toEqual(before);
     expect(valuesOf(iris[0]!, `${EX}status`)).toEqual(['https://example.org/ref#active']);
   });
@@ -210,7 +210,7 @@ describe('a catalog’s cell edited in place (Req 12.6)', () => {
 
     pressPane(view);
     expect(inUse().id).toBe(catalogPane.id);
-    const input = (await opened(view, cellOf(view, 'Archive', 'prefLabel')))!;
+    const input = (await opened(view, cellOf(view, 'Archive', 'Name')))!;
     type(input, 'Archives');
     // A press on the diagram beside puts it in use before the input is left.
     pressPane(diagramPane.element);
@@ -236,20 +236,20 @@ describe('a catalog’s changes, steps to undo in its tab (Req 12.6)', () => {
   it('takes a cell’s edit back on undo and makes it again on redo, the catalog showing each, as Ctrl+Z does', async () => {
     const { view, iris } = await catalogOf([{ label: 'Ledger book', more: [[`${EX}tier`, literal('gold')]] }]);
     const tier = () => valuesOf(iris[0]!, `${EX}tier`);
-    await edit(view, 'Ledger book', 'tier', 'silver');
+    await edit(view, 'Ledger book', 'Tier', 'silver');
     expect(tier()).toEqual(['silver^^xsd:string']);
     expect(stepsIn(inUse()).canUndo()).toBe(true);
     await ui.runCommand({ command: 'undo' });
     await view.updateComplete;
     expect(tier()).toEqual(['gold^^xsd:string']);
-    expect(cellOf(view, 'Ledger book', 'tier').textContent!.trim()).toBe('gold');
+    expect(cellOf(view, 'Ledger book', 'Tier').textContent!.trim()).toBe('gold');
     await ui.runCommand({ command: 'redo' });
     await view.updateComplete;
     expect(tier()).toEqual(['silver^^xsd:string']);
-    expect(cellOf(view, 'Ledger book', 'tier').textContent!.trim()).toBe('silver');
+    expect(cellOf(view, 'Ledger book', 'Tier').textContent!.trim()).toBe('silver');
 
     // Ctrl+Z typed in a cell is the cell's own; on the page, the catalog's tab's.
-    const input = (await opened(view, cellOf(view, 'Ledger book', 'tier')))!;
+    const input = (await opened(view, cellOf(view, 'Ledger book', 'Tier')))!;
     ctrlZ(input);
     expect(tier()).toEqual(['silver^^xsd:string']);
     press(input, 'Escape');
@@ -347,7 +347,7 @@ describe('a catalog’s changes, steps to undo in its tab (Req 12.6)', () => {
   it('keeps its steps while another tab is in use, and begins them again when another view opens in its tab', async () => {
     const { view, iris, catalog } = await catalogOf([{ label: 'Vault', more: [[`${EX}tier`, literal('gold')]] }]);
     const tier = () => valuesOf(iris[0]!, `${EX}tier`);
-    await edit(view, 'Vault', 'tier', 'silver');
+    await edit(view, 'Vault', 'Tier', 'silver');
     const catalogPane = inUse();
     // A diagram in a tab of its own, put in use: undo there is the diagram's, and leaves the catalog's edit.
     const diagram = app.components.viewManager.getViews().find((v) => v.type === 'Diagram')!.iri;
@@ -401,7 +401,7 @@ describe('a catalog’s changes, steps to undo in its tab (Req 12.6)', () => {
   it('records no step for a change of the whole model made with it in use, and lets its steps before it go', async () => {
     const { view, iris } = await catalogOf([{ label: 'Depot', more: [[`${EX}tier`, literal('gold')]] }]);
     const tier = () => valuesOf(iris[0]!, `${EX}tier`);
-    await edit(view, 'Depot', 'tier', 'silver');
+    await edit(view, 'Depot', 'Tier', 'silver');
     const note = quad(namedNode(iris[0]!), namedNode(`${EX}note`), literal('merged')) as unknown as Quad;
     // As a merge's: recorded nowhere.
     expect(ui.recordWholeChange({ removed: [], added: [] }, () => app.components.store.addQuads([note]))).toBe(false);
@@ -446,7 +446,7 @@ describe('a catalog’s cell that is open while somebody else changes the model 
       { label: 'Delivery', more: [[`${EX}count`, integer('3')]] },
     ]);
     const [billing, checkout, delivery] = iris as [string, string, string];
-    const input = await typeIn(view, 'Checkout', 'count', '12');
+    const input = await typeIn(view, 'Checkout', 'Count', '12');
     await change(() => setValues(delivery, SKOS_PREF_LABEL, literal('Accounts', 'en')));
     await change(() => setValues(billing, `${EX}count`, integer('10')));
     expect(openCell(view)).toBe(input);
@@ -458,7 +458,7 @@ describe('a catalog’s cell that is open while somebody else changes the model 
 
   it('leaves the cell open when the application shows the same catalog again', async () => {
     const { view, catalog } = await catalogOf([{ label: 'Depository', more: [[`${EX}count`, integer('7')]] }]);
-    const input = await typeIn(view, 'Depository', 'count', '12');
+    const input = await typeIn(view, 'Depository', 'Count', '12');
     // The application announces the open view again when it takes over the model of a room.
     app.components.eventBus.emit('view-opened', { viewIri: catalog });
     await settled();
@@ -472,16 +472,16 @@ describe('a catalog’s cell that is open while somebody else changes the model 
   it('replaces the value that somebody else has given, if the property takes one, and otherwise keeps both', async () => {
     const { view, iris } = await catalogOf([{ label: 'Till', more: [[`${EX}count`, integer('7')]] }]);
     const [till] = iris as [string];
-    let input = await typeIn(view, 'Till', 'prefLabel', 'Cash desk');
+    let input = await typeIn(view, 'Till', 'Name', 'Cash desk');
     await change(() => setValues(till, SKOS_PREF_LABEL, literal('Checkout', 'en')));
     await enter(view, input);
     expect(valuesOf(till, SKOS_PREF_LABEL)).toEqual(['Cash desk@en']);
 
-    input = await typeIn(view, 'Cash desk', 'count', '12');
+    input = await typeIn(view, 'Cash desk', 'Count', '12');
     await change(() => setValues(till, `${EX}count`, integer('8')));
     await enter(view, input);
     expect(valuesOf(till, `${EX}count`)).toEqual(['12^^xsd:integer', '8^^xsd:integer']);
-    expect([...cellOf(view, 'Cash desk', 'count').querySelectorAll('div')].map((value) => value.textContent!.trim()).sort()).toEqual(['12', '8']);
+    expect([...cellOf(view, 'Cash desk', 'Count').querySelectorAll('div')].map((value) => value.textContent!.trim()).sort()).toEqual(['12', '8']);
   });
 
   it('adds a custom property again that somebody else has deleted', async () => {
@@ -507,7 +507,7 @@ describe('a catalog’s cell that is open while somebody else changes the model 
       { label: 'Museum', more: [[`${EX}count`, integer('8')]] },
     ]);
     const [kiosk] = iris as [string];
-    await typeIn(view, 'Kiosk', 'count', '12');
+    await typeIn(view, 'Kiosk', 'Count', '12');
     await change(() => app.components.elementManager.deleteElement(kiosk));
     await view.updateComplete;
     expect(openCell(view)).toBeNull();
@@ -525,7 +525,7 @@ describe('a catalog’s cell that is open while somebody else changes the model 
       await ui.openInNewTab(app.components.viewManager.getViews().find((v) => v.type === 'Diagram')!.iri);
       ui.usePane(ui.panes().findIndex((p) => p.id === catalogPane.id));
     }
-    await typeIn(view, 'Harbour', 'count', '12');
+    await typeIn(view, 'Harbour', 'Count', '12');
     await change(() => app.components.viewManager.deleteView(catalog));
     expect(ui.panes().some((p) => p.viewIri === catalog)).toBe(false);
     expect(ui.panes().some((p) => p.id === catalogPane.id)).toBe(!withAnotherTab);

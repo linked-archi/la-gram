@@ -44,7 +44,8 @@ Each links to its page in the documentation.
 - **History** — checkpoints and Git commits, compared by element; the versions that changed one concept.
   [History and checkpoints](https://app.linked.archi/la-gram/docs/guide/history/)
 - **Files** — TriG by default and five other RDF formats; the ArchiMate Model Exchange format, imported and
-  exported; a view as SVG or PNG. [Files, import and export](https://app.linked.archi/la-gram/docs/guide/files/)
+  exported; a diagram as SVG or PNG, a catalog as CSV.
+  [Files, import and export](https://app.linked.archi/la-gram/docs/guide/files/)
 - **Git** — open, pull and save on GitHub and GitLab, with a three-way merge, conflicts to choose, merge
   requests and optional auto-commit. [Git storage](https://app.linked.archi/la-gram/docs/guide/git/)
 - **Collaboration** — real-time rooms that share the model, on a server that you start with one command,

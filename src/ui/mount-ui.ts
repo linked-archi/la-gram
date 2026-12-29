@@ -67,6 +67,11 @@ import { appearanceOfFigure, type AppearanceSelection } from './appearance-selec
 import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
+import { CSV_SEPARATORS, csvSeparatorField, rememberCsvSeparator, type CsvSeparatorName } from './csv-separator.js';
+import { csvText } from '../csv/csv-text.js';
+import { catalogTable } from '../csv/catalog-table.js';
+import { propertyShapes } from './property-shapes.js';
+import type { CatalogNaming } from './views/catalog-rows.js';
 import { annotationsSeen, annotationsSwitched, overlayTicked, overlaysSeen, rememberAnnotationsSeen, type AnnotationsSeen } from './annotations-shown.js';
 import { deleteOverlayChange, newOverlayChange, overlaysOf, renameOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
 import { ANNOTATIONS_OFF, NEW_OVERLAY, drawingTargetsOf, hasLooseAnnotations, overlayHolds, overlayToDrawIn, overlaysInOrder, sameOverlayName } from './canvas/annotating.js';
@@ -854,6 +859,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   /** A pane's id, its panel's in the views' dock: new for each pane made, and a kept pane's own when restored (WB-23). */
   const newPaneId = (): string => `pane-${globalThis.crypto?.randomUUID?.().slice(0, 8) ?? Math.random().toString(36).slice(2, 10)}`;
 
+  /** Returns what the catalogs name their columns and values from: the same as the Properties tab (Req 12.5). */
+  const catalogNaming = (): CatalogNaming => ({
+    shapesOf: propertyShapes(store, app.shapesGraph(), propertyPanel.nameOf),
+    nameOf: propertyPanel.nameOf,
+    curieOf: (iri) => curieOf(iri, app.modelIO.collectPrefixes(session.modelIri)),
+  });
+
   const makePane = (id = newPaneId()): Pane => {
     const element = document.createElement('div');
     element.className = 'la-pane';
@@ -866,6 +878,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     catalog.viewManager = viewManager;
     catalog.typeLabelOf = typeLabelOf;
     catalog.classesAbove = (iri) => closure(iri);
+    catalog.naming = catalogNaming;
+    catalog.exportCsv = () => runCommand({ command: 'export-csv' });
     catalog.hidden = true;
     catalog.addEventListener('view-members-change', onViewMembersChange);
     catalog.addEventListener('catalog-select', (e) => onCatalogSelect(e));
@@ -1825,6 +1839,38 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       },
       (error: unknown) => dialogs.toast(`Copy failed: ${error instanceof Error ? error.message : String(error)}`, 'error'),
     );
+  };
+
+  // ── Export the open catalog (its toolbar, the File menu) ─────────────
+  /**
+   * Saves the open catalog as a CSV file that is named after it (Req 12.8). The file has what the catalog listed when the
+   * export was asked for, because in a room somebody else can change or delete the catalog while the dialog is open.
+   */
+  const exportCsv = async (): Promise<void> => {
+    if (catalogView.hidden) {
+      dialogs.toast('Open a catalog to save it as CSV.', 'warning');
+      return;
+    }
+    // The text in a cell that is still open belongs in the file.
+    catalogView.saveEdit();
+    const contents = catalogView.contents();
+    const table = contents && catalogTable(contents, typeLabelOf);
+    if (!table || table.rows.length === 0) {
+      dialogs.toast('This catalog lists no elements yet, so there is nothing to save.', 'warning');
+      return;
+    }
+    // The letters of every script stay in the file's name. Spaces, and what a file's name cannot have, become hyphens.
+    const label = viewManager.getView?.(catalogView.viewIri)?.label ?? '';
+    const name = label.replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '') || 'catalog';
+    const count = table.rows.length === 1 ? '1 element' : `${table.rows.length} elements, each in a row of its own`;
+    const values = await dialogs.form('Export CSV', [csvSeparatorField()], {
+      message: `${name}.csv will have ${count}.`,
+      confirmLabel: 'Export',
+    });
+    if (!values) return;
+    const separator = values['separator'] as CsvSeparatorName;
+    rememberCsvSeparator(separator);
+    await saveFile(csvText([table.headings, ...table.rows], CSV_SEPARATORS[separator]), `${name}.csv`, 'text/csv');
   };
 
   // ── The canvas's right-click menu: what the rest of the app does ─────
@@ -6116,6 +6162,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           return;
         case 'export-png':
           await exportView('png');
+          return;
+        case 'export-csv':
+          await exportCsv();
           return;
         case 'copy-svg':
         case 'copy-png':

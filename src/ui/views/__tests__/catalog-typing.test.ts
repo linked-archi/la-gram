@@ -163,7 +163,7 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
     ['its element is taken out of the catalog', 'm:shop arch:inView m:catalog .', ''],
     ['its element gets another type', 'm:shop a x:Component .', 'm:shop a x:Actor .'],
   ])('keeps the cursor and the text when %s', async (_what, deleted, added) => {
-    const input = await typeIn('Shop', 'count', '12');
+    const input = await typeIn('Shop', 'Count', '12');
     await change(deleted, added);
     expect(openCell()).toBe(input);
     expect(view.shadowRoot!.activeElement).toBe(input);
@@ -175,7 +175,7 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
   });
 
   it('keeps the cursor also before anything is typed', async () => {
-    await doubleClick(cellOf('Shop', 'count'));
+    await doubleClick(cellOf('Shop', 'Count'));
     const input = openCell()!;
     await change('m:zebra skos:prefLabel "Zebra"@en .', 'm:zebra skos:prefLabel "Alpha"@en .');
     expect(openCell()).toBe(input);
@@ -187,7 +187,7 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
     ['Escape', (input) => key(input, 'Escape')],
     ['a click elsewhere', async (input) => input.blur()],
   ])('shows the change once the cell is closed with %s', async (_how, close) => {
-    const input = await typeIn('Shop', 'count', '12');
+    const input = await typeIn('Shop', 'Count', '12');
     await change('m:zebra skos:prefLabel "Zebra"@en .', 'm:zebra skos:prefLabel "Alpha"@en .');
     expect(names()).toEqual(['Payments', 'Shop', 'Zebra']);
     await close(input);
@@ -196,7 +196,7 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
   });
 
   it('shows the change also when the cell is closed with its text unchanged', async () => {
-    await doubleClick(cellOf('Shop', 'count'));
+    await doubleClick(cellOf('Shop', 'Count'));
     await change('m:zebra skos:prefLabel "Zebra"@en .', 'm:zebra skos:prefLabel "Alpha"@en .');
     await key(openCell()!, 'Enter');
     expect(names()).toEqual(['Alpha', 'Payments', 'Shop']);
@@ -206,7 +206,7 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
   const SHOP = 'm:shop a x:Component ; arch:inModel m:model ; arch:inView m:catalog ; skos:prefLabel "Shop"@en ; x:count 7 .';
 
   it('closes when its element is deleted, says that the text was not written, and does not open again', async () => {
-    await typeIn('Shop', 'count', '12');
+    await typeIn('Shop', 'Count', '12');
     // A value of the element is left, and so is its type in another graph. Neither makes it an element of the model.
     store.addQuads(quads('GRAPH <https://example.org/checks> { m:shop a x:Component . }'));
     await change(SHOP, 'm:shop x:count 9 .');
@@ -220,14 +220,14 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
   });
 
   it('closes without a message when its element is deleted before anything is typed', async () => {
-    await doubleClick(cellOf('Shop', 'count'));
+    await doubleClick(cellOf('Shop', 'Count'));
     await change(SHOP);
     expect(openCell()).toBeNull();
     expect(notice()).toBe('');
   });
 
   it('writes nothing about a deleted element, also when the catalog has not been told of the deletion yet', async () => {
-    const input = await typeIn('Shop', 'count', '12');
+    const input = await typeIn('Shop', 'Count', '12');
     store.removeQuads(quads(SHOP));
     await key(input, 'Enter');
     expect(edits).toEqual([]);
@@ -236,7 +236,7 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
   });
 
   it('stays open when only the browser’s window loses the cursor, and is saved when it is left', async () => {
-    const input = await typeIn('Shop', 'count', '12');
+    const input = await typeIn('Shop', 'Count', '12');
     // Another window comes to the front. The browser sends `blur`, and the input is still the page's active element.
     input.dispatchEvent(new FocusEvent('blur'));
     await view.updateComplete;
@@ -252,13 +252,13 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
   it('is saved and closed when the application asks for it, before the catalog goes', async () => {
     view.saveEdit();
     expect(edits).toEqual([]);
-    await typeIn('Shop', 'count', '12');
+    await typeIn('Shop', 'Count', '12');
     view.saveEdit();
     await view.updateComplete;
     expect(openCell()).toBeNull();
     expect(written()).toEqual([['shop', COUNT, '12']]);
     // A text that is refused is not written, and the cell is closed all the same.
-    await typeIn('Shop', 'count', 'twelve');
+    await typeIn('Shop', 'Count', 'twelve');
     view.saveEdit();
     await view.updateComplete;
     expect(openCell()).toBeNull();
@@ -268,8 +268,8 @@ describe('a cell that is open while somebody else changes the model (Req 12.7)',
 
 describe('a click that closes a cell (Req 12.7)', () => {
   it('selects the row that the mouse was pressed on, and the table moves only after the click', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
-    const shop = cellOf('Shop', 'count');
+    await typeIn('Payments', 'Name', 'Zulu');
+    const shop = cellOf('Shop', 'Count');
     press(shop);
     await later();
     // The name is saved already. The rows wait for the click, which comes a moment after the button is up.
@@ -283,7 +283,7 @@ describe('a click that closes a cell (Req 12.7)', () => {
   });
 
   it('takes out the element whose ✕ the mouse was pressed on', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
+    await typeIn('Payments', 'Name', 'Zulu');
     const button = removeButtonOf('Shop');
     press(button);
     await later();
@@ -292,12 +292,12 @@ describe('a click that closes a cell (Req 12.7)', () => {
   });
 
   it('opens the cell under the first press of a double-click, when another one is there at the second', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
-    const shop = cellOf('Shop', 'prefLabel');
+    await typeIn('Payments', 'Name', 'Zulu');
+    const shop = cellOf('Shop', 'Name');
     press(shop);
     await release(shop);
     // The rows have been sorted again, and the mouse is over Zebra now. The hand has moved a little as well.
-    await pressAgain(cellOf('Zebra', 'prefLabel'), { clientX: PLACE.clientX + 3, clientY: PLACE.clientY - 2 });
+    await pressAgain(cellOf('Zebra', 'Name'), { clientX: PLACE.clientX + 3, clientY: PLACE.clientY - 2 });
     expect(openCell()!.value).toBe('Shop');
     expect(view.shadowRoot!.activeElement).toBe(openCell());
     expect(selected).toEqual([`${M}shop`]);
@@ -310,7 +310,7 @@ describe('a click that closes a cell (Req 12.7)', () => {
   });
 
   it('opens that cell also when the mouse is over no cell at the second press', async () => {
-    const shop = cellOf('Shop', 'count');
+    const shop = cellOf('Shop', 'Count');
     press(shop);
     await release(shop);
     await pressAgain(view);
@@ -318,7 +318,7 @@ describe('a click that closes a cell (Req 12.7)', () => {
   });
 
   it('gives the cell the cursor as soon as the double-click is over, so that the first typed letter goes into it', async () => {
-    const shop = cellOf('Shop', 'count');
+    const shop = cellOf('Shop', 'Count');
     press(shop);
     await release(shop);
     press(shop, 2);
@@ -333,16 +333,16 @@ describe('a click that closes a cell (Req 12.7)', () => {
     const heading = all('.type-header')[0]!;
     press(heading);
     await release(heading);
-    await pressAgain(cellOf('Shop', 'count'));
+    await pressAgain(cellOf('Shop', 'Count'));
     expect(openCell()).toBeNull();
   });
 
   it('opens nothing when the element of the first press is gone', async () => {
-    const shop = cellOf('Shop', 'count');
+    const shop = cellOf('Shop', 'Count');
     press(shop);
     await release(shop);
     await change('m:shop arch:inView m:catalog .');
-    await pressAgain(cellOf('Zebra', 'count'));
+    await pressAgain(cellOf('Zebra', 'Count'));
     expect(openCell()).toBeNull();
   });
 
@@ -350,16 +350,16 @@ describe('a click that closes a cell (Req 12.7)', () => {
     ['beside', { clientX: PLACE.clientX + 300 }],
     ['below', { clientY: PLACE.clientY + 300 }],
   ])('opens the cell under the mouse when the first press was outside the catalog, and the last click in it was %s', async (_where, place) => {
-    const payments = cellOf('Payments', 'count');
+    const payments = cellOf('Payments', 'Count');
     press(payments);
     await release(payments);
     // The catalog appears under the mouse between the two presses, for example because a dialog has closed.
-    await pressAgain(cellOf('Shop', 'count'), place);
+    await pressAgain(cellOf('Shop', 'Count'), place);
     expect(openCell()!.closest('tr')).toBe(rowOf('Shop'));
   });
 
   it('keeps the text when the double-click is in the open cell, where it selects a word', async () => {
-    const input = await typeIn('Shop', 'count', '12');
+    const input = await typeIn('Shop', 'Count', '12');
     await doubleClick(input);
     expect(openCell()).toBe(input);
     expect(input.value).toBe('12');
@@ -367,9 +367,9 @@ describe('a click that closes a cell (Req 12.7)', () => {
   });
 
   it('keeps saying why a text was refused while the cell that was double-clicked next is open', async () => {
-    const input = await typeIn('Payments', 'count', 'twelve');
+    const input = await typeIn('Payments', 'Count', 'twelve');
     await key(input, 'Enter');
-    await doubleClick(cellOf('Zebra', 'count'));
+    await doubleClick(cellOf('Zebra', 'Count'));
     expect(openCell()!.closest('tr')).toBe(rowOf('Zebra'));
     expect(notice()).toBe('“twelve” is not a valid integer: nothing was written.');
     type(openCell()!, '99');
@@ -377,24 +377,24 @@ describe('a click that closes a cell (Req 12.7)', () => {
     expect(notice()).toBe('');
     // Said by a cell that is not edited in place, it goes when the next one opens.
     await change('', 'm:payments x:count 4 .');
-    await doubleClick(cellOf('Payments', 'count'));
+    await doubleClick(cellOf('Payments', 'Count'));
     expect(notice()).toBe('Several values: change them in Properties.');
-    await doubleClick(cellOf('Zebra', 'count'));
+    await doubleClick(cellOf('Zebra', 'Count'));
     expect(notice()).toBe('');
   });
 
   it('forgets a refused text once the mouse is pressed again', async () => {
-    const input = await typeIn('Payments', 'count', 'twelve');
+    const input = await typeIn('Payments', 'Count', 'twelve');
     input.blur();
     await view.updateComplete;
     expect(notice()).toBe('“twelve” is not a valid integer: nothing was written.');
-    await doubleClick(cellOf('Zebra', 'count'));
+    await doubleClick(cellOf('Zebra', 'Count'));
     expect(notice()).toBe('');
   });
 
   it('shows the table again when the press becomes a drag, which ends without a click', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
-    press(cellOf('Shop', 'count'));
+    await typeIn('Payments', 'Name', 'Zulu');
+    press(cellOf('Shop', 'Count'));
     await later();
     expect(names()).toEqual(['Zulu', 'Shop', 'Zebra']);
     window.dispatchEvent(new Event('pointercancel'));
@@ -406,25 +406,25 @@ describe('a click that closes a cell (Req 12.7)', () => {
     ['the right button', { button: 2 }],
     ['Ctrl, which is a right click on a Mac', { ctrlKey: true }],
   ])('does not wait for the release after a press with %s', async (_what, more) => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
-    press(cellOf('Shop', 'count'), 1, more);
+    await typeIn('Payments', 'Name', 'Zulu');
+    press(cellOf('Shop', 'Count'), 1, more);
     await later();
     expect(names()).toEqual(['Shop', 'Zebra', 'Zulu']);
   });
 
   it('does not wait for the release after a press outside the tables, such as on the list of types to add', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
+    await typeIn('Payments', 'Name', 'Zulu');
     press(view.shadowRoot!.querySelector('select')!);
     await later();
     expect(names()).toEqual(['Shop', 'Zebra', 'Zulu']);
   });
 
   it('does nothing with the row of an element that somebody else has deleted while the cell was open', async () => {
-    const input = await typeIn('Payments', 'count', '12');
+    const input = await typeIn('Payments', 'Count', '12');
     await change('m:zebra a x:Component ; arch:inModel m:model ; arch:inView m:catalog ; skos:prefLabel "Zebra"@en ; x:count 5 .');
     expect(openCell()).toBe(input);
     // The table still shows the row, because it waits for the cell to be closed.
-    const [zebra, button] = [cellOf('Zebra', 'count'), removeButtonOf('Zebra')];
+    const [zebra, button] = [cellOf('Zebra', 'Count'), removeButtonOf('Zebra')];
     press(zebra);
     send(zebra, 'click', 1);
     send(button, 'click', 1);
@@ -438,7 +438,7 @@ describe('a click that closes a cell (Req 12.7)', () => {
 
 describe('the cursor on the ✕ of a row (Req 12.7)', () => {
   it('stays with its element when the Tab key leaves the cell of its name, and the new name sorts the row elsewhere', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
+    await typeIn('Payments', 'Name', 'Zulu');
     // The name is in an input now, so the row is found by its count.
     removeButtonOf('3').focus();
     await view.updateComplete;
@@ -464,10 +464,10 @@ describe('a table of every element of a type, without a catalog', () => {
   });
 
   it('opens a cell that is double-clicked, selects its element once, and saves the text', async () => {
-    await typeIn('Shop', 'count', '12');
+    await typeIn('Shop', 'Count', '12');
     await key(openCell()!, 'Enter');
     expect(written()).toEqual([['shop', COUNT, '12']]);
-    await doubleClick(cellOf('Zebra', 'count'));
+    await doubleClick(cellOf('Zebra', 'Count'));
     expect(selected).toEqual([`${M}zebra`]);
     expect(openCell()!.closest('tr')).toBe(rowOf('Zebra'));
   });

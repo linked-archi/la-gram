@@ -1,13 +1,13 @@
 ---
 title: Files, import and export
-description: How la-gram opens and saves model files in six RDF formats, saves without diagram geometry, imports and exports ArchiMate Exchange files, and exports or copies a view as SVG or PNG.
+description: How la-gram opens and saves model files in six RDF formats, saves without diagram geometry, imports and exports ArchiMate Exchange files, and exports a view as SVG, PNG or CSV.
 ---
 # Files, import and export
 
 A model is a file of RDF: TriG by default, or any of five other formats. la-gram does not save on its
-own; the *File* menu opens and saves, imports and exports an ArchiMate Exchange file, and exports the open
-diagram as a picture, to a file or to the clipboard. In the browser, a file opens from your computer and saves as
-a download. What is in the file, its graphs and its vocabulary, is in
+own; the *File* menu opens and saves, imports and exports an ArchiMate Exchange file, exports the open
+diagram as a picture, to a file or to the clipboard, and saves the open catalog as a CSV file. In the browser, a file
+opens from your computer and saves as a download. What is in the file, its graphs and its vocabulary, is in
 [File formats and vocabulary](../reference/file-formats.md).
 
 ## The File menu {#file-menu}
@@ -18,7 +18,7 @@ The *File* menu is in sections, each entry with its icon:
 |---|---|
 | opening | *New model*, *Open…* (++ctrl+o++), *Import ArchiMate exchange…*, *Export ArchiMate exchange…* ([below](#export-archimate-exchange)) |
 | saving | *Save* (++ctrl+s++, TriG), *Save as ▸* with each format, *Git ▸* with Git storage's entries ([Git](git.md#file-menu)) |
-| the open view | *Export view ▸*: *Save as SVG…*, *Save as PNG…*, *Copy as PNG*, *Copy as SVG* |
+| the open view | *Export view ▸*: *Save as SVG…* and *Save as PNG…* for a diagram ([below](#export-svg-png)), *Save as CSV…* for a catalog ([Export as CSV](catalog-and-matrix.md#export-csv)), *Copy as PNG*, *Copy as SVG* |
 | settings | *Model settings…*, *Settings…* |
 
 A submenu (▸) opens when the pointer is over its entry, or on a click; with the keyboard, ++arrow-right++
@@ -26,7 +26,7 @@ or ++enter++ opens it at its first entry and ++arrow-left++ or ++esc++ closes it
 ++cmd+o++ and ++cmd+s++ ([Keyboard and mouse](../reference/keyboard.md#files)).
 
 1. Open *File*, and point at *Save as*: the six formats, then *Turtle without diagram geometry*.
-2. Point at *Export view*: the open diagram to a file or to the clipboard.
+2. Point at *Export view*: the open diagram to a file or to the clipboard, and the open catalog to a CSV file.
 
 ## Open {#open}
 
@@ -667,8 +667,8 @@ view as PNG, with the annotations "Board", without "Team workshop", which is hid
 ([Switching annotations off](canvas.md#switching-annotations-off)), the picture shows the diagram alone, and
 la-gram says nothing about annotations.
 
-Only a diagram exports: with a catalog, a matrix or no view open, la-gram says *Open a diagram view to export
-it.*
+Only a diagram is saved as a picture: with a catalog, a matrix or no view open, la-gram says *Open a diagram view to
+export it.* A catalog is saved as a CSV file instead ([Export as CSV](catalog-and-matrix.md#export-csv)).
 
 1. Open "How the shop serves its customers".
 2. Choose *File › Export view › Save as PNG…*. `How-the-shop-serves-its-customers.png` is saved, at

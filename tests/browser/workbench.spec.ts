@@ -4237,7 +4237,7 @@ describe('two selected elements, and catalog and matrix views', () => {
         }`);
       app.components.eventBus.emit('model-changed', { origin: 'test' });
     }, [shop, payments]);
-    await until(async () => (await catalog.locator('th').allInnerTexts()).includes('count'), 'the count column');
+    await until(async () => (await catalog.locator('th').allInnerTexts()).includes('Count'), 'the count column');
     /** The model's statements, each as written: what an edit that writes nothing leaves as it was. */
     const written = () =>
       page.evaluate(() =>
@@ -4253,14 +4253,14 @@ describe('two selected elements, and catalog and matrix views', () => {
     const before = await written();
 
     // Double-clicked, the input has the focus: a click elsewhere leaves it, writing nothing, the text unchanged.
-    await (await cell('Shop', 'count')).dblclick();
+    await (await cell('Shop', 'Count')).dblclick();
     await until(focused, 'the input focused');
     await catalog.locator('.catalog-header').click();
     await until(async () => (await input.count()) === 0, 'the input left');
     expect(await written()).toEqual(before);
 
     // Typed over, then Escape: Chrome blurs the input it takes away, and nothing is written.
-    await (await cell('Shop', 'count')).dblclick();
+    await (await cell('Shop', 'Count')).dblclick();
     await until(focused, 'the input focused');
     await page.keyboard.type('9');
     await page.keyboard.press('Escape');
@@ -4268,13 +4268,13 @@ describe('two selected elements, and catalog and matrix views', () => {
     expect(await written()).toEqual(before);
 
     // A name in two languages: not edited in place, the catalog says where it is.
-    await (await cell('Shop', 'prefLabel')).dblclick();
+    await (await cell('Shop', 'Name')).dblclick();
     expect(await catalog.locator('.catalog-notice').innerText()).toBe('Several values: change them in Properties.');
     expect(await input.count()).toBe(0);
     expect(await written()).toEqual(before);
 
     // An integer: text it does not admit refused, the input kept; 12, an integer still.
-    await (await cell('Shop', 'count')).dblclick();
+    await (await cell('Shop', 'Count')).dblclick();
     await until(focused, 'the input focused');
     await page.keyboard.type('twelve');
     await page.keyboard.press('Enter');
@@ -4282,7 +4282,7 @@ describe('two selected elements, and catalog and matrix views', () => {
     expect(await input.getAttribute('aria-invalid')).toBe('true');
     await page.keyboard.press('Escape');
     expect(await written()).toEqual(before);
-    await (await cell('Shop', 'count')).dblclick();
+    await (await cell('Shop', 'Count')).dblclick();
     await until(focused, 'the input focused');
     await page.keyboard.type('12');
     await page.keyboard.press('Enter');
@@ -4319,12 +4319,12 @@ describe('two selected elements, and catalog and matrix views', () => {
     await catalog.locator('.catalog-header').click();
     await page.keyboard.press('Control+z');
     await until(async () => (await count())[0] === '7', 'the edit undone');
-    await until(async () => (await (await cell('Shop', 'count')).innerText()).trim() === '7', 'the catalog showing it');
+    await until(async () => (await (await cell('Shop', 'Count')).innerText()).trim() === '7', 'the catalog showing it');
     await page.keyboard.press('Control+y');
     await until(async () => (await count())[0] === '12', 'the edit redone');
 
     // Typed in a cell, Ctrl+Z is the cell's own: the model is left as it is.
-    await (await cell('Payments', 'count')).dblclick();
+    await (await cell('Payments', 'Count')).dblclick();
     await until(focused, 'the input focused');
     await page.keyboard.type('45');
     await page.keyboard.press('Control+z');
@@ -4443,8 +4443,8 @@ describe('text typed in a catalog’s cell, which is left by a click in the tabl
   };
 
   it('is saved, and the cell that was double-clicked opens, although the new name sorts the rows again', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
-    await doubleClick(await cell('Shop', 'prefLabel'));
+    await typeIn('Payments', 'Name', 'Zulu');
+    await doubleClick(await cell('Shop', 'Name'));
     expect(await names()).toEqual(['', 'Zebra', 'Zulu']);
     expect(await typedIn()).toBe('Shop');
     await page.keyboard.press('ControlOrMeta+a');
@@ -4465,11 +4465,11 @@ describe('text typed in a catalog’s cell, which is left by a click in the tabl
         INSERT DATA { <${iri}> skos:definition "${text}"@en . ${others.map((other) => `<${other}> skos:definition "Short."@en .`).join(' ')} }`);
       app.components.eventBus.emit('model-changed', { origin: 'test' });
     }, { iri: iris['Payments']!, text: long, others: [iris['Shop']!, iris['Zebra']!] });
-    await until(async () => (await catalog.locator('th').allInnerTexts()).includes('definition'), 'the column of the definitions');
-    await (await cell('Payments', 'definition')).dblclick();
+    await until(async () => (await catalog.locator('th').allInnerTexts()).includes('Definition'), 'the column of the definitions');
+    await (await cell('Payments', 'Definition')).dblclick();
     await page.keyboard.press('End');
     await page.keyboard.type(' Then it is done.');
-    await doubleClick(await cell('Shop', 'definition'));
+    await doubleClick(await cell('Shop', 'Definition'));
     expect(await typedIn()).toBe('Short.');
     expect(await catalog.evaluate((el) => el.shadowRoot!.activeElement!.closest('tr')!.querySelector('td')!.innerText.trim())).toBe('Shop');
     await page.keyboard.press('Escape');
@@ -4478,19 +4478,19 @@ describe('text typed in a catalog’s cell, which is left by a click in the tabl
 
   it('is saved by a click on another row or on its ✕, which selects or takes out the element of that row', async () => {
     const selected = () => catalog.evaluate((el) => (el as unknown as { selectedIri: string }).selectedIri);
-    await typeIn('Payments', 'prefLabel', 'Zulu');
-    await (await cell('Shop', 'count')).click({ delay: 60 });
+    await typeIn('Payments', 'Name', 'Zulu');
+    await (await cell('Shop', 'Count')).click({ delay: 60 });
     await until(async () => (await names()).join() === 'Shop,Zebra,Zulu', 'the new order');
     await until(async () => (await selected()) === iris['Shop'], 'the shop selected');
 
-    await typeIn('Shop', 'prefLabel', 'Zoo');
+    await typeIn('Shop', 'Name', 'Zoo');
     await catalog.locator('tbody tr', { hasText: 'Zebra' }).locator('td.row-actions button').click({ delay: 60 });
     await until(async () => (await names()).length === 2, 'one element fewer');
     expect(await names()).toEqual(['Zoo', 'Zulu']);
   });
 
   it('is saved by the Tab key, and the cursor goes to the ✕ of the same element and stays there', async () => {
-    await typeIn('Payments', 'prefLabel', 'Zulu');
+    await typeIn('Payments', 'Name', 'Zulu');
     await page.keyboard.press('Tab');
     await until(async () => (await names()).join() === 'Shop,Zebra,Zulu', 'the new order');
     /** What has the cursor, and the name in its row. */
@@ -4522,8 +4522,8 @@ describe('text typed in a catalog’s cell, which is left by a click in the tabl
   });
 
   it('is not written if it is refused, and the message stays while the cell that was double-clicked is open', async () => {
-    await typeIn('Payments', 'count', 'twelve');
-    await doubleClick(await cell('Zebra', 'count'));
+    await typeIn('Payments', 'Count', 'twelve');
+    await doubleClick(await cell('Zebra', 'Count'));
     expect(await typedIn()).toBe('5');
     expect(await catalog.locator('.catalog-notice').innerText()).toBe('“twelve” is not a valid integer: nothing was written.');
     await page.keyboard.press('ControlOrMeta+a');
@@ -4532,6 +4532,76 @@ describe('text typed in a catalog’s cell, which is left by a click in the tabl
     await until(async () => (await valuesOf('Zebra', COUNT))[0] === '99', 'the second count');
     expect(await valuesOf('Payments', COUNT)).toEqual(['3']);
     expect(await catalog.locator('.catalog-notice').count()).toBe(0);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+});
+
+describe('a catalog saved as a CSV file (Req 12.8)', () => {
+  let page: Page;
+  let session: BrowserSession;
+  let catalog: Locator;
+  /** The IRIs of the two elements in the catalog, in the order of its rows. */
+  let iris: string[];
+  const dialog = () => page.locator('.la-dialog');
+
+  beforeAll(async () => {
+    ({ page, session } = await openPage());
+    iris = await page.evaluate(async (type) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const { elementManager, store, viewManager } = app.components;
+      const view = app.session.createView('Catalog', { label: 'Our café', open: false });
+      const made = ['Café', 'Till'].map((label) => {
+        const iri = elementManager.createElement(type, app.session.modelIri, { label }).value as string;
+        viewManager.addMember(view, iri);
+        return iri;
+      });
+      store.update(`PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+        PREFIX arch: <https://meta.linked.archi/core#>
+        PREFIX x: <https://example.org/ns#>
+        INSERT DATA {
+          <${made[0]}> skos:definition "Coffee; and tea."@en ; skos:prefLabel "Koffiehuis"@nl ; arch:approvalState arch:Proposed .
+          <${made[1]}> x:note "=1+1" ; x:tag "a", "b" .
+        }`);
+      await (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: view });
+      return made;
+    }, BUSINESS_ACTOR);
+    catalog = page.locator(paneSelector((await panes(page)).find((p) => p.inUse)!.id)).locator('catalog-view');
+    await catalog.waitFor({ state: 'visible' });
+  }, 120_000);
+
+  it('from its toolbar: the separator asked for, and a file that Excel reads, named after the catalog', async () => {
+    expect(await catalog.locator('th').allInnerTexts()).toEqual(['Name', 'Definition', 'Approval state', 'Created', 'Modified', 'Note', 'Tag', '']);
+    await catalog.locator('.catalog-toolbar button', { hasText: 'Export CSV…' }).click();
+    await dialog().waitFor({ state: 'visible' });
+    expect(await dialog().locator('.la-dialog-title').innerText()).toBe('Export CSV');
+    expect(await dialog().innerText()).toContain('Our-café.csv will have 2 elements, each in a row of its own.');
+    await dialog().locator('select').selectOption({ label: 'Semicolon (;)' });
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog().locator('.la-button.primary').click()]);
+    expect(download.suggestedFilename().normalize('NFC')).toBe('Our-café.csv');
+    const file = await readFile((await download.path())!);
+    // The byte order mark, by which Excel knows that the text is UTF-8.
+    expect([...file.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    // la-gram has recorded when it made the two elements.
+    const text = file.subarray(3).toString('utf8').replace(/;\d{4}-\d\d-\d\dT[^;]+/g, ';when');
+    expect(text).toBe(
+      [
+        'IRI;Type;Name;Name [nl];Definition;Approval state;Created;Modified;Note;Tag',
+        `${iris[0]};Business Actor;Café;Koffiehuis;"Coffee; and tea.";Proposed;when;when;;`,
+        `${iris[1]};Business Actor;Till;;;;when;when;'=1+1;"a\nb"`,
+        '',
+      ].join('\r\n'),
+    );
+  });
+
+  it('from the File menu, with the separator chosen last', async () => {
+    const bar = page.locator('app-toolbar');
+    await bar.locator('button[data-menu="file"]').click();
+    await bar.locator('[data-submenu="export"]').click();
+    await bar.locator('.submenu [data-command="export-csv"]').click();
+    await dialog().waitFor({ state: 'visible' });
+    expect(await dialog().locator('select').inputValue()).toBe('semicolon');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+    expect((await readFile((await download.path())!, 'utf8')).slice(1, 9)).toBe('IRI;Type');
     expect(session.diagnostics.pageErrors).toEqual([]);
   });
 });

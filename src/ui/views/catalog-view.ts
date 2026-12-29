@@ -9,6 +9,10 @@
  * picker adds the model's elements of a type; a row's ✕ removes the element
  * from the catalog (its membership, not the element). Given only a
  * `typeFilter`, it lists every element of that type in the store, as before.
+ * What it lists is read in `catalog-rows.ts`, for *Export CSV…* too (Req 12.8).
+ *
+ * A column has the name that the Properties tab gives its property. A value from
+ * a list, such as an approval state, is shown by its name (Req 12.5).
  *
  * A custom property — a name and a value no vocabulary declares, a pair the
  * element has through `schema:additionalProperty` — has a column of its own,
@@ -42,57 +46,40 @@ import { LitElement, html, css, nothing } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { DataFactory } from 'n3';
-import type { NamedNode, Quad, Term } from '@rdfjs/types';
+import type { NamedNode, Term } from '@rdfjs/types';
 import type { RdfStore } from '@linked.archi/kernel/rdf-engine/interfaces.js';
 import type { ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
-import { selectLocalizedLiteral } from '@linked.archi/kernel/rdf-engine/localized-text.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
 import { nn } from '@linked.archi/kernel/model-manager/vocabulary.js';
-import {
-  CUSTOM_PROPERTY,
-  customPropertiesOf,
-  fitsDatatype,
-  type CustomProperty,
-  type CustomPropertyValue,
-} from '@linked.archi/kernel/model-manager/custom-properties.js';
-import { isNoProperty, propertyStatements } from '../concept-properties.js';
+import { CUSTOM_PROPERTY, fitsDatatype, type CustomPropertyValue } from '@linked.archi/kernel/model-manager/custom-properties.js';
 import type { PairValue } from '../custom-property-values.js';
-import { customPropertyKey } from '../panels/tree-filter.js';
-import { addableTypes, elementsOfType, renderAddPicker, viewMembers, type AddableType, type ClassesAbove, type ViewMember } from './view-members.js';
+import {
+  languageOf,
+  listedName,
+  markedLanguage,
+  readCatalog,
+  readTypeTable,
+  rowName,
+  type CatalogColumn,
+  type CatalogContents,
+  type CatalogCustomValue,
+  type CatalogGroup,
+  type CatalogNaming,
+  type CatalogReading,
+  type CatalogRow,
+} from './catalog-rows.js';
+import { addableTypes, elementsOfType, renderAddPicker, type AddableType, type ClassesAbove } from './view-members.js';
 
 // ── Well-known predicate IRIs ───────────────────────────────────────────
 
 const RDF_TYPE = NAMESPACES.rdf + 'type';
-const SKOS_PREF_LABEL = NAMESPACES.skos + 'prefLabel';
-const SKOS_DEFINITION = NAMESPACES.skos + 'definition';
 const XSD_STRING = NAMESPACES.xsd + 'string';
 
 const MODEL_GRAPH = DataFactory.defaultGraph() as unknown as NamedNode;
 
 /** Number of pixels that two presses of the mouse at the same place can be apart. Those of a double-click are closer. */
 const SAME_PLACE = 10;
-
-/** A custom property's value in a catalog's cell (Req 12.5): its pair, and what it says — nothing, for a pair with no value. */
-export interface CatalogCustomValue {
-  /** The pair's IRI. */
-  pair: string;
-  /** The value, as `customPropertiesOf` reads it: text, in its language, or an amount in its currency. */
-  said?: CustomPropertyValue;
-}
-
-/** A single row in the catalog table. */
-export interface CatalogRow {
-  /** IRI of the element. */
-  iri: string;
-  /** Each column's values, by its predicate: every one the element has, by text (Req 12.6). */
-  properties: Map<string, Term[]>;
-  /**
-   * Each custom property's values, by its column's predicate (`customPropertyKey`): every value of every pair of its
-   * name the element has (Req 12.5). Read where the rows are given the element's custom properties, else empty.
-   */
-  custom: Map<string, CatalogCustomValue[]>;
-}
 
 /**
  * A cell edited in place (Req 12.6), for `mount-ui` to write as the Properties tab's edits are written: the value
@@ -130,19 +117,6 @@ export interface CatalogSelectDetail {
   iri: string;
 }
 
-/** Column definition for the catalog table. */
-export interface CatalogColumn {
-  /** Full predicate IRI; a custom property's column, its key (`customPropertyKey`). */
-  predicate: string;
-  /** Human-readable header label. */
-  label: string;
-  /** A custom property's column (Req 12.5): its name, as written — `''` for pairs with none. */
-  customName?: string;
-}
-
-/** The custom properties of an element (`customPropertiesOf`): given, each has a column of its name (Req 12.5). */
-export type CustomPropertiesOf = (owner: string) => readonly CustomProperty[];
-
 /** How a literal is written: in its language, else of its datatype — `xsd:string` for text in no language. */
 export type Written = { language: string } | { datatype: string };
 
@@ -175,183 +149,6 @@ export function iriLabel(iri: string): string {
   const slashIdx = iri.lastIndexOf('/');
   if (slashIdx !== -1) return iri.slice(slashIdx + 1);
   return iri;
-}
-
-/** The elements of `typeFilter` among `quads` — of `members`, when given. */
-function elementsOf(quads: Quad[], typeFilter: string, members?: ReadonlySet<string>): Set<string> {
-  const elementIris = new Set<string>();
-  for (const q of quads) {
-    if (q.predicate.value === RDF_TYPE && q.object.value === typeFilter && (!members || members.has(q.subject.value))) {
-      elementIris.add(q.subject.value);
-    }
-  }
-  return elementIris;
-}
-
-/**
- * Whether an element's statement is a value its catalog shows (Req 12.5): of a property as the Properties tab lists
- * them — no structural link, no provenance (`isNoProperty`), and, `isProperty` given (`propertyStatements`), nothing
- * that leads to or states a relationship either — and no triple term.
- */
-function isShown(q: Quad, isProperty?: (q: Quad) => boolean, customOf?: CustomPropertiesOf): boolean {
-  return q.object.termType !== 'Quad' && !isNoProperty(q.predicate.value) && (isProperty?.(q) ?? true) && !(customOf && isPairLink(q));
-}
-
-/**
- * Whether `q` links an element to a pair of its custom properties — every resource it has through
- * `schema:additionalProperty`, as `customPropertiesOf` reads them — shown by the pair's name and values, not its IRI, as
- * the Properties tab shows it (Req 12.5).
- */
-function isPairLink(q: Quad): boolean {
-  return q.predicate.value === CUSTOM_PROPERTY && q.object.termType === 'NamedNode';
-}
-
-/**
- * Each element's custom properties (Req 12.5), as `customPropertiesOf` reads them from `store`: read once for its
- * columns and its row, and only for an element that links a pair among the model's statements `quads` — few do.
- */
-function customPropertiesReader(store: RdfStore, quads: readonly Quad[]): CustomPropertiesOf {
-  const owners = new Set<string>();
-  for (const q of quads) if (isPairLink(q)) owners.add(q.subject.value);
-  const read = new Map<string, readonly CustomProperty[]>();
-  return (owner) => {
-    if (!owners.has(owner)) return [];
-    let pairs = read.get(owner);
-    if (!pairs) read.set(owner, (pairs = customPropertiesOf(store, owner)));
-    return pairs;
-  };
-}
-
-/** What a custom property's column is headed by: its name, as the Properties tab names it. */
-function customLabel(name: string): string {
-  return name || 'Unnamed property';
-}
-
-/**
- * Discovers the columns of a catalog's table: the properties its elements of `typeFilter` have (of `members`, when
- * given), each one shown (`isShown`), and — given `customOf` — a column for each name of a custom property they have,
- * headed by it (Req 12.5). skos:prefLabel and skos:definition are placed first if present, the rest sorted by label.
- *
- * @param quads - The model's statements (`modelQuads`)
- * @param typeFilter - The rdf:type IRI to filter elements by
- * @param isProperty - Which statements are properties (`propertyStatements`), beyond what their predicate says
- * @param customOf - An element's custom properties (`customPropertiesOf`)
- * @returns Ordered array of column definitions
- */
-export function discoverColumns(
-  quads: Quad[],
-  typeFilter: string,
-  members?: ReadonlySet<string>,
-  isProperty?: (q: Quad) => boolean,
-  customOf?: CustomPropertiesOf,
-): CatalogColumn[] {
-  const elementIris = elementsOf(quads, typeFilter, members);
-
-  // Collect the properties those elements have
-  const predicateSet = new Set<string>();
-  for (const q of quads) {
-    if (elementIris.has(q.subject.value) && isShown(q, isProperty, customOf)) {
-      predicateSet.add(q.predicate.value);
-    }
-  }
-
-  // Build columns with well-known ones first
-  const wellKnownOrder = [SKOS_PREF_LABEL, SKOS_DEFINITION];
-  const columns: CatalogColumn[] = [];
-
-  for (const wk of wellKnownOrder) {
-    if (predicateSet.has(wk)) {
-      columns.push({ predicate: wk, label: iriLabel(wk) });
-      predicateSet.delete(wk);
-    }
-  }
-
-  // The custom properties, a column for each name, by its key.
-  const custom = new Map<string, string>();
-  if (customOf) for (const iri of elementIris) for (const pair of customOf(iri)) custom.set(customPropertyKey(pair.name), pair.name);
-
-  // Remaining predicates sorted alphabetically by label, the custom properties' among them
-  const remaining: CatalogColumn[] = [
-    ...[...predicateSet].map((predicate) => ({ predicate, label: iriLabel(predicate) })),
-    ...[...custom].map(([predicate, customName]) => ({ predicate, label: customLabel(customName), customName })),
-  ];
-  remaining.sort((a, b) => a.label.localeCompare(b.label) || a.predicate.localeCompare(b.predicate));
-  columns.push(...remaining);
-
-  return columns;
-}
-
-/**
- * Builds catalog rows from RDF quads for elements matching the type filter: each with every value it has of each
- * column, as `discoverColumns` shows them (Req 12.6).
- *
- * @param quads - The model's statements (`modelQuads`)
- * @param typeFilter - The rdf:type IRI to filter elements by
- * @param columns - Column definitions (predicates to include)
- * @param isProperty - Which statements are properties (`propertyStatements`), as `discoverColumns` was given
- * @param customOf - An element's custom properties (`customPropertiesOf`), as `discoverColumns` was given
- * @returns Array of CatalogRow objects, by name, then IRI
- */
-export function buildCatalogRows(
-  quads: Quad[],
-  typeFilter: string,
-  columns: CatalogColumn[],
-  members?: ReadonlySet<string>,
-  isProperty?: (q: Quad) => boolean,
-  customOf?: CustomPropertiesOf,
-): CatalogRow[] {
-  // Build a map of element IRI → its values, by property
-  const rowMap = new Map<string, Map<string, Term[]>>();
-  for (const iri of elementsOf(quads, typeFilter, members)) {
-    rowMap.set(iri, new Map());
-  }
-
-  const columnPredicates = new Set(columns.map((c) => c.predicate));
-  for (const q of quads) {
-    const properties = rowMap.get(q.subject.value);
-    if (!properties || !columnPredicates.has(q.predicate.value) || !isShown(q, isProperty, customOf)) continue;
-    const values = properties.get(q.predicate.value);
-    if (values) values.push(q.object as Term);
-    else properties.set(q.predicate.value, [q.object as Term]);
-  }
-
-  // Convert to CatalogRow array, each cell's values by text, the rows by name then IRI
-  const customColumns = new Set(columns.flatMap((c) => (c.customName !== undefined ? [c.predicate] : [])));
-  const rows: CatalogRow[] = [];
-  for (const [iri, properties] of rowMap) {
-    for (const values of properties.values()) values.sort((a, b) => a.value.localeCompare(b.value) || languageOf(a).localeCompare(languageOf(b)));
-    rows.push({ iri, properties, custom: customValues(customOf && customColumns.size > 0 ? customOf(iri) : [], customColumns) });
-  }
-
-  rows.sort((a, b) => rowName(a).localeCompare(rowName(b)) || a.iri.localeCompare(b.iri));
-
-  return rows;
-}
-
-/**
- * An element's custom properties' values, by their columns' predicates (`customPropertyKey`), of those `columns` has:
- * each value of each pair of a name, in the order `customPropertiesOf` reads them; a pair with no value, one that says
- * nothing (Req 12.5).
- */
-function customValues(pairs: readonly CustomProperty[], columns: ReadonlySet<string>): Map<string, CatalogCustomValue[]> {
-  const values = new Map<string, CatalogCustomValue[]>();
-  for (const pair of pairs) {
-    const key = customPropertyKey(pair.name);
-    if (!columns.has(key)) continue;
-    const said: CatalogCustomValue[] = pair.values.length > 0 ? pair.values.map((value) => ({ pair: pair.iri, said: value })) : [{ pair: pair.iri }];
-    values.set(key, [...(values.get(key) ?? []), ...said]);
-  }
-  return values;
-}
-
-/** A row's name, by which the rows are in order: its English one, else one in no language, else any; else its IRI. */
-function rowName(row: CatalogRow): string {
-  return selectLocalizedLiteral(row.properties.get(SKOS_PREF_LABEL) ?? [])?.value ?? row.iri;
-}
-
-/** A literal's language, `''` for none or for what is no literal. */
-function languageOf(term: Term): string {
-  return (term.termType === 'Literal' && term.language) || '';
 }
 
 /** How `term` is written, where it is a literal: in its language, else of its datatype. */
@@ -430,15 +227,21 @@ export function refusal(text: string, as?: Written): string {
 
 /** A value as its cell shows it: a literal's text, marked with its language where that is not English; a link's IRI. */
 function shownValue(term: Term) {
-  const language = languageOf(term);
-  return language && language !== 'en' ? html`${term.value} <span class="language">${language}</span>` : term.value;
+  const language = markedLanguage(languageOf(term));
+  return language ? html`${term.value} <span class="language">${language}</span>` : term.value;
 }
 
 /** A custom property's value as its cell shows it: as the Properties tab does, its text marked with its language where that is not English, an amount with its currency. */
 function shownCustomValue(said: CustomPropertyValue | undefined) {
   if (!said) return '';
   if (said.currency) return html`${said.value} <span class="language" title="Currency">${said.currency}</span>`;
-  return said.language && said.language !== 'en' ? html`${said.value} <span class="language">${said.language}</span>` : said.value;
+  const language = markedLanguage(said.language);
+  return language ? html`${said.value} <span class="language">${language}</span>` : said.value;
+}
+
+/** Draws a column's heading. Its tooltip is the property's IRI, because properties of two vocabularies can have one name. */
+function headingCell(col: CatalogColumn) {
+  return html`<th title=${col.customName === undefined ? col.predicate : nothing}>${col.label}</th>`;
 }
 
 /** How a value added to an empty cell of a column is written: a property's (`writtenAlike`), a custom property's (`customWrittenAlike`). */
@@ -555,6 +358,20 @@ export class CatalogView extends LitElement {
       border-bottom: 1px solid #eee;
       font-size: 12px;
       color: #444;
+    }
+
+    .catalog-toolbar button {
+      padding: 2px 8px;
+      border: 1px solid #ccc;
+      border-radius: 3px;
+      background: #fff;
+      font: inherit;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .catalog-toolbar button:hover {
+      background: #f5f5f5;
     }
 
     .type-header {
@@ -675,6 +492,17 @@ export class CatalogView extends LitElement {
   classesAbove?: ClassesAbove;
 
   /**
+   * Returns what the headings and the names of listed values are made from. It is asked each time the model is read,
+   * because the model can hold shapes of its own. Without it, a heading is made from the property's IRI.
+   */
+  @property({ attribute: false })
+  naming?: () => CatalogNaming;
+
+  /** Saves the catalog as a CSV file (Req 12.8). Without it, the toolbar has no *Export CSV…*. */
+  @property({ attribute: false })
+  exportCsv?: () => unknown;
+
+  /**
    * Makes a change to the catalog's membership — the elements of a type added, one taken out — as one step to undo on
    * the catalog's tab (Req 12.6): `mount-ui` records it on the tab's canvas. Unset, the change is made as it is.
    */
@@ -693,7 +521,7 @@ export class CatalogView extends LitElement {
    * written: as the column's values all are (Req 12.6).
    */
   @state()
-  private _groups: Array<{ typeIri: string; columns: CatalogColumn[]; rows: CatalogRow[]; addedAs: Map<string, AddedAs> }> = [];
+  private _groups: Array<CatalogGroup & { addedAs: Map<string, AddedAs> }> = [];
 
   @state()
   private _addable: AddableType[] = [];
@@ -812,18 +640,8 @@ export class CatalogView extends LitElement {
     if (store && this.viewIri) {
       // The model's statements, not the metamodels' (Req 12.5).
       const quads = modelQuads(store);
-      const isProperty = propertyStatements(store, quads);
-      const customOf = customPropertiesReader(store, quads);
-      const members: ViewMember[] = viewMembers(quads, this.viewIri, this.classesAbove);
-      const memberIris = new Set(members.map((m) => m.iri));
-      const types = [...new Set(members.map((m) => m.typeIri))].sort((a, b) =>
-        this.typeLabelOf(a).localeCompare(this.typeLabelOf(b)),
-      );
-      this._groups = types.map((typeIri) => {
-        const columns = discoverColumns(quads, typeIri, memberIris, isProperty, customOf);
-        const rows = buildCatalogRows(quads, typeIri, columns, memberIris, isProperty, customOf);
-        return { typeIri, columns, rows, addedAs: addedAsOf(columns, rows) };
-      });
+      const { groups } = readCatalog(store, quads, this.viewIri, this._reading);
+      this._groups = groups.map((group) => ({ ...group, addedAs: addedAsOf(group.columns, group.rows) }));
       this._addable = addableTypes(quads, this.viewIri, this.classesAbove);
       return;
     }
@@ -835,12 +653,21 @@ export class CatalogView extends LitElement {
       this._addedAs = new Map();
       return;
     }
-    const quads = modelQuads(store);
-    const isProperty = propertyStatements(store, quads);
-    const customOf = customPropertiesReader(store, quads);
-    this._columns = discoverColumns(quads, this.typeFilter, undefined, isProperty, customOf);
-    this._rows = buildCatalogRows(quads, this.typeFilter, this._columns, undefined, isProperty, customOf);
-    this._addedAs = addedAsOf(this._columns, this._rows);
+    const { columns, rows } = readTypeTable(store, modelQuads(store), this.typeFilter, this.naming?.());
+    this._columns = columns;
+    this._rows = rows;
+    this._addedAs = addedAsOf(columns, rows);
+  }
+
+  /** How the catalog is read, for its table and for an export. */
+  private get _reading(): CatalogReading {
+    return { typeLabelOf: this.typeLabelOf, classesAbove: this.classesAbove, naming: this.naming?.() };
+  }
+
+  /** Returns what the catalog lists in the model as it is now, or `undefined` if no catalog view is given. */
+  contents(): CatalogContents | undefined {
+    const store = this.rdfStore;
+    return store && this.viewIri ? readCatalog(store, modelQuads(store), this.viewIri, this._reading) : undefined;
   }
 
   private _onRowClick(iri: string): void {
@@ -1023,7 +850,10 @@ export class CatalogView extends LitElement {
     const shown =
       col.customName !== undefined
         ? (row.custom.get(col.predicate) ?? []).map(({ said }) => html`<div>${shownCustomValue(said)}</div>`)
-        : (row.properties.get(col.predicate) ?? []).map((value) => html`<div>${shownValue(value)}</div>`);
+        : (row.properties.get(col.predicate) ?? []).map((value) => {
+            const name = listedName(col, value);
+            return name === undefined ? html`<div>${shownValue(value)}</div>` : html`<div title=${value.value}>${name}</div>`;
+          });
     return html`
       <td title=${'reason' in edit ? edit.reason : nothing} data-cell=${cellKey}>
         ${shown}
@@ -1069,7 +899,14 @@ export class CatalogView extends LitElement {
       : nothing;
     return html`
       <div class="catalog-header">Catalog</div>
-      <div class="catalog-toolbar">${picker}</div>
+      <div class="catalog-toolbar">
+        ${picker}
+        ${this.exportCsv
+          ? html`<button type="button" title="Save this catalog as a CSV file, to open in a spreadsheet" @click=${() => void this.exportCsv?.()}>
+              Export CSV…
+            </button>`
+          : nothing}
+      </div>
       ${this._renderNotice()}
       ${this._groups.length === 0
         ? html`<div class="empty-message">This catalog lists no elements yet. Add the elements of a type.</div>`
@@ -1081,7 +918,7 @@ export class CatalogView extends LitElement {
               <table>
                 <thead>
                   <tr>
-                    ${group.columns.map((col) => html`<th>${col.label}</th>`)}
+                    ${group.columns.map(headingCell)}
                     <th></th>
                   </tr>
                 </thead>
@@ -1138,7 +975,7 @@ export class CatalogView extends LitElement {
       <table>
         <thead>
           <tr>
-            ${this._columns.map((col) => html`<th>${col.label}</th>`)}
+            ${this._columns.map(headingCell)}
           </tr>
         </thead>
         <tbody>

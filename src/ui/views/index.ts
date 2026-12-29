@@ -1,14 +1,6 @@
 // Views — catalog, matrix
-export {
-  CatalogView,
-  type CatalogRow,
-  type CatalogEditDetail,
-  type CatalogSelectDetail,
-  type CatalogColumn,
-  iriLabel as catalogIriLabel,
-  discoverColumns,
-  buildCatalogRows,
-} from './catalog-view.js';
+export { CatalogView, type CatalogEditDetail, type CatalogSelectDetail, iriLabel as catalogIriLabel } from './catalog-view.js';
+export { type CatalogRow, type CatalogColumn, discoverColumns, buildCatalogRows } from './catalog-rows.js';
 
 export {
   MatrixView,

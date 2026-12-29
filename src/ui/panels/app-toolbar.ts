@@ -62,6 +62,8 @@ export type ToolbarCommand =
   | 'export-archimate'
   | 'export-svg'
   | 'export-png'
+  /** The open catalog as a CSV file (Req 12.8). */
+  | 'export-csv'
   /** The open view on the clipboard, as an SVG or a PNG (Req 14.4). */
   | 'copy-svg'
   | 'copy-png'
@@ -1069,6 +1071,7 @@ export class AppToolbar extends LitElement {
         'Export view',
         html`${this._item('export-svg', 'save-as', 'Save as SVG…', { hint: '.svg' })}
           ${this._item('export-png', 'save-as', 'Save as PNG…', { hint: '.png' })}
+          ${this._item('export-csv', 'save-as', 'Save as CSV…', { hint: '.csv, a catalog' })}
           <hr />
           ${this._item('copy-png', 'copy', 'Copy as PNG', { hint: 'paste as a picture' })}
           ${this._item('copy-svg', 'copy', 'Copy as SVG', { hint: 'vector, or its markup' })}`,

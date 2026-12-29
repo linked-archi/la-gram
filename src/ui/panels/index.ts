@@ -4,10 +4,9 @@ export {
   PropertyPanel,
   type PropertyEntry,
   type PropertyEditDetail,
-  type ShaclPropertyShape,
-  extractShaclShapes,
   buildPropertyEntries,
 } from './property-panel.js';
+export { type ShaclPropertyShape, extractShaclShapes } from '../property-shapes.js';
 export {
   ModelExplorer,
   type TreeNode,

@@ -1372,7 +1372,7 @@ describe('typing in a catalog’s cell while another editor changes the model', 
     };
 
     // Ben puts another row above Ana's, and a column before hers.
-    await type('Shop', 'count', '12');
+    await type('Shop', 'Count', '12');
     await benChanges(async () => {
       await set(ben, zebra, PREF_LABEL, 'Alpha');
       await set(ben, payments, 'https://example.org/ns#area', 'North');
@@ -1384,14 +1384,14 @@ describe('typing in a catalog’s cell while another editor changes the model', 
     shown.closed = await names();
 
     // Ben renames the element while Ana types its name.
-    await type('Shop', 'prefLabel', 'Web ');
+    await type('Shop', 'Name', 'Web ');
     await benChanges(() => set(ben, shop, PREF_LABEL, 'Store'));
     await ana.keyboard.type('shop');
     await ana.keyboard.press('Enter');
     saved.renamed = await both(shop, PREF_LABEL);
 
     // Ben deletes the element whose count Ana types.
-    await type('Payments', 'count', '99');
+    await type('Payments', 'Count', '99');
     await benChanges(() => ben.evaluate((iri) => void (window as any).__LA_GRAM_APP__.components.elementManager.deleteElement(iri), payments));
     notice = (await catalog.locator('.catalog-notice').allInnerTexts()).join();
     await ana.keyboard.type('9');
@@ -1399,7 +1399,7 @@ describe('typing in a catalog’s cell while another editor changes the model', 
     saved.deleted = await both(payments, COUNT);
 
     // Ben deletes the catalog in which Ana types.
-    await type('Web shop', 'count', '56');
+    await type('Web shop', 'Count', '56');
     await benChanges(() => ben.evaluate((iri) => void (window as any).__LA_GRAM_APP__.session.deleteView(iri), catalogIri));
     isStillOpen = await catalog.isVisible();
     saved.catalogDeleted = await both(shop, COUNT);
