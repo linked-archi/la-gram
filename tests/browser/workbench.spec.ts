@@ -7564,6 +7564,91 @@ describe('view tabs (Req 24.4, 24.11, 24.12, 24.16)', () => {
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('view tabs: undo keeps an element that another tab has placed since, takes its box off the diagram and says so; redo draws the box again: ok');
   }, 120_000);
+
+  it('paints the arrowheads of a diagram while another diagram with the same lines is hidden: behind its tab, by ⤢ on its place, or by a catalog in its tab (Req 2.17)', async () => {
+    const { session, page, iris, main } = await setUp();
+    // Web Shop triggers Payments, on Main and on Detail: two canvases that draw the same line, with the same arrowhead.
+    await page.evaluate((v) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const { viewManager: views, relationshipManager: relationships, eventBus } = app.components;
+      views.addElementToView(v.detail, v.payments, { x: 300, y: 120, width: 150, height: 70 });
+      const triggering = relationships.createQualifiedRelationship({
+        typeIri: 'https://meta.linked.archi/archimate4/onto#Triggering',
+        sourceIri: v.webShop,
+        targetIri: v.payments,
+        modelIri: app.session.modelIri,
+      });
+      for (const view of [v.main, v.detail]) views.addRelationshipToView(view, triggering.iri);
+      eventBus.emit('model-changed', { origin: 'test' });
+    }, iris);
+    /**
+     * Whether the arrowhead of the line in `pane` is painted. The SVG is the same when it is not, so this looks at the
+     * screen: a box at the end of the line has many more dark pixels than a box at its middle, which has the bare line.
+     */
+    const arrowhead = async (pane: string): Promise<boolean> => {
+      // Away from the diagram, so that nothing is highlighted under the pointer.
+      await page.mouse.move(2, 2);
+      const line = page.locator(paneSelector(pane)).locator('.la-connection');
+      if ((await line.count()) !== 1) return false;
+      const points = await line.evaluate((element) => {
+        const drawn = element as unknown as SVGPolylineElement;
+        return [0.5, 1].map((part) => {
+          const { x, y } = drawn.getPointAtLength(drawn.getTotalLength() * part).matrixTransform(drawn.getScreenCTM()!);
+          return { x, y };
+        });
+      });
+      const [middle, end] = await Promise.all(
+        points.map(async ({ x, y }) => {
+          const png = await page.screenshot({ clip: { x: Math.round(x) - 12, y: Math.round(y) - 8, width: 12, height: 16 } });
+          return page.evaluate(async (data) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            [canvas.width, canvas.height] = [image.width, image.height];
+            const context = canvas.getContext('2d')!;
+            context.drawImage(image, 0, 0);
+            const pixels = context.getImageData(0, 0, image.width, image.height).data;
+            let dark = 0;
+            for (let i = 0; i < pixels.length; i += 4) if (pixels[i]! + pixels[i + 1]! + pixels[i + 2]! < 200) dark++;
+            return dark;
+          }, png.toString('base64'));
+        }),
+      );
+      return end! > middle! + 20;
+    };
+    const paneOf = async (view: string) => (await panes(page)).find((p) => p.viewIri === view)!.id;
+    await until(() => arrowhead(main), 'the arrowhead on Main, the only tab');
+
+    // Detail in a tab after Main's: Main is hidden behind it.
+    await openFromList(page, iris.detail);
+    const tab = await paneOf(iris.detail);
+    await until(() => arrowhead(tab), 'the arrowhead on Detail, in front of Main');
+
+    // That tab closed and Detail opened beside Main, then Detail's place alone in full screen: Main is hidden there too.
+    await page.locator(paneTabSelector(tab)).click({ button: 'middle' });
+    await until(async () => (await panes(page)).length === 1, 'Detail’s tab closed');
+    await page.evaluate((v) => (window as any).__LA_GRAM_UI__.split('side-by-side', v), iris.detail);
+    await until(async () => (await panes(page)).length === 2, 'Detail beside Main');
+    const detail = await paneOf(iris.detail);
+    await until(async () => (await arrowhead(main)) && (await arrowhead(detail)), 'the arrowheads on Main and on Detail, side by side');
+    await page.locator(paneTabSelector(detail)).dblclick();
+    await until(async () => (await shownPanes(page)).length === 1, 'Detail’s place alone');
+    await until(() => arrowhead(detail), 'the arrowhead on Detail, full screen');
+    await page.locator(paneTabSelector(detail)).dblclick();
+    await until(async () => (await shownPanes(page)).length === 2, 'both places again');
+
+    // People, a catalog, in Main's tab: the canvas that drew Main stays in the page, not displayed.
+    await page.locator(paneTabSelector(main)).click();
+    await until(async () => (await inUse(page)) === main, 'Main in use');
+    await page.evaluate((people) => (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: people }), iris.people);
+    await until(async () => (await panes(page)).find((p) => p.id === main)?.viewIri === iris.people, 'People in Main’s tab');
+    expect(await page.locator(paneSelector(main)).locator('.la-diagram-host').isVisible()).toBe(false);
+    await until(() => arrowhead(detail), 'the arrowhead on Detail, beside People');
+    await session.screenshot('line-ends-beside-a-catalog');
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('view tabs: a diagram’s arrowheads painted while another with the same lines is hidden, behind its tab, by ⤢ or by a catalog in its tab: ok');
+  }, 120_000);
 });
 
 describe('drawing order', () => {

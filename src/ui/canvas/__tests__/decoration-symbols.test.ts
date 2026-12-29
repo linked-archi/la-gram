@@ -93,6 +93,13 @@ describe('the canvas', () => {
             rangeTypes: [],
             relationshipStyle: { lineStyle: 'SolidLine', sourceDecor: 'CircleDot', targetDecor: 'NoDecoration' },
           },
+          {
+            iri: 'https://example.org/lang#RedAssignment',
+            label: 'Red Assignment',
+            domainTypes: [],
+            rangeTypes: [],
+            relationshipStyle: { lineStyle: 'SolidLine', lineColor: '#cc0000', sourceDecor: 'CircleDot', targetDecor: 'NoDecoration' },
+          },
         ],
       ),
       decorationSymbols: {
@@ -100,7 +107,7 @@ describe('the canvas', () => {
       },
     });
     const line = harness.drawConnection({ iri: 'https://example.org/m/r1', typeIri: 'https://example.org/lang#Assignment', kind: 'relationship' });
-    const marker = () => harness.markerDefs()!.querySelector(`marker#${line.getAttribute('marker-start')!.slice(5, -1)}`)!;
+    const marker = (of = line) => harness.markerDefs()!.querySelector(`marker#${of.getAttribute('marker-start')!.slice(5, -1)}`)!;
     expect(marker().getAttribute('data-source')).toBe('built-in');
 
     await vi.waitFor(() => expect(marker().getAttribute('data-source')).toBe('published'));
@@ -111,6 +118,9 @@ describe('the canvas', () => {
     // Later connections use it straight away.
     const second = harness.drawConnection({ iri: 'https://example.org/m/r2', typeIri: 'https://example.org/lang#Assignment', kind: 'relationship' });
     expect(second.getAttribute('marker-start')).toBe(line.getAttribute('marker-start'));
+    // A connection in another colour has a marker of its own, drawn from the published dot at once.
+    const red = harness.drawConnection({ iri: 'https://example.org/m/r3', typeIri: 'https://example.org/lang#RedAssignment', kind: 'relationship' });
+    expect(['data-source', 'data-color'].map((name) => marker(red).getAttribute(name))).toEqual(['published', '#cc0000']);
     expect(fetched).toHaveLength(1);
     harness.destroy();
   });

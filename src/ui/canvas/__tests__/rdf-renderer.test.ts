@@ -549,6 +549,33 @@ describe('connection rendering', () => {
     expect(line.getAttribute('marker-end')).toContain('ClosedArrowhead');
   });
 
+  it('takes each end from a marker of the canvas that the line is on, where another canvas in the page draws the same ends', () => {
+    const palette = paletteWith(
+      [],
+      [
+        {
+          iri: RELATION_IRI,
+          label: 'Test Relation',
+          domainTypes: [],
+          rangeTypes: [],
+          relationshipStyle: { lineStyle: 'SolidLine', sourceDecor: 'CircleDot', targetDecor: 'ClosedArrowhead' },
+        },
+      ],
+    );
+    harness = createRenderHarness(palette);
+    const second = createRenderHarness(palette);
+    for (const canvas of [harness, second]) {
+      const line = canvas.drawConnection({ iri: 'https://example.org/model/r1', typeIri: RELATION_IRI, kind: 'relationship' });
+      for (const end of ['marker-start', 'marker-end']) {
+        // `url(#id)` is the first element with that id in the page, and so is this.
+        const marker = document.getElementById(line.getAttribute(end)!.slice('url(#'.length, -1));
+        expect(marker?.localName).toBe('marker');
+        expect(canvas.container.contains(marker)).toBe(true);
+      }
+    }
+    second.destroy();
+  });
+
   it('draws a derived relationship faded, its line style kept, with a badge saying what it is', () => {
     harness = createRenderHarness(paletteWith([]));
     const stated = harness.drawConnection({ iri: 'https://example.org/model/r1', typeIri: RELATION_IRI, kind: 'relationship' });

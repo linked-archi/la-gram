@@ -12,6 +12,7 @@ import { N3MetamodelLoader } from '@linked.archi/kernel/metamodel-manager/metamo
 import { SparqlPaletteGenerator } from '@linked.archi/kernel/metamodel-manager/palette-generator.js';
 import type { PaletteDefinition } from '@linked.archi/kernel/metamodel-manager/interfaces.js';
 import { OxigraphElementManager } from '@linked.archi/kernel/model-manager/element-manager.js';
+import { OxigraphRelationshipManager } from '@linked.archi/kernel/model-manager/relationship-manager.js';
 import { OxigraphViewManager } from '@linked.archi/kernel/model-manager/view-manager.js';
 import { ModelSession } from '@linked.archi/kernel/model-manager/model-session.js';
 import { newOverlayChange } from '@linked.archi/kernel/model-manager/overlays.js';
@@ -19,6 +20,8 @@ import { installJsdomSvgSupport } from '../../__tests__/jsdom-svg-support.js';
 import { renderDiagramPreview } from '../embedded-diagram-preview.js';
 
 installJsdomSvgSupport();
+
+const AM4 = 'https://meta.linked.archi/archimate4/onto#';
 
 let base: OxigraphRdfStore;
 let palette: PaletteDefinition;
@@ -50,6 +53,37 @@ it('gives back the SVG it mounts, the saved view drawn in it', () => {
   expect(svg).toBe(host.querySelector('la-gram-diagram-preview')?.shadowRoot?.querySelector('svg'));
   expect(svg.getAttribute('aria-label')).toBe('Preview');
   expect(svg.querySelector(`[data-element-iri="${element.value}"]`)).not.toBeNull();
+  host.remove();
+});
+
+it('gives back the same SVG each time it draws a view, with the markers of its lines’ ends in it (Req 14.1)', () => {
+  const store = new ObservableRdfStore(base);
+  const elements = new OxigraphElementManager(store);
+  const views = new OxigraphViewManager(store);
+  const { modelIri, viewIri } = new ModelSession(store, elements, views).newModel({ label: 'Preview' });
+  const place = (type: string, label: string, x: number) => {
+    const iri = elements.createElement(`${AM4}${type}`, modelIri, { label }).value;
+    views.addElementToView(viewIri, iri, { x, y: 40, width: 120, height: 55 });
+    return iri;
+  };
+  const sourceIri = place('BusinessActor', 'Purchasing', 40);
+  const targetIri = place('Role', 'Buyer', 340);
+  // An assignment has a decoration at each end.
+  const assignment = new OxigraphRelationshipManager(store).createQualifiedRelationship({ typeIri: `${AM4}Assignment`, sourceIri, targetIri });
+  views.addRelationshipToView(viewIri, assignment.iri);
+  const host = document.createElement('div');
+  document.body.append(host);
+  // Each drawing is made on a new canvas. The marker ids in the SVG must not depend on the canvas, so that a site that
+  // is written again gets the same files.
+  const draw = () => renderDiagramPreview(host, { store, modelIri, viewIri, palette, label: 'Preview' });
+  const first = draw().outerHTML;
+  const svg = draw();
+  const line = svg.querySelector('.la-connection')!;
+  const markers = ['la-marker-CircleDot-source-000000', 'la-marker-ClosedArrowhead-target-000000'];
+
+  expect(svg.outerHTML).toBe(first);
+  expect([...svg.querySelectorAll('marker')].map((marker) => marker.id)).toEqual(markers);
+  expect(['marker-start', 'marker-end'].map((end) => line.getAttribute(end))).toEqual(markers.map((id) => `url(#${id})`));
   host.remove();
 });
 
