@@ -46,7 +46,7 @@ export interface LayoutOptions {
   origin: Point;
   /** Above this many nodes, the grid — unless forced. */
   maxNodes: number;
-  /** After this long, the grid. */
+  /** After this long, the grid; with 0 or less, the grid at once. */
   timeoutMs: number;
   /** Lay out with ELK even above `maxNodes`. */
   force?: boolean;
@@ -67,8 +67,9 @@ export type GridReason = 'too-many' | 'failed' | 'timed-out';
 export interface LayoutResult {
   /** Top-left bounds per node, in the diagram's coordinates. */
   bounds: Map<string, Bounds>;
-  /** Per edge, its route: start, bends, end. None from the grid: straight. */
+  /** Per edge, its route: start, bends, end. None from the rows and the grid: straight. */
   routes: Map<string, Point[]>;
-  engine: 'elk' | 'grid';
+  /** What placed the nodes: ELK; rows, when no line joins two of them; or the grid, for the reason given. */
+  engine: 'elk' | 'rows' | 'grid';
   reason?: GridReason;
 }

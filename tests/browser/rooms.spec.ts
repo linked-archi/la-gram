@@ -2821,6 +2821,60 @@ describe('a diagram that a person reads while another person moves a box out of 
   });
 });
 
+// A diagram without positions is laid out as its model opens (Req 21.9). A room that is created from the model has the
+// positions, so everybody in it sees the same diagram, and joining writes nothing.
+describe('a room created from a model whose diagram has no positions', () => {
+  let server: RoomServer | undefined;
+  const NS = 'https://example.org/unplaced/';
+  const placed: Record<'ana' | 'ben', string[]> = { ana: [], ben: [] };
+  let before = '';
+  let after = '';
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana } = await openPage(`ws=ws://127.0.0.1:${server.port}&user=Ana`);
+    const parts = ['one', 'two', 'three'];
+    const text = [
+      '@prefix arch: <https://meta.linked.archi/core#> . @prefix v: <https://meta.linked.archi/core-vis#> .',
+      '@prefix skos: <http://www.w3.org/2004/02/skos/core#> . @prefix am: <https://meta.linked.archi/archimate4/onto#> .',
+      `<${NS}model> a arch:Model ; skos:prefLabel "Unplaced"@en .`,
+      `<${NS}view> a arch:View, arch:Diagram ; arch:inModel <${NS}model> ; skos:prefLabel "Pile"@en .`,
+      ...parts.map(
+        (id) =>
+          `<${NS}${id}> a arch:Element, arch:ModelConcept, am:BusinessActor ; arch:inModel <${NS}model> ; arch:inView <${NS}view> ; skos:prefLabel "${id}"@en .` +
+          ` <${NS}node-${id}> a v:ArchNode ; v:view <${NS}view> ; v:archElement <${NS}${id}> .`,
+      ),
+    ].join('\n');
+    await ana.evaluate((t) => (window as any).__LA_GRAM_UI__.openModelText(t, 'unplaced.ttl'), text);
+    await ana.locator(SHARE).click();
+    await answerPrompt(ana, 'Unplaced');
+    let room: string | undefined;
+    await until(async () => (room = await roomOf(ana)) !== undefined, 'the room to be created', 30_000);
+    await until(() => exchanged(ana, server!, room!), 'Ana to be in the room', 30_000);
+    before = await roomTriples(server, room!);
+
+    const ben = await join(server, room!, 'Ben');
+    for (const [name, page] of [['ana', ana], ['ben', ben]] as const) {
+      placed[name] = await Promise.all(parts.map((id) => position(page, NS + id)));
+    }
+    after = await roomTriples(server, room!);
+  }, 120_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('has a place of its own for each shape, the same for both', () => {
+    expect(new Set(placed.ana).size).toBe(3);
+    expect(placed.ben).toEqual(placed.ana);
+  });
+
+  it('is not changed by a person who joins', () => {
+    expect(after).toBe(before);
+  });
+});
+
 // This case is not about a fault of rooms. It tests how these tests start the room server, which every case above
 // relies on.
 describe('the room server that these tests start', () => {

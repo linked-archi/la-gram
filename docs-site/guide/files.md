@@ -32,7 +32,7 @@ or ++enter++ opens it at its first entry and ++arrow-left++ or ++esc++ closes it
 
 *File › Open…* opens a model file: `.ttl`, `.trig`, `.jsonld`, `.nq`, `.nt` or `.rdf`. It replaces the
 open model, after asking ([Unsaved changes](#unsaved-changes)), and says what it did: *Opened
-shop.ttl: 223 triples.*, with how many elements it laid out when the file had no geometry, and whether an
+shop.ttl: 223 triples.*, with what it laid out when the file [gives no positions](#no-positions), and whether an
 older vocabulary was migrated. The metamodels loaded are those the file declares
 (`arch:modelConformsToMetamodel`): the others are unloaded, and those not loaded yet are loaded — an ArchiMate 3.2
 model opened after an ArchiMate 4.0 one has 3.2's palette alone. Metamodels the file declares that could not be
@@ -40,13 +40,33 @@ loaded are named (*Could not load: …*), and the model goes on declaring them, 
 when opening takes more than a moment. Importing an ArchiMate exchange file shows it too.
 
 A file of RDF that is not a la-gram model is opened too: la-gram adopts its model resource, its
-membership and a view. When no view has diagram geometry, every element is placed on the first diagram
-with the relationships between them, laid out as [*Arrange view*](canvas.md#arrange-view) lays a diagram
-out, with the choices last made there; when that layout cannot be used, in a grid, and the message says
-why.
+membership and a view.
 
 1. Choose *File › Open…*, or press ++ctrl+o++.
 2. Choose [shop.ttl](../examples/shop.ttl), saved from this site. The diagram opens.
+
+### A model without positions {#no-positions}
+
+Some files do not say where the shapes of a diagram are, for example a model converted from PlantUML. la-gram lays
+such a diagram out as the model opens, as [*Arrange view*](canvas.md#arrange-view) does, with the choices last made there:
+
+- Each diagram in which no shape has a position is laid out: *Opened shop.trig: 725 triples, 3 diagrams laid
+  out.* A shape whose size the file does not give gets the default size of its notation. A diagram in which one shape has
+  a position stays as it is. [Annotations](canvas.md#annotations) stay where they are.
+- When no view has a shape, every element is placed on the first diagram, with the relationships between them:
+  *Opened Acme-online-shop.no-geometry.ttl: 153 triples, 8 elements laid out.*
+
+This is part of opening the model: there is nothing to undo, and the model does not count as changed. The positions are
+in the file once you save the model. Until then, they are worked out again each time the file is opened.
+
+For a model opened [from Git](git.md), the *Git* tab counts the new positions as local changes, because the file in Git
+does not have them. If [auto-commit](git.md#auto-commit) is on for that file, it commits them, also when you change nothing else.
+
+The diagrams of a model have 10 seconds together. Those that are not laid out by then are placed in a grid, and so is a
+diagram that is too large to lay out. The message says how many, and why.
+
+A diagram without positions that comes into the open model later, for example with
+[*Update from main…*](git.md), is not laid out. Use [*Arrange view…*](canvas.md#arrange-view) on it.
 
 ## Save {#save}
 

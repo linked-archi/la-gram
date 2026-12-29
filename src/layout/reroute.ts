@@ -23,7 +23,7 @@ export const ROUTE_AFTER_LAYOUT_MAX = 500;
  * route. The grid's result is left as it is: its lines are drawn straight.
  */
 export function withRouterRoutes(result: LayoutResult, nodes: readonly RouterNode[], edges: readonly RouterEdge[]): LayoutResult {
-  if (result.engine !== 'elk' || edges.length === 0 || nodes.length > ROUTE_AFTER_LAYOUT_MAX) return result;
+  if (result.engine === 'grid' || edges.length === 0 || nodes.length > ROUTE_AFTER_LAYOUT_MAX) return result;
   const routes = new Map(result.routes);
   for (const [id, points] of routeOrthogonal(nodes, edges)) routes.set(id, points);
   return { ...result, routes };
@@ -36,7 +36,7 @@ export function withRouterRoutes(result: LayoutResult, nodes: readonly RouterNod
  * the diagram, and a line from one that the layout moved an end of is drawn straight (AL-3).
  */
 export function withViewRouterRoutes(views: ViewManager, viewIri: string, result: LayoutResult): LayoutResult {
-  if (result.engine !== 'elk') return result;
+  if (result.engine === 'grid') return result;
   const placed = views.getNodes(viewIri).filter((n) => !n.overlay);
   if (placed.length > ROUTE_AFTER_LAYOUT_MAX) return result;
   const nodeIris = new Set(placed.map((n) => n.nodeIri));

@@ -11,7 +11,7 @@
  */
 
 import type { NodeInfo, Point, ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
-import type { LayoutEdge, LayoutInput, LayoutNode, LayoutResult } from './layout-types.js';
+import { DEFAULT_LAYOUT_OPTIONS, type LayoutEdge, type LayoutInput, type LayoutNode, type LayoutResult } from './layout-types.js';
 
 export interface ViewLayoutContext {
   views: ViewManager;
@@ -23,6 +23,11 @@ export interface ViewLayoutContext {
   isAssociation(relationshipIri: string): boolean;
   /** The room a placement keeps above what is nested in it: its name band. */
   nameBand: number;
+  /**
+   * Returns the size of a shape. Given only for a diagram whose shapes have no position: the drawing then starts at the
+   * default origin.
+   */
+  sizeOf?(node: NodeInfo): { width: number; height: number };
   /** An element type's band, when bands are kept. */
   bandOf?(typeIri: string): number | undefined;
 }
@@ -54,7 +59,12 @@ export function viewLayoutInput(context: ViewLayoutContext, viewIri: string, onl
   // The diagram's placements: an annotation stays where it is (AL-3).
   const all = context.views.getNodes(viewIri).filter((n) => !n.overlay);
   const ids = included(all, only);
-  const nodes = all.filter((n) => ids.has(n.nodeIri));
+  const { sizeOf } = context;
+  const atOrigin = (node: NodeInfo): NodeInfo => {
+    const { width, height } = sizeOf!(node);
+    return { ...node, bounds: { ...DEFAULT_LAYOUT_OPTIONS.origin, width, height } };
+  };
+  const nodes = all.filter((n) => ids.has(n.nodeIri)).map((n) => (sizeOf ? atOrigin(n) : n));
   const holding = new Set(nodes.map((n) => n.parentNodeIri).filter((p): p is string => Boolean(p && ids.has(p))));
 
   const layoutNodes: LayoutNode[] = nodes.map((node) => {
