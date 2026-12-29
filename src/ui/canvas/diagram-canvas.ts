@@ -5088,6 +5088,7 @@ export class DiagramCanvas {
     background.setAttribute('fill', '#ffffff');
     out.appendChild(background);
     for (const child of Array.from(layer?.childNodes ?? [])) out.appendChild(child);
+    this.renderer?.removeMarkerIdSuffix(out);
     return out;
   }
 

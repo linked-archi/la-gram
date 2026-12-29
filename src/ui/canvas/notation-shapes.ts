@@ -1250,8 +1250,9 @@ export function symbolMarkerDefinition(
   decoration: Decoration,
   end: DecorationEnd,
   lineColor: string,
+  idSuffix = '',
 ): MarkerDefinition {
-  const id = markerId(decoration, end, lineColor);
+  const id = markerId(decoration, end, lineColor, idSuffix);
   const { viewBox } = symbol;
   const marker = svgEl('marker', {
     id,
@@ -1283,9 +1284,12 @@ function colorSlug(color: string): string {
   return color.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'default';
 }
 
-/** Stable id for the marker drawing `decoration` at `end` in `lineColor`. */
-export function markerId(decoration: Decoration, end: DecorationEnd, lineColor: string): string {
-  return `la-marker-${decoration}-${end}-${colorSlug(lineColor)}`;
+/**
+ * Stable id for the marker drawing `decoration` at `end` in `lineColor`.
+ * A canvas passes a `suffix` of its own, so that no other canvas in the page has the same id.
+ */
+export function markerId(decoration: Decoration, end: DecorationEnd, lineColor: string, suffix = ''): string {
+  return `la-marker-${decoration}-${end}-${colorSlug(lineColor)}${suffix}`;
 }
 
 /** How much smaller a decoration is drawn on a relationship icon than on the canvas. */
@@ -1403,11 +1407,12 @@ export function markerDefinition(
   decoration: Decoration,
   end: DecorationEnd,
   lineColor: string,
+  idSuffix = '',
 ): MarkerDefinition | null {
   const shape = decorationShape(decoration);
   if (!shape) return null;
 
-  const id = markerId(decoration, end, lineColor);
+  const id = markerId(decoration, end, lineColor, idSuffix);
   const marker = svgEl('marker', {
     id,
     markerWidth: shape.width,

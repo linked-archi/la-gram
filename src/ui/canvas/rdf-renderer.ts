@@ -748,11 +748,23 @@ interface ShapeLook {
   mode: RenderingMode;
 }
 
+/** Number of renderers made so far. Each canvas has its own renderer, which puts this number in its marker ids. */
+let renderersMade = 0;
+
 export class RdfRenderer extends BaseRenderer {
   static $inject = ['eventBus', 'notationStyles', 'rdfRenderOptions'];
 
   private notationStyles: NotationStyleRegistry;
   private readonly renderOptions: RenderOptions;
+
+  /**
+   * Suffix that this canvas adds to the ids of its markers, so that no other canvas in the page has the same ids.
+   *
+   * A line names its marker by id, and the browser uses the first element with that id in the whole page. Each tab has
+   * a canvas of its own, so that element can be the marker of a hidden tab. The line would then have no visible end,
+   * because a marker is hidden together with the canvas that it is defined in (Req 2.17, DD-170).
+   */
+  private readonly markerIdSuffix = `-canvas${(renderersMade += 1)}`;
 
   /** Marker ids already added to the canvas `<defs>`. */
   private installedMarkers = new Set<string>();
@@ -1707,7 +1719,7 @@ export class RdfRenderer extends BaseRenderer {
     line.setAttribute(end === 'source' ? 'data-source-decor' : 'data-target-decor', decor);
     if (decor === 'NoDecoration') return;
 
-    const id = markerId(decor, end, lineColor);
+    const id = markerId(decor, end, lineColor, this.markerIdSuffix);
     this.ensureMarker(parentGfx, decor, end, lineColor);
     line.setAttribute(end === 'source' ? 'marker-start' : 'marker-end', `url(#${id})`);
   }
@@ -1725,7 +1737,7 @@ export class RdfRenderer extends BaseRenderer {
     end: DecorationEnd,
     lineColor: string,
   ): void {
-    const id = markerId(decoration, end, lineColor);
+    const id = markerId(decoration, end, lineColor, this.markerIdSuffix);
     if (this.installedMarkers.has(id)) return;
 
     const svg = parentGfx.ownerSVGElement ?? closestSvg(parentGfx);
@@ -1741,7 +1753,9 @@ export class RdfRenderer extends BaseRenderer {
     if (!defs.querySelector(`#${cssEscapeId(id)}`)) {
       // The published symbol when it is here; built-in geometry until it is.
       const symbol = this.decorationSymbol(decoration);
-      const marker = symbol ? symbolMarkerDefinition(symbol, decoration, end, lineColor) : markerDefinition(decoration, end, lineColor);
+      const marker = symbol
+        ? symbolMarkerDefinition(symbol, decoration, end, lineColor, this.markerIdSuffix)
+        : markerDefinition(decoration, end, lineColor, this.markerIdSuffix);
       if (marker) defs.appendChild(marker.element);
     }
     this.markerDefs.add(defs);
@@ -1779,7 +1793,26 @@ export class RdfRenderer extends BaseRenderer {
       for (const old of Array.from(defs.querySelectorAll(`marker[data-decoration="${decoration}"][data-source="built-in"]`))) {
         const end = old.getAttribute('data-end') as DecorationEnd;
         const color = old.getAttribute('data-color') ?? NOTATION_DEFAULTS.lineColor;
-        old.replaceWith(symbolMarkerDefinition(symbol, decoration, end, color).element);
+        old.replaceWith(symbolMarkerDefinition(symbol, decoration, end, color, this.markerIdSuffix).element);
+      }
+    }
+  }
+
+  /**
+   * Removes this canvas's suffix from the marker ids in `copy`, a copy of its drawing, and from the lines that name
+   * those markers.
+   *
+   * An exported picture holds one drawing, so its ids need no suffix. Without the suffix, a view gives the same file
+   * whichever canvas it is exported from (Req 14.1).
+   */
+  removeMarkerIdSuffix(copy: Element): void {
+    const suffix = this.markerIdSuffix;
+    for (const marker of copy.querySelectorAll(`marker[id$="${suffix}"]`)) {
+      marker.id = marker.id.slice(0, -suffix.length);
+    }
+    for (const attribute of ['marker-start', 'marker-end']) {
+      for (const line of copy.querySelectorAll(`[${attribute}$="${suffix})"]`)) {
+        line.setAttribute(attribute, line.getAttribute(attribute)!.replace(`${suffix})`, ')'));
       }
     }
   }
