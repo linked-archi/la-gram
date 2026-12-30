@@ -427,7 +427,7 @@ imported and converted holds the same folders, under the same names:
 
 | In the exchange file | In la-gram |
 |---|---|
-| a folder *Actors & Roles* in *Business* | the folder `folder/business--actors-roles` in the model's namespace: its labels from the top folder down, in lower case, each run of anything but a–z and 0–9 a `-`, joined with `--` |
+| a folder *Actors & Roles* in *Business* | the folder `folder/business--actors-roles` in the model's namespace: its labels from the top folder down, joined with `--`, each in lower case and with one `-` for each run of characters that are not letters or digits. The letters of every script stay: *Kunden & Märkte* gives `kunden-märkte` |
 | an element listed twice in one folder | listed once |
 | an element listed in two folders | in both |
 | two folders of one name side by side | one folder, holding what both hold, with the first identifier either gives |

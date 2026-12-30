@@ -85,6 +85,8 @@ describe('a file imported, exported and imported again (AX-18)', () => {
     ['converters/archimate-line-ends.xml', 340],
     ['converters/archimate-payment-platform.xml', 278],
     ['converters/archimate-texts.xml', 205],
+    // Folders with names in several scripts, each in a folder's path.
+    ['converters/archimate-folder-names.xml', 139],
     // A file in ArchiMate 2.1's form, its views straight in <views> (AX-38).
     ['converters/archimate-2-1-views.xml', 260],
   ])('%s holds the same triples as after the first import', (path, count) => {
