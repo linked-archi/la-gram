@@ -165,10 +165,14 @@ describe('the names of a property’s listed values (Req 12.5)', () => {
     expect(listedName(column, DataFactory.literal(`${NAMESPACES.arch}Proposed`) as unknown as Term)).toBeUndefined();
   });
 
-  it('leave out a name that two values share, whatever its capital letters', async () => {
+  it('are the IRIs of two values that share a name, whatever its capital letters', async () => {
     const vocabulary = `${STATES} m:review a arch:ApprovalState ; skos:prefLabel "approved"@en .`;
     const column = columnOf(await catalogOf(component('shop', '; arch:approvalState arch:Proposed'), { vocabulary, shapes: SHAPES }), 'Approval state');
-    expect([...column.choices!.values()]).toEqual(['Proposed']);
+    expect(Object.fromEntries(column.choices!)).toEqual({
+      [`${NAMESPACES.arch}Proposed`]: 'Proposed',
+      [`${NAMESPACES.arch}Approved`]: `${NAMESPACES.arch}Approved`,
+      [`${M}review`]: `${M}review`,
+    });
   });
 
   it('are none for a link to an element of the model', async () => {

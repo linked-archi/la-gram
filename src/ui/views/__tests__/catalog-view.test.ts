@@ -17,16 +17,15 @@ import { propertyStatements } from '../../concept-properties.js';
 import { customPropertyKey } from '../../panels/tree-filter.js';
 import { buildCatalogRows, discoverColumns, type CatalogColumn, type CatalogCustomValue, type CatalogRow } from '../catalog-rows.js';
 import {
-  CatalogView,
-  type CatalogEditDetail,
-  type CatalogSelectDetail,
-  iriLabel,
   cellEditing,
   customCellEditing,
   customWrittenAlike,
+  iriLabel,
   refusal,
   writtenAlike,
-} from '../catalog-view.js';
+  type CatalogEditDetail,
+} from '../catalog-edits.js';
+import { CatalogView, type CatalogSelectDetail } from '../catalog-view.js';
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 

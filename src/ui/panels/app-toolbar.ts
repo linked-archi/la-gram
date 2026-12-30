@@ -64,6 +64,8 @@ export type ToolbarCommand =
   | 'export-png'
   /** The open catalog as a CSV file (Req 12.8). */
   | 'export-csv'
+  /** A CSV file read into the open catalog (Req 12.9). The catalog has the button for it. No menu of the toolbar has it. */
+  | 'import-csv'
   /** The open view on the clipboard, as an SVG or a PNG (Req 14.4). */
   | 'copy-svg'
   | 'copy-png'

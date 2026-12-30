@@ -68,6 +68,7 @@ import { contextChoices } from './presentation-contexts.js';
 import { relationshipNamesShown, rememberRelationshipNamesShown } from './relationship-names.js';
 import { notationOnly, rememberNotationOnly } from './notation-only.js';
 import { CSV_SEPARATORS, csvSeparatorField, rememberCsvSeparator, type CsvSeparatorName } from './csv-separator.js';
+import { importCsv, type PickedFile } from './csv-import.js';
 import { csvText } from '../csv/csv-text.js';
 import { catalogTable } from '../csv/catalog-table.js';
 import { propertyShapes } from './property-shapes.js';
@@ -244,7 +245,8 @@ import type { ValidationPanel, ValidationNavigateDetail, ValidationSwitchesDetai
 import { validationHeldNote } from './panels/validation-panel.js';
 import type { SparqlEditor } from './panels/sparql-editor.js';
 import type { TypeGuidePanel } from './panels/type-guide-panel.js';
-import type { CatalogView, CatalogEditDetail, CatalogSelectDetail } from './views/catalog-view.js';
+import type { CatalogView, CatalogSelectDetail } from './views/catalog-view.js';
+import type { CatalogEditDetail } from './views/catalog-edits.js';
 import type { MatrixView } from './views/matrix-view.js';
 import type { RdfPanel, RdfDownloadDetail, RdfPanelContent, RdfPanelRequest, RdfSelectDetail } from './panels/rdf-panel.js';
 import type { GraphPanel, GraphDownloadDetail, GraphNewViewDetail, GraphOpenSparqlDetail, GraphTypeLook, GraphTypeOption } from './panels/graph-panel.js';
@@ -603,7 +605,7 @@ export interface MountOptions {
   /** Dialog implementation; the DOM one by default, scripted in tests. */
   dialogs?: Dialogs;
   /** Pick a file to open; an `<input type=file>` by default. */
-  pickFile?: (accept: string) => Promise<{ name: string; text: string } | null>;
+  pickFile?: (accept: string) => Promise<PickedFile | null>;
   /** Hand a file to the user; a download by default. */
   saveFile?: (content: string | Blob, fileName: string, mediaType: string) => Promise<void> | void;
   /** Start with the RDF panel open (`?rdf=1`). Hidden by default. */
@@ -623,7 +625,7 @@ const sessionFileCommands = new Set<ToolbarCommand>([
 ]);
 
 /** Let the user pick a file with a hidden input. */
-function defaultPickFile(accept: string): Promise<{ name: string; text: string } | null> {
+function defaultPickFile(accept: string): Promise<PickedFile | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
@@ -632,7 +634,9 @@ function defaultPickFile(accept: string): Promise<{ name: string; text: string }
     input.addEventListener('change', async () => {
       const file = input.files?.[0];
       input.remove();
-      resolve(file ? { name: file.name, text: await file.text() } : null);
+      if (!file) return resolve(null);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      resolve({ name: file.name, text: new TextDecoder().decode(bytes), bytes });
     });
     input.addEventListener('cancel', () => {
       input.remove();
@@ -884,6 +888,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     catalog.classesAbove = (iri) => closure(iri);
     catalog.naming = catalogNaming;
     catalog.exportCsv = () => runCommand({ command: 'export-csv' });
+    catalog.importCsv = () => runCommand({ command: 'import-csv' });
     catalog.hidden = true;
     catalog.addEventListener('view-members-change', onViewMembersChange);
     catalog.addEventListener('catalog-select', (e) => onCatalogSelect(e));
@@ -970,14 +975,8 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     // is in use as the cell is left — so that undo in the catalog's tab takes it back, as a diagram's tab takes back
     // its own. A custom property's empty cell: a pair of its name added, its value written as its column's are.
     const onCatalogEdit = (e: Event): void => {
-      const d = (e as CustomEvent<CatalogEditDetail>).detail;
-      const name = d.customName;
-      if (name === undefined || d.pair) {
-        editProperty(d, canvas);
-        return;
-      }
-      const iri = d.elementIri;
-      changeProperties(iri, () => store.addQuads(customPropertyQuads(store, iri, name, d.value, definedPropertyId(store, name), d.language, d.currency)), canvas);
+      const edit = (e as CustomEvent<CatalogEditDetail>).detail;
+      changeProperties(edit.elementIri, () => writeCatalogEdit(edit), canvas);
     };
     catalog.addEventListener('catalog-edit', onCatalogEdit);
     // The elements of a type added to the catalog, or one taken out: a step on its tab's canvas, as an edit is.
@@ -1875,6 +1874,61 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     await saveFile(csvText([table.headings, ...table.rows], CSV_SEPARATORS[separator]), `${name}.csv`, 'text/csv');
   };
 
+  // ── Import a CSV file into the open catalog (its toolbar) ────────────
+  /** Imports a CSV file into the open catalog (Req 12.9 to 12.13), after a review of what it would change. */
+  const importCsvFile = async (): Promise<void> => {
+    if (catalogView.hidden) {
+      dialogs.toast('Open a catalog to import a CSV file into it.', 'warning');
+      return;
+    }
+    // The text in a cell that is still open is part of what the file is compared with.
+    catalogView.saveEdit();
+    // Another tab can be in use by the time the import is made, for example because somebody else deletes the catalog.
+    const { canvas } = pane;
+    const viewIri = catalogView.viewIri;
+    const deleted = new AbortController();
+    const stopWatching = (store as Partial<ObservableRdfStore>).subscribe?.(() => {
+      if (!viewManager.getView?.(viewIri)) deleted.abort();
+    });
+    // The messages stay until their × closes them, as those of an ArchiMate import do (Req 13.36).
+    const say = (message: string, level: 'info' | 'warning' | 'error'): void => report(message, level, { sticky: true });
+    try {
+      await importCsv({
+        dialogs,
+        catalogName: viewManager.getView?.(viewIri)?.label || 'Catalog',
+        deleted: deleted.signal,
+        pickFile,
+        busy: (message, work) => busy.while(message, work),
+        target: () => ({
+          store,
+          viewIri,
+          reading: { typeLabelOf, classesAbove: (iri) => closure(iri), naming: catalogNaming() },
+          elementTypes: new Map(currentPalette.elementGroups.flatMap(({ elements }) => elements.map(({ iri, label }) => [iri, label]))),
+          properties: propertyCatalog,
+        }),
+        carryOut: ({ listed, edits }) => {
+          // The identifier is looked up among all the definitions of the model, and a file can have thousands of rows.
+          const ids = new Map<string, string | undefined>();
+          const propertyIdOf = (name: string): string | undefined => {
+            if (!ids.has(name)) ids.set(name, definedPropertyId(store, name));
+            return ids.get(name);
+          };
+          const write = (): void => {
+            for (const { iri } of listed) viewManager.addMember?.(viewIri, iri);
+            for (const { detail } of edits) writeCatalogEdit(detail, propertyIdOf);
+          };
+          changeProperties(viewIri, () => asOneChange(write), canvas);
+          if (listed.length > 0) eventBus.emit('views-changed', { viewIri });
+        },
+        report: say,
+      });
+    } catch (error) {
+      say(error instanceof Error ? error.message : String(error), 'error');
+    } finally {
+      stopWatching?.();
+    }
+  };
+
   // ── The canvas's right-click menu: what the rest of the app does ─────
   const onCanvasContextAction = (action: CanvasContextAction, iri: string, overlay?: string): void => {
     switch (action) {
@@ -2021,6 +2075,13 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
     if (!on.recordChange(apply)) eventBus.emit('model-changed', { origin: 'properties', iri: elementIri });
   };
 
+  /** Runs a change that writes the model many times. The others in a room, and what else follows the model, get it as one. */
+  const asOneChange = (apply: () => void): void => {
+    const batching = store as Partial<ObservableRdfStore>;
+    if (batching.batch) batching.batch(apply);
+    else apply();
+  };
+
   /**
    * The term a value from the panel stands for: an IRI chosen from the shape's
    * list, a literal of the shape's datatype (bs:orphan → xsd:boolean), text in
@@ -2113,38 +2174,49 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
   };
 
   /**
-   * Replace one value of a property — only it: the name in another language stays; on each selected (Req 3.34). On the
-   * pane in use's canvas, or on `on`, a catalog's (Req 12.6).
+   * Replaces one value of a property, on each concept selected (Req 3.34). The property's other values stay, such as the
+   * name in another language. The change is not a step to undo yet: call it in {@link changeProperties}.
    */
-  const editProperty = (d: PropertyEditDetail, on?: DiagramCanvas): void => {
-    changeProperties(d.elementIri, () => {
-      for (const iri of changedConcepts(d)) {
-        // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
-        // The value the row shows, where its pair has several (the kernel's KD-42).
-        if (d.pair && !d.elementIris) {
-          if (d.customName === undefined || customPropertiesOf(store, iri).some((p) => p.iri === d.pair)) {
-            setCustomPropertyValue(store, d.pair, d.value, d.pairValue);
-          } else {
-            // Somebody else has deleted the property since the edit began. It is added again, so that the text is not lost.
-            const { language, currency } = d.pairValue ?? {};
-            store.addQuads(customPropertyQuads(store, iri, d.customName, d.value, definedPropertyId(store, d.customName), language, currency));
-          }
-          continue;
+  const writeEdit = (d: PropertyEditDetail): void => {
+    for (const iri of changedConcepts(d)) {
+      // A custom property's value: its pair's, as plain text (Req 3.28) — several selected, each one's by its name.
+      // The value the row shows, where its pair has several (the kernel's KD-42).
+      if (d.pair && !d.elementIris) {
+        if (d.customName === undefined || customPropertiesOf(store, iri).some((p) => p.iri === d.pair)) {
+          setCustomPropertyValue(store, d.pair, d.value, d.pairValue);
+        } else {
+          // Somebody else has deleted the property since the edit began. It is added again, so that the text is not lost.
+          const { language, currency } = d.pairValue ?? {};
+          store.addQuads(customPropertyQuads(store, iri, d.customName, d.value, definedPropertyId(store, d.customName), language, currency));
         }
-        if (d.customName !== undefined) {
-          for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) {
-            setCustomPropertyValue(store, pair, d.value, pairValueSaying(iri, pair, d.previous ?? ''));
-          }
-          continue;
-        }
-        const term = termFor(d);
-        const replaced = replacedBy(term, iri, d);
-        if (replaced.length > 0) store.removeQuads(replaced);
-        store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), term as never) as unknown as Quad]);
+        continue;
       }
-    }, on);
+      if (d.customName !== undefined) {
+        for (const pair of pairsNamed(iri, d.customName, d.previous ?? '')) {
+          setCustomPropertyValue(store, pair, d.value, pairValueSaying(iri, pair, d.previous ?? ''));
+        }
+        continue;
+      }
+      const term = termFor(d);
+      const replaced = replacedBy(term, iri, d);
+      if (replaced.length > 0) store.removeQuads(replaced);
+      store.addQuads([DataFactory.quad(DataFactory.namedNode(iri), DataFactory.namedNode(d.predicate), term as never) as unknown as Quad]);
+    }
   };
 
+  /**
+   * Writes an edited cell of a catalog, as {@link writeEdit} writes an edit in the Properties tab. An empty cell of a
+   * custom property gets a new one of that name (Req 12.6). `propertyIdOf` returns the identifier of the property that
+   * the model defines by a name.
+   */
+  const writeCatalogEdit = (d: CatalogEditDetail, propertyIdOf = (name: string) => definedPropertyId(store, name)): void => {
+    const { elementIri: iri, customName: name, value, language, currency } = d;
+    if (name === undefined || d.pair) writeEdit(d);
+    else store.addQuads(customPropertyQuads(store, iri, name, value, propertyIdOf(name), language, currency));
+  };
+
+  /** Replaces one value of a property, as one step to undo in the view in use. */
+  const editProperty = (d: PropertyEditDetail): void => changeProperties(d.elementIri, () => writeEdit(d));
   const onPropertyEdit = (e: Event): void => editProperty((e as CustomEvent<PropertyEditDetail>).detail);
   const onPropertyAdd = (e: Event): void => {
     const d = (e as CustomEvent<PropertyChangeDetail>).detail;
@@ -2432,9 +2504,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           copy = session.duplicateView(iri);
           if (folderIri && modelIri) applyFolderChange(store, moveToFolder(store, copy, folderIri, modelIri));
         };
-        const batching = store as Partial<ObservableRdfStore>;
-        if (batching.batch) batching.batch(duplicate);
-        else duplicate();
+        asOneChange(duplicate);
         modelExplorer.refresh();
         await openPane(copy, 'tab');
         modelExplorer.revealIri(copy);
@@ -4363,11 +4433,12 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
    * a relationship is drawn on the canvas, where it becomes a qualified
    * resource as well as a triple.
    */
-  propertyPanel.catalog = new PropertyCatalog(store, {
+  const propertyCatalog = new PropertyCatalog(store, {
     closure: () => closure,
     prefixes: () => app.modelIO.collectPrefixes(session.modelIri),
     modelNamespace: () => session.namespace()?.namespace ?? DEFAULT_MODEL_BASE,
   });
+  propertyPanel.catalog = propertyCatalog;
   // Every change to the model, also one no `model-changed` announces: the panel reads the concept again once writes
   // pause, so what others have is current (Req 3.24).
   const stopPanelWatch = (store as Partial<ObservableRdfStore>).subscribe?.(() => propertyPanel.storeChanged());
@@ -6167,6 +6238,9 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
           return;
         case 'export-csv':
           await exportCsv();
+          return;
+        case 'import-csv':
+          await importCsvFile();
           return;
         case 'copy-svg':
         case 'copy-png':
