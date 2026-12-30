@@ -13,6 +13,27 @@ function module(id = 'git') {
   return { descriptor, start, stop };
 }
 
+/** A module that waits, while its code loads and again while it starts, until the test lets it go on. */
+function slowModule(id = 'git') {
+  const gate = () => {
+    let open = (): void => undefined;
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { opened, open };
+  };
+  const loading = gate();
+  const starting = gate();
+  const stop = vi.fn();
+  const load = vi.fn(() => loading.opened);
+  const start = vi.fn(async () => {
+    await starting.opened;
+    return { stop };
+  });
+  const descriptor: ModuleDescriptor = { id, label: 'Git storage', detail: 'commits', load, start };
+  return { descriptor, load, start, stop, loaded: loading.open, started: starting.open };
+}
+
 describe('the switchboard', () => {
   it('a registered module is on, and starts', async () => {
     const m = module();
@@ -134,5 +155,100 @@ describe('the switchboard', () => {
     await board.startEnabled();
     expect(onError).toHaveBeenCalledWith('git', expect.any(Error));
     expect(board.isRunning('git')).toBe(false);
+  });
+});
+
+describe('a module switched while la-gram is still starting its modules (Req 18.1)', () => {
+  function boardWith(...descriptors: ModuleDescriptor[]) {
+    const board = new ModuleSwitchboard(new URLSearchParams(), new MemoryStorage());
+    for (const descriptor of descriptors) board.register(descriptor);
+    return board;
+  }
+
+  it('starts once when it is switched on while a module before it is still starting', async () => {
+    const git = slowModule();
+    const suggestions = module('suggestions');
+    const board = boardWith(git.descriptor, { ...suggestions.descriptor, defaultOn: false });
+    const allStarted = board.startEnabled();
+    await board.set('suggestions', true);
+    expect(board.isRunning('suggestions')).toBe(true);
+    git.loaded();
+    git.started();
+    await allStarted;
+    expect(suggestions.start).toHaveBeenCalledOnce();
+    await board.set('suggestions', false);
+    expect(suggestions.stop).toHaveBeenCalledOnce();
+    expect(board.isRunning('suggestions')).toBe(false);
+  });
+
+  it('does not start when it is switched off while its code is loading, and starts when it is switched on later', async () => {
+    const git = slowModule();
+    const board = boardWith(git.descriptor);
+    const allStarted = board.startEnabled();
+    // Resolves although the code has not arrived: File › Settings… does not wait for it.
+    await board.set('git', false);
+    git.loaded();
+    git.started();
+    await allStarted;
+    expect(git.start).not.toHaveBeenCalled();
+    expect(board.isRunning('git')).toBe(false);
+
+    await board.set('git', true);
+    expect(git.start).toHaveBeenCalledOnce();
+    expect(board.isRunning('git')).toBe(true);
+  });
+
+  it('stops as soon as it has started when it is switched off while it starts', async () => {
+    const git = slowModule();
+    git.loaded();
+    const board = boardWith(git.descriptor);
+    const allStarted = board.startEnabled();
+    await vi.waitFor(() => expect(git.start).toHaveBeenCalledOnce());
+    await board.set('git', false);
+    expect(git.stop).not.toHaveBeenCalled();
+    git.started();
+    await allStarted;
+    expect(git.stop).toHaveBeenCalledOnce();
+    expect(board.isRunning('git')).toBe(false);
+  });
+
+  it.each([
+    ['while its code is loading', false],
+    ['while it starts', true],
+  ])('runs once when it is switched off and on again %s, and switching it off then stops it', async (_when, codeLoaded) => {
+    const git = slowModule();
+    const board = boardWith(git.descriptor);
+    if (codeLoaded) git.loaded();
+    const allStarted = board.startEnabled();
+    if (codeLoaded) await vi.waitFor(() => expect(git.start).toHaveBeenCalledOnce());
+    await board.set('git', false);
+    let switchedOn = false;
+    const on = board.set('git', true).then(() => {
+      switchedOn = true;
+    });
+    git.loaded();
+    await vi.waitFor(() => expect(git.start).toHaveBeenCalled());
+    // Switching it on takes until the module has started.
+    expect([switchedOn, board.isRunning('git')]).toEqual([false, false]);
+    git.started();
+    await Promise.all([allStarted, on]);
+    expect([git.load.mock.calls.length, git.start.mock.calls.length, git.stop.mock.calls.length]).toEqual([1, 1, 0]);
+    expect(board.isRunning('git')).toBe(true);
+    await board.set('git', false);
+    expect(git.stop).toHaveBeenCalledOnce();
+    expect(board.isRunning('git')).toBe(false);
+  });
+
+  it('is reported when its code cannot be loaded, and can be switched on again', async () => {
+    const onError = vi.fn();
+    const git = module();
+    const load = vi.fn<() => Promise<unknown>>().mockRejectedValueOnce(new Error('chunk failed')).mockResolvedValue(undefined);
+    const board = new ModuleSwitchboard(new URLSearchParams(), new MemoryStorage(), onError);
+    board.register({ ...git.descriptor, load });
+    await board.startEnabled();
+    expect(onError).toHaveBeenCalledExactlyOnceWith('git', expect.any(Error));
+    expect([git.start.mock.calls.length, board.isRunning('git')]).toEqual([0, false]);
+    await board.set('git', true);
+    expect([git.start.mock.calls.length, board.isRunning('git')]).toEqual([1, true]);
   });
 });

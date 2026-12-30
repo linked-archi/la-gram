@@ -6038,6 +6038,36 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     findings.push('annotations: ?annotations=off or the saved choice off → never drawn at the start; deployment off → notice shown, a user can switch it on; deployment unavailable → no switch, no notice: ok');
   }, 90_000);
 
+  /**
+   * Opens la-gram on a new page and holds back the code of Git storage, which la-gram loads when it starts that
+   * module. la-gram starts its modules one after another, and Annotations is the last, so la-gram has not started
+   * Annotations while it waits for that code. Returns once la-gram waits, with the function that lets it go on.
+   * `config` is the deployment's `la-gram.config.json`, if the deployment has one. `query` is the address's query.
+   */
+  const openHeld = async ({ config, query = '' }: { config?: string; query?: string } = {}) => {
+    const session = await openSession();
+    sessions.push(session);
+    const { page } = session;
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let asked = false;
+    await page.route('**/git.*.js', async (route) => {
+      asked = true;
+      await held;
+      await route.continue();
+    });
+    if (config !== undefined) {
+      await page.route('**/la-gram.config.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: config }));
+    }
+    // Do not wait for the page's load event, which the code that is held back could delay.
+    await page.goto(`${server.baseUrl}/index.html${query}`, { waitUntil: 'commit' });
+    await until(async () => asked, 'la-gram asking for the code of Git storage', 30_000);
+    expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__ === undefined)).toBe(true);
+    return { session, page, release };
+  };
+
   it('while la-gram is still starting its modules, a deployment that has Annotations off is already obeyed; Annotations switched off in Settings meanwhile is off once la-gram has started (Req 3.50)', async () => {
     const annotating = (page: Page) => page.evaluate(() => (window as any).__LA_GRAM_UI__.diagramCanvas.annotatingOn() as boolean);
     /** Returns how many canvas toolbars the page has, and how many of them offer *Draw in*. */
@@ -6045,39 +6075,9 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
       toolbars: await page.locator('canvas-toolbar .toolbar').count(),
       drawIn: await page.locator('canvas-toolbar select[data-action="draw-in"]').count(),
     });
-    /**
-     * Opens la-gram on a new page and holds back the code of Git storage, which la-gram loads when it starts that
-     * module. la-gram starts its modules one after another, and Annotations is the last, so la-gram has not started
-     * Annotations while it waits for that code. Returns once la-gram waits, with the function that lets it go on.
-     * `config` is the deployment's `la-gram.config.json`, if the deployment has one.
-     */
-    const openHeld = async (config?: string) => {
-      const session = await openSession();
-      sessions.push(session);
-      const { page } = session;
-      let release = (): void => undefined;
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      let asked = false;
-      await page.route('**/git.*.js', async (route) => {
-        asked = true;
-        await held;
-        await route.continue();
-      });
-      if (config !== undefined) {
-        await page.route('**/la-gram.config.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: config }));
-      }
-      // Do not wait for the page's load event, which the code that is held back could delay.
-      await page.goto(`${server.baseUrl}/index.html`, { waitUntil: 'commit' });
-      await until(async () => asked, 'la-gram asking for the code of Git storage', 30_000);
-      expect(await page.evaluate(() => (window as any).__LA_GRAM_APP__ === undefined)).toBe(true);
-      return { session, page, release };
-    };
-
     // A deployment that has the module off. la-gram obeys it before it starts the modules, so the toolbar offers no
     // *Draw in* while la-gram still waits for the code of Git storage.
-    const off = await openHeld(JSON.stringify({ modules: { annotations: 'off' } }));
+    const off = await openHeld({ config: JSON.stringify({ modules: { annotations: 'off' } }) });
     await until(async () => (await toolbarOf(off.page)).drawIn === 0, 'Draw in not offered while the modules are starting');
     expect(await toolbarOf(off.page)).toEqual({ toolbars: 1, drawIn: 0 });
     off.release();
@@ -6104,6 +6104,47 @@ describe('Git storage, a switchable module (Req 18.1)', () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('la-gram:modules') ?? '{}'))).toEqual({ annotations: false });
     expect(session.diagnostics.pageErrors).toEqual([]);
     findings.push('annotations: deployment off → obeyed while the modules are starting; switched off in Settings meanwhile → off once la-gram has started: ok');
+  }, 90_000);
+
+  it('Git storage switched off in Settings while its code is still loading does not start: the File menu has nothing of it, and the link in the address is not opened; switched on after that, it starts (Req 18.1)', async () => {
+    const { session, page, release } = await openHeld({ query: `?git=${encodeURIComponent('https://github.com/acme/arch/blob/main/models/shop.ttl')}` });
+    let requests = 0;
+    await page.route('https://api.github.com/**', async (route) => {
+      requests += 1;
+      await route.fulfill({ status: 404, contentType: 'application/json', body: '{"message":"Not Found"}' });
+    });
+    const switchGit = async (on: boolean) => {
+      const dialog = await modulesTab(page);
+      const box = dialog.locator('input[name="modules.git"]');
+      expect(await box.isChecked()).toBe(!on);
+      await box.setChecked(on);
+      await dialog.locator('.la-button.primary').click();
+      // Wait for the Settings dialog alone: Git storage, once it starts, can open its own dialog right after it.
+      await box.waitFor({ state: 'detached' });
+    };
+    /** Opens the File menu, returns whether it has the entries of Git storage, and closes it. */
+    const gitInFileMenu = async () => {
+      await page.locator('app-toolbar button[data-menu="file"]').click();
+      await page.locator('app-toolbar button[data-command="settings"]').waitFor({ state: 'visible' });
+      const entries = await page.locator('app-toolbar button[data-submenu="module-git"]').count();
+      await page.keyboard.press('Escape');
+      return entries > 0;
+    };
+
+    await switchGit(false);
+    release();
+    // If Git storage started, it would open the link and ask for a token, and la-gram would wait for the answer.
+    const dialogs = () => page.locator('.la-dialog').count();
+    await until(async () => (await page.evaluate(() => Boolean((window as any).__LA_GRAM_APP__))) || (await dialogs()) > 0, 'la-gram having started its modules', 30_000);
+    expect([await dialogs(), requests]).toEqual([0, 0]);
+    await waitForAppReady(page);
+    expect([await gitInFileMenu(), await dialogs(), requests]).toEqual([false, 0, 0]);
+
+    // Switched on now, it starts, and opens the link in the address as it does at every first start.
+    await switchGit(true);
+    await until(async () => requests > 0 || (await dialogs()) > 0, 'the link in the address being opened', 30_000);
+    expect(session.diagnostics.pageErrors).toEqual([]);
+    findings.push('Git storage: switched off in Settings while its code is loading → not started, nothing asked of the host; switched on after → started: ok');
   }, 90_000);
 
   it('a model past the limit opens unvalidated, the tab saying why; Validate anyway; Limit… opens the setting (Req 6.17)', async () => {

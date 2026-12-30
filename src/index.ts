@@ -103,14 +103,17 @@ async function bootstrap(): Promise<void> {
   if (__LA_GRAM_GIT__) {
     // `?git=<link>` opens that file once, when the module first starts.
     let openAtStart = params.get('git') && params.get('git') !== 'off' ? (params.get('git') as string) : undefined;
+    const loadGit = () => import(/* webpackChunkName: "git" */ './git/module.js');
     modules.register({
       id: 'git',
       label: 'Git storage',
       detail: 'open a model from a GitHub or GitLab repository, and save it there as a commit',
+      load: loadGit,
       start: async () => {
+        const { startGitStorage } = await loadGit();
         const open = openAtStart;
         openAtStart = undefined;
-        return (await import(/* webpackChunkName: "git" */ './git/module.js')).startGitStorage(app, ui, {
+        return startGitStorage(app, ui, {
           config: config.git,
           ...(open ? { open } : {}),
         });
