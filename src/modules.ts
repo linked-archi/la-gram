@@ -30,7 +30,12 @@ export interface ModuleDescriptor {
   detail: string;
   /** Whether it is on where neither the user nor the deployment says: on unless `false` (*Suggested properties*). */
   defaultOn?: boolean;
-  /** Import and start it. */
+  /**
+   * Loads the module's code, for a module whose code is not part of the app's own. The switchboard waits for it before
+   * it calls `start`, and does not call `start` if the module was switched off in the meantime.
+   */
+  load?(): Promise<unknown>;
+  /** Starts the module. */
   start(): Promise<StartedModule>;
 }
 
@@ -47,12 +52,22 @@ export interface ModuleSwitch {
   enabled: boolean;
 }
 
+/** A start that has not finished yet. */
+interface StartUnderWay {
+  /** Whether the module is to run when the start has finished. `false` once it is switched off in the meantime. */
+  wanted: boolean;
+  /** Resolves when the start has finished. It never rejects, because a start that fails is reported. */
+  finished: Promise<void>;
+}
+
 const KEY = 'la-gram:modules';
 
 /** The registered modules, which of them run, and the setting. */
 export class ModuleSwitchboard {
   private readonly modules: ModuleDescriptor[] = [];
   private readonly running = new Map<string, StartedModule>();
+  /** The starts that have not finished yet, by module. A module is in this map or in `running`, never in both. */
+  private readonly starting = new Map<string, StartUnderWay>();
   private readonly sessionOff: Set<string>;
 
   constructor(
@@ -85,7 +100,7 @@ export class ModuleSwitchboard {
     return deployed !== undefined ? deployed !== 'off' : module.defaultOn !== false;
   }
 
-  /** Whether it is running. */
+  /** Whether the module is running. `false` while it is still starting. */
   isRunning(id: string): boolean {
     return this.running.has(id);
   }
@@ -95,12 +110,17 @@ export class ModuleSwitchboard {
     return this.modules.map((m) => ({ id: m.id, label: m.label, detail: m.detail, enabled: this.enabled(m.id) }));
   }
 
-  /** Start every module that is on. */
+  /** Starts every module that is on, one after another. Resolves when the last of them has started. */
   async startEnabled(): Promise<void> {
     for (const module of this.modules) if (this.enabled(module.id)) await this.start(module);
   }
 
-  /** Switch a module on or off, here, and start or stop it now. */
+  /**
+   * Switches a module on or off on this machine, and starts or stops it.
+   *
+   * Switched on, it resolves when the module has started. Switched off while the module is still starting, it resolves
+   * at once: the module then does not start, or stops as soon as its start has finished.
+   */
   async set(id: string, on: boolean): Promise<void> {
     const module = this.modules.find((m) => m.id === id);
     if (!module) return;
@@ -112,18 +132,48 @@ export class ModuleSwitchboard {
     } catch {
       // Storage refused: the switch holds for the session.
     }
-    if (on && !this.running.has(id)) await this.start(module);
-    if (!on) {
-      this.running.get(id)?.stop();
-      this.running.delete(id);
+    if (on) {
+      await this.start(module);
+      return;
     }
+    const underWay = this.starting.get(id);
+    if (underWay) underWay.wanted = false;
+    this.running.get(id)?.stop();
+    this.running.delete(id);
   }
 
-  private async start(module: ModuleDescriptor): Promise<void> {
+  /**
+   * Starts a module that is not running. Resolves when it has started.
+   *
+   * If the module is starting already, this waits for that start. A second start would run the module twice, and only
+   * one of the two could be stopped later. Loading a module's code can take seconds, and File › Settings… can be used
+   * during that time (Req 18.1).
+   */
+  private start(module: ModuleDescriptor): Promise<void> {
+    if (this.running.has(module.id)) return Promise.resolve();
+    let underWay = this.starting.get(module.id);
+    if (underWay) {
+      underWay.wanted = true;
+    } else {
+      underWay = { wanted: true, finished: Promise.resolve() };
+      this.starting.set(module.id, underWay);
+      underWay.finished = this.runStart(module, underWay);
+    }
+    return underWay.finished;
+  }
+
+  /** Loads and starts a module, unless it is switched off in the meantime. Reports a module that fails to start. */
+  private async runStart(module: ModuleDescriptor, underWay: StartUnderWay): Promise<void> {
     try {
-      this.running.set(module.id, await module.start());
+      if (module.load) await module.load();
+      if (!underWay.wanted) return;
+      const started = await module.start();
+      if (underWay.wanted) this.running.set(module.id, started);
+      else started.stop();
     } catch (err: unknown) {
       this.onError(module.id, err);
+    } finally {
+      this.starting.delete(module.id);
     }
   }
 
