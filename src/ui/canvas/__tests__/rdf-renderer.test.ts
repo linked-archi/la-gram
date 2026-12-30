@@ -445,6 +445,37 @@ describe('a name in a parallelogram', () => {
   });
 });
 
+describe('a name in a hexagon or an ellipse', () => {
+  const linesOf = (shape: SVGElement) => [...shape.querySelectorAll(`.${RENDER_CLASSES.label} tspan`)].map((line) => line.textContent);
+  const size = { width: 150, height: 60 };
+  const cases = [
+    {
+      shapeType: 'Hexagon',
+      label: 'Dinosaur that roars now',
+      inRectangle: ['Dinosaur that roars now'],
+      inShape: ['Dinosaur that', 'roars now'],
+    },
+    {
+      shapeType: 'Ellipse',
+      label: 'Wooden train with three wagons and a whistle for Ben',
+      inRectangle: ['Wooden train with three', 'wagons and a whistle', 'for Ben'],
+      inShape: ['Wooden train with', 'three wagons and', 'a whistle for Ben'],
+    },
+  ] as const;
+
+  it.each(cases)('is wrapped inside the outline, for an element: $shapeType', ({ shapeType, label, inRectangle, inShape }) => {
+    expect(linesOf(drawWithStyle({ shapeType: 'Rectangle' }, { label, ...size }))).toEqual(inRectangle);
+    harness?.destroy();
+    expect(linesOf(drawWithStyle({ shapeType }, { label, ...size }))).toEqual(inShape);
+  });
+
+  it.each(cases)('is wrapped inside the outline, for a shape drawn from the toolbar: $shapeType', ({ shapeType, label, inShape }) => {
+    harness = createRenderHarness(paletteWith([]));
+    const shape = harness.drawShape({ iri: 'https://example.org/model/s1', typeIri: '', kind: 'figure', label, figure: { kind: 'shape', shapeType } }, size);
+    expect(linesOf(shape)).toEqual(inShape);
+  });
+});
+
 describe('an octagon', () => {
   const style: VisualStyle = { ...badgeStyle, shapeType: 'Octagon' };
   const badgeOf = (shape: SVGElement) => {
@@ -470,18 +501,21 @@ describe('an octagon', () => {
     expect(labelX(drawn)).toBe(160);
   });
 
-  it('of the toolbar has its name as in a rectangle', () => {
-    const NAME = 'Sustainability and trust';
-    const layoutOf = (shapeType: string) => {
+  it('of the toolbar has a name that is clear of the slopes as in a rectangle, and a longer one wrapped between them', () => {
+    const labelOf = (shapeType: string, label: string) => {
       harness?.destroy();
       harness = createRenderHarness(paletteWith([]));
       const shape = harness.drawShape(
-        { iri: 'https://example.org/model/s1', typeIri: '', kind: 'figure', label: NAME, figure: { kind: 'shape', shapeType } },
+        { iri: 'https://example.org/model/s1', typeIri: '', kind: 'figure', label, figure: { kind: 'shape', shapeType } },
         { width: 120, height: 55 },
       );
-      return shape.querySelector(`.${RENDER_CLASSES.label}`)!.outerHTML;
+      return shape.querySelector(`.${RENDER_CLASSES.label}`)!;
     };
-    expect(layoutOf('Octagon')).toBe(layoutOf('Rectangle'));
+    const linesOf = (label: Element) => [...label.querySelectorAll('tspan')].map((line) => line.textContent);
+    expect(labelOf('Octagon', 'Sustainability and trust').outerHTML).toBe(labelOf('Rectangle', 'Sustainability and trust').outerHTML);
+    const name = 'Responsibility for the goods until delivery';
+    expect(linesOf(labelOf('Rectangle', name))).toEqual(['Responsibility for', 'the goods until', 'delivery']);
+    expect(linesOf(labelOf('Octagon', name))).toEqual(['Responsibility', 'for the goods', 'until delivery']);
   });
 });
 

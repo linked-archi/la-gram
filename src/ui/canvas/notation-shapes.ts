@@ -148,6 +148,11 @@ function octagonCut(width: number, height: number): number {
   return Math.min(width, height) * 0.25;
 }
 
+/** Width of the pointed part at the left and at the right of a hexagon. */
+function hexagonPoint(width: number): number {
+  return width * 0.25;
+}
+
 /**
  * Vertices of the polygonal core shapes, in shape-local coordinates.
  *
@@ -173,7 +178,7 @@ function polygonVertices(type: ShapeType, w: number, h: number): Vertices | null
 
     case 'Hexagon': {
       // Points left and right at mid-height, flat top and bottom.
-      const c = Math.min(w * 0.25, w / 2);
+      const c = hexagonPoint(w);
       return [
         [c, 0],
         [w - c, 0],
@@ -376,8 +381,8 @@ export interface ShapeLayout {
   maxLabelLines?: number;
   /** The label shares the content box with the badge — a band of it — so keeps clear of it. */
   labelBesideBadge?: boolean;
-  /** The slanted sides that the label has to stay between. Set for a parallelogram only. */
-  slant?: Slant;
+  /** The sides that the label has to stay between. Set for a parallelogram, a hexagon and an ellipse. */
+  sides?: Sides;
   /** The cut corners that the badge and the label keep clear of. Set for an octagon only. */
   cutCorners?: CutCorners;
 }
@@ -396,13 +401,22 @@ export interface CutCorners {
 }
 
 /**
- * The slanted sides of a parallelogram. At its top, the left side is `skew` to the right of the shape's left edge. At
- * its bottom, the right side is `skew` to the left of the shape's right edge.
+ * The left and the right side of a shape in which they are slanted or curved. How much room a line of a label has
+ * between them depends on how far down the shape the line is.
  */
-export interface Slant {
-  skew: number;
-  /** Height of the whole shape, which can be more than the height of the area that the label is laid out in. */
-  height: number;
+export interface Sides {
+  /**
+   * Returns the distances, in pixels, from the outline to the left and to the right edge of the shape's box, `y` pixels
+   * below the top of the shape. Above the shape, they are the distances at its top. Below it, those at its bottom.
+   */
+  insetAt(y: number): { left: number; right: number };
+  /**
+   * Whether the shape is widest in the middle and narrows towards its top and its bottom. In such a shape, a label that
+   * is inside the outline when it is laid out as in a rectangle keeps that layout. Any other label is wrapped to keep
+   * the usual distance from the outline, or a smaller one if some of the text would be left out otherwise. At the top
+   * or at the bottom, it has the same lines as in the middle, and is as near to that edge as they fit.
+   */
+  narrows?: boolean;
 }
 
 /**
@@ -416,10 +430,11 @@ export function shapeLayout(shape: ShapeRef, width: number, height: number): Sha
   const h = size(height, NOTATION_DEFAULTS.height);
   const whole = clampBox({ x: 0, y: 0, width: w, height: h });
   if (!isCustom(shape)) {
+    const sides = labelSides(shape, w, h);
     return {
       content: whole,
       label: whole,
-      ...(shape === 'Parallelogram' ? { slant: { skew: parallelogramSkew(w), height: h } } : {}),
+      ...(sides ? { sides } : {}),
       ...(shape === 'Octagon' ? { cutCorners: { cut: octagonCut(w, h), height: h } } : {}),
     };
   }
@@ -431,6 +446,34 @@ export function shapeLayout(shape: ShapeRef, width: number, height: number): Sha
   const lineHeight = round(NOTATION_DEFAULTS.fontSize * 1.2);
   const fits = Math.max(1, Math.min(NOTATION_DEFAULTS.maxLabelLines, Math.floor(label.height / lineHeight)));
   return { content, label, ...(fits < NOTATION_DEFAULTS.maxLabelLines ? { maxLabelLines: fits } : {}) };
+}
+
+/**
+ * Returns the sides that a label stays between in a parallelogram, a hexagon or an ellipse (Req 2.18). Returns
+ * `undefined` for the other shapes. An octagon has {@link CutCorners} instead.
+ *
+ * A diamond and a circle are so narrow at the top and at the bottom that names of ordinary length would be cut short, so
+ * a label is laid out there as in a rectangle.
+ */
+function labelSides(shape: ShapeRef, w: number, h: number): Sides | undefined {
+  /** Turns a distance from the top of the shape into a number from 0, at the top, to 1, at the bottom. */
+  const down = (y: number): number => Math.min(1, Math.max(0, y / h));
+  const narrowing = (inset: (y: number) => number): Sides => ({
+    insetAt: (y) => ({ left: inset(y), right: inset(y) }),
+    narrows: true,
+  });
+  switch (shape) {
+    case 'Parallelogram': {
+      const skew = parallelogramSkew(w);
+      return { insetAt: (y) => ({ left: skew * (1 - down(y)), right: skew * down(y) }) };
+    }
+    case 'Hexagon':
+      return narrowing((y) => hexagonPoint(w) * Math.abs(1 - 2 * down(y)));
+    case 'Ellipse':
+      return narrowing((y) => (w / 2) * (1 - Math.sqrt(1 - (1 - 2 * down(y)) ** 2)));
+    default:
+      return undefined;
+  }
 }
 
 function clampBox(box: Box): Box {
@@ -938,6 +981,12 @@ export function labelLinesHeld(
   return Math.max(NOTATION_DEFAULTS.maxLabelLines, Math.floor(room / lineHeight));
 }
 
+/**
+ * Top and bottom of the letters of a line, in font sizes from the top of the line. The top is that of a capital letter,
+ * the bottom that of a "g". The baseline is at 0.85.
+ */
+const LETTERS = { top: 0.1, bottom: 1.05 } as const;
+
 /** The left and the right limit of a line of a label. */
 interface Room {
   left: number;
@@ -991,8 +1040,8 @@ export function labelLayout(
     position?: 'top' | 'middle' | 'bottom';
     /** The label's own font (a CSS `font`), when not la-gram's: the lines are measured in it ({@link wrapLabel}). */
     font?: string;
-    /** The slanted sides of the shape. The lines are wrapped so that they stay between them. Inside the shape only. */
-    slant?: Slant;
+    /** The slanted or curved sides of the shape. The lines are wrapped to stay between them. Inside the shape only. */
+    sides?: Sides;
     /**
      * The cut corners of the shape. The label keeps clear of them, and of a badge that was moved in from one. It is
      * moved aside for that, and wrapped to shorter lines only if it still does not fit. Inside the shape only.
@@ -1031,24 +1080,88 @@ export function labelLayout(
   };
 
   let { lines, truncated } = wrapLines(label, available, fontSize, maxLines, options.font);
-  if (options.slant && !options.outside) {
-    const { skew, height } = options.slant;
-    // The more lines there are, the closer the first and the last come to a slanted side, and the less room each has.
-    // So look for the smallest number of lines that holds the label in the room which that number leaves. The room is
-    // tight, so la-gram's own font is measured as well. The estimate would break words that fit.
-    const font = options.font ?? `${fontSize}px ${NOTATION_DEFAULTS.fontFamily}`;
-    for (let count = 1; count <= maxLines; count++) {
-      const block = Math.min(count * lineHeight, h);
-      const top = Math.max(0, centreOf(block) - block / 2);
-      const left = skew * (1 - top / height) + pad;
-      const right = w - (skew * Math.min(height, top + block)) / height - pad;
-      if (aligned) {
-        band.left = Math.max(badgeLeft ? 2 * pad + NOTATION_DEFAULTS.badgeSize : pad, left);
-        band.right = Math.min(badgeRight ? w - 2 * pad - NOTATION_DEFAULTS.badgeSize : w - pad, right);
+  // Beside a slanted or a curved side, a few pixels decide, so la-gram's own font is measured there as well. The estimate
+  // would break words that fit.
+  const measuredFont = options.font ?? `${fontSize}px ${NOTATION_DEFAULTS.fontFamily}`;
+  const measure = measureIn(measuredFont) ?? ((line: string) => line.length * fontSize * 0.55);
+
+  /** Top of the lines, if it is not where the position or the badge puts it. */
+  let movedTop: number | undefined;
+  if (options.sides && !options.outside) {
+    const { sides } = options;
+    const usual = { ...band };
+    /** Returns the top of a block of `count` lines where the position or the badge puts it. */
+    const topOf = (count: number): number => centreOf(count * lineHeight) - (count * lineHeight) / 2;
+    /** Returns the top of a block of `count` lines in the middle, or where a badge puts it that is there or below. */
+    const middleOf = (count: number): number =>
+      options.badgePlacement === 'Center' || options.badgePlacement === 'BottomCenter' ? topOf(count) : (h - count * lineHeight) / 2;
+    /** Returns the room between the sides for text from `top` to `bottom`. */
+    const roomBetween = (top: number, bottom: number): Room => {
+      // The outline bulges outwards, so it is nearest to the text at the top or at the bottom of the text.
+      const [upper, lower] = [sides.insetAt(top), sides.insetAt(bottom)];
+      return { left: Math.max(upper.left, lower.left), right: w - Math.max(upper.right, lower.right) };
+    };
+    /** Returns the room for `count` lines from `top`, at the usual distance from the outline. */
+    const usualRoom = (top: number, count: number): Room => {
+      const { left, right } = roomBetween(top, top + count * lineHeight);
+      return { left: left + pad, right: right - pad };
+    };
+    /** Returns the room for the letters of `count` lines from `top`, right up to the outline. */
+    const fullRoom = (top: number, count: number): Room =>
+      roomBetween(top + LETTERS.top * fontSize, top + (count - 1) * lineHeight + LETTERS.bottom * fontSize);
+    /** Returns the part of a room that the label can use. Text at the left or at the right keeps clear of the badge. */
+    const usable = (room: Room): Room =>
+      aligned ? { left: Math.max(room.left, usual.left), right: Math.min(room.right, usual.right) } : room;
+    /** Returns the width of the longest line that a room holds. */
+    const widthIn = (room: Room): number =>
+      aligned ? room.right - room.left : 2 * Math.min(w / 2 - room.left, room.right - w / 2);
+    /** Returns whether every line is inside the outline if the label is laid out as in a rectangle, from `top` on. */
+    const isInside = (top: number): boolean =>
+      lines.every((line, i) => {
+        const room = fullRoom(top + i * lineHeight, 1);
+        const width = measure(line);
+        const left = !aligned ? (w - width) / 2 : options.align === 'left' ? band.left : band.right - width;
+        return left >= room.left && left + width <= room.right;
+      });
+
+    if (!sides.narrows || !isInside(topOf(lines.length))) {
+      if (!sides.narrows || !isInside(middleOf(lines.length))) {
+        // The more lines there are, the closer the first and the last come to the outline, and the less room each has.
+        // So look for the smallest number of lines that holds the label in the room which that number leaves. If no
+        // number does, take the one that shows the most of the label. In a shape that narrows, the lines are chosen for
+        // the middle. At the top or at the bottom there is so little room that words would be broken.
+        const startOf = sides.narrows ? middleOf : topOf;
+        const shown = (text: WrappedText): number => text.lines.join('').replace(/\s/g, '').length;
+        let best: { text: WrappedText; room: Room } | undefined;
+        for (const roomFor of sides.narrows ? [usualRoom, fullRoom] : [usualRoom]) {
+          for (let count = 1; count <= maxLines && best?.text.truncated !== false; count++) {
+            const room = usable(roomFor(startOf(count), count));
+            const text = wrapLines(label, Math.min(available, widthIn(room)), fontSize, count, measuredFont);
+            if (!text.truncated || !best || shown(text) >= shown(best.text)) best = { text, room };
+          }
+        }
+        if (best) {
+          ({ lines, truncated } = best.text);
+          if (aligned) Object.assign(band, best.room);
+        }
       }
-      const room = aligned ? band.right - band.left : Math.min(available, 2 * Math.min(w / 2 - left, right - w / 2));
-      ({ lines, truncated } = wrapLines(label, room, fontSize, maxLines, font));
-      if (lines.length <= count) break;
+      if (sides.narrows) {
+        // Go from the place at the top or at the bottom towards the middle, until the lines have the usual distance from
+        // the outline. If they have it nowhere, the label is in the middle.
+        const widest = Math.max(...lines.map(measure));
+        const [start, middle] = [topOf(lines.length), middleOf(lines.length)];
+        const distance = Math.abs(middle - start);
+        movedTop = middle;
+        for (let moved = 0; moved < distance; moved++) {
+          const top = start + moved * Math.sign(middle - start);
+          const room = usable(usualRoom(top, lines.length));
+          if (widest <= widthIn(room)) {
+            movedTop = top;
+            if (aligned) Object.assign(band, room);
+            break;
+          }
+        }
+      }
     }
   }
 
@@ -1057,9 +1170,6 @@ export function labelLayout(
   if (options.cutCorners && !options.outside && lines.length > 0) {
     const corners = options.cutCorners;
     const badge = badgeLeft || badgeRight ? badgeBox(options.badgePlacement, w, h, undefined, corners) : undefined;
-    // Shifting a line by a few pixels needs its width as it is drawn, so la-gram's own font is measured as well.
-    const font = options.font ?? `${fontSize}px ${NOTATION_DEFAULTS.fontFamily}`;
-    const measure = measureIn(font) ?? ((line: string) => line.length * fontSize * 0.55);
     const usual = { ...band };
     /** Returns the room of each line, for a label of `count` lines. */
     const roomsFor = (count: number): Room[] => {
@@ -1088,7 +1198,7 @@ export function labelLayout(
       for (let count = 1; count <= maxLines; count++) {
         const rooms = roomsFor(count);
         const room = Math.min(...rooms.map(({ right }) => right)) - Math.max(...rooms.map(({ left }) => left));
-        ({ lines, truncated } = wrapLines(label, Math.min(available, Math.max(room, w * 0.5)), fontSize, maxLines, font));
+        ({ lines, truncated } = wrapLines(label, Math.min(available, Math.max(room, w * 0.5)), fontSize, maxLines, measuredFont));
         if (lines.length <= count) break;
       }
       place();
@@ -1106,7 +1216,7 @@ export function labelLayout(
 
   // Baseline of the first line: shift the block up by half its height, then
   // down by the ascent of one line.
-  const y = round(centreOf(block) - block / 2 + fontSize * 0.85);
+  const y = round((movedTop ?? centreOf(block) - block / 2) + fontSize * 0.85);
   // Aligned, the lines start — or end — at the edge of the band they were wrapped to.
   if (aligned && options.align === 'left') return { lines, x: round(band.left), y, lineHeight, anchor: 'start', truncated };
   if (aligned && options.align === 'right') return { lines, x: round(band.right), y, lineHeight, anchor: 'end', truncated };

@@ -184,6 +184,9 @@ An element with something nested inside keeps its name at the top, above what is
 as its icon has its name under the icon, outside its box, unless *Top*, *Middle* or *Bottom* puts it over
 the icon ([Figure tab](#figure-tab)).
 
+A hexagon and an ellipse are narrow at the top and at the bottom. There, *Top* and *Bottom* put a long name
+as near to that edge as its lines fit inside the outline.
+
 1. Select "Place order".
 2. In *Text alignment*, choose Left; in *Text position*, Top.
 

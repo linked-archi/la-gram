@@ -6668,7 +6668,7 @@ describe('the Appearance tab', () => {
           return n;
         };
         // Its body, upright, between its arms and its legs; an arm, level, between its hand and its body.
-        return { upright: run(80, 95, true), level: run(50, 80, false) };
+        return { upright: run(80, 95, true), level: run(50, 75, false) };
       };
       return [await measure(1), await measure(3)];
     }, [vx, vy, vw, vh]);

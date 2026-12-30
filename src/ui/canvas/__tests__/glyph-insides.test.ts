@@ -63,10 +63,9 @@ describe("a glyph's insides", () => {
 
   it('an application component’s body and its two tabs, its masks kept', () => {
     const uri = parseGlyphInsides(glyph('application-component'))!.filled('#B5FFFF');
-    // The body and the first tab twice: the glyph draws each one's line on a copy of it, which a mask cuts where a
-    // tab crosses it. The copy, with no fill, is an inside too, filled where its inside is.
+    // The body twice: the glyph draws its line on a copy of it, which a mask cuts where the tabs cross it. The copy,
+    // with no fill, is an inside too, filled where its inside is. Each of the two tabs is drawn once.
     expect(partsOf(uri)).toEqual([
-      { name: 'rect', style: FILLED('#B5FFFF') },
       { name: 'rect', style: FILLED('#B5FFFF') },
       { name: 'rect', style: FILLED('#B5FFFF') },
       { name: 'rect', style: FILLED('#B5FFFF') },
