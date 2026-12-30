@@ -233,30 +233,30 @@ schema:item <https://example.org/la/model/folders/element/id-role> .
 <https://example.org/la/model/folders/graph/provenance> {<https://example.org/la/model/folders/model> dcterms:replaces <https://example.org/la/model/folders> .
 <https://example.org/la/model/folders> owl:sameAs <https://example.org/la/model/folders/model>;
 dcterms:isReplacedBy <https://example.org/la/model/folders/model> .
-<https://example.org/la/provenance/run/fd353e3a> a prov:Activity;
-prov:startedAtTime "2026-12-16T02:28:43.133761+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime;
-prov:wasAssociatedWith <https://example.org/la/provenance/agent/234f0436> .
-<https://example.org/la/model/folders/model> prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime .
-<https://example.org/la/provenance/agent/234f0436> a prov:SoftwareAgent,schema:SoftwareApplication;
+<https://example.org/la/provenance/run/23757501> a prov:Activity;
+prov:startedAtTime "2026-12-30T16:20:43.92289+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-30T16:20:43.957991+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/c1210b0f> .
+<https://example.org/la/model/folders/model> prov:generatedAtTime "2026-12-30T16:20:43.957991+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/c1210b0f> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
-schema:softwareVersion "1.5.0-SNAPSHOT" .
+schema:softwareVersion "1.5.0" .
 <https://example.org/la/provenance/source/archimate-folders-xml> a prov:Entity;
 schema:name "archimate-folders.xml" .
-<https://example.org/la/provenance/run/fd353e3a> prov:used <https://example.org/la/provenance/source/archimate-folders-xml> .
-<https://example.org/la/model/folders/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
+<https://example.org/la/provenance/run/23757501> prov:used <https://example.org/la/provenance/source/archimate-folders-xml> .
+<https://example.org/la/model/folders/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/23757501>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
-prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/23757501>;
+prov:generatedAtTime "2026-12-30T16:20:43.957991+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
-prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/23757501>;
+prov:generatedAtTime "2026-12-30T16:20:43.957991+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folders-xml> .
 <https://example.org/la/model/folders/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/fd353e3a>;
-prov:generatedAtTime "2026-12-16T02:28:43.18532+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/23757501>;
+prov:generatedAtTime "2026-12-30T16:20:43.957991+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/folders/graph/semantic> {<https://example.org/la/model/folders/element/id-actor> a arch:Element,arch:ModelConcept;

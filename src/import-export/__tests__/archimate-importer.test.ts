@@ -329,8 +329,8 @@ const converterFixture = (name: string) => readFileSync(join(__dirname, '..', '.
 const FOLDERS_NS = 'https://example.org/la/model/folders/';
 
 /**
- * The namespace of `archimate-folder-names.trig`, which the converter made from `archimate-folder-names.xml` before its
- * release 1.5.0, at commit 5efc8e9 (`--base https://example.org/la/ --model-id folder-names`).
+ * The namespace of `archimate-folder-names.trig`, which the converters' release 1.5.0 made from
+ * `archimate-folder-names.xml` (`--base https://example.org/la/ --model-id folder-names`).
  */
 const FOLDER_NAMES_NS = 'https://example.org/la/model/folder-names/';
 
@@ -948,8 +948,8 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
 
   it('reads a file in ArchiMate 2.1’s form as the converter reads it — its views, their names and viewpoints, what is drawn where and in what, its groups and its note, each look and each route (AX-38)', () => {
     // The namespace `archimate-2-1-views.trig` was converted into (`--base https://example.org/la/ --model-id views-2-1`),
-    // by the converters' 1.5.0 in the making, at commit dd48b57 (a 2.1 view's groups and notes, a fill colour written
-    // in a node and a viewpoint ArchiMate 3.2 does not have read).
+    // by the converters' release 1.5.0, which reads a 2.1 view's groups and notes, a fill colour written in a node, and a
+    // viewpoint that ArchiMate 3.2 does not have.
     const VIEWS_NS = 'https://example.org/la/model/views-2-1/';
     const { skos: SKOS, schema: SCHEMA, rdf: RDF, arch: ARCH, dcterms: DCTERMS, 'arch-vis': VIS } = NAMESPACES;
     const local = (iri: string) => (iri.startsWith(VIEWS_NS) ? iri.slice(VIEWS_NS.length) : iri);
