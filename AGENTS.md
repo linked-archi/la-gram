@@ -48,8 +48,8 @@
 ## Finishing a change
 
 1. **Tests.** `npm run typecheck` and `npm test`; for anything drawn on the canvas or clicked in a
-   panel, the browser suite too (`npm run test:browser:build`). A fixed bug gets a test that fails
-   without the fix.
+   panel, the browser suite too (`npm run build && npm run test:browser:parts`). A fixed bug gets a
+   test that fails without the fix.
 2. **`README.md`**, kept lean. Detail for people who use la-gram goes to the documentation site;
    what is for whoever builds, releases or hosts it goes to `DEVELOPING.md`, `RELEASING.md` or
    `HOSTING.md`.

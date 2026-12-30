@@ -25,6 +25,7 @@
     "test:coverage": "vitest --run --coverage",
     "test:browser": "vitest --run --config vitest.browser.config.ts",
     "test:browser:build": "npm run build:web && npm run test:browser",
+    "test:browser:parts": "node scripts/browser-parts.mjs",
     "collab": "node server/collab-server.mjs",
     "dev": "npm run build:dev -- --config-name web && npm run serve",
     "typecheck": "tsc --noEmit",

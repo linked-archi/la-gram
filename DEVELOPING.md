@@ -20,6 +20,7 @@ which is for people who use it. Releasing is in [RELEASING.md](RELEASING.md), ho
   - [npm run typecheck](#npm-run-typecheck)
   - [npm test](#npm-test)
   - [npm run test:browser](#npm-run-testbrowser)
+  - [npm run test:browser:parts](#npm-run-testbrowserparts)
   - [Chrome](#chrome)
   - [The rooms packages](#the-rooms-packages)
   - [npm run bench](#npm-run-bench)
@@ -106,7 +107,7 @@ While the app runs, the browser's console has it, for looking around:
 2. Read `src/index.ts`, then `createApp` in `src/app.ts`: the whole start-up, in order.
 3. Pick the layer of your change from the table above; each folder's main file opens with a comment that
    says what it does and why.
-4. Before a pull request: `npm run typecheck && npm test`, and `npm run test:browser` after a change to
+4. Before a pull request: `npm run typecheck && npm test`, and `npm run test:browser:parts` after a change to
    the canvas or the panels ([Testing](#testing-and-benchmarks)).
 
 ## Building
@@ -659,6 +660,7 @@ $ env -u ELECTRON_RUN_AS_NODE npm run electron
 | [`npm run typecheck`](#npm-run-typecheck) | the TypeScript compiler, with no output | yes |
 | [`npm test`](#npm-test) | the unit and integration tests, in Vitest with jsdom | yes, without the benchmarks |
 | [`npm run test:browser`](#npm-run-testbrowser) | the browser suite, in Chrome against `dist/web`, and the desktop app's | the tests of rooms only |
+| [`npm run test:browser:parts`](#npm-run-testbrowserparts) | the same suite in parts, several at the same time: the way to run all of it | no |
 | [`node scripts/check-rooms-packages.mjs`](#the-rooms-packages) | the packages of the room server and the room client, packed, installed in empty projects and used; or the server's image | yes, both |
 | [`npm run bench`](#npm-run-bench) | the benchmark, in Chrome | no |
 
@@ -817,7 +819,7 @@ Git merges in the page, and the desktop app's isolation.
   `tests/browser/rooms.spec.ts` in the runner's Google Chrome, as
   `npm run test:browser -- tests/browser/rooms.spec.ts` runs it here. The rest of the browser suite and the
   Electron test run only where you run them. Run the whole suite before a release, and after any change to
-  the canvas, the panels or the desktop app.
+  the canvas, the panels or the desktop app, [in parts](#npm-run-testbrowserparts).
 
 With `dist/web` and `dist/electron` built:
 
@@ -831,6 +833,39 @@ $ npm run test:browser
       Tests  76 passed (76)
    Duration  105.43s
 ```
+
+### `npm run test:browser:parts`
+
+The whole browser suite, in parts that run at the same time. `npm run test:browser` is for one file or one test. As one
+process, the whole suite takes longer and needs much more memory, because `tests/browser/workbench.spec.ts` opens more
+than 80 browsers and closes them only at its end. Here each part is a process of its own with about 20 tests.
+
+Build first, as for `npm run test:browser`:
+
+```console
+$ npm run build:web && npm run build:electron && npm run test:browser:parts
+…
+329 tests in 19 parts, 3 at a time. Their output goes to test-results/browser-parts/.
+workbench-2: 19 passed, 26 s
+…
+rooms-7: 17 passed, 37 s
+
+329 of 329 tests passed, 260 s
+```
+
+| After `--` | Sets | Default |
+|---|---|---|
+| `--at-once <number>` | how many parts run at the same time | one for every four cores of the processor, and at most **3** |
+| `<file>` … | the files whose tests run, such as `tests/browser/rooms.spec.ts` | all of them |
+
+- **The result:** the tests that failed are listed at the end, each with its part and its error. The whole output of a
+  part is in `test-results/browser-parts/`, git-ignored, for example in `workbench-2.log`. The exit status is 1 if a
+  test failed, and also if a test of the suite did not run.
+- **On a busy computer**, let fewer parts run: `npm run test:browser:parts -- --at-once 1`. A test waits for a limited
+  time, so it can fail when other programs need the processor or the memory.
+- **What is a part:** `workbench.spec.ts` and `rooms.spec.ts` are divided by their top-level `describe` groups. So a
+  group in these two files opens its own pages and does not need another group. Any other file is one part, because its
+  groups may share a page.
 
 ### Chrome
 
@@ -1212,7 +1247,7 @@ npm install --save-exact @linked.archi/kernel@0.1.6
 npm run typecheck
 npm test
 npm run build
-npm run test:browser
+npm run test:browser:parts
 ```
 
 Give `packages/la-gram-canvas`, `packages/la-gram-session` and `packages/rooms-client` that version as their peer
@@ -1256,7 +1291,7 @@ then `tools/platform/kernel/` and `tools/modeller/la-gram/`), and nothing is com
    npm install --no-save ../../platform/kernel/dist/npm/linked.archi-kernel-<version>.tgz
    npm run typecheck && npm test
    npm run build
-   npm run test:browser
+   npm run test:browser:parts
    npm run serve        # or npm run electron
    ```
 
