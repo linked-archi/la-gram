@@ -246,7 +246,7 @@ does not take these for changes:
 | `007` | `7` |
 | `450.50` | `450.5`, or `450,5` in a file with semicolons or tabs |
 | `1234567890123` | `1.23457E+12` |
-| `2026-12-29` | `29/12/2026`, `12/29/2026`, `29.12.26` |
+| `2026-12-29` | `29/12/2026`, `12/29/26`, `29.12.26` |
 
 So an import cannot change `7` to `007`. Edit such a value in the catalog.
 
@@ -256,10 +256,11 @@ unclear. If the file does not show whether the day or the month comes first, a d
 
 !!! warning "Texts that become dates"
 
-    Excel turns some texts into dates when it opens a CSV file: a product called `MAR1` becomes `1-Mar`. la-gram cannot
-    tell this from an edit, so the review lists it as a changed value. Look through the review before you click *Import*.
-    Excel for Windows keeps such texts if you clear *Convert continuous letters and numbers to a date* in *File ›
-    Options › Data* before you open the file.
+    Excel turns some texts into dates when it opens a CSV file: a product called `MAR1` becomes `1-Mar`, and the
+    identifier `1-2` becomes `2-Jan`. la-gram cannot tell this from an edit, so the review lists it as a changed value.
+    Look through the review before you click *Import*. If it lists such a value, click *Cancel*, empty the cell in the
+    spreadsheet, and import the file again: an empty cell changes nothing. Excel for Windows keeps texts such as `MAR1`
+    if you clear *Convert continuous letters and numbers to a date* in *File › Options › Data* before you open the file.
 
 ## Matrix {#matrix}
 

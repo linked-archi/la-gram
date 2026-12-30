@@ -361,6 +361,50 @@ describe('planImport', () => {
     ]);
   });
 
+  it('lists only the texts that became dates, in a catalog that Excel has opened and saved again', async () => {
+    const SHOP = 'https://example.org/acme/shop/';
+    const values: Record<string, string[]> = {
+      'web-shop': ['4711', '450.50', 'true', '2026-12-29', '1234567890123', '=SUM(A1:A9)'],
+      payments: ['4720', '1200.00', 'false', '2026-03-04', '1234567890123456', '- first\n- second'],
+      cafe: ['1e3', '0.10', 'true', '2026-05-06', '0', '+31 20 555 0100'],
+      stock: ['-5', '', 'TRUE', '2027-01-05', '', '@stock'],
+      invoices: ['4711', '99', '', '2026-02-28', '-1234567890123', "'quoted'"],
+    };
+    const element = (id: string, type: string, more: string) => `<${SHOP}${id}> a x:${type} ; arch:inModel m:model ; arch:inView m:catalog ; ${more} .`;
+    const target = await catalogOf(
+      [
+        element('web-shop', 'Component', 'skos:prefLabel "Web shop"@en, "Webwinkel"@nl ; skos:definition "Where customers place their orders."@en ; dcterms:identifier "007"'),
+        element('payments', 'Component', 'skos:prefLabel "Payments"@en, "Betalingen"@nl ; skos:definition "Takes payments by card,\\nand by bank transfer."@en ; dcterms:identifier "0042"'),
+        element('cafe', 'Component', 'skos:prefLabel "Café “Zoë” – 日本"@en ; skos:definition "Says \\"hello\\"; and more, with a comma."@en ; dcterms:identifier "APP-17"'),
+        element('stock', 'Component', 'skos:prefLabel "MAR1"@en ; dcterms:identifier "1-2"'),
+        element('invoices', 'Actor', 'skos:prefLabel "Invoices"@en, "Facturen"@nl ; skos:definition " starts and ends with a space "@en ; dcterms:identifier "3/4"'),
+      ].join('\n'),
+      (store) => {
+        for (const [id, texts] of Object.entries(values)) {
+          ['Cost center', 'Licence cost', 'In use', 'Reviewed', 'Long number', 'Note'].forEach((name, i) => {
+            if (texts[i]) addCustomProperty(store, SHOP + id, name, texts[i], undefined, undefined, name === 'Licence cost' ? 'EUR' : undefined);
+          });
+        }
+      },
+    );
+    // Excel 16.118 for Mac, in US English, has written these lines. Nobody has edited a cell.
+    const saved = [
+      'IRI,Type,Name,Name [nl],Definition,Identifier,Cost center,Licence cost [EUR],In use,Reviewed,Long number,Note',
+      `${SHOP}web-shop,Application Component,Web shop,Webwinkel,Where customers place their orders.,7,4711,450.5,TRUE,12/29/26,1.23457E+12,'=SUM(A1:A9)`,
+      `${SHOP}payments,Application Component,Payments,Betalingen,"Takes payments by card,\nand by bank transfer.",42,4720,1200,FALSE,3/4/26,1.23457E+15,"'- first\n- second"`,
+      `${SHOP}cafe,Application Component,Café “Zoë” – 日本,,"Says ""hello""; and more, with a comma.",APP-17,1.00E+03,0.1,TRUE,5/6/26,0,'+31 20 555 0100`,
+      `${SHOP}stock,Application Component,1-Mar,,,2-Jan,-5,,TRUE,1/5/27,,'@stock`,
+      `${SHOP}invoices,Business Actor,Invoices,Facturen, starts and ends with a space ,4-Mar,4711,99,,2/28/26,-1.23457E+12,'quoted'`,
+    ];
+    const plan = planOf(target, saved);
+    expect(changes(plan)).toEqual([
+      '5 MAR1, Name: MAR1 → 1-Mar',
+      '5 MAR1, Identifier: 1-2 → 2-Jan',
+      '6 Invoices, Identifier: 3/4 → 4-Mar',
+    ]);
+    expect(reasons(plan)).toEqual([]);
+  });
+
   it('reads a new value in the form that the other values of its column have', async () => {
     const target = await catalogOf(
       `${component('shop', 'skos:prefLabel "Shop"@en')} ${component('till', 'skos:prefLabel "Till"@en')}`,
