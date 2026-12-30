@@ -12,13 +12,11 @@ import {
   PROFILE_FIELD,
   type PropertyEntry,
   type PropertyEditDetail,
-  type ShaclPropertyShape,
   colourCode,
   colourFromText,
-  extractShaclShapes,
-  extractSubjectShapes,
   buildPropertyEntries,
 } from '../property-panel.js';
+import { extractShaclShapes, extractSubjectShapes, type ShaclPropertyShape } from '../../property-shapes.js';
 
 describe('a colour typed or pasted as its code (Req 3.37)', () => {
   it('takes a hex code with or without its #, short or long, in any case, as la-gram writes colours', () => {
@@ -134,7 +132,7 @@ function editor(ctx: any): (entry: unknown, value: string) => void {
 
 /** `_loadProperties` on a bare context: what it calls bound to it, as a panel has it. */
 function loader(ctx: any): () => void {
-  for (const m of ['_readEntries', '_multiple', '_curieOf', '_shapesFor', '_modelShapes', '_heldShapes', '_withChoices']) {
+  for (const m of ['_readEntries', '_multiple', '_curieOf']) {
     ctx[m] ??= (PropertyPanel.prototype as any)[m].bind(ctx);
   }
   ctx._others ??= [];
@@ -462,9 +460,6 @@ describe('PropertyPanel', () => {
         '_languageOptions',
         '_renderLanguageField',
         '_readEntries',
-        '_modelShapes',
-        '_heldShapes',
-        '_withChoices',
         '_multiple',
         '_rowsOf',
         '_renderRows',
@@ -488,7 +483,6 @@ describe('PropertyPanel', () => {
         '_addSuggestedOnLeave',
         '_addSuggestedFrom',
         '_findingsByFocus',
-        '_shapesFor',
         'storeChanged',
       ]) {
         if (typeof (PropertyPanel.prototype as any)[m] === 'function') {

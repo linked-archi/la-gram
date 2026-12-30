@@ -15,16 +15,12 @@ import {
 import type { ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import { propertyStatements } from '../../concept-properties.js';
 import { customPropertyKey } from '../../panels/tree-filter.js';
+import { buildCatalogRows, discoverColumns, type CatalogColumn, type CatalogCustomValue, type CatalogRow } from '../catalog-rows.js';
 import {
   CatalogView,
-  type CatalogRow,
   type CatalogEditDetail,
   type CatalogSelectDetail,
-  type CatalogColumn,
-  type CatalogCustomValue,
   iriLabel,
-  discoverColumns,
-  buildCatalogRows,
   cellEditing,
   customCellEditing,
   customWrittenAlike,
@@ -275,15 +271,15 @@ describe('CatalogView', () => {
 
     it('renders table with column headers', () => {
       const cols: CatalogColumn[] = [
-        { predicate: SKOS_PREF_LABEL, label: 'prefLabel' },
-        { predicate: CUSTOM_PROP, label: 'priority' },
+        { predicate: SKOS_PREF_LABEL, label: 'Name' },
+        { predicate: CUSTOM_PROP, label: 'Priority' },
       ];
       const rows: CatalogRow[] = [
         { iri: 'ex:bp1', properties: new Map([[SKOS_PREF_LABEL, [lit('Alpha')]], [CUSTOM_PROP, [lit('high')]]]), custom: new Map() },
       ];
       const o = renderView({ typeFilter: TYPE_BP, _columns: cols, _rows: rows });
-      expect(o).toContain('prefLabel');
-      expect(o).toContain('priority');
+      expect(o).toContain('Name');
+      expect(o).toContain('Priority');
       expect(o).toContain('Alpha');
       expect(o).toContain('high');
     });
@@ -291,7 +287,7 @@ describe('CatalogView', () => {
     it('renders type label in header', () => {
       const o = renderView({
         typeFilter: TYPE_BP,
-        _columns: [{ predicate: SKOS_PREF_LABEL, label: 'prefLabel' }],
+        _columns: [{ predicate: SKOS_PREF_LABEL, label: 'Name' }],
         _rows: [{ iri: 'ex:bp1', properties: new Map([[SKOS_PREF_LABEL, [lit('X')]]]) }],
       });
       expect(o).toContain('BusinessProcess');
@@ -404,7 +400,7 @@ describe('a catalog’s columns and cells, as the Properties tab lists propertie
     const store = await loaded();
     const quads = modelQuads(store);
     const columns = discoverColumns(quads, 'urn:t#Component', members, propertyStatements(store, quads));
-    expect(columns.map((c) => c.label)).toEqual(['prefLabel', 'definition', 'count', 'created', 'status', 'tag']);
+    expect(columns.map((c) => c.label)).toEqual(['Name', 'Definition', 'Count', 'Created', 'Status', 'Tag']);
   });
 
   it('keeps every value of a property, by text, each as the model holds it', async () => {
@@ -520,18 +516,18 @@ describe('a cell edited in place (Req 12.6)', () => {
 
   it('takes the focus when double-clicked, its text selected: typed over, or left by a click elsewhere', async () => {
     const { view } = await mounted();
-    const input = (await opened(view, cellOf(view, 'Payments', 'tag')))!;
+    const input = (await opened(view, cellOf(view, 'Payments', 'Tag')))!;
     expect(view.shadowRoot!.activeElement).toBe(input);
     expect([input.selectionStart, input.selectionEnd]).toEqual([0, 'gamma'.length]);
   });
 
   it('asks for nothing to be written when left unchanged, nor when Escape ends it before the input’s blur', async () => {
     const { view, edits } = await mounted();
-    leave((await opened(view, cellOf(view, 'Payments', 'tag')))!);
+    leave((await opened(view, cellOf(view, 'Payments', 'Tag')))!);
     await view.updateComplete;
     expect(open(view)).toBeNull();
 
-    const input = (await opened(view, cellOf(view, 'Payments', 'tag')))!;
+    const input = (await opened(view, cellOf(view, 'Payments', 'Tag')))!;
     type(input, 'delta');
     press(input, 'Escape');
     // As Chrome does: the input, taken away with the focus, is blurred.
@@ -543,7 +539,7 @@ describe('a cell edited in place (Req 12.6)', () => {
 
   it('asks once, on Enter, for the value to be replaced, in its language, naming the value it replaces', async () => {
     const { view, edits } = await mounted();
-    const input = (await opened(view, cellOf(view, 'Betaling', 'prefLabel')))!;
+    const input = (await opened(view, cellOf(view, 'Betaling', 'Name')))!;
     type(input, 'Betalingen');
     press(input, 'Enter');
     // The blur as the input goes asks for nothing more.
@@ -556,7 +552,7 @@ describe('a cell edited in place (Req 12.6)', () => {
 
   it('keeps an integer one; text it does not admit is refused with a message, Enter keeping the input, marked', async () => {
     const { view, edits } = await mounted();
-    let input = (await opened(view, cellOf(view, 'Shop', 'count')))!;
+    let input = (await opened(view, cellOf(view, 'Shop', 'Count')))!;
     type(input, 'twelve');
     press(input, 'Enter');
     await view.updateComplete;
@@ -570,7 +566,7 @@ describe('a cell edited in place (Req 12.6)', () => {
     expect(notice(view)).toBe('“twelve” is not a valid integer: nothing was written.');
     expect(edits).toEqual([]);
 
-    input = (await opened(view, cellOf(view, 'Shop', 'count')))!;
+    input = (await opened(view, cellOf(view, 'Shop', 'Count')))!;
     expect(notice(view)).toBe('');
     type(input, '12');
     press(input, 'Enter');
@@ -582,9 +578,9 @@ describe('a cell edited in place (Req 12.6)', () => {
   it('says why a cell of several values — a name in two languages too — or of a link is not edited in place', async () => {
     const { view, edits } = await mounted();
     const cases = [
-      ['prefLabel', 'Several values: change them in Properties.'],
-      ['tag', 'Several values: change them in Properties.'],
-      ['status', 'A link: change it in Properties.'],
+      ['Name', 'Several values: change them in Properties.'],
+      ['Tag', 'Several values: change them in Properties.'],
+      ['Status', 'A link: change it in Properties.'],
     ];
     for (const [column, reason] of cases) {
       const cell = cellOf(view, 'Shop', column!);
@@ -593,24 +589,24 @@ describe('a cell edited in place (Req 12.6)', () => {
       expect(notice(view)).toBe(reason);
     }
     // Every value shown, a name in another language than English marked with it.
-    const shown = [...cellOf(view, 'Shop', 'prefLabel').querySelectorAll('div')].map((d) => d.textContent!.replace(/\s+/g, ' ').trim());
+    const shown = [...cellOf(view, 'Shop', 'Name').querySelectorAll('div')].map((d) => d.textContent!.replace(/\s+/g, ' ').trim());
     expect(shown).toEqual(['Shop', 'Winkel nl']);
     expect(edits).toEqual([]);
   });
 
   it('adds a value to an empty cell written as its column’s values all are, and none where they are links', async () => {
     const { view, edits } = await mounted();
-    const input = (await opened(view, cellOf(view, 'Payments', 'count')))!;
+    const input = (await opened(view, cellOf(view, 'Payments', 'Count')))!;
     expect(input.value).toBe('');
     type(input, '3');
     press(input, 'Enter');
     expect(edits).toEqual([{ elementIri: `${M}payments`, predicate: COUNT, value: '3', datatype: XSD + 'integer' }]);
-    expect(cellOf(view, 'Payments', 'status').title).toBe('Add a value in Properties.');
+    expect(cellOf(view, 'Payments', 'Status').title).toBe('Add a value in Properties.');
   });
 
   it('given another catalog, forgets what it said and an edit begun in the last one', async () => {
     const { view, edits } = await mounted();
-    await opened(view, cellOf(view, 'Shop', 'tag'));
+    await opened(view, cellOf(view, 'Shop', 'Tag'));
     expect(notice(view)).toBe('Several values: change them in Properties.');
     view.viewIri = `${M}another-catalog`;
     await view.updateComplete;
@@ -618,7 +614,7 @@ describe('a cell edited in place (Req 12.6)', () => {
 
     view.viewIri = `${M}catalog`;
     await view.updateComplete;
-    type((await opened(view, cellOf(view, 'Payments', 'tag')))!, 'delta');
+    type((await opened(view, cellOf(view, 'Payments', 'Tag')))!, 'delta');
     view.viewIri = `${M}another-catalog`;
     await view.updateComplete;
     view.viewIri = `${M}catalog`;
@@ -663,16 +659,16 @@ describe('a custom property’s column, headed by its name (Req 12.5, 12.6)', ()
   it('has a column for each name, headed by it among the others, and none of the pairs’ IRIs', async () => {
     const { columns } = read((await withCustom()).store);
     expect(columns.map((c) => c.label)).toEqual([
-      'prefLabel',
-      'definition',
+      'Name',
+      'Definition',
       'Budget',
       'Cost center',
-      'count',
-      'created',
+      'Count',
+      'Created',
       'Omschrijving',
       'Owner',
-      'status',
-      'tag',
+      'Status',
+      'Tag',
       'Unnamed property',
     ]);
     expect(columns.find((c) => c.label === 'Cost center')).toEqual({ predicate: customPropertyKey('Cost center'), label: 'Cost center', customName: 'Cost center' });

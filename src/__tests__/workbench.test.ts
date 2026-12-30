@@ -3231,7 +3231,7 @@ describe('the workbench', () => {
       exportEntry.focus();
       exportEntry.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, composed: true }));
       await vi.waitFor(() => expect(bar.activeElement?.getAttribute('data-command')).toBe('export-svg'));
-      expect(submenu('export').map(name)).toEqual(['export-svg', 'export-png', 'copy-png', 'copy-svg']);
+      expect(submenu('export').map(name)).toEqual(['export-svg', 'export-png', 'export-csv', 'copy-png', 'copy-svg']);
       bar.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
       await update();
       expect(submenu('export')).toEqual([]);
