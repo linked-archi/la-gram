@@ -597,14 +597,55 @@ describe('labelLayout', () => {
     });
 
     it('wraps a name that would run over the outline to shorter lines', () => {
-      const name = 'Improve customer satisfaction';
-      const usual = labelLayout(name, 150, 60, { position: 'top' });
-      expect(usual.lines).toEqual(['Improve customer', 'satisfaction']);
+      const name = 'The dinosaur robot that roars and sings';
+      const usual = labelLayout(name, 150, 60);
+      expect(usual.lines).toEqual(['The dinosaur robot that', 'roars and sings']);
       expect(clearance(usual, 150, 60)).toBeLessThan(0);
-      const layout = layoutIn(name, 150, 60, { position: 'top' });
-      expect(layout.lines).toEqual(['Improve', 'customer', 'satisfaction']);
-      expect(layout.truncated).toBe(false);
+      const layout = layoutIn(name, 150, 60);
+      expect(Math.max(...layout.lines.map((line) => line.length))).toBeLessThan('The dinosaur robot that'.length);
+      expect(layout.lines.join(' ')).toBe(name);
       expect(clearance(layout, 150, 60)).toBeGreaterThanOrEqual(4);
+    });
+
+    it.each(['top', 'bottom'] as const)('moves a name from the %s towards the middle, only as far as its lines need', (position) => {
+      const name = 'Improve customer satisfaction now';
+      const usual = labelLayout(name, 150, 60, { position });
+      expect(clearance(usual, 150, 60)).toBeLessThan(0);
+      const layout = layoutIn(name, 150, 60, { position });
+      expect(layout).toMatchObject({ lines: ['Improve customer', 'satisfaction now'], truncated: false });
+      const middle = layoutIn(name, 150, 60).y;
+      const towardsMiddle = Math.sign(middle - usual.y);
+      expect((layout.y - usual.y) * towardsMiddle).toBeGreaterThan(0);
+      expect((middle - layout.y) * towardsMiddle).toBeGreaterThan(0);
+      // The lines are 4 pixels from the outline there. One pixel nearer to the edge, they would be less.
+      const distanceAt = (y: number) => {
+        const top = y - 11 * 0.85;
+        const insets = [top, top + 2 * layout.lineHeight].map((at) => drawnInsets(type, 150, 60, at).left);
+        return 75 - widthOf('Improve customer') / 2 - Math.max(...insets);
+      };
+      expect(distanceAt(layout.y)).toBeGreaterThanOrEqual(4);
+      expect(distanceAt(layout.y - towardsMiddle)).toBeLessThan(4);
+    });
+
+    it('breaks a name at the top and at the bottom as in the middle', () => {
+      for (const [width, height] of [[100, 40], [120, 55], [150, 120], [240, 200]] as const) {
+        for (const name of ['Trust', 'Sustainability', 'Improve customer satisfaction', 'The customer is told the day before when the parcel will arrive']) {
+          for (const align of ['left', 'center', 'right'] as const) {
+            const { lines } = layoutIn(name, width, height, { align });
+            for (const position of ['top', 'bottom'] as const) {
+              expect(layoutIn(name, width, height, { align, position }).lines, `${name}, ${width} × ${height}, ${align}, ${position}`).toEqual(lines);
+            }
+          }
+        }
+      }
+    });
+
+    it('does not move a name from the place above or below a badge', () => {
+      const name = 'The customer is told the day before';
+      const above = layoutIn(name, 150, 120, { badgePlacement: 'BottomCenter' });
+      expect(above.y - 11 * 0.85).toBeCloseTo(4);
+      const below = layoutIn(name, 150, 120, { badgePlacement: 'Center' });
+      expect(below.y - 11 * 0.85 + below.lines.length * below.lineHeight).toBeCloseTo(120 - 4);
     });
 
     it.each([
@@ -614,6 +655,7 @@ describe('labelLayout', () => {
       ['from the left', { align: 'left' }],
       ['to the right', { align: 'right' }],
       ['from the left, at the top', { align: 'left', position: 'top' }],
+      ['to the right, at the bottom', { align: 'right', position: 'bottom' }],
       ['beside a badge', { badgePlacement: 'TopRight' }],
       ['above a badge', { badgePlacement: 'BottomCenter' }],
     ] as const)('keeps every line inside, %s', (_where, options) => {
