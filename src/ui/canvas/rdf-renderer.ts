@@ -17,7 +17,7 @@
  *
  * | mode | shape | icon | label |
  * | --- | --- | --- | --- |
- * | `ShapeWithBadge` | `shapeType`, filled/stroked from the style | glyph as a 16px badge at `iconPlacement` | centred inside |
+ * | `ShapeWithBadge` | `shapeType`, filled/stroked from the style | glyph as a 14px badge at `iconPlacement` | centred inside |
  * | `IconCentric` | invisible hit container only | glyph over the whole shape, over its insides in the fill | under the shape, or over the icon at its text position |
  * | `ShapeOnly` | `shapeType`, filled/stroked from the style | none at all | centred inside |
  *
@@ -144,6 +144,7 @@ import {
   SHAPE_TYPES,
   strokeDashArray,
   type Box,
+  type CutCorners,
   type Slant,
   svgEl,
   type SvgAttrs,
@@ -752,6 +753,7 @@ interface LabelOptions {
   align?: TextAlignment;
   position?: TextPosition;
   slant?: Slant;
+  cutCorners?: CutCorners;
 }
 
 /** A figure's text in a group's tab or a note: wrapped to its area, on at most `maxLines`. */
@@ -889,7 +891,7 @@ export class RdfRenderer extends BaseRenderer {
       this.drawImage(group, element, this.pictureInside(businessObject, look, own), insetBox(width, height));
       const { layout, badgePlacement, label: labelOptions } = this.insideLayout(element, drawn, width, height);
       if (badgePlacement && href) {
-        const badge = this.drawBadge(group, href, badgePlacement, layout.content);
+        const badge = this.drawBadge(group, href, badgePlacement, layout.content, layout.cutCorners);
         if (iconColor) colourGlyph(group, badge, iconColor);
       }
       // The label's own colour, else the line colour, as the vocabulary says.
@@ -947,6 +949,7 @@ export class RdfRenderer extends BaseRenderer {
       maxLines: layout.maxLabelLines,
       font,
       ...(layout.slant ? { slant: layout.slant } : {}),
+      ...(layout.cutCorners ? { cutCorners: layout.cutCorners } : {}),
       ...(look.textAlignment ? { align: look.textAlignment } : {}),
       ...(look.textPosition ? { position: look.textPosition } : {}),
     };
@@ -1433,14 +1436,15 @@ export class RdfRenderer extends BaseRenderer {
     return body;
   }
 
-  /** The small glyph badge at `iconPlacement` within the shape's content box. */
+  /** The small glyph badge at `iconPlacement` within the shape's content box, clear of its cut corners. */
   private drawBadge(
     group: SVGElement,
     href: string,
     placement: VisualStyle['iconPlacement'],
     area: Box,
+    cutCorners: CutCorners | undefined,
   ): SVGElement {
-    const box = badgeBox(placement, area.width, area.height);
+    const box = badgeBox(placement, area.width, area.height, undefined, cutCorners);
     const badge = svgEl('image', {
       x: offset(area.x, box.x),
       y: offset(area.y, box.y),
@@ -1566,6 +1570,7 @@ export class RdfRenderer extends BaseRenderer {
       ...(options.align ? { align: options.align } : {}),
       ...(options.position ? { position: options.position } : {}),
       ...(options.slant ? { slant: options.slant } : {}),
+      ...(options.cutCorners ? { cutCorners: options.cutCorners } : {}),
     });
   }
 
@@ -2027,11 +2032,18 @@ export function rdfRendererModule(
 /**
  * A container's layout: once something is drawn inside it, its name goes to
  * the top of its content box, on at most two lines, where what is inside does
- * not cover it. A label box of its own (a folder's tab) stays as it is.
+ * not cover it. The badge of an octagon stays beside it there. A label box of
+ * its own (a folder's tab) stays as it is.
  */
 function containerLayout(layout: ReturnType<typeof shapeLayout>, element: RenderableElement): ReturnType<typeof shapeLayout> {
   const children = (element as { children?: Array<{ waypoints?: unknown }> }).children ?? [];
   if (!children.some((child) => !child.waypoints) || layout.label !== layout.content) return layout;
   const band = Math.min(layout.content.height, containerNameBand(NOTATION_DEFAULTS.fontSize, NOTATION_DEFAULTS.badgePadding));
-  return { ...layout, label: { ...layout.content, height: band }, maxLabelLines: 2, labelBesideBadge: true };
+  return {
+    ...layout,
+    label: { ...layout.content, height: band },
+    maxLabelLines: 2,
+    labelBesideBadge: true,
+    ...(layout.cutCorners ? { cutCorners: { ...layout.cutCorners, badgeAtTop: true } } : {}),
+  };
 }
