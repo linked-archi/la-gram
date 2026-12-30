@@ -52,30 +52,30 @@ schema:item <https://example.org/la/model/views-2-1/view/id-v-empty> .
 <https://example.org/la/model/views-2-1/graph/provenance> {<https://example.org/la/model/views-2-1/model> dcterms:replaces <https://example.org/la/model/views-2-1> .
 <https://example.org/la/model/views-2-1> owl:sameAs <https://example.org/la/model/views-2-1/model>;
 dcterms:isReplacedBy <https://example.org/la/model/views-2-1/model> .
-<https://example.org/la/provenance/run/c6d8fb67> a prov:Activity;
-prov:startedAtTime "2026-12-16T00:59:17.108265+01:00"^^xsd:dateTime;
-prov:endedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime;
-prov:wasAssociatedWith <https://example.org/la/provenance/agent/234f0436> .
-<https://example.org/la/model/views-2-1/model> prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime .
-<https://example.org/la/provenance/agent/234f0436> a prov:SoftwareAgent,schema:SoftwareApplication;
+<https://example.org/la/provenance/run/a9f81146> a prov:Activity;
+prov:startedAtTime "2026-12-30T16:20:43.919363+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-30T16:20:43.958017+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/c1210b0f> .
+<https://example.org/la/model/views-2-1/model> prov:generatedAtTime "2026-12-30T16:20:43.958017+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/c1210b0f> a prov:SoftwareAgent,schema:SoftwareApplication;
 schema:name "archimate2linkedarchi";
-schema:softwareVersion "1.5.0-SNAPSHOT" .
+schema:softwareVersion "1.5.0" .
 <https://example.org/la/provenance/source/archimate-2-1-views-xml> a prov:Entity;
 schema:name "archimate-2-1-views.xml" .
-<https://example.org/la/provenance/run/c6d8fb67> prov:used <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
-<https://example.org/la/model/views-2-1/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
+<https://example.org/la/provenance/run/a9f81146> prov:used <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
+<https://example.org/la/model/views-2-1/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/a9f81146>;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
 <https://example.org/la/model/views-2-1/graph/semantic> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
-prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/a9f81146>;
+prov:generatedAtTime "2026-12-30T16:20:43.958017+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
 <https://example.org/la/model/views-2-1/graph/views> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
-prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/a9f81146>;
+prov:generatedAtTime "2026-12-30T16:20:43.958017+01:00"^^xsd:dateTime;
 prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-2-1-views-xml> .
 <https://example.org/la/model/views-2-1/graph/model> a prov:Bundle;
-prov:wasGeneratedBy <https://example.org/la/provenance/run/c6d8fb67>;
-prov:generatedAtTime "2026-12-16T00:59:17.129691+01:00"^^xsd:dateTime .
+prov:wasGeneratedBy <https://example.org/la/provenance/run/a9f81146>;
+prov:generatedAtTime "2026-12-30T16:20:43.958017+01:00"^^xsd:dateTime .
 }
 
 <https://example.org/la/model/views-2-1/graph/semantic> {<https://example.org/la/model/views-2-1/element/id-desk> a arch:Element,arch:ModelConcept;

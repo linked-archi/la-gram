@@ -438,8 +438,8 @@ imported and converted holds the same folders, under the same names:
 | an element of a type the ontology does not define | not imported, so in no folder |
 
 For example, an Archi model exported with its folders imports with *Business*, *Application*, *Relations*
-and *Views*, each holding what it held in Archi. A label written only in another script, such as Cyrillic,
-adds nothing to the folder's IRI, so two such folders side by side are one folder.
+and *Views*, each holding what it held in Archi. A label in another script names the folder's path as well: a
+folder *Πελάτες* is `folder/πελάτες`, and stays apart from the folder *Προϊόντα* beside it.
 
 Some tools write their folders with no name: every label empty, or no label at all. Such a folder is imported
 with what it holds and no name, and its path is its place among the folders with no name beside it. The model
@@ -514,8 +514,8 @@ For example, a line from *Payments* to *Ledger* with one bend below *Payments* a
 *Payments* straight down to the bend, then runs straight across into *Ledger*'s side.
 
 A model converted with `archimate2linkedarchi` has its ends placed the same way, so the file opened either way
-draws the same lines — but for an end the file gives, which the converter does not read yet. At a cut or rounded corner, or on a round shape, the end is drawn where the line, kept in its
-direction, meets the shape.
+draws the same lines. At a cut or rounded corner, or on a round shape, the end is drawn where the line, kept in
+its direction, meets the shape.
 
 1. Export the model from Archi in the Open Exchange format, as an `.xml` file.
 2. In la-gram, choose *File › Import ArchiMate exchange…*, and choose the `.xml` file.
