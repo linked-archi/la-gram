@@ -15,7 +15,8 @@ import { NAMESPACES } from '@linked.archi/kernel/rdf-engine/namespaces.js';
 import { OxigraphRdfStore } from '@linked.archi/kernel/rdf-engine/rdf-store.js';
 import type { ViewManager } from '@linked.archi/kernel/model-manager/interfaces.js';
 import '../catalog-view.js';
-import type { CatalogEditDetail, CatalogSelectDetail, CatalogView } from '../catalog-view.js';
+import type { CatalogEditDetail } from '../catalog-edits.js';
+import type { CatalogSelectDetail, CatalogView } from '../catalog-view.js';
 
 const M = 'https://example.org/m/';
 const COUNT = 'https://example.org/ns#count';

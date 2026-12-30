@@ -1,6 +1,6 @@
 ---
 title: Catalog and matrix views
-description: Catalog views, tables of elements, and matrix views, grids of relationships, in la-gram, how to add the elements they show, and how to save a catalog as a CSV file.
+description: Catalog views, tables of elements, and matrix views, grids of relationships, in la-gram, how to add the elements they show, and how to edit a catalog in a spreadsheet through a CSV file.
 ---
 # Catalog and matrix views
 
@@ -26,6 +26,7 @@ name, *Proposed*.
 | select an element | click its row: it is selected in the Properties tab and the model tree |
 | undo a change made in the catalog | ++ctrl+z++ (++cmd+z++ on a Mac) or ↶ in the toolbar, with its tab in use; ++ctrl+y++ or ↷ redoes it ([Undo](#catalog-undo)) |
 | save the catalog for a spreadsheet | *Export CSV…* above the tables ([Export as CSV](#export-csv)) |
+| take values over from a spreadsheet | *Import CSV…* above the tables ([Import a CSV file](#import-csv)) |
 
 A cell is edited in place when it holds **one value that is not a link**, or none in a column whose values
 are all written alike. Only that value is replaced, and it keeps its language and its datatype: an integer
@@ -66,8 +67,8 @@ column for that property.
 ### Undo {#catalog-undo}
 
 Each change made in a catalog is **one step to undo in its tab**, as a diagram's are in its own: a cell
-edited, the elements of a type added with *Add*, an element taken out with ✕, and an edit in the Properties
-tab or the model tree made while the catalog is in use. Like a diagram's, the steps stay while you work in
+edited, the elements of a type added with *Add*, an element taken out with ✕, a whole CSV file imported, and an edit
+in the Properties tab or the model tree made while the catalog is in use. Like a diagram's, the steps stay while you work in
 other tabs, start again when another view opens in the tab, and go when it closes
 ([Undo does not undo it](../troubleshooting.md#undo)). A cell you leave by clicking in another tab is still
 a step of the catalog's tab. While you type in a cell, ++ctrl+z++ undoes your typing, not the catalog's last
@@ -146,6 +147,121 @@ catalog *This catalog lists no elements yet, so there is nothing to save.*
 
 3. Open the file in the spreadsheet program: the two business actors are in two rows.
 
+### Import a CSV file {#import-csv}
+
+*Import CSV…*, above the tables, changes values in the model from a CSV file. The file can be an
+[exported catalog](#export-csv) that was edited in a spreadsheet program, or a list that comes from another program.
+la-gram first shows what would change. The model stays as it is until you click *Import*.
+
+An import does what you could do in the catalog by hand:
+
+- **It changes values, and adds values where an element has none.** An empty cell changes nothing.
+- **It adds elements of the model to the catalog**, if the file has rows for them.
+- **It deletes nothing.** An element or a column that the file does not have stays as it is.
+- **It makes no new elements.** A row for an element that the model does not have is not used.
+
+To rename an element of the example model and to describe it in a spreadsheet program:
+
+1. Open "Who is who", and export it as `Who-is-who.csv` ([Export as CSV](#export-csv)).
+2. Open the file in the spreadsheet program. Change *Shop team* to *Shop operations*. Then write the heading *Definition*
+   at the top of the first empty column, and *Runs the web shop.* in the same column, in the row of the team.
+3. Save the file as CSV. In Excel, choose *CSV UTF-8 (Comma delimited)*. With a comma, it now holds:
+
+    ```text
+    IRI,Type,Name,Definition
+    https://example.org/acme/shop/customer,Business Actor,Customer,
+    https://example.org/acme/shop/shop-team,Business Actor,Shop operations,Runs the web shop.
+    ```
+
+4. In la-gram, click *Import CSV…* above the tables of "Who is who", and choose the file. The review says *2 values
+   change in 1 element.* Below that, it lists them:
+
+    | Row | Element | Property | Now | After |
+    |---|---|---|---|---|
+    | 3 | Shop team | Name | Shop team | Shop operations |
+    | 3 | Shop team | Definition | | Runs the web shop. |
+
+5. Click *Import*. The catalog shows the new name and the definition. Its new column *Modified* has the date of the
+   change. A message says what was done, and stays until you close it.
+6. Press ++ctrl+z++ (++cmd+z++ on a Mac): the catalog is as it was before the import.
+
+#### The review {#import-csv-review}
+
+| List | Has |
+|---|---|
+| *Changed values* | each value that changes: its row in the file, the element, the property, the value now, and the value after the import |
+| *Elements that join the catalog* | the elements of the model that the file has and the catalog does not list yet |
+| *Not used* | each column, row and cell that the import leaves out, with the reason. *Copy the list* copies all of it |
+
+Each list shows its first 200 lines, and says how many more there are. If nothing would change, there is no *Import*.
+
+If somebody else in the room changes the model while you read the review, *Import* does not import anything that you
+have not seen. If the file would now change something else, la-gram shows the review again, with the values as they are
+now.
+
+#### The file {#import-csv-file}
+
+The first row has the headings, and every further row is an element. The separator can be a comma, a semicolon or a
+tab. la-gram finds it in the first row. The text is UTF-8, or the *Unicode Text* that Excel saves. A file can have at
+most 10,000 rows and 256 columns, and be at most 8 MiB large.
+
+la-gram finds **the element of a row** by the first of these that applies:
+
+| The row has | The element is |
+|---|---|
+| an *IRI* | the one with this IRI |
+| an *Identifier* that an element of the model has | the one with this identifier (`dcterms:identifier`) |
+| a *Name* and a *Type* | the one of this type with this name. The type can be left out if all the elements in the catalog have the same type |
+
+If two elements fit, or none, the row is not used.
+
+**A heading** can be any of these. Capital letters do not matter.
+
+| Heading | Means |
+|---|---|
+| *IRI*, *Type*, *Name*, *Definition*, *Identifier* | the element's own |
+| a [heading](#headings) of the catalog | that column |
+| a property's name in the Properties tab, *Approval state* | that property, also if the catalog has no column for it yet |
+| the name of a [custom property](properties.md#custom-properties) that the model has | that custom property |
+| a prefixed name or an IRI, `arch:approvalState` | that property |
+| one of these with a language or a currency after it, *Name [nl]*, *Licence cost [EUR]* | the value in that language, or the amount in that currency |
+
+**A cell** changes the one value that the element has, by the same rules as [a cell edited in the catalog](#catalog): the
+value keeps its language, its datatype or its currency. These are not changed, and the review says so:
+
+- a property of which the element has **several values**, and a **link** to another resource. Change them in the
+  Properties tab, where you can also add a second value;
+- the **type** of an element, and the dates *Created* and *Modified*, which la-gram keeps itself.
+
+A value that is chosen from a list, such as an approval state, is given by its name, *Approved*.
+
+#### What a spreadsheet program changes by itself {#import-csv-spreadsheet}
+
+A spreadsheet program writes some values in another form when it saves a file, although nobody has edited them. la-gram
+does not take these for changes:
+
+| In the model | In the saved file |
+|---|---|
+| `true` | `TRUE` |
+| `007` | `7` |
+| `450.50` | `450.5`, or `450,5` in a file with semicolons or tabs |
+| `1234567890123` | `1.23457E+12` |
+| `2026-12-29` | `29/12/2026`, `12/29/26`, `29.12.26` |
+
+So an import cannot change `7` to `007`. Edit such a value in the catalog.
+
+A new date can be in the same form as the other dates in its column, or in the form `2027-01-05`, which is never
+unclear. If the file does not show whether the day or the month comes first, a date such as `05/01/2027` is not used
+([A date is not imported](../troubleshooting.md#csv-date)).
+
+!!! warning "Texts that become dates"
+
+    Excel turns some texts into dates when it opens a CSV file: a product called `MAR1` becomes `1-Mar`, and the
+    identifier `1-2` becomes `2-Jan`. la-gram cannot tell this from an edit, so the review lists it as a changed value.
+    Look through the review before you click *Import*. If it lists such a value, click *Cancel*, empty the cell in the
+    spreadsheet, and import the file again: an empty cell changes nothing. Excel for Windows keeps texts such as `MAR1`
+    if you clear *Convert continuous letters and numbers to a date* in *File › Options › Data* before you open the file.
+
 ## Matrix {#matrix}
 
 A matrix shows the relationships between two sets of its elements. *Rows* and *Columns*, above the grid,
@@ -163,8 +279,8 @@ is opened again. The choice is remembered for each view in this browser.
 
 Both views have **Add**, with *elements of a type…*: the model's element types not yet all in the view,
 each with how many it would add (*Service (3)*). Choosing one adds every element of that type to the
-view. Its label, to a screen reader, is *Add the elements of a type*. A new catalog or matrix says *This
-catalog lists no elements yet. Add the elements of a type.* until it has some.
+view. Its label, to a screen reader, is *Add the elements of a type*. A new catalog or matrix says how to add elements
+until it has some. In a catalog, that can also be done with [a CSV file](#import-csv).
 
 1. Open the new matrix.
 2. In *Add*, choose **Service (3)**, then **Application Component (2)**.

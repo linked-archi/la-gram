@@ -90,7 +90,11 @@ export interface FormProblem {
 export interface FormOptions {
   /** A paragraph above the fields. */
   message?: string;
-  confirmLabel?: string;
+  /**
+   * The text on the button that accepts the values; *OK* by default. With `null` the dialog has only *Close*, for a
+   * form that shows something and has nothing to accept.
+   */
+  confirmLabel?: string | null;
   /**
    * The problem with the values, shown in the dialog, or `null` to accept them.
    * One that names a field or a section opens its tab, marked.
@@ -105,6 +109,13 @@ export interface FormOptions {
    * switch a finding of the Validation tab asks about.
    */
   focusField?: string;
+  /** A class on the dialog, to size it. */
+  className?: string;
+  /**
+   * Closes the dialog as *Cancel* does when the signal is aborted, because what the dialog asks about no longer exists.
+   * A dialog whose signal is aborted already does not open.
+   */
+  signal?: AbortSignal;
 }
 
 /** A part of a {@link Dialogs.details} dialog. */
@@ -274,12 +285,12 @@ function modal<T>(
       // Enter on another button of the footer is left to the browser, which presses that button: whoever moved the
       // focus there means that answer, not the primary one.
       const onAnotherAnswer = e.target instanceof HTMLButtonElement && footer.contains(e.target) && !e.target.classList.contains('primary');
-      // Enter on a button inside a control of its own, such as a list's button that deletes a row, also presses that
-      // button. The control is a web component, so the event's target is the component, and its path begins with the
-      // button.
+      // Enter is also left to the browser inside a control of its own, on a part that does something with the key: a
+      // button that deletes a row, a heading that opens and closes a list, a field with several lines. The control is a
+      // web component, so the event's target is the component, and its path begins with the part.
       const inner = e.composedPath()[0];
-      const onControlButton = inner !== e.target && inner instanceof HTMLButtonElement;
-      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer && !onControlButton) {
+      const onControlPart = inner !== e.target && inner instanceof Element && inner.matches('button, summary, textarea');
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement) && !filtering && !onAnotherAnswer && !onControlPart) {
         const primary = buttons.find((b) => b.primary);
         if (primary) {
           e.preventDefault();
@@ -330,6 +341,8 @@ export const domDialogs: Required<Dialogs> = {
   },
 
   form(title, fields, options = {}) {
+    const { confirmLabel = 'OK', signal } = options;
+    if (signal?.aborted) return Promise.resolve(null);
     const body: Node[] = [];
     if (options.message) body.push(el('p', { text: options.message }));
     const inputs = new Map<string, HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | (HTMLElement & { value: string })>();
@@ -577,36 +590,35 @@ export const domDialogs: Required<Dialogs> = {
       const box = filterOf.get(opened)!.input;
       queueMicrotask(() => box.focus());
     }
+    const accept = (): boolean => {
+      const found = options.validate?.(values()) ?? null;
+      const problem = typeof found === 'string' ? { message: found } : found;
+      error.textContent = problem?.message ?? '';
+      error.hidden = !problem;
+      // A problem in a tab: that tab, marked, and the field in it.
+      for (const t of tabs) t.button.classList.remove('invalid');
+      const where = problem?.field ? tabOf.get(problem.field) : undefined;
+      if (where) {
+        where.button.classList.add('invalid');
+        select(where);
+        const input = problem?.field ? inputs.get(problem.field) : undefined;
+        input?.focus();
+      }
+      return !problem;
+    };
     return modal<FormValues | null>(
       title,
       body,
-      [
-        { label: 'Cancel', value: () => null },
-        {
-          label: options.confirmLabel ?? 'OK',
-          value: values,
-          primary: true,
-          accept: () => {
-            const found = options.validate?.(values()) ?? null;
-            const problem = typeof found === 'string' ? { message: found } : found;
-            error.textContent = problem?.message ?? '';
-            error.hidden = !problem;
-            // A problem in a tab: that tab, marked, and the field in it.
-            for (const t of tabs) t.button.classList.remove('invalid');
-            const where = problem?.field ? tabOf.get(problem.field) : undefined;
-            if (where) {
-              where.button.classList.add('invalid');
-              select(where);
-              const input = problem?.field ? inputs.get(problem.field) : undefined;
-              input?.focus();
-            }
-            return !problem;
-          },
-        },
-      ],
+      confirmLabel === null
+        ? [{ label: 'Close', value: () => null, primary: true }]
+        : [
+            { label: 'Cancel', value: () => null },
+            { label: confirmLabel, value: values, primary: true, accept },
+          ],
       null,
       first ?? opened?.button,
-      options.tabs && tabs.length > 0 ? 'la-dialog-tabbed' : '',
+      [...(options.tabs && tabs.length > 0 ? ['la-dialog-tabbed'] : []), ...(options.className ? [options.className] : [])].join(' '),
+      (close) => signal?.addEventListener('abort', () => close(null), { once: true }),
     );
   },
 

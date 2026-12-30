@@ -4,7 +4,8 @@
  *
  * The catalog shows these tables (`catalog-view.ts`), and *Export CSV…* writes them to a file
  * (`src/csv/catalog-table.ts`, Req 12.8). Both read them here, so that the file has the elements, the values and the
- * headings of the table on the screen.
+ * headings of the table on the screen. *Import CSV…* compares a file with what is read here (`src/csv/import-plan.ts`,
+ * Req 12.9).
  */
 
 import type { Quad, Term } from '@rdfjs/types';
@@ -46,7 +47,7 @@ const RESERVED_HEADINGS: ReadonlyMap<string, string | undefined> = new Map([
 const UNNAMED = 'Unnamed property';
 
 /** What a custom property's heading has after the name if the name alone could be read as another column. */
-const CUSTOM_ADDITION = ' (custom property)';
+export const CUSTOM_ADDITION = ' (custom property)';
 
 /** A custom property's value in a catalog's cell (Req 12.5): its pair, and what it says — nothing, for a pair with no value. */
 export interface CatalogCustomValue {
@@ -79,7 +80,8 @@ export interface CatalogColumn {
   customName?: string;
   /**
    * For a property that has a list of values to choose from, such as *Approval state*: the name of each value, by the
-   * value's IRI. A name that two values share is left out, because it would not say which of the two is meant.
+   * value's IRI. Two values that share a name are called by their IRIs, because the name would not say which of the two
+   * is meant.
    */
   choices?: ReadonlyMap<string, string>;
 }
@@ -197,7 +199,7 @@ function isPairLink(q: Quad): boolean {
  * Each element's custom properties (Req 12.5), as `customPropertiesOf` reads them from `store`: read once for its
  * columns and its row, and only for an element that links a pair among the model's statements `quads` — few do.
  */
-function customPropertiesReader(store: RdfStore, quads: readonly Quad[]): CustomPropertiesOf {
+export function customPropertiesReader(store: RdfStore, quads: readonly Quad[]): CustomPropertiesOf {
   const owners = new Set<string>();
   for (const q of quads) if (isPairLink(q)) owners.add(q.subject.value);
   const read = new Map<string, readonly CustomProperty[]>();
@@ -210,7 +212,7 @@ function customPropertiesReader(store: RdfStore, quads: readonly Quad[]): Custom
 }
 
 /** A heading as it is compared with others: capital letters and spaces at the ends do not count. */
-function comparable(heading: string): string {
+export function comparable(heading: string): string {
   return heading.trim().toLowerCase();
 }
 
@@ -258,18 +260,14 @@ export function columnNames(
   }
 
   const names = new Map<string, Set<string>>();
-  const listed = new Map<string, Map<string, string>>();
+  const shapesFound = new Map<string, ShaclPropertyShape[]>();
   for (const [types, properties] of propertiesOf) {
     const shapes = new Map((shapesOf?.(types.split(' ')) ?? []).map((shape) => [shape.path, shape]));
     for (const predicate of properties) {
       const shape = shapes.get(predicate);
       const name = fieldName(predicate, shape, nameOf);
       names.set(predicate, (names.get(predicate) ?? new Set()).add(name));
-      for (const { value, isIri } of shape?.in ?? []) {
-        if (!isIri) continue;
-        const values = listed.get(predicate) ?? new Map<string, string>();
-        listed.set(predicate, values.set(value, choiceLabel(value, true, nameOf)));
-      }
+      if (shape) shapesFound.set(predicate, [...(shapesFound.get(predicate) ?? []), shape]);
     }
   }
 
@@ -303,11 +301,21 @@ export function columnNames(
   return {
     headingOf: (predicate) => headings.get(predicate) ?? fieldName(predicate, undefined, nameOf),
     customHeadingOf,
-    choicesOf: (predicate) => {
-      const values = listed.get(predicate);
-      return values && withNamesOfTheirOwn(values);
-    },
+    choicesOf: (predicate) => listedValues(shapesFound.get(predicate) ?? [], nameOf),
   };
+}
+
+/**
+ * Returns the names of the values that the shapes of a property list ({@link CatalogColumn.choices}), or `undefined` if
+ * they list none. Values that are no IRIs, such as `"high"`, are not among them, because they are their own names.
+ */
+export function listedValues(shapes: readonly ShaclPropertyShape[], nameOf?: NameOf): ReadonlyMap<string, string> | undefined {
+  const iris = shapes.flatMap((shape) => shape.in ?? []).flatMap(({ value, isIri }) => (isIri ? [value] : []));
+  if (iris.length === 0) return undefined;
+  const names = new Map(iris.map((iri) => [iri, choiceLabel(iri, true, nameOf)]));
+  const uses = countOf([...names.values()].map(comparable));
+  // Capital letters do not make a name different.
+  return new Map([...names].map(([iri, name]) => [iri, uses.get(comparable(name)) === 1 ? name : iri]));
 }
 
 /** Counts how often each text occurs. */
@@ -315,12 +323,6 @@ function countOf(texts: readonly string[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const text of texts) counts.set(text, (counts.get(text) ?? 0) + 1);
   return counts;
-}
-
-/** Returns the listed values without those that share their name with another. Capital letters do not make a name different. */
-function withNamesOfTheirOwn(values: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
-  const uses = countOf([...values.values()].map(comparable));
-  return new Map([...values].filter(([, name]) => uses.get(comparable(name)) === 1));
 }
 
 /**
@@ -405,11 +407,21 @@ export function buildCatalogRows(
   isProperty?: (q: Quad) => boolean,
   customOf?: CustomPropertiesOf,
 ): CatalogRow[] {
+  const rows = [...rowsOf(quads, elementsOf(quads, typeFilter, members), columns, isProperty, customOf).values()];
+  return rows.sort((a, b) => rowName(a).localeCompare(rowName(b)) || a.iri.localeCompare(b.iri));
+}
+
+/** Returns the row of each of these `elements`, by its IRI, with every value that the element has in these columns. */
+export function rowsOf(
+  quads: Quad[],
+  elements: Iterable<string>,
+  columns: readonly CatalogColumn[],
+  isProperty?: (q: Quad) => boolean,
+  customOf?: CustomPropertiesOf,
+): Map<string, CatalogRow> {
   // Build a map of element IRI → its values, by property
   const rowMap = new Map<string, Map<string, Term[]>>();
-  for (const iri of elementsOf(quads, typeFilter, members)) {
-    rowMap.set(iri, new Map());
-  }
+  for (const iri of elements) rowMap.set(iri, new Map());
 
   const columnPredicates = new Set(columns.map((c) => c.predicate));
   for (const q of quads) {
@@ -420,16 +432,13 @@ export function buildCatalogRows(
     else properties.set(q.predicate.value, [q.object as Term]);
   }
 
-  // Convert to CatalogRow array, each cell's values by text, the rows by name then IRI
+  // Convert to rows, each cell's values by text
   const customColumns = new Set(columns.flatMap((c) => (c.customName !== undefined ? [c.predicate] : [])));
-  const rows: CatalogRow[] = [];
+  const rows = new Map<string, CatalogRow>();
   for (const [iri, properties] of rowMap) {
     for (const values of properties.values()) values.sort((a, b) => a.value.localeCompare(b.value) || languageOf(a).localeCompare(languageOf(b)));
-    rows.push({ iri, properties, custom: customValues(customOf && customColumns.size > 0 ? customOf(iri) : [], customColumns) });
+    rows.set(iri, { iri, properties, custom: customValues(customOf && customColumns.size > 0 ? customOf(iri) : [], customColumns) });
   }
-
-  rows.sort((a, b) => rowName(a).localeCompare(rowName(b)) || a.iri.localeCompare(b.iri));
-
   return rows;
 }
 

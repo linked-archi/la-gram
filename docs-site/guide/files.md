@@ -6,8 +6,9 @@ description: How la-gram opens and saves model files in six RDF formats, saves w
 
 A model is a file of RDF: TriG by default, or any of five other formats. la-gram does not save on its
 own; the *File* menu opens and saves, imports and exports an ArchiMate Exchange file, exports the open
-diagram as a picture, to a file or to the clipboard, and saves the open catalog as a CSV file. In the browser, a file
-opens from your computer and saves as a download. What is in the file, its graphs and its vocabulary, is in
+diagram as a picture, to a file or to the clipboard, and saves the open catalog as a CSV file. A CSV file is imported
+into a catalog with the button above its tables ([Import a CSV file](catalog-and-matrix.md#import-csv)). In the
+browser, a file opens from your computer and saves as a download. What is in the file, its graphs and its vocabulary, is in
 [File formats and vocabulary](../reference/file-formats.md).
 
 ## The File menu {#file-menu}

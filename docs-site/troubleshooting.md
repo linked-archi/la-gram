@@ -241,6 +241,35 @@ separator from the regional settings of your computer: a semicolon in most of Eu
 To keep the file that you have, import it into the spreadsheet program instead of opening it with a double-click. The
 import lets you choose the separator.
 
+## A CSV file is not saved as UTF-8 {#csv-encoding}
+
+*Import CSV…* in a [catalog](guide/catalog-and-matrix.md#import-csv) says *“applications.csv” is not saved as UTF-8.*
+Excel's plain *CSV (Comma delimited)* saves accented letters in an older encoding. The file does not say which one, and a
+wrong guess would change names in your model, so la-gram does not read it.
+
+1. Open the file in the spreadsheet program again, and check that the accented letters are right.
+2. Save it as UTF-8. In Excel, choose *CSV UTF-8 (Comma delimited)* as the file type.
+3. Import the new file.
+
+If the review shows a name such as *CafÃ©* as a changed value, click *Cancel*. The spreadsheet program has read the
+letters in the wrong encoding before it saved them. This happens to a file that another program has written without a
+byte order mark. Import that file into the spreadsheet program instead of opening it with a double-click, and choose
+UTF-8. A file that la-gram has exported opens with the right letters.
+
+## A date is not imported {#csv-date}
+
+The review of a [CSV file](guide/catalog-and-matrix.md#import-csv) lists a date under *Not used*: *“05/01/2027” can be
+5 January or 1 May. Write it as 2027-01-05 or as 2027-05-01.* Spreadsheet programs save dates in the form of your
+computer's regional settings, and the file does not say whether the day or the month comes first. la-gram learns it from
+the other dates in the file: `29/12/2026` can only be 29 December. Here no other date shows it.
+
+1. Click *Cancel*.
+2. In Excel, type the date with an apostrophe in front, `'2027-01-05`. The apostrophe keeps Excel from changing the form
+   again, and is not saved in the file.
+3. Save the file, and import it again.
+
+For a single date, it is quicker to edit the cell in the catalog.
+
 ## Files in the desktop app {#files-in-the-desktop-app}
 
 The desktop app opens and saves files the way the web app does: *File › Open…*, *Import* and
@@ -281,8 +310,8 @@ These are not available in la-gram today. Some are planned; none is promised for
 - **Shared uploads.** Files uploaded with *Metamodels › Upload metamodel or asset files…* are kept in your
   browser only, not shared with a collaboration room ([Kept](guide/metamodels.md#upload-kept)).
 - **A file with several models.** A file holds one model.
-- **Reading a CSV file.** A catalog is saved as a CSV file ([Export as CSV](guide/catalog-and-matrix.md#export-csv)),
-  but what you change in the spreadsheet cannot be read back into the model.
+- **New elements from a CSV file.** An [import](guide/catalog-and-matrix.md#import-csv) changes the elements that the
+  model has. It does not make an element for a new row, or a custom property for a new column.
 - **Everything an ArchiMate exchange file holds.** The import does not read the property definitions of a file
   in ArchiMate 2.1's form; a model does not keep a file's catalogs and matrices, what a viewpoint the file
   defines says beyond its names, documentation, purpose and allowed types, or metadata other than Dublin Core's,

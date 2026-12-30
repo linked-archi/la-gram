@@ -100,15 +100,35 @@ describe('the form dialog', () => {
     ok();
     expect(await answer).toEqual({ 'styles.sets': '[{"name":"Looks","styles":[]}]' });
   });
+
+  it('has only Close when there is nothing to accept, and is as wide as its class makes it', async () => {
+    const answer = domDialogs.form('Import CSV', [], { message: 'Nothing differs.', confirmLabel: null, className: 'la-dialog-review' });
+    expect([...dialog().querySelectorAll('.la-dialog-footer button')].map((b) => b.textContent)).toEqual(['Close']);
+    expect(dialog().className).toBe('la-dialog la-dialog-review');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(await answer).toBeNull();
+    expect(document.querySelector('.la-dialog')).toBeNull();
+  });
+
+  it('closes without an answer when its signal is aborted, and does not open after that', async () => {
+    const gone = new AbortController();
+    const answer = domDialogs.form('Import CSV', [], { signal: gone.signal });
+    expect(document.querySelector('.la-dialog')).not.toBeNull();
+    gone.abort();
+    expect(await answer).toBeNull();
+    expect(document.querySelector('.la-dialog')).toBeNull();
+    expect(await domDialogs.form('Import CSV', [], { signal: gone.signal })).toBeNull();
+    expect(document.querySelector('.la-dialog')).toBeNull();
+  });
 });
 
 describe('Enter in a control of its own', () => {
-  it('presses the control’s button that has the focus, and otherwise the dialog’s primary button', async () => {
+  it('is for the control’s button, heading or field of several lines that has the focus, and otherwise for the dialog’s primary button', async () => {
     let outcome: unknown = 'open';
     const host = document.createElement('div');
     const inside = host.attachShadow({ mode: 'open' });
-    const [button, input] = [document.createElement('button'), document.createElement('input')];
-    inside.append(button, input);
+    const [button, heading, area, input] = (['button', 'summary', 'textarea', 'input'] as const).map((tag) => document.createElement(tag));
+    inside.append(button, heading, area, input);
     void domDialogs
       .form('Settings', [{ name: 'list', label: 'List', type: 'custom', element: () => Object.assign(host, { value: 'edited' }) }])
       .then((values) => (outcome = values));
@@ -118,8 +138,9 @@ describe('Enter in a control of its own', () => {
       await Promise.resolve();
       return event.defaultPrevented;
     };
-    // The browser presses the button, because the dialog leaves the key to it.
-    expect([await enter(button), outcome]).toEqual([false, 'open']);
+    // The browser presses the button, opens the list under the heading and starts a new line, because the dialog leaves
+    // the key to it.
+    for (const part of [button, heading, area]) expect([await enter(part), outcome]).toEqual([false, 'open']);
     expect([await enter(input), outcome]).toEqual([true, { list: 'edited' }]);
   });
 });

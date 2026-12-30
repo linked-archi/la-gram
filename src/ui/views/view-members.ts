@@ -52,7 +52,7 @@ function localName(iri: string): string {
 }
 
 /** Every element of the model (`arch:inModel`, not a relationship, view or the model), with its type and label. */
-function modelElements(quads: Quad[], classesAbove?: ClassesAbove): Map<string, ViewMember> {
+export function modelElements(quads: Quad[], classesAbove?: ClassesAbove): Map<string, ViewMember> {
   const inModel = new Set<string>();
   const relationships = new Set<string>();
   const types = new Map<string, string[]>();

@@ -4608,6 +4608,146 @@ describe('a catalog saved as a CSV file (Req 12.8)', () => {
   });
 });
 
+describe('a CSV file imported into a catalog (Req 12.9 to 12.13)', () => {
+  let page: Page;
+  let session: BrowserSession;
+  let catalog: Locator;
+  /** The IRIs of three elements. The catalog lists the first two. */
+  let iris: string[];
+  const dialog = () => page.locator('.la-dialog');
+  const review = () => dialog().locator('csv-review');
+  /** The lines of a list in the review: the texts of their cells, or the message that says what is not used. */
+  const linesOf = async (heading: string): Promise<string[]> =>
+    (await review().locator('details', { hasText: heading }).locator('tbody tr, li').allInnerTexts()).map((line) => line.split('\t').join(' | '));
+
+  /** Presses *Import CSV…* in the catalog's toolbar, and chooses a file with this content. */
+  async function importFile(name: string, buffer: Buffer): Promise<void> {
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), catalog.locator('.catalog-toolbar button', { hasText: 'Import CSV…' }).click()]);
+    await chooser.setFiles({ name, mimeType: 'text/csv', buffer });
+  }
+
+  /** The model in the page, one line for each statement. */
+  const statements = () =>
+    page.evaluate(() =>
+      (window as any).__LA_GRAM_APP__.components.store
+        .getQuads()
+        .filter((q: any) => q.graph.termType === 'DefaultGraph')
+        .map((q: any) => [q.subject.value, q.predicate.value, q.object.value, q.object.language].join(' '))
+        .sort() as string[],
+    );
+
+  beforeAll(async () => {
+    ({ page, session } = await openPage());
+    iris = await page.evaluate(async (type) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const { elementManager, store, viewManager } = app.components;
+      const view = app.session.createView('Catalog', { label: 'Our shops', open: false });
+      const made = ['Café', 'Till', 'Kiosk'].map((label) => elementManager.createElement(type, app.session.modelIri, { label }).value as string);
+      for (const iri of made.slice(0, 2)) viewManager.addMember(view, iri);
+      store.update(`PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+        PREFIX arch: <https://meta.linked.archi/core#>
+        PREFIX x: <https://example.org/ns#>
+        INSERT DATA {
+          <${made[0]}> skos:definition "Coffee; and tea."@en ; arch:approvalState arch:Proposed ; x:open true .
+          <${made[1]}> x:open false .
+        }`);
+      await (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: view });
+      return made;
+    }, BUSINESS_ACTOR);
+    catalog = page.locator(paneSelector((await panes(page)).find((p) => p.inUse)!.id)).locator('catalog-view');
+    await catalog.waitFor({ state: 'visible' });
+  }, 120_000);
+
+  it('shows how an exported file differs that Excel has saved, changes it when Import is pressed, and Ctrl+Z takes it back', async () => {
+    await catalog.locator('.catalog-toolbar button', { hasText: 'Export CSV…' }).click();
+    await dialog().locator('select').selectOption({ label: 'Semicolon (;)' });
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog().locator('.la-button.primary').click()]);
+    const exported = await readFile((await download.path())!, 'utf8');
+    // Excel writes TRUE for true. The other changes are a person's.
+    const edited = exported
+      .replace(/;true(?=\r\n)/, ';TRUE')
+      .replace(/;false(?=\r\n)/, ';FALSE')
+      .replace('"Coffee; and tea."', '"Kaffee, Tee; für alle."')
+      .replace(';Proposed;', ';approved;');
+    await importFile('Our-shops.csv', Buffer.from(`${edited};Business Actor;Kiosk\r\n;Business Actor;Bakery\r\n`));
+
+    await dialog().waitFor({ state: 'visible' });
+    expect(await dialog().locator('.la-dialog-title').innerText()).toBe('Import CSV into “Our shops”');
+    expect(await review().locator('.summary div').allInnerTexts()).toEqual([
+      '2 values change in 1 element, and 1 element joins the catalog.',
+      '1 row is not used.',
+    ]);
+    expect(await linesOf('Changed values (2)')).toEqual([
+      '2 | Café | Definition | Coffee; and tea. | Kaffee, Tee; für alle.',
+      '2 | Café | Approval state | Proposed | Approved',
+    ]);
+    expect(await linesOf('Not used (1)')).toEqual(['Row 5: the model has no Business Actor called “Bakery”.']);
+    await session.screenshot('catalog-csv-review');
+
+    // The review is inside the window, and nothing in it has to be scrolled sideways.
+    const box = (await dialog().boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(await dialog().locator('.la-dialog-body').evaluate((body) => body.scrollWidth - body.clientWidth)).toBe(0);
+
+    // Enter on a list's heading closes the list. It does not press Import.
+    const before = await statements();
+    const list = review().locator('details', { hasText: 'Changed values' });
+    await list.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await until(() => list.evaluate((details) => !(details as HTMLDetailsElement).open), 'the list closed');
+    expect(await dialog().isVisible()).toBe(true);
+    expect(await statements()).toEqual(before);
+
+    await dialog().locator('.la-button.primary', { hasText: 'Import' }).click();
+    await page
+      .locator('.la-toast.info.sticky', { hasText: 'Our-shops.csv: 2 values changed in 1 element, 1 element added to the catalog. 1 row was not used.' })
+      .waitFor({ state: 'visible' });
+    expect(await dialog().count()).toBe(0);
+    await until(async () => (await catalog.locator('tbody tr').count()) === 3, 'the element that joined the catalog');
+    const café = await catalog.locator('tbody tr', { hasText: 'Café' }).innerText();
+    expect(café).toContain('Kaffee, Tee; für alle.');
+    expect(café).toContain('Approved');
+    const changed = await statements();
+    expect(changed).toContain(`${iris[0]} http://www.w3.org/2004/02/skos/core#definition Kaffee, Tee; für alle. en`);
+    expect(changed.filter((line) => line.includes('https://example.org/ns#open'))).toEqual(before.filter((line) => line.includes('https://example.org/ns#open')));
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await until(async () => (await catalog.locator('tbody tr').count()) === 2, 'the import undone');
+    expect(await statements()).toEqual(before);
+  });
+
+  it('reads the Unicode Text that Excel saves, and copies the list of what is not used', async () => {
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    const before = await statements();
+    const text = `IRI\tName\tColour\r\n${iris[1]}\tKässa\tred\r\n`;
+    await importFile('Our shops.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]));
+    await dialog().waitFor({ state: 'visible' });
+    expect(await linesOf('Changed values (1)')).toEqual(['2 | Till | Name | Till | Kässa']);
+    const [notUsed] = await linesOf('Not used (1)');
+    expect(notUsed).toMatch(/^Column C, “Colour”: /);
+
+    // Enter on this button copies the list. It does not press Import.
+    await review().locator('button', { hasText: 'Copy the list' }).focus();
+    await page.keyboard.press('Enter');
+    await review().locator('[role="status"]', { hasText: 'Copied.' }).waitFor({ state: 'visible' });
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(notUsed);
+    await page.keyboard.press('Escape');
+    expect(await dialog().count()).toBe(0);
+    expect(await statements()).toEqual(before);
+  });
+
+  it('says how to save a file whose accented letters it cannot read, until the message is closed', async () => {
+    await importFile('old.csv', Buffer.from('Name\r\nCafé\r\n', 'latin1'));
+    const said = page.locator('.la-toast.error.sticky', { hasText: '“old.csv” is not saved as UTF-8. In Excel, save it as “CSV UTF-8 (Comma delimited)”.' });
+    await said.waitFor({ state: 'visible' });
+    expect(await dialog().count()).toBe(0);
+    await said.locator('.la-toast-close').click();
+    await said.waitFor({ state: 'detached' });
+    expect(session.diagnostics.pageErrors).toEqual([]);
+  });
+});
+
 describe('the model tree makes elements and views in a folder (Req 10.16)', () => {
   let page: Page;
   let session: BrowserSession;

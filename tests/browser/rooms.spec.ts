@@ -278,8 +278,8 @@ async function model(page: Page) {
   }, [RDF_TYPE, BUSINESS_ACTOR]);
 }
 
-/** Returns the names (`skos:prefLabel`) that the page's model holds for `iri`, sorted. */
-async function names(page: Page, iri: string): Promise<string[]> {
+/** Returns the values that the page's model holds of a property of `iri`, sorted. */
+async function valuesOf(page: Page, iri: string, property: string): Promise<string[]> {
   return page.evaluate(
     ([subject, predicate]) => {
       const store = (window as any).__LA_GRAM_APP__.components.store;
@@ -290,8 +290,18 @@ async function names(page: Page, iri: string): Promise<string[]> {
         .map((q: any) => q.object.value as string)
         .sort();
     },
-    [iri, PREF_LABEL],
+    [iri, property],
   );
+}
+
+/** Returns the names (`skos:prefLabel`) that the page's model holds for `iri`, sorted. */
+async function names(page: Page, iri: string): Promise<string[]> {
+  return valuesOf(page, iri, PREF_LABEL);
+}
+
+/** Gives a property of an element the value `value` through the page's model, without the canvas, the panel or a catalog. */
+async function setValue(page: Page, elementIri: string, property: string, value: string): Promise<void> {
+  await page.evaluate((detail) => (window as any).__LA_GRAM_APP__.components.eventBus.emit('property-edited', detail), { elementIri, property, value });
 }
 
 /**
@@ -1154,17 +1164,6 @@ describe('typing in the property panel while another editor changes the model', 
   /** The fill in which Ana's page draws the element after she has typed a colour. */
   let fill = '';
 
-  /** Returns the values that a page's model holds of a property, sorted. */
-  const valuesOf = (page: Page, iri: string, property: string): Promise<string[]> =>
-    page.evaluate(
-      ([subject, predicate]) =>
-        (window as any).__LA_GRAM_APP__.components.store
-          .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: predicate })
-          .filter((q: any) => q.graph.termType === 'DefaultGraph')
-          .map((q: any) => q.object.value as string)
-          .sort(),
-      [iri, property],
-    );
   /** Returns an element's custom properties in a page's model, each as its name and its value, sorted. */
   const customOf = async (page: Page, iri: string): Promise<string[]> => {
     const pairs = await valuesOf(page, iri, CUSTOM);
@@ -1174,9 +1173,6 @@ describe('typing in the property panel while another editor changes the model', 
   /** Has the page's app do what its property panel asks for with an event. */
   const ask = (page: Page, event: string, detail: Record<string, string>): Promise<void> =>
     page.evaluate(([name, asked]) => void document.querySelector('property-panel')!.dispatchEvent(new CustomEvent(name, { detail: asked })), [event, detail] as const);
-  /** Gives a property of an element the value `value` through the page's model, without the canvas and the panel. */
-  const set = (page: Page, elementIri: string, property: string, value: string): Promise<void> =>
-    page.evaluate((detail) => (window as any).__LA_GRAM_APP__.components.eventBus.emit('property-edited', detail), { elementIri, property, value });
 
   beforeAll(async () => {
     server = await newRoomServer();
@@ -1185,7 +1181,7 @@ describe('typing in the property panel while another editor changes the model', 
     const marker = await dropActor(ana, 600, 400);
     const actor = await dropActor(ana, 300, 200);
     await rename(ana, actor, 'Clerk');
-    await set(ana, actor, NOTE, 'Asked for');
+    await setValue(ana, actor, NOTE, 'Asked for');
     await ask(ana, 'property-add', { elementIri: actor, predicate: CUSTOM, customName: 'Area', value: 'North' });
     await ask(ana, 'property-add', { elementIri: actor, predicate: CUSTOM, customName: 'Owner', value: 'Sales' });
     await delivered(ana, ben, marker);
@@ -1220,7 +1216,7 @@ describe('typing in the property panel while another editor changes the model', 
     const name = panel.locator('input.property-value').first();
     await name.click({ clickCount: 3 });
     await ana.keyboard.type('Shop ');
-    await benChanges(() => set(ben, actor, PREF_LABEL, 'Cashier'));
+    await benChanges(() => setValue(ben, actor, PREF_LABEL, 'Cashier'));
     await ana.keyboard.type('clerk');
     await ana.keyboard.press('Enter');
     saved.name = await both(PREF_LABEL);
@@ -1229,7 +1225,7 @@ describe('typing in the property panel while another editor changes the model', 
     await openTab('properties');
     await panel.locator(`li[data-predicate="${NOTE}"] input.property-value`).click();
     await ana.keyboard.press('End');
-    await benChanges(() => set(ben, actor, OTHER_NAME, 'Teller'));
+    await benChanges(() => setValue(ben, actor, OTHER_NAME, 'Teller'));
     await ana.keyboard.type(' by Ana');
     await ana.keyboard.press('Tab');
     saved.note = await both(NOTE);
@@ -1312,20 +1308,6 @@ describe('typing in a catalog’s cell while another editor changes the model', 
   /** Whether Ana's page still has the catalog in a tab after Ben has deleted it. */
   let isStillOpen = true;
 
-  /** Returns the values that a page's model holds of a property, sorted. */
-  const valuesOf = (page: Page, iri: string, property: string): Promise<string[]> =>
-    page.evaluate(
-      ([subject, predicate]) =>
-        (window as any).__LA_GRAM_APP__.components.store
-          .getQuads({ termType: 'NamedNode', value: subject }, { termType: 'NamedNode', value: predicate })
-          .filter((q: any) => q.graph.termType === 'DefaultGraph')
-          .map((q: any) => q.object.value as string)
-          .sort(),
-      [iri, property],
-    );
-  /** Gives a property of an element the value `value` through the page's model, without the catalog. */
-  const set = (page: Page, elementIri: string, property: string, value: string): Promise<void> =>
-    page.evaluate((detail) => (window as any).__LA_GRAM_APP__.components.eventBus.emit('property-edited', detail), { elementIri, property, value });
 
   beforeAll(async () => {
     server = await newRoomServer();
@@ -1346,7 +1328,7 @@ describe('typing in a catalog’s cell while another editor changes the model', 
       await (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: catalogIri });
       return { catalogIri, payments, shop, zebra };
     }, BUSINESS_ACTOR);
-    for (const [iri, count] of [[payments, '3'], [shop, '7'], [zebra, '5']] as const) await set(ana, iri, COUNT, count);
+    for (const [iri, count] of [[payments, '3'], [shop, '7'], [zebra, '5']] as const) await setValue(ana, iri, COUNT, count);
     await delivered(ana, ben, marker);
 
     const catalog = ana.locator('catalog-view:visible');
@@ -1374,8 +1356,8 @@ describe('typing in a catalog’s cell while another editor changes the model', 
     // Ben puts another row above Ana's, and a column before hers.
     await type('Shop', 'Count', '12');
     await benChanges(async () => {
-      await set(ben, zebra, PREF_LABEL, 'Alpha');
-      await set(ben, payments, 'https://example.org/ns#area', 'North');
+      await setValue(ben, zebra, PREF_LABEL, 'Alpha');
+      await setValue(ben, payments, 'https://example.org/ns#area', 'North');
     });
     shown.open = await names();
     await ana.keyboard.type('34');
@@ -1385,7 +1367,7 @@ describe('typing in a catalog’s cell while another editor changes the model', 
 
     // Ben renames the element while Ana types its name.
     await type('Shop', 'Name', 'Web ');
-    await benChanges(() => set(ben, shop, PREF_LABEL, 'Store'));
+    await benChanges(() => setValue(ben, shop, PREF_LABEL, 'Store'));
     await ana.keyboard.type('shop');
     await ana.keyboard.press('Enter');
     saved.renamed = await both(shop, PREF_LABEL);
@@ -1431,6 +1413,104 @@ describe('typing in a catalog’s cell while another editor changes the model', 
   it('saves the text when the other editor deletes the catalog', () => {
     expect(isStillOpen).toBe(false);
     expect(saved.catalogDeleted).toEqual([['56'], ['56']]);
+  });
+});
+
+describe('importing a CSV file into a catalog while another editor changes the model', () => {
+  const COUNT = 'https://example.org/ns#count';
+  let server: RoomServer | undefined;
+  /** The rows of Ana's review: before Ben changes a count, and after she has pressed *Import*. */
+  const reviewed = {} as Record<'before' | 'after', string[]>;
+  /** What the second review says above its rows. */
+  let why = '';
+  /** The counts that both pages hold after each press of *Import*, Ana's page first. */
+  const counts = {} as Record<'first' | 'second', string[][]>;
+  /** Whether Ana's page still shows a review after Ben has deleted the catalog, and what it says. */
+  const deleted = { isOpen: true, said: '', counts: [] as string[][] };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    const { page: ana, room } = await create(server, 'Import', 'Ana');
+    const ben = await join(server, room, 'Ben');
+    const marker = await dropActor(ana, 600, 400);
+    const { catalogIri, shop, till } = await ana.evaluate(async (type) => {
+      const app = (window as any).__LA_GRAM_APP__;
+      const { elementManager, eventBus, viewManager } = app.components;
+      const catalogIri = app.session.createView('Catalog', { label: 'Shops', open: false }) as string;
+      const [shop, till] = ['Shop', 'Till'].map((label) => {
+        const iri = elementManager.createElement(type, app.session.modelIri, { label }).value as string;
+        viewManager.addMember(catalogIri, iri);
+        return iri;
+      }) as [string, string];
+      eventBus.emit('model-changed', { origin: 'test' });
+      await (window as any).__LA_GRAM_UI__.runCommand({ command: 'open-view', value: catalogIri });
+      return { catalogIri, shop, till };
+    }, BUSINESS_ACTOR);
+    await setValue(ana, shop, COUNT, '3');
+    await setValue(ana, till, COUNT, '7');
+    await delivered(ana, ben, marker);
+
+    const dialog = ana.locator('.la-dialog');
+    const importButton = dialog.locator('.la-button.primary', { hasText: 'Import' });
+    const rows = async () => (await dialog.locator('csv-review tbody tr').allInnerTexts()).map((row) => row.split('\t').join(' | '));
+    /** Has Ana choose a file with these counts of the shop and the till. */
+    const importCounts = async (ofShop: string, ofTill: string) => {
+      const button = ana.locator('catalog-view:visible .catalog-toolbar button', { hasText: 'Import CSV…' });
+      const [chooser] = await Promise.all([ana.waitForEvent('filechooser'), button.click()]);
+      const text = `IRI,Count\n${shop},${ofShop}\n${till},${ofTill}\n`;
+      await chooser.setFiles({ name: 'counts.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+      await dialog.waitFor({ state: 'visible' });
+    };
+    const both = async () => {
+      await delivered(ana, ben, marker);
+      return Promise.all([ana, ben].map(async (page) => [...(await valuesOf(page, shop, COUNT)), ...(await valuesOf(page, till, COUNT))]));
+    };
+
+    // Ben changes a count that the file changes too.
+    await importCounts('4', '8');
+    reviewed.before = await rows();
+    await setValue(ben, till, COUNT, '9');
+    await delivered(ben, ana, marker);
+    await importButton.click();
+    await dialog.locator('p', { hasText: 'has changed' }).waitFor({ state: 'visible' });
+    why = await dialog.locator('p').innerText();
+    reviewed.after = await rows();
+    counts.first = await both();
+    await importButton.click();
+    await message(ana, 'counts.csv: 2 values changed in 2 elements.');
+    counts.second = await both();
+
+    // Ben deletes the catalog.
+    await importCounts('5', '10');
+    await ben.evaluate((iri) => void (window as any).__LA_GRAM_APP__.session.deleteView(iri), catalogIri);
+    await delivered(ben, ana, marker);
+    deleted.said = await message(ana, 'was not imported');
+    deleted.isOpen = await dialog.isVisible();
+    deleted.counts = await both();
+  }, 180_000);
+
+  afterAll(async () => {
+    await closePages();
+    await discard(server);
+  }, 60_000);
+
+  it('imports nothing that was not reviewed: a press of Import shows the new comparison', () => {
+    expect(reviewed.before).toEqual(['2 | Shop | Count | 3 | 4', '3 | Till | Count | 7 | 8']);
+    expect(why).toBe('The model has changed since counts.csv was compared with it, so nothing was imported yet. This is the new comparison.');
+    expect(reviewed.after).toEqual(['2 | Shop | Count | 3 | 4', '3 | Till | Count | 9 | 8']);
+    expect(counts.first).toEqual([['3', '9'], ['3', '9']]);
+  });
+
+  it('gives both editors the values once the new comparison is imported', () => {
+    expect(counts.second).toEqual([['4', '8'], ['4', '8']]);
+  });
+
+  it('closes the review and says so when the other editor deletes the catalog', () => {
+    expect(deleted).toEqual({
+      isOpen: false,
+      said: 'counts.csv was not imported, because the catalog “Shops” has been deleted.',
+      counts: [['4', '8'], ['4', '8']],
+    });
   });
 });
 
