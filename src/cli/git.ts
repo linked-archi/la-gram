@@ -30,12 +30,11 @@ export function mergeBase(a: string, b: string, cwd?: string): string {
   return git(['merge-base', a, b], cwd).trim();
 }
 
-/** The files changed from `from` to `to`, as paths from the repository's top. */
+/** Returns the paths of the files that differ between two commits, starting from the repository's top folder. */
 export function changedFiles(from: string, to: string, cwd?: string): string[] {
-  return git(['diff', '--name-only', '--no-renames', from, to], cwd)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
+  // With -z, Git ends each path with a zero byte and leaves its letters as they are. Without it, Git writes a path such
+  // as models/café.trig in quotes and with codes for the letters outside ASCII: "models/caf\303\251.trig".
+  return git(['diff', '-z', '--name-only', '--no-renames', from, to], cwd).split('\0').filter(Boolean);
 }
 
 /** The repository's top folder. */
