@@ -41,13 +41,13 @@ describe('fileNameOf', () => {
     expect(fileNameOf(name, 'view')).toBe('view');
   });
 
-  it('gives a name that every file system takes, whatever the text', () => {
+  it('gives a name without characters that a file system refuses, whatever the text', () => {
     fc.assert(
       fc.property(fc.string({ unit: 'binary' }), (name) => {
         const file = fileNameOf(name, 'model');
         expect(file).not.toBe('');
         expect(file).not.toMatch(/[\s/\\:*?"<>|\p{C}\p{Z}\p{S}]|^[-.]|[-.]$/u);
-        // A file name is the name of its own file.
+        // Applied to its own result, the rule changes nothing.
         expect(fileNameOf(file, 'model')).toBe(file);
       }),
       { numRuns: 2000 },
