@@ -112,13 +112,12 @@ describe('ShapeWithBadge', () => {
     expect(shape.querySelector(`.${RENDER_CLASSES.label}`)).not.toBeNull();
   });
 
-  it('sizes the badge within the 16–24px range the guide asks for', () => {
+  it('draws the badge 14 px wide and high, a quarter of the default height of an element', () => {
     const shape = drawWithStyle(badgeStyle);
     const badge = shape.querySelector(`.${RENDER_CLASSES.badge}`)!;
-    const size = Number(badge.getAttribute('width'));
-    expect(size).toBeGreaterThanOrEqual(16);
-    expect(size).toBeLessThanOrEqual(24);
-    expect(badge.getAttribute('height')).toBe(badge.getAttribute('width'));
+    expect(badge.getAttribute('width')).toBe('14');
+    expect(badge.getAttribute('height')).toBe('14');
+    expect(Math.round(NOTATION_DEFAULTS.height / 4)).toBe(14);
   });
 
   it('points the badge at the bundled glyph', () => {
@@ -375,7 +374,7 @@ describe('shape types through the renderer', () => {
     const shape = drawWithStyle({ ...badgeStyle, ...box3d }, { width: 130, height: 60, label: 'Server' });
     const badge = shape.querySelector(`.${RENDER_CLASSES.badge}`)!;
     // Front face: x 0–118, y 12–60; the badge in its top-right corner.
-    expect([badge.getAttribute('x'), badge.getAttribute('y')]).toEqual(['98', '16']);
+    expect([badge.getAttribute('x'), badge.getAttribute('y')]).toEqual(['100', '16']);
     const label = shape.querySelector(`.${RENDER_CLASSES.label}`)!;
     expect(label.getAttribute('x')).toBe('59');
     expect(Number(label.getAttribute('y'))).toBeGreaterThan(12 + 24);
@@ -456,8 +455,8 @@ describe('an octagon', () => {
 
   it('draws its badge moved in from the cut corner, and a long name clear of it', () => {
     const shape = drawWithStyle(style, { label: 'Sustainability' });
-    expect(badgeOf(shape)).toEqual([95, 9]);
-    expect(labelX(shape)).toBe(48.65);
+    expect(badgeOf(shape)).toEqual([97, 9]);
+    expect(labelX(shape)).toBe(50.65);
     harness?.destroy();
     expect(labelX(drawWithStyle(style, { label: 'Trust' }))).toBe(60);
   });
@@ -467,7 +466,7 @@ describe('an octagon', () => {
     harness.drawShape({ iri: 'https://example.org/model/e1', typeIri: TYPE_IRI, kind: 'element' }, { width: 320, height: 160 });
     const container = Object.create(harness.lastShape(), { children: { value: [{}] } }) as ReturnType<RenderHarness['lastShape']>;
     const drawn = harness.renderer().drawShape(document.createElementNS('http://www.w3.org/2000/svg', 'g'), container);
-    expect(badgeOf(drawn)).toEqual([265, 4]);
+    expect(badgeOf(drawn)).toEqual([267, 4]);
     expect(labelX(drawn)).toBe(160);
   });
 

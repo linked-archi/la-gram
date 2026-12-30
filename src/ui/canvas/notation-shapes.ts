@@ -58,8 +58,11 @@ export const NOTATION_DEFAULTS = {
   strokeWidth: 1,
   fontSize: 11,
   fontFamily: 'system-ui, -apple-system, "Segoe UI", sans-serif',
-  /** Badge edge length: 16px, as the published pictures draw the glyph in a box (Req 2.18); core-vis asks for 16–24px. */
-  badgeSize: 16,
+  /**
+   * Width and height of a badge, in pixels: a quarter of the default height of an element, which is its share in the
+   * pictures of the ArchiMate specification (Req 2.18). It is smaller than the 16–24 px that core-vis advises.
+   */
+  badgeSize: 14,
   /** Gap between the badge and the shape edge. */
   badgePadding: 4,
   /** Least distance, in pixels, from a badge to the slope of a cut corner (Req 2.18). */
@@ -663,7 +666,7 @@ export const ICON_PLACEMENTS: readonly IconPlacement[] = [
  *
  * At a cut corner, a badge at the usual distance would lie across the slope. So it is moved in along the diagonal
  * until it is clear, or along the top edge only for {@link CutCorners.badgeAtTop}. The distances are whole pixels,
- * because the lines of a glyph are blurred between pixels.
+ * so that a glyph is drawn alike in every element.
  */
 function badgeInset(corners: CutCorners | undefined): { side: number; top: number } {
   const pad = NOTATION_DEFAULTS.badgePadding;

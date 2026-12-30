@@ -304,14 +304,14 @@ describe('badgeBox', () => {
     expect(new Set(positions).size).toBe(ICON_PLACEMENTS.length);
   });
 
-  it('puts TopRight against the right edge and TopLeft against the left, 16px, as the published pictures draw the glyph', () => {
-    expect(badgeBox('TopLeft', 120, 60)).toEqual({ x: 4, y: 4, size: 16 });
-    expect(badgeBox('TopRight', 120, 60)).toEqual({ x: 100, y: 4, size: 16 });
+  it('puts TopRight 4 px from the right edge and TopLeft 4 px from the left, 14 px wide and high', () => {
+    expect(badgeBox('TopLeft', 120, 60)).toEqual({ x: 4, y: 4, size: 14 });
+    expect(badgeBox('TopRight', 120, 60)).toEqual({ x: 102, y: 4, size: 14 });
   });
 
   it('centres TopCenter, Center and BottomCenter horizontally', () => {
     for (const placement of ['TopCenter', 'Center', 'BottomCenter'] as IconPlacement[]) {
-      expect(badgeBox(placement, 120, 60).x).toBe(52);
+      expect(badgeBox(placement, 120, 60).x).toBe(53);
     }
   });
 
@@ -351,9 +351,9 @@ describe('badgeBox', () => {
     });
 
     it('is as far from the top as from the side, or stays at the top edge', () => {
-      expect(inOctagon('TopRight', 120, 55)).toEqual({ x: 95, y: 9, size: 16 });
-      expect(inOctagon('TopLeft', 120, 55)).toEqual({ x: 9, y: 9, size: 16 });
-      expect(inOctagon('TopRight', 320, 160, true)).toEqual({ x: 265, y: 4, size: 16 });
+      expect(inOctagon('TopRight', 120, 55)).toEqual({ x: 97, y: 9, size: 14 });
+      expect(inOctagon('TopLeft', 120, 55)).toEqual({ x: 9, y: 9, size: 14 });
+      expect(inOctagon('TopRight', 320, 160, true)).toEqual({ x: 267, y: 4, size: 14 });
     });
 
     it('is where it is in a rectangle when the cut is too small to reach it, and when it is not in a corner', () => {
@@ -568,8 +568,8 @@ describe('labelLayout', () => {
       const usual = labelLayout('Sustainability', 120, 55, options);
       expect(clearance(usual, 120, 55, 'TopRight')).toBeLessThan(0);
       const layout = layoutIn('Sustainability', 120, 55, options);
-      expect(layout).toEqual({ ...usual, x: 48.65 });
-      expect(layoutIn('Sustainability', 120, 55, { badgePlacement: 'TopLeft' }).x).toBe(71.35);
+      expect(layout).toEqual({ ...usual, x: 50.65 });
+      expect(layoutIn('Sustainability', 120, 55, { badgePlacement: 'TopLeft' }).x).toBe(69.35);
     });
 
     it.each([

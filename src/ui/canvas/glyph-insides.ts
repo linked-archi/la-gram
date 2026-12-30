@@ -325,7 +325,7 @@ const SIZES_KEPT = 64;
  *
  * The document says it is as large as that image. A picture's lines keep their width in the size it says it is:
  * WebKit (Safari) draws it at that size and then over the image, where Chrome draws it at the image's size. A glyph
- * says 16 by 16 — its badge's size — so that in Safari each line, ten units of the glyph's, covered most of the icon,
+ * says 16 by 16, so that in Safari each line, ten units of the glyph's, covered most of the icon,
  * and with no size said its lines were drawn at the size of its view box, stretched with the icon. Said to be the
  * image's size, it is drawn alike in both (DD-126).
  */
@@ -416,7 +416,7 @@ async function paintedBox(svgText: string, viewBox: GlyphBox): Promise<GlyphBox 
   const width = Math.max(1, Math.round(viewBox.width * scale));
   const height = Math.max(1, Math.round(viewBox.height * scale));
   try {
-    // Drawn at that size of its own, not scaled up from the size it says (a badge's 16 pixels).
+    // Drawn at that size of its own, not scaled up from the size it says (16 pixels).
     const parsed = new DOMParser().parseFromString(svgText, 'image/svg+xml');
     const root = parsed.documentElement;
     root.setAttribute('viewBox', boxText(viewBox));
