@@ -62,6 +62,8 @@ export const NOTATION_DEFAULTS = {
   badgeSize: 16,
   /** Gap between the badge and the shape edge. */
   badgePadding: 4,
+  /** Least distance, in pixels, from a badge to the slope of a cut corner (Req 2.18). */
+  badgeSlopeGap: 2,
   /** Corner radius used for `RoundedRectangle`. */
   cornerRadius: 10,
   /**
@@ -138,6 +140,11 @@ function parallelogramSkew(width: number): number {
   return width * 0.2;
 }
 
+/** Length cut off an octagon's sides at each corner. A quarter of the shorter side, so the cuts never meet. */
+function octagonCut(width: number, height: number): number {
+  return Math.min(width, height) * 0.25;
+}
+
 /**
  * Vertices of the polygonal core shapes, in shape-local coordinates.
  *
@@ -148,8 +155,7 @@ function parallelogramSkew(width: number): number {
 function polygonVertices(type: ShapeType, w: number, h: number): Vertices | null {
   switch (type) {
     case 'Octagon': {
-      // Corner cut, capped so the cuts never meet in the middle.
-      const c = Math.min(Math.min(w, h) * 0.25, w / 2, h / 2);
+      const c = octagonCut(w, h);
       return [
         [c, 0],
         [w - c, 0],
@@ -369,6 +375,21 @@ export interface ShapeLayout {
   labelBesideBadge?: boolean;
   /** The slanted sides that the label has to stay between. Set for a parallelogram only. */
   slant?: Slant;
+  /** The cut corners that the badge and the label keep clear of. Set for an octagon only. */
+  cutCorners?: CutCorners;
+}
+
+/** The corners of an octagon, which are cut off at 45 degrees. */
+export interface CutCorners {
+  /** Length cut off each side of the shape at a corner. */
+  cut: number;
+  /** Height of the whole shape, which can be more than the height of the area that the label is laid out in. */
+  height: number;
+  /**
+   * Whether the badge stays at the top edge, beside the label. Set for a shape that has something drawn inside it,
+   * where a badge further down would be in the way.
+   */
+  badgeAtTop?: boolean;
 }
 
 /**
@@ -392,7 +413,12 @@ export function shapeLayout(shape: ShapeRef, width: number, height: number): Sha
   const h = size(height, NOTATION_DEFAULTS.height);
   const whole = clampBox({ x: 0, y: 0, width: w, height: h });
   if (!isCustom(shape)) {
-    return { content: whole, label: whole, ...(shape === 'Parallelogram' ? { slant: { skew: parallelogramSkew(w), height: h } } : {}) };
+    return {
+      content: whole,
+      label: whole,
+      ...(shape === 'Parallelogram' ? { slant: { skew: parallelogramSkew(w), height: h } } : {}),
+      ...(shape === 'Octagon' ? { cutCorners: { cut: octagonCut(w, h), height: h } } : {}),
+    };
   }
 
   const drawn = drawCustomShape(shape, w, h);
@@ -633,26 +659,46 @@ export const ICON_PLACEMENTS: readonly IconPlacement[] = [
 ];
 
 /**
+ * Returns the distances of a corner badge from the side and from the top of its shape.
+ *
+ * At a cut corner, a badge at the usual distance would lie across the slope. So it is moved in along the diagonal
+ * until it is clear, or along the top edge only for {@link CutCorners.badgeAtTop}. The distances are whole pixels,
+ * because the lines of a glyph are blurred between pixels.
+ */
+function badgeInset(corners: CutCorners | undefined): { side: number; top: number } {
+  const pad = NOTATION_DEFAULTS.badgePadding;
+  // The badge's outer corner is clear of a slope of 45 degrees when its two distances add up to this.
+  const clear = corners ? corners.cut + NOTATION_DEFAULTS.badgeSlopeGap * Math.SQRT2 : 0;
+  if (clear <= 2 * pad) return { side: pad, top: pad };
+  if (corners?.badgeAtTop) return { side: Math.ceil(clear - pad), top: pad };
+  const inset = Math.ceil(clear / 2);
+  return { side: inset, top: inset };
+}
+
+/**
  * Where the badge sits for a given placement.
  *
  * An absent placement is `TopRight` — the same fallback `notation.ts` applies
  * when `arch-vis:iconSymbol` is present without `arch-vis:iconPlacement`.
+ * In a corner that is cut off (`corners`), the badge is moved in, clear of the slope.
  */
 export function badgeBox(
   placement: IconPlacement | undefined,
   width: number,
   height: number,
   badgeSize: number = NOTATION_DEFAULTS.badgeSize,
+  corners?: CutCorners,
 ): BadgeBox {
   const w = size(width, NOTATION_DEFAULTS.width);
   const h = size(height, NOTATION_DEFAULTS.height);
   const b = Math.min(badgeSize, w, h);
   const pad = NOTATION_DEFAULTS.badgePadding;
   const centreX = round((w - b) / 2);
+  const inset = badgeInset(corners);
 
   switch (placement ?? 'TopRight') {
     case 'TopLeft':
-      return { x: pad, y: pad, size: b };
+      return { x: inset.side, y: inset.top, size: b };
     case 'TopCenter':
       return { x: centreX, y: pad, size: b };
     case 'Center':
@@ -661,7 +707,7 @@ export function badgeBox(
       return { x: centreX, y: round(h - b - pad), size: b };
     case 'TopRight':
     default:
-      return { x: round(w - b - pad), y: pad, size: b };
+      return { x: round(w - b - inset.side), y: inset.top, size: b };
   }
 }
 
@@ -889,6 +935,26 @@ export function labelLinesHeld(
   return Math.max(NOTATION_DEFAULTS.maxLabelLines, Math.floor(room / lineHeight));
 }
 
+/** The left and the right limit of a line of a label. */
+interface Room {
+  left: number;
+  right: number;
+}
+
+/**
+ * Returns the room between the cut corners of a shape for a line of its label, from `top` to `bottom`. The line keeps
+ * the badge's padding from the sides, from the slopes and, where it is beside the badge, from the badge.
+ */
+function roomInCutCorners(corners: CutCorners, badge: BadgeBox | undefined, width: number, top: number, bottom: number): Room {
+  const pad = NOTATION_DEFAULTS.badgePadding;
+  const slope = Math.max(0, corners.cut - top, bottom - (corners.height - corners.cut));
+  const room = { left: slope + pad, right: width - slope - pad };
+  if (!badge || bottom <= badge.y || top >= badge.y + badge.size) return room;
+  return badge.x < width / 2
+    ? { ...room, left: Math.max(room.left, badge.x + badge.size + pad) }
+    : { ...room, right: Math.min(room.right, badge.x - pad) };
+}
+
 /**
  * Vertical band the label occupies, given the badge that shares the shape.
  *
@@ -924,6 +990,11 @@ export function labelLayout(
     font?: string;
     /** The slanted sides of the shape. The lines are wrapped so that they stay between them. Inside the shape only. */
     slant?: Slant;
+    /**
+     * The cut corners of the shape. The label keeps clear of them, and of a badge that was moved in from one. It is
+     * moved aside for that, and wrapped to shorter lines only if it still does not fit. Inside the shape only.
+     */
+    cutCorners?: CutCorners;
   } = {},
 ): LabelLayout {
   const w = size(width, NOTATION_DEFAULTS.width);
@@ -977,6 +1048,49 @@ export function labelLayout(
       if (lines.length <= count) break;
     }
   }
+
+  /** Horizontal centre of the lines of a centred label. */
+  let centre = w / 2;
+  if (options.cutCorners && !options.outside && lines.length > 0) {
+    const corners = options.cutCorners;
+    const badge = badgeLeft || badgeRight ? badgeBox(options.badgePlacement, w, h, undefined, corners) : undefined;
+    // Shifting a line by a few pixels needs its width as it is drawn, so la-gram's own font is measured as well.
+    const font = options.font ?? `${fontSize}px ${NOTATION_DEFAULTS.fontFamily}`;
+    const measure = measureIn(font) ?? ((line: string) => line.length * fontSize * 0.55);
+    const usual = { ...band };
+    /** Returns the room of each line, for a label of `count` lines. */
+    const roomsFor = (count: number): Room[] => {
+      const top = Math.max(0, centreOf(count * lineHeight) - (count * lineHeight) / 2);
+      return Array.from({ length: count }, (_, i) => {
+        const room = roomInCutCorners(corners, badge, w, top + i * lineHeight, top + (i + 1) * lineHeight);
+        return aligned ? { left: Math.max(room.left, usual.left), right: Math.min(room.right, usual.right) } : room;
+      });
+    };
+    /** Places the lines inside their rooms. Returns `false` if they are too long for that. */
+    const place = (): boolean => {
+      const rooms = roomsFor(lines.length);
+      const widths = lines.map(measure);
+      if (aligned) {
+        band.left = Math.max(...rooms.map((room) => room.left));
+        band.right = Math.min(...rooms.map((room) => room.right));
+        return Math.max(...widths) <= band.right - band.left;
+      }
+      const least = Math.max(...rooms.map((room, i) => room.left + widths[i]! / 2));
+      const most = Math.min(...rooms.map((room, i) => room.right - widths[i]! / 2));
+      centre = least <= most ? Math.min(Math.max(w / 2, least), most) : (least + most) / 2;
+      return least <= most;
+    };
+    if (!place()) {
+      // As for slanted sides: the smallest number of lines that holds the label in the room which that number leaves.
+      for (let count = 1; count <= maxLines; count++) {
+        const rooms = roomsFor(count);
+        const room = Math.min(...rooms.map(({ right }) => right)) - Math.max(...rooms.map(({ left }) => left));
+        ({ lines, truncated } = wrapLines(label, Math.min(available, Math.max(room, w * 0.5)), fontSize, maxLines, font));
+        if (lines.length <= count) break;
+      }
+      place();
+    }
+  }
   const block = lines.length * lineHeight;
 
   if (options.outside) {
@@ -993,7 +1107,7 @@ export function labelLayout(
   // Aligned, the lines start — or end — at the edge of the band they were wrapped to.
   if (aligned && options.align === 'left') return { lines, x: round(band.left), y, lineHeight, anchor: 'start', truncated };
   if (aligned && options.align === 'right') return { lines, x: round(band.right), y, lineHeight, anchor: 'end', truncated };
-  return { lines, x: round(w / 2), y, lineHeight, truncated };
+  return { lines, x: round(centre), y, lineHeight, truncated };
 }
 
 // ---------------------------------------------------------------------------

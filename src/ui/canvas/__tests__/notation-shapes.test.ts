@@ -282,6 +282,11 @@ describe('shapeLayout', () => {
     expect(shapeLayout('Parallelogram', 150, 60).slant).toEqual({ skew: 30, height: 60 });
     expect(SHAPE_TYPES.filter((type) => shapeLayout(type, 150, 60).slant)).toEqual(['Parallelogram']);
   });
+
+  it('gives the cut corners of an octagon, a quarter of its shorter side, and of no other shape', () => {
+    expect(shapeLayout('Octagon', 150, 60).cutCorners).toEqual({ cut: 15, height: 60 });
+    expect(SHAPE_TYPES.filter((type) => shapeLayout(type, 150, 60).cutCorners)).toEqual(['Octagon']);
+  });
 });
 
 describe('badgeBox', () => {
@@ -324,6 +329,39 @@ describe('badgeBox', () => {
 
   it('shrinks the badge to fit a shape smaller than the badge', () => {
     expect(badgeBox('TopRight', 12, 10).size).toBe(10);
+  });
+
+  describe('in an octagon', () => {
+    const inOctagon = (placement: IconPlacement, width: number, height: number, badgeAtTop = false) =>
+      badgeBox(placement, width, height, undefined, { ...shapeLayout('Octagon', width, height).cutCorners!, badgeAtTop });
+
+    it.each([
+      ['moved in along the diagonal', false],
+      ['at the top edge', true],
+    ])('is at least 2 px from the slope at any size, on whole pixels, %s', (_where, badgeAtTop) => {
+      for (const [width, height] of [[40, 20], [120, 55], [150, 64], [150, 120], [90, 300], [600, 400]] as const) {
+        const { cut } = shapeLayout('Octagon', width, height).cutCorners!;
+        const right = inOctagon('TopRight', width, height, badgeAtTop);
+        const left = inOctagon('TopLeft', width, height, badgeAtTop);
+        // How far a corner of the badge is from the slope, which runs at 45 degrees.
+        expect((width - (right.x + right.size) + right.y - cut) / Math.SQRT2).toBeGreaterThanOrEqual(2);
+        expect((left.x + left.y - cut) / Math.SQRT2).toBeGreaterThanOrEqual(2);
+        expect([right.x, right.y, left.x, left.y].every(Number.isInteger)).toBe(true);
+      }
+    });
+
+    it('is as far from the top as from the side, or stays at the top edge', () => {
+      expect(inOctagon('TopRight', 120, 55)).toEqual({ x: 95, y: 9, size: 16 });
+      expect(inOctagon('TopLeft', 120, 55)).toEqual({ x: 9, y: 9, size: 16 });
+      expect(inOctagon('TopRight', 320, 160, true)).toEqual({ x: 265, y: 4, size: 16 });
+    });
+
+    it('is where it is in a rectangle when the cut is too small to reach it, and when it is not in a corner', () => {
+      expect(inOctagon('TopRight', 60, 20)).toEqual(badgeBox('TopRight', 60, 20));
+      for (const placement of ['TopCenter', 'Center', 'BottomCenter'] as const) {
+        expect(inOctagon(placement, 150, 120)).toEqual(badgeBox(placement, 150, 120));
+      }
+    });
   });
 });
 
@@ -489,6 +527,67 @@ describe('labelLayout', () => {
 
     it('leaves a short name where it is in a rectangle', () => {
       expect(labelLayout('Snow globe', width, height, { slant })).toEqual(labelLayout('Snow globe', width, height));
+    });
+  });
+
+  describe('in an octagon', () => {
+    const widthOf = (line: string) => line.length * 11 * 0.55;
+    /** The least distance from any line to a slope, to the shape's sides, or to a badge that the line is beside. */
+    const clearance = (layout: ReturnType<typeof labelLayout>, width: number, height: number, placement?: IconPlacement) => {
+      const { cutCorners } = shapeLayout('Octagon', width, height);
+      const badge = placement && badgeBox(placement, width, height, undefined, cutCorners);
+      return Math.min(
+        ...layout.lines.map((line, i) => {
+          const top = layout.y - 11 * 0.85 + i * layout.lineHeight;
+          const bottom = top + layout.lineHeight;
+          const left = layout.anchor === 'start' ? layout.x : layout.anchor === 'end' ? layout.x - widthOf(line) : layout.x - widthOf(line) / 2;
+          const right = left + widthOf(line);
+          const slope = Math.max(0, cutCorners!.cut - top, bottom - (height - cutCorners!.cut));
+          const beside = badge && top < badge.y + badge.size && bottom > badge.y;
+          return Math.min(
+            left - slope,
+            width - slope - right,
+            ...(beside && placement === 'TopRight' ? [badge.x - right] : []),
+            ...(beside && placement === 'TopLeft' ? [left - badge.x - badge.size] : []),
+          );
+        }),
+      );
+    };
+    const layoutIn = (name: string, width: number, height: number, options: Parameters<typeof labelLayout>[3]) =>
+      labelLayout(name, width, height, { ...options, cutCorners: shapeLayout('Octagon', width, height).cutCorners });
+
+    it('leaves a name that is clear of the badge and the corners where it is in a rectangle', () => {
+      const options = { badgePlacement: 'TopRight' } as const;
+      for (const name of ['Trust', 'Low Costs']) {
+        expect(layoutIn(name, 120, 55, options)).toEqual(labelLayout(name, 120, 55, options));
+      }
+    });
+
+    it('moves a name aside, on the same lines, when the badge is in its way', () => {
+      const options = { badgePlacement: 'TopRight' } as const;
+      const usual = labelLayout('Sustainability', 120, 55, options);
+      expect(clearance(usual, 120, 55, 'TopRight')).toBeLessThan(0);
+      const layout = layoutIn('Sustainability', 120, 55, options);
+      expect(layout).toEqual({ ...usual, x: 48.65 });
+      expect(layoutIn('Sustainability', 120, 55, { badgePlacement: 'TopLeft' }).x).toBe(71.35);
+    });
+
+    it.each([
+      ['in the middle', {}],
+      ['at the top', { position: 'top' }],
+      ['at the bottom', { position: 'bottom' }],
+      ['from the left', { align: 'left' }],
+      ['to the right', { align: 'right' }],
+      ['from the left, at the top', { align: 'left', position: 'top' }],
+      ['beside a badge on the left', { badgePlacement: 'TopLeft' }],
+      ['without a badge', { badgePlacement: undefined }],
+    ] as const)('keeps every line 3 px or more from the badge, the slopes and the sides, %s', (_where, given) => {
+      const options = { badgePlacement: 'TopRight' as IconPlacement | undefined, ...given };
+      for (const [width, height] of [[120, 55], [150, 64], [150, 120], [240, 200]] as const) {
+        for (const name of ['Trust', 'Sustainability', 'Fewer second deliveries', 'The customer is told the day before when the parcel will arrive']) {
+          expect(clearance(layoutIn(name, width, height, options), width, height, options.badgePlacement), `${name}, ${width} × ${height}`).toBeGreaterThanOrEqual(3);
+        }
+      }
     });
   });
 

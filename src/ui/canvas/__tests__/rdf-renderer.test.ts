@@ -446,6 +446,46 @@ describe('a name in a parallelogram', () => {
   });
 });
 
+describe('an octagon', () => {
+  const style: VisualStyle = { ...badgeStyle, shapeType: 'Octagon' };
+  const badgeOf = (shape: SVGElement) => {
+    const badge = shape.querySelector(`.${RENDER_CLASSES.badge}`)!;
+    return [Number(badge.getAttribute('x')), Number(badge.getAttribute('y'))];
+  };
+  const labelX = (shape: SVGElement) => Number(shape.querySelector(`.${RENDER_CLASSES.label}`)!.getAttribute('x'));
+
+  it('draws its badge moved in from the cut corner, and a long name clear of it', () => {
+    const shape = drawWithStyle(style, { label: 'Sustainability' });
+    expect(badgeOf(shape)).toEqual([95, 9]);
+    expect(labelX(shape)).toBe(48.65);
+    harness?.destroy();
+    expect(labelX(drawWithStyle(style, { label: 'Trust' }))).toBe(60);
+  });
+
+  it('keeps its badge at the top, beside its name, once something is drawn inside it', () => {
+    harness = createRenderHarness(paletteWith([elementType(style, 'Sustainability')]));
+    harness.drawShape({ iri: 'https://example.org/model/e1', typeIri: TYPE_IRI, kind: 'element' }, { width: 320, height: 160 });
+    const container = Object.create(harness.lastShape(), { children: { value: [{}] } }) as ReturnType<RenderHarness['lastShape']>;
+    const drawn = harness.renderer().drawShape(document.createElementNS('http://www.w3.org/2000/svg', 'g'), container);
+    expect(badgeOf(drawn)).toEqual([265, 4]);
+    expect(labelX(drawn)).toBe(160);
+  });
+
+  it('of the toolbar has its name as in a rectangle', () => {
+    const NAME = 'Sustainability and trust';
+    const layoutOf = (shapeType: string) => {
+      harness?.destroy();
+      harness = createRenderHarness(paletteWith([]));
+      const shape = harness.drawShape(
+        { iri: 'https://example.org/model/s1', typeIri: '', kind: 'figure', label: NAME, figure: { kind: 'shape', shapeType } },
+        { width: 120, height: 55 },
+      );
+      return shape.querySelector(`.${RENDER_CLASSES.label}`)!.outerHTML;
+    };
+    expect(layoutOf('Octagon')).toBe(layoutOf('Rectangle'));
+  });
+});
+
 describe('icon placements through the renderer', () => {
   function badgePosition(placement: IconPlacement): string {
     harness?.destroy();
