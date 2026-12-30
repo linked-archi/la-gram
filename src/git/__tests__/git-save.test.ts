@@ -145,6 +145,26 @@ describe('the first save to a repository', () => {
     expect(reports.at(-1)?.message).toMatch(/^Committed c1000000 to acme\/arch · main · models\/shop-floor\.trig — https:\/\//);
   });
 
+  it.each([
+    ['Café menu', 'models/café-menu.trig'],
+    ['Größe & Gewicht', 'models/größe-gewicht.trig'],
+    ['Онлайн магазин', 'models/онлайн-магазин.trig'],
+    ['注文管理 2026', 'models/注文管理-2026.trig'],
+    ['Acme online shop', 'models/acme-online-shop.trig'],
+    ['& / ?', 'models/model.trig'],
+  ])('proposes a path for the model “%s” that keeps the letters of every script: %s', async (label, path) => {
+    ctx.modelLabel = () => label;
+    await firstSave();
+    expect(repo.commits[0].path).toBe(path);
+    expect(ctx.bindings.get(MODEL)?.path).toBe(path);
+  });
+
+  it('proposes the same path for é written as one character and as an e with an accent after it', async () => {
+    ctx.modelLabel = () => 'Cafe\u0301 menu';
+    await firstSave();
+    expect(repo.commits[0].path).toBe('models/caf\u00e9-menu.trig');
+  });
+
   it('a link to a file on a branch fills them in; the extension decides the format', async () => {
     await firstSave('https://gitlab.com/acme/arch/-/blob/dev/arch/shop.trig');
     expect(repo.commits[0]).toMatchObject({ branch: 'dev', path: 'arch/shop.trig' });
@@ -252,6 +272,17 @@ describe('a bound model', () => {
     await saveToGit(ctx);
     const suggested = vi.mocked(script.dialogs.prompt).mock.calls.at(-1)?.[2];
     expect(suggested).toBe('la-gram/shop-floor-20261019-0930');
+  });
+
+  it('a suggested branch name has only the ASCII letters of the model’s name, and the file keeps its path', async () => {
+    ctx.modelLabel = () => 'Café menu';
+    repo.conflictNext = true;
+    script.prompts.push('Update');
+    script.chooses.push('branch');
+    await saveToGit(ctx);
+    const suggested = vi.mocked(script.dialogs.prompt).mock.calls.at(-1)?.[2];
+    expect(suggested).toBe('la-gram/caf-menu-20261019-0930');
+    expect(repo.commits.at(-1)?.path).toBe('models/shop-floor.trig');
   });
 
   it('the file moved on → overwrite, naming the newer version', async () => {

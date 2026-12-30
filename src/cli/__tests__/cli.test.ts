@@ -206,6 +206,20 @@ describe('la-gram-git diff', () => {
     expect(out).toContain('Name (en): “Billing” → “Invoicing”');
   }, 60_000);
 
+  it('compares a model file whose path has letters outside ASCII, or a space', async () => {
+    sh('checkout', '-q', '-b', 'other-letters');
+    for (const path of ['models/café-menu.ttl', 'models/注文管理.ttl', 'models/shop floor.ttl']) write(path, versions['base']!);
+    commit('Three models');
+    const { code, out } = await run('diff', 'main');
+    sh('checkout', '-q', 'main');
+    expect(code).toBe(0);
+    expect(out.match(/^### .*$/gm)).toEqual([
+      '### `models/café-menu.ttl` (new)',
+      '### `models/shop floor.ttl` (new)',
+      '### `models/注文管理.ttl` (new)',
+    ]);
+  }, 60_000);
+
   it('where to comment, from the CI’s environment — or why not', () => {
     const event = join(repo, 'event.json');
     writeFileSync(event, JSON.stringify({ pull_request: { number: 12 } }));

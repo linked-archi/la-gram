@@ -79,6 +79,17 @@ describe('GitHub', () => {
     expect(call.body).toEqual({ message: 'Add shop', content: toBase64(TEXT), branch: 'main' });
   });
 
+  it('writes and reads a file whose path has letters outside ASCII', async () => {
+    const at = `${GH}/contents/models/caf%C3%A9-menu.trig`;
+    const host = fakeHost([
+      { method: 'PUT', url: at, status: 201, body: { content: { sha: 'blob1' }, commit: { sha: 'c0ffee11', html_url: 'x' } } },
+      { method: 'GET', url: `${at}?ref=main`, body: { type: 'file', sha: 'blob1', size: 60, encoding: 'base64', content: toBase64(TEXT) } },
+    ]);
+    const provider = new GitHubProvider(github, TOKEN, host.fetch);
+    await provider.commitFile({ branch: 'main', path: 'models/café-menu.trig', text: TEXT, message: 'Add Café menu' });
+    expect(await provider.readFile('main', 'models/café-menu.trig')).toMatchObject({ text: TEXT, version: 'blob1' });
+  });
+
   it('replaces the version it names, and a file that moved on is a conflict', async () => {
     const host = fakeHost([{ method: 'PUT', url: `${GH}/contents/models/shop.ttl`, status: 409, text: '{"message":"is at abc but expected blob1"}' }]);
     const err = await failure(
@@ -304,6 +315,21 @@ describe('GitLab', () => {
       commit_message: 'Add shop',
       actions: [{ action: 'create', file_path: 'models/shop.ttl', content: TEXT }],
     });
+  });
+
+  it('writes and reads a file whose path has letters outside ASCII', async () => {
+    const host = fakeHost([
+      { method: 'POST', url: `${GL}/repository/commits`, status: 201, body: { id: 'c1d2e3f4', web_url: 'x' } },
+      {
+        method: 'GET',
+        url: `${GL}/repository/files/models%2Fcaf%C3%A9-menu.trig?ref=main`,
+        body: { content: toBase64(TEXT), encoding: 'base64', last_commit_id: 'c1d2e3f4', commit_id: 'c1d2e3f4' },
+      },
+    ]);
+    const provider = new GitLabProvider(gitlab, TOKEN, host.fetch);
+    await provider.commitFile({ branch: 'main', path: 'models/café-menu.trig', text: TEXT, message: 'Add Café menu' });
+    expect(host.calls[0].body?.['actions']).toEqual([{ action: 'create', file_path: 'models/café-menu.trig', content: TEXT }]);
+    expect(await provider.readFile('main', 'models/café-menu.trig')).toEqual({ text: TEXT, version: 'c1d2e3f4' });
   });
 
   it('an update names the file’s last commit; a file that moved on is a conflict', async () => {
