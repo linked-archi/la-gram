@@ -33,6 +33,7 @@ const namesTheSchema = (xml: string) => xml.includes(' xsi:schemaLocation="http:
 const FILES: Record<string, string[]> = {
   'archimate-roundtrip.xml': [],
   'converters/archimate-folders.xml': [],
+  'converters/archimate-folder-names.xml': [],
   'converters/archimate-line-ends.xml': [],
   'converters/archimate-payment-platform.xml': [],
   // A file in ArchiMate 2.1's form, which is not the schemas': its export is a 3.x file, and is (AX-38).

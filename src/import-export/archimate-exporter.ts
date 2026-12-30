@@ -75,6 +75,7 @@ import { endsOnBox, endsOnRoute, lineEnds } from './line-ends.js';
 import { readExchangeProfiles, type ReadProfiles } from './exchange-profiles.js';
 import { folderNotationOf, untitledFolderPlace } from './untitled-folders.js';
 import {
+  earlierFolderSlug,
   folderSlug,
   untitledSegment,
   type ExchangeBox,
@@ -978,7 +979,7 @@ function folderLabels(store: RdfStore, folder: FolderSummary): LangText[] {
     .map((name) => ({ value: name.value, lang: name.language ?? '' }))
     .sort((a, b) => byCodePoints(a.lang, b.lang) || byCodePoints(a.value, b.value));
   const slug = folderNotationOf(store, folder.iri)?.split('--').at(-1);
-  const ofPath = slug ? names.filter((name) => folderSlug(name.value) === slug) : [];
+  const ofPath = slug ? names.filter((name) => folderSlug(name.value) === slug || earlierFolderSlug(name.value) === slug) : [];
   const first = ofPath.find((name) => name.value === folder.label) ?? ofPath[0] ?? names.find((name) => name.value === folder.label);
   const said = new Set<string>();
   const labels: LangText[] = [];

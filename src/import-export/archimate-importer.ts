@@ -694,12 +694,39 @@ function num(el: Element, attribute: string): number {
 }
 
 /**
- * A folder's label as the ArchiMate converter puts it in the folder's IRI: in lower case, each run of anything but
- * `a`–`z` and `0`–`9` a `-`, none at either end. *Technology & Physical* is `technology-physical`.
+ * Returns the part of a folder's path that comes from the folder's label. It is in lower case and keeps the letters and
+ * digits of every script. Each run of other characters becomes one hyphen, and there is none at the start or the end:
+ * *Technology & Physical* is `technology-physical`, and *Kunden & Märkte* is `kunden-märkte`. Returns an empty string
+ * if the label has no letter and no digit.
+ *
+ * The ArchiMate converter has the same rule, in `ExchangeParser` in linked-archi/converters, so that importing a file
+ * and converting it give a folder the same IRI. A change here needs the same change there.
  */
 export function folderSlug(label: string): string {
+  return (
+    label
+      // Leave out the variation selectors: invisible characters that choose between two drawings of the character
+      // before them. An IRI cannot have those from U+E0100 on (RFC 3987).
+      .replace(/[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu, '')
+      // Write Σ as σ first. In lower case it would be ς at the end of a word, and the converter, which runs on Java,
+      // does not always agree with JavaScript on where a word ends.
+      .replace(/Σ/g, 'σ')
+      .toLowerCase()
+      // A mark, such as an accent, belongs to the letter before it. After a character that is replaced, it goes too.
+      .replace(/(?:[^\p{L}\p{Mn}\p{Mc}\p{N}]\p{M}*)+/gu, '-')
+      .replace(/^-+|-+$/g, '')
+      // Write é as one character, even if the file has it as an e with an accent after it.
+      .normalize('NFC')
+  );
+}
+
+/**
+ * Returns the part of a folder's path that comes from its label by the rule before 0.7.0, which kept only the letters
+ * a to z and the digits 0 to 9: `kunden-m-rkte` for *Kunden & Märkte*. The folders of a model that was imported or
+ * converted by that rule still have such paths.
+ */
+export function earlierFolderSlug(label: string): string {
   return label
-    .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');

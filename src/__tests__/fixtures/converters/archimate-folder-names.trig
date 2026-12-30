@@ -1,0 +1,209 @@
+@prefix arch: <https://meta.linked.archi/core#> .
+@prefix am: <https://meta.linked.archi/archimate3/onto#> .
+@prefix amvp: <https://meta.linked.archi/archimate3/viewpoints#> .
+@prefix arch-vis: <https://meta.linked.archi/core-vis#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix schema: <https://schema.org/> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix vann: <http://purl.org/vocab/vann/> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.org/la/model/folder-names/graph/model> {<https://example.org/la/model/folder-names/model> a arch:Model;
+vann:preferredNamespaceUri "https://example.org/la/model/folder-names/";
+vann:preferredNamespacePrefix "m";
+arch:modelConformsToMetamodel <https://meta.linked.archi/archimate3/metamodel#ArchiMate3.2>;
+skos:prefLabel "Folder names"@en;
+skos:definition "Folders whose names have letters outside a to z. Those side by side are different folders."@en;
+skos:notation "folder-names";
+dcterms:identifier "id-folder-names" .
+<https://example.org/la/model/folder-names/folder/geschäft> a arch:Folder;
+schema:name "Geschäft"@de,"Business"@en;
+skos:notation "geschäft";
+dcterms:identifier "id-f-business";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/geschäft/item/e3edd1bfbcc5e6a097ae> .
+<https://example.org/la/model/folder-names/folder/geschäft/item/e3edd1bfbcc5e6a097ae> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte> .
+<https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte> a arch:Folder;
+schema:name "Kunden & Märkte"@de;
+skos:notation "geschäft--kunden-märkte";
+dcterms:isPartOf <https://example.org/la/model/folder-names/folder/geschäft>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte/item/9236909cb94a3b13e63c> .
+<https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte/item/9236909cb94a3b13e63c> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-customer> .
+<https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte> schema:itemListElement <https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte/item/485ae532e8d71f5f897d> .
+<https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte/item/485ae532e8d71f5f897d> a schema:ListItem;
+schema:position "2"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-market> .
+<https://example.org/la/model/folder-names/folder/πελάτες> a arch:Folder;
+schema:name "Πελάτες"@el;
+skos:notation "πελάτες";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/πελάτες/item/78a6e6da1d8783788fc1> .
+<https://example.org/la/model/folder-names/folder/πελάτες/item/78a6e6da1d8783788fc1> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-buyer> .
+<https://example.org/la/model/folder-names/folder/προμηθευτές> a arch:Folder;
+schema:name "Προμηθευτές"@el;
+skos:notation "προμηθευτές";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/προμηθευτές/item/e42ba55cacb7955bb9e3> .
+<https://example.org/la/model/folder-names/folder/προμηθευτές/item/e42ba55cacb7955bb9e3> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-supplier> .
+<https://example.org/la/model/folder-names/folder/процеси-2026> a arch:Folder;
+schema:name "Процеси 2026"@bg;
+skos:notation "процеси-2026";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/процеси-2026/item/034de89ef8e0c341fb52> .
+<https://example.org/la/model/folder-names/folder/процеси-2026/item/034de89ef8e0c341fb52> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-delivery> .
+<https://example.org/la/model/folder-names/folder/роли-2026> a arch:Folder;
+schema:name "Роли 2026"@bg;
+skos:notation "роли-2026";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/роли-2026/item/f7cc26a2dea630c43a38> .
+<https://example.org/la/model/folder-names/folder/роли-2026/item/f7cc26a2dea630c43a38> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-planner> .
+<https://example.org/la/model/folder-names/folder/注文管理> a arch:Folder;
+schema:name "注文管理"@ja;
+skos:notation "注文管理";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/注文管理/item/64fe1d99c8f152d4c7a4> .
+<https://example.org/la/model/folder-names/folder/注文管理/item/64fe1d99c8f152d4c7a4> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-orders> .
+<https://example.org/la/model/folder-names/folder/café> a arch:Folder;
+schema:name "Café"@fr;
+skos:notation "café";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/café/item/92fbc69566b505b33ffe> .
+<https://example.org/la/model/folder-names/folder/café/item/92fbc69566b505b33ffe> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-menu> .
+<https://example.org/la/model/folder-names/folder/葛飾区> a arch:Folder;
+schema:name "葛󠄀飾区"@ja;
+skos:notation "葛飾区";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/葛飾区/item/9c8743764e3d909b1073> .
+<https://example.org/la/model/folder-names/folder/葛飾区/item/9c8743764e3d909b1073> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-ward> .
+<https://example.org/la/model/folder-names/folder/technology-physical> a arch:Folder;
+schema:name "Technology & Physical"@en;
+skos:notation "technology-physical";
+dcterms:isPartOf <https://example.org/la/model/folder-names/model>;
+schema:itemListElement <https://example.org/la/model/folder-names/folder/technology-physical/item/809ed34e3f97e63eab89> .
+<https://example.org/la/model/folder-names/folder/technology-physical/item/809ed34e3f97e63eab89> a schema:ListItem;
+schema:position "1"^^xsd:int;
+schema:item <https://example.org/la/model/folder-names/element/id-server> .
+<https://example.org/la/model/folder-names/element/id-customer> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte> .
+<https://example.org/la/model/folder-names/element/id-market> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/geschäft--kunden-märkte> .
+<https://example.org/la/model/folder-names/element/id-buyer> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/πελάτες> .
+<https://example.org/la/model/folder-names/element/id-supplier> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/προμηθευτές> .
+<https://example.org/la/model/folder-names/element/id-delivery> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/процеси-2026> .
+<https://example.org/la/model/folder-names/element/id-planner> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/роли-2026> .
+<https://example.org/la/model/folder-names/element/id-orders> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/注文管理> .
+<https://example.org/la/model/folder-names/element/id-menu> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/café> .
+<https://example.org/la/model/folder-names/element/id-ward> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/葛飾区> .
+<https://example.org/la/model/folder-names/element/id-server> dcterms:isPartOf <https://example.org/la/model/folder-names/folder/technology-physical> .
+}
+
+<https://example.org/la/model/folder-names/graph/provenance> {<https://example.org/la/model/folder-names/model> dcterms:replaces <https://example.org/la/model/folder-names> .
+<https://example.org/la/model/folder-names> owl:sameAs <https://example.org/la/model/folder-names/model>;
+dcterms:isReplacedBy <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/provenance/run/6d2a275f> a prov:Activity;
+prov:startedAtTime "2026-12-30T10:54:18.191514+01:00"^^xsd:dateTime;
+prov:endedAtTime "2026-12-30T10:54:18.220075+01:00"^^xsd:dateTime;
+prov:wasAssociatedWith <https://example.org/la/provenance/agent/234f0436> .
+<https://example.org/la/model/folder-names/model> prov:generatedAtTime "2026-12-30T10:54:18.220075+01:00"^^xsd:dateTime .
+<https://example.org/la/provenance/agent/234f0436> a prov:SoftwareAgent,schema:SoftwareApplication;
+schema:name "archimate2linkedarchi";
+schema:softwareVersion "1.5.0-SNAPSHOT" .
+<https://example.org/la/provenance/source/archimate-folder-names-xml> a prov:Entity;
+schema:name "archimate-folder-names.xml" .
+<https://example.org/la/provenance/run/6d2a275f> prov:used <https://example.org/la/provenance/source/archimate-folder-names-xml> .
+<https://example.org/la/model/folder-names/model> prov:wasGeneratedBy <https://example.org/la/provenance/run/6d2a275f>;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folder-names-xml> .
+<https://example.org/la/model/folder-names/graph/semantic> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/6d2a275f>;
+prov:generatedAtTime "2026-12-30T10:54:18.220075+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folder-names-xml> .
+<https://example.org/la/model/folder-names/graph/views> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/6d2a275f>;
+prov:generatedAtTime "2026-12-30T10:54:18.220075+01:00"^^xsd:dateTime;
+prov:wasDerivedFrom <https://example.org/la/provenance/source/archimate-folder-names-xml> .
+<https://example.org/la/model/folder-names/graph/model> a prov:Bundle;
+prov:wasGeneratedBy <https://example.org/la/provenance/run/6d2a275f>;
+prov:generatedAtTime "2026-12-30T10:54:18.220075+01:00"^^xsd:dateTime .
+}
+
+<https://example.org/la/model/folder-names/graph/semantic> {<https://example.org/la/model/folder-names/element/id-customer> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:BusinessActor;
+dcterms:identifier "id-customer";
+skos:prefLabel "Customer"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-market> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:BusinessObject;
+dcterms:identifier "id-market";
+skos:prefLabel "Market"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-buyer> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:BusinessActor;
+dcterms:identifier "id-buyer";
+skos:prefLabel "Buyer"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-supplier> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:BusinessActor;
+dcterms:identifier "id-supplier";
+skos:prefLabel "Supplier"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-delivery> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:BusinessProcess;
+dcterms:identifier "id-delivery";
+skos:prefLabel "Delivery"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-planner> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:BusinessRole;
+dcterms:identifier "id-planner";
+skos:prefLabel "Planner"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-orders> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:ApplicationComponent;
+dcterms:identifier "id-orders";
+skos:prefLabel "Orders"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-menu> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:BusinessObject;
+dcterms:identifier "id-menu";
+skos:prefLabel "Menu"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-ward> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:Location;
+dcterms:identifier "id-ward";
+skos:prefLabel "Ward"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+<https://example.org/la/model/folder-names/element/id-server> a arch:Element,arch:ModelConcept;
+arch:inModel <https://example.org/la/model/folder-names/model>;
+a am:Node;
+dcterms:identifier "id-server";
+skos:prefLabel "Server"@en;
+dcterms:isPartOf <https://example.org/la/model/folder-names/model> .
+}

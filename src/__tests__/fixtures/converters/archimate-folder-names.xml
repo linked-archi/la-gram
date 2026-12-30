@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="id-folder-names">
+  <name xml:lang="en">Folder names</name>
+  <documentation xml:lang="en">Folders whose names have letters outside a to z. Those side by side are different folders.</documentation>
+  <elements>
+    <element identifier="id-customer" xsi:type="BusinessActor"><name xml:lang="en">Customer</name></element>
+    <element identifier="id-market" xsi:type="BusinessObject"><name xml:lang="en">Market</name></element>
+    <element identifier="id-buyer" xsi:type="BusinessActor"><name xml:lang="en">Buyer</name></element>
+    <element identifier="id-supplier" xsi:type="BusinessActor"><name xml:lang="en">Supplier</name></element>
+    <element identifier="id-delivery" xsi:type="BusinessProcess"><name xml:lang="en">Delivery</name></element>
+    <element identifier="id-planner" xsi:type="BusinessRole"><name xml:lang="en">Planner</name></element>
+    <element identifier="id-orders" xsi:type="ApplicationComponent"><name xml:lang="en">Orders</name></element>
+    <element identifier="id-menu" xsi:type="BusinessObject"><name xml:lang="en">Menu</name></element>
+    <element identifier="id-ward" xsi:type="Location"><name xml:lang="en">Ward</name></element>
+    <element identifier="id-server" xsi:type="Node"><name xml:lang="en">Server</name></element>
+  </elements>
+  <organizations>
+    <!-- Its first label names its path, and it holds a folder. -->
+    <item identifier="id-f-business">
+      <label xml:lang="de">Geschäft</label>
+      <label xml:lang="en">Business</label>
+      <item>
+        <label xml:lang="de">Kunden &amp; Märkte</label>
+        <item identifierRef="id-customer"/>
+        <item identifierRef="id-market"/>
+      </item>
+    </item>
+    <!-- Greek names, with no letter from a to z. -->
+    <item><label xml:lang="el">Πελάτες</label><item identifierRef="id-buyer"/></item>
+    <item><label xml:lang="el">Προμηθευτές</label><item identifierRef="id-supplier"/></item>
+    <!-- Cyrillic names with the same number. -->
+    <item><label xml:lang="bg">Процеси 2026</label><item identifierRef="id-delivery"/></item>
+    <item><label xml:lang="bg">Роли 2026</label><item identifierRef="id-planner"/></item>
+    <item><label xml:lang="ja">注文管理</label><item identifierRef="id-orders"/></item>
+    <!-- The accent is a character of its own, after the e. -->
+    <item><label xml:lang="fr">Cafe&#x301;</label><item identifierRef="id-menu"/></item>
+    <!-- After the first character, an invisible one that chooses its drawing. An IRI cannot have it. -->
+    <item><label xml:lang="ja">葛&#xE0100;飾区</label><item identifierRef="id-ward"/></item>
+    <item><label xml:lang="en">Technology &amp; Physical</label><item identifierRef="id-server"/></item>
+  </organizations>
+</model>

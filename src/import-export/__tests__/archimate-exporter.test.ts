@@ -419,7 +419,7 @@ describe('the exported file', () => {
       [{ value: 'Bedrijf', lang: 'nl' }, { value: 'Geschäft', lang: 'de' }, { value: 'Business', lang: 'en' }],
     ]);
     expect([top.folders[0].id, top.folders[0].name, top.folders[0].labels]).toEqual([
-      'bedrijf--r-les',
+      'bedrijf--rôles',
       'Rôles',
       [{ value: 'Rôles', lang: 'fr' }, { value: 'Roles', lang: 'en' }],
     ]);
@@ -447,6 +447,22 @@ describe('the exported file', () => {
     // A second name in a language its path's name is in is not written: a label once a language.
     store.addQuads([DataFactory.quad(nn(`${NS}folder/bedrijf`), nn(NAMESPACES.schema + 'name'), DataFactory.literal('Aanbod', 'nl')) as unknown as Quad]);
     expect(exported().back.folders?.[0].labels?.filter((label) => label.lang === 'nl')).toEqual([{ value: 'Bedrijf', lang: 'nl' }]);
+  });
+
+  it('writes first the label that names a folder’s path, also when an earlier version made the path of a to z only', () => {
+    // As a model imported or converted before 0.7.0 has it: `gesch-ft`, where the path is `geschäft` now.
+    const folder = nn(`${NS}folder/gesch-ft`);
+    const say = (predicate: string, object: unknown) => DataFactory.quad(folder as never, nn(predicate) as never, object as never) as unknown as Quad;
+    importXml(file('<elements><element identifier="a" xsi:type="BusinessActor"><name>Customer</name></element></elements>'));
+    store.addQuads([
+      say(NAMESPACES.rdf + 'type', nn(NAMESPACES.arch + 'Folder')),
+      say(NAMESPACES.schema + 'name', DataFactory.literal('Business', 'en')),
+      say(NAMESPACES.schema + 'name', DataFactory.literal('Geschäft', 'de')),
+      say(NAMESPACES.skos + 'notation', DataFactory.literal('gesch-ft')),
+      say(NAMESPACES.dcterms + 'isPartOf', nn(MODEL)),
+    ]);
+    const [written] = exported().back.folders ?? [];
+    expect([written.id, written.labels]).toEqual(['geschäft', [{ value: 'Geschäft', lang: 'de' }, { value: 'Business', lang: 'en' }]]);
   });
 
   it('writes the model’s own viewpoints as a file defines them, each view referring to its own, and one of a listed name by that name (AX-34)', async () => {

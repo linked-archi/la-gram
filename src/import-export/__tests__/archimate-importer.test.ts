@@ -328,16 +328,22 @@ const converterFixture = (name: string) => readFileSync(join(__dirname, '..', '.
 /** The namespace `archimate-folders.trig` was converted into (`--base https://example.org/la/ --model-id folders`). */
 const FOLDERS_NS = 'https://example.org/la/model/folders/';
 
-/** `archimate-folders.xml` imported into a store of its own, as the converter's model: the proprietary type unknown. */
-function importFolders(): { store: OxigraphRdfStore; report: ReturnType<typeof applyExchangeModel> } {
+/**
+ * The namespace of `archimate-folder-names.trig`, which the converter made from `archimate-folder-names.xml` before its
+ * release 1.5.0, at commit 5efc8e9 (`--base https://example.org/la/ --model-id folder-names`).
+ */
+const FOLDER_NAMES_NS = 'https://example.org/la/model/folder-names/';
+
+/** A file of the converter's tests imported into a store of its own, as the converter's model: the proprietary type unknown. */
+function importFolders(file = 'archimate-folders.xml', ns = FOLDERS_NS): { store: OxigraphRdfStore; report: ReturnType<typeof applyExchangeModel> } {
   const store = new OxigraphRdfStore();
-  const report = applyExchangeModel(parseArchiMateExchange(converterFixture('archimate-folders.xml')), {
+  const report = applyExchangeModel(parseArchiMateExchange(converterFixture(file)), {
     store,
     elements: new OxigraphElementManager(store),
     relationships: new OxigraphRelationshipManager(store),
     views: new OxigraphViewManager(store),
-    modelIri: `${FOLDERS_NS}model`,
-    modelNamespace: FOLDERS_NS,
+    modelIri: `${ns}model`,
+    modelNamespace: ns,
     knownClass: (iri) => !iri.endsWith('SomethingProprietary'),
   });
   return { store, report };
@@ -481,12 +487,51 @@ describe('parseArchiMateExchange and the file’s folders (AX-9)', () => {
     expect(parseArchiMateExchange(EXCHANGE).folders).toBeUndefined();
   });
 
-  it('names a folder as the converter does: in lower case, each run of anything but a–z and 0–9 a dash, none at an end', () => {
-    expect(folderSlug('Technology & Physical')).toBe('technology-physical');
-    expect(folderSlug('  Checkout (2026) ')).toBe('checkout-2026');
-    expect(folderSlug('Geschäft')).toBe('gesch-ft');
-    expect(folderSlug('--Views--')).toBe('views');
-    expect(folderSlug('Бизнес')).toBe('');
+  // The converter's test of folder names has the same cases, except the last one.
+  it.each([
+    ['Technology & Physical', 'technology-physical'],
+    ['  Checkout (2026) ', 'checkout-2026'],
+    ['--Views--', 'views'],
+    ['a_b.c', 'a-b-c'],
+    ['Métier', 'métier'],
+    ['Größe & Gewicht', 'größe-gewicht'],
+    ['Πελάτες', 'πελάτες'],
+    // In lower case, Σ is ς at the end of a word. Java and JavaScript do not always agree on where a word ends.
+    ['ΠΕΛΑΤΗΣ', 'πελατησ'],
+    ['ΡΟΛΟΣ-Α', 'ρολοσ-α'],
+    ['ΡΟΛΟΣ: Α', 'ρολοσ-α'],
+    ['Процеси 2026', 'процеси-2026'],
+    ['हिन्दी नाम', 'हिन्दी-नाम'],
+    ['注文管理', '注文管理'],
+    ['CO₂', 'co₂'],
+    // A sign and the invisible character after it, as in many emoji.
+    ['\u2699\uFE0F Services', 'services'],
+    ['1\uFE0F\u20E3 Strategy', '1-strategy'],
+    ['& / ?', ''],
+  ])('names a folder as the converter does, with the letters and digits of every script: “%s” is “%s”', (label, path) => {
+    expect(folderSlug(label)).toBe(path);
+  });
+
+  it('gives a name the same path when an accent is a character of its own', () => {
+    expect(folderSlug('Cafe\u0301')).toBe('caf\u00E9');
+    // The sign ≠, as one character and as an equals sign with a stroke after it.
+    expect([folderSlug('A \u2260 B'), folderSlug('A =\u0338 B')]).toEqual(['a-b', 'a-b']);
+  });
+
+  it('keeps no character in a path that an IRI cannot have', () => {
+    // RFC 3987, ucschar: the characters beyond ASCII that an IRI's path can have.
+    const allowed = (c: number) =>
+      (c >= 0xa0 && c <= 0xd7ff) || (c >= 0xf900 && c <= 0xfdcf) || (c >= 0xfdf0 && c <= 0xffef) ||
+      (c >= 0x10000 && c <= 0xdffff && (c & 0xffff) <= 0xfffd) || (c >= 0xe1000 && c <= 0xefffd);
+    const refused: string[] = [];
+    for (let c = 0; c <= 0x10ffff; c++) {
+      if (c >= 0xd800 && c <= 0xdfff) continue; // Half of a character, which no text has alone.
+      for (const kept of folderSlug(`a${String.fromCodePoint(c)}b`)) {
+        const code = kept.codePointAt(0)!;
+        if (code < 0x80 ? !/[a-z0-9-]/.test(kept) : !allowed(code)) refused.push(c.toString(16));
+      }
+    }
+    expect(refused).toEqual([]);
   });
 });
 
@@ -673,27 +718,28 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
     }
   });
 
-  it('writes an exchange file’s folders as the converter writes them — the same IRIs, saying the same (AX-10)', () => {
-    const RDF_TYPE = NAMESPACES.rdf + 'type';
-    const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
-    // Every statement about a folder or one of its entries, and every concept's and view's place in a folder. The
-    // converter writes a position as an `xsd:int`, which la-gram's store, Oxigraph, reads as the `xsd:integer` it is,
-    // and which la-gram writes.
-    const foldersIn = (quads: readonly Quad[]) => {
-      const folders = new Set(quads.filter((q) => q.predicate.value === RDF_TYPE && q.object.value === NAMESPACES.arch + 'Folder').map((q) => q.subject.value));
-      const entries = new Set(
-        quads.filter((q) => folders.has(q.subject.value) && q.predicate.value === NAMESPACES.schema + 'itemListElement').map((q) => q.object.value),
-      );
-      const term = (t: Quad['object']) => {
-        if (t.termType !== 'Literal') return `<${t.value}>`;
-        const datatype = t.datatype.value === NAMESPACES.xsd + 'int' ? NAMESPACES.xsd + 'integer' : t.datatype.value;
-        return t.language ? `"${t.value}"@${t.language}` : `"${t.value}"^^<${datatype}>`;
-      };
-      return quads
-        .filter((q) => folders.has(q.subject.value) || entries.has(q.subject.value) || (q.predicate.value === IS_PART_OF && folders.has(q.object.value)))
-        .map((q) => `<${q.subject.value}> <${q.predicate.value}> ${term(q.object)}`)
-        .sort();
+  const RDF_TYPE = NAMESPACES.rdf + 'type';
+  const IS_PART_OF = NAMESPACES.dcterms + 'isPartOf';
+  // Every statement about a folder or one of its entries, and every concept's and view's place in a folder. The
+  // converter writes a position as an `xsd:int`, which la-gram's store, Oxigraph, reads as the `xsd:integer` it is,
+  // and which la-gram writes.
+  const foldersIn = (quads: readonly Quad[]) => {
+    const folders = new Set(quads.filter((q) => q.predicate.value === RDF_TYPE && q.object.value === NAMESPACES.arch + 'Folder').map((q) => q.subject.value));
+    const entries = new Set(
+      quads.filter((q) => folders.has(q.subject.value) && q.predicate.value === NAMESPACES.schema + 'itemListElement').map((q) => q.object.value),
+    );
+    const term = (t: Quad['object']) => {
+      if (t.termType !== 'Literal') return `<${t.value}>`;
+      const datatype = t.datatype.value === NAMESPACES.xsd + 'int' ? NAMESPACES.xsd + 'integer' : t.datatype.value;
+      return t.language ? `"${t.value}"@${t.language}` : `"${t.value}"^^<${datatype}>`;
     };
+    return quads
+      .filter((q) => folders.has(q.subject.value) || entries.has(q.subject.value) || (q.predicate.value === IS_PART_OF && folders.has(q.object.value)))
+      .map((q) => `<${q.subject.value}> <${q.predicate.value}> ${term(q.object)}`)
+      .sort();
+  };
+
+  it('writes an exchange file’s folders as the converter writes them — the same IRIs, saying the same (AX-10)', () => {
     const converted = foldersIn(new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-folders.trig')) as unknown as Quad[]);
     // 16 folders of 4 statements, one of them with a second name, and one with no name of 3; 31 entries of 4; and 18
     // concepts and views in a folder.
@@ -707,6 +753,22 @@ describe('applyExchangeModel and the ArchiMate converter', () => {
     const { store } = importFolders();
     try {
       expect(foldersIn(store.getQuads(null, null, null))).toEqual(expected);
+    } finally {
+      store.dispose();
+    }
+  });
+
+  it('gives folders named in other scripts the IRIs the converter gives them, and keeps those side by side apart', () => {
+    const { store, report } = importFolders('archimate-folder-names.xml', FOLDER_NAMES_NS);
+    try {
+      const imported = foldersIn(store.getQuads(null, null, null));
+      expect(imported).toEqual(foldersIn(new Parser({ format: 'application/trig' }).parse(converterFixture('archimate-folder-names.trig')) as unknown as Quad[]));
+      const paths = store.getQuads(null, nn(NAMESPACES.rdf + 'type'), nn(NAMESPACES.arch + 'Folder')).map((q) => q.subject.value.slice(`${FOLDER_NAMES_NS}folder/`.length));
+      expect(paths.sort()).toEqual(
+        ['geschäft', 'geschäft--kunden-märkte', 'πελάτες', 'προμηθευτές', 'процеси-2026', 'роли-2026', '注文管理', 'caf\u00E9', '葛飾区', 'technology-physical'].sort(),
+      );
+      expect(report.folderCount).toBe(10);
+      expect(report.notKept.unread).toEqual({});
     } finally {
       store.dispose();
     }
