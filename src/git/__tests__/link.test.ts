@@ -98,6 +98,8 @@ describe('a file’s link, as Model settings shows it (Req 18.30)', () => {
       ['https://github.com/acme/arch', 'main', 'models/shop floor.ttl', 'https://github.com/acme/arch/blob/main/models/shop%20floor.ttl'],
       ['https://gitlab.com/acme/ea/arch', 'model-update', 'models/a.trig', 'https://gitlab.com/acme/ea/arch/-/blob/model-update/models/a.trig'],
       ['https://git.acme.internal:8443/ea/arch', 'main', 'a.ttl', 'https://git.acme.internal:8443/ea/arch/-/blob/main/a.ttl'],
+      ['https://github.com/acme/arch', 'main', 'models/café-menu.trig', 'https://github.com/acme/arch/blob/main/models/caf%C3%A9-menu.trig'],
+      ['https://gitlab.com/acme/arch', 'main', 'models/注文管理.trig', 'https://gitlab.com/acme/arch/-/blob/main/models/%E6%B3%A8%E6%96%87%E7%AE%A1%E7%90%86.trig'],
     ] as const;
     for (const [repository, branch, path, expected] of cases) {
       const link = parseRepositoryLink(repository);

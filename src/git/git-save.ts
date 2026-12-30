@@ -26,6 +26,7 @@
  */
 import type { Dialogs, FormValues } from '../ui/dialogs.js';
 import { MODEL_FORMATS, formatOfPath, type ModelFormat } from '@linked.archi/kernel/import-export/model-io.js';
+import { fileNameOf } from '../import-export/file-name.js';
 import type { GitBinding, GitBindings } from './bindings.js';
 import type { TokenStore } from './credentials.js';
 import { GitError } from './errors.js';
@@ -162,9 +163,24 @@ export function branchProblem(name: string): string | null {
   return null;
 }
 
-/** A file-safe slug of a model's name. */
+/**
+ * Returns the part of a suggested branch name that comes from the model's name: its ASCII letters, digits, `.`, `_` and
+ * `-`, in lower case, with a hyphen for each run of other characters. Returns `model` if nothing of the name is left.
+ */
 export function slug(label: string): string {
   return label.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'model';
+}
+
+/**
+ * Returns the path that *Save to Git…* proposes for a model that has none yet: a TriG file in `folder`, named after the
+ * model in lower case. The letters of every script stay.
+ */
+function proposedPath(modelLabel: string, folder: string): string {
+  // Unicode can write é as one character or as an e with an accent after it. Git on macOS stores the first form. If the
+  // path had the second one, the same name could become two files.
+  const name = fileNameOf(modelLabel, 'model').toLowerCase().normalize('NFC');
+  // TriG, as File › Save writes, because it keeps the model in its graphs. A Turtle file has none.
+  return `${folder ? `${folder}/` : ''}${name}.trig`;
 }
 
 /** The models the blank-node warning was given for, per context: once a session each. */
@@ -360,8 +376,7 @@ async function askTarget(ctx: GitSaveContext, binding: GitBinding | undefined): 
   const personal = ctx.personal?.() ?? {};
   const defaults = gitDefaults(ctx.config, personal);
   const hosts = ctx.config?.hosts;
-  // TriG, as File › Save writes: the model in its graphs (DD-15), which a Turtle file flattens.
-  const defaultPath = binding?.path ?? `${defaults.folder ? `${defaults.folder}/` : ''}${slug(label)}.trig`;
+  const defaultPath = binding?.path ?? proposedPath(label, defaults.folder);
   const defaultBranch = binding?.branch ?? defaults.branch ?? '';
   const suggested = commitMessage(defaults.message, {
     action: binding ? 'Update' : 'Add',
