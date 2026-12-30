@@ -145,7 +145,7 @@ import {
   strokeDashArray,
   type Box,
   type CutCorners,
-  type Slant,
+  type Sides,
   svgEl,
   type SvgAttrs,
   type DecorationEnd,
@@ -752,7 +752,7 @@ interface LabelOptions {
   font?: TextFont;
   align?: TextAlignment;
   position?: TextPosition;
-  slant?: Slant;
+  sides?: Sides;
   cutCorners?: CutCorners;
 }
 
@@ -948,7 +948,7 @@ export class RdfRenderer extends BaseRenderer {
       badgePlacement: layout.label === layout.content || layout.labelBesideBadge ? badgePlacement : undefined,
       maxLines: layout.maxLabelLines,
       font,
-      ...(layout.slant ? { slant: layout.slant } : {}),
+      ...(layout.sides ? { sides: layout.sides } : {}),
       ...(layout.cutCorners ? { cutCorners: layout.cutCorners } : {}),
       ...(look.textAlignment ? { align: look.textAlignment } : {}),
       ...(look.textPosition ? { position: look.textPosition } : {}),
@@ -1064,7 +1064,8 @@ export class RdfRenderer extends BaseRenderer {
       options: {
         font,
         ...(layout.maxLabelLines ? { maxLines: layout.maxLabelLines } : {}),
-        ...(layout.slant ? { slant: layout.slant } : {}),
+        ...(layout.sides ? { sides: layout.sides } : {}),
+        ...(layout.cutCorners ? { cutCorners: layout.cutCorners } : {}),
         ...(figure.textAlignment ? { align: figure.textAlignment } : {}),
         ...(figure.textPosition ? { position: figure.textPosition } : {}),
       },
@@ -1569,7 +1570,7 @@ export class RdfRenderer extends BaseRenderer {
       ...(css ? { font: css } : {}),
       ...(options.align ? { align: options.align } : {}),
       ...(options.position ? { position: options.position } : {}),
-      ...(options.slant ? { slant: options.slant } : {}),
+      ...(options.sides ? { sides: options.sides } : {}),
       ...(options.cutCorners ? { cutCorners: options.cutCorners } : {}),
     });
   }

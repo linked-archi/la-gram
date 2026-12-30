@@ -47,6 +47,25 @@ function parsePoints(points: string): Array<[number, number]> {
     });
 }
 
+/**
+ * Returns the distances from the drawn outline of an ellipse or a polygon to the left and to the right edge of its box,
+ * `y` pixels below its top.
+ */
+function drawnInsets(type: ShapeType, width: number, height: number, y: number): { left: number; right: number } {
+  const { attrs } = shapeGeometry(type, width, height);
+  if (type === 'Ellipse') {
+    const [cx, cy, rx, ry] = ['cx', 'cy', 'rx', 'ry'].map((name) => Number(attrs[name])) as [number, number, number, number];
+    const half = rx * Math.sqrt(1 - ((y - cy) / ry) ** 2);
+    return { left: cx - half, right: width - cx - half };
+  }
+  const corners = parsePoints(String(attrs['points']));
+  const crossings = corners.flatMap(([x1, y1], i) => {
+    const [x2, y2] = corners[(i + 1) % corners.length]!;
+    return y1 !== y2 && y >= Math.min(y1, y2) && y <= Math.max(y1, y2) ? [x1 + ((y - y1) / (y2 - y1)) * (x2 - x1)] : [];
+  });
+  return { left: Math.min(...crossings), right: width - Math.max(...crossings) };
+}
+
 describe('shapeGeometry', () => {
   it('covers the whole ShapeType vocabulary', () => {
     expect([...SHAPE_TYPES].sort()).toEqual(
@@ -278,9 +297,29 @@ describe('shapeLayout', () => {
     expect(shapeLayout(undefined, 120, 55)).toEqual({ content: whole, label: whole });
   });
 
-  it('gives the slanted sides of a parallelogram, a fifth of its width, and of no other shape', () => {
-    expect(shapeLayout('Parallelogram', 150, 60).slant).toEqual({ skew: 30, height: 60 });
-    expect(SHAPE_TYPES.filter((type) => shapeLayout(type, 150, 60).slant)).toEqual(['Parallelogram']);
+  it('gives the slanted sides of a parallelogram, a fifth of its width', () => {
+    const { insetAt } = shapeLayout('Parallelogram', 150, 60).sides!;
+    expect([insetAt(0), insetAt(30), insetAt(60)]).toEqual([
+      { left: 30, right: 0 },
+      { left: 15, right: 15 },
+      { left: 0, right: 30 },
+    ]);
+  });
+
+  it.each(['Parallelogram', 'Hexagon', 'Ellipse'] as const)('gives the sides of the outline that is drawn for a shape: %s', (type) => {
+    const { insetAt } = shapeLayout(type, 150, 60).sides!;
+    for (const y of [0, 1, 13, 30, 47, 60]) {
+      const drawn = drawnInsets(type, 150, 60, y);
+      expect(insetAt(y).left, `left, at ${y}`).toBeCloseTo(drawn.left, 6);
+      expect(insetAt(y).right, `right, at ${y}`).toBeCloseTo(drawn.right, 6);
+    }
+    // Above the shape they are those at its top, and below it those at its bottom.
+    expect([insetAt(-5), insetAt(65)]).toEqual([insetAt(0), insetAt(60)]);
+  });
+
+  it('gives no sides for the other shapes', () => {
+    const withSides = SHAPE_TYPES.filter((type) => shapeLayout(type, 150, 60).sides);
+    expect([...withSides].sort()).toEqual(['Ellipse', 'Hexagon', 'Parallelogram']);
   });
 
   it('gives the cut corners of an octagon, a quarter of its shorter side, and of no other shape', () => {
@@ -487,7 +526,7 @@ describe('labelLayout', () => {
 
   describe('between the slanted sides of a parallelogram', () => {
     const [width, height] = [150, 60];
-    const { slant } = shapeLayout('Parallelogram', width, height);
+    const { sides } = shapeLayout('Parallelogram', width, height);
     // Without a browser, a line is as wide as the estimate says: 0.55 of the font size for each character.
     const widthOf = (line: string) => line.length * 11 * 0.55;
     /** The distance from a line to the nearest slanted side. It is negative if the line runs over the side. */
@@ -496,7 +535,7 @@ describe('labelLayout', () => {
         const top = layout.y - 11 * 0.85 + i * layout.lineHeight;
         const bottom = top + layout.lineHeight;
         const left = layout.anchor === 'start' ? layout.x : layout.anchor === 'end' ? layout.x - widthOf(line) : layout.x - widthOf(line) / 2;
-        return Math.min(left - slant!.skew * (1 - top / h), width - (slant!.skew * bottom) / h - (left + widthOf(line)));
+        return Math.min(left - 30 * (1 - top / h), width - (30 * bottom) / h - (left + widthOf(line)));
       });
 
     it('wraps a name that is as wide as the box, because the shape is narrower than its box', () => {
@@ -504,7 +543,7 @@ describe('labelLayout', () => {
       const box = labelLayout(name, width, height);
       expect(box.lines).toEqual([name]);
       expect(Math.min(...clearances(box))).toBeLessThan(0);
-      const inside = labelLayout(name, width, height, { slant });
+      const inside = labelLayout(name, width, height, { sides });
       expect(inside.lines).toEqual(['Dinosaur that', 'roars now']);
       expect(inside.truncated).toBe(false);
     });
@@ -520,14 +559,87 @@ describe('labelLayout', () => {
       ['above a badge', { badgePlacement: 'BottomCenter' }],
     ] as const)('keeps every line 3 px or more from the sides, %s', (_where, options) => {
       for (const name of ['Snow globe', 'Dinosaur that roars now', 'A bicycle with a bell, a basket and seven gears for Emma']) {
-        const layout = labelLayout(name, width, height, { slant, ...options });
+        const layout = labelLayout(name, width, height, { sides, ...options });
         expect(Math.min(...clearances(layout))).toBeGreaterThanOrEqual(3);
       }
     });
 
     it('leaves a short name where it is in a rectangle', () => {
-      expect(labelLayout('Snow globe', width, height, { slant })).toEqual(labelLayout('Snow globe', width, height));
+      expect(labelLayout('Snow globe', width, height, { sides })).toEqual(labelLayout('Snow globe', width, height));
     });
+  });
+
+  describe.each(['Hexagon', 'Ellipse'] as const)('inside the outline of a shape: %s', (type) => {
+    const widthOf = (line: string) => line.length * 11 * 0.55;
+    /** The least distance from the letters of any line to the outline. It is negative if a line runs over it. */
+    const clearance = (layout: ReturnType<typeof labelLayout>, width: number, height: number) =>
+      Math.min(
+        ...layout.lines.flatMap((line, i) => {
+          const baseline = layout.y + i * layout.lineHeight;
+          const left = layout.anchor === 'start' ? layout.x : layout.anchor === 'end' ? layout.x - widthOf(line) : layout.x - widthOf(line) / 2;
+          // From the top of a capital letter to the bottom of a "g".
+          return [baseline - 11 * 0.75, baseline + 11 * 0.2].map((y) => {
+            const outline = drawnInsets(type, width, height, Math.min(height, Math.max(0, y)));
+            return Math.min(left - outline.left, width - outline.right - left - widthOf(line));
+          });
+        }),
+      );
+    const layoutIn = (name: string, width: number, height: number, options: Parameters<typeof labelLayout>[3] = {}) =>
+      labelLayout(name, width, height, { ...options, sides: shapeLayout(type, width, height).sides });
+
+    it('leaves a name that is inside where it is in a rectangle', () => {
+      for (const options of [{}, { position: 'top' }, { badgePlacement: 'TopRight' }] as const) {
+        for (const name of ['Trust', 'Low costs']) {
+          expect(layoutIn(name, 120, 55, options)).toEqual(labelLayout(name, 120, 55, options));
+        }
+      }
+      expect(layoutIn('Payment service provider', 120, 55)).toEqual(labelLayout('Payment service provider', 120, 55));
+    });
+
+    it('wraps a name that would run over the outline to shorter lines', () => {
+      const name = 'Improve customer satisfaction';
+      const usual = labelLayout(name, 150, 60, { position: 'top' });
+      expect(usual.lines).toEqual(['Improve customer', 'satisfaction']);
+      expect(clearance(usual, 150, 60)).toBeLessThan(0);
+      const layout = layoutIn(name, 150, 60, { position: 'top' });
+      expect(layout.lines).toEqual(['Improve', 'customer', 'satisfaction']);
+      expect(layout.truncated).toBe(false);
+      expect(clearance(layout, 150, 60)).toBeGreaterThanOrEqual(4);
+    });
+
+    it.each([
+      ['in the middle', {}],
+      ['at the top', { position: 'top' }],
+      ['at the bottom', { position: 'bottom' }],
+      ['from the left', { align: 'left' }],
+      ['to the right', { align: 'right' }],
+      ['from the left, at the top', { align: 'left', position: 'top' }],
+      ['beside a badge', { badgePlacement: 'TopRight' }],
+      ['above a badge', { badgePlacement: 'BottomCenter' }],
+    ] as const)('keeps every line inside, %s', (_where, options) => {
+      for (const [width, height] of [[100, 40], [120, 55], [150, 60], [150, 120], [240, 200]] as const) {
+        for (const name of ['Trust', 'Sustainability', 'Fewer second deliveries', 'The customer is told the day before when the parcel will arrive']) {
+          // The place of a label is rounded to hundredths of a pixel.
+          expect(clearance(layoutIn(name, width, height, options), width, height), `${name}, ${width} × ${height}`).toBeGreaterThan(-0.01);
+        }
+      }
+    });
+  });
+
+  it.each([
+    ['Hexagon', 'Payment service provider', ['Payment', 'service', 'provider']],
+    ['Ellipse', 'Reduce cost and lead time', ['Reduce cost', 'and lead time']],
+  ] as const)('comes closer to the outline before it cuts a name short: %s', (type, name, lines) => {
+    const { sides } = shapeLayout(type, 100, 40);
+    expect(labelLayout(name, 100, 40, { sides })).toMatchObject({ lines, truncated: false });
+    // At the usual distance from the outline, the name does not fit.
+    expect(labelLayout(name, 100, 40, { sides: { insetAt: sides!.insetAt } }).truncated).toBe(true);
+  });
+
+  it('shows as much of a name as it can where no number of lines holds it', () => {
+    // Three lines are allowed, but in so low an ellipse the first and the last have next to no room.
+    const layout = labelLayout('Payment service provider', 100, 40, { sides: shapeLayout('Ellipse', 100, 40).sides });
+    expect(layout).toMatchObject({ lines: ['Payment', `service${ELLIPSIS}`], truncated: true });
   });
 
   describe('in an octagon', () => {
