@@ -149,6 +149,7 @@ import { ViewHistory, type ViewPlace, type ViewVisit } from './view-history.js';
 import { exportPng, exportSvg, inlineImages } from '../import-export/svg-png-exporter.js';
 import { exportMessage, leftOutAnything } from '../import-export/archimate-exporter.js';
 import { withUntitledFolders } from '../import-export/untitled-folders.js';
+import { fileNameOf } from '../import-export/file-name.js';
 import { profilesNotImported } from '../import-export/exchange-profiles.js';
 import { exportedDifferentlyMessage, importedMessage, notKeptMessage } from '../import-export/archimate-importer.js';
 import { copyPicture } from '../import-export/image-clipboard.js';
@@ -1260,7 +1261,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
         triples: quads.length,
       },
       caption,
-      fileName: `${(iris.length === 1 ? caption : 'selection').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'rdf'}.${info.extension}`,
+      fileName: `${fileNameOf(iris.length === 1 ? caption : 'selection', 'rdf')}.${info.extension}`,
       mediaType: info.mediaType,
     };
   };
@@ -1764,7 +1765,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       dialogs.toast('Open a diagram view to export it.', 'warning');
       return;
     }
-    const name = (viewManager.getView?.(session.activeViewIri ?? '')?.label || 'view').replace(/[^\w.-]+/g, '-');
+    const name = fileNameOf(viewManager.getView?.(session.activeViewIri ?? '')?.label, 'view');
     const annotations = annotationsDrawnNote();
     const { svg, missing } = await inlineImages(exportSvg(diagramCanvas.toSvg()), { dropMissing: format === 'png' });
     if (format === 'svg') {
@@ -1862,9 +1863,7 @@ export function mountUi(app: App, root: HTMLElement, options: MountOptions = {})
       dialogs.toast('This catalog lists no elements yet, so there is nothing to save.', 'warning');
       return;
     }
-    // The letters of every script stay in the file's name. Spaces, and what a file's name cannot have, become hyphens.
-    const label = viewManager.getView?.(catalogView.viewIri)?.label ?? '';
-    const name = label.replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-').replace(/^[-.]+|[-.]+$/g, '') || 'catalog';
+    const name = fileNameOf(viewManager.getView?.(catalogView.viewIri)?.label, 'catalog');
     const count = table.rows.length === 1 ? '1 element' : `${table.rows.length} elements, each in a row of its own`;
     const values = await dialogs.form('Export CSV', [csvSeparatorField()], {
       message: `${name}.csv will have ${count}.`,

@@ -29,6 +29,7 @@ import { forgetGlyphInsides } from '../ui/canvas/glyph-insides.js';
 import { KEPT_PICTURE_LIMIT } from '../ui/panels/property-panel.js';
 import { resolveLimits } from '../ui/panels/graph-force.js';
 import { parseArchiMateExchange } from '../import-export/archimate-importer.js';
+import { fileNameOf } from '../import-export/file-name.js';
 import { deleteOverlayChange, newOverlayChange, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { ANNOTATIONS_OFF, NEW_OVERLAY } from '../ui/canvas/annotating.js';
 
@@ -2453,7 +2454,7 @@ describe('the workbench', () => {
       onView['export-svg']!.action();
       await vi.waitFor(() => expect(saved.length).toBe(before + 1));
       const exported = saved.at(-1)!;
-      expect(exported.fileName).toBe(`${(app.components.viewManager.getView!(view)!.label || 'view').replace(/[^\w.-]+/g, '-')}.svg`);
+      expect(exported.fileName).toBe(`${fileNameOf(app.components.viewManager.getView!(view)!.label, 'view')}.svg`);
       expect(exported.mediaType).toBe('image/svg+xml');
       const doc = new DOMParser().parseFromString(exported.content as string, 'image/svg+xml');
       const hrefs = Array.from(doc.getElementsByTagName('image')).map((image) => image.getAttribute('href') ?? '');
