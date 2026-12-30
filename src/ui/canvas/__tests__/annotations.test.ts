@@ -1347,7 +1347,9 @@ describe('several overlays (Req 3.51)', () => {
       const popup = f.service<{ isOpen(): boolean; close(): void }>('popupMenu');
       expect(popup.isOpen()).toBe(false);
       moves(f, f.boardNote)[0]!.run();
-      await vi.waitFor(() => expect(popup.isOpen()).toBe(true));
+      // waitFor gives up after one second by default. On a slow machine, such as a CI runner, garbage collection can
+      // hold up the menu for longer than that.
+      await vi.waitFor(() => expect(popup.isOpen()).toBe(true), { timeout: 10_000 });
       popup.close();
       const list = f.canvas.moveAnnotationMenuProvider.getPopupMenuEntries(f.drawnOf(f.boardNote)) as Record<string, { label: string; action(): void }>;
       expect(Object.values(list).map((entry) => entry.label)).toEqual(['Move to Sprint 2', 'Move to Sprint 10', 'Move to Team workshop', 'Move to Zoning']);
