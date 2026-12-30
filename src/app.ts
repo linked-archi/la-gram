@@ -85,6 +85,7 @@ import type { PlatformService } from './platform/interfaces.js';
 import { createPlatformService } from './platform/platform-factory.js';
 
 // Import/Export
+import { fileNameOf } from './import-export/file-name.js';
 import { TtlFileIO } from './import-export/ttl-file-io.js';
 import { ModelIO, formatInfo, type ModelFormat, type SerializationProfile } from '@linked.archi/kernel/import-export/model-io.js';
 import { applyExchangeModel, parseArchiMateExchange, type ImportReport } from './import-export/archimate-importer.js';
@@ -1139,9 +1140,9 @@ export class App {
     };
   }
 
-  /** The model's name as a file's: each run of what a file name should not hold a `-`. */
+  /** The name of the model's files, without an extension. */
   private fileBase(): string {
-    return (this.session.modelLabel() || 'model').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'model';
+    return fileNameOf(this.session.modelLabel(), 'model');
   }
 
   /**

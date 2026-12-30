@@ -278,15 +278,16 @@ describe('views: one model, many views', () => {
     findings.push('delete from view / from model / undo: ok');
   });
 
-  it('saves a TriG file with the model only', async () => {
+  it('saves a TriG file with the model only, named after the model', async () => {
     await dropActor(page, 200, 120);
     await until(async () => (await model(page)).actors.length === 1, 'a new actor');
+    await page.evaluate(() => (window as any).__LA_GRAM_APP__.session.renameModel('Онлайн магазин (2026)'));
     const download = page.waitForEvent('download');
     await page.locator('app-toolbar button[data-menu="file"]').click();
     await page.locator('app-toolbar button[data-command="save"]').click();
     const file = await download;
     const text = await readFile((await file.path())!, 'utf8');
-    expect(file.suggestedFilename()).toMatch(/\.trig$/);
+    expect(file.suggestedFilename()).toBe('Онлайн-магазин-2026.trig');
     // In its graphs: the geometry in the views graph (`{p}g:views`).
     expect(text).toMatch(/g:views \{/);
     expect(text).toContain('arch-vis:ArchNode');
@@ -3287,6 +3288,7 @@ describe('changing an element’s type', () => {
       const b = make('BusinessActor', 'Clerk', 500);
       const r = app.components.relationshipManager.createQualifiedRelationship({ typeIri: AM4 + 'Serving', sourceIri: a, targetIri: b, modelIri: m }).iri;
       app.components.viewManager.addRelationshipToView(v, r);
+      app.session.renameView(v, 'Ποιος εξυπηρετεί ποιον;');
       app.components.eventBus.emit('model-changed', { origin: 'test' });
       return { a, b, r, v };
     });
@@ -3333,7 +3335,7 @@ describe('changing an element’s type', () => {
         await menu.waitFor({ state: 'visible' });
       }
       const [download] = await Promise.all([page.waitForEvent('download'), menu.locator(`.entry[data-id="${id}"]`).click()]);
-      expect(download.suggestedFilename()).toMatch(id === 'export-svg' ? /\.svg$/ : /\.png$/);
+      expect(download.suggestedFilename()).toBe(`Ποιος-εξυπηρετεί-ποιον.${id === 'export-svg' ? 'svg' : 'png'}`);
       exported[id] = await readFile((await download.path())!);
     }
     const svgFile = exported['export-svg']!.toString('utf8');
@@ -4577,7 +4579,7 @@ describe('a catalog saved as a CSV file (Req 12.8)', () => {
     expect(await dialog().innerText()).toContain('Our-café.csv will have 2 elements, each in a row of its own.');
     await dialog().locator('select').selectOption({ label: 'Semicolon (;)' });
     const [download] = await Promise.all([page.waitForEvent('download'), dialog().locator('.la-button.primary').click()]);
-    expect(download.suggestedFilename().normalize('NFC')).toBe('Our-café.csv');
+    expect(download.suggestedFilename()).toBe('Our-café.csv');
     const file = await readFile((await download.path())!);
     // The byte order mark, by which Excel knows that the text is UTF-8.
     expect([...file.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);

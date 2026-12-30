@@ -25,8 +25,10 @@ file is opened, and by you when it is saved ([Files, import and export](../guide
 - **Default:** TriG. *File › Save* (++ctrl+s++) writes TriG, the model in its [graphs](#graphs), and
   [*Save to Git…*](../guide/git.md#save-to-git) proposes a `.trig` file; *File › Save as ▸* writes it in any of
   the six, Turtle among them.
-- **The file name** is the model's name with every run of characters other than letters, digits, `.`,
-  `_` and `-` turned into `-`: "Acme online shop" is saved as `Acme-online-shop.trig`.
+- **The file name** is the model's name. The letters and digits of every script stay, and so do `.`, `_` and
+  `-`. Each run of other characters, such as spaces, becomes a `-`: "Acme online shop" is saved as
+  `Acme-online-shop.trig`, and "Онлайн магазин" as `Онлайн-магазин.trig`. A `-` or a `.` at the start or the end
+  is left out. A picture of a diagram, a catalog's CSV file and the RDF of an element are named in the same way.
 - **Turtle as la-gram writes it** has the same order, prefixes and layout every time, on any machine,
   so a text diff of two saves shows only what changed. The prefixes are the standard ones, then the
   metamodels' in order of their names (`am4:`, `am4mm:`, `am4vp:`), then the model's own (`m:`). `la-gram-git check` holds model files in Git to that form, and

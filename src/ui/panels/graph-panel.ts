@@ -36,6 +36,7 @@ import {
   type GraphQueryOptions,
   type RelationshipGraph,
 } from '@linked.archi/kernel/model-manager/relationship-graph.js';
+import { fileNameOf } from '../../import-export/file-name.js';
 import { DEFAULT_FORCE_PARAMS, FORCE_CONTROLS, toForceParams, type ForceParams } from './graph-force.js';
 import {
   createCytoscapeView,
@@ -142,10 +143,6 @@ function readForces(): ForceParams {
     value = undefined;
   }
   return toForceParams(value);
-}
-
-function slug(text: string): string {
-  return text.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'graph';
 }
 
 /** What a drawing was asked for: the source, the middle element, the depth and the filters (their IRIs sorted, space-joined). */
@@ -690,7 +687,7 @@ export class GraphPanel extends LitElement {
   private _download(kind: 'sparql' | 'turtle'): void {
     const graph = this._graph;
     if (!graph || !this.source) return;
-    const base = `${slug(this.source.label(this.rootIri))}-graph`;
+    const base = `${fileNameOf(this.source.label(this.rootIri), 'graph')}-graph`;
     this._emit<GraphDownloadDetail>(
       'graph-download',
       kind === 'sparql'
