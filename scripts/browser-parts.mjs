@@ -143,7 +143,7 @@ async function main() {
   const parts = [...files].flatMap(([file, tests]) => partsOf(file, tests)).sort((a, b) => b.tests.length - a.tests.length);
   const total = parts.reduce((sum, { tests }) => sum + tests.length, 0);
   if (total === 0) stop(`There is no browser test in ${positionals.join(', ') || 'the suite'}.`);
-  const together = parts.length > 1 ? `, ${atOnce} at a time` : '';
+  const together = parts.length > 1 ? `, ${Math.min(atOnce, parts.length)} at a time` : '';
   console.log(`${counted(total, 'test')} in ${counted(parts.length, 'part')}${together}. Their output goes to ${path.relative(ROOT, OUTPUT)}/.`);
 
   const waiting = [...parts];
