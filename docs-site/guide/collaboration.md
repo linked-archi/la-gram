@@ -316,7 +316,8 @@ menu.
 When two people set a property that takes one value at the same moment, every client keeps the same one,
 so the copies cannot drift apart. A property takes one value when it is a name in one language, or anything
 the loaded metamodels declare functional (`owl:FunctionalProperty`) or limit to one value (`sh:maxCount 1`,
-`sh:uniqueLang`). The model's `dcterms:modified` keeps the later of two stamps.
+`sh:uniqueLang`). The dates that la-gram writes with each edit, such as `dcterms:modified`, keep the later
+of the two.
 
 ```turtle
 @prefix sh: <http://www.w3.org/ns/shacl#> .
@@ -390,6 +391,8 @@ One of the two windows puts the model right: the one whose change reaches the se
 time without a connection is the window that was offline. If that window's person is the one whose change
 is lost, la-gram tells them in a message that stays until they close it. The other person sees an
 ordinary change, and so does a person whose change was lost when the other window put the model right.
+Changes to different things are all kept, and nobody gets a message: when each of you moves another box of
+one diagram, for example, or when one of you renames an element and the other describes it.
 
 | What happened | The message |
 |---|---|

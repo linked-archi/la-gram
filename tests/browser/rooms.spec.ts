@@ -16,7 +16,7 @@
  * The last cases, from "the room's menu" on, are of commands and of what a page shows of its room, and not of faults.
  * They prove that the toolbar, the dialogs, the clipboard and the address bar of a real page do what the commands
  * say, that a page asks before it closes or leaves a room that may lose its changes, and that a page tells its person
- * when a change of theirs was lost to a change that somebody else made at the same moment.
+ * when a change of theirs was lost to a change that somebody else made at the same moment, and only then.
  *
  * Run with `npm run test:browser:build` (builds `dist/web` first).
  */
@@ -3066,6 +3066,76 @@ describe('an element that one person renames without a connection while another 
 
   it('is an ordinary change to the person who deleted it, who is told nothing', () => {
     expect(result.ana).toEqual([]);
+  });
+});
+
+// la-gram writes the date of an edit on the diagram that the edit changed. Two people who each move a box of one diagram
+// therefore write two dates on it, and the room keeps the later one. Nobody loses a change with the earlier date, so
+// neither page may say that one was lost.
+describe('two boxes of one diagram that two people move, one of them without a connection', () => {
+  let server: RoomServer | undefined;
+  let proxy: TestProxy | undefined;
+  const result = {
+    /** Where Ben's box and Ana's box are before the moves, and where each of the two has put their own. */
+    before: ['not read', 'not read'],
+    put: ['not read', 'not read'],
+    /** Where each page has the two boxes once both pages have both moves. */
+    after: { ana: ['not read'], ben: ['not read'] },
+    /** The messages that each page has shown since the connection was cut. */
+    told: { ana: ['not read'], ben: ['not read'] },
+  };
+
+  beforeAll(async () => {
+    server = await newRoomServer();
+    // Ben's page reaches the server through a proxy, so that only Ben's connection is cut.
+    proxy = await startProxy(server.port);
+    const throughProxy: RoomServer = { port: Number(new URL(proxy.url).port), dataDir: server.dataDir, stop: async () => undefined };
+    const { page: ana, room } = await create(server, 'Two moves', 'Ana');
+    const ben = await join(throughProxy, room, 'Ben');
+    const marker = await dropActor(ana, 600, 400);
+    const boxes = [await dropActor(ana, 200, 150), await dropActor(ana, 450, 150)] as const;
+    const placesIn = (page: Page) => Promise.all(boxes.map((box) => position(page, box)));
+    await selectNothing(ana);
+    await delivered(ana, ben, marker);
+    result.before = await placesIn(ben);
+    await recordMessages(ana);
+    await recordMessages(ben);
+
+    proxy.block();
+    await until(async () => !(await connected(ben)), 'Ben’s page to notice that it has no connection');
+    // Ben moves a box first, so Ben's edit has the earlier date.
+    await dragBy(ben, await middleOf(ben, boxes[0]), 0, 90);
+    await selectNothing(ben);
+    await dragBy(ana, await middleOf(ana, boxes[1]), 0, 120);
+    await selectNothing(ana);
+    result.put = [await position(ben, boxes[0]), await position(ana, boxes[1])];
+    // The server takes Ana's changes in the order in which they were made. Once it has saved this name, it has Ana's
+    // move, so Ben's page is the one that settles the two edits.
+    await setValue(ana, marker, PREF_LABEL, 'Moved');
+    await until(async () => (await namesOnServer(server!, room, marker)).includes('Moved'), 'the server to save Ana’s move');
+
+    proxy.unblock();
+    await until(() => connected(ben), 'Ben’s page to connect again', 60_000);
+    await delivered(ben, ana, marker);
+    await delivered(ana, ben, marker);
+    result.after = { ana: await placesIn(ana), ben: await placesIn(ben) };
+    result.told = { ana: await told(ana), ben: await told(ben) };
+  }, 240_000);
+
+  afterAll(async () => {
+    await closePages();
+    proxy?.close();
+    await discard(server);
+  }, 60_000);
+
+  it('are both where their person has put them, in both pages', () => {
+    expect(result.put[0]).not.toBe(result.before[0]);
+    expect(result.put[1]).not.toBe(result.before[1]);
+    expect(result.after).toEqual({ ana: result.put, ben: result.put });
+  });
+
+  it('are no reason to tell anybody that a change was lost', () => {
+    expect(result.told).toEqual({ ana: [], ben: [] });
   });
 });
 

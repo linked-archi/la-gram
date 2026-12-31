@@ -765,7 +765,9 @@ export class RdfYjsBinding {
    * Retract all but one value of each single-valued property the change touched.
    * Deterministic (greatest key wins), so every client ends in the same state.
    *
-   * @returns The triples that it retracted.
+   * @returns The retracted triples that hold a value which somebody chose. The dates of edits are not among them.
+   *   la-gram writes such a date with every edit, and the next edit replaces it in any case, so nobody loses a change
+   *   when the earlier of two dates goes.
    */
   private normalize(touched: Quad[]): Quad[] {
     const rules = this.options.singleValued?.() ?? SingleValued.builtIn();
@@ -775,6 +777,7 @@ export class RdfYjsBinding {
     }
     if (groups.size === 0) return [];
     const losers: Quad[] = [];
+    const chosen: Quad[] = [];
     for (const { subject, predicate } of groups.values()) {
       const values = this.store
         .getQuads(subject as NamedNode, predicate as NamedNode)
@@ -793,13 +796,16 @@ export class RdfYjsBinding {
       for (const list of byLang.values()) {
         if (list.length < 2) continue;
         const sorted = [...list].sort((a, b) => (quadKey(a) < quadKey(b) ? 1 : -1));
-        losers.push(...sorted.slice(1));
+        const retracted = sorted.slice(1);
+        losers.push(...retracted);
+        // The kernel gives the limit `latest` to the dates of edits alone.
+        if (limit !== 'latest') chosen.push(...retracted);
       }
     }
     if (losers.length === 0) return [];
     // A local change: the store listener forwards the retraction to the room.
     this.store.removeQuads(losers);
-    return losers;
+    return chosen;
   }
 
   /** A subject's types in the model. */
