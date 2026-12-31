@@ -398,18 +398,24 @@ describe('a catalog’s changes, steps to undo in its tab (Req 12.6)', () => {
     expect(viewManager.getView(doomed)).toBeDefined();
   });
 
-  it('records no step for a change of the whole model made with it in use, and lets its steps before it go', async () => {
+  it('records a change of the whole model made with it in use as one more step, and keeps its steps before it (Req 9.14)', async () => {
     const { view, iris } = await catalogOf([{ label: 'Depot', more: [[`${EX}tier`, literal('gold')]] }]);
-    const tier = () => valuesOf(iris[0]!, `${EX}tier`);
+    const said = () => [...valuesOf(iris[0]!, `${EX}tier`), ...valuesOf(iris[0]!, `${EX}note`)];
     await edit(view, 'Depot', 'Tier', 'silver');
     const note = quad(namedNode(iris[0]!), namedNode(`${EX}note`), literal('merged')) as unknown as Quad;
-    // As a merge's: recorded nowhere.
-    expect(ui.recordWholeChange({ removed: [], added: [] }, () => app.components.store.addQuads([note]))).toBe(false);
-    expect(stepsIn(inUse()).canUndo()).toBe(false);
+    // As a merge makes one.
+    expect(ui.recordWholeChange({ removed: [], added: [] }, () => app.components.store.addQuads([note]))).toBe(true);
+    expect(said()).toEqual(['silver^^xsd:string', 'merged^^xsd:string']);
     await ui.runCommand({ command: 'undo' });
-    // Not taken back across the change: the edit before it stays, as the change does.
-    expect(tier()).toEqual(['silver^^xsd:string']);
-    expect(valuesOf(iris[0]!, `${EX}note`)).toEqual(['merged^^xsd:string']);
+    expect(said()).toEqual(['silver^^xsd:string']);
+    await ui.runCommand({ command: 'undo' });
+    expect(said()).toEqual(['gold^^xsd:string']);
+    await ui.runCommand({ command: 'redo' });
+    await ui.runCommand({ command: 'redo' });
+    expect(said()).toEqual(['silver^^xsd:string', 'merged^^xsd:string']);
+    // The table shows the column that the change brought.
+    await view.updateComplete;
+    expect(cellOf(view, 'Depot', 'Note').textContent!.trim()).toBe('merged');
   });
 });
 

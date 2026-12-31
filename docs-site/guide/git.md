@@ -315,7 +315,7 @@ and their position. If you both change the same name, the Conflicts tab offers b
 the outstanding conflicts before pulling again.
 
 Pull keeps edits made while it is reading the repository. Saving to a local file does not make those
-edits count as saved to Git. A pull with changes is one undoable step, in a diagram
+edits count as saved to Git. A pull with changes is one undoable step, in a diagram or a catalog
 ([as a restore is](history.md#restore)); undo restores the earlier model as local changes against the
 pulled version. A pull with no model changes adds no undo step. The
 result message says whether changes arrived, local changes remain, or conflicts need attention.
@@ -481,8 +481,8 @@ each with the two versions and a button for each:
 
 "Mine" is the model here; "theirs" the version merged with. Until a choice is made, the model holds the
 version before either change, a deleted concept kept. A choice can be changed, and each is one undoable
-step, in a diagram ([as a restore is](history.md#restore)). Undo takes a choice back: the conflict shows the
-choice it had before, or is open again, and the tab counts it until you choose once more. Redo brings the
+step, in a diagram or a catalog ([as a restore is](history.md#restore)). Undo takes a choice back: the conflict shows
+the choice it had before, or is open again, and the tab counts it until you choose once more. Redo brings the
 choice back. The exception is *Keep it*, which leaves the model as the merge did: where undo or redo would
 bring *Keep it* back, the conflict is open instead, for you to choose once more. If undo brings back only a
 part of what *Delete it* deleted, because somebody else has deleted the rest since, the conflict is open too.

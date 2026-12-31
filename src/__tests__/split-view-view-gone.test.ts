@@ -11,6 +11,7 @@ import type { App } from '../app.js';
 import type { MountedUi } from '../ui/mount-ui.js';
 import { installJsdomSvgSupport } from '../ui/__tests__/jsdom-svg-support.js';
 import { modelQuads } from '@linked.archi/kernel/model-manager/model-queries.js';
+import { reconcile } from '../git/git-merge.js';
 import { startMerging } from '../git/merge-support.js';
 import { quadsOf, snapshotOf } from '@linked.archi/kernel/model-manager/version-history.js';
 import { IRI } from '@linked.archi/kernel/model-manager/vocabulary.js';
@@ -215,7 +216,7 @@ describe('a change of the whole model that takes the view in use away (Req 9.14,
     return { main, catalog, fresh, worked };
   };
 
-  it('hands a restore over to a diagram the checkpoint keeps, opened in the tab in use, not to a catalog’s tab, which records nothing', async () => {
+  it('hands a restore over to a diagram the checkpoint keeps, opened in the tab in use, not to a catalog’s tab', async () => {
     const { app: own, ui, dispose } = await mountedApp();
     try {
       const main = own.session.activeViewIri!;
@@ -425,7 +426,7 @@ describe('a change of the whole model that takes the view in use away (Req 9.14,
       await settled();
       await restoreNewest(own, ui, going);
       await settled();
-      expect(restoreSaid()).toContain('With a catalog or a matrix in use it cannot be undone: open a diagram first to be able to undo it.');
+      expect(restoreSaid()).toContain('It cannot be undone, because it removes the catalog in use: open a diagram first to be able to undo it.');
       // The one tab's view gone: a diagram first, the one the checkpoint brought back.
       expect(tabs(ui)).toEqual([[main, true]]);
     } finally {
@@ -620,21 +621,107 @@ describe('a change of the whole model that takes the view in use away (Req 9.14,
     }
   }, 60_000);
 
-  it('records nothing with a catalog in use that the checkpoint keeps, as its dialog says, and undo changes nothing', async () => {
+  it('records a restore on the catalog in use that the checkpoint keeps, as its dialog says: undo and redo there', async () => {
     const { app: own, ui, dispose } = await mountedApp();
     try {
       const catalog = own.session.createView('Catalog', { label: 'Inventory', open: false });
       await ui.runCommand({ command: 'open-view', value: catalog });
-      expect(ui.wholeChangeUndo('it')).toBe('With a catalog or a matrix in use it may not be undoable: open a diagram first to be able to undo it.');
+      // Asked before the version is read, *Open this version* cannot know whether it has the catalog.
+      expect(ui.wholeChangeUndo('it')).toBe(
+        'Undo, in the view in use after it, takes it back while that view stays open. If the version has neither the catalog in use nor one of the model\'s diagrams, it cannot be undone.',
+      );
+      await checkpoint(ui);
+      const since = madeElsewhere(own, 'Since');
+      own.components.viewManager.addMember!(catalog, since);
+      const rows = async (): Promise<string[]> => {
+        await ui.catalogView.updateComplete;
+        return [...ui.catalogView.shadowRoot!.querySelectorAll('tbody tr')].map((tr) => tr.querySelector('td')!.textContent!.trim());
+      };
+      await restoreOver(own, ui, ui.historyPanel.commits[0]!.id, since);
+      expect(restoreSaid()).toContain('Undo, in the catalog in use after it, takes the restore back while that catalog stays open.');
+      expect(tabs(ui)).toEqual([[catalog, true]]);
+      expect(await rows()).toEqual([]);
+      await ui.runCommand({ command: 'undo' });
+      await settled();
+      expect(has(own, since)).toBe(true);
+      expect(await rows()).toEqual(['Since']);
+      await ui.runCommand({ command: 'redo' });
+      await settled();
+      expect(has(own, since)).toBe(false);
+      expect(tabs(ui)).toEqual([[catalog, true]]);
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('hands a restore over to a diagram when the catalog in use goes with it, and undo there brings the catalog back', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const main = own.session.activeViewIri!;
+      await checkpoint(ui);
+      const going = own.session.createView('Catalog', { label: 'Going', open: false });
+      await ui.runCommand({ command: 'open-view', value: going });
+      await restoreNewest(own, ui, going);
+      expect(restoreSaid()).toContain('Undo, in the diagram in use after it, takes the restore back while that diagram stays open.');
+      expect(tabs(ui)).toEqual([[main, true]]);
+      await ui.runCommand({ command: 'undo' });
+      expect(own.components.viewManager.getView(going)).toBeDefined();
+    } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('records nothing with a matrix in use that the checkpoint keeps, as its dialog says, and undo changes nothing', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    try {
+      const matrix = own.session.createView('Matrix', { label: 'Who does what', open: false });
+      await ui.runCommand({ command: 'open-view', value: matrix });
+      expect(ui.wholeChangeUndo('it')).toBe('With a matrix in use it may not be undoable: open a diagram first to be able to undo it.');
       await checkpoint(ui);
       const since = madeElsewhere(own, 'Since');
       await restoreOver(own, ui, ui.historyPanel.commits[0]!.id, since);
-      expect(restoreSaid()).toContain('With a catalog or a matrix in use it cannot be undone: open a diagram first to be able to undo it.');
-      expect(tabs(ui)).toEqual([[catalog, true]]);
+      expect(restoreSaid()).toContain('With a matrix in use it cannot be undone: open a diagram first to be able to undo it.');
+      expect(tabs(ui)).toEqual([[matrix, true]]);
       await ui.runCommand({ command: 'undo' });
       await settled();
       expect(has(own, since)).toBe(false);
     } finally {
+      dispose();
+    }
+  }, 60_000);
+
+  it('records a merge and a conflict’s side, chosen with a catalog in use, as steps of the catalog: undo takes back one after the other', async () => {
+    const { app: own, ui, dispose } = await mountedApp();
+    const { support, panel, stop } = startMerging(own, ui);
+    try {
+      const { store } = own.components;
+      const shop = madeElsewhere(own, 'Shop');
+      const catalog = own.session.createView('Catalog', { label: 'Inventory', open: false });
+      await ui.runCommand({ command: 'open-view', value: catalog });
+      const base = snapshotOf(modelQuads(store));
+      const renamed = (name: string) => base.map((line) => (line.startsWith(`<${shop}> `) ? line.replace('"Shop"', `"${name}"`) : line)).sort();
+      /** The element's name in the model, and how many conflicts are left to choose. */
+      const state = () => [modelQuads(store).find((q) => q.subject.value === shop && q.predicate.value === IRI.prefLabel)?.object.value, support.unresolved()];
+
+      // Ana renames the element here, and Ben in the repository. The merge keeps the name from before, until one is chosen.
+      support.replace(renamed('Shop online'));
+      expect(state()).toEqual(['Shop online', 0]);
+      const { conflicts } = reconcile(support, base, renamed('Shop online'), renamed('Webshop'), 'main');
+      support.conflicts(conflicts, { branch: 'main', commit: 'abcdef1234567' });
+      expect(state()).toEqual(['Shop', 1]);
+      panel.dispatchEvent(new CustomEvent('conflict-pick', { detail: { index: 0, side: 'theirs' } }));
+      expect(state()).toEqual(['Webshop', 0]);
+
+      await ui.runCommand({ command: 'undo' });
+      expect(state()).toEqual(['Shop', 1]);
+      await ui.runCommand({ command: 'undo' });
+      expect(state()[0]).toBe('Shop online');
+      await ui.runCommand({ command: 'undo' });
+      expect(state()[0]).toBe('Shop');
+      await settled();
+      expect(tabs(ui)).toEqual([[catalog, true]]);
+    } finally {
+      stop();
       dispose();
     }
   }, 60_000);
