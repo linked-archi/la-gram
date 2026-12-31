@@ -4638,13 +4638,13 @@ describe('annotations over a diagram (AL-3)', () => {
     expect([pasted(), pastedOrder()]).toEqual([asDiagram, inFrontOfTheView]);
     await unpaste();
     // A copy that is made while the module is off also holds the overlay's line between two copied items, although the
-    // canvas does not draw that line. The paste adds the line to the diagram, like every line that is pasted while the
-    // module is off, so the canvas draws the line between the two copies.
+    // canvas does not draw that line. Nobody saw the line, so the paste does not add it to the diagram: the line between
+    // the two copies is in the overlay, and it is not drawn either.
     selection().select([plain, element].map((iri) => registry().get(iri)));
     keep();
     menuOn(plain)['duplicate']!.action();
     await vi.waitFor(() => expect(views.getNodes(view).length).toBe(before.nodes.length + 2));
-    expect(pasted().lines).toEqual([[undefined, true]]);
+    expect(pasted().lines).toEqual([[overlay.iri, false]]);
     await unpaste();
     ui.diagramCanvas.selectIris([element]);
 

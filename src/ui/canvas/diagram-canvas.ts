@@ -281,6 +281,8 @@ import {
   overlayToDrawIn,
   overlayToName,
   overlaysInOrder,
+  withLinesNotDrawn,
+  withoutStrayLines,
 } from './annotating.js';
 import { isOverlay, overlaysOf } from '@linked.archi/kernel/model-manager/overlays.js';
 import { DRAWING_ORDER_ACTIONS } from './drawing-order-actions.js';
@@ -1455,12 +1457,20 @@ export class DiagramCanvas {
       selectedPlacements: () => this.nodesOf(this.service<{ get(): DjsShape[] }>('selection')?.get() ?? []),
       pointer: () => (this.pointerClient ? this.diagramPointAt(this.pointerClient) : undefined),
       record: (apply) => this.recordChange(apply),
+      toCopy: (fragment) => withLinesNotDrawn(fragment, this.linesNotDrawn()),
       // While the *Annotations* module is off, la-gram offers nothing for annotations, and everything that is drawn
       // or pasted becomes part of the diagram. A copied annotation is therefore pasted as part of the diagram, in
       // front of every node of the open view (Req 3.50). The *Annotations* switch is different. It only hides the
       // annotations, so a paste that is made while they are hidden still adds an annotation to its overlay, which is
       // then shown (`pasted`).
-      toPaste: (fragment) => (this.annotating ? fragment : asPartOfDiagram(fragment, this.nodesOfOpenView())),
+      //
+      // A line that was not drawn when it was copied never becomes part of the diagram, whether the module is on or
+      // off. It is pasted into its overlay, or left out if the model does not have that overlay.
+      toPaste: (fragment) => {
+        const store = this.changeStore;
+        const pasting = withoutStrayLines(fragment, (overlay) => store !== undefined && isOverlay(store, overlay));
+        return this.annotating ? pasting : asPartOfDiagram(pasting, this.nodesOfOpenView());
+      },
       placeInFront: (nodes) => this.placeInFront(nodes),
       pasted: (nodes) => {
         const fresh = new Set(nodes);
@@ -2603,6 +2613,12 @@ export class DiagramCanvas {
   /** Returns the nodes of the open view. Returns no nodes if no view is open. */
   private nodesOfOpenView(): NodeInfo[] {
     return this.viewIri && this.viewManager ? this.viewManager.getNodes(this.viewIri) : [];
+  }
+
+  /** Returns the lines of the open view that are in an overlay that is not drawn now. */
+  private linesNotDrawn(): LinkInfo[] {
+    const lines = this.viewIri && this.viewManager ? this.viewManager.getLinks(this.viewIri) : [];
+    return lines.filter((line) => line.overlay && !this.draws(line.overlay));
   }
 
   /**
